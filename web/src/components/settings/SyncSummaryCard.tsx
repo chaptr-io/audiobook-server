@@ -117,18 +117,20 @@ export function SyncSummaryCard({
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {dryRun ? (
-            <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-300">
+            <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-300">
               Preview (No Changes Yet)
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
               <CheckCircle2 className="h-3.5 w-3.5" />
               Completed
             </span>
           )}
-          <span className="text-sm font-medium text-stone-100">{title}</span>
+          <span className="min-w-0 text-sm font-medium text-stone-100 [overflow-wrap:anywhere]">
+            {title}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-xs text-stone-300">

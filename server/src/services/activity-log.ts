@@ -133,6 +133,7 @@ export interface QueryActivityOptions {
   q?: string;
   limit?: number;
   offset?: number;
+  includeMeta?: boolean;
 }
 
 export interface QueryActivityResult {
@@ -196,27 +197,32 @@ export function queryActivityLog(
         .offset(offset)
         .all();
 
-  const categoryRows = db
-    .select({
-      category: activityLog.category,
-      count: count(),
-    })
-    .from(activityLog)
-    .groupBy(activityLog.category)
-    .all();
-
+  const includeMeta = options.includeMeta !== false;
   const categoryCounts: Record<string, number> = {};
-  for (const r of categoryRows) {
-    categoryCounts[r.category] = r.count;
-  }
+  let actorRows: Array<{ id: string; username: string }> = [];
 
-  const actorRows = db
-    .select({
-      id: users.id,
-      username: users.username,
-    })
-    .from(users)
-    .all();
+  if (includeMeta) {
+    const categoryRows = db
+      .select({
+        category: activityLog.category,
+        count: count(),
+      })
+      .from(activityLog)
+      .groupBy(activityLog.category)
+      .all();
+
+    for (const r of categoryRows) {
+      categoryCounts[r.category] = r.count;
+    }
+
+    actorRows = db
+      .select({
+        id: users.id,
+        username: users.username,
+      })
+      .from(users)
+      .all();
+  }
 
   return {
     entries: rows.map(mapRow),

@@ -35,12 +35,14 @@ import {
   LIBRARY_ISSUE_LABELS,
   LIBRARY_MATCH_LABELS,
   LIBRARY_ORGANIZATION_LABELS,
+  LIBRARY_RATING_LABELS,
   LIBRARY_TYPE_LABELS,
   type LibraryFileMetadataFilter,
   LibraryFilterPopover,
   type LibraryIssueFilter,
   type LibraryMatchFilter,
   type LibraryOrganizationFilter,
+  type LibraryRatingFilter,
   type LibraryTypeFilter,
 } from './LibraryFilterPopover';
 import {
@@ -117,6 +119,7 @@ interface LibraryToolbarProps {
   hideNarratorFilter: boolean;
   hasSecondaryFilters: boolean;
   selectedType: LibraryTypeFilter;
+  selectedRating: LibraryRatingFilter;
   selectedAuthor: string;
   selectedAuthorId: string | null;
   selectedGenre: string;
@@ -129,6 +132,7 @@ interface LibraryToolbarProps {
   statusFilter: LibraryStatusFilter;
   statusPills: Array<{ key: LibraryStatusFilter; label: string; count: number }>;
   typeOptions: Array<{ value: Exclude<LibraryTypeFilter, 'all'>; label: string; count: number }>;
+  ratingOptions: Array<{ value: Exclude<LibraryRatingFilter, ''>; label: string; count: number }>;
   authorOptions: FilterOptionCount[];
   genreOptions: FilterOptionCount[];
   tagOptions: FilterOptionCount[];
@@ -194,6 +198,7 @@ export function LibraryToolbar({
   hideNarratorFilter,
   hasSecondaryFilters,
   selectedType,
+  selectedRating,
   selectedAuthor,
   selectedAuthorId,
   selectedGenre,
@@ -206,6 +211,7 @@ export function LibraryToolbar({
   statusFilter,
   statusPills,
   typeOptions,
+  ratingOptions,
   authorOptions,
   genreOptions,
   tagOptions,
@@ -601,7 +607,7 @@ export function LibraryToolbar({
                               title={
                                 !isOnline
                                   ? 'Reconnect to check series on Audible'
-                                  : 'Check all series on Audible for missing released books'
+                                  : 'Check all series on Audible for missing books, upcoming releases, and ratings'
                               }
                               onClick={() => {
                                 setManageMenuOpen(false);
@@ -626,7 +632,7 @@ export function LibraryToolbar({
                                 <span className="block truncate text-[11px] text-stone-400">
                                   {!isOnline
                                     ? 'Reconnect to check Audible'
-                                    : 'Find missing & newer books across all series'}
+                                    : 'Find missing books, releases & ratings across series'}
                                 </span>
                               </span>
                             </button>
@@ -730,6 +736,11 @@ export function LibraryToolbar({
               typeOptions={!isShowingMissingBooks && totalBookCount > 0 ? typeOptions : undefined}
               selectedType={selectedType}
               onSelectType={(v) => onUpdateQueryParam('type', v)}
+              ratingOptions={
+                !isShowingMissingBooks && totalBookCount > 0 ? ratingOptions : undefined
+              }
+              selectedRating={selectedRating}
+              onSelectRating={(v) => onUpdateQueryParam('rating', v)}
               onClearAll={() => {
                 onClearSecondaryFilters();
                 if (statusFilter !== 'all') onUpdateQueryParam('filter', 'all');
@@ -791,6 +802,16 @@ export function LibraryToolbar({
               className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25"
             >
               {LIBRARY_TYPE_LABELS[selectedType]}
+              <X className="h-3 w-3" />
+            </button>
+          )}
+          {selectedRating && (
+            <button
+              type="button"
+              onClick={() => onUpdateQueryParam('rating', null)}
+              className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25"
+            >
+              Rating: {LIBRARY_RATING_LABELS[selectedRating]}
               <X className="h-3 w-3" />
             </button>
           )}

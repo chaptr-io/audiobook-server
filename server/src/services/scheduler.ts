@@ -26,6 +26,7 @@ import { purgeExpiredRecycledBooks } from './recycle-bin';
 export type ScheduledTaskType =
   | 'library_scan'
   | 'audible_series_check'
+  | 'audible_series_and_ratings'
   | 'loudness_analysis'
   | 'refresh_ratings'
   | 'recycle_bin_purge'
@@ -172,11 +173,11 @@ export class TaskScheduler {
         options: { libraryId: null, force: false },
       },
       {
-        name: 'Audible Series Check',
-        taskType: 'audible_series_check',
+        name: 'Audible Series & Ratings',
+        taskType: 'audible_series_and_ratings',
         enabled: false,
         config: { mode: 'weekly', daysOfWeek: [0], hour: 4, minute: 0 },
-        options: { libraryId: null, region: 'us', skipCheckedWithinDays: 7 },
+        options: { libraryId: null, region: 'us', skipCheckedWithinDays: 7, onlyMissing: false },
       },
       {
         name: 'Loudness Analysis',
@@ -753,6 +754,81 @@ export class TaskScheduler {
         return {
           status: 'completed',
           summary: `Scanned ${run.booksAdded} added, ${run.booksUpdated} updated, ${run.booksMissing} missing`,
+        };
+      }
+
+      case 'audible_series_and_ratings': {
+        const region = options.region ?? 'us';
+        const onlyMissing = options.onlyMissing ?? false;
+        const seriesIds = this.collectSeriesIdsForAudibleCheck(options);
+        const updatedRatingBookIds = new Set<string>();
+
+        let seriesSummary = '0 series to check';
+        let seriesFailed = false;
+        if (seriesIds.length > 0) {
+          const seriesJob = this.deps.batchJobs.startBatchCheckSeriesAudible(seriesIds, {
+            region,
+            updateOwnedRatings: true,
+            onlyMissingRatings: onlyMissing,
+            updatedRatingBookIds,
+          });
+          const finalSeriesJob = await this.waitForBatchJob(seriesJob.jobId);
+          seriesSummary = `Checked ${finalSeriesJob.completedBooks}/${finalSeriesJob.totalBooks} series (${finalSeriesJob.succeededCount} ok, ${finalSeriesJob.failedCount} failed)`;
+          if (finalSeriesJob.status === 'failed') {
+            seriesFailed = true;
+          }
+        }
+
+        const rows = this.deps.db
+          .select({ id: books.id })
+          .from(books)
+          .where(
+            and(
+              options.libraryId ? eq(books.libraryId, options.libraryId) : undefined,
+              isNull(books.missingAt),
+              isNull(books.trashedAt),
+              onlyMissing ? isNull(books.rating) : undefined
+            )
+          )
+          .all();
+        const remainingBookIds = rows
+          .map((r) => r.id)
+          .filter((id) => !updatedRatingBookIds.has(id));
+
+        const viaSeriesCount = updatedRatingBookIds.size;
+        let lookupUpdated = 0;
+        let lookupSkipped = 0;
+        let lookupFailed = 0;
+        let ratingsFailed = false;
+
+        if (remainingBookIds.length > 0) {
+          const ratingJob = this.deps.batchJobs.startBatchRefreshRatings(remainingBookIds, {
+            region,
+            onlyMissing,
+          });
+          const finalRatingJob = await this.waitForBatchJob(ratingJob.jobId);
+          lookupUpdated = finalRatingJob.succeededCount;
+          lookupSkipped = finalRatingJob.skippedCount;
+          lookupFailed = finalRatingJob.failedCount;
+          if (finalRatingJob.status === 'failed') {
+            ratingsFailed = true;
+          }
+        }
+
+        const totalUpdated = viaSeriesCount + lookupUpdated;
+        const ratingsSummary = `ratings: ${totalUpdated} updated (${viaSeriesCount} via series, ${lookupUpdated} via lookup), ${lookupSkipped} skipped, ${lookupFailed} failed`;
+        const summary = `${seriesSummary}; ${ratingsSummary}`;
+
+        if (seriesFailed || ratingsFailed) {
+          return {
+            status: 'failed',
+            summary,
+            error: 'Batch job failed',
+          };
+        }
+        return {
+          status: 'completed',
+          summary,
         };
       }
 

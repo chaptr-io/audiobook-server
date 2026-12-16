@@ -9,6 +9,20 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.13.1',
+    date: '2026-12-15',
+    title: 'Remove AI Companion TTS',
+    changes: ['Removed unused CompanionTtsPlayer and native TTS JS bridge hooks.'],
+  },
+  {
+    version: '1.13.0',
+    date: '2026-12-15',
+    title: 'AI Companion Read-Aloud',
+    changes: [
+      'Added native Android Text-to-Speech bridge for AI Companion read-aloud with automatic audiobook pause',
+    ],
+  },
+  {
     version: '1.12.14',
     date: '2026-12-14',
     title: 'App Version Request Header',

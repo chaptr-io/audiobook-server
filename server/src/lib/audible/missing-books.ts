@@ -121,6 +121,8 @@ export interface AudibleSeriesBookItem {
   coverUrl: string | null;
   publishedDate: string | null;
   durationSec: number | null;
+  rating?: number | null;
+  ratingCount?: number | null;
   language?: string | null;
   region: AudibleRegion;
   audibleUrl: string;
@@ -323,7 +325,7 @@ export async function searchAudibleSeriesBooks(params: {
     const qs = new URLSearchParams({
       num_results: '50',
       products_sort_by: 'Relevance',
-      response_groups: 'contributors,media,product_attrs,series',
+      response_groups: 'contributors,media,product_attrs,series,rating',
       image_sizes: '500',
       keywords,
     });
@@ -371,6 +373,8 @@ export async function searchAudibleSeriesBooks(params: {
         coverUrl: parsed.coverUrl,
         publishedDate: parsed.publishedDate,
         durationSec: parsed.durationSec,
+        rating: parsed.rating ?? null,
+        ratingCount: parsed.ratingCount ?? null,
         language: itemLang,
         region,
         audibleUrl: buildAudibleProductUrl(parsed.asin, region),
@@ -578,7 +582,7 @@ export async function searchAudibleAuthorBooks(params: {
       num_results: '50',
       page: String(page),
       products_sort_by: 'Relevance',
-      response_groups: 'contributors,media,product_attrs,series',
+      response_groups: 'contributors,media,product_attrs,series,rating',
       image_sizes: '500',
       author: authorName,
     });
@@ -612,6 +616,8 @@ export async function searchAudibleAuthorBooks(params: {
         coverUrl: parsed.coverUrl,
         publishedDate: parsed.publishedDate,
         durationSec: parsed.durationSec,
+        rating: parsed.rating ?? null,
+        ratingCount: parsed.ratingCount ?? null,
         language: itemLang,
         region,
         audibleUrl: buildAudibleProductUrl(parsed.asin, region),

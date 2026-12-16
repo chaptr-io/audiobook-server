@@ -17,6 +17,7 @@ import {
 import { BookAudioTracksAccordion } from '../components/book-detail/BookAudioTracksAccordion';
 import { BookBookmarksAccordion } from '../components/book-detail/BookBookmarksAccordion';
 import { BookChaptersAccordion } from '../components/book-detail/BookChaptersAccordion';
+import { BookExternalAiSection } from '../components/book-detail/BookExternalAiSection';
 import { BookFileInfoAccordion } from '../components/book-detail/BookFileInfoAccordion';
 import { BookHeroSection } from '../components/book-detail/BookHeroSection';
 import { BookLibraryFilesAccordion } from '../components/book-detail/BookLibraryFilesAccordion';
@@ -1026,6 +1027,16 @@ export function BookDetailPage({
           </div>
         </section>
       )}
+
+      {/* Spoiler-Free External AI Links */}
+      <BookExternalAiSection
+        bookId={displayBook.id}
+        bookTitle={displayBook.title}
+        bookAuthor={displayBook.author}
+        seriesName={displayBook.series}
+        seriesIndex={displayBook.seriesIndex}
+        hasSeries={Boolean(displayBook.series)}
+      />
 
       {/* Collapsible Accordions: Metadata (admin), Chapters, Audio Tracks, Library Files */}
       <section className="space-y-3">

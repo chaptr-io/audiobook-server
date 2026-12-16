@@ -1,6 +1,6 @@
 import type { LibraryIssueFilter } from '../components/library/LibraryFilterPopover';
 import type { SortDropdownOption } from '../components/ui/SortDropdown';
-import type { BookSummary } from '../types/api';
+import type { AudibleMissingBook, BookSummary } from '../types/api';
 import { formatBytes, formatDuration, formatPublishedDate, formatRelativeTime } from './format';
 import type { LibraryTypeFilter } from './library-filters';
 import {
@@ -12,11 +12,13 @@ import {
 import {
   compareBooks,
   compareProgressRatios,
+  compareSeriesSequence,
   getAuthorLastFirstKey,
   getBookLastPlayedKey,
   getBookPrimarySeries,
   getBookProgressRatio,
   getBookPublishedSortKey,
+  getBookRatingValue,
   getBookSeriesKey,
   type LibrarySort,
   naturalCompare,
@@ -28,6 +30,7 @@ export const LIBRARY_SORT_OPTIONS: Array<SortDropdownOption<LibrarySort>> = [
   { value: 'author', label: 'Author (First Last)', defaultDirection: 'asc' },
   { value: 'author_last_first', label: 'Author (Last, First)', defaultDirection: 'asc' },
   { value: 'series_books', label: 'Books in Series', defaultDirection: 'desc' },
+  { value: 'rating', label: 'Rating', defaultDirection: 'desc' },
   { value: 'published', label: 'Publish Year', defaultDirection: 'desc' },
   { value: 'size', label: 'Size', defaultDirection: 'desc' },
   { value: 'duration', label: 'Length', defaultDirection: 'desc' },
@@ -73,6 +76,7 @@ export interface CollapsedSeriesGroup {
   name: string;
   author: string | null;
   books: BookSummary[];
+  coverBooks?: SeriesCoverTile[];
   completedCount: number;
   totalDurationSec: number;
   totalSizeBytes: number;
@@ -81,6 +85,96 @@ export interface CollapsedSeriesGroup {
   minPublishedKey: string | null;
   maxPublishedKey: string | null;
   maxLastPlayedKey: string | null;
+  avgRating: number | null;
+  totalRatingCount: number;
+}
+
+export interface SeriesCoverTile {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  author?: string | null;
+  isMissing?: boolean;
+}
+
+export function buildCollapsedSeriesCoverBooks(
+  ownedBooks: readonly BookSummary[],
+  missingBooks?: readonly AudibleMissingBook[] | null
+): SeriesCoverTile[] | undefined {
+  if (ownedBooks.length >= 4 || !missingBooks || missingBooks.length === 0) {
+    return undefined;
+  }
+
+  const combined: Array<{
+    tile: SeriesCoverTile;
+    sequence: string | null;
+  }> = [
+    ...ownedBooks.map((book) => ({
+      tile: {
+        id: book.id,
+        title: book.title,
+        coverUrl: book.coverUrl,
+        author: book.author,
+      },
+      sequence: getBookPrimarySeries(book).sequence,
+    })),
+    ...missingBooks.map((missing) => ({
+      tile: {
+        id: `missing:${missing.asin}`,
+        title: missing.title,
+        coverUrl: missing.coverUrl ?? null,
+        author: missing.authors[0] ?? null,
+        isMissing: true,
+      },
+      sequence: missing.sequence ?? null,
+    })),
+  ];
+
+  combined.sort((a, b) =>
+    compareSeriesSequence(a.sequence, b.sequence, a.tile.title, b.tile.title)
+  );
+  return combined.slice(0, 4).map((entry) => entry.tile);
+}
+
+export interface SeriesRatedItem {
+  rating?: number | null;
+  ratingCount?: number | null;
+}
+
+export function computeSeriesRatingStats(
+  books: readonly BookSummary[],
+  missingBooks?: readonly SeriesRatedItem[] | null
+): {
+  avgRating: number | null;
+  ratedCount: number;
+  totalRatingCount: number;
+} {
+  let ratingSum = 0;
+  let ratedCount = 0;
+  let totalRatingCount = 0;
+  for (const book of books) {
+    const rating = getBookRatingValue(book);
+    if (rating !== null) {
+      ratingSum += rating;
+      ratedCount++;
+      totalRatingCount += book.ratingCount ?? 0;
+    }
+  }
+  if (missingBooks) {
+    for (const missing of missingBooks) {
+      const rating = missing.rating;
+      if (typeof rating === 'number' && Number.isFinite(rating) && rating > 0) {
+        ratingSum += rating;
+        ratedCount++;
+        totalRatingCount += missing.ratingCount ?? 0;
+      }
+    }
+  }
+  return {
+    avgRating: ratedCount > 0 ? ratingSum / ratedCount : null,
+    ratedCount,
+    totalRatingCount,
+  };
 }
 
 export interface SingleBookEntry {
@@ -117,6 +211,10 @@ export function getBookSortMetaLine(
   if (sort === 'progress') {
     const pct = getBookProgressPct(book);
     return pct > 0 ? `${pct}% complete` : null;
+  }
+  if (sort === 'rating') {
+    const rating = getBookRatingValue(book);
+    return rating !== null ? `★ ${rating.toFixed(1)}` : null;
   }
   if (sort === 'published') {
     return formatPublishedDate(book.publishedDate, book.publishedYear);
@@ -169,9 +267,10 @@ function getCollapsedSeriesProgressRatio(group: CollapsedSeriesGroup): number {
 
 export function shouldFlattenSingleBookSeries(
   selectedType: LibraryTypeFilter,
-  sort: LibrarySort
+  sort: LibrarySort,
+  hasMissingBooks = false
 ): boolean {
-  return selectedType !== 'series' && sort !== 'missing_released';
+  return selectedType !== 'series' && sort !== 'missing_released' && !hasMissingBooks;
 }
 
 export function getCollapsedSeriesMissingReleasedCount(
@@ -223,6 +322,9 @@ export function getSeriesSortMetaLine(
     if (ratio <= 0) return null;
     const pct = ratio >= 1 ? 100 : Math.min(99, Math.max(1, Math.round(ratio * 100)));
     return `${pct}% complete`;
+  }
+  if (sort === 'rating') {
+    return group.avgRating !== null ? `★ ${group.avgRating.toFixed(1)} avg` : null;
   }
   if (sort === 'published') {
     const key = direction === 'asc' ? group.minPublishedKey : group.maxPublishedKey;
@@ -370,6 +472,19 @@ export function compareDisplayEntries(
       b.kind === 'series' ? getCollapsedSeriesProgressRatio(b) : getBookProgressRatio(b.book);
     const cmp = compareProgressRatios(ratioA, ratioB, direction);
     if (cmp !== 0) return cmp;
+    return naturalCompare(labelA, labelB);
+  }
+
+  if (sort === 'rating') {
+    const ratingA = a.kind === 'series' ? a.avgRating : getBookRatingValue(a.book);
+    const ratingB = b.kind === 'series' ? b.avgRating : getBookRatingValue(b.book);
+    if (ratingA === null && ratingB === null) return naturalCompare(labelA, labelB);
+    if (ratingA === null) return 1;
+    if (ratingB === null) return -1;
+    if (ratingA !== ratingB) return (ratingA - ratingB) * mult;
+    const countA = a.kind === 'series' ? a.totalRatingCount : (a.book.ratingCount ?? 0);
+    const countB = b.kind === 'series' ? b.totalRatingCount : (b.book.ratingCount ?? 0);
+    if (countA !== countB) return countB - countA;
     return naturalCompare(labelA, labelB);
   }
 
@@ -593,6 +708,8 @@ export interface MissingSeriesBookInput {
     publishedDate: string | null;
     publishedYear: number | null;
     durationSec: number | null;
+    rating?: number | null;
+    ratingCount?: number | null;
   };
 }
 
@@ -641,6 +758,7 @@ export function groupAndSortMissingBooksBySeries(
       earliestYear: number | null;
       latestYear: number | null;
       totalMissingDurationSec: number;
+      missingBooks: SeriesRatedItem[];
     }
   >();
 
@@ -663,9 +781,11 @@ export function groupAndSortMissingBooksBySeries(
         earliestYear: year,
         latestYear: year,
         totalMissingDurationSec: duration,
+        missingBooks: [entry.missing],
       });
     } else {
       existing.missingCount += 1;
+      existing.missingBooks.push(entry.missing);
       if (!existing.author && author) existing.author = author;
       if (date) {
         if (!existing.earliestReleaseDate || date < existing.earliestReleaseDate) {
@@ -721,8 +841,10 @@ export function groupAndSortMissingBooksBySeries(
     }
 
     const author = ownedAuthor ?? item.author;
+    const { avgRating, totalRatingCount } = computeSeriesRatingStats(owned, item.missingBooks);
+    const { missingBooks: _missingBooks, ...groupFields } = item;
     result.push({
-      ...item,
+      ...groupFields,
       author,
       seriesGroup: {
         kind: 'series',
@@ -739,6 +861,8 @@ export function groupAndSortMissingBooksBySeries(
         minPublishedKey,
         maxPublishedKey,
         maxLastPlayedKey,
+        avgRating,
+        totalRatingCount,
       },
     });
   }

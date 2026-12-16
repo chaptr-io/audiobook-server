@@ -5,6 +5,7 @@ import {
   getLibraryFiltersStorageKey,
   hasExplicitLibraryFilterParams,
   loadPersistedLibraryFilters,
+  matchesBookRatingFilter,
   savePersistedLibraryFilters,
 } from '../src/lib/library-filters';
 
@@ -101,5 +102,30 @@ describe('library-filters persistence', () => {
     savePersistedLibraryFilters('lib-a', {}, storage);
     expect(storage.map.has(getLibraryFiltersStorageKey('lib-a'))).toBe(false);
     expect(loadPersistedLibraryFilters('lib-a', true, storage)).toEqual({});
+  });
+
+  it('matches books against rating filter buckets and persists rating filter', () => {
+    expect(matchesBookRatingFilter({ rating: 4.8 }, '4.5_plus')).toBe(true);
+    expect(matchesBookRatingFilter({ rating: 4.4 }, '4.5_plus')).toBe(false);
+    expect(matchesBookRatingFilter({ rating: 4.2 }, '4_plus')).toBe(true);
+    expect(matchesBookRatingFilter({ rating: 3.5 }, '3.5_plus')).toBe(true);
+    expect(matchesBookRatingFilter({ rating: 3.0 }, '3_plus')).toBe(true);
+    expect(matchesBookRatingFilter({ rating: 2.9 }, 'below_3')).toBe(true);
+    expect(matchesBookRatingFilter({ rating: null }, 'below_3')).toBe(false);
+    expect(matchesBookRatingFilter({ rating: null }, 'unrated')).toBe(true);
+    expect(matchesBookRatingFilter({ rating: 0 }, 'unrated')).toBe(true);
+    expect(matchesBookRatingFilter({ rating: 4.1 }, 'unrated')).toBe(false);
+
+    const params = new URLSearchParams('rating=4.5_plus');
+    expect(hasExplicitLibraryFilterParams(params)).toBe(true);
+    expect(extractLibraryFiltersFromSearchParams(params, false)).toEqual({ rating: '4.5_plus' });
+
+    const applied = applyLibraryFiltersToSearchParams(
+      new URLSearchParams('sort=rating'),
+      { rating: '4_plus' },
+      false
+    );
+    expect(applied.get('sort')).toBe('rating');
+    expect(applied.get('rating')).toBe('4_plus');
   });
 });

@@ -8,11 +8,13 @@ import type {
 } from '../types/api';
 import { isBookFinished, isBookInProgress, isBookUnread } from './progress';
 import { getBookLastPlayedKey } from './sort';
+import type { UpNextSeriesBook } from './up-next';
 
 const HOME_SNAPSHOT_PREFIX = 'audiobook_home_snapshot_v1:';
 const HOME_STATS_PREFIX = 'audiobook_home_stats_v1:';
 const HOME_COLLECTIONS_KEY = 'audiobook_home_collections_v1';
 const HOME_ALL_IN_PROGRESS_KEY = 'audiobook_home_all_in_progress_v1';
+const HOME_ALL_UP_NEXT_KEY = 'audiobook_home_all_up_next_v1';
 const BROWSE_LISTS_PREFIX = 'audiobook_browse_lists_v1:';
 const MAX_CACHED_BROWSE_ITEMS = 500;
 const FULL_LIBRARY_CACHE_LIMIT = 200;
@@ -287,6 +289,36 @@ export function writeCachedHomeAllInProgress(books: BookSummary[]): void {
     localStorage.setItem(
       HOME_ALL_IN_PROGRESS_KEY,
       JSON.stringify(books.slice(0, 50).map(stripBookForHomeCache))
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function readCachedHomeAllUpNext(): UpNextSeriesBook[] | undefined {
+  if (typeof localStorage === 'undefined') return undefined;
+  try {
+    const raw = localStorage.getItem(HOME_ALL_UP_NEXT_KEY);
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    return parsed as UpNextSeriesBook[];
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeCachedHomeAllUpNext(items: UpNextSeriesBook[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(
+      HOME_ALL_UP_NEXT_KEY,
+      JSON.stringify(
+        items.slice(0, 50).map((item) => ({
+          ...item,
+          book: stripBookForHomeCache(item.book),
+        }))
+      )
     );
   } catch {
     // Ignore storage errors

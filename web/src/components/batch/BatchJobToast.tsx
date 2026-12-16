@@ -1,5 +1,5 @@
 import { ArrowDownRight, Minus, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { matchPath, useLocation } from 'react-router-dom';
 import { useDownloadProgressMap } from '../../context/DownloadsContext';
 import { applyDownloadProgressMap, type DownloadToastSummary } from '../../lib/download-toast';
@@ -75,6 +75,47 @@ export interface BatchJobToastProps {
   onLoadScanItems?: (runId: string) => Promise<ScanChangedBook[]>;
 }
 
+function ToastTrayStatusSubtitle({
+  jobs,
+  scans,
+  embeds,
+  downloadSummary,
+  uploadSummary,
+}: {
+  jobs: BatchJob[];
+  scans: ScanProgress[];
+  embeds: EmbedJob[];
+  downloadSummary: DownloadToastSummary | null;
+  uploadSummary: InboxUploadToastSummary | null;
+}) {
+  const downloadProgressMap = useDownloadProgressMap();
+  const liveDownloadSummary = useMemo(
+    () => applyDownloadProgressMap(downloadSummary, downloadProgressMap),
+    [downloadSummary, downloadProgressMap]
+  );
+  const traySummary = useMemo(
+    () =>
+      getToastTraySummary({
+        jobs,
+        scans,
+        embeds,
+        downloadSummary: liveDownloadSummary,
+        uploadSummary,
+      }),
+    [jobs, scans, embeds, liveDownloadSummary, uploadSummary]
+  );
+
+  const statusParts: string[] = [];
+  if (traySummary.runningCount > 0) {
+    statusParts.push(`${traySummary.runningCount} running`);
+  }
+  if (traySummary.finishedCount > 0) {
+    statusParts.push(`${traySummary.finishedCount} finished`);
+  }
+  if (statusParts.length === 0) return null;
+  return <p className="truncate text-[11px] text-stone-400">· {statusParts.join(' · ')}</p>;
+}
+
 export function BatchJobToast({
   jobs,
   scans = [],
@@ -144,70 +185,112 @@ export function BatchJobToast({
     if (!hasAnyRunning) return;
     setNowMs(Date.now());
     const id = window.setInterval(() => {
-      setNowMs(Date.now());
+      if (document.visibilityState === 'visible') {
+        setNowMs(Date.now());
+      }
     }, 1000);
-    return () => window.clearInterval(id);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setNowMs(Date.now());
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [hasAnyRunning]);
 
-  const loadAllScanItems = async (runId: string) => {
-    if (!isAdmin || !onLoadScanItems || loadingScanRunId === runId) return;
-    setLoadingScanRunId(runId);
-    setScanLoadErrorByRunId((prev) => {
-      if (!(runId in prev)) return prev;
-      const next = { ...prev };
-      delete next[runId];
-      return next;
-    });
-    try {
-      await onLoadScanItems(runId);
-    } catch {
-      setScanLoadErrorByRunId((prev) => ({
-        ...prev,
-        [runId]: 'Could not load full scan details',
-      }));
-    } finally {
-      setLoadingScanRunId((prev) => (prev === runId ? null : prev));
+  const toggleExpandCallbacksRef = useRef<Map<string, () => void>>(new Map());
+  const getToggleExpand = useCallback((key: string) => {
+    let cb = toggleExpandCallbacksRef.current.get(key);
+    if (!cb) {
+      cb = () => setExpandedId((prev) => (prev === key ? null : key));
+      toggleExpandCallbacksRef.current.set(key, cb);
     }
-  };
+    return cb;
+  }, []);
 
-  const handleSelectScanFilter = (scan: ScanProgress, targetFilter: ScanActionFilter) => {
-    setScanFilterByRunId((prev) => ({ ...prev, [scan.runId]: targetFilter }));
-    if (scan.changedBooksTruncated && isAdmin && onLoadScanItems && targetFilter !== 'all') {
-      const inlineCountForFilter = (scan.changedBooks ?? []).filter(
-        (item) => item.action === targetFilter
-      ).length;
-      const expectedForFilter =
-        targetFilter === 'added'
-          ? scan.booksAdded
-          : targetFilter === 'updated'
-            ? scan.booksUpdated
-            : scan.booksMissing;
-      if (inlineCountForFilter < expectedForFilter) {
+  const loadAllScanItems = useCallback(
+    async (runId: string) => {
+      if (!isAdmin || !onLoadScanItems || loadingScanRunId === runId) return;
+      setLoadingScanRunId(runId);
+      setScanLoadErrorByRunId((prev) => {
+        if (!(runId in prev)) return prev;
+        const next = { ...prev };
+        delete next[runId];
+        return next;
+      });
+      try {
+        await onLoadScanItems(runId);
+      } catch {
+        setScanLoadErrorByRunId((prev) => ({
+          ...prev,
+          [runId]: 'Could not load full scan details',
+        }));
+      } finally {
+        setLoadingScanRunId((prev) => (prev === runId ? null : prev));
+      }
+    },
+    [isAdmin, loadingScanRunId, onLoadScanItems]
+  );
+
+  const handleLoadAllScanItems = useCallback(
+    (runId: string) => {
+      void loadAllScanItems(runId);
+    },
+    [loadAllScanItems]
+  );
+
+  const handleSelectScanFilter = useCallback(
+    (scan: ScanProgress, targetFilter: ScanActionFilter) => {
+      setScanFilterByRunId((prev) => ({ ...prev, [scan.runId]: targetFilter }));
+      if (scan.changedBooksTruncated && isAdmin && onLoadScanItems && targetFilter !== 'all') {
+        const inlineCountForFilter = (scan.changedBooks ?? []).filter(
+          (item) => item.action === targetFilter
+        ).length;
+        const expectedForFilter =
+          targetFilter === 'added'
+            ? scan.booksAdded
+            : targetFilter === 'updated'
+              ? scan.booksUpdated
+              : scan.booksMissing;
+        if (inlineCountForFilter < expectedForFilter) {
+          void loadAllScanItems(scan.runId);
+        }
+      }
+    },
+    [isAdmin, loadAllScanItems, onLoadScanItems]
+  );
+
+  const scanFilterByRunIdRef = useRef(scanFilterByRunId);
+  scanFilterByRunIdRef.current = scanFilterByRunId;
+  const expandedIdRef = useRef(expandedId);
+  expandedIdRef.current = expandedId;
+
+  const handleToggleScanDetails = useCallback(
+    (scan: ScanProgress, targetFilter: ScanActionFilter = 'all') => {
+      const key = `scan:${scan.runId}`;
+      const currentFilter = scanFilterByRunIdRef.current[scan.runId] ?? 'all';
+      if (expandedIdRef.current === key && currentFilter === targetFilter) {
+        setExpandedId(null);
+        return;
+      }
+      setExpandedId(key);
+      handleSelectScanFilter(scan, targetFilter);
+      const totalChanges = scan.booksAdded + scan.booksUpdated + scan.booksMissing;
+      if (
+        !isScanRunning(scan.phase) &&
+        totalChanges > 0 &&
+        !scan.changedBooks &&
+        isAdmin &&
+        onLoadScanItems
+      ) {
         void loadAllScanItems(scan.runId);
       }
-    }
-  };
-
-  const handleToggleScanDetails = (scan: ScanProgress, targetFilter: ScanActionFilter = 'all') => {
-    const key = `scan:${scan.runId}`;
-    const currentFilter = scanFilterByRunId[scan.runId] ?? 'all';
-    if (expandedId === key && currentFilter === targetFilter) {
-      setExpandedId(null);
-      return;
-    }
-    setExpandedId(key);
-    handleSelectScanFilter(scan, targetFilter);
-    const totalChanges = scan.booksAdded + scan.booksUpdated + scan.booksMissing;
-    if (
-      !isScanRunning(scan.phase) &&
-      totalChanges > 0 &&
-      !scan.changedBooks &&
-      isAdmin &&
-      onLoadScanItems
-    ) {
-      void loadAllScanItems(scan.runId);
-    }
-  };
+    },
+    [handleSelectScanFilter, isAdmin, loadAllScanItems, onLoadScanItems]
+  );
 
   const dismissibleSummary = useMemo(
     () =>
@@ -235,24 +318,6 @@ export function BatchJobToast({
       uploadSummary,
       onDismissUpload,
     ]
-  );
-
-  const downloadProgressMap = useDownloadProgressMap();
-  const liveDownloadSummary = useMemo(
-    () => applyDownloadProgressMap(downloadSummary, downloadProgressMap),
-    [downloadSummary, downloadProgressMap]
-  );
-
-  const traySummary = useMemo(
-    () =>
-      getToastTraySummary({
-        jobs,
-        scans,
-        embeds,
-        downloadSummary: liveDownloadSummary,
-        uploadSummary,
-      }),
-    [jobs, scans, embeds, liveDownloadSummary, uploadSummary]
   );
 
   const sortedToastItems = useMemo(
@@ -357,7 +422,7 @@ export function BatchJobToast({
                 isAdmin={isAdmin}
                 isExpanded={expandedId === embedKey}
                 isCancelling={embedRunning && Boolean(cancellingEmbedBookIds?.has(embed.bookId))}
-                onToggleExpand={() => setExpandedId(expandedId === embedKey ? null : embedKey)}
+                onToggleExpand={getToggleExpand(embedKey)}
                 onCancelEmbed={onCancelEmbed}
                 onDismissEmbed={onDismissEmbed}
                 onNavigate={handleNavigate}
@@ -383,7 +448,7 @@ export function BatchJobToast({
                 hasLoadScanItems={Boolean(onLoadScanItems)}
                 onToggleDetails={handleToggleScanDetails}
                 onSelectFilter={handleSelectScanFilter}
-                onLoadAllItems={(runId) => void loadAllScanItems(runId)}
+                onLoadAllItems={handleLoadAllScanItems}
                 onCancelScan={onCancelScan}
                 onDismissScan={onDismissScan}
               />
@@ -405,7 +470,7 @@ export function BatchJobToast({
                 }
                 libraryId={activeLibraryId}
                 embedsByBookId={embedsByBookId}
-                onToggleExpand={() => setExpandedId(expandedId === jobKey ? null : jobKey)}
+                onToggleExpand={getToggleExpand(jobKey)}
                 onCancelJob={onCancelJob}
                 onDismiss={onDismiss}
                 onNavigate={handleNavigate}
@@ -420,22 +485,18 @@ export function BatchJobToast({
   );
 
   if (mode === 'tray') {
-    const statusParts: string[] = [];
-    if (traySummary.runningCount > 0) {
-      statusParts.push(`${traySummary.runningCount} running`);
-    }
-    if (traySummary.finishedCount > 0) {
-      statusParts.push(`${traySummary.finishedCount} finished`);
-    }
-
     return (
       <div className="flex flex-col">
         <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/95 px-3 py-1.5">
           <div className="flex min-w-0 items-baseline gap-1.5">
             <h2 className="text-xs font-semibold text-stone-100">Tasks</h2>
-            {statusParts.length > 0 && (
-              <p className="truncate text-[11px] text-stone-400">· {statusParts.join(' · ')}</p>
-            )}
+            <ToastTrayStatusSubtitle
+              jobs={jobs}
+              scans={scans}
+              embeds={embeds}
+              downloadSummary={downloadSummary}
+              uploadSummary={uploadSummary}
+            />
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {dismissibleSummary.dismissibleCount >= 1 && (

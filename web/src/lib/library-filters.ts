@@ -12,6 +12,59 @@ export type LibraryStatusFilter = 'all' | 'in_progress' | 'up_next' | 'finished'
 
 export type LibraryTypeFilter = 'all' | 'series' | 'standalone';
 
+export type LibraryRatingFilter =
+  '' | '4.5_plus' | '4_plus' | '3.5_plus' | '3_plus' | 'below_3' | 'unrated';
+
+export const LIBRARY_RATING_ORDER: ReadonlyArray<Exclude<LibraryRatingFilter, ''>> = [
+  '4.5_plus',
+  '4_plus',
+  '3.5_plus',
+  '3_plus',
+  'below_3',
+  'unrated',
+];
+
+export const LIBRARY_RATING_LABELS: Record<Exclude<LibraryRatingFilter, ''>, string> = {
+  '4.5_plus': '4.5+ ★',
+  '4_plus': '4.0+ ★',
+  '3.5_plus': '3.5+ ★',
+  '3_plus': '3.0+ ★',
+  below_3: 'Under 3.0 ★',
+  unrated: 'Unrated',
+};
+
+export function isValidLibraryRatingFilter(
+  val: string | null | undefined
+): val is Exclude<LibraryRatingFilter, ''> {
+  return (
+    val === '4.5_plus' ||
+    val === '4_plus' ||
+    val === '3.5_plus' ||
+    val === '3_plus' ||
+    val === 'below_3' ||
+    val === 'unrated'
+  );
+}
+
+export function matchesBookRatingFilter(
+  book: { rating?: number | null },
+  filter: LibraryRatingFilter
+): boolean {
+  if (!filter) return true;
+  const rating =
+    typeof book.rating === 'number' && Number.isFinite(book.rating) && book.rating > 0
+      ? book.rating
+      : null;
+  if (filter === 'unrated') return rating === null;
+  if (rating === null) return false;
+  if (filter === '4.5_plus') return rating >= 4.5;
+  if (filter === '4_plus') return rating >= 4.0;
+  if (filter === '3.5_plus') return rating >= 3.5;
+  if (filter === '3_plus') return rating >= 3.0;
+  if (filter === 'below_3') return rating < 3.0;
+  return true;
+}
+
 export const LIBRARY_TYPE_LABELS: Record<Exclude<LibraryTypeFilter, 'all'>, string> = {
   series: 'Series',
   standalone: 'Standalones',
@@ -77,6 +130,7 @@ export function isValidLibraryStatusFilter(
 
 export const LIBRARY_FILTER_QUERY_KEYS = [
   'type',
+  'rating',
   'author',
   'genre',
   'tag',
@@ -95,6 +149,7 @@ const LIBRARY_FILTERS_STORAGE_PREFIX = 'audiobook_library_filters:';
 
 export interface PersistedLibraryFilters {
   type?: Exclude<LibraryTypeFilter, 'all'>;
+  rating?: Exclude<LibraryRatingFilter, ''>;
   author?: string;
   genre?: string;
   tag?: string;
@@ -134,6 +189,9 @@ export function sanitizePersistedLibraryFilters(
 
   if (typeof obj.type === 'string' && isValidLibraryTypeFilter(obj.type)) {
     out.type = obj.type;
+  }
+  if (typeof obj.rating === 'string' && isValidLibraryRatingFilter(obj.rating)) {
+    out.rating = obj.rating;
   }
   if (typeof obj.author === 'string' && obj.author.trim()) {
     out.author = obj.author.trim();
@@ -181,6 +239,7 @@ export function extractLibraryFiltersFromSearchParams(
   return sanitizePersistedLibraryFilters(
     {
       type: searchParams.get('type') ?? undefined,
+      rating: searchParams.get('rating') ?? undefined,
       author: searchParams.get('author') ?? undefined,
       genre: searchParams.get('genre') ?? undefined,
       tag: searchParams.get('tag') ?? undefined,

@@ -42,6 +42,22 @@ const eventsRoute = createRoute({
   },
 });
 
+const serializedEventCache = new WeakMap<ServerEvent, Map<string, string>>();
+
+function serializeEventOnce(event: ServerEvent, variant: string, value: unknown): string {
+  let byVariant = serializedEventCache.get(event);
+  if (!byVariant) {
+    byVariant = new Map();
+    serializedEventCache.set(event, byVariant);
+  }
+  let json = byVariant.get(variant);
+  if (json === undefined) {
+    json = JSON.stringify(value);
+    byVariant.set(variant, json);
+  }
+  return json;
+}
+
 export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs?: number }) {
   const heartbeatMs = Math.max(10, options?.heartbeatMs ?? HEARTBEAT_MS);
   const router = new OpenAPIHono<HonoEnv>();
@@ -247,13 +263,17 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
           ) {
             return;
           }
-          const safeProgress =
-            currentAuth.role === 'admin' ? event.progress : { ...event.progress, error: null };
+          const isAdminViewer = currentAuth.role === 'admin';
+          const data = serializeEventOnce(
+            event,
+            isAdminViewer ? 'admin' : 'user',
+            isAdminViewer ? event.progress : { ...event.progress, error: null }
+          );
           void stream
             .writeSSE({
               id: String(++eventSeq),
               event: 'scan_progress',
-              data: JSON.stringify(safeProgress),
+              data,
             })
             .catch(() => {
               closeStream();
@@ -265,22 +285,24 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
               ? event.payload.books.filter((b) => !b.explicit)
               : event.payload.books;
           if (visibleBooks.length === 0) return;
-          const visibleBookIds = new Set(visibleBooks.map((b) => b.id));
-          const payload =
-            visibleBooks.length === event.payload.books.length
-              ? event.payload
-              : {
+          const isFullPayload = visibleBooks.length === event.payload.books.length;
+          const data = isFullPayload
+            ? serializeEventOnce(event, 'full', event.payload)
+            : (() => {
+                const visibleBookIds = new Set(visibleBooks.map((b) => b.id));
+                return JSON.stringify({
                   ...event.payload,
                   books: visibleBooks,
                   coverRefreshedIds: event.payload.coverRefreshedIds.filter((id) =>
                     visibleBookIds.has(id)
                   ),
-                };
+                });
+              })();
           void stream
             .writeSSE({
               id: String(++eventSeq),
               event: 'scan_books',
-              data: JSON.stringify(payload),
+              data,
             })
             .catch(() => {
               closeStream();
@@ -291,7 +313,7 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
             .writeSSE({
               id: String(++eventSeq),
               event: 'embed_progress',
-              data: JSON.stringify(event.job),
+              data: serializeEventOnce(event, 'default', event.job),
             })
             .catch(() => {
               closeStream();
@@ -305,7 +327,7 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
             .writeSSE({
               id: String(++eventSeq),
               event: 'batch_progress',
-              data: JSON.stringify(event.job),
+              data: serializeEventOnce(event, 'default', event.job),
             })
             .catch(() => {
               closeStream();

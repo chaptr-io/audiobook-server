@@ -22,7 +22,7 @@ import {
   useContainerWidth,
   useWindowVirtualizer,
 } from '../lib/useWindowVirtualizer';
-import type { BatchJob, MissingBookSummary } from '../types/api';
+import type { BatchJob, BookWithMissingTracks, MissingBookSummary } from '../types/api';
 
 type IssuesSortField = 'title' | 'author' | 'missing';
 
@@ -37,6 +37,7 @@ interface IssuesPageProps {
   libraryName?: string;
   books: MissingBookSummary[];
   orphanedTracksCount: number;
+  booksWithMissingTracks?: BookWithMissingTracks[];
   search: string;
   coverVersions: Record<string, number>;
   onLibraryChanged: () => void;
@@ -129,6 +130,7 @@ export function IssuesPage({
   libraryName,
   books,
   orphanedTracksCount,
+  booksWithMissingTracks = [],
   search,
   coverVersions,
   onLibraryChanged,
@@ -309,29 +311,90 @@ export function IssuesPage({
         </div>
       )}
 
+      {booksWithMissingTracks.length > 0 && (
+        <section className="space-y-2.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+            Active Books with Missing Tracks ({booksWithMissingTracks.length})
+          </h2>
+          <div className="divide-y divide-stone-800/80 overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/40">
+            {booksWithMissingTracks.map((item) => {
+              const bookHref = libraryId
+                ? `/library/${libraryId}/book/${item.bookId}`
+                : `/book/${item.bookId}`;
+              return (
+                <div key={item.bookId} className="flex items-start gap-3 px-4 py-3">
+                  <Link
+                    to={bookHref}
+                    className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900"
+                  >
+                    <BookCover
+                      coverUrl={item.coverUrl}
+                      title={item.title}
+                      author={item.author}
+                      coverVersion={coverVersions[item.bookId] ?? 0}
+                      className="h-full w-full"
+                    />
+                  </Link>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <Link
+                        to={bookHref}
+                        className="truncate text-sm font-semibold text-stone-100 hover:underline"
+                      >
+                        {item.title}
+                      </Link>
+                      <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                        {item.missingTracks.length}{' '}
+                        {item.missingTracks.length === 1 ? 'missing track' : 'missing tracks'}
+                      </span>
+                    </div>
+                    {item.author && (
+                      <p className="truncate text-xs text-stone-400">{item.author}</p>
+                    )}
+                    <ul className="mt-1.5 space-y-0.5">
+                      {item.missingTracks.map((t) => (
+                        <li
+                          key={t.id}
+                          className="truncate font-mono text-[11px] text-stone-400"
+                          title={t.relativePath}
+                        >
+                          {t.filename}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Content */}
       {books.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-20 text-center">
-          {orphanedTracksCount === 0 ? (
-            <>
-              <CheckCircle2 className="mb-3 h-10 w-10 theme-accent-2-text opacity-80" />
-              <h3 className="text-base font-semibold text-stone-200">No library issues</h3>
-              <p className="mt-1 max-w-md text-sm text-stone-400">
-                All indexed audiobooks are present on disk. Deleted or unreachable books will appear
-                here after a library scan.
-              </p>
-            </>
-          ) : (
-            <>
-              <FolderX className="mb-3 h-10 w-10 text-amber-400/80" />
-              <h3 className="text-base font-semibold text-stone-200">No missing audiobooks</h3>
-              <p className="mt-1 max-w-md text-sm text-stone-400">
-                Only individual missing tracks remain in active books. Use the purge button above to
-                clean them up.
-              </p>
-            </>
-          )}
-        </div>
+        booksWithMissingTracks.length > 0 ? null : (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-20 text-center">
+            {orphanedTracksCount === 0 ? (
+              <>
+                <CheckCircle2 className="mb-3 h-10 w-10 theme-accent-2-text opacity-80" />
+                <h3 className="text-base font-semibold text-stone-200">No library issues</h3>
+                <p className="mt-1 max-w-md text-sm text-stone-400">
+                  All indexed audiobooks are present on disk. Deleted or unreachable books will
+                  appear here after a library scan.
+                </p>
+              </>
+            ) : (
+              <>
+                <FolderX className="mb-3 h-10 w-10 text-amber-400/80" />
+                <h3 className="text-base font-semibold text-stone-200">No missing audiobooks</h3>
+                <p className="mt-1 max-w-md text-sm text-stone-400">
+                  Only individual missing tracks remain in active books. Use the purge button above
+                  to clean them up.
+                </p>
+              </>
+            )}
+          </div>
+        )
       ) : filteredBooks.length === 0 ? (
         <div className="rounded-2xl border border-stone-800/80 bg-stone-900/30 py-14 text-center text-sm text-stone-400">
           No missing audiobooks match your search.

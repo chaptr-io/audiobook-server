@@ -205,6 +205,8 @@ export const AudibleMissingBookSchema = z
     sequence: z.string().nullable().optional(),
     releaseDate: z.string().nullable().optional(),
     coverUrl: z.string().nullable().optional(),
+    rating: z.number().nullable().optional(),
+    ratingCount: z.number().int().nonnegative().nullable().optional(),
     ignored: z.boolean().optional(),
   })
   .passthrough()
@@ -524,6 +526,8 @@ export const AudibleSeriesMissingBookSchema = z
     coverUrl: z.string().nullable(),
     publishedDate: z.string().nullable(),
     durationSec: z.number().nonnegative().nullable(),
+    rating: z.number().nullable().optional(),
+    ratingCount: z.number().int().nonnegative().nullable().optional(),
     region: AudibleRegionSchema,
     audibleUrl: z.string(),
   })

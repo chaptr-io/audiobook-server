@@ -326,7 +326,8 @@ export function normalizePreferences(
           .map((item) => ({
             id: item.id,
             visible: item.visible,
-            ...(item.id === 'more_in_progress' && item.allLibraries === true
+            ...((item.id === 'more_in_progress' || item.id === 'up_next_series') &&
+            item.allLibraries === true
               ? { allLibraries: true }
               : {}),
           }))

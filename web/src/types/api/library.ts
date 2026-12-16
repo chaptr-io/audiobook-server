@@ -260,10 +260,27 @@ export interface MissingBookSummary extends BookSummary {
   missingTrackCount: number;
 }
 
+export interface MissingTrackSummary {
+  id: string;
+  relativePath: string;
+  filename: string;
+  durationSec: number;
+  missingAt: string;
+}
+
+export interface BookWithMissingTracks {
+  bookId: string;
+  title: string;
+  author: string | null;
+  coverUrl: string | null;
+  missingTracks: MissingTrackSummary[];
+}
+
 export interface MissingLibraryResponse {
   total: number;
   orphanedTracksCount: number;
   items: MissingBookSummary[];
+  booksWithMissingTracks?: BookWithMissingTracks[];
 }
 
 export interface PreviewBook {
@@ -324,6 +341,8 @@ export interface AudibleMissingBook {
   coverUrl: string | null;
   publishedDate: string | null;
   durationSec: number | null;
+  rating?: number | null;
+  ratingCount?: number | null;
   region: AudibleRegion;
   audibleUrl: string;
 }

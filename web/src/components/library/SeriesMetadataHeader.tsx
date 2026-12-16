@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../../lib/api';
 import {
   copyTextToClipboard,
   type ResolvedClientTarget,
@@ -26,6 +25,7 @@ import {
   useClientFolderPreferences,
 } from '../../lib/client-paths';
 import { formatBytes, formatDurationLong } from '../../lib/format';
+import { computeSeriesRatingStats } from '../../lib/library-display';
 import { LibraryIcon } from '../../lib/library-icons';
 import { libraryPaths } from '../../lib/library-routes';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
@@ -361,19 +361,6 @@ export function SeriesMetadataHeader({
                     ? () => onCancelQuickMatchSeries(detail.id)
                     : undefined
                 }
-                onRefreshRatings={
-                  isAdmin && detail.books.length > 0
-                    ? () => {
-                        void api
-                          .batchRefreshRatings({
-                            bookIds: detail.books.map((b) => b.id),
-                            region: audibleRegion,
-                            scopeLabel: detail.name,
-                          })
-                          .catch(() => {});
-                      }
-                    : undefined
-                }
                 checkingAudible={isAdmin ? checkingAudible : false}
                 audibleChecked={isAdmin ? audibleChecked : false}
                 isOnline={isOnline}
@@ -528,12 +515,12 @@ export function SeriesMetadataHeader({
         <dd className="min-w-0 text-stone-200">{formatDurationLong(detail.totalDurationSec)}</dd>
 
         {(() => {
-          const ratedBooks = detail.books.filter(
-            (b) => typeof b.rating === 'number' && Number.isFinite(b.rating) && b.rating > 0
+          const monitoredMissing = missingBooks.filter((m) => !m.isUnmonitored);
+          const { avgRating, ratedCount } = computeSeriesRatingStats(
+            detail.books,
+            monitoredMissing
           );
-          if (ratedBooks.length === 0) return null;
-          const avgRating =
-            ratedBooks.reduce((sum, b) => sum + (b.rating ?? 0), 0) / ratedBooks.length;
+          if (avgRating === null || ratedCount === 0) return null;
           return (
             <>
               <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
@@ -542,7 +529,7 @@ export function SeriesMetadataHeader({
               <dd className="min-w-0 text-stone-200">
                 <RatingBadge
                   rating={avgRating}
-                  suffix={`across ${ratedBooks.length} ${ratedBooks.length === 1 ? 'book' : 'books'}`}
+                  suffix={`across ${ratedCount} ${ratedCount === 1 ? 'book' : 'books'}`}
                 />
               </dd>
             </>

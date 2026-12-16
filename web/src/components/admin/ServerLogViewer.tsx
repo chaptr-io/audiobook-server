@@ -3,6 +3,8 @@ import {
   Copy,
   Download,
   Info,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   RefreshCw,
@@ -62,6 +64,7 @@ export function ServerLogViewer() {
   const [live, setLive] = useState(true);
   const [autoScroll, setAutoScroll] = useState(true);
   const [wrapLines, setWrapLines] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [clearing, setClearing] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -257,6 +260,25 @@ export function ServerLogViewer() {
 
               <button
                 type="button"
+                title={expanded ? 'Compact log height' : 'Expand log height'}
+                aria-pressed={expanded}
+                onClick={() => setExpanded((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs transition ${
+                  expanded
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                    : 'border-stone-700 bg-stone-900 text-stone-400 hover:bg-stone-800'
+                }`}
+              >
+                {expanded ? (
+                  <Minimize2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">{expanded ? 'Compact' : 'Expand'}</span>
+              </button>
+
+              <button
+                type="button"
                 title="Refresh logs"
                 onClick={() => void fetchInitial()}
                 className="rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-300 transition hover:bg-stone-800"
@@ -401,7 +423,11 @@ export function ServerLogViewer() {
         {/* Terminal Output */}
         <div
           ref={containerRef}
-          className="h-[60dvh] min-h-[300px] overflow-auto rounded-xl border border-stone-800/90 bg-stone-950 font-mono text-xs"
+          className={`${
+            expanded
+              ? 'h-[70dvh] min-h-[420px]'
+              : 'h-[38dvh] min-h-[220px] sm:h-[60dvh] sm:min-h-[300px]'
+          } overflow-auto rounded-xl border border-stone-800/90 bg-stone-950 font-mono text-xs`}
         >
           {loading && entries.length === 0 ? (
             <div className="flex h-full items-center justify-center gap-2 text-stone-400">

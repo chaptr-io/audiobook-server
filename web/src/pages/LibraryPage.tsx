@@ -39,7 +39,9 @@ import {
 import { readStoredAudibleRegion } from '../lib/external-links';
 import { formatDuration, formatPublishedDate } from '../lib/format';
 import {
+  buildCollapsedSeriesCoverBooks,
   compareDisplayEntries,
+  computeSeriesRatingStats,
   getBookSortMetaLine,
   getDisplayEntryAlphaKey,
   getMissingSeriesMetaLine,
@@ -239,6 +241,7 @@ export function LibraryPage({
     filteredMissingBooks,
     groupedMissingSeries,
     selectedType,
+    selectedRating,
     selectedAuthor,
     selectedAuthorId,
     selectedTag,
@@ -258,6 +261,7 @@ export function LibraryPage({
     handleSortChange,
     handleColumnSort,
     typeOptions,
+    ratingOptions,
     authorOptions,
     genreOptions,
     tagOptions,
@@ -532,6 +536,18 @@ export function LibraryPage({
       return filteredBooks.map((book) => ({ kind: 'book', key: book.id, book }));
     }
 
+    const missingBooksBySeriesId = new Map<string, AudibleMissingBook[]>();
+    for (const s of seriesList) {
+      if (s.audibleMissingBooks && s.audibleMissingBooks.length > 0) {
+        const monitored = s.audibleMissingBooks.filter(
+          (b) => !unmonitoredKeys.has(`asin:${b.asin}`)
+        );
+        if (monitored.length > 0) {
+          missingBooksBySeriesId.set(s.id, monitored);
+        }
+      }
+    }
+
     const groups = new Map<string, { id: string | null; name: string; books: BookSummary[] }>();
     const standalone: SingleBookEntry[] = [];
 
@@ -557,10 +573,16 @@ export function LibraryPage({
     const combined: LibraryDisplayEntry[] = [...standalone];
 
     for (const [key, g] of groups.entries()) {
-      // In default "All" view, 1-book series render directly as a book card to avoid an extra click.
+      const missingBooks = g.id ? missingBooksBySeriesId.get(g.id) : undefined;
+      const hasMissingBooks = (missingBooks?.length ?? 0) > 0;
+      // In default "All" view, 1-book series render directly as a book card to avoid an extra click,
+      // unless the series has monitored missing books (so it groups as a series card linking to SeriesDetailView).
       // When explicitly filtered to "Series" or sorting by "Missing Released Books",
       // keep 1-book series as series cards so they link straight to SeriesDetailView.
-      if (g.books.length < 2 && shouldFlattenSingleBookSeries(selectedType, sort)) {
+      if (
+        g.books.length < 2 &&
+        shouldFlattenSingleBookSeries(selectedType, sort, hasMissingBooks)
+      ) {
         const only = g.books[0]!;
         combined.push({ kind: 'book', key: only.id, book: only });
         continue;
@@ -608,6 +630,9 @@ export function LibraryPage({
             ? `${authorList[0]} +${authorList.length - 1}`
             : null;
 
+      const { avgRating, totalRatingCount } = computeSeriesRatingStats(ordered, missingBooks);
+      const coverBooks = buildCollapsedSeriesCoverBooks(ordered, missingBooks);
+
       combined.push({
         kind: 'series',
         key: `series:${key}`,
@@ -615,6 +640,7 @@ export function LibraryPage({
         name: g.name,
         author: authorLabel,
         books: ordered,
+        coverBooks,
         completedCount,
         totalDurationSec,
         totalSizeBytes,
@@ -623,6 +649,8 @@ export function LibraryPage({
         minPublishedKey,
         maxPublishedKey,
         maxLastPlayedKey,
+        avgRating,
+        totalRatingCount,
       });
     }
 
@@ -645,10 +673,12 @@ export function LibraryPage({
     selectedType,
     seriesBookCounts,
     seriesIdByName,
+    seriesList,
     seriesMissingReleasedCounts,
     seriesUpcomingReleaseDates,
     sort,
     sortDir,
+    unmonitoredKeys,
   ]);
 
   useEffect(() => {
@@ -848,6 +878,7 @@ export function LibraryPage({
         hideNarratorFilter={hideNarratorFilter}
         hasSecondaryFilters={hasSecondaryFilters}
         selectedType={selectedType}
+        selectedRating={selectedRating}
         selectedAuthor={selectedAuthor}
         selectedAuthorId={selectedAuthorId}
         selectedGenre={selectedGenre}
@@ -860,6 +891,7 @@ export function LibraryPage({
         statusFilter={statusFilter}
         statusPills={statusPills}
         typeOptions={typeOptions}
+        ratingOptions={ratingOptions}
         authorOptions={authorOptions}
         genreOptions={genreOptions}
         tagOptions={tagOptions}

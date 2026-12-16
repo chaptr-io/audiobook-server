@@ -9,6 +9,7 @@ export type LibrarySort =
   | 'author_last_first'
   | 'series_books'
   | 'missing_released'
+  | 'rating'
   | 'published'
   | 'size'
   | 'duration'
@@ -22,6 +23,7 @@ export const LIBRARY_SORT_DEFAULTS: Record<LibrarySort, SortDirection> = {
   author_last_first: 'asc',
   series_books: 'desc',
   missing_released: 'desc',
+  rating: 'desc',
   published: 'desc',
   size: 'desc',
   duration: 'desc',
@@ -37,6 +39,7 @@ export function isValidLibrarySort(val: string | null): val is LibrarySort {
     val === 'author_last_first' ||
     val === 'series_books' ||
     val === 'missing_released' ||
+    val === 'rating' ||
     val === 'published' ||
     val === 'size' ||
     val === 'duration' ||
@@ -101,6 +104,12 @@ export function buildSeriesBookCountMap(books: readonly BookSummary[]): Map<stri
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
+}
+
+export function getBookRatingValue(book: Pick<BookSummary, 'rating'>): number | null {
+  return typeof book.rating === 'number' && Number.isFinite(book.rating) && book.rating > 0
+    ? book.rating
+    : null;
 }
 
 export function getBookPublishedSortKey(book: BookSummary): string | null {
@@ -246,6 +255,19 @@ export function compareBooks(
     if (seriesCmp !== 0) return seriesCmp;
 
     return compareSeriesSequence(seriesA.sequence, seriesB.sequence, a.title, b.title);
+  }
+
+  if (sort === 'rating') {
+    const ratingA = getBookRatingValue(a);
+    const ratingB = getBookRatingValue(b);
+    if (ratingA === null && ratingB === null) return naturalCompare(a.title, b.title);
+    if (ratingA === null) return 1;
+    if (ratingB === null) return -1;
+    if (ratingA !== ratingB) return (ratingA - ratingB) * mult;
+    const countA = a.ratingCount ?? 0;
+    const countB = b.ratingCount ?? 0;
+    if (countA !== countB) return countB - countA;
+    return naturalCompare(a.title, b.title);
   }
 
   if (sort === 'published') {

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ChevronUp,
   FileText,
+  Info,
   Square,
   X,
 } from 'lucide-react';
@@ -546,6 +547,15 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
     (activeBytesTotal ?? 0) > 0 ||
     (activeBytesTransferred ?? 0) > 0 ||
     (activeBytesPerSec ?? 0) > 0;
+  const [showInfo, setShowInfo] = useState(false);
+  const jobInfoText =
+    job.kind === 'check_series_audible'
+      ? 'Checked Audible for missing books, upcoming releases, and updated ratings for matched owned books in each series.'
+      : job.kind === 'check_authors_audible'
+        ? 'Checked Audible for missing books and upcoming releases by each author.'
+        : job.kind === 'refresh_ratings'
+          ? 'Fetched the latest ratings from Audible (or fallback metadata providers) for each book.'
+          : null;
 
   return (
     <div className={getToastCardClassName(mode)}>
@@ -564,7 +574,28 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
           <div className="flex min-w-0 items-center gap-2">
             <JobIcon kind={job.kind} status={job.status} />
             <div className="min-w-0">
-              <div className="truncate text-xs font-semibold text-stone-100">{titleText}</div>
+              <div className="flex items-center gap-1.5">
+                <span className="truncate text-xs font-semibold text-stone-100">{titleText}</span>
+                {jobInfoText && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowInfo((prev) => !prev);
+                    }}
+                    title={jobInfoText}
+                    aria-label="What this task did"
+                    aria-expanded={showInfo}
+                    className={`shrink-0 rounded p-0.5 transition ${
+                      showInfo
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'text-stone-400 hover:bg-stone-800 hover:text-stone-200'
+                    }`}
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
               {primaryTarget ? (
                 <div
                   className="truncate text-[11px] font-medium text-stone-300"
@@ -739,6 +770,12 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
         </div>
 
         <ToastStartedAt startedAt={job.startedAt} className="mt-1" />
+
+        {showInfo && jobInfoText && (
+          <div className="mt-2 rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1.5 text-[11px] leading-relaxed text-stone-300">
+            {jobInfoText}
+          </div>
+        )}
 
         {job.error && <p className="mt-1.5 text-[11px] text-rose-300">{job.error}</p>}
       </div>

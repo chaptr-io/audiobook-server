@@ -14,6 +14,7 @@ import { formatDuration, formatPublishedDate } from '../../lib/format';
 import type { MissingSeriesBookItem } from '../../lib/series-missing';
 import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { RatingBadge } from '../shared/RatingBadge';
 import { SeriesSequenceBadge } from './BookCard';
 
 interface MissingSeriesBookCardProps {
@@ -104,18 +105,20 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
 
   return (
     <div
-      className={`@container group relative flex h-full flex-col rounded-2xl border border-dashed bg-stone-900/40 transition hover:bg-stone-900/70 ${
+      className={`@container group relative flex h-full flex-col transition ${
         menuOpen ? 'z-30' : ''
-      } ${
-        isUnmonitored
-          ? 'border-stone-700/70 opacity-65 hover:border-stone-500/70 hover:opacity-90'
-          : isUpcoming
-            ? 'border-sky-500/35 hover:border-sky-400/65'
-            : 'border-amber-500/35 hover:border-amber-400/65'
-      }`}
+      } ${isUnmonitored ? 'opacity-65 hover:opacity-90' : ''}`}
     >
       <div className="relative aspect-square w-full">
-        <div className="relative h-full w-full overflow-hidden rounded-t-2xl bg-stone-950/70 theme-card-elevation">
+        <div
+          className={`relative h-full w-full overflow-hidden border border-dashed bg-stone-950/70 theme-card-elevation transition ${
+            isUnmonitored
+              ? 'border-stone-700/70 group-hover:border-stone-500/70'
+              : isUpcoming
+                ? 'border-sky-500/45 group-hover:border-sky-400/75'
+                : 'border-amber-500/45 group-hover:border-amber-400/75'
+          }`}
+        >
           {seriesHref ? (
             <Link to={seriesHref} className="block h-full w-full" aria-label={item.title}>
               {coverContent}
@@ -235,12 +238,12 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 p-2 @[160px]:p-2.5">
-        <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 pt-2">
+        <div className="flex min-w-0 flex-col">
           {seriesHref ? (
             <Link
               to={seriesHref}
-              className="line-clamp-2 text-xs font-semibold leading-snug text-stone-200 transition hover:text-amber-200 @[160px]:text-sm"
+              className="line-clamp-2 text-xs font-medium leading-snug text-stone-100 transition hover:text-amber-200 @[160px]:text-sm"
               title={item.title}
             >
               {item.title}
@@ -250,67 +253,81 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
               href={item.audibleUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="line-clamp-2 text-xs font-semibold leading-snug text-stone-200 transition hover:text-amber-200 @[160px]:text-sm"
+              className="line-clamp-2 text-xs font-medium leading-snug text-stone-100 transition hover:text-amber-200 @[160px]:text-sm"
               title={item.title}
             >
               {item.title}
             </a>
           )}
+          {item.authorLabel && (
+            <p
+              className="mt-0.5 line-clamp-1 text-[11px] text-stone-400 @[160px]:text-xs"
+              title={item.authorLabel}
+            >
+              {item.authorLabel}
+            </p>
+          )}
           {seriesName && seriesHref ? (
             <Link
               to={seriesHref}
-              className="truncate text-[11px] font-medium text-amber-400/85 transition hover:text-amber-300"
+              className="mt-0.5 truncate text-[11px] font-medium text-amber-400/85 transition hover:text-amber-300"
               title={seriesName}
             >
               {seriesName}
             </Link>
           ) : seriesName ? (
-            <p className="truncate text-[11px] font-medium text-amber-400/85" title={seriesName}>
+            <p
+              className="mt-0.5 truncate text-[11px] font-medium text-amber-400/85"
+              title={seriesName}
+            >
               {seriesName}
             </p>
           ) : null}
-        </div>
-        <div className="flex items-center justify-between gap-1.5">
-          <p
-            className="min-w-0 flex-1 truncate text-[11px] text-stone-400"
-            title={
-              metaLine ||
-              item.authorLabel ||
-              (isUpcoming ? 'Upcoming release' : 'Missing from series')
-            }
-          >
-            {metaLine ||
-              item.authorLabel ||
-              (isUpcoming ? 'Upcoming release' : 'Missing from series')}
-          </p>
-          {onToggleUnmonitor && (
-            <button
-              type="button"
-              onClick={() =>
-                onToggleUnmonitor(item, {
-                  seriesId: seriesId ?? null,
-                  seriesName: seriesName ?? null,
-                })
-              }
-              disabled={togglingUnmonitor}
-              aria-label={isUnmonitored ? `Re-monitor ${item.title}` : `Unmonitor ${item.title}`}
-              title={isUnmonitored ? 'Re-monitor this missing book' : 'Unmonitor this missing book'}
-              className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50 ${
-                isUnmonitored
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
-                  : 'border-stone-700/70 bg-stone-900/80 text-stone-400 hover:border-stone-500 hover:bg-stone-800 hover:text-stone-100'
-              }`}
-            >
-              {togglingUnmonitor ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : isUnmonitored ? (
-                <Eye className="h-3.5 w-3.5" />
-              ) : (
-                <EyeOff className="h-3.5 w-3.5" />
-              )}
-            </button>
+          {item.rating != null && item.rating > 0 && (
+            <div className="mt-0.5">
+              <RatingBadge rating={item.rating} ratingCount={item.ratingCount} compact />
+            </div>
           )}
         </div>
+        {(metaLine || onToggleUnmonitor) && (
+          <div className="flex items-center justify-between gap-1.5">
+            <p
+              className="min-w-0 flex-1 truncate text-[11px] text-stone-400"
+              title={metaLine || (isUpcoming ? 'Upcoming release' : 'Missing from series')}
+            >
+              {metaLine}
+            </p>
+            {onToggleUnmonitor && (
+              <button
+                type="button"
+                onClick={() =>
+                  onToggleUnmonitor(item, {
+                    seriesId: seriesId ?? null,
+                    seriesName: seriesName ?? null,
+                  })
+                }
+                disabled={togglingUnmonitor}
+                aria-label={isUnmonitored ? `Re-monitor ${item.title}` : `Unmonitor ${item.title}`}
+                title={
+                  isUnmonitored ? 'Re-monitor this missing book' : 'Unmonitor this missing book'
+                }
+                className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50 ${
+                  isUnmonitored
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
+                    : 'border-stone-700/70 bg-stone-900/80 text-stone-400 hover:border-stone-500 hover:bg-stone-800 hover:text-stone-100'
+                }`}
+              >
+                {togglingUnmonitor ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : isUnmonitored ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

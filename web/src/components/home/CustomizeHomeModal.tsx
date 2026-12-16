@@ -15,6 +15,7 @@ import {
 import { type PointerEvent, useMemo, useRef, useState } from 'react';
 import {
   getDefaultHomeLayout,
+  HOME_ALL_LIBRARIES_SECTION_IDS,
   HOME_BUILTIN_SECTIONS,
   makeCollectionSectionId,
   moveHomeSection,
@@ -271,12 +272,16 @@ export function CustomizeHomeModal({
                       {subtitle && (
                         <p className="truncate text-[11px] text-stone-500">{subtitle}</p>
                       )}
-                      {item.id === 'more_in_progress' && (
+                      {HOME_ALL_LIBRARIES_SECTION_IDS.has(item.id) && (
                         <button
                           type="button"
                           onClick={() => handleToggleAllLibraries(index)}
                           aria-pressed={Boolean(item.allLibraries)}
-                          title="Show in-progress audiobooks from all libraries instead of only the current library"
+                          title={
+                            item.id === 'up_next_series'
+                              ? 'Show up next series books from all libraries instead of only the current library'
+                              : 'Show in-progress audiobooks from all libraries instead of only the current library'
+                          }
                           className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
                             item.allLibraries
                               ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'

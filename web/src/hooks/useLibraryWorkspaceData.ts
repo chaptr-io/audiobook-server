@@ -27,6 +27,7 @@ import type {
   AuthorSummary,
   BatchJob,
   BookSummary,
+  BookWithMissingTracks,
   EmbedJob,
   LibrarySummary,
   MissingBookSummary,
@@ -148,6 +149,7 @@ export function useLibraryWorkspaceData({
   );
   const [missingBooks, setMissingBooks] = useState<MissingBookSummary[]>([]);
   const [orphanedMissingTracks, setOrphanedMissingTracks] = useState(0);
+  const [booksWithMissingTracks, setBooksWithMissingTracks] = useState<BookWithMissingTracks[]>([]);
   const [loadedLibraryId, setLoadedLibraryId] = useState<string | null>(
     () => initialHomeSnapshot?.libraryId ?? null
   );
@@ -457,11 +459,13 @@ export function useLibraryWorkspaceData({
             if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
             setMissingBooks(missingRes.items);
             setOrphanedMissingTracks(missingRes.orphanedTracksCount);
+            setBooksWithMissingTracks(missingRes.booksWithMissingTracks ?? []);
           })
           .catch(() => {});
       } else {
         setMissingBooks([]);
         setOrphanedMissingTracks(0);
+        setBooksWithMissingTracks([]);
       }
     } catch (err) {
       if (
@@ -764,6 +768,7 @@ export function useLibraryWorkspaceData({
     setNarratorsList,
     missingBooks,
     orphanedMissingTracks,
+    booksWithMissingTracks,
     loadedLibraryId,
     hasFullLibraryData,
     startupReady,

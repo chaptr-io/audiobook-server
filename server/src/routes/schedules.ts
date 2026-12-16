@@ -7,6 +7,7 @@ import type { AppDependencies, HonoEnv } from '../types';
 const TaskTypeSchema = z.enum([
   'library_scan',
   'audible_series_check',
+  'audible_series_and_ratings',
   'loudness_analysis',
   'refresh_ratings',
   'recycle_bin_purge',

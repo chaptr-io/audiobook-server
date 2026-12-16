@@ -52,7 +52,8 @@ cmd_help() {
 Usage: ./dev <command> [args...]
 
 Verification & Builds (uses fast `docker compose exec -T` when containers are up):
-  check [--all] [--build] [--no-tests] [--base <ref>] Smart check for changed stacks (or --all) + version sync
+  check [--api|--web|--android|--all] [--build] [--no-tests] [--base <ref>]
+                                 Smart check for changed stacks (or scoped flags) + version sync
   test [api|web|android|all]     Run unit tests (default: all)
   e2e                            Run Playwright browser E2E smoke tests against prod image
   lint [api|web|all]             Run Biome lint & format check (default: all)
@@ -534,11 +535,18 @@ cmd_check() {
   local run_all=0
   local run_build=0
   local run_tests=1
+  local explicit_scope=0
+  local check_server=0
+  local check_web=0
+  local check_android=0
   local base_ref=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --all) run_all=1; shift ;;
+      --api|--server) explicit_scope=1; check_server=1; shift ;;
+      --web) explicit_scope=1; check_web=1; shift ;;
+      --android) explicit_scope=1; check_android=1; shift ;;
       --build) run_build=1; shift ;;
       --no-tests) run_tests=0; shift ;;
       --base)
@@ -553,15 +561,11 @@ cmd_check() {
     esac
   done
 
-  local check_server=0
-  local check_web=0
-  local check_android=0
-
   if [[ $run_all -eq 1 ]]; then
     check_server=1
     check_web=1
     check_android=1
-  else
+  elif [[ $explicit_scope -eq 0 ]]; then
     local changed=""
     if [[ -n "$base_ref" ]]; then
       changed="$(git diff --name-only "$base_ref"...HEAD 2>/dev/null || git diff --name-only "$base_ref" 2>/dev/null || true)"

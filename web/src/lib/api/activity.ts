@@ -45,6 +45,7 @@ export interface AdminHistoryQuery {
   q?: string;
   limit?: number;
   offset?: number;
+  includeMeta?: boolean;
 }
 
 export interface ClientActivityPayload {
@@ -166,6 +167,7 @@ export const activityApi = {
     if (params.q) qs.set('q', params.q);
     if (typeof params.limit === 'number') qs.set('limit', String(params.limit));
     if (typeof params.offset === 'number') qs.set('offset', String(params.offset));
+    if (params.includeMeta === false) qs.set('includeMeta', 'false');
     const query = qs.toString();
     return apiRequest<AdminHistoryResponse>(`/api/admin/history${query ? `?${query}` : ''}`);
   },

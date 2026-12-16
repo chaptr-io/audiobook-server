@@ -237,7 +237,7 @@ const AuthorGridCard = memo(function AuthorGridCard({
 
         {/* Subtle listening progress bar */}
         {author.completedCount > 0 && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80 @[180px]:h-1.5">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-0.5 bg-stone-950/80 @[180px]:h-1">
             <div
               className={`h-full transition-all ${pct === 100 ? 'bg-emerald-500' : 'bg-amber-400'}`}
               style={{ width: `${pct}%` }}

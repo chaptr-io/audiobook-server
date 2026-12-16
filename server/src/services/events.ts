@@ -383,6 +383,7 @@ export class EventBus {
   }
 
   emitScanProgress(progress: ScanProgressState): void {
+    if (this.listeners.size === 0) return;
     this.emit({
       type: 'scan_progress',
       progress: {
@@ -403,6 +404,7 @@ export class EventBus {
   }
 
   emitScanBooks(payload: ScanBooksPayload): void {
+    if (this.listeners.size === 0) return;
     this.emit({
       type: 'scan_books',
       payload: {
@@ -414,10 +416,12 @@ export class EventBus {
   }
 
   emitEmbedProgress(job: EmbedJobState): void {
+    if (this.listeners.size === 0) return;
     this.emit({ type: 'embed_progress', job: { ...job } });
   }
 
   emitBatchProgress(job: BatchJobState): void {
+    if (this.listeners.size === 0) return;
     const isLive = job.status === 'running' || job.status === 'cancelling';
     const resultsSlice =
       isLive && job.results.length > MAX_LIVE_BATCH_RESULTS

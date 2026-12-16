@@ -67,6 +67,11 @@ export const HOME_BUILTIN_SECTIONS: readonly HomeBuiltinSectionMeta[] = [
 
 export const HOME_BUILTIN_SECTION_IDS = new Set<string>(HOME_BUILTIN_SECTIONS.map((s) => s.id));
 
+export const HOME_ALL_LIBRARIES_SECTION_IDS = new Set<string>([
+  'more_in_progress',
+  'up_next_series',
+]);
+
 const COLLECTION_PREFIX = 'collection:';
 
 export function makeCollectionSectionId(collectionId: string): string {
@@ -118,7 +123,7 @@ export function resolveHomeLayout(
     } else if (HOME_BUILTIN_SECTION_IDS.has(item.id)) {
       seen.add(item.id);
       const entry: HomeSectionItem = { id: item.id, visible: Boolean(item.visible) };
-      if (item.id === 'more_in_progress' && item.allLibraries === true) {
+      if (HOME_ALL_LIBRARIES_SECTION_IDS.has(item.id) && item.allLibraries === true) {
         entry.allLibraries = true;
       }
       resolved.push(entry);

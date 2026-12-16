@@ -151,4 +151,20 @@ describe('library sort: progress', () => {
     const asc = [...books].sort((a, b) => compareBooks(a, b, 'progress', 'asc'));
     expect(asc.map((b) => b.id)).toEqual(['unread', 'quarter', 'half', 'done']);
   });
+
+  it('sorts by star rating with unrated books last and ratingCount tie-breaking', () => {
+    const books = [
+      makeBook({ id: 'unrated', title: 'A Unrated Book', rating: null, ratingCount: null }),
+      makeBook({ id: 'low', title: 'Low Rated', rating: 3.4, ratingCount: 120 }),
+      makeBook({ id: 'high-few', title: 'High Few Reviews', rating: 4.8, ratingCount: 25 }),
+      makeBook({ id: 'high-many', title: 'High Many Reviews', rating: 4.8, ratingCount: 1500 }),
+      makeBook({ id: 'zero', title: 'Zero Rating', rating: 0, ratingCount: 0 }),
+    ];
+
+    const desc = [...books].sort((a, b) => compareBooks(a, b, 'rating', 'desc'));
+    expect(desc.map((b) => b.id)).toEqual(['high-many', 'high-few', 'low', 'unrated', 'zero']);
+
+    const asc = [...books].sort((a, b) => compareBooks(a, b, 'rating', 'asc'));
+    expect(asc.map((b) => b.id)).toEqual(['low', 'high-many', 'high-few', 'unrated', 'zero']);
+  });
 });

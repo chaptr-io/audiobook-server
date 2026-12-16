@@ -75,4 +75,17 @@ describe('home-layout helpers', () => {
     expect(parseCollectionSectionId('hero')).toBeNull();
     expect(parseCollectionSectionId('collection:')).toBeNull();
   });
+
+  it('preserves allLibraries only on more_in_progress and up_next_series', () => {
+    const resolved = resolveHomeLayout([
+      { id: 'more_in_progress', visible: true, allLibraries: true },
+      { id: 'up_next_series', visible: true, allLibraries: true },
+      { id: 'recently_added', visible: true, allLibraries: true },
+    ]);
+
+    const byId = new Map(resolved.map((item) => [item.id, item]));
+    expect(byId.get('more_in_progress')?.allLibraries).toBe(true);
+    expect(byId.get('up_next_series')?.allLibraries).toBe(true);
+    expect(byId.get('recently_added')?.allLibraries).toBeUndefined();
+  });
 });

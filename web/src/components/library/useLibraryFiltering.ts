@@ -12,9 +12,14 @@ import {
   hasAnyPersistedLibraryFilters,
   hasExplicitLibraryFilterParams,
   isLibraryFilterQueryKey,
+  isValidLibraryRatingFilter,
   isValidLibraryStatusFilter,
+  LIBRARY_RATING_LABELS,
+  LIBRARY_RATING_ORDER,
+  type LibraryRatingFilter,
   type LibraryStatusFilter,
   loadPersistedLibraryFilters,
+  matchesBookRatingFilter,
   savePersistedLibraryFilters,
 } from '../../lib/library-filters';
 import type { libraryPaths } from '../../lib/library-routes';
@@ -262,6 +267,10 @@ export function useLibraryFiltering({
   // URL-synced filters & sort
   const typeParam = effectiveSearchParams.get('type');
   const selectedType: LibraryTypeFilter = isValidLibraryTypeFilter(typeParam) ? typeParam : 'all';
+  const ratingParam = effectiveSearchParams.get('rating');
+  const selectedRating: LibraryRatingFilter = isValidLibraryRatingFilter(ratingParam)
+    ? ratingParam
+    : '';
   const selectedAuthor = hideAuthorFilter ? '' : (effectiveSearchParams.get('author') ?? '');
   const selectedTag = effectiveSearchParams.get('tag') ?? '';
   const selectedGenre = effectiveSearchParams.get('genre') ?? '';
@@ -434,6 +443,7 @@ export function useLibraryFiltering({
   // Facet counts computed across all library books
   const {
     typeOptions,
+    ratingOptions,
     authorOptions,
     authorIdByName,
     genreOptions,
@@ -452,6 +462,14 @@ export function useLibraryFiltering({
     const narratorMap = new Map<string, { label: string; count: number }>();
     const distinctSeriesKeys = new Set<string>();
     let standaloneCount = 0;
+    const ratingCounts: Record<Exclude<LibraryRatingFilter, ''>, number> = {
+      '4.5_plus': 0,
+      '4_plus': 0,
+      '3.5_plus': 0,
+      '3_plus': 0,
+      below_3: 0,
+      unrated: 0,
+    };
     let matchedCount = 0;
     let unmatchedCount = 0;
     let organizedCount = 0;
@@ -546,6 +564,9 @@ export function useLibraryFiltering({
       if (b.narrators.length === 0 && !b.narrator?.trim()) noNarrator++;
       if (b.genres.length === 0) noGenres++;
       if ((b.chapterCount ?? 0) === 0) noChapters++;
+      for (const bucket of LIBRARY_RATING_ORDER) {
+        if (matchesBookRatingFilter(b, bucket)) ratingCounts[bucket]++;
+      }
     }
 
     const toSortedList = (m: Map<string, { label: string; count: number }>): FilterOptionCount[] =>
@@ -566,6 +587,11 @@ export function useLibraryFiltering({
           count: standaloneCount,
         },
       ],
+      ratingOptions: LIBRARY_RATING_ORDER.map((value) => ({
+        value,
+        label: LIBRARY_RATING_LABELS[value],
+        count: ratingCounts[value],
+      })),
       authorOptions: toSortedList(authorMap),
       authorIdByName: authorIds,
       genreOptions: toSortedList(genreMap),
@@ -742,6 +768,9 @@ export function useLibraryFiltering({
         if (selectedType === 'series' && !hasSeries) return false;
         if (selectedType === 'standalone' && hasSeries) return false;
       }
+      if (selectedRating && !matchesBookRatingFilter(b, selectedRating)) {
+        return false;
+      }
       if (targetAuthor) {
         const matchesRel = b.authors.some((a) => a.name.trim().toLowerCase() === targetAuthor);
         const matchesLegacy = (b.author ?? '').trim().toLowerCase() === targetAuthor;
@@ -790,6 +819,7 @@ export function useLibraryFiltering({
     selectedMatch,
     selectedNarrator,
     selectedOrganization,
+    selectedRating,
     selectedTag,
     selectedType,
     seriesIssueSets,
@@ -946,6 +976,7 @@ export function useLibraryFiltering({
 
   const hasSecondaryFilters = Boolean(
     selectedType !== 'all' ||
+      selectedRating ||
       selectedAuthor ||
       selectedGenre ||
       selectedTag ||
@@ -985,6 +1016,7 @@ export function useLibraryFiltering({
     groupedMissingSeries,
     // URL-synced filters & sort
     selectedType,
+    selectedRating,
     selectedAuthor,
     selectedAuthorId,
     selectedTag,
@@ -1008,6 +1040,7 @@ export function useLibraryFiltering({
     // Facet options & counts
     seriesIssueSets,
     typeOptions,
+    ratingOptions,
     authorOptions,
     genreOptions,
     tagOptions,

@@ -178,8 +178,17 @@ export function HistoryPage() {
           q: qParam || undefined,
           limit: PAGE_SIZE,
           offset,
+          includeMeta: !append,
         });
-        setData(res);
+        setData((prev) =>
+          append && prev
+            ? {
+                ...res,
+                categoryCounts: prev.categoryCounts,
+                actors: prev.actors,
+              }
+            : res
+        );
         setEntries((prev) => (append ? [...prev, ...res.entries] : res.entries));
       } catch (err) {
         if (!silent) setError(err instanceof Error ? err.message : 'Failed to load history');

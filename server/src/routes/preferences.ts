@@ -105,7 +105,7 @@ function normalizeHomeLayout(raw: unknown): HomeSectionItem[] | null {
       id,
       visible: typeof rec.visible === 'boolean' ? rec.visible : true,
     };
-    if (id === 'more_in_progress' && rec.allLibraries === true) {
+    if ((id === 'more_in_progress' || id === 'up_next_series') && rec.allLibraries === true) {
       entry.allLibraries = true;
     }
     result.push(entry);

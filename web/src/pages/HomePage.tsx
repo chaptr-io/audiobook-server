@@ -41,9 +41,11 @@ import { api } from '../lib/api';
 import { formatDuration, formatRelativeTime } from '../lib/format';
 import {
   readCachedHomeAllInProgress,
+  readCachedHomeAllUpNext,
   readCachedHomeCollections,
   readCachedHomeStats,
   writeCachedHomeAllInProgress,
+  writeCachedHomeAllUpNext,
   writeCachedHomeCollections,
   writeCachedHomeStats,
 } from '../lib/home-cache';
@@ -60,6 +62,7 @@ import { libraryPaths } from '../lib/library-routes';
 import { getBookProgressMetrics } from '../lib/progress';
 import { collectUpcomingSeriesReleases, getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { getBookLastPlayedKey } from '../lib/sort';
+import { computeUpNextInSeries, type UpNextSeriesBook } from '../lib/up-next';
 import { useAdaptiveRowLabel } from '../lib/useAdaptiveRowLabel';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import type {
@@ -188,6 +191,13 @@ export function HomePage({
   const [allLibrariesInProgressBooks, setAllLibrariesInProgressBooks] = useState<
     BookSummary[] | undefined
   >(() => readCachedHomeAllInProgress());
+  const [allLibrariesUpNext, setAllLibrariesUpNext] = useState<UpNextSeriesBook[] | undefined>(() =>
+    readCachedHomeAllUpNext()
+  );
+  const allLibrariesUpNextCatalogRef = useRef<{
+    books: BookSummary[];
+    series: SeriesSummary[];
+  } | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const headerRowRef = useRef<HTMLDivElement | null>(null);
   const headerLeftRef = useRef<HTMLDivElement | null>(null);
@@ -273,6 +283,7 @@ export function HomePage({
   const {
     resolvedLayout,
     moreInProgressAllLibraries,
+    upNextAllLibraries,
     collectionsById,
     pinnedCollectionBooksMap,
     heroBook,
@@ -298,6 +309,7 @@ export function HomePage({
     isPlaying,
     seriesShuffleSeed,
     allLibrariesInProgressBooks,
+    allLibrariesUpNext,
   });
 
   useEffect(() => {
@@ -338,6 +350,52 @@ export function HomePage({
       controller.abort();
     };
   }, [moreInProgressAllLibraries, refreshKey, startupReady, activeBookId]);
+
+  useEffect(() => {
+    if (!upNextAllLibraries) return;
+    return subscribeProgress((updated) => {
+      const catalog = allLibrariesUpNextCatalogRef.current;
+      if (!catalog) return;
+      const nextBooks = catalog.books.map((b) =>
+        b.id === updated.bookId ? { ...b, progress: updated } : b
+      );
+      allLibrariesUpNextCatalogRef.current = { ...catalog, books: nextBooks };
+      const byId = new Map<string, BookSummary>();
+      for (const b of nextBooks) byId.set(b.id, b);
+      const computed = computeUpNextInSeries(catalog.series, byId);
+      setAllLibrariesUpNext(computed);
+      writeCachedHomeAllUpNext(computed);
+    });
+  }, [upNextAllLibraries, subscribeProgress]);
+
+  useEffect(() => {
+    if (!upNextAllLibraries || !startupReady) return;
+    let active = true;
+    const controller = new AbortController();
+    Promise.all([
+      api.listAllBooks({ includeOrgStatus: false }, controller.signal),
+      api.listSeries(undefined, undefined, controller.signal),
+    ])
+      .then(([booksRes, seriesRes]) => {
+        if (!active) return;
+        allLibrariesUpNextCatalogRef.current = {
+          books: booksRes.items,
+          series: seriesRes.items,
+        };
+        const byId = new Map<string, BookSummary>();
+        for (const b of booksRes.items) byId.set(b.id, b);
+        const computed = computeUpNextInSeries(seriesRes.items, byId);
+        setAllLibrariesUpNext(computed);
+        writeCachedHomeAllUpNext(computed);
+      })
+      .catch(() => {
+        // Keep previous cross-library Up Next list on transient network errors
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [upNextAllLibraries, refreshKey, startupReady, activeBookId]);
 
   useEffect(() => {
     onVisibleBooksChange(homeVisibleBooks);
@@ -526,6 +584,11 @@ export function HomePage({
                 <span className="sm:hidden">Up Next</span>
                 <span className="hidden sm:inline">Up Next in Your Series</span>
               </h2>
+              {upNextAllLibraries && (
+                <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                  All libraries
+                </span>
+              )}
             </div>
           }
           itemCount={upNextInSeries.length}

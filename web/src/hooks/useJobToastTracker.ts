@@ -56,6 +56,23 @@ interface UseJobToastTrackerOptions {
   onInboxCountChanged: (nextCount?: number) => void;
 }
 
+const MAX_TRACKED_BATCH_JOBS = 20;
+
+function capBatchJobs(jobs: BatchJob[]): BatchJob[] {
+  if (jobs.length <= MAX_TRACKED_BATCH_JOBS) return jobs;
+  const running: BatchJob[] = [];
+  const finished: BatchJob[] = [];
+  for (const job of jobs) {
+    if (isBatchJobRunning(job.status)) {
+      running.push(job);
+    } else {
+      finished.push(job);
+    }
+  }
+  const remainingSlots = Math.max(0, MAX_TRACKED_BATCH_JOBS - running.length);
+  return [...running, ...finished.slice(0, remainingSlots)];
+}
+
 export function useJobToastTracker({
   userId,
   isAdmin,
@@ -125,7 +142,7 @@ export function useJobToastTracker({
       setBatchJobs((prev) => {
         const existing = prev.find((j) => j.jobId === incoming.jobId);
         if (!existing) {
-          return [incoming, ...prev];
+          return capBatchJobs([incoming, ...prev]);
         }
         const merged = mergeBatchJobUpdate(existing, incoming);
         if (merged === existing) {
@@ -300,7 +317,11 @@ export function useJobToastTracker({
       });
   }, [bumpRefreshKey, isAdmin, loadAllRef, loadLibrariesRef]);
 
+  const lastEmbedProgressSseAtRef = useRef<number>(0);
+  const embedRefreshInFlightRef = useRef<boolean>(false);
+
   const upsertEmbedJob = useCallback((incoming: EmbedJob) => {
+    lastEmbedProgressSseAtRef.current = Date.now();
     setEmbedJobs((prev) => {
       const existing = prev[incoming.bookId];
       if (existing && existing.jobId === incoming.jobId) {
@@ -349,19 +370,24 @@ export function useJobToastTracker({
   runningEmbedBookIdsRef.current = runningEmbedBookIds;
 
   const refreshRunningEmbedJobs = useCallback(() => {
-    if (!isAdmin) return;
+    if (!isAdmin || embedRefreshInFlightRef.current) return;
     const ids = runningEmbedBookIdsRef.current;
     if (ids.length === 0) return;
-    for (const id of ids) {
-      void api
-        .getEmbedStatus(id)
-        .then((res) => {
-          if (res.job) upsertEmbedJob(res.job);
-        })
-        .catch(() => {
-          // ignore
-        });
-    }
+    embedRefreshInFlightRef.current = true;
+    void Promise.allSettled(
+      ids.map((id) =>
+        api
+          .getEmbedStatus(id)
+          .then((res) => {
+            if (res.job) upsertEmbedJob(res.job);
+          })
+          .catch(() => {
+            // ignore
+          })
+      )
+    ).finally(() => {
+      embedRefreshInFlightRef.current = false;
+    });
   }, [isAdmin, upsertEmbedJob]);
 
   const visibleStandaloneEmbeds = useMemo(
@@ -442,32 +468,69 @@ export function useJobToastTracker({
     restoreUploadState(persisted.upload);
   }, [restoreUploadState, userId]);
 
-  useEffect(() => {
-    if (skipNextPersistSaveRef.current) {
-      skipNextPersistSaveRef.current = false;
-      return;
-    }
-    if (activePersistedUserIdRef.current !== userId) return;
-    savePersistedToastState(
-      userId,
-      extractPersistedToastState({
-        batchJobs,
-        scans: scanProgressList,
-        embeds: visibleStandaloneEmbeds,
-        trackedDownloadIds,
-        downloadSummary: downloadToastSummary,
-        uploadSummary: uploadToastSummary,
-      })
-    );
+  // Compute a lightweight signature of only persistable (finished/structural) toast state
+  // so live 200ms progress ticks never trigger synchronous JSON.stringify + localStorage writes.
+  const persistedToastSignature = useMemo(() => {
+    const finishedBatchSig = batchJobs
+      .filter((j) => !isBatchJobRunning(j.status))
+      .map(
+        (j) =>
+          `${j.jobId}:${j.status}:${j.completedBooks}:${j.succeededCount}:${j.failedCount}:${j.results?.length ?? 0}`
+      )
+      .join('|');
+    const finishedScanSig = scanProgressList
+      .filter((s) => !isScanRunning(s.phase))
+      .map(
+        (s) =>
+          `${s.runId}:${s.phase}:${s.booksAdded}:${s.booksUpdated}:${s.booksMissing}:${s.changedBooks?.length ?? 0}`
+      )
+      .join('|');
+    const finishedEmbedSig = visibleStandaloneEmbeds
+      .filter((e) => e.status !== 'running')
+      .map((e) => `${e.jobId}:${e.status}`)
+      .join('|');
+    const downloadSig = downloadToastSummary
+      ? `${downloadToastSummary.isRunning ? 'r' : 'd'}:${downloadToastSummary.totalCount}:${downloadToastSummary.completedCount}:${downloadToastSummary.failedCount}:${downloadToastSummary.items.map((i) => `${i.bookId}:${i.status}`).join(',')}`
+      : '';
+    const uploadSig =
+      uploadToastSummary && !uploadToastSummary.isRunning
+        ? `${uploadToastSummary.isCancelled ? 'c' : 'd'}:${uploadToastSummary.totalCount}:${uploadToastSummary.completedCount}:${uploadToastSummary.failedCount}:${uploadToastSummary.cancelledCount}`
+        : '';
+    return `${finishedBatchSig}#${finishedScanSig}#${finishedEmbedSig}#${trackedDownloadIds.join(',')}#${downloadSig}#${uploadSig}`;
   }, [
     batchJobs,
     downloadToastSummary,
     scanProgressList,
     trackedDownloadIds,
     uploadToastSummary,
-    userId,
     visibleStandaloneEmbeds,
   ]);
+
+  const latestPersistInputsRef = useRef({
+    batchJobs,
+    scans: scanProgressList,
+    embeds: visibleStandaloneEmbeds,
+    trackedDownloadIds,
+    downloadSummary: downloadToastSummary,
+    uploadSummary: uploadToastSummary,
+  });
+  latestPersistInputsRef.current = {
+    batchJobs,
+    scans: scanProgressList,
+    embeds: visibleStandaloneEmbeds,
+    trackedDownloadIds,
+    downloadSummary: downloadToastSummary,
+    uploadSummary: uploadToastSummary,
+  };
+
+  useEffect(() => {
+    if (skipNextPersistSaveRef.current) {
+      skipNextPersistSaveRef.current = false;
+      return;
+    }
+    if (activePersistedUserIdRef.current !== userId) return;
+    savePersistedToastState(userId, extractPersistedToastState(latestPersistInputsRef.current));
+  }, [persistedToastSignature, userId]);
 
   // Report completed/failed/cancelled client-side download & upload toast outcomes to server history
   const prevDownloadRunningRef = useRef(false);
@@ -746,14 +809,18 @@ export function useJobToastTracker({
   );
 
   // Lightweight fallback poll ONLY while one or more embed jobs are actively running
-  // (keeps global progress smooth even if a proxy or network blip interrupts SSE)
+  // and SSE is disconnected or has not delivered embed_progress recently.
   useEffect(() => {
     if (!isAdmin || !runningEmbedBookIdsKey) return;
     const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (liveConnectedRef.current && Date.now() - lastEmbedProgressSseAtRef.current < 1500) {
+        return;
+      }
       refreshRunningEmbedJobs();
     }, 1500);
     return () => window.clearInterval(id);
-  }, [isAdmin, refreshRunningEmbedJobs, runningEmbedBookIdsKey]);
+  }, [isAdmin, liveConnectedRef, refreshRunningEmbedJobs, runningEmbedBookIdsKey]);
 
   const runningServerBatchJobIdsKey = useMemo(
     () =>
@@ -817,7 +884,7 @@ export function useJobToastTracker({
         if (running.length > 0) {
           setBatchJobs((prev) => {
             const existingIds = new Set(prev.map((j) => j.jobId));
-            return [...running.filter((j) => !existingIds.has(j.jobId)), ...prev];
+            return capBatchJobs([...running.filter((j) => !existingIds.has(j.jobId)), ...prev]);
           });
         }
       })

@@ -29,6 +29,7 @@ import type {
   AuthorSummary,
   BatchJob,
   BookSummary,
+  BookWithMissingTracks,
   EmbedJob,
   LibrarySummary,
   MissingBookSummary,
@@ -103,6 +104,7 @@ export interface WorkspaceRoutesProps {
   narratorsList: NarratorSummary[];
   missingBooks: MissingBookSummary[];
   orphanedMissingTracks: number;
+  booksWithMissingTracks: BookWithMissingTracks[];
   isAdmin: boolean;
   user: User | null;
   coverVersions: Record<string, number>;
@@ -189,6 +191,7 @@ export function WorkspaceRoutes({
   narratorsList,
   missingBooks,
   orphanedMissingTracks,
+  booksWithMissingTracks,
   isAdmin,
   user,
   coverVersions,
@@ -531,6 +534,7 @@ export function WorkspaceRoutes({
               libraryName={activeLibrary?.name}
               books={missingBooks}
               orphanedTracksCount={orphanedMissingTracks}
+              booksWithMissingTracks={booksWithMissingTracks}
               search=""
               coverVersions={coverVersions}
               onLibraryChanged={onLibraryChanged}

@@ -402,6 +402,90 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     expect(afterList.items[0]!.id).toBe(missingTwo.id);
   });
 
+  it('auto-prunes replaced tracks when multi-file book is externally merged into a single file', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const adminHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+
+    const bookDir = join(ctx.audiobooksDir, 'MergedBook');
+    const part1 = join(bookDir, '01.mp3');
+    const part2 = join(bookDir, '02.mp3');
+    await createMp3Fixture(part1, { durationSec: 2.0, frequency: 440, album: 'Merged Book' });
+    await createMp3Fixture(part2, { durationSec: 2.0, frequency: 520, album: 'Merged Book' });
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers: adminHeaders });
+
+    // Simulate external merge: replace the two 2s files with one 4s file
+    rmSync(part1);
+    rmSync(part2);
+    await createMp3Fixture(join(bookDir, 'MergedBook.mp3'), {
+      durationSec: 4.0,
+      frequency: 480,
+      album: 'Merged Book',
+    });
+
+    const rescanRes = await ctx.app.request('/api/admin/scan', {
+      method: 'POST',
+      headers: adminHeaders,
+    });
+    expect(rescanRes.status).toBe(200);
+
+    const missingRes = await ctx.app.request('/api/admin/library/missing', {
+      headers: adminHeaders,
+    });
+    expect(missingRes.status).toBe(200);
+    const missing = (await missingRes.json()) as {
+      total: number;
+      orphanedTracksCount: number;
+      booksWithMissingTracks: Array<{ bookId: string }>;
+    };
+    expect(missing.total).toBe(0);
+    expect(missing.orphanedTracksCount).toBe(0);
+    expect(missing.booksWithMissingTracks).toEqual([]);
+  });
+
+  it('soft-deletes genuinely missing tracks and reports affected active books in booksWithMissingTracks', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const adminHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+
+    const bookDir = join(ctx.audiobooksDir, 'PartialBook');
+    const part1 = join(bookDir, '01.mp3');
+    const part2 = join(bookDir, '02.mp3');
+    await createMp3Fixture(part1, { durationSec: 2.0, frequency: 440, album: 'Partial Book' });
+    await createMp3Fixture(part2, { durationSec: 2.0, frequency: 520, album: 'Partial Book' });
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers: adminHeaders });
+
+    // Remove one track without replacing it
+    rmSync(part2);
+    const rescanRes = await ctx.app.request('/api/admin/scan', {
+      method: 'POST',
+      headers: adminHeaders,
+    });
+    expect(rescanRes.status).toBe(200);
+
+    const missingRes = await ctx.app.request('/api/admin/library/missing', {
+      headers: adminHeaders,
+    });
+    expect(missingRes.status).toBe(200);
+    const missing = (await missingRes.json()) as {
+      total: number;
+      orphanedTracksCount: number;
+      booksWithMissingTracks: Array<{
+        bookId: string;
+        title: string;
+        missingTracks: Array<{ filename: string; relativePath: string }>;
+      }>;
+    };
+    expect(missing.total).toBe(0);
+    expect(missing.orphanedTracksCount).toBe(1);
+    expect(missing.booksWithMissingTracks).toHaveLength(1);
+    expect(missing.booksWithMissingTracks[0]!.title).toBe('Partial Book');
+    expect(missing.booksWithMissingTracks[0]!.missingTracks).toHaveLength(1);
+    expect(missing.booksWithMissingTracks[0]!.missingTracks[0]!.filename).toBe('02.mp3');
+  });
+
   it('detects sequential multi-part book filenames without false-matching separate books', () => {
     // True positives: sequential parts of a single audiobook
     expect(

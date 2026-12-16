@@ -394,9 +394,9 @@ export function BookManageMenu({
                   <Star className="h-3.5 w-3.5" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-xs font-medium text-stone-100">Refresh Rating</span>
+                  <span className="block text-xs font-medium text-stone-100">Check Audible</span>
                   <span className="block truncate text-[11px] text-stone-400">
-                    Pull latest rating from providers
+                    Pull latest rating from Audible or providers
                   </span>
                 </span>
               </button>

@@ -16,6 +16,7 @@ import {
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl } from '../../lib/serializers';
 import { resolveSeriesFolders } from '../../lib/series-folder';
+import { applyAudibleSeriesRatingsToOwnedBooks } from '../../services/batch/runners/audible-jobs';
 import { evaluateBooksOrganizationStatus } from '../../services/organizer';
 import {
   compareSeriesSequence,
@@ -663,6 +664,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           asin: books.asin,
           author: books.author,
           language: books.language,
+          rating: books.rating,
         },
       })
       .from(bookSeries)
@@ -716,6 +718,14 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
     const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
     const now = new Date().toISOString();
+    if (auth.role === 'admin') {
+      applyAudibleSeriesRatingsToOwnedBooks(
+        deps.db,
+        audibleBooks,
+        rows.map((r) => r.book)
+      );
+    }
+
     if (auth.role === 'admin' && !libraryId) {
       deps.db
         .update(series)

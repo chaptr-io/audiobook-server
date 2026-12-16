@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.37.0',
+    date: '2026-12-15',
+    title: 'AI Companion Read-Aloud',
+    changes: [
+      'Added Read Aloud support for AI Companion summaries, character guides, and series recaps using both on-device TTS and optional server-side Neural TTS',
+    ],
+  },
+  {
     version: '1.36.0',
     date: '2026-12-14',
     title: 'Active Android Client Tracking',

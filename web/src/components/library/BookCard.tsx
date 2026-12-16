@@ -223,7 +223,7 @@ export const BookCard = memo(function BookCard({
         <SeriesSequenceBadge sequence={resolvedSequence} />
 
         {(hasStarted || isFinished) && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-stone-950/80 @[180px]:h-1.5">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-stone-950/80 @[180px]:h-1">
             <div
               className={`h-full transition-all ${isFinished ? 'theme-accent-2-bar' : 'bg-amber-400'}`}
               style={{ width: `${rawPct}%` }}

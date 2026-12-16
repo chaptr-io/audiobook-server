@@ -263,6 +263,7 @@ function LibraryWorkspace() {
     setNarratorsList,
     missingBooks,
     orphanedMissingTracks,
+    booksWithMissingTracks,
     loadedLibraryId,
     hasFullLibraryData,
     startupReady,
@@ -732,6 +733,12 @@ function LibraryWorkspace() {
     ]
   );
 
+  useEffect(() => {
+    if (toastTraySummary.hasAny) {
+      void loadBatchJobToast();
+    }
+  }, [toastTraySummary.hasAny]);
+
   const prevHasAnyToastsRef = useRef(toastTraySummary.hasAny);
   const prevToastKeysRef = useRef<string[]>(activeToastKeys);
   useEffect(() => {
@@ -775,6 +782,50 @@ function LibraryWorkspace() {
     }
   }, [location.pathname, closeTasksTray]);
 
+  const downloadToastSummaryRef = useRef(downloadToastSummary);
+  downloadToastSummaryRef.current = downloadToastSummary;
+
+  const handleCancelJobCallback = useCallback(
+    (jobId: string) => {
+      void handleCancelBatchJob(jobId);
+    },
+    [handleCancelBatchJob]
+  );
+
+  const handleCancelScanCallback = useCallback(
+    (runId: string) => {
+      void handleCancelScan(runId);
+    },
+    [handleCancelScan]
+  );
+
+  const handleCancelEmbedCallback = useCallback(
+    (bookId: string) => {
+      void handleCancelEmbed(bookId);
+    },
+    [handleCancelEmbed]
+  );
+
+  const handleCancelAllDownloadsCallback = useCallback(() => {
+    const summary = downloadToastSummaryRef.current;
+    if (!summary) return;
+    void downloads.cancelDownloads(summary.activeItems.map((i) => i.bookId));
+  }, [downloads]);
+
+  const handleCancelDownloadCallback = useCallback(
+    (bookId: string) => {
+      void downloads.cancelDownload(bookId);
+    },
+    [downloads]
+  );
+
+  const handleRetryDownloadCallback = useCallback(
+    (bookId: string) => {
+      void downloads.downloadBook(bookId);
+    },
+    [downloads]
+  );
+
   const sharedBatchJobToastProps = {
     jobs: batchJobs,
     scans: scanProgressList,
@@ -786,18 +837,15 @@ function LibraryWorkspace() {
     cancellingBatchJobIds,
     cancellingEmbedBookIds,
     onDismiss: handleDismissBatchJob,
-    onCancelJob: isAdmin ? (jobId: string) => void handleCancelBatchJob(jobId) : undefined,
+    onCancelJob: isAdmin ? handleCancelJobCallback : undefined,
     onDismissScan: handleDismissScan,
-    onCancelScan: isAdmin ? (runId: string) => void handleCancelScan(runId) : undefined,
+    onCancelScan: isAdmin ? handleCancelScanCallback : undefined,
     onDismissEmbed: dismissEmbedJob,
-    onCancelEmbed: isAdmin ? (bookId: string) => void handleCancelEmbed(bookId) : undefined,
+    onCancelEmbed: isAdmin ? handleCancelEmbedCallback : undefined,
     downloadSummary: downloadToastSummary,
-    onCancelAllDownloads: () => {
-      if (!downloadToastSummary) return;
-      void downloads.cancelDownloads(downloadToastSummary.activeItems.map((i) => i.bookId));
-    },
-    onCancelDownload: (bookId: string) => void downloads.cancelDownload(bookId),
-    onRetryDownload: (bookId: string) => void downloads.downloadBook(bookId),
+    onCancelAllDownloads: handleCancelAllDownloadsCallback,
+    onCancelDownload: handleCancelDownloadCallback,
+    onRetryDownload: handleRetryDownloadCallback,
     onDismissDownloads: handleDismissDownloads,
     uploadSummary: uploadToastSummary,
     onCancelUpload: handleCancelInboxUpload,
@@ -999,7 +1047,18 @@ function LibraryWorkspace() {
                 summaryParams={toastTraySummaryParams}
                 isDocked={floatingToasts.hasDocked}
               >
-                <Suspense fallback={null}>
+                <Suspense
+                  fallback={
+                    <div className="flex flex-col">
+                      <div className="flex items-center justify-between border-b border-stone-800/80 px-3 py-1.5">
+                        <h2 className="text-xs font-semibold text-stone-100">Tasks</h2>
+                      </div>
+                      <div className="space-y-2 p-3">
+                        <div className="h-14 animate-pulse rounded-xl bg-stone-900/80" />
+                      </div>
+                    </div>
+                  }
+                >
                   <BatchJobToast
                     {...sharedBatchJobToastProps}
                     mode="tray"
@@ -1081,6 +1140,7 @@ function LibraryWorkspace() {
                     narratorsList={narratorsList}
                     missingBooks={missingBooks}
                     orphanedMissingTracks={orphanedMissingTracks}
+                    booksWithMissingTracks={booksWithMissingTracks}
                     isAdmin={isAdmin}
                     user={user}
                     coverVersions={coverVersions}

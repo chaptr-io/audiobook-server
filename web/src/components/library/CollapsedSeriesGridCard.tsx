@@ -67,7 +67,11 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
         }`}
       >
         <Link to={targetUrl} onClick={handleLinkClick} className="block h-full w-full">
-          <SeriesCoverGrid books={group.books} coverVersions={coverVersions} priority={priority} />
+          <SeriesCoverGrid
+            books={group.coverBooks ?? group.books}
+            coverVersions={coverVersions}
+            priority={priority}
+          />
         </Link>
 
         <div
@@ -143,7 +147,7 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
         ) : null}
 
         {progress.hasProgress && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80 @[180px]:h-1.5">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-0.5 bg-stone-950/80 @[180px]:h-1">
             <div
               className={`h-full transition-all ${progress.isComplete ? 'bg-emerald-500' : 'bg-amber-400'}`}
               style={{ width: `${progress.percent}%` }}

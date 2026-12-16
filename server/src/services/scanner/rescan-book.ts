@@ -52,6 +52,7 @@ import {
   resolveBookMetadata,
   resolveEffectiveChaptersForBook,
 } from './metadata-resolver';
+import { reconcileUnseenTracks } from './reconcile-unseen-tracks';
 import type { RescanBookProgressUpdate, RescanBookResult } from './types';
 import {
   AUDIO_EXTENSIONS,
@@ -733,16 +734,14 @@ export async function rescanSingleBook(
     }
 
     const nonPrimaryVersionIds = getNonPrimaryVersionIds(ctx.db, book.id);
-    for (const oldTrack of existingTracks) {
-      if (oldTrack.versionId && nonPrimaryVersionIds.has(oldTrack.versionId)) continue;
-      if (!seenTrackIds.has(oldTrack.id) && oldTrack.missingAt === null) {
-        ctx.db
-          .update(tracks)
-          .set({ missingAt: nowIso, updatedAt: nowIso })
-          .where(eq(tracks.id, oldTrack.id))
-          .run();
-      }
-    }
+    reconcileUnseenTracks({
+      db: ctx.db,
+      existingTracks,
+      seenTrackIds,
+      seenBookIds: new Set([book.id]),
+      nonPrimaryVersionIds,
+      nowIso,
+    });
 
     cleanupOrphanedEntities(ctx.db);
   });

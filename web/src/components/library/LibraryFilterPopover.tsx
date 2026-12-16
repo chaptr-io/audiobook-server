@@ -17,10 +17,13 @@ import {
 } from '../../lib/file-metadata-status';
 import {
   isValidLibraryIssueFilter,
+  isValidLibraryRatingFilter,
   isValidLibraryTypeFilter,
   LIBRARY_ISSUE_LABELS,
+  LIBRARY_RATING_LABELS,
   LIBRARY_TYPE_LABELS,
   type LibraryIssueFilter,
+  type LibraryRatingFilter,
   type LibraryTypeFilter,
 } from '../../lib/library-filters';
 import {
@@ -41,16 +44,19 @@ export {
   isValidLibraryIssueFilter,
   isValidLibraryMatchFilter,
   isValidLibraryOrganizationFilter,
+  isValidLibraryRatingFilter,
   isValidLibraryTypeFilter,
   LIBRARY_FILE_METADATA_LABELS,
   LIBRARY_ISSUE_LABELS,
   LIBRARY_MATCH_LABELS,
   LIBRARY_ORGANIZATION_LABELS,
+  LIBRARY_RATING_LABELS,
   LIBRARY_TYPE_LABELS,
   type LibraryFileMetadataFilter,
   type LibraryIssueFilter,
   type LibraryMatchFilter,
   type LibraryOrganizationFilter,
+  type LibraryRatingFilter,
   type LibraryTypeFilter,
 };
 
@@ -110,6 +116,9 @@ interface LibraryFilterPopoverProps {
   typeOptions?: Array<{ value: Exclude<LibraryTypeFilter, 'all'>; label: string; count: number }>;
   selectedType?: LibraryTypeFilter;
   onSelectType?: (value: LibraryTypeFilter) => void;
+  ratingOptions?: Array<{ value: Exclude<LibraryRatingFilter, ''>; label: string; count: number }>;
+  selectedRating?: LibraryRatingFilter;
+  onSelectRating?: (value: LibraryRatingFilter | null) => void;
   quickFilters?: QuickFilterOption[];
   onClearAll: () => void;
 }
@@ -117,6 +126,7 @@ interface LibraryFilterPopoverProps {
 type FilterCategory =
   | 'type'
   | 'status'
+  | 'rating'
   | 'author'
   | 'genre'
   | 'tag'
@@ -168,6 +178,9 @@ export function LibraryFilterPopover({
   typeOptions,
   selectedType = 'all',
   onSelectType,
+  ratingOptions,
+  selectedRating = '',
+  onSelectRating,
   quickFilters,
   onClearAll,
 }: LibraryFilterPopoverProps) {
@@ -202,6 +215,15 @@ export function LibraryFilterPopover({
           activeStatusOpt?.label ??
           (selectedStatus && selectedStatus !== 'all' ? selectedStatus : null),
         count: statusOptions.length,
+      });
+    }
+    if (ratingOptions && ratingOptions.length > 0 && onSelectRating) {
+      list.push({
+        key: 'rating',
+        label: 'Rating',
+        pluralLabel: 'ratings',
+        activeValue: selectedRating ? LIBRARY_RATING_LABELS[selectedRating] : null,
+        count: ratingOptions.filter((r) => r.count > 0).length,
       });
     }
     if (authors.length > 0 || selectedAuthor) {
@@ -298,10 +320,13 @@ export function LibraryFilterPopover({
     selectedMatch,
     selectedStatus,
     selectedType,
+    selectedRating,
     statusOptions,
     typeOptions,
+    ratingOptions,
     onSelectStatus,
     onSelectType,
+    onSelectRating,
     selectedNarrator,
     selectedOrganization,
     selectedTag,
@@ -323,6 +348,13 @@ export function LibraryFilterPopover({
         category: 'status',
         label: statusOpt?.label ?? selectedStatus,
         onClear: () => onSelectStatus('all'),
+      });
+    }
+    if (selectedRating && onSelectRating) {
+      items.push({
+        category: 'rating',
+        label: `Rating: ${LIBRARY_RATING_LABELS[selectedRating]}`,
+        onClear: () => onSelectRating(null),
       });
     }
     if (selectedAuthor) {
@@ -390,6 +422,7 @@ export function LibraryFilterPopover({
     onSelectMatch,
     onSelectNarrator,
     onSelectOrganization,
+    onSelectRating,
     onSelectStatus,
     onSelectTag,
     onSelectType,
@@ -400,6 +433,7 @@ export function LibraryFilterPopover({
     selectedMatch,
     selectedNarrator,
     selectedOrganization,
+    selectedRating,
     selectedStatus,
     selectedTag,
     selectedType,
@@ -453,6 +487,7 @@ export function LibraryFilterPopover({
       activeCategory &&
       activeCategory !== 'type' &&
       activeCategory !== 'status' &&
+      activeCategory !== 'rating' &&
       activeCategory !== 'issue' &&
       activeCategory !== 'match' &&
       activeCategory !== 'organization' &&
@@ -751,6 +786,7 @@ export function LibraryFilterPopover({
                       onClick={() => {
                         if (activeCategory === 'type') onSelectType?.('all');
                         else if (activeCategory === 'status') onSelectStatus?.('all');
+                        else if (activeCategory === 'rating') onSelectRating?.(null);
                         else if (activeCategory === 'author') onSelectAuthor(null);
                         else if (activeCategory === 'genre') onSelectGenre(null);
                         else if (activeCategory === 'tag') onSelectTag(null);
@@ -771,6 +807,7 @@ export function LibraryFilterPopover({
               {/* Search input for Author / Genre / Tag / Narrator */}
               {activeCategory !== 'type' &&
                 activeCategory !== 'status' &&
+                activeCategory !== 'rating' &&
                 activeCategory !== 'issue' &&
                 activeCategory !== 'match' &&
                 activeCategory !== 'organization' &&
@@ -794,6 +831,47 @@ export function LibraryFilterPopover({
                 )}
 
               {/* Options list */}
+              {activeCategory === 'rating' && ratingOptions && onSelectRating && (
+                <div className="py-1">
+                  {ratingOptions.map((item) => {
+                    const isSelected = selectedRating === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => {
+                          onSelectRating(isSelected ? null : item.value);
+                          setOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? 'bg-amber-500/12 font-medium text-amber-300'
+                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                          </span>
+                          <span>{item.label}</span>
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                            isSelected
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : item.count > 0
+                                ? 'bg-stone-800 text-stone-300'
+                                : 'bg-stone-900 text-stone-600'
+                          }`}
+                        >
+                          {item.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {activeCategory === 'type' && typeOptions && onSelectType && (
                 <div className="py-1">
                   {typeOptions.map((item) => {

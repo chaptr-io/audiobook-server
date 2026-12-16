@@ -136,6 +136,7 @@ export function createActivityRoutes(deps: AppDependencies) {
         q: z.string().optional(),
         limit: z.coerce.number().int().min(1).max(200).optional(),
         offset: z.coerce.number().int().min(0).optional(),
+        includeMeta: z.enum(['true', 'false']).optional(),
       }),
     },
     responses: {
@@ -160,6 +161,7 @@ export function createActivityRoutes(deps: AppDependencies) {
       q: query.q || undefined,
       limit: query.limit,
       offset: query.offset,
+      includeMeta: query.includeMeta !== 'false',
     });
     return c.json(result, 200);
   });

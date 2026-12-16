@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { books, type Progress, progress, tracks } from '../db/schema';
@@ -261,6 +262,23 @@ const listMissingRoute = createRoute({
             total: z.number().int().nonnegative(),
             orphanedTracksCount: z.number().int().nonnegative(),
             items: z.array(MissingBookSummarySchema),
+            booksWithMissingTracks: z.array(
+              z.object({
+                bookId: z.string().uuid(),
+                title: z.string(),
+                author: z.string().nullable(),
+                coverUrl: z.string().nullable(),
+                missingTracks: z.array(
+                  z.object({
+                    id: z.string().uuid(),
+                    relativePath: z.string(),
+                    filename: z.string(),
+                    durationSec: z.number(),
+                    missingAt: z.string(),
+                  })
+                ),
+              })
+            ),
           }),
         },
       },
@@ -497,24 +515,72 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       )
       .all()
       .map((b) => b.id);
-    const missingTracks: Array<{ bookId: string }> =
+    const missingTracks =
       nonTrashedBookIds.length > 0
         ? deps.db
-            .select({ bookId: tracks.bookId })
+            .select({
+              id: tracks.id,
+              bookId: tracks.bookId,
+              relativePath: tracks.relativePath,
+              durationSec: tracks.durationSec,
+              missingAt: tracks.missingAt,
+            })
             .from(tracks)
             .where(and(inArray(tracks.bookId, nonTrashedBookIds), isNotNull(tracks.missingAt)))
+            .orderBy(asc(tracks.relativePath))
             .all()
         : [];
 
     const missingTrackCountByBook = new Map<string, number>();
+    const orphanedTracksByBook = new Map<
+      string,
+      Array<{
+        id: string;
+        relativePath: string;
+        filename: string;
+        durationSec: number;
+        missingAt: string;
+      }>
+    >();
     let orphanedTracksCount = 0;
     for (const t of missingTracks) {
       if (missingBookIds.has(t.bookId)) {
         missingTrackCountByBook.set(t.bookId, (missingTrackCountByBook.get(t.bookId) ?? 0) + 1);
       } else {
         orphanedTracksCount++;
+        const entry = {
+          id: t.id,
+          relativePath: t.relativePath,
+          filename: basename(t.relativePath),
+          durationSec: t.durationSec,
+          missingAt: t.missingAt ?? new Date().toISOString(),
+        };
+        const list = orphanedTracksByBook.get(t.bookId);
+        if (list) {
+          list.push(entry);
+        } else {
+          orphanedTracksByBook.set(t.bookId, [entry]);
+        }
       }
     }
+
+    const orphanedBookIds = Array.from(orphanedTracksByBook.keys());
+    const activeBooksWithMissingTracks =
+      orphanedBookIds.length > 0
+        ? deps.db
+            .select()
+            .from(books)
+            .where(inArray(books.id, orphanedBookIds))
+            .orderBy(asc(books.title))
+            .all()
+        : [];
+    const booksWithMissingTracks = activeBooksWithMissingTracks.map((b) => ({
+      bookId: b.id,
+      title: b.title,
+      author: b.author,
+      coverUrl: serializeBookSummary(b, undefined).coverUrl,
+      missingTracks: orphanedTracksByBook.get(b.id) ?? [],
+    }));
 
     const relMap = loadBookRelationsMap(
       deps.db,
@@ -539,6 +605,7 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       {
         total: missingBooks.length,
         orphanedTracksCount,
+        booksWithMissingTracks,
         items: missingBooks.map((b) => ({
           ...serializeBookSummary(
             b,

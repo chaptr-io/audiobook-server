@@ -58,7 +58,12 @@ export function CheckAudibleScopeModal({
       .getSchedules()
       .then((res) => {
         if (cancelled) return;
-        setFetchedSchedules(res.tasks.filter((t) => t.taskType === 'audible_series_check'));
+        setFetchedSchedules(
+          res.tasks.filter(
+            (t) =>
+              t.taskType === 'audible_series_check' || t.taskType === 'audible_series_and_ratings'
+          )
+        );
       })
       .catch(() => {
         if (!cancelled) setFetchedSchedules([]);
@@ -70,7 +75,7 @@ export function CheckAudibleScopeModal({
 
   const schedules = useMemo(() => {
     const list = (audibleSchedules ?? fetchedSchedules).filter(
-      (t) => t.taskType === 'audible_series_check'
+      (t) => t.taskType === 'audible_series_check' || t.taskType === 'audible_series_and_ratings'
     );
     return [...list].sort((a, b) => Number(b.enabled) - Number(a.enabled));
   }, [audibleSchedules, fetchedSchedules]);
@@ -81,7 +86,7 @@ export function CheckAudibleScopeModal({
   const subjectLabel = subject === 'series' ? 'series' : 'authors';
   const description =
     subject === 'series'
-      ? 'Choose which libraries to check on Audible for missing & newer series books.'
+      ? 'Choose which libraries to check on Audible for missing books, upcoming releases, and ratings.'
       : 'Choose which libraries to check on Audible for missing author books.';
 
   return (

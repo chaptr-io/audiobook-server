@@ -30,19 +30,15 @@ const TASK_TYPE_OPTIONS: Array<{ value: ScheduledTaskType; label: string; descri
     description: 'Scan all or a specific library for new, updated, or missing books.',
   },
   {
-    value: 'audible_series_check',
-    label: 'Audible Series Check',
-    description: 'Check series on Audible for missing books and upcoming releases.',
+    value: 'audible_series_and_ratings',
+    label: 'Audible Series & Ratings',
+    description:
+      'Check series on Audible for missing books, upcoming releases, and latest book ratings (including standalone books).',
   },
   {
     value: 'loudness_analysis',
     label: 'Loudness Analysis',
     description: 'Analyze books missing loudness/normalization data.',
-  },
-  {
-    value: 'refresh_ratings',
-    label: 'Refresh Book Ratings',
-    description: 'Pull the latest book ratings from metadata providers (Audible, Hardcover, etc.).',
   },
   {
     value: 'recycle_bin_purge',
@@ -261,6 +257,11 @@ export function ScheduleModal({
     if (taskType === 'library_scan') {
       options.libraryId = libraryId || null;
       options.force = forceScan;
+    } else if (taskType === 'audible_series_and_ratings') {
+      options.libraryId = libraryId || null;
+      options.region = region;
+      options.skipCheckedWithinDays = Math.max(0, Math.floor(skipCheckedWithinDays));
+      options.onlyMissing = onlyMissingRatings;
     } else if (taskType === 'audible_series_check') {
       options.libraryId = libraryId || null;
       options.region = region;
@@ -641,46 +642,66 @@ export function ScheduleModal({
                 </label>
               )}
 
-              {taskType === 'audible_series_check' && (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="schedule-audible-region"
-                      className="block text-xs text-stone-400"
-                    >
-                      Audible Region
-                    </label>
-                    <select
-                      id="schedule-audible-region"
-                      name="region"
-                      value={region}
-                      onChange={(e) => setRegion(e.target.value as AudibleRegion)}
-                      className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                    >
-                      {AUDIBLE_REGIONS.map((r) => (
-                        <option key={r.value} value={r.value}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </select>
+              {(taskType === 'audible_series_check' ||
+                taskType === 'audible_series_and_ratings') && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="schedule-audible-region"
+                        className="block text-xs text-stone-400"
+                      >
+                        Audible Region
+                      </label>
+                      <select
+                        id="schedule-audible-region"
+                        name="region"
+                        value={region}
+                        onChange={(e) => setRegion(e.target.value as AudibleRegion)}
+                        className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                      >
+                        {AUDIBLE_REGIONS.map((r) => (
+                          <option key={r.value} value={r.value}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label htmlFor="schedule-skip-days" className="block text-xs text-stone-400">
+                        Skip series checked within (days)
+                      </label>
+                      <input
+                        id="schedule-skip-days"
+                        name="skipCheckedWithinDays"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={365}
+                        value={skipCheckedWithinDaysInput}
+                        onChange={(e) => setSkipCheckedWithinDaysInput(e.target.value)}
+                        onBlur={() => setSkipCheckedWithinDaysInput(String(skipCheckedWithinDays))}
+                        className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                      />
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="schedule-skip-days" className="block text-xs text-stone-400">
-                      Skip if checked within (days)
+                  {taskType === 'audible_series_and_ratings' && (
+                    <label className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-300">
+                      <input
+                        type="checkbox"
+                        name="onlyMissingRatings"
+                        checked={onlyMissingRatings}
+                        onChange={(e) => setOnlyMissingRatings(e.target.checked)}
+                        className="mt-0.5 rounded border-stone-700 bg-stone-900 text-amber-500 focus:ring-amber-500"
+                      />
+                      <span>
+                        <span className="font-medium text-stone-200">Only missing ratings</span>
+                        <span className="block text-stone-400">
+                          Skip refreshing ratings for books that already have a rating.
+                        </span>
+                      </span>
                     </label>
-                    <input
-                      id="schedule-skip-days"
-                      name="skipCheckedWithinDays"
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      max={365}
-                      value={skipCheckedWithinDaysInput}
-                      onChange={(e) => setSkipCheckedWithinDaysInput(e.target.value)}
-                      onBlur={() => setSkipCheckedWithinDaysInput(String(skipCheckedWithinDays))}
-                      className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                    />
-                  </div>
+                  )}
                 </div>
               )}
 

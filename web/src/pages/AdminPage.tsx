@@ -2,6 +2,7 @@ import {
   CalendarClock,
   DatabaseBackup,
   FolderKanban,
+  Plug,
   RefreshCw,
   Terminal,
   Trash2,
@@ -9,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { AdminIntegrationsTab } from '../components/admin/AdminIntegrationsTab';
 import { AdminLibrariesTab } from '../components/admin/AdminLibrariesTab';
 import { AdminUsersTab } from '../components/admin/AdminUsersTab';
 import { AndroidClientsCard } from '../components/admin/AndroidClientsCard';
@@ -25,12 +27,20 @@ import { ApiError, api } from '../lib/api';
 import type { BatchJob, LibrarySummary, User } from '../types/api';
 
 export type AdminTab =
-  'libraries' | 'schedules' | 'backups' | 'data-sync' | 'users' | 'recycle-bin' | 'system';
+  | 'libraries'
+  | 'integrations'
+  | 'schedules'
+  | 'backups'
+  | 'data-sync'
+  | 'users'
+  | 'recycle-bin'
+  | 'system';
 
 export function parseAdminTab(raw: string | null): AdminTab {
   if (raw === 'helpers') return 'libraries';
   if (raw === 'logs') return 'system';
   if (
+    raw === 'integrations' ||
     raw === 'schedules' ||
     raw === 'backups' ||
     raw === 'data-sync' ||
@@ -238,7 +248,7 @@ export function AdminPage({
           ariaLabel="Admin sections"
           activeTab={activeTab}
           onChange={setActiveTab}
-          listClassName="grid-cols-3 sm:grid-cols-6"
+          listClassName="grid-cols-3 sm:grid-cols-4 lg:grid-cols-8"
           tabs={[
             {
               id: 'libraries',
@@ -250,6 +260,12 @@ export function AdminPage({
                   {libraries.length}
                 </span>
               ),
+            },
+            {
+              id: 'integrations',
+              label: 'Integrations',
+              className: 'sm:px-2 md:px-3',
+              icon: <Plug className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'schedules',
@@ -334,6 +350,8 @@ export function AdminPage({
             onRequestClearBookHistory={() => setConfirmClearBookHistoryOpen(true)}
           />
         )}
+
+        {activeTab === 'integrations' && <AdminIntegrationsTab />}
 
         {activeTab === 'schedules' && (
           <SchedulesTab libraries={libraries} defaultOpen onBatchJobStarted={onBatchJobStarted} />

@@ -34,6 +34,8 @@ export interface MissingSeriesBookItem {
   publishedDate: string | null;
   publishedYear: number | null;
   durationSec: number | null;
+  rating?: number | null;
+  ratingCount?: number | null;
   audibleUrl: string;
   audibleTld: string;
   customSearchLinks: MissingBookCustomLink[];
@@ -112,6 +114,8 @@ export function buildAuthorMissingBookItems(
         publishedDate: book.publishedDate ?? null,
         publishedYear: parsePublishedYear(book.publishedDate),
         durationSec: book.durationSec,
+        rating: book.rating ?? null,
+        ratingCount: book.ratingCount ?? null,
         audibleUrl: book.audibleUrl,
         audibleTld:
           book.region === 'uk'
@@ -235,6 +239,8 @@ export function mergeSeriesBooksWithMissing(
         publishedDate: book.publishedDate ?? null,
         publishedYear: parsePublishedYear(book.publishedDate),
         durationSec: book.durationSec,
+        rating: book.rating ?? null,
+        ratingCount: book.ratingCount ?? null,
         audibleUrl: book.audibleUrl,
         audibleTld: region === 'us' ? 'com' : region,
         customSearchLinks: itemCustomLinks,

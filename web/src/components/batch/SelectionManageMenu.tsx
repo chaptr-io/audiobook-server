@@ -370,11 +370,12 @@ export function SelectionManageMenu({
                   type="button"
                   role="menuitem"
                   disabled={busy}
+                  title="Pull latest ratings from Audible or fallback providers"
                   onClick={() => runAction(onRefreshRatings)}
                   className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Star className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                  <span>Refresh Ratings</span>
+                  <span>Check Audible</span>
                 </button>
               )}
 

@@ -994,7 +994,8 @@ export function importUserData(
             remapped.push({
               id: nextId,
               visible: item.visible,
-              ...(nextId === 'more_in_progress' && item.allLibraries === true
+              ...((nextId === 'more_in_progress' || nextId === 'up_next_series') &&
+              item.allLibraries === true
                 ? { allLibraries: true }
                 : {}),
             });

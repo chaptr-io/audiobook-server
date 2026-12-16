@@ -43,11 +43,13 @@ export interface UseHomeShelfDataParams {
   isPlaying: boolean;
   seriesShuffleSeed: number;
   allLibrariesInProgressBooks?: BookSummary[];
+  allLibrariesUpNext?: UpNextSeriesBook[];
 }
 
 export interface HomeShelfData {
   resolvedLayout: HomeSectionItem[];
   moreInProgressAllLibraries: boolean;
+  upNextAllLibraries: boolean;
   collectionsById: Map<string, CollectionSummary>;
   pinnedCollectionBooksMap: Map<string, BookSummary[]>;
   inProgressBooks: BookSummary[];
@@ -76,6 +78,7 @@ export function useHomeShelfData({
   isPlaying,
   seriesShuffleSeed,
   allLibrariesInProgressBooks,
+  allLibrariesUpNext,
 }: UseHomeShelfDataParams): HomeShelfData {
   const resolvedLayout = useMemo(
     () => resolveHomeLayout(homeLayout, collections),
@@ -85,6 +88,11 @@ export function useHomeShelfData({
   const moreInProgressAllLibraries = useMemo(
     () =>
       resolvedLayout.some((item) => item.id === 'more_in_progress' && item.allLibraries === true),
+    [resolvedLayout]
+  );
+
+  const upNextAllLibraries = useMemo(
+    () => resolvedLayout.some((item) => item.id === 'up_next_series' && item.allLibraries === true),
     [resolvedLayout]
   );
 
@@ -198,7 +206,11 @@ export function useHomeShelfData({
   }, [books]);
 
   // Enrich series for smart Home ordering & full SeriesCard progress/quick-play support
-  const { enrichedHomeSeries, upNextInSeries, upNextTotalCount } = useMemo(() => {
+  const {
+    enrichedHomeSeries,
+    upNextInSeries: localUpNextInSeries,
+    upNextTotalCount: localUpNextTotalCount,
+  } = useMemo(() => {
     const inProgressIds = new Set(inProgressBooks.map((b) => b.id));
     const upNext = computeUpNextInSeries(seriesList, bookById, inProgressIds);
 
@@ -321,6 +333,19 @@ export function useHomeShelfData({
     };
   }, [bookById, inProgressBooks, seriesList, seriesShuffleSeed]);
 
+  const { upNextInSeries, upNextTotalCount } = useMemo(() => {
+    if (!upNextAllLibraries || !allLibrariesUpNext) {
+      return {
+        upNextInSeries: localUpNextInSeries,
+        upNextTotalCount: localUpNextTotalCount,
+      };
+    }
+    return {
+      upNextInSeries: allLibrariesUpNext.slice(0, 12),
+      upNextTotalCount: allLibrariesUpNext.length,
+    };
+  }, [allLibrariesUpNext, localUpNextInSeries, localUpNextTotalCount, upNextAllLibraries]);
+
   const recentlyAdded = useMemo(() => {
     return [...books].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 24);
   }, [books]);
@@ -380,6 +405,7 @@ export function useHomeShelfData({
   return {
     resolvedLayout,
     moreInProgressAllLibraries,
+    upNextAllLibraries,
     collectionsById,
     pinnedCollectionBooksMap,
     inProgressBooks,

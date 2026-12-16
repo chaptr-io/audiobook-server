@@ -540,6 +540,20 @@
       "when": 1797399200000,
       "tag": "0077_session_android_app_version",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "6",
+      "when": 1797485600000,
+      "tag": "0078_book_ai_insights",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "6",
+      "when": 1797572000000,
+      "tag": "0079_drop_book_ai_insights",
+      "breakpoints": true
     }
   ]
 }

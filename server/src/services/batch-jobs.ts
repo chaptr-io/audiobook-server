@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import { type Author, authors, type Book, books, type Series, series } from '../db/schema';
@@ -186,9 +186,10 @@ export class BatchJobManager {
     return new Set(this.organizingLibraryIds);
   }
 
-  listJobs(): BatchJobState[] {
+  listJobs(options?: { maxResults?: number }): BatchJobState[] {
+    const maxResults = options?.maxResults;
     return Array.from(this.jobs.values())
-      .map((j) => this.cloneJob(j))
+      .map((j) => this.cloneJob(j, maxResults))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 
@@ -351,7 +352,13 @@ export class BatchJobManager {
 
   startBatchCheckSeriesAudible(
     seriesIds: string[],
-    options: { region?: AudibleRegion; onlyUnchecked?: boolean } = {}
+    options: {
+      region?: AudibleRegion;
+      onlyUnchecked?: boolean;
+      updateOwnedRatings?: boolean;
+      onlyMissingRatings?: boolean;
+      updatedRatingBookIds?: Set<string>;
+    } = {}
   ): BatchJobState {
     return startBatchCheckSeriesAudible(this.host, seriesIds, options);
   }
@@ -626,7 +633,25 @@ export class BatchJobManager {
     signal: AbortSignal
   ): Promise<BatchJobState> {
     try {
+      const seriesById = new Map<string, Series>();
+      for (let offset = 0; offset < queue.length; offset += 200) {
+        const chunkIds = queue.slice(offset, offset + 200).map((item) => item.id);
+        if (chunkIds.length === 0) continue;
+        for (const row of this.db.select().from(series).where(inArray(series.id, chunkIds)).all()) {
+          seriesById.set(row.id, row);
+        }
+      }
+
       let cancelled = false;
+      let lastEmitAt = 0;
+      const emitThrottled = (job: BatchJobState, force = false) => {
+        const now = Date.now();
+        if (force || now - lastEmitAt >= 200) {
+          lastEmitAt = now;
+          this.events.emitBatchProgress(job);
+        }
+      };
+
       for (let i = 0; i < queue.length; i++) {
         if (signal.aborted) {
           cancelled = true;
@@ -635,14 +660,18 @@ export class BatchJobManager {
 
         const item = queue[i]!;
         const seriesId = item.id;
-        const seriesRow = this.db.select().from(series).where(eq(series.id, seriesId)).get();
+        let seriesRow = seriesById.get(seriesId);
+        if (seriesRow === undefined && !seriesById.has(seriesId)) {
+          seriesRow = this.db.select().from(series).where(eq(series.id, seriesId)).get();
+          if (seriesRow) seriesById.set(seriesId, seriesRow);
+        }
         const title = seriesRow?.name ?? seriesId;
 
         const current = this.jobs.get(jobId)!;
         current.currentBookId = seriesId;
         current.currentBookTitle = title;
         current.percent = Math.round((current.completedBooks / Math.max(1, queue.length)) * 100);
-        this.events.emitBatchProgress(current);
+        emitThrottled(current, i === 0);
 
         let itemResult: BatchJobItemResult;
         try {
@@ -673,7 +702,7 @@ export class BatchJobManager {
         else if (itemResult.status === 'skipped') next.skippedCount++;
         else next.failedCount++;
         next.percent = Math.round((next.completedBooks / Math.max(1, queue.length)) * 100);
-        this.events.emitBatchProgress(next);
+        emitThrottled(next, i === queue.length - 1);
 
         if (signal.aborted) {
           if (next.completedBooks < queue.length) {
@@ -728,7 +757,29 @@ export class BatchJobManager {
     signal: AbortSignal
   ): Promise<BatchJobState> {
     try {
+      const authorsById = new Map<string, Author>();
+      for (let offset = 0; offset < queue.length; offset += 200) {
+        const chunkIds = queue.slice(offset, offset + 200).map((item) => item.id);
+        if (chunkIds.length === 0) continue;
+        for (const row of this.db
+          .select()
+          .from(authors)
+          .where(inArray(authors.id, chunkIds))
+          .all()) {
+          authorsById.set(row.id, row);
+        }
+      }
+
       let cancelled = false;
+      let lastEmitAt = 0;
+      const emitThrottled = (job: BatchJobState, force = false) => {
+        const now = Date.now();
+        if (force || now - lastEmitAt >= 200) {
+          lastEmitAt = now;
+          this.events.emitBatchProgress(job);
+        }
+      };
+
       for (let i = 0; i < queue.length; i++) {
         if (signal.aborted) {
           cancelled = true;
@@ -737,14 +788,18 @@ export class BatchJobManager {
 
         const item = queue[i]!;
         const authorId = item.id;
-        const author = this.db.select().from(authors).where(eq(authors.id, authorId)).get();
+        let author = authorsById.get(authorId);
+        if (author === undefined && !authorsById.has(authorId)) {
+          author = this.db.select().from(authors).where(eq(authors.id, authorId)).get();
+          if (author) authorsById.set(authorId, author);
+        }
         const title = author?.name ?? authorId;
 
         const current = this.jobs.get(jobId)!;
         current.currentBookId = authorId;
         current.currentBookTitle = title;
         current.percent = Math.round((current.completedBooks / Math.max(1, queue.length)) * 100);
-        this.events.emitBatchProgress(current);
+        emitThrottled(current, i === 0);
 
         let itemResult: BatchJobItemResult;
         try {
@@ -775,7 +830,7 @@ export class BatchJobManager {
         else if (itemResult.status === 'skipped') next.skippedCount++;
         else next.failedCount++;
         next.percent = Math.round((next.completedBooks / Math.max(1, queue.length)) * 100);
-        this.events.emitBatchProgress(next);
+        emitThrottled(next, i === queue.length - 1);
 
         if (signal.aborted) {
           if (next.completedBooks < queue.length) {
@@ -916,11 +971,15 @@ export class BatchJobManager {
     }
   }
 
-  private cloneJob(job: BatchJobState): BatchJobState {
+  private cloneJob(job: BatchJobState, maxResults?: number): BatchJobState {
+    const resultsSlice =
+      maxResults !== undefined && job.results.length > maxResults
+        ? job.results.slice(-maxResults)
+        : job.results;
     return {
       ...job,
       convertTelemetry: job.convertTelemetry ? { ...job.convertTelemetry } : null,
-      results: job.results.map((r) => ({ ...r })),
+      results: resultsSlice.map((r) => ({ ...r })),
     };
   }
 
@@ -937,7 +996,25 @@ export class BatchJobManager {
     signal: AbortSignal
   ): Promise<BatchJobState> {
     try {
+      const booksById = new Map<string, Book>();
+      for (let offset = 0; offset < queue.length; offset += 200) {
+        const chunkIds = queue.slice(offset, offset + 200).map((item) => item.id);
+        if (chunkIds.length === 0) continue;
+        for (const row of this.db.select().from(books).where(inArray(books.id, chunkIds)).all()) {
+          booksById.set(row.id, row);
+        }
+      }
+
       let cancelled = false;
+      let lastEmitAt = 0;
+      const emitThrottled = (job: BatchJobState, force = false) => {
+        const now = Date.now();
+        if (force || now - lastEmitAt >= 200) {
+          lastEmitAt = now;
+          this.events.emitBatchProgress(job);
+        }
+      };
+
       for (let i = 0; i < queue.length; i++) {
         if (signal.aborted) {
           cancelled = true;
@@ -946,14 +1023,18 @@ export class BatchJobManager {
 
         const item = queue[i]!;
         const bookId = item.id;
-        const book = this.db.select().from(books).where(eq(books.id, bookId)).get();
+        let book = booksById.get(bookId);
+        if (book === undefined && !booksById.has(bookId)) {
+          book = this.db.select().from(books).where(eq(books.id, bookId)).get();
+          if (book) booksById.set(bookId, book);
+        }
         const title = book?.title ?? bookId;
 
         const current = this.jobs.get(jobId)!;
         current.currentBookId = bookId;
         current.currentBookTitle = title;
         current.percent = Math.round((current.completedBooks / Math.max(1, queue.length)) * 100);
-        this.events.emitBatchProgress(current);
+        emitThrottled(current, i === 0);
 
         let itemResult: BatchJobItemResult;
         try {
@@ -985,7 +1066,7 @@ export class BatchJobManager {
         else if (itemResult.status === 'skipped') next.skippedCount++;
         else next.failedCount++;
         next.percent = Math.round((next.completedBooks / Math.max(1, queue.length)) * 100);
-        this.events.emitBatchProgress(next);
+        emitThrottled(next, i === queue.length - 1);
 
         if (signal.aborted) {
           if (next.completedBooks < queue.length) {

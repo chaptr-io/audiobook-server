@@ -392,7 +392,7 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
 
   router.openapi(listBatchJobsRoute, (c) => {
     const auth = c.get('auth');
-    const all = deps.batchJobs.listJobs();
+    const all = deps.batchJobs.listJobs({ maxResults: 25 });
     const visible = all.filter((j) =>
       j.ownerUserId ? j.ownerUserId === auth.userId : auth.role === 'admin'
     );

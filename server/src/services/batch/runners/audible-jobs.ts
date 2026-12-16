@@ -481,14 +481,66 @@ export function startBatchQuickMatch(
   );
 }
 
+export function applyAudibleSeriesRatingsToOwnedBooks(
+  db: BatchJobHost['db'],
+  audibleBooks: ReadonlyArray<{
+    asin?: string | null;
+    rating?: number | null;
+    ratingCount?: number | null;
+  }>,
+  ownedBooks: ReadonlyArray<{ id: string; asin?: string | null; rating?: number | null }>,
+  options: { onlyMissing?: boolean; updatedBookIds?: Set<string> } = {}
+): number {
+  const byAsin = new Map<string, { rating: number; ratingCount: number | null }>();
+  for (const item of audibleBooks) {
+    const asin = item.asin?.trim().toUpperCase();
+    if (!asin || item.rating == null || item.rating <= 0) continue;
+    if (!byAsin.has(asin)) {
+      byAsin.set(asin, { rating: item.rating, ratingCount: item.ratingCount ?? null });
+    }
+  }
+  if (byAsin.size === 0) return 0;
+
+  let updated = 0;
+  const now = new Date().toISOString();
+  for (const book of ownedBooks) {
+    if (options.onlyMissing && book.rating != null && book.rating > 0) continue;
+    const asin = book.asin?.trim().toUpperCase();
+    if (!asin) continue;
+    const match = byAsin.get(asin);
+    if (!match) continue;
+    db.update(books)
+      .set({
+        rating: match.rating,
+        ratingCount: match.ratingCount,
+        ratingSource: 'audible',
+        updatedAt: now,
+      })
+      .where(eq(books.id, book.id))
+      .run();
+    options.updatedBookIds?.add(book.id);
+    updated++;
+  }
+  return updated;
+}
+
 export function startBatchCheckSeriesAudible(
   host: BatchJobHost,
   seriesIds: string[],
-  options: { region?: AudibleRegion; onlyUnchecked?: boolean } = {}
+  options: {
+    region?: AudibleRegion;
+    onlyUnchecked?: boolean;
+    updateOwnedRatings?: boolean;
+    onlyMissingRatings?: boolean;
+    updatedRatingBookIds?: Set<string>;
+  } = {}
 ): BatchJobState {
   const resolvedOptions = {
     region: (options.region ?? 'us') as AudibleRegion,
     onlyUnchecked: options.onlyUnchecked ?? false,
+    updateOwnedRatings: options.updateOwnedRatings ?? true,
+    onlyMissingRatings: options.onlyMissingRatings ?? false,
+    updatedRatingBookIds: options.updatedRatingBookIds,
   };
 
   return host.launchQueueableJob(
@@ -518,10 +570,12 @@ export function startBatchCheckSeriesAudible(
             .select({
               sequence: bookSeries.sequence,
               book: {
+                id: books.id,
                 title: books.title,
                 asin: books.asin,
                 author: books.author,
                 language: books.language,
+                rating: books.rating,
               },
             })
             .from(bookSeries)
@@ -587,6 +641,19 @@ export function startBatchCheckSeriesAudible(
           const releasedCount = countReleasedMissingBooks(missing);
           const now = new Date().toISOString();
 
+          let ratingsUpdated = 0;
+          if (itemOptions.updateOwnedRatings) {
+            ratingsUpdated = applyAudibleSeriesRatingsToOwnedBooks(
+              host.db,
+              audibleBooks,
+              ownedRows.map((r) => r.book),
+              {
+                onlyMissing: itemOptions.onlyMissingRatings,
+                updatedBookIds: itemOptions.updatedRatingBookIds,
+              }
+            );
+          }
+
           host.db
             .update(series)
             .set({
@@ -599,12 +666,18 @@ export function startBatchCheckSeriesAudible(
             .where(eq(series.id, seriesId))
             .run();
 
+          const missingMsg =
+            releasedCount > 0
+              ? `${releasedCount} missing released ${releasedCount === 1 ? 'book' : 'books'}`
+              : 'Up to date';
+          const ratingMsg =
+            ratingsUpdated > 0
+              ? ` · ${ratingsUpdated} ${ratingsUpdated === 1 ? 'rating' : 'ratings'} updated`
+              : '';
+
           return {
             status: 'succeeded',
-            message:
-              releasedCount > 0
-                ? `${releasedCount} missing released ${releasedCount === 1 ? 'book' : 'books'}`
-                : 'Up to date',
+            message: `${missingMsg}${ratingMsg}`,
           };
         },
         signal

@@ -79,6 +79,7 @@ import {
   resolveBookMetadata,
   resolveEffectiveChaptersForBook,
 } from './metadata-resolver';
+import { reconcileUnseenTracks } from './reconcile-unseen-tracks';
 import {
   type ActiveScanEntry,
   ALL_LIBRARIES_LOCK,
@@ -1779,17 +1780,15 @@ export async function runScanSingleLibrary(
     let booksMissing = 0;
     const markedMissingBooks: Book[] = [];
     const markMissingTx = deps.sqlite.transaction(() => {
-      for (const t of existingTracks) {
-        if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
-        if (!seenTrackIds.has(t.id) && t.missingAt === null) {
-          deps.db
-            .update(tracks)
-            .set({ missingAt: nowIso, updatedAt: nowIso })
-            .where(eq(tracks.id, t.id))
-            .run();
-          tracksMissing++;
-        }
-      }
+      const reconciled = reconcileUnseenTracks({
+        db: deps.db,
+        existingTracks,
+        seenTrackIds,
+        seenBookIds,
+        nonPrimaryVersionIds,
+        nowIso,
+      });
+      tracksMissing += reconciled.tracksMarkedMissing;
       for (const b of existingBooks) {
         if (!seenBookIds.has(b.id) && !absorbedBookIds.has(b.id) && b.missingAt === null) {
           deps.db
