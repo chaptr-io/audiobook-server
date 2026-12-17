@@ -1,8 +1,28 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { act, cleanup, render } from '@testing-library/react';
+import { createElement, useRef } from 'react';
 import {
   computePopoverScrollMask,
   computePopoverVerticalLayout,
+  usePopoverPosition,
 } from '../src/lib/usePopoverPosition';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
+
+function VisualViewportPopoverHarness() {
+  const anchorRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const style = usePopoverPosition({
+    open: true,
+    anchorRef,
+    panelRef,
+    topLayer: true,
+  });
+  return createElement(
+    'div',
+    { ref: anchorRef, 'data-testid': 'anchor' },
+    createElement('div', { ref: panelRef, 'data-testid': 'panel', style }, 'Content')
+  );
+}
 
 describe('computePopoverVerticalLayout', () => {
   it('flips upward when active audio player leaves insufficient space below', () => {
@@ -241,5 +261,80 @@ describe('computePopoverScrollMask', () => {
     expect(computePopoverScrollMask(150, 200, 350)).toBe(
       'linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0px, black 22px, black 100%)'
     );
+  });
+});
+
+describe('usePopoverPosition keyboard chrome handling', () => {
+  let dom: DomTestEnvironment;
+
+  beforeEach(() => {
+    dom = setupDomEnvironment();
+  });
+
+  afterEach(() => {
+    cleanup();
+    dom.cleanup();
+  });
+
+  it('ignores hidden bottom chrome insets while a touch input is focused so maxHeight does not bounce', () => {
+    const origInnerHeight = window.innerHeight;
+    const origMatchMedia = window.matchMedia;
+    const origRaf = window.requestAnimationFrame;
+
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 460 });
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(pointer: coarse)',
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    }) as typeof window.requestAnimationFrame;
+
+    document.documentElement.style.setProperty('--native-bottom-chrome-height', '138px');
+
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.focus();
+
+    try {
+      const { getByTestId } = render(createElement(VisualViewportPopoverHarness));
+      const anchor = getByTestId('anchor');
+      const panel = getByTestId('panel');
+
+      anchor.getBoundingClientRect = () =>
+        ({
+          top: 80,
+          bottom: 120,
+          left: 200,
+          right: 260,
+          width: 60,
+          height: 40,
+          x: 200,
+          y: 80,
+          toJSON: () => {},
+        }) as DOMRect;
+      Object.defineProperty(panel, 'offsetHeight', { configurable: true, value: 500 });
+      Object.defineProperty(panel, 'offsetWidth', { configurable: true, value: 280 });
+
+      act(() => {
+        window.dispatchEvent(new window.Event('resize'));
+      });
+
+      // 460 - 0 (bottom chrome ignored while touch input focused) - 120 - 6 - 8 = 326px
+      expect(panel.style.maxHeight).toBe('326px');
+    } finally {
+      input.remove();
+      document.documentElement.style.removeProperty('--native-bottom-chrome-height');
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origInnerHeight });
+      window.matchMedia = origMatchMedia;
+      window.requestAnimationFrame = origRaf;
+    }
   });
 });

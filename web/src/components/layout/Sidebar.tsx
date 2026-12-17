@@ -239,122 +239,131 @@ function MobileBottomNav({
 
   return (
     <>
-      <div className="mobile-bottom-dock ambient-glass-bar fixed inset-x-0 bottom-0 z-[32] flex flex-col border-t border-stone-800/80 bg-stone-950/80 theme-sheet-shadow backdrop-blur-md md:hidden">
-        <div ref={onPlayerSlotChange} className="w-full" />
-        <nav
-          ref={bottomNavRef}
-          aria-label="Primary navigation"
-          className="w-full"
-          style={{
-            paddingBottom: 'var(--safe-inset-bottom)',
-            viewTransitionName: 'app-bottom-nav',
-          }}
-        >
-          <div className="grid grid-cols-5">
-            {primaryItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = item.isActive;
-              const downloadBadge =
-                item.key === 'downloads' && counts.downloads > 0
-                  ? formatCompactBadgeCount(counts.downloads)
-                  : null;
+      <div
+        data-mobile-dock-backdrop="true"
+        aria-hidden="true"
+        className="mobile-bottom-dock ambient-glass-bar pointer-events-none fixed inset-x-0 bottom-0 z-[31] border-t border-stone-800/80 bg-stone-950/80 theme-sheet-shadow backdrop-blur-md md:hidden"
+        style={{
+          height: 'calc(var(--app-bottom-nav-height, 0px) + var(--app-player-height, 0px))',
+        }}
+      />
+      <div
+        ref={onPlayerSlotChange}
+        data-mobile-player-dock="true"
+        className="fixed inset-x-0 z-[32] md:hidden"
+        style={{ bottom: 'var(--app-bottom-nav-height, 0px)' }}
+      />
+      <nav
+        ref={bottomNavRef}
+        data-mobile-bottom-nav="true"
+        aria-label="Primary navigation"
+        className="fixed inset-x-0 bottom-0 z-[32] w-full md:hidden"
+        style={{
+          paddingBottom: 'var(--safe-inset-bottom)',
+          viewTransitionName: 'app-bottom-nav',
+          willChange: 'transform',
+        }}
+      >
+        <div className="grid grid-cols-5">
+          {primaryItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = item.isActive;
+            const downloadBadge =
+              item.key === 'downloads' && counts.downloads > 0
+                ? formatCompactBadgeCount(counts.downloads)
+                : null;
 
-              return (
-                <Link
-                  key={item.key}
-                  to={item.to}
-                  aria-current={isActive ? 'page' : undefined}
-                  onPointerEnter={() => {
-                    preloadNavRoute(item.key);
-                    prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
-                  }}
-                  onFocus={() => {
-                    preloadNavRoute(item.key);
-                    prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
-                  }}
-                  onTouchStart={() => {
-                    preloadNavRoute(item.key);
-                    prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
-                  }}
-                  onClick={(e) => {
-                    setMoreOpen(false);
-                    if (isActive && exactTopLevelKey === item.key && window.scrollY > 0) {
-                      e.preventDefault();
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }
-                  }}
-                  className={`relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 transition active:scale-95 ${
-                    isActive ? 'text-amber-400' : 'text-stone-400 hover:text-stone-200'
-                  }`}
-                >
-                  {isActive && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-400"
-                    />
-                  )}
-                  <span className="relative flex items-center justify-center">
-                    <Icon className="h-5 w-5 shrink-0" />
-                    {downloadBadge && (
-                      <span
-                        className={`absolute -right-2.5 -top-1 rounded-full px-1 text-[9px] font-bold leading-3.5 ring-1 ring-stone-950 ${
-                          isActive
-                            ? 'bg-amber-500/25 text-amber-200'
-                            : 'bg-stone-800 text-stone-300'
-                        }`}
-                      >
-                        {downloadBadge}
-                      </span>
-                    )}
-                  </span>
-                  <span className="max-w-full truncate text-[10px] font-medium leading-tight">
-                    {item.label}
-                  </span>
-                </Link>
-              );
-            })}
-
-            <button
-              type="button"
-              onClick={() => setMoreOpen((v) => !v)}
-              aria-expanded={moreOpen}
-              aria-haspopup="dialog"
-              aria-label={
-                hasIssuesBadge
-                  ? `More navigation (${counts.issues} library ${counts.issues === 1 ? 'issue' : 'issues'})`
-                  : 'More navigation'
-              }
-              className={`relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 transition active:scale-95 ${
-                moreOpen || moreActive
-                  ? isIssuesActive && !moreOpen
-                    ? 'text-rose-400'
-                    : 'text-amber-400'
-                  : 'text-stone-400 hover:text-stone-200'
-              }`}
-            >
-              {(moreOpen || moreActive) && (
-                <span
-                  aria-hidden="true"
-                  className={`absolute top-0 h-0.5 w-7 rounded-full ${
-                    isIssuesActive && !moreOpen ? 'bg-rose-400' : 'bg-amber-400'
-                  }`}
-                />
-              )}
-              <span className="relative flex items-center justify-center">
-                <LayoutGrid className="h-5 w-5 shrink-0" />
-                {hasIssuesBadge && (
-                  <span className="absolute -right-2.5 -top-1 h-4 min-w-[16px] rounded-full bg-rose-500 px-1 text-center text-[9px] font-bold leading-4 text-white ring-1 ring-stone-950">
-                    {formatCompactBadgeCount(counts.issues)}
-                  </span>
+            return (
+              <Link
+                key={item.key}
+                to={item.to}
+                aria-current={isActive ? 'page' : undefined}
+                onPointerEnter={() => {
+                  preloadNavRoute(item.key);
+                  prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+                }}
+                onFocus={() => {
+                  preloadNavRoute(item.key);
+                  prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+                }}
+                onTouchStart={() => {
+                  preloadNavRoute(item.key);
+                  prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+                }}
+                onClick={(e) => {
+                  setMoreOpen(false);
+                  if (isActive && exactTopLevelKey === item.key && window.scrollY > 0) {
+                    e.preventDefault();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+                className={`relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 transition active:scale-95 ${
+                  isActive ? 'text-amber-400' : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-400"
+                  />
                 )}
-              </span>
-              <span className="max-w-full truncate text-[10px] font-medium leading-tight">
-                More
-              </span>
-            </button>
-          </div>
-        </nav>
-      </div>
+                <span className="relative flex items-center justify-center">
+                  <Icon className="h-5 w-5 shrink-0" />
+                  {downloadBadge && (
+                    <span
+                      className={`absolute -right-2.5 -top-1 rounded-full px-1 text-[9px] font-bold leading-3.5 ring-1 ring-stone-950 ${
+                        isActive ? 'bg-amber-500/25 text-amber-200' : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      {downloadBadge}
+                    </span>
+                  )}
+                </span>
+                <span className="max-w-full truncate text-[10px] font-medium leading-tight">
+                  {item.label}
+                </span>
+              </Link>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMoreOpen((v) => !v)}
+            aria-expanded={moreOpen}
+            aria-haspopup="dialog"
+            aria-label={
+              hasIssuesBadge
+                ? `More navigation (${counts.issues} library ${counts.issues === 1 ? 'issue' : 'issues'})`
+                : 'More navigation'
+            }
+            className={`relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 transition active:scale-95 ${
+              moreOpen || moreActive
+                ? isIssuesActive && !moreOpen
+                  ? 'text-rose-400'
+                  : 'text-amber-400'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            {(moreOpen || moreActive) && (
+              <span
+                aria-hidden="true"
+                className={`absolute top-0 h-0.5 w-7 rounded-full ${
+                  isIssuesActive && !moreOpen ? 'bg-rose-400' : 'bg-amber-400'
+                }`}
+              />
+            )}
+            <span className="relative flex items-center justify-center">
+              <LayoutGrid className="h-5 w-5 shrink-0" />
+              {hasIssuesBadge && (
+                <span className="absolute -right-2.5 -top-1 h-4 min-w-[16px] rounded-full bg-rose-500 px-1 text-center text-[9px] font-bold leading-4 text-white ring-1 ring-stone-950">
+                  {formatCompactBadgeCount(counts.issues)}
+                </span>
+              )}
+            </span>
+            <span className="max-w-full truncate text-[10px] font-medium leading-tight">More</span>
+          </button>
+        </div>
+      </nav>
 
       {moreOpen &&
         (() => {

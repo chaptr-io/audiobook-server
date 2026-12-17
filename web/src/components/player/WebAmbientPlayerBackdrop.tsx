@@ -16,7 +16,7 @@ export function WebAmbientPlayerBackdrop({ palette, isPlaying }: WebAmbientPlaye
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 overflow-hidden bg-stone-950 select-none"
+      className="pointer-events-none absolute inset-0 overflow-hidden select-none"
       style={{ contain: 'strict' }}
     >
       {/* Orb 1: Primary color — upper-left & top-center wash */}

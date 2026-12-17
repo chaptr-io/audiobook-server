@@ -6,6 +6,7 @@ import {
   getCachedCoverPalette,
   toRgbaCss,
 } from '../../lib/cover-palette';
+import { setPageAmbientStatusBarPalette } from '../../lib/status-bar-color';
 
 export interface PageAmbientBackdropViewProps {
   coverSrc: string | null;
@@ -66,6 +67,29 @@ export function PageAmbientBackdropView({
   const isVisible = Boolean(enabled && coverSrc && palette && intensityScale > 0);
   const washOpacity = isVisible ? 'var(--page-ambient-opacity, 1)' : 0;
 
+  useEffect(() => {
+    if (!isVisible || !palette) {
+      setPageAmbientStatusBarPalette(null);
+      return;
+    }
+
+    const syncForScroll = () => {
+      const scrollY = typeof window !== 'undefined' ? window.scrollY : 0;
+      if (scrollY < 120) {
+        setPageAmbientStatusBarPalette(palette, intensityScale);
+      } else {
+        setPageAmbientStatusBarPalette(null);
+      }
+    };
+
+    syncForScroll();
+    window.addEventListener('scroll', syncForScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', syncForScroll);
+      setPageAmbientStatusBarPalette(null);
+    };
+  }, [intensityScale, isVisible, palette]);
+
   return (
     <>
       {enabled && (
@@ -125,16 +149,16 @@ export function PageAmbientBackdropView({
         </div>
       )}
 
-      {/* Soft borderless vertical fade behind sticky header & toolbar across all pages as you scroll */}
+      {/* Tight borderless vertical fade behind the floating top header as you scroll */}
       <div
         aria-hidden="true"
         data-testid="page-header-scroll-scrim"
         className="page-header-scroll-scrim pointer-events-none fixed inset-x-0 top-0 z-[24] select-none"
         style={{
-          height: 'calc(var(--app-sticky-top, 65px) + 84px)',
+          height: 'calc(var(--app-sticky-top, 65px) + 20px)',
           opacity: 'var(--page-scrim-scroll-progress, 0)',
           background:
-            'linear-gradient(to bottom, var(--theme-bg) 0%, color-mix(in oklab, var(--theme-bg) 88%, transparent) 48%, color-mix(in oklab, var(--theme-bg) 42%, transparent) 78%, transparent 100%)',
+            'linear-gradient(to bottom, color-mix(in oklab, var(--theme-bg) 92%, transparent) 0%, color-mix(in oklab, var(--theme-bg) 62%, transparent) 42%, color-mix(in oklab, var(--theme-bg) 18%, transparent) 74%, transparent 100%)',
         }}
       />
     </>

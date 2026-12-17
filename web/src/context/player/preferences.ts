@@ -28,6 +28,7 @@ import {
   readStoredFavoriteVisualThemes,
   readStoredVisualTheme,
   type SavedCustomVisualTheme,
+  VISUAL_THEME_STORAGE_KEY,
   type VisualThemeId,
 } from '../../lib/themes';
 import {
@@ -55,6 +56,80 @@ export const RATE_STORAGE_KEY = 'audiobook_playback_rate';
 export const VOL_STORAGE_KEY = 'audiobook_volume';
 export const VOLUME_BOOST_STORAGE_KEY = 'audiobook_volume_boost_db';
 export const PREFS_STORAGE_KEY = 'audiobook_player_prefs';
+export const APPEARANCE_SYNC_MODE_STORAGE_KEY = 'audiobook_appearance_sync_mode';
+
+export type AppearanceSyncMode = 'all' | 'platform' | 'local';
+
+export interface AppearanceSnapshot {
+  theme: VisualThemeId;
+  themeStyle: ThemeStyleSettings;
+}
+
+export function isAppearanceSyncMode(value: unknown): value is AppearanceSyncMode {
+  return value === 'all' || value === 'platform' || value === 'local';
+}
+
+/**
+ * Read the device-local appearance sync mode.
+ * - If already stored, returns the stored value.
+ * - If unset and this device already has a locally stored theme (pre-existing user),
+ *   defaults to 'local' so upgrading never unexpectedly overwrites the active theme.
+ * - Otherwise (fresh device/browser), defaults to 'platform'.
+ */
+export function readStoredAppearanceSyncMode(
+  storage: Pick<Storage, 'getItem'> | null = typeof localStorage !== 'undefined'
+    ? localStorage
+    : null
+): AppearanceSyncMode {
+  if (!storage) return 'platform';
+  try {
+    const raw = storage.getItem(APPEARANCE_SYNC_MODE_STORAGE_KEY);
+    if (isAppearanceSyncMode(raw)) return raw;
+    if (storage.getItem(VISUAL_THEME_STORAGE_KEY)) return 'local';
+    return 'platform';
+  } catch {
+    return 'platform';
+  }
+}
+
+export function writeStoredAppearanceSyncMode(
+  mode: AppearanceSyncMode,
+  storage: Pick<Storage, 'setItem'> | null = typeof localStorage !== 'undefined'
+    ? localStorage
+    : null
+): void {
+  if (!storage || !isAppearanceSyncMode(mode)) return;
+  try {
+    storage.setItem(APPEARANCE_SYNC_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resolveRemoteAppearanceForMode(
+  serverPrefs: Pick<
+    PlayerPreferences,
+    'theme' | 'themeStyle' | 'androidTheme' | 'androidThemeStyle'
+  >,
+  isAndroid: boolean,
+  syncMode: Exclude<AppearanceSyncMode, 'local'>
+): AppearanceSnapshot {
+  const useAndroidSlot = isAndroid && syncMode === 'platform';
+  const rawTheme = useAndroidSlot
+    ? (serverPrefs.androidTheme ?? serverPrefs.theme)
+    : serverPrefs.theme;
+  const rawStyle = useAndroidSlot
+    ? (serverPrefs.androidThemeStyle ?? serverPrefs.themeStyle)
+    : serverPrefs.themeStyle;
+  return {
+    theme: normalizeVisualTheme(rawTheme),
+    themeStyle: normalizeThemeStyle(rawStyle),
+  };
+}
+
+export function areAppearancesEqual(a: AppearanceSnapshot, b: AppearanceSnapshot): boolean {
+  return a.theme === b.theme && JSON.stringify(a.themeStyle) === JSON.stringify(b.themeStyle);
+}
 
 export function pickMostRecentProgress(items: Progress[]): Progress | null {
   if (items.length === 0) return null;
@@ -393,24 +468,32 @@ export function toNativeBridgePreferencesPayload(
 }
 
 /**
- * Merge server-synced preferences into local client state:
- * - Preserves device-local sleep timer state and selected theme.
- * - Uses Android-specific themeStyle on native Android (falling back to Web themeStyle when unset).
- * - Uses Web themeStyle on Web browsers.
- * - Keeps customThemes and favoriteThemes shared across all device types.
+ * Merge server-synced preferences into local client state according to the
+ * device-local appearance sync mode:
+ * - Always preserves device-local sleep timer state.
+ * - 'local': preserves local theme and themeStyle.
+ * - 'all': uses shared account theme and themeStyle.
+ * - 'platform': uses androidTheme/androidThemeStyle on Android (falling back to Web),
+ *   and theme/themeStyle on Web.
+ * - Always keeps customThemes and favoriteThemes synced across all devices.
  */
 export function resolveServerPreferencesForClient(
   serverPrefs: PlayerPreferences,
-  localPrefs: Pick<StoredPlayerPreferences, 'sleepTimerKind' | 'sleepTimerMinutes' | 'theme'>,
-  isAndroid: boolean
+  localPrefs: Pick<
+    StoredPlayerPreferences,
+    'sleepTimerKind' | 'sleepTimerMinutes' | 'theme' | 'themeStyle'
+  >,
+  isAndroid: boolean,
+  syncMode: AppearanceSyncMode = 'local'
 ): StoredPlayerPreferences {
-  const effectiveThemeStyle = isAndroid
-    ? (serverPrefs.androidThemeStyle ?? serverPrefs.themeStyle)
-    : serverPrefs.themeStyle;
+  const appearance: AppearanceSnapshot =
+    syncMode === 'local'
+      ? { theme: localPrefs.theme, themeStyle: localPrefs.themeStyle }
+      : resolveRemoteAppearanceForMode(serverPrefs, isAndroid, syncMode);
   return normalizePreferences({
     ...serverPrefs,
-    theme: localPrefs.theme,
-    themeStyle: effectiveThemeStyle,
+    theme: appearance.theme,
+    themeStyle: appearance.themeStyle,
     sleepTimerKind: localPrefs.sleepTimerKind,
     sleepTimerMinutes: localPrefs.sleepTimerMinutes,
   });
@@ -418,32 +501,44 @@ export function resolveServerPreferencesForClient(
 
 export type NetworkPreferencesPatch = Omit<
   PlayerPreferencesPatch,
-  'sleepTimerKind' | 'sleepTimerMinutes' | 'theme'
+  'sleepTimerKind' | 'sleepTimerMinutes'
 > & {
+  androidTheme?: VisualThemeId | null;
   androidThemeStyle?: ThemeStyleOverride | null;
 };
 
 /**
- * Strip device-local sleep timer and selected theme fields, and route themeStyle
- * updates to androidThemeStyle when running inside the native Android client.
+ * Strip device-local sleep timer fields and route or omit theme/themeStyle
+ * updates according to the device-local appearance sync mode.
  */
 export function toNetworkPreferencesPatch(
   patch: PlayerPreferencesPatch,
-  isAndroid: boolean
+  isAndroid: boolean,
+  syncMode: AppearanceSyncMode = 'local'
 ): NetworkPreferencesPatch {
   const {
     sleepTimerKind: _localSleepKind,
     sleepTimerMinutes: _localSleepMin,
-    theme: _localTheme,
+    theme,
     themeStyle,
     ...rest
   } = patch;
   const networkPatch: NetworkPreferencesPatch = { ...rest };
-  if (themeStyle !== undefined) {
-    if (isAndroid) {
-      networkPatch.androidThemeStyle = themeStyle;
-    } else {
-      networkPatch.themeStyle = themeStyle;
+  if (syncMode !== 'local') {
+    const useAndroidSlot = isAndroid && syncMode === 'platform';
+    if (theme !== undefined) {
+      if (useAndroidSlot) {
+        networkPatch.androidTheme = theme;
+      } else {
+        networkPatch.theme = theme;
+      }
+    }
+    if (themeStyle !== undefined) {
+      if (useAndroidSlot) {
+        networkPatch.androidThemeStyle = themeStyle;
+      } else {
+        networkPatch.themeStyle = themeStyle;
+      }
     }
   }
   return networkPatch;

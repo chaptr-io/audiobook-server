@@ -223,7 +223,10 @@ export async function importFileMetadataForBook(params: {
       isSingleFile: book.isSingleFile,
     });
     db.update(books)
-      .set({ fileMetadataJson: serializeCachedFileMetadataSnapshot(cachedSnapshot) })
+      .set({
+        fileMetadataJson: serializeCachedFileMetadataSnapshot(cachedSnapshot),
+        updatedAt: new Date().toISOString(),
+      })
       .where(eq(books.id, book.id))
       .run();
   }

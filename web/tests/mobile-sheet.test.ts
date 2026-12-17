@@ -2,12 +2,15 @@ import { describe, expect, it } from 'bun:test';
 import {
   CLOSE_EXIT_SPRING_OMEGA,
   computeCloseExitVisualState,
+  computeMiniPlayerOpacity,
+  computeSheetBackgroundOpacity,
   computeSheetVisualState,
   createVelocityTracker,
   decideSheetTarget,
   EXPAND_SPRING_OMEGA,
   evaluateSpringTrajectory,
   MAX_SPRING_VELOCITY,
+  MINI_PLAYER_GLASS_ALPHA,
   SHRINK_SPRING_OMEGA,
   type SheetMorphGeometry,
   sampleSpringTrajectory,
@@ -200,6 +203,9 @@ describe('computeSheetVisualState', () => {
 
     expect(state.sheetTranslateY).toBe(travel);
     expect(state.sheetOpacity).toBe(0);
+    expect(state.sheetBgOpacity).toBe(0);
+    expect(state.miniPlayerOpacity).toBe(1);
+    expect(state.bottomNavTranslateY).toBe(0);
     expect(state.scrimOpacity).toBe(0);
     expect(state.contentOpacity).toBe(0);
 
@@ -214,6 +220,8 @@ describe('computeSheetVisualState', () => {
 
     expect(state.sheetTranslateY).toBe(0);
     expect(state.sheetOpacity).toBe(1);
+    expect(state.sheetBgOpacity).toBe(1);
+    expect(state.miniPlayerOpacity).toBe(0);
     expect(state.scrimOpacity).toBe(1);
     expect(state.contentOpacity).toBe(1);
 
@@ -242,26 +250,48 @@ describe('computeSheetVisualState', () => {
     expect(early.sheetClipBottom).toBe(0);
   });
 
-  it('clips sheet bottom to the docked mini-player bounds above a bottom nav bar', () => {
+  it('stops flush at the top of the docked mini-player and slides bottom nav 1:1', () => {
     const dockedGeometry: SheetMorphGeometry = {
       viewportHeight: 844,
-      miniBarHeight: 130, // 68px mini-bar + 62px bottom nav bar
+      miniBarHeight: 68,
+      bottomNavHeight: 62,
       miniBarBottomInset: 62,
       miniCover: { left: 12, top: 728, width: 40, height: 40 },
       fullCover: { left: 35, top: 140, width: 320, height: 320 },
     };
 
     const collapsed = computeSheetVisualState(0, dockedGeometry);
+    // Exact top of mini bar = 844 - 62 (nav) - 68 (mini bar) = 714
     expect(collapsed.sheetTranslateY).toBe(714);
-    expect(collapsed.sheetClipBottom).toBe(776); // 844 - 776 = 68px visible mini-bar height
+    expect(collapsed.bottomNavTranslateY).toBe(0);
+    expect(collapsed.miniPlayerOpacity).toBe(1);
+    expect(collapsed.sheetClipBottom).toBe(776);
 
     const mid = computeSheetVisualState(0.5, dockedGeometry);
     expect(mid.sheetTranslateY).toBe(357);
-    expect(mid.sheetClipBottom).toBe(388); // 357 + 0.5 * 62
+    expect(mid.bottomNavTranslateY).toBe(31);
+    expect(mid.miniPlayerOpacity).toBe(0);
+    expect(mid.sheetClipBottom).toBe(388);
 
     const expanded = computeSheetVisualState(1, dockedGeometry);
     expect(expanded.sheetTranslateY).toBe(0);
+    expect(expanded.bottomNavTranslateY).toBe(62);
+    expect(expanded.miniPlayerOpacity).toBe(0);
     expect(expanded.sheetClipBottom).toBe(0);
+  });
+
+  it('maintains monotonic SRC_OVER combined glass opacity without flashing brighter', () => {
+    const glass = MINI_PLAYER_GLASS_ALPHA;
+    let prevCombined = glass;
+    for (let step = 0; step <= 100; step += 1) {
+      const p = step / 100;
+      const aSheet = computeSheetBackgroundOpacity(p, glass);
+      const aMini = computeMiniPlayerOpacity(p) * glass;
+      const combined = aSheet + aMini * (1 - aSheet);
+      expect(combined).toBeGreaterThanOrEqual(glass - 0.001);
+      expect(combined).toBeGreaterThanOrEqual(prevCombined - 0.001);
+      prevCombined = combined;
+    }
   });
 });
 

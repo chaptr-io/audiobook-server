@@ -9,6 +9,7 @@ import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshot,
+  parseCachedFileMetadataSnapshot,
   serializeCachedFileMetadataSnapshot,
 } from '../lib/file-metadata-sync';
 import {
@@ -228,13 +229,25 @@ export function registerBookMetadataSourceRoutes(
         metadata: sources.file.metadata,
         cover: sources.file.cover,
       });
-      const patch: Partial<typeof books.$inferInsert> = {
-        fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot),
-      };
-      if (book.coverPath && !book.coverHash && sources.databaseCover?.sha256) {
-        patch.coverHash = toCoverHashToken(sources.databaseCover.sha256);
+      const existingCached = parseCachedFileMetadataSnapshot(book.fileMetadataJson);
+      const snapshotChanged =
+        existingCached === null ||
+        JSON.stringify({ ...existingCached, checkedAt: '' }) !==
+          JSON.stringify({ ...snapshot, checkedAt: '' });
+      const nextCoverHash =
+        book.coverPath && !book.coverHash && sources.databaseCover?.sha256
+          ? toCoverHashToken(sources.databaseCover.sha256)
+          : null;
+      if (snapshotChanged || nextCoverHash !== null) {
+        const patch: Partial<typeof books.$inferInsert> = {
+          fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot),
+          updatedAt: new Date().toISOString(),
+        };
+        if (nextCoverHash !== null) {
+          patch.coverHash = nextCoverHash;
+        }
+        deps.db.update(books).set(patch).where(eq(books.id, book.id)).run();
       }
-      deps.db.update(books).set(patch).where(eq(books.id, book.id)).run();
     }
 
     return c.json(sources, 200);

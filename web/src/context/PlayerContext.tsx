@@ -242,6 +242,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setPrefsState,
     prefsRef,
     prefsVersionRef,
+    appearanceSyncMode,
+    appearanceSyncModeRef,
+    remotePreferencesSnapshot,
+    setRemotePreferencesSnapshot,
+    setAppearanceSyncMode,
     hydrateDefaultEqFromServerPrefs,
     updatePreferences,
     setUseChapterTrack,
@@ -1246,11 +1251,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         void api
           .getPreferences()
           .then((serverPrefs) => {
+            setRemotePreferencesSnapshot(serverPrefs);
             if (prefsVersionRef.current !== versionAtStart) return;
             const normalized = resolveServerPreferencesForClient(
               serverPrefs,
               prefsRef.current,
-              isNativeAndroid()
+              isNativeAndroid(),
+              appearanceSyncModeRef.current
             );
             prefsRef.current = normalized;
             setPrefsState(normalized);
@@ -1686,6 +1693,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       customThemes: prefs.customThemes,
       favoriteThemes: prefs.favoriteThemes,
       themeStyle: prefs.themeStyle,
+      appearanceSyncMode,
+      remotePreferencesSnapshot,
       appIcon: prefs.appIcon,
       customSearchLinks: prefs.customSearchLinks,
       searchAllLibraries: prefs.searchAllLibraries,
@@ -1740,6 +1749,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setRewindSec,
       setForwardSec,
       updatePreferences,
+      setAppearanceSyncMode,
       previewTone,
       applyRemotePreferences,
       createBookmark,
@@ -1802,6 +1812,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       prefs.customThemes,
       prefs.favoriteThemes,
       prefs.themeStyle,
+      appearanceSyncMode,
+      remotePreferencesSnapshot,
       prefs.appIcon,
       prefs.customSearchLinks,
       prefs.searchAllLibraries,
@@ -1872,6 +1884,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       updateActiveBookMetadata,
       updateBookmark,
       updatePreferences,
+      setAppearanceSyncMode,
       volume,
       volumeBoostDb,
       defaultPlaybackRate,

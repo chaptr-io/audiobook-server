@@ -1,5 +1,6 @@
 import type { CoverAmbientPalette, CoverRgb } from './cover-palette';
 import { syncNativeVisualTheme } from './native-bridge';
+import { setBaseStatusBarThemeColor } from './status-bar-color';
 import {
   buildThemeStyleCssVars,
   type ChameleonMode,
@@ -967,10 +968,7 @@ export function applyVisualTheme(
       doc.body.style.color = '';
     }
 
-    const themeColorMeta = doc.querySelector('meta[name="theme-color"]');
-    if (themeColorMeta) {
-      themeColorMeta.setAttribute('content', def.themeColor);
-    }
+    setBaseStatusBarThemeColor(def.themeColor, doc);
 
     const colorSchemeMeta = doc.querySelector('meta[name="color-scheme"]');
     if (colorSchemeMeta) {

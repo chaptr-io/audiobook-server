@@ -1,6 +1,10 @@
 import { CheckCircle2, Copy, Info, Plus, Shuffle, Star, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import {
+  AppearanceSyncPanel,
+  getAppearanceSyncDescription,
+} from '../components/settings/AppearanceSyncPanel';
 import { PresetSwatchPicker } from '../components/settings/PresetSwatchPicker';
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { ThemeStyleControls } from '../components/settings/ThemeStyleControls';
@@ -17,7 +21,9 @@ import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
+import type { AppearanceSyncMode } from '../context/player/preferences';
 import { APP_ICON_CATEGORIES, type AppIconId, DEFAULT_APP_ICON } from '../lib/app-icons';
+import { isNativeAndroid } from '../lib/native-bridge';
 import { resolveEffectiveThemeStyle, type ThemeStyleSettings } from '../lib/theme-style';
 import {
   type CustomVisualTheme,
@@ -36,14 +42,18 @@ import {
   type VisualThemeDefinition,
   type VisualThemeId,
 } from '../lib/themes';
+import type { PlayerPreferences } from '../types/api';
 
 export interface ThemesPageProps {
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
   favoriteThemes?: VisualThemeId[];
   themeStyle: ThemeStyleSettings;
+  appearanceSyncMode: AppearanceSyncMode;
+  remotePreferencesSnapshot: PlayerPreferences | null;
   appIcon?: AppIconId;
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
+  onSetAppearanceSyncMode: (mode: AppearanceSyncMode, strategy?: 'pull' | 'push') => void;
 }
 
 export function ThemesPage({
@@ -51,8 +61,11 @@ export function ThemesPage({
   customThemes,
   favoriteThemes = [],
   themeStyle,
+  appearanceSyncMode,
+  remotePreferencesSnapshot,
   appIcon = DEFAULT_APP_ICON,
   onUpdatePreferences,
+  onSetAppearanceSyncMode,
 }: ThemesPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const toggleFavoriteTheme = (themeId: VisualThemeId) => {
@@ -377,9 +390,19 @@ export function ThemesPage({
 
       <div className="mx-auto max-w-4xl space-y-5">
         <p className="text-xs text-stone-400">
-          {activeThemeDef.description}. Selected theme is saved locally on this device; favorites
-          and custom themes sync across your account.
+          {activeThemeDef.description}.{' '}
+          {getAppearanceSyncDescription(appearanceSyncMode, isNativeAndroid())}
         </p>
+
+        {/* Appearance Sync Scope */}
+        <AppearanceSyncPanel
+          mode={appearanceSyncMode}
+          theme={theme}
+          themeStyle={themeStyle}
+          customThemes={effectiveCustomThemes}
+          remotePreferencesSnapshot={remotePreferencesSnapshot}
+          onSetMode={onSetAppearanceSyncMode}
+        />
 
         {/* Global Surface & Elevation Controls */}
         <SettingsPanel title="Surface & Style" bodyClassName="space-y-3 p-4">

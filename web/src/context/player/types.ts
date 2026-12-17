@@ -22,6 +22,7 @@ import type {
   TonePreset,
   Track,
 } from '../../types/api';
+import type { AppearanceSyncMode } from './preferences';
 
 export interface PlayBookOptions {
   trackId?: string;
@@ -95,6 +96,8 @@ export interface PlayerStateContextValue {
   customThemes: SavedCustomVisualTheme[];
   favoriteThemes: VisualThemeId[];
   themeStyle: ThemeStyleSettings;
+  appearanceSyncMode: AppearanceSyncMode;
+  remotePreferencesSnapshot: PlayerPreferences | null;
   appIcon: AppIconId;
   customSearchLinks: CustomSearchLink[];
   searchAllLibraries: boolean;
@@ -149,6 +152,7 @@ export interface PlayerStateContextValue {
   setRewindSec: (seconds: number) => void;
   setForwardSec: (seconds: number) => void;
   updatePreferences: (patch: PlayerPreferencesPatch) => void;
+  setAppearanceSyncMode: (mode: AppearanceSyncMode, strategy?: 'pull' | 'push') => void;
   previewTone: (
     event: ToneEvent,
     preset: AnyTonePreset,

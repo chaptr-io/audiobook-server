@@ -1090,7 +1090,10 @@ export class MetadataEmbedder {
               });
               this.db
                 .update(books)
-                .set({ fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot) })
+                .set({
+                  fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot),
+                  updatedAt: new Date().toISOString(),
+                })
                 .where(eq(books.id, book.id))
                 .run();
             } catch (err) {
@@ -1328,7 +1331,10 @@ export class MetadataEmbedder {
 
           if (snapshot) {
             tx.update(books)
-              .set({ fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot) })
+              .set({
+                fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot),
+                updatedAt: new Date().toISOString(),
+              })
               .where(eq(books.id, book.id))
               .run();
           }

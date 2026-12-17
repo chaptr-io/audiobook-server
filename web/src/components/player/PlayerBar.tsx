@@ -392,6 +392,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   const barElement = (
     <div
       ref={barRef}
+      data-mobile-player-bar={useMobileDockPortal ? 'true' : undefined}
       className={
         useMobileDockPortal
           ? 'w-full'
@@ -399,11 +400,12 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
       }
       style={
         useMobileDockPortal
-          ? { viewTransitionName: 'app-player-bar' }
+          ? { viewTransitionName: 'app-player-bar', willChange: 'transform, opacity' }
           : {
               bottom: isDesktop ? 0 : 'var(--app-bottom-nav-height, 0px)',
               paddingBottom: isDesktop ? 'var(--safe-inset-bottom)' : '0px',
               viewTransitionName: 'app-player-bar',
+              willChange: isDesktop ? undefined : 'transform, opacity',
             }
       }
     >

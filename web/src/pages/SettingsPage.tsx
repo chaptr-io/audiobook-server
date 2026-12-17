@@ -22,15 +22,21 @@ import { ConnectedAudioSettingsSection } from '../components/admin/AudioSettings
 import { CustomSearchLinksSection } from '../components/admin/CustomSearchLinksSection';
 import { ConnectedPlaybackSettingsSection } from '../components/admin/PlaybackSettingsSection';
 import { ConnectedToneSettingsSection } from '../components/admin/ToneSettingsSection';
+import {
+  getAppearanceSyncDescription,
+  getAppearanceSyncLabel,
+} from '../components/settings/AppearanceSyncPanel';
 import { HardcoverSettingsTab } from '../components/settings/HardcoverSettingsTab';
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
+import type { AppearanceSyncMode } from '../context/player/preferences';
 import { ApiError, api } from '../lib/api';
 import { useFormAriaInvalid } from '../lib/form-validation';
 import { formatRelativeTime } from '../lib/format';
+import { isNativeAndroid } from '../lib/native-bridge';
 import {
   setReloadDiagnosticsEnabled,
   useReloadDiagnosticsEnabled,
@@ -87,6 +93,7 @@ export interface SettingsPageProps {
   pageTransitionMs: number;
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
+  appearanceSyncMode: AppearanceSyncMode;
   customSearchLinks: CustomSearchLink[];
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
   onBatchJobStarted?: (job: BatchJob) => void;
@@ -148,6 +155,7 @@ export function SettingsPage({
   pageTransitionMs,
   theme,
   customThemes,
+  appearanceSyncMode,
   customSearchLinks,
   onUpdatePreferences,
   onBatchJobStarted,
@@ -487,10 +495,13 @@ export function SettingsPage({
                           <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
                             {activeThemeDef.name}
                           </span>
+                          <span className="rounded-full border border-stone-700/80 bg-stone-950/70 px-2 py-0.5 text-[11px] font-medium text-stone-300">
+                            {getAppearanceSyncLabel(appearanceSyncMode, isNativeAndroid())}
+                          </span>
                         </div>
                         <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                          {activeThemeDef.description}. Selected theme is saved locally on this
-                          device; favorites and custom themes sync across your account.
+                          {activeThemeDef.description}.{' '}
+                          {getAppearanceSyncDescription(appearanceSyncMode, isNativeAndroid())}
                         </p>
                       </div>
                     </div>

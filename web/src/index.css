@@ -3489,7 +3489,11 @@ html:not([data-chrome-style="classic"]) .ambient-glass-popover {
 }
 
 /* Apple Liquid Glass docked bottom navigation & audio player bars */
-html:not([data-chrome-style="classic"]) .ambient-glass-bar {
+html:not([data-chrome-style="classic"]) .ambient-glass-bar,
+html:not([data-chrome-style="classic"])
+  [data-mobile-bottom-nav="true"][data-mobile-sheet-morphing="true"],
+html:not([data-chrome-style="classic"])
+  [data-mobile-player-bar="true"][data-mobile-sheet-morphing="true"] {
   background-color: color-mix(
     in oklab,
     var(--header-glass-surface-tint, var(--header-glass-tint))
@@ -3519,6 +3523,23 @@ html:not([data-chrome-style="classic"]) .ambient-glass-bar {
     saturate(var(--header-glass-saturation, 180%)) brightness(var(--header-glass-brightness, 0.94));
   -webkit-backdrop-filter: blur(calc(var(--header-glass-blur, 16px) + 6px))
     saturate(var(--header-glass-saturation, 180%)) brightness(var(--header-glass-brightness, 0.94));
+}
+
+/* Classic chrome fallback for morphing mobile bottom nav & mini-player bar */
+html[data-chrome-style="classic"]
+  [data-mobile-bottom-nav="true"][data-mobile-sheet-morphing="true"],
+html[data-chrome-style="classic"]
+  [data-mobile-player-bar="true"][data-mobile-sheet-morphing="true"] {
+  background-color: color-mix(in oklab, var(--color-stone-950) 80%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+html:not([data-chrome-style="classic"])
+  [data-mobile-bottom-nav="true"][data-mobile-sheet-morphing="true"] {
+  border-top-width: 0;
+  box-shadow: none;
+  background-image: none;
 }
 
 /* Matching Liquid Glass WebView backdrop behind Android native bottom chrome */

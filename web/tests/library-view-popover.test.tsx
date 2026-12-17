@@ -161,4 +161,57 @@ describe('LibraryFilterPopover (unified View popover)', () => {
       window.matchMedia = origMatchMedia;
     }
   });
+
+  it('locks html overflow on coarse-pointer devices while open so keyboard focus cannot scroll the page body', () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(pointer: coarse)',
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+
+    try {
+      const { getByRole } = render(
+        <LibraryFilterPopover
+          authors={[]}
+          genres={[]}
+          tags={[{ value: 'litrpg', label: 'litrpg', count: 12 }]}
+          narrators={[]}
+          matchOptions={[]}
+          organizationOptions={[]}
+          fileMetadataOptions={[]}
+          issues={[]}
+          selectedAuthor=""
+          selectedGenre=""
+          selectedTag=""
+          selectedNarrator=""
+          selectedMatch=""
+          selectedOrganization=""
+          selectedFileMetadata=""
+          selectedIssue=""
+          isAdmin={false}
+          onSelectAuthor={() => {}}
+          onSelectGenre={() => {}}
+          onSelectTag={() => {}}
+          onSelectNarrator={() => {}}
+          onSelectMatch={() => {}}
+          onSelectOrganization={() => {}}
+          onSelectFileMetadata={() => {}}
+          onSelectIssue={() => {}}
+          onClearAll={() => {}}
+        />
+      );
+
+      fireEvent.click(getByRole('button', { name: 'Filter library' }));
+      expect(document.documentElement.style.overflow).toBe('hidden');
+    } finally {
+      window.matchMedia = origMatchMedia;
+      document.documentElement.style.overflow = '';
+    }
+  });
 });

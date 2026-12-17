@@ -44,6 +44,7 @@ import {
 import { clampVolumeBoostDb } from '../../lib/volume-boost';
 import type { PlayerPreferences } from '../../types/api';
 import {
+  type AppearanceSyncMode,
   clampLongSkipSeconds,
   clampPageTransitionMs,
   clampSkipSeconds,
@@ -53,12 +54,14 @@ import {
   normalizeShakeIntensity,
   normalizeSleepTimerKind,
   RATE_STORAGE_KEY,
+  readStoredAppearanceSyncMode,
   readStoredPreferences,
   resolveServerPreferencesForClient,
   type StoredPlayerPreferences,
   toNativeBridgePreferencesPayload,
   toNetworkPreferencesPatch,
   VOLUME_BOOST_STORAGE_KEY,
+  writeStoredAppearanceSyncMode,
   writeStoredPreferences,
 } from './preferences';
 
@@ -100,9 +103,18 @@ export function usePlayerPreferences({
   activeCoverUrl = null,
 }: UsePlayerPreferencesParams) {
   const [prefs, setPrefsState] = useState<StoredPlayerPreferences>(() => readStoredPreferences());
+  const [appearanceSyncMode, setAppearanceSyncModeState] = useState<AppearanceSyncMode>(() => {
+    const initial = readStoredAppearanceSyncMode();
+    writeStoredAppearanceSyncMode(initial);
+    return initial;
+  });
+  const [remotePreferencesSnapshot, setRemotePreferencesSnapshot] =
+    useState<PlayerPreferences | null>(null);
   const prefsRef = useRef(prefs);
   const prefsVersionRef = useRef(0);
+  const appearanceSyncModeRef = useRef(appearanceSyncMode);
   prefsRef.current = prefs;
+  appearanceSyncModeRef.current = appearanceSyncMode;
 
   const hydrateDefaultEqFromServerPrefs = useCallback(
     (serverPrefs: {
@@ -202,6 +214,7 @@ export function usePlayerPreferences({
         .getPreferences()
         .then((serverPrefs) => {
           if (!active || prefsVersionRef.current !== versionAtStart) return;
+          setRemotePreferencesSnapshot(serverPrefs);
           let alreadyMigrated = false;
           try {
             alreadyMigrated = localStorage.getItem(FAVORITE_THEMES_MIGRATED_KEY) === '1';
@@ -220,7 +233,8 @@ export function usePlayerPreferences({
           const normalized = resolveServerPreferencesForClient(
             effectiveServerPrefs,
             prefsRef.current,
-            isNativeAndroid()
+            isNativeAndroid(),
+            appearanceSyncModeRef.current
           );
           prefsRef.current = normalized;
           setPrefsState(normalized);
@@ -442,18 +456,24 @@ export function usePlayerPreferences({
       prefsRef.current = next;
       setPrefsState(next);
       writeStoredPreferences(next);
-      const networkPatch = toNetworkPreferencesPatch(sanitizedPatch, isNativeAndroid());
+      const networkPatch = toNetworkPreferencesPatch(
+        sanitizedPatch,
+        isNativeAndroid(),
+        appearanceSyncModeRef.current
+      );
       if (Object.keys(networkPatch).length === 0) return;
       getNativeBridge()?.updatePreferences(JSON.stringify(toNativeBridgePreferencesPayload(next)));
 
       void api
         .updatePreferences(networkPatch)
         .then((saved) => {
+          setRemotePreferencesSnapshot(saved);
           if (prefsVersionRef.current !== nextVersion) return;
           const normalized = resolveServerPreferencesForClient(
             saved,
             prefsRef.current,
-            isNativeAndroid()
+            isNativeAndroid(),
+            appearanceSyncModeRef.current
           );
           prefsRef.current = normalized;
           setPrefsState(normalized);
@@ -547,10 +567,12 @@ export function usePlayerPreferences({
 
   const applyRemotePreferences = useCallback(
     (remote: PlayerPreferences) => {
+      setRemotePreferencesSnapshot(remote);
       const normalized = resolveServerPreferencesForClient(
         remote,
         prefsRef.current,
-        isNativeAndroid()
+        isNativeAndroid(),
+        appearanceSyncModeRef.current
       );
       prefsVersionRef.current += 1;
       prefsRef.current = normalized;
@@ -564,11 +586,85 @@ export function usePlayerPreferences({
     [hydrateDefaultEqFromServerPrefs]
   );
 
+  const setAppearanceSyncMode = useCallback(
+    (mode: AppearanceSyncMode, strategy?: 'pull' | 'push') => {
+      appearanceSyncModeRef.current = mode;
+      setAppearanceSyncModeState(mode);
+      writeStoredAppearanceSyncMode(mode);
+
+      if (mode === 'local') return;
+
+      const isAndroid = isNativeAndroid();
+      if (strategy === 'push') {
+        const nextVersion = ++prefsVersionRef.current;
+        const networkPatch = toNetworkPreferencesPatch(
+          {
+            theme: prefsRef.current.theme,
+            themeStyle: prefsRef.current.themeStyle,
+          },
+          isAndroid,
+          mode
+        );
+        if (Object.keys(networkPatch).length === 0) return;
+        void api
+          .updatePreferences(networkPatch)
+          .then((saved) => {
+            setRemotePreferencesSnapshot(saved);
+            if (prefsVersionRef.current !== nextVersion) return;
+            const normalized = resolveServerPreferencesForClient(
+              saved,
+              prefsRef.current,
+              isAndroid,
+              mode
+            );
+            prefsRef.current = normalized;
+            setPrefsState(normalized);
+            writeStoredPreferences(normalized);
+          })
+          .catch(() => {
+            // Keep local appearance cached if offline
+          });
+        return;
+      }
+
+      // Pull remote appearance for the selected mode
+      const versionAtStart = prefsVersionRef.current;
+      void api
+        .getPreferences()
+        .then((serverPrefs) => {
+          setRemotePreferencesSnapshot(serverPrefs);
+          if (prefsVersionRef.current !== versionAtStart) return;
+          if (appearanceSyncModeRef.current !== mode) return;
+          const normalized = resolveServerPreferencesForClient(
+            serverPrefs,
+            prefsRef.current,
+            isAndroid,
+            mode
+          );
+          prefsRef.current = normalized;
+          setPrefsState(normalized);
+          writeStoredPreferences(normalized);
+          getNativeBridge()?.updatePreferences(
+            JSON.stringify(toNativeBridgePreferencesPayload(normalized))
+          );
+        })
+        .catch(() => {
+          // Keep local appearance cached if offline
+        });
+    },
+    []
+  );
+
   return {
     prefs,
     setPrefsState,
     prefsRef,
     prefsVersionRef,
+    appearanceSyncMode,
+    appearanceSyncModeRef,
+    remotePreferencesSnapshot,
+    setRemotePreferencesSnapshot,
+    setAppearanceSyncMode,
     hydrateDefaultEqFromServerPrefs,
     updatePreferences,
     setUseChapterTrack,

@@ -283,6 +283,13 @@ describe('Embedded File Metadata Sync Filtering & Batch Check API', () => {
     });
     expect(forbiddenCheck.status).toBe(403);
 
+    const beforeCheckCompactRes = await ctx.app.request('/api/books?compact=true', {
+      headers: adminHeaders,
+    });
+    expect(beforeCheckCompactRes.status).toBe(200);
+    const beforeCheckEtag = beforeCheckCompactRes.headers.get('etag');
+    expect(beforeCheckEtag).toBeTruthy();
+
     // 6. Batch check with onlyUnchecked=true checks m4bBook (and backfills coverHash) while skipping already-checked mp3Book
     const batchCheckRes = await ctx.app.request('/api/books/batch/check-file-metadata', {
       method: 'POST',
@@ -305,6 +312,17 @@ describe('Embedded File Metadata Sync Filtering & Batch Check API', () => {
       .get()!;
     expect(m4bRowAfterCheck.coverHash).toBeTruthy();
     expect(m4bRowAfterCheck.fileMetadataJson).toBeTruthy();
+
+    // Regression: GET /api/books ETag must change after check_file_metadata so clients don't get stale 304
+    const afterCheckCompactRes = await ctx.app.request('/api/books?compact=true', {
+      headers: { ...adminHeaders, 'If-None-Match': beforeCheckEtag! },
+    });
+    expect(afterCheckCompactRes.status).toBe(200);
+    expect(afterCheckCompactRes.headers.get('etag')).not.toBe(beforeCheckEtag);
+    const afterCheckCompact = (await afterCheckCompactRes.json()) as {
+      items: Array<{ id: string; fileMetadataSynced: boolean | null }>;
+    };
+    expect(afterCheckCompact.items.every((b) => b.fileMetadataSynced === true)).toBe(true);
 
     const afterCheckList = (await (
       await ctx.app.request('/api/books?fileMetadataSync=synced', { headers: adminHeaders })
@@ -333,10 +351,34 @@ describe('Embedded File Metadata Sync Filtering & Batch Check API', () => {
     // 7. Opening GET /api/books/:id/metadata-sources also populates cache for unchecked books
     ctx.deps.db.update(books).set({ fileMetadataJson: null }).where(eq(books.id, mp3Book.id)).run();
 
+    const beforeInspectorRes = await ctx.app.request('/api/books?compact=true', {
+      headers: adminHeaders,
+    });
+    expect(beforeInspectorRes.status).toBe(200);
+    const beforeInspectorEtag = beforeInspectorRes.headers.get('etag');
+    expect(beforeInspectorEtag).toBeTruthy();
+
     const sourcesRes = await ctx.app.request(`/api/books/${mp3Book.id}/metadata-sources`, {
       headers: adminHeaders,
     });
     expect(sourcesRes.status).toBe(200);
+
+    const afterInspectorRes = await ctx.app.request('/api/books?compact=true', {
+      headers: { ...adminHeaders, 'If-None-Match': beforeInspectorEtag! },
+    });
+    expect(afterInspectorRes.status).toBe(200);
+    const afterInspectorEtag = afterInspectorRes.headers.get('etag');
+    expect(afterInspectorEtag).not.toBe(beforeInspectorEtag);
+
+    // Opening metadata-sources again without changes should not churn ETag
+    const sourcesRes2 = await ctx.app.request(`/api/books/${mp3Book.id}/metadata-sources`, {
+      headers: adminHeaders,
+    });
+    expect(sourcesRes2.status).toBe(200);
+    const afterSecondInspectorRes = await ctx.app.request('/api/books?compact=true', {
+      headers: { ...adminHeaders, 'If-None-Match': afterInspectorEtag! },
+    });
+    expect(afterSecondInspectorRes.status).toBe(304);
 
     const mp3DetailAfterInspector = (await (
       await ctx.app.request(`/api/books/${mp3Book.id}`, { headers: adminHeaders })

@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.13.16',
+    date: '2026-12-16',
+    title: 'Fix WebView Keyboard Page Shift',
+    changes: [
+      'Prevent IME focus scroll helper from scrolling the page body when the focused input is already visible or inside a fixed/sticky header, toolbar, or popover',
+    ],
+  },
+  {
     version: '1.13.15',
     date: '2026-12-16',
     title: 'Smooth Player Modal Transitions',

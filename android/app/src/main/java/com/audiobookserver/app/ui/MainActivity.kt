@@ -2101,12 +2101,7 @@ class MainActivity : ComponentActivity() {
     internal fun scrollFocusedWebInputIntoView() {
         val wv = webView ?: return
         wv.post {
-            wv.evaluateJavascript(
-                "(function(){var el=document.activeElement;if(!el)return;" +
-                    "var tag=el.tagName;if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||el.isContentEditable){" +
-                    "el.scrollIntoView({block:'center',behavior:'smooth'});}})();",
-                null,
-            )
+            wv.evaluateJavascript(buildScrollFocusedWebInputJs(), null)
         }
     }
 

@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.38.5',
+    date: '2026-12-16',
+    title: 'Fix Popover Keyboard Page Shift',
+    changes: [
+      'Prevent the page body from shifting upward behind the header when focusing search inputs inside the library filter popover on mobile and Android WebView',
+    ],
+  },
+  {
     version: '1.38.4',
     date: '2026-12-16',
     title: 'Live Batch Progress Reconnect Fix',

@@ -40,6 +40,7 @@ import {
   type LibraryOrganizationFilter,
 } from '../../lib/organization-status';
 import type { SortDirection } from '../../lib/sort';
+import { useLockWindowScrollOnKeyboard } from '../../lib/useLockWindowScrollOnKeyboard';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import type { BrowseDisplayConfig } from '../ui/BrowseViewMenu';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -470,6 +471,10 @@ export function LibraryFilterPopover({
     recomputeKey: `${activeCategory ?? 'root'}:${activeCount}:${query.length}`,
   });
 
+  // Prevent mobile browser / Android WebView IME auto-scroll from shifting the page body
+  // behind the popover whenever the category search input opens the virtual keyboard.
+  useLockWindowScrollOnKeyboard(open, panelRef);
+
   // Close on outside click or Escape
   useEffect(() => {
     if (!open) return;
@@ -572,7 +577,7 @@ export function LibraryFilterPopover({
     }
 
     return (
-      <div className="min-h-0 max-h-72 overflow-y-auto py-1">
+      <div className="min-h-0 max-h-72 overflow-y-auto overscroll-contain py-1">
         {filtered.map((item) => {
           const isSelected = selectedValue.toLowerCase() === item.value.toLowerCase();
           return (

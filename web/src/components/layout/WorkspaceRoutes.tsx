@@ -598,6 +598,7 @@ export function WorkspaceRoutes({
             pageTransitionMs={player.pageTransitionMs}
             theme={player.theme}
             customThemes={player.customThemes}
+            appearanceSyncMode={player.appearanceSyncMode}
             customSearchLinks={player.customSearchLinks}
             onUpdatePreferences={player.updatePreferences}
             onBatchJobStarted={onBatchJobStarted}
@@ -618,8 +619,11 @@ export function WorkspaceRoutes({
             customThemes={player.customThemes}
             favoriteThemes={player.favoriteThemes}
             themeStyle={player.themeStyle}
+            appearanceSyncMode={player.appearanceSyncMode}
+            remotePreferencesSnapshot={player.remotePreferencesSnapshot}
             appIcon={player.appIcon}
             onUpdatePreferences={player.updatePreferences}
+            onSetAppearanceSyncMode={player.setAppearanceSyncMode}
           />
         }
       />

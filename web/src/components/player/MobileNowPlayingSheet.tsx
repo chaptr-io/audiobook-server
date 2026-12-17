@@ -36,6 +36,7 @@ import {
 import { buildCoverUrl } from '../../lib/cover-url';
 import { formatClock } from '../../lib/format';
 import { canUserDownload } from '../../lib/permissions';
+import { setPlayerSheetStatusBarPalette } from '../../lib/status-bar-color';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { BookCover } from '../library/BookCover';
 import { AudioBoostEqPanel } from './controls/AudioBoostEqPanel';
@@ -165,7 +166,10 @@ function MobileNowPlayingSheetImpl({
 
   const {
     scrimRef,
+    sheetClipRef,
     sheetRef,
+    sheetBgRef,
+    backdropRef,
     scrollContainerRef,
     headerRef,
     fullCoverRef,
@@ -245,6 +249,17 @@ function MobileNowPlayingSheetImpl({
     };
   }, [ambientCoverSrc]);
 
+  useEffect(() => {
+    if (open && ambientPalette) {
+      setPlayerSheetStatusBarPalette(ambientPalette);
+    } else {
+      setPlayerSheetStatusBarPalette(null);
+    }
+    return () => {
+      setPlayerSheetStatusBarPalette(null);
+    };
+  }, [open, ambientPalette]);
+
   if (!book || !currentTrack) return null;
 
   const togglePanel = (panel: 'speed' | 'boost' | 'sleep') => {
@@ -265,430 +280,452 @@ function MobileNowPlayingSheetImpl({
         aria-hidden="true"
         className="fixed inset-0 z-[44] bg-black/65 md:hidden"
         style={{
-          willChange: 'opacity',
+          willChange: 'transform, opacity',
           touchAction: 'none',
         }}
       />
 
       <div
-        ref={sheetRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Now playing"
-        className="fixed inset-0 z-[45] flex flex-col overflow-hidden overscroll-contain bg-stone-950 theme-sheet-shadow md:hidden"
-        style={{
-          paddingTop: 'var(--safe-inset-top)',
-          paddingBottom: 'var(--safe-inset-bottom)',
-          willChange: 'transform, opacity',
-          contain: 'layout paint',
-        }}
+        ref={sheetClipRef}
+        className="pointer-events-none fixed inset-0 z-[45] overflow-hidden md:hidden"
+        style={{ willChange: 'transform' }}
       >
-        <WebAmbientPlayerBackdrop palette={ambientPalette} isPlaying={open && player.isPlaying} />
-
-        {/* Drag handle & Header */}
-        <div ref={headerRef} className="relative z-30 shrink-0 touch-none select-none">
-          <div className={`flex justify-center ${isCompact ? 'pt-1.5' : 'pt-2'}`}>
-            <span aria-hidden="true" className="h-1 w-10 rounded-full bg-stone-500/45" />
+        <div
+          ref={sheetRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Now playing"
+          className="absolute inset-0 flex flex-col overflow-hidden overscroll-contain bg-transparent theme-sheet-shadow"
+          style={{
+            paddingTop: 'var(--safe-inset-top)',
+            paddingBottom: 'var(--safe-inset-bottom)',
+            willChange: 'transform, opacity',
+            contain: 'layout paint',
+          }}
+        >
+          <div
+            ref={sheetBgRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-stone-950"
+            style={{ willChange: 'opacity' }}
+          />
+          <div
+            ref={backdropRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{ willChange: 'opacity' }}
+          >
+            <WebAmbientPlayerBackdrop
+              palette={ambientPalette}
+              isPlaying={open && player.isPlaying}
+            />
           </div>
 
-          <div
-            className={`relative flex items-center justify-between px-4 ${
-              isCompact ? 'pb-1 pt-1' : 'pb-1.5 pt-2'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={onMinimize}
-              aria-label="Minimize player"
-              className="relative z-10 rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
+          {/* Drag handle & Header */}
+          <div ref={headerRef} className="relative z-30 shrink-0 touch-none select-none">
+            <div className={`flex justify-center ${isCompact ? 'pt-1.5' : 'pt-2'}`}>
+              <span aria-hidden="true" className="h-1 w-10 rounded-full bg-stone-500/45" />
+            </div>
+
+            <div
+              className={`relative flex items-center justify-between px-4 ${
+                isCompact ? 'pb-1 pt-1' : 'pb-1.5 pt-2'
+              }`}
             >
-              <ChevronDown className="h-5 w-5" />
-            </button>
-
-            {(mobileDownload.isDownloading ||
-              mobileDownload.isFailed ||
-              !mobileDownload.isOnline) && (
-              <div className="pointer-events-none absolute inset-x-0 flex justify-center">
-                {mobileDownload.isDownloading ? (
-                  <button
-                    type="button"
-                    onClick={() => mobileDownload.setDownloadDialog('cancel')}
-                    aria-label="Cancel offline download"
-                    className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/25"
-                  >
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    <span className="tabular-nums">{mobileDownload.savingLabel}</span>
-                  </button>
-                ) : mobileDownload.isFailed ? (
-                  <button
-                    type="button"
-                    disabled={!mobileDownload.canStartDownload}
-                    onClick={mobileDownload.startDownload}
-                    aria-label="Retry offline download"
-                    className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/25 disabled:cursor-default"
-                  >
-                    <AlertCircle className="h-3 w-3" />
-                    <span>{mobileDownload.canStartDownload ? 'Failed · Retry' : 'Failed'}</span>
-                  </button>
-                ) : (
-                  <span className="text-[11px] font-medium tracking-wide text-stone-400">
-                    Offline
-                  </span>
-                )}
-              </div>
-            )}
-
-            <div className="relative z-10 flex items-center gap-1">
-              {mobileDownload.showDownloadButton && (
-                <button
-                  type="button"
-                  onClick={mobileDownload.startDownload}
-                  aria-label="Download for offline"
-                  title="Download for offline"
-                  className="rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
-                >
-                  <Download className="h-5 w-5" />
-                </button>
-              )}
-
               <button
                 type="button"
-                onClick={() => {
-                  setShowHeaderMenu(false);
-                  setActivePanel(null);
-                  setControlsLocked(true);
-                }}
-                aria-label="Lock controls"
-                title="Lock controls"
-                className="rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
+                onClick={onMinimize}
+                aria-label="Minimize player"
+                className="relative z-10 rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
               >
-                <Lock className="h-5 w-5" />
+                <ChevronDown className="h-5 w-5" />
               </button>
 
-              <div className="relative">
+              {(mobileDownload.isDownloading ||
+                mobileDownload.isFailed ||
+                !mobileDownload.isOnline) && (
+                <div className="pointer-events-none absolute inset-x-0 flex justify-center">
+                  {mobileDownload.isDownloading ? (
+                    <button
+                      type="button"
+                      onClick={() => mobileDownload.setDownloadDialog('cancel')}
+                      aria-label="Cancel offline download"
+                      className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/25"
+                    >
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <span className="tabular-nums">{mobileDownload.savingLabel}</span>
+                    </button>
+                  ) : mobileDownload.isFailed ? (
+                    <button
+                      type="button"
+                      disabled={!mobileDownload.canStartDownload}
+                      onClick={mobileDownload.startDownload}
+                      aria-label="Retry offline download"
+                      className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/25 disabled:cursor-default"
+                    >
+                      <AlertCircle className="h-3 w-3" />
+                      <span>{mobileDownload.canStartDownload ? 'Failed · Retry' : 'Failed'}</span>
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-medium tracking-wide text-stone-400">
+                      Offline
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="relative z-10 flex items-center gap-1">
+                {mobileDownload.showDownloadButton && (
+                  <button
+                    type="button"
+                    onClick={mobileDownload.startDownload}
+                    aria-label="Download for offline"
+                    title="Download for offline"
+                    className="rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
+                  >
+                    <Download className="h-5 w-5" />
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => setShowHeaderMenu((prev) => !prev)}
-                  aria-label="Player menu"
-                  aria-expanded={showHeaderMenu}
-                  aria-haspopup="menu"
-                  className="relative rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
+                  onClick={() => {
+                    setShowHeaderMenu(false);
+                    setActivePanel(null);
+                    setControlsLocked(true);
+                  }}
+                  aria-label="Lock controls"
+                  title="Lock controls"
+                  className="rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
                 >
-                  <MoreHorizontal className="h-5 w-5" />
+                  <Lock className="h-5 w-5" />
                 </button>
 
-                {showHeaderMenu && (
-                  <>
-                    <div
-                      aria-hidden="true"
-                      onClick={() => setShowHeaderMenu(false)}
-                      className="fixed inset-0 z-30"
-                    />
-                    <div
-                      role="menu"
-                      className="absolute right-0 top-full z-40 mt-1.5 w-52 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-md"
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setShowHeaderMenu(false);
-                          onOpenModal('settings');
-                        }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowHeaderMenu((prev) => !prev)}
+                    aria-label="Player menu"
+                    aria-expanded={showHeaderMenu}
+                    aria-haspopup="menu"
+                    className="relative rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
+                  >
+                    <MoreHorizontal className="h-5 w-5" />
+                  </button>
+
+                  {showHeaderMenu && (
+                    <>
+                      <div
+                        aria-hidden="true"
+                        onClick={() => setShowHeaderMenu(false)}
+                        className="fixed inset-0 z-30"
+                      />
+                      <div
+                        role="menu"
+                        className="absolute right-0 top-full z-40 mt-1.5 w-52 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-md"
                       >
-                        <Settings className="h-4 w-4 text-stone-400" />
-                        Player settings
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setShowHeaderMenu(false);
-                          onOpenModal('file-info');
-                        }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
-                      >
-                        <Info className="h-4 w-4 text-stone-400" />
-                        File info
-                      </button>
-                      {mobileDownload.isDownloading && (
                         <button
                           type="button"
                           role="menuitem"
                           onClick={() => {
                             setShowHeaderMenu(false);
-                            mobileDownload.setDownloadDialog('cancel');
+                            onOpenModal('settings');
                           }}
                           className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
                         >
-                          <X className="h-4 w-4 text-stone-400" />
-                          Cancel download
+                          <Settings className="h-4 w-4 text-stone-400" />
+                          Player settings
                         </button>
-                      )}
-                      {!mobileDownload.isDownloading && mobileDownload.canRemoveDownload && (
                         <button
                           type="button"
                           role="menuitem"
                           onClick={() => {
                             setShowHeaderMenu(false);
-                            mobileDownload.setDownloadDialog('remove');
+                            onOpenModal('file-info');
                           }}
                           className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
                         >
-                          <Trash2 className="h-4 w-4 text-stone-400" />
-                          Remove download
+                          <Info className="h-4 w-4 text-stone-400" />
+                          File info
                         </button>
-                      )}
-                      <div className="my-1 border-t border-stone-800" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setShowHeaderMenu(false);
-                          handleAnimatedClose();
-                        }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-rose-400 transition hover:bg-stone-800"
-                      >
-                        <X className="h-4 w-4" />
-                        Close player
-                      </button>
-                    </div>
-                  </>
-                )}
+                        {mobileDownload.isDownloading && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setShowHeaderMenu(false);
+                              mobileDownload.setDownloadDialog('cancel');
+                            }}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
+                          >
+                            <X className="h-4 w-4 text-stone-400" />
+                            Cancel download
+                          </button>
+                        )}
+                        {!mobileDownload.isDownloading && mobileDownload.canRemoveDownload && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setShowHeaderMenu(false);
+                              mobileDownload.setDownloadDialog('remove');
+                            }}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
+                          >
+                            <Trash2 className="h-4 w-4 text-stone-400" />
+                            Remove download
+                          </button>
+                        )}
+                        <div className="my-1 border-t border-stone-800" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setShowHeaderMenu(false);
+                            handleAnimatedClose();
+                          }}
+                          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-rose-400 transition hover:bg-stone-800"
+                        >
+                          <X className="h-4 w-4" />
+                          Close player
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Scrollable main content */}
-        <div
-          ref={scrollContainerRef}
-          className="no-scrollbar relative z-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto overscroll-y-contain"
-        >
-          {/* Artwork & Metadata */}
+          {/* Scrollable main content */}
           <div
-            className={`flex w-full min-w-0 flex-1 touch-none select-none flex-col items-center justify-center px-5 ${
-              isCompact ? 'gap-2.5 py-1' : 'gap-4 py-2'
-            }`}
+            ref={scrollContainerRef}
+            className="no-scrollbar relative z-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto overscroll-y-contain"
           >
+            {/* Artwork & Metadata */}
             <div
-              className="relative flex w-[86%] shrink-0 items-center justify-center"
-              style={{ maxWidth: `${coverMaxWidthPx}px` }}
+              className={`flex w-full min-w-0 flex-1 touch-none select-none flex-col items-center justify-center px-5 ${
+                isCompact ? 'gap-2.5 py-1' : 'gap-4 py-2'
+              }`}
             >
               <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -inset-10 rounded-full transition-[background,opacity] duration-700 motion-reduce:transition-none"
-                style={{
-                  opacity: ambientPalette ? 'var(--ambient-orb-opacity, 1)' : 0,
-                  background: ambientPalette
-                    ? `radial-gradient(circle, ${toRgbaCss(ambientPalette.glow, 0.32)} 0%, ${toRgbaCss(ambientPalette.glow, 0.12)} 42%, transparent 70%)`
-                    : 'transparent',
-                }}
-              />
-              <div
-                ref={fullCoverRef}
-                className="relative z-10 aspect-square w-full overflow-hidden rounded-[18px] bg-stone-900 theme-cover-shadow after:pointer-events-none after:absolute after:inset-0 after:rounded-[18px] after:border after:border-stone-700/50"
+                className="relative flex w-[86%] shrink-0 items-center justify-center"
+                style={{ maxWidth: `${coverMaxWidthPx}px` }}
               >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-10 rounded-full transition-[background,opacity] duration-700 motion-reduce:transition-none"
+                  style={{
+                    opacity: ambientPalette ? 'var(--ambient-orb-opacity, 1)' : 0,
+                    background: ambientPalette
+                      ? `radial-gradient(circle, ${toRgbaCss(ambientPalette.glow, 0.32)} 0%, ${toRgbaCss(ambientPalette.glow, 0.12)} 42%, transparent 70%)`
+                      : 'transparent',
+                  }}
+                />
+                <div
+                  ref={fullCoverRef}
+                  className="relative z-10 aspect-square w-full overflow-hidden rounded-[18px] bg-stone-900 theme-cover-shadow after:pointer-events-none after:absolute after:inset-0 after:rounded-[18px] after:border after:border-stone-700/50"
+                >
+                  {player.isPreviewOnly ? (
+                    <div className="block h-full w-full">
+                      <BookCover
+                        title={book.title}
+                        author={book.author}
+                        coverUrl={book.coverUrl}
+                        coverVersion={player.coverVersion}
+                        priority
+                        decoding="sync"
+                      />
+                    </div>
+                  ) : (
+                    <Link
+                      to={`/books/${book.id}`}
+                      replace
+                      aria-label={`View ${book.title} details`}
+                      className="block h-full w-full transition hover:opacity-95"
+                    >
+                      <BookCover
+                        title={book.title}
+                        author={book.author}
+                        coverUrl={book.coverUrl}
+                        coverVersion={player.coverVersion}
+                        priority
+                        decoding="sync"
+                      />
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              <div ref={metaRef} className="w-full max-w-sm text-center">
                 {player.isPreviewOnly ? (
-                  <div className="block h-full w-full">
-                    <BookCover
-                      title={book.title}
-                      author={book.author}
-                      coverUrl={book.coverUrl}
-                      coverVersion={player.coverVersion}
-                      priority
-                      decoding="sync"
-                    />
+                  <div className="block max-w-full text-center">
+                    <div className="mb-1 flex justify-center">
+                      <span className="inline-flex shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                        Inbox
+                      </span>
+                    </div>
+                    <h2 className="line-clamp-2 text-xl font-bold tracking-tight text-stone-50">
+                      {book.title}
+                    </h2>
+                    {book.author && (
+                      <p className="mt-0.5 truncate text-sm text-stone-300/85">{book.author}</p>
+                    )}
                   </div>
                 ) : (
                   <Link
                     to={`/books/${book.id}`}
                     replace
-                    aria-label={`View ${book.title} details`}
-                    className="block h-full w-full transition hover:opacity-95"
+                    className="block max-w-full text-center transition hover:opacity-90"
                   >
-                    <BookCover
-                      title={book.title}
-                      author={book.author}
-                      coverUrl={book.coverUrl}
-                      coverVersion={player.coverVersion}
-                      priority
-                      decoding="sync"
-                    />
+                    <h2 className="line-clamp-2 text-xl font-bold tracking-tight text-stone-50">
+                      {book.title}
+                    </h2>
+                    {book.author && (
+                      <p className="mt-0.5 truncate text-sm text-stone-300/85">{book.author}</p>
+                    )}
                   </Link>
                 )}
               </div>
             </div>
 
-            <div ref={metaRef} className="w-full max-w-sm text-center">
-              {player.isPreviewOnly ? (
-                <div className="block max-w-full text-center">
-                  <div className="mb-1 flex justify-center">
-                    <span className="inline-flex shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                      Inbox
-                    </span>
-                  </div>
-                  <h2 className="line-clamp-2 text-xl font-bold tracking-tight text-stone-50">
-                    {book.title}
-                  </h2>
-                  {book.author && (
-                    <p className="mt-0.5 truncate text-sm text-stone-300/85">{book.author}</p>
-                  )}
-                </div>
-              ) : (
-                <Link
-                  to={`/books/${book.id}`}
-                  replace
-                  className="block max-w-full text-center transition hover:opacity-90"
-                >
-                  <h2 className="line-clamp-2 text-xl font-bold tracking-tight text-stone-50">
-                    {book.title}
-                  </h2>
-                  {book.author && (
-                    <p className="mt-0.5 truncate text-sm text-stone-300/85">{book.author}</p>
-                  )}
-                </Link>
-              )}
-            </div>
-          </div>
+            {/* Scrubber & Transport */}
+            <div ref={controlsRef} className="shrink-0">
+              <MobileSheetTransport
+                hasChapters={hasChapters}
+                chapterHeading={chapterHeading}
+                prevLabel={prevLabel}
+                nextLabel={nextLabel}
+                isCompact={isCompact}
+                onOpenChapters={() => onOpenModal('chapters')}
+              />
 
-          {/* Scrubber & Transport */}
-          <div ref={controlsRef} className="shrink-0">
-            <MobileSheetTransport
-              hasChapters={hasChapters}
-              chapterHeading={chapterHeading}
-              prevLabel={prevLabel}
-              nextLabel={nextLabel}
-              isCompact={isCompact}
-              onOpenChapters={() => onOpenModal('chapters')}
-            />
-
-            {/* Bottom Utility Row (5 primary actions) */}
-            <div className={`px-3 ${isCompact ? 'pb-2 pt-1' : 'pb-3 pt-2'}`}>
-              <div className="flex items-center gap-1 rounded-2xl border border-stone-800/90 bg-stone-900/80 px-2 py-2">
-                <button
-                  type="button"
-                  onClick={() => togglePanel('speed')}
-                  aria-label="Playback speed"
-                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
-                    activePanel === 'speed' || player.playbackRate !== 1
-                      ? 'bg-amber-500/15 text-amber-300'
-                      : 'text-stone-200 hover:bg-stone-800/60'
-                  }`}
-                >
-                  <span className="flex h-5 items-center justify-center font-mono text-xs font-semibold tabular-nums">
-                    {formatRate(player.playbackRate)}
-                  </span>
-                  <span
-                    className={`text-[10px] leading-tight ${
+              {/* Bottom Utility Row (5 primary actions) */}
+              <div className={`px-3 ${isCompact ? 'pb-2 pt-1' : 'pb-3 pt-2'}`}>
+                <div className="flex items-center gap-1 rounded-2xl border border-stone-800/90 bg-stone-900/80 px-2 py-2">
+                  <button
+                    type="button"
+                    onClick={() => togglePanel('speed')}
+                    aria-label="Playback speed"
+                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
                       activePanel === 'speed' || player.playbackRate !== 1
-                        ? 'text-amber-300/90'
-                        : 'text-stone-400'
+                        ? 'bg-amber-500/15 text-amber-300'
+                        : 'text-stone-200 hover:bg-stone-800/60'
                     }`}
                   >
-                    Speed
-                  </span>
-                </button>
+                    <span className="flex h-5 items-center justify-center font-mono text-xs font-semibold tabular-nums">
+                      {formatRate(player.playbackRate)}
+                    </span>
+                    <span
+                      className={`text-[10px] leading-tight ${
+                        activePanel === 'speed' || player.playbackRate !== 1
+                          ? 'text-amber-300/90'
+                          : 'text-stone-400'
+                      }`}
+                    >
+                      Speed
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => togglePanel('boost')}
-                  aria-label="Sound"
-                  title="Sound"
-                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
-                    activePanel === 'boost' || soundActive
-                      ? 'bg-amber-500/15 text-amber-300'
-                      : 'text-stone-200 hover:bg-stone-800/60'
-                  }`}
-                >
-                  <span className="flex h-5 items-center justify-center">
-                    <Volume2 className="h-[18px] w-[18px]" />
-                  </span>
-                  <span
-                    className={`text-[10px] leading-tight ${
+                  <button
+                    type="button"
+                    onClick={() => togglePanel('boost')}
+                    aria-label="Sound"
+                    title="Sound"
+                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
                       activePanel === 'boost' || soundActive
-                        ? 'text-amber-300/90'
-                        : 'text-stone-400'
+                        ? 'bg-amber-500/15 text-amber-300'
+                        : 'text-stone-200 hover:bg-stone-800/60'
                     }`}
                   >
-                    Sound
-                  </span>
-                </button>
+                    <span className="flex h-5 items-center justify-center">
+                      <Volume2 className="h-[18px] w-[18px]" />
+                    </span>
+                    <span
+                      className={`text-[10px] leading-tight ${
+                        activePanel === 'boost' || soundActive
+                          ? 'text-amber-300/90'
+                          : 'text-stone-400'
+                      }`}
+                    >
+                      Sound
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => togglePanel('sleep')}
-                  aria-label="Sleep timer"
-                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
-                    activePanel === 'sleep' || player.sleepTimer.kind !== 'off'
-                      ? 'theme-accent-2-pill'
-                      : 'text-stone-200 hover:bg-stone-800/60'
-                  }`}
-                >
-                  <span className="flex h-5 items-center justify-center">
-                    <MobileSheetSleepIcon kind={player.sleepTimer.kind} />
-                  </span>
-                  <span
-                    className={`text-[10px] leading-tight ${
+                  <button
+                    type="button"
+                    onClick={() => togglePanel('sleep')}
+                    aria-label="Sleep timer"
+                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
                       activePanel === 'sleep' || player.sleepTimer.kind !== 'off'
-                        ? 'theme-accent-2-text'
-                        : 'text-stone-400'
+                        ? 'theme-accent-2-pill'
+                        : 'text-stone-200 hover:bg-stone-800/60'
                     }`}
                   >
-                    Sleep
-                  </span>
-                </button>
+                    <span className="flex h-5 items-center justify-center">
+                      <MobileSheetSleepIcon kind={player.sleepTimer.kind} />
+                    </span>
+                    <span
+                      className={`text-[10px] leading-tight ${
+                        activePanel === 'sleep' || player.sleepTimer.kind !== 'off'
+                          ? 'theme-accent-2-text'
+                          : 'text-stone-400'
+                      }`}
+                    >
+                      Sleep
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => onOpenModal('bookmarks')}
-                  aria-label="Open bookmarks"
-                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
-                    activeModal === 'bookmarks'
-                      ? 'bg-amber-500/15 text-amber-300'
-                      : 'text-stone-200 hover:bg-stone-800/60'
-                  }`}
-                >
-                  <span className="flex h-5 items-center justify-center">
-                    {player.bookmarks.length > 0 ? (
-                      <span className="font-mono text-xs font-semibold tabular-nums">
-                        {player.bookmarks.length}
-                      </span>
-                    ) : (
-                      <BookmarkIcon className="h-[18px] w-[18px]" />
-                    )}
-                  </span>
-                  <span
-                    className={`text-[10px] leading-tight ${
-                      activeModal === 'bookmarks' ? 'text-amber-300/90' : 'text-stone-400'
+                  <button
+                    type="button"
+                    onClick={() => onOpenModal('bookmarks')}
+                    aria-label="Open bookmarks"
+                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
+                      activeModal === 'bookmarks'
+                        ? 'bg-amber-500/15 text-amber-300'
+                        : 'text-stone-200 hover:bg-stone-800/60'
                     }`}
                   >
-                    Bookmarks
-                  </span>
-                </button>
+                    <span className="flex h-5 items-center justify-center">
+                      {player.bookmarks.length > 0 ? (
+                        <span className="font-mono text-xs font-semibold tabular-nums">
+                          {player.bookmarks.length}
+                        </span>
+                      ) : (
+                        <BookmarkIcon className="h-[18px] w-[18px]" />
+                      )}
+                    </span>
+                    <span
+                      className={`text-[10px] leading-tight ${
+                        activeModal === 'bookmarks' ? 'text-amber-300/90' : 'text-stone-400'
+                      }`}
+                    >
+                      Bookmarks
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => onOpenModal('history')}
-                  aria-label="Open playback position history"
-                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
-                    activeModal === 'history'
-                      ? 'bg-amber-500/15 text-amber-300'
-                      : 'text-stone-200 hover:bg-stone-800/60'
-                  }`}
-                >
-                  <span className="flex h-5 items-center justify-center">
-                    <History className="h-[18px] w-[18px]" />
-                  </span>
-                  <span
-                    className={`text-[10px] leading-tight ${
-                      activeModal === 'history' ? 'text-amber-300/90' : 'text-stone-400'
+                  <button
+                    type="button"
+                    onClick={() => onOpenModal('history')}
+                    aria-label="Open playback position history"
+                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
+                      activeModal === 'history'
+                        ? 'bg-amber-500/15 text-amber-300'
+                        : 'text-stone-200 hover:bg-stone-800/60'
                     }`}
                   >
-                    History
-                  </span>
-                </button>
+                    <span className="flex h-5 items-center justify-center">
+                      <History className="h-[18px] w-[18px]" />
+                    </span>
+                    <span
+                      className={`text-[10px] leading-tight ${
+                        activeModal === 'history' ? 'text-amber-300/90' : 'text-stone-400'
+                      }`}
+                    >
+                      History
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -722,7 +759,7 @@ function MobileNowPlayingSheetImpl({
       {/* Bottom-sheet overlay for Speed / Sound / Sleep controls */}
       {open && activePanel !== null && (
         <div
-          className="fixed inset-0 z-[46] flex flex-col justify-end bg-black/55 backdrop-blur-[2px] md:hidden"
+          className="fixed inset-0 z-[48] flex flex-col justify-end bg-black/55 backdrop-blur-[2px] md:hidden"
           onClick={() => setActivePanel(null)}
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}

@@ -11,6 +11,7 @@ import {
   type CoverRect,
   clamp01,
   computeCloseExitVisualState,
+  computeSheetTravelDistance,
   computeSheetVisualState,
   createVelocityTracker,
   decideSheetTarget,
@@ -42,13 +43,45 @@ function isDesktopViewport(): boolean {
   return typeof window !== 'undefined' && window.matchMedia?.(DESKTOP_MEDIA_QUERY).matches;
 }
 
+function getBottomNavEl(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  return document.querySelector<HTMLElement>('[data-mobile-bottom-nav="true"]');
+}
+
+function getDockBackdropEl(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  return document.querySelector<HTMLElement>('[data-mobile-dock-backdrop="true"]');
+}
+
+function setDockMorphingMode(
+  morphing: boolean,
+  miniBarContainerEl: HTMLElement | null,
+  bottomNavEl: HTMLElement | null
+): void {
+  const dockBackdropEl = getDockBackdropEl();
+  if (morphing) {
+    if (dockBackdropEl) dockBackdropEl.style.opacity = '0';
+    if (miniBarContainerEl) miniBarContainerEl.dataset.mobileSheetMorphing = 'true';
+    if (bottomNavEl) bottomNavEl.dataset.mobileSheetMorphing = 'true';
+  } else {
+    if (dockBackdropEl) dockBackdropEl.style.opacity = '';
+    if (miniBarContainerEl) delete miniBarContainerEl.dataset.mobileSheetMorphing;
+    if (bottomNavEl) delete bottomNavEl.dataset.mobileSheetMorphing;
+  }
+}
+
 export interface SheetMorphStyleElements {
+  sheetClipEl?: { style: Pick<CSSStyleDeclaration, 'transform'> } | null;
   sheetEl: { style: Pick<CSSStyleDeclaration, 'opacity' | 'transform' | 'clipPath'> } | null;
-  scrimEl: { style: Pick<CSSStyleDeclaration, 'opacity'> } | null;
+  sheetBgEl?: { style: Pick<CSSStyleDeclaration, 'opacity'> } | null;
+  backdropEl?: { style: Pick<CSSStyleDeclaration, 'opacity'> } | null;
+  scrimEl: { style: Pick<CSSStyleDeclaration, 'opacity' | 'transform'> } | null;
   headerEl: { style: Pick<CSSStyleDeclaration, 'opacity'> } | null;
   metaEl: { style: Pick<CSSStyleDeclaration, 'opacity'> } | null;
   controlsEl: { style: Pick<CSSStyleDeclaration, 'opacity'> } | null;
   flyingEl: { style: Pick<CSSStyleDeclaration, 'transform'> } | null;
+  miniBarContainerEl?: { style: Pick<CSSStyleDeclaration, 'opacity' | 'transform'> } | null;
+  bottomNavEl?: { style: Pick<CSSStyleDeclaration, 'transform'> } | null;
 }
 
 /**
@@ -61,24 +94,58 @@ export interface SheetMorphStyleElements {
 export function applySpringTargetBaseStyles(
   elements: SheetMorphStyleElements,
   target: 0 | 1,
-  finalCoverTransform?: string
+  finalCoverTransform?: string,
+  bottomNavHeight = 0
 ): void {
-  const { sheetEl, scrimEl, headerEl, metaEl, controlsEl, flyingEl } = elements;
+  const {
+    sheetClipEl,
+    sheetEl,
+    sheetBgEl,
+    backdropEl,
+    scrimEl,
+    headerEl,
+    metaEl,
+    controlsEl,
+    flyingEl,
+    miniBarContainerEl,
+    bottomNavEl,
+  } = elements;
   const settledOpacity = target === 1 ? '1' : '0';
+  const navTranslate =
+    target === 1 && bottomNavHeight > 0
+      ? `translate3d(0, ${bottomNavHeight.toFixed(2)}px, 0)`
+      : 'translate3d(0, 0px, 0)';
+  const clipTranslate =
+    target === 0 && bottomNavHeight > 0
+      ? `translate3d(0, ${(-bottomNavHeight).toFixed(2)}px, 0)`
+      : 'translate3d(0, 0px, 0)';
 
+  if (sheetClipEl) {
+    sheetClipEl.style.transform = clipTranslate;
+  }
   if (sheetEl) {
     sheetEl.style.opacity = settledOpacity;
     sheetEl.style.transform = target === 1 ? 'translate3d(0, 0px, 0)' : 'translate3d(0, 100%, 0)';
     sheetEl.style.clipPath = '';
   }
+  if (sheetBgEl) sheetBgEl.style.opacity = settledOpacity;
+  if (backdropEl) backdropEl.style.opacity = settledOpacity;
   if (scrimEl) {
     scrimEl.style.opacity = settledOpacity;
+    scrimEl.style.transform = clipTranslate;
   }
   if (headerEl) headerEl.style.opacity = settledOpacity;
   if (metaEl) metaEl.style.opacity = settledOpacity;
   if (controlsEl) controlsEl.style.opacity = settledOpacity;
   if (flyingEl && finalCoverTransform) {
     flyingEl.style.transform = finalCoverTransform;
+  }
+  if (miniBarContainerEl) {
+    miniBarContainerEl.style.opacity = target === 1 ? '0' : '1';
+    miniBarContainerEl.style.transform = navTranslate;
+  }
+  if (bottomNavEl) {
+    bottomNavEl.style.transform = navTranslate;
   }
 }
 
@@ -114,7 +181,10 @@ export function useSheetMorphGesture({
   onSettledClosed,
 }: UseSheetMorphGestureOptions) {
   const scrimRef = useRef<HTMLDivElement | null>(null);
+  const sheetClipRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const sheetBgRef = useRef<HTMLDivElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const fullCoverRef = useRef<HTMLDivElement | null>(null);
@@ -226,20 +296,19 @@ export function useSheetMorphGesture({
         : typeof window !== 'undefined' && window.innerHeight > 0
           ? window.innerHeight
           : 800;
+    const bottomNavEl = getBottomNavEl();
+    const bottomNavHeight = bottomNavEl
+      ? bottomNavEl.offsetHeight || bottomNavEl.getBoundingClientRect().height || 0
+      : 0;
     const miniBarHeight =
-      mbr.top > 0 && mbr.top < viewportHeight
-        ? viewportHeight - mbr.top
-        : mbr.height > 0
-          ? mbr.height
-          : barRef.current?.getBoundingClientRect().height || 68;
-    const miniBarBottomInset =
-      mbr.bottom > 0 && mbr.bottom < viewportHeight ? Math.max(0, viewportHeight - mbr.bottom) : 0;
+      miniBarEl.offsetHeight || mbr.height || barRef.current?.offsetHeight || 68;
+    const activeBarTranslateY = bottomNavHeight * clamp01(progressRef.current);
 
     const miniCover: CoverRect = {
       left: mr.left,
-      top: mr.top,
-      width: mr.width,
-      height: mr.height,
+      top: mr.top - activeBarTranslateY,
+      width: miniCoverEl.offsetWidth || mr.width,
+      height: miniCoverEl.offsetHeight || mr.height,
     };
 
     const fullCover: CoverRect = {
@@ -252,7 +321,8 @@ export function useSheetMorphGesture({
     return {
       viewportHeight,
       miniBarHeight,
-      miniBarBottomInset,
+      bottomNavHeight,
+      miniBarBottomInset: bottomNavHeight,
       miniCover,
       fullCover,
     };
@@ -268,6 +338,8 @@ export function useSheetMorphGesture({
       const flyingEl = flyingCoverRef.current;
       const fullCoverEl = fullCoverRef.current;
       const miniCoverEl = miniCoverRef.current;
+      const miniBarContainerEl = barRef.current;
+      const bottomNavEl = getBottomNavEl();
 
       if (scrimEl) {
         scrimEl.style.pointerEvents = 'auto';
@@ -277,6 +349,13 @@ export function useSheetMorphGesture({
         sheetEl.removeAttribute('aria-hidden');
         if ('inert' in sheetEl) sheetEl.inert = false;
       }
+      if (miniBarContainerEl) {
+        miniBarContainerEl.style.pointerEvents = 'none';
+      }
+      if (bottomNavEl) {
+        bottomNavEl.style.pointerEvents = 'none';
+      }
+      setDockMorphingMode(true, miniBarContainerEl, bottomNavEl);
       if (flyingEl) {
         const nextW = `${geometry.fullCover.width}px`;
         const nextH = `${geometry.fullCover.height}px`;
@@ -291,7 +370,7 @@ export function useSheetMorphGesture({
       if (miniCoverEl) miniCoverEl.style.opacity = '0';
       if (fullCoverEl) fullCoverEl.style.opacity = '0';
     },
-    [miniCoverRef]
+    [barRef, miniCoverRef]
   );
 
   const applyVisualProgress = useCallback(
@@ -301,13 +380,18 @@ export function useSheetMorphGesture({
       options?: { deferBackdropCleanup?: boolean }
     ) => {
       const scrimEl = scrimRef.current;
+      const sheetClipEl = sheetClipRef.current;
       const sheetEl = sheetRef.current;
+      const sheetBgEl = sheetBgRef.current;
+      const backdropEl = backdropRef.current;
       const headerEl = headerRef.current;
       const fullCoverEl = fullCoverRef.current;
       const metaEl = metaRef.current;
       const controlsEl = controlsRef.current;
       const flyingEl = flyingCoverRef.current;
       const miniCoverEl = miniCoverRef.current;
+      const miniBarContainerEl = barRef.current;
+      const bottomNavEl = getBottomNavEl();
 
       if (mode === 'settled-closed') {
         progressRef.current = 0;
@@ -317,7 +401,11 @@ export function useSheetMorphGesture({
 
         if (scrimEl) {
           scrimEl.style.opacity = '0';
+          scrimEl.style.transform = 'translate3d(0, 0px, 0)';
           scrimEl.style.pointerEvents = 'none';
+        }
+        if (sheetClipEl) {
+          sheetClipEl.style.transform = 'translate3d(0, 0px, 0)';
         }
         if (sheetEl) {
           sheetEl.style.pointerEvents = 'none';
@@ -327,11 +415,24 @@ export function useSheetMorphGesture({
           sheetEl.setAttribute('aria-hidden', 'true');
           if ('inert' in sheetEl) sheetEl.inert = true;
         }
+        if (sheetBgEl) sheetBgEl.style.opacity = '0';
+        if (backdropEl) backdropEl.style.opacity = '0';
         if (flyingEl) {
           flyingEl.style.opacity = '0';
         }
         if (fullCoverEl) fullCoverEl.style.opacity = '1';
         if (miniCoverEl) miniCoverEl.style.opacity = '1';
+        if (miniBarContainerEl) {
+          miniBarContainerEl.style.opacity = '';
+          miniBarContainerEl.style.transform = '';
+          miniBarContainerEl.style.pointerEvents = '';
+        }
+        if (bottomNavEl) {
+          bottomNavEl.style.transform = '';
+          bottomNavEl.style.zIndex = '';
+          bottomNavEl.style.pointerEvents = '';
+        }
+        setDockMorphingMode(false, miniBarContainerEl, bottomNavEl);
         if (headerEl) headerEl.style.opacity = '0';
         if (metaEl) metaEl.style.opacity = '0';
         if (controlsEl) controlsEl.style.opacity = '0';
@@ -347,9 +448,20 @@ export function useSheetMorphGesture({
           setBodySheetActive(true);
         }
 
+        const navH =
+          geometryRef.current?.bottomNavHeight ??
+          (bottomNavEl
+            ? bottomNavEl.offsetHeight || bottomNavEl.getBoundingClientRect().height
+            : 0);
+        const hiddenNavTransform = navH > 0 ? `translate3d(0, ${navH.toFixed(2)}px, 0)` : '';
+
         if (scrimEl) {
           scrimEl.style.opacity = deferBackdropCleanup ? '1' : '0';
+          scrimEl.style.transform = 'translate3d(0, 0px, 0)';
           scrimEl.style.pointerEvents = 'none';
+        }
+        if (sheetClipEl) {
+          sheetClipEl.style.transform = 'translate3d(0, 0px, 0)';
         }
         if (sheetEl) {
           sheetEl.style.pointerEvents = 'auto';
@@ -359,11 +471,24 @@ export function useSheetMorphGesture({
           sheetEl.removeAttribute('aria-hidden');
           if ('inert' in sheetEl) sheetEl.inert = false;
         }
+        if (sheetBgEl) sheetBgEl.style.opacity = '1';
+        if (backdropEl) backdropEl.style.opacity = '1';
         if (flyingEl) {
           flyingEl.style.opacity = '0';
         }
         if (fullCoverEl) fullCoverEl.style.opacity = '1';
         if (miniCoverEl) miniCoverEl.style.opacity = '1';
+        if (miniBarContainerEl) {
+          miniBarContainerEl.style.opacity = '0';
+          miniBarContainerEl.style.transform = hiddenNavTransform;
+          miniBarContainerEl.style.pointerEvents = 'none';
+        }
+        if (bottomNavEl) {
+          bottomNavEl.style.transform = hiddenNavTransform;
+          bottomNavEl.style.zIndex = '';
+          bottomNavEl.style.pointerEvents = 'none';
+        }
+        setDockMorphingMode(true, miniBarContainerEl, bottomNavEl);
         if (headerEl) headerEl.style.opacity = '1';
         if (metaEl) metaEl.style.opacity = '1';
         if (controlsEl) controlsEl.style.opacity = '1';
@@ -386,26 +511,49 @@ export function useSheetMorphGesture({
       progressRef.current = clampedP;
       const state = computeSheetVisualState(clampedP, geometry);
 
+      const navH = geometry.bottomNavHeight ?? 0;
+      const clipOffsetY = -(navH - state.bottomNavTranslateY);
+      const clipTransform = `translate3d(0, ${clipOffsetY.toFixed(2)}px, 0)`;
+      const sheetInnerTranslateY = sheetClipEl
+        ? state.sheetTranslateY - clipOffsetY
+        : state.sheetTranslateY;
+
       if (scrimEl) {
         scrimEl.style.opacity = String(state.scrimOpacity);
+        scrimEl.style.transform = clipTransform;
+      }
+      if (sheetClipEl) {
+        sheetClipEl.style.transform = clipTransform;
       }
       if (sheetEl) {
-        sheetEl.style.transform = `translate3d(0, ${state.sheetTranslateY.toFixed(2)}px, 0)`;
+        sheetEl.style.transform = `translate3d(0, ${sheetInnerTranslateY.toFixed(2)}px, 0)`;
         sheetEl.style.opacity = String(state.sheetOpacity);
+      }
+      if (sheetBgEl) {
+        sheetBgEl.style.opacity = String(state.sheetBgOpacity);
       }
       const contentOpacity = String(state.contentOpacity);
       if (contentOpacity !== lastContentOpacityRef.current) {
         lastContentOpacityRef.current = contentOpacity;
+        if (backdropEl) backdropEl.style.opacity = contentOpacity;
         if (headerEl) headerEl.style.opacity = contentOpacity;
         if (metaEl) metaEl.style.opacity = contentOpacity;
         if (controlsEl) controlsEl.style.opacity = contentOpacity;
+      }
+      const navTransform = `translate3d(0, ${state.bottomNavTranslateY.toFixed(2)}px, 0)`;
+      if (miniBarContainerEl) {
+        miniBarContainerEl.style.transform = navTransform;
+        miniBarContainerEl.style.opacity = String(state.miniPlayerOpacity);
+      }
+      if (bottomNavEl) {
+        bottomNavEl.style.transform = navTransform;
       }
       if (flyingEl) {
         const fc = state.flyingCover;
         flyingEl.style.transform = `translate3d(${fc.x.toFixed(2)}px, ${fc.y.toFixed(2)}px, 0) scale(${fc.scaleX.toFixed(4)}, ${fc.scaleY.toFixed(4)})`;
       }
     },
-    [measureGeometry, miniCoverRef, prepareMorphChrome, setBodySheetActive]
+    [barRef, measureGeometry, miniCoverRef, prepareMorphChrome, setBodySheetActive]
   );
 
   const finishSettled = useCallback(
@@ -497,24 +645,46 @@ export function useSheetMorphGesture({
       lastContentOpacityRef.current = null;
       prepareMorphChrome(geometry);
 
+      const sheetClipEl = sheetClipRef.current;
+      const bottomNavHeight = geometry.bottomNavHeight ?? 0;
       const scrimFrames: Keyframe[] = [];
+      const sheetClipFrames: Keyframe[] = [];
       const sheetFrames: Keyframe[] = [];
+      const sheetBgFrames: Keyframe[] = [];
       const contentFrames: Keyframe[] = [];
       const coverFrames: Keyframe[] = [];
+      const miniBarFrames: Keyframe[] = [];
+      const bottomNavFrames: Keyframe[] = [];
 
       for (const sample of trajectory.samples) {
         const visual = computeSheetVisualState(sample.progress, geometry);
+        const navTransform = `translate3d(0, ${visual.bottomNavTranslateY.toFixed(2)}px, 0)`;
+        const clipOffsetY = -(bottomNavHeight - visual.bottomNavTranslateY);
+        const clipTransform = `translate3d(0, ${clipOffsetY.toFixed(2)}px, 0)`;
+        const sheetInnerTranslateY = sheetClipEl
+          ? visual.sheetTranslateY - clipOffsetY
+          : visual.sheetTranslateY;
         scrimFrames.push({
           offset: sample.offset,
           opacity: visual.scrimOpacity,
+          transform: clipTransform,
         });
-        // Animate only compositor-native transform + opacity (matching willChange).
-        // Animating clipPath via WAAPI creates a Chromium ClipPathPaintWorklet mask
-        // whose teardown on anim.cancel() causes a 1-frame flash of content underneath.
+        // Counter-translate sheetClipRef upward by the remaining nav height so
+        // overflow:hidden clips both scrim and sheet flush at the top edge of
+        // the translucent bottom nav bar on the GPU compositor—keeping the nav
+        // bar's Liquid Glass blurring the underlying page content, never the sheet.
+        sheetClipFrames.push({
+          offset: sample.offset,
+          transform: clipTransform,
+        });
         sheetFrames.push({
           offset: sample.offset,
-          transform: `translate3d(0, ${visual.sheetTranslateY.toFixed(2)}px, 0)`,
+          transform: `translate3d(0, ${sheetInnerTranslateY.toFixed(2)}px, 0)`,
           opacity: visual.sheetOpacity,
+        });
+        sheetBgFrames.push({
+          offset: sample.offset,
+          opacity: visual.sheetBgOpacity,
         });
         contentFrames.push({
           offset: sample.offset,
@@ -524,6 +694,15 @@ export function useSheetMorphGesture({
           offset: sample.offset,
           transform: `translate3d(${visual.flyingCover.x.toFixed(2)}px, ${visual.flyingCover.y.toFixed(2)}px, 0) scale(${visual.flyingCover.scaleX.toFixed(4)}, ${visual.flyingCover.scaleY.toFixed(4)})`,
         });
+        miniBarFrames.push({
+          offset: sample.offset,
+          transform: navTransform,
+          opacity: visual.miniPlayerOpacity,
+        });
+        bottomNavFrames.push({
+          offset: sample.offset,
+          transform: navTransform,
+        });
       }
 
       const timing: KeyframeAnimationOptions = {
@@ -532,31 +711,48 @@ export function useSheetMorphGesture({
         fill: 'forwards',
       };
 
+      const miniBarContainerEl = barRef.current;
+      const bottomNavEl = getBottomNavEl();
       const finalCoverTransform = String(coverFrames[coverFrames.length - 1]?.transform ?? '');
       applySpringTargetBaseStyles(
         {
+          sheetClipEl,
           sheetEl,
+          sheetBgEl: sheetBgRef.current,
+          backdropEl: backdropRef.current,
           scrimEl: scrimRef.current,
           headerEl: headerRef.current,
           metaEl: metaRef.current,
           controlsEl: controlsRef.current,
           flyingEl: flyingCoverRef.current,
+          miniBarContainerEl,
+          bottomNavEl,
         },
         target,
-        finalCoverTransform
+        finalCoverTransform,
+        bottomNavHeight
       );
 
       const gen = animGenRef.current;
       const anims: Animation[] = [];
+      if (sheetClipEl) anims.push(sheetClipEl.animate(sheetClipFrames, timing));
       const sheetAnim = sheetEl.animate(sheetFrames, timing);
       anims.push(sheetAnim);
 
+      if (sheetBgRef.current) anims.push(sheetBgRef.current.animate(sheetBgFrames, timing));
+      if (backdropRef.current) anims.push(backdropRef.current.animate(contentFrames, timing));
       if (scrimRef.current) anims.push(scrimRef.current.animate(scrimFrames, timing));
       if (headerRef.current) anims.push(headerRef.current.animate(contentFrames, timing));
       if (metaRef.current) anims.push(metaRef.current.animate(contentFrames, timing));
       if (controlsRef.current) anims.push(controlsRef.current.animate(contentFrames, timing));
       if (flyingCoverRef.current) {
         anims.push(flyingCoverRef.current.animate(coverFrames, timing));
+      }
+      if (miniBarContainerEl && typeof miniBarContainerEl.animate === 'function') {
+        anims.push(miniBarContainerEl.animate(miniBarFrames, timing));
+      }
+      if (bottomNavEl && typeof bottomNavEl.animate === 'function') {
+        anims.push(bottomNavEl.animate(bottomNavFrames, timing));
       }
 
       activeAnimsRef.current = anims;
@@ -567,7 +763,7 @@ export function useSheetMorphGesture({
         finishSettled(target);
       };
     },
-    [acquireAnimLock, cancelActiveAnims, finishSettled, measureGeometry, prepareMorphChrome]
+    [acquireAnimLock, barRef, cancelActiveAnims, finishSettled, measureGeometry, prepareMorphChrome]
   );
 
   useLayoutEffect(() => {
@@ -636,13 +832,25 @@ export function useSheetMorphGesture({
       if (miniBarRef.current) {
         miniBarRef.current.style.opacity = '';
       }
+      if (barRef.current) {
+        barRef.current.style.opacity = '';
+        barRef.current.style.transform = '';
+        barRef.current.style.pointerEvents = '';
+      }
       if (miniCoverRef.current) {
         miniCoverRef.current.style.opacity = '';
       }
+      const bottomNavEl = getBottomNavEl();
+      if (bottomNavEl) {
+        bottomNavEl.style.transform = '';
+        bottomNavEl.style.zIndex = '';
+        bottomNavEl.style.pointerEvents = '';
+      }
+      setDockMorphingMode(false, barRef.current, bottomNavEl);
       setBodySheetActive(false);
       releaseAnimLock();
     },
-    [cancelActiveAnims, miniBarRef, miniCoverRef, releaseAnimLock, setBodySheetActive]
+    [barRef, cancelActiveAnims, miniBarRef, miniCoverRef, releaseAnimLock, setBodySheetActive]
   );
 
   // Bidirectional touch gestures: swipe up on miniBarRef, swipe down on sheetRef
@@ -728,7 +936,7 @@ export function useSheetMorphGesture({
       }
 
       const geom = geometryRef.current ?? measureGeometry();
-      const travel = geom ? Math.max(1, geom.viewportHeight - geom.miniBarHeight) : 700;
+      const travel = geom ? computeSheetTravelDistance(geom) : 700;
       if (geom) {
         geometryRef.current = geom;
       }
@@ -788,7 +996,7 @@ export function useSheetMorphGesture({
         const freshGeom = geometryRef.current ?? measureGeometry();
         if (freshGeom) {
           geometryRef.current = freshGeom;
-          gesture.travel = Math.max(1, freshGeom.viewportHeight - freshGeom.miniBarHeight);
+          gesture.travel = computeSheetTravelDistance(freshGeom);
         }
         gesture.dragging = true;
         gesture.dragOriginY = touch.clientY;
@@ -916,12 +1124,19 @@ export function useSheetMorphGesture({
 
     const sheetEl = sheetRef.current;
     const scrimEl = scrimRef.current;
+    const bottomNavEl = getBottomNavEl();
     if (
       isReducedMotionPreferred() ||
       isDesktopViewport() ||
       !sheetEl ||
       typeof sheetEl.animate !== 'function'
     ) {
+      if (bottomNavEl) {
+        bottomNavEl.style.transform = '';
+        bottomNavEl.style.zIndex = '';
+        bottomNavEl.style.pointerEvents = '';
+      }
+      setDockMorphingMode(false, barRef.current, bottomNavEl);
       setBodySheetActive(false);
       releaseAnimLock();
       onClosePlayerRef.current();
@@ -932,10 +1147,14 @@ export function useSheetMorphGesture({
     const flyingEl = flyingCoverRef.current;
     const fullCoverEl = fullCoverRef.current;
     const miniEl = miniBarRef.current;
+    const miniBarContainerEl = barRef.current;
 
     if (flyingEl) flyingEl.style.opacity = '0';
     if (fullCoverEl) fullCoverEl.style.opacity = '1';
     if (miniEl) miniEl.style.opacity = '0';
+    if (miniBarContainerEl) miniBarContainerEl.style.opacity = '0';
+    if (sheetBgRef.current) sheetBgRef.current.style.opacity = '1';
+    if (backdropRef.current) backdropRef.current.style.opacity = '1';
 
     lastContentOpacityRef.current = '1';
     if (headerRef.current) headerRef.current.style.opacity = '1';
@@ -950,21 +1169,44 @@ export function useSheetMorphGesture({
     const viewportH =
       sheetEl.getBoundingClientRect().height ||
       (typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800);
+    const navH = bottomNavEl
+      ? bottomNavEl.offsetHeight || bottomNavEl.getBoundingClientRect().height || 0
+      : 0;
     const trajectory = sampleSpringTrajectory(0, 1, 0, CLOSE_EXIT_SPRING_OMEGA);
 
+    const sheetClipEl = sheetClipRef.current;
+    const sheetClipFrames: Keyframe[] = [];
     const sheetFrames: Keyframe[] = [];
     const scrimFrames: Keyframe[] = [];
+    const bottomNavFrames: Keyframe[] = [];
     for (const sample of trajectory.samples) {
       const visual = computeCloseExitVisualState(sample.progress, viewportH);
+      const navY = navH > 0 ? (1 - clamp01(sample.progress)) * navH : 0;
+      const clipOffsetY = navH > 0 ? -(navH - navY) : 0;
+      const clipTransform = `translate3d(0, ${clipOffsetY.toFixed(2)}px, 0)`;
+      const sheetInnerY = sheetClipEl
+        ? visual.sheetTranslateY - clipOffsetY
+        : visual.sheetTranslateY;
+      sheetClipFrames.push({
+        offset: sample.offset,
+        transform: clipTransform,
+      });
       sheetFrames.push({
         offset: sample.offset,
-        transform: `translate3d(0, ${visual.sheetTranslateY.toFixed(2)}px, 0) scale(${visual.sheetScale.toFixed(4)})`,
+        transform: `translate3d(0, ${sheetInnerY.toFixed(2)}px, 0) scale(${visual.sheetScale.toFixed(4)})`,
         opacity: visual.sheetOpacity,
       });
       scrimFrames.push({
         offset: sample.offset,
         opacity: visual.scrimOpacity,
+        transform: clipTransform,
       });
+      if (navH > 0) {
+        bottomNavFrames.push({
+          offset: sample.offset,
+          transform: `translate3d(0, ${navY.toFixed(2)}px, 0)`,
+        });
+      }
     }
 
     const timing: KeyframeAnimationOptions = {
@@ -975,31 +1217,57 @@ export function useSheetMorphGesture({
 
     // Pre-seed final hidden base styles before WAAPI takes over so cancelling
     // onfinish cannot flash the sheet back to opacity: 1 for a frame.
+    const finalClipTransform =
+      navH > 0 ? `translate3d(0, ${(-navH).toFixed(2)}px, 0)` : 'translate3d(0, 0px, 0)';
+    if (sheetClipEl) sheetClipEl.style.transform = finalClipTransform;
     sheetEl.style.opacity = '0';
-    if (scrimEl) scrimEl.style.opacity = '0';
+    if (scrimEl) {
+      scrimEl.style.opacity = '0';
+      scrimEl.style.transform = finalClipTransform;
+    }
+    if (bottomNavEl) {
+      bottomNavEl.style.transform = 'translate3d(0, 0px, 0)';
+    }
 
     const gen = animGenRef.current;
     const sheetAnim = sheetEl.animate(sheetFrames, timing);
     const anims: Animation[] = [sheetAnim];
+    if (sheetClipEl) anims.push(sheetClipEl.animate(sheetClipFrames, timing));
     if (scrimEl) anims.push(scrimEl.animate(scrimFrames, timing));
+    if (bottomNavEl && bottomNavFrames.length > 0 && typeof bottomNavEl.animate === 'function') {
+      anims.push(bottomNavEl.animate(bottomNavFrames, timing));
+    }
     activeAnimsRef.current = anims;
 
     sheetAnim.onfinish = () => {
       if (gen !== animGenRef.current) return;
+      if (sheetClipEl) sheetClipEl.style.transform = 'translate3d(0, 0px, 0)';
       sheetEl.style.opacity = '0';
       sheetEl.setAttribute('aria-hidden', 'true');
       if ('inert' in sheetEl) sheetEl.inert = true;
-      if (scrimEl) scrimEl.style.opacity = '0';
+      if (scrimEl) {
+        scrimEl.style.opacity = '0';
+        scrimEl.style.transform = 'translate3d(0, 0px, 0)';
+      }
+      if (bottomNavEl) {
+        bottomNavEl.style.transform = '';
+        bottomNavEl.style.zIndex = '';
+        bottomNavEl.style.pointerEvents = '';
+      }
+      setDockMorphingMode(false, miniBarContainerEl, bottomNavEl);
       cancelActiveAnims();
       setBodySheetActive(false);
       releaseAnimLock();
       onClosePlayerRef.current();
     };
-  }, [acquireAnimLock, cancelActiveAnims, miniBarRef, releaseAnimLock, setBodySheetActive]);
+  }, [acquireAnimLock, barRef, cancelActiveAnims, miniBarRef, releaseAnimLock, setBodySheetActive]);
 
   return {
     scrimRef,
+    sheetClipRef,
     sheetRef,
+    sheetBgRef,
+    backdropRef,
     scrollContainerRef,
     headerRef,
     fullCoverRef,

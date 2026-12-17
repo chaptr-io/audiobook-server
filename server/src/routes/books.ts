@@ -284,12 +284,13 @@ export function createBookRoutes(deps: AppDependencies) {
     const scope = buildAccessibleBooksConditions(auth, query.libraryId);
 
     const bookStamp = scope.impossible
-      ? { count: 0, maxUpdatedAt: '', maxCreatedAt: '' }
+      ? { count: 0, maxUpdatedAt: '', maxCreatedAt: '', fileMetaCheckedCount: 0 }
       : deps.db
           .select({
             count: sql<number>`count(*)`,
             maxUpdatedAt: sql<string>`coalesce(max(${books.updatedAt}), '')`,
             maxCreatedAt: sql<string>`coalesce(max(${books.createdAt}), '')`,
+            fileMetaCheckedCount: sql<number>`coalesce(sum(case when ${books.fileMetadataJson} is not null then 1 else 0 end), 0)`,
           })
           .from(books)
           .where(scope.conditions.length > 0 ? and(...scope.conditions) : undefined)
@@ -340,6 +341,7 @@ export function createBookRoutes(deps: AppDependencies) {
       bookStamp?.count ?? 0,
       bookStamp?.maxUpdatedAt ?? '',
       bookStamp?.maxCreatedAt ?? '',
+      bookStamp?.fileMetaCheckedCount ?? 0,
       progressStamp?.count ?? 0,
       progressStamp?.maxUpdatedAt ?? '',
       libStamp?.count ?? 0,
@@ -638,12 +640,13 @@ export function createBookRoutes(deps: AppDependencies) {
     const scope = buildAccessibleBooksConditions(auth, query.libraryId);
 
     const bookStamp = scope.impossible
-      ? { count: 0, maxUpdatedAt: '', maxCreatedAt: '' }
+      ? { count: 0, maxUpdatedAt: '', maxCreatedAt: '', fileMetaCheckedCount: 0 }
       : deps.db
           .select({
             count: sql<number>`count(*)`,
             maxUpdatedAt: sql<string>`coalesce(max(${books.updatedAt}), '')`,
             maxCreatedAt: sql<string>`coalesce(max(${books.createdAt}), '')`,
+            fileMetaCheckedCount: sql<number>`coalesce(sum(case when ${books.fileMetadataJson} is not null then 1 else 0 end), 0)`,
           })
           .from(books)
           .where(scope.conditions.length > 0 ? and(...scope.conditions) : undefined)
@@ -665,6 +668,7 @@ export function createBookRoutes(deps: AppDependencies) {
       bookStamp?.count ?? 0,
       bookStamp?.maxUpdatedAt ?? '',
       bookStamp?.maxCreatedAt ?? '',
+      bookStamp?.fileMetaCheckedCount ?? 0,
       libStamp?.count ?? 0,
       libStamp?.maxUpdatedAt ?? '',
     ]);

@@ -275,7 +275,19 @@ export function usePopoverPosition({
         const originRight = originX + anchorEl.clientWidth;
         const cssRight = Math.round(originRight - anchorRect.right);
 
-        // Vertical positioning: respect fixed chrome (header, mobile/bottom nav, audio player)
+        // Vertical positioning: respect fixed chrome (header, mobile/bottom nav, audio player).
+        // When a text input is focused on a touch device, the soft keyboard covers/hides bottom
+        // nav and mini-player chrome; omitting them avoids a 1-frame over-shrink/blink before
+        // native Android insets finish clearing `--native-bottom-chrome-height`.
+        const activeEl = document.activeElement;
+        const isTouchInputFocused =
+          activeEl instanceof HTMLElement &&
+          (activeEl.tagName === 'INPUT' ||
+            activeEl.tagName === 'TEXTAREA' ||
+            activeEl.isContentEditable) &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(pointer: coarse)').matches;
+
         const rootStyles = window.getComputedStyle(document.documentElement);
         const { chosenSide, maxHeight } = computePopoverVerticalLayout({
           viewportHeight: vpHeight,
@@ -288,14 +300,16 @@ export function usePopoverPosition({
           maxHeightCap,
           insets: {
             safeTop: readCssPx(rootStyles, '--native-inset-top'),
-            safeBottom: readCssPx(rootStyles, '--native-inset-bottom'),
+            safeBottom: isTouchInputFocused ? 0 : readCssPx(rootStyles, '--native-inset-bottom'),
             headerHeight: readCssPx(rootStyles, '--app-header-height'),
             mobileNavHeight: readCssPx(rootStyles, '--app-mobile-nav-height'),
-            bottomNavHeight: Math.max(
-              readCssPx(rootStyles, '--app-bottom-nav-height'),
-              readCssPx(rootStyles, '--native-bottom-chrome-height')
-            ),
-            playerHeight: readCssPx(rootStyles, '--app-player-height'),
+            bottomNavHeight: isTouchInputFocused
+              ? 0
+              : Math.max(
+                  readCssPx(rootStyles, '--app-bottom-nav-height'),
+                  readCssPx(rootStyles, '--native-bottom-chrome-height')
+                ),
+            playerHeight: isTouchInputFocused ? 0 : readCssPx(rootStyles, '--app-player-height'),
           },
         });
 

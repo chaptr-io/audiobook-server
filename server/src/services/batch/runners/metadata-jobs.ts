@@ -819,6 +819,7 @@ export function startBatchCheckFileMetadata(
                         .set({
                           fileMetadataJson: serialized,
                           ...(nextCoverHash !== book.coverHash ? { coverHash: nextCoverHash } : {}),
+                          updatedAt: new Date().toISOString(),
                         })
                         .where(eq(books.id, book.id))
                         .run();

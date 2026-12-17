@@ -6,6 +6,8 @@ export const SPRING_POSITION_EPSILON = 0.002;
 export const SPRING_VELOCITY_EPSILON = 0.025;
 export const FLING_VELOCITY_THRESHOLD = 0.85;
 export const MAX_SPRING_VELOCITY = 8;
+export const MINI_PLAYER_GLASS_ALPHA = 0.8;
+export const SHEET_VISIBILITY_EPSILON = 0.0005;
 
 export interface CoverRect {
   left: number;
@@ -17,6 +19,7 @@ export interface CoverRect {
 export interface SheetMorphGeometry {
   viewportHeight: number;
   miniBarHeight: number;
+  bottomNavHeight?: number;
   miniBarBottomInset?: number;
   miniCover: CoverRect;
   fullCover: CoverRect;
@@ -46,7 +49,10 @@ export interface SheetVisualState {
   sheetTranslateY: number;
   sheetClipBottom: number;
   sheetOpacity: number;
+  sheetBgOpacity: number;
   contentOpacity: number;
+  miniPlayerOpacity: number;
+  bottomNavTranslateY: number;
   flyingCover: {
     x: number;
     y: number;
@@ -278,21 +284,60 @@ export function decideSheetTarget(
   return progress <= 0.72 ? 0 : 1;
 }
 
+export function computeMiniPlayerOpacity(progress: number): number {
+  return 1 - smoothstep(0, 0.1, clamp01(progress));
+}
+
+export function computeBottomNavTranslateY(progress: number, bottomNavHeight: number): number {
+  return Math.max(0, bottomNavHeight) * clamp01(progress);
+}
+
+/**
+ * Porter-Duff `SRC_OVER` compensated background opacity for the morphing sheet.
+ * Keeps the combined opacity of the sheet over the translucent mini-player bar
+ * monotonically at `glassAlpha -> 1` during the `0.0..0.10` crossfade so the
+ * background behind the bar never flashes brighter before settling.
+ */
+export function computeSheetBackgroundOpacity(
+  progress: number,
+  glassAlpha = MINI_PLAYER_GLASS_ALPHA
+): number {
+  const p = clamp01(progress);
+  const safeGlass = clamp01(glassAlpha);
+  const targetAlpha = lerp(safeGlass, 1, smoothstep(0, 0.55, p));
+  const miniBgAlpha = computeMiniPlayerOpacity(p) * safeGlass;
+  if (miniBgAlpha >= 1) return 0;
+  return clamp01((targetAlpha - miniBgAlpha) / (1 - miniBgAlpha));
+}
+
+export function computeSheetTravelDistance(geometry: SheetMorphGeometry): number {
+  const viewportH = geometry.viewportHeight > 0 ? geometry.viewportHeight : 800;
+  const bottomNavH = Math.max(0, Math.min(viewportH, geometry.bottomNavHeight ?? 0));
+  const miniH = Math.max(0, Math.min(viewportH - bottomNavH, geometry.miniBarHeight));
+  return Math.max(1, viewportH - bottomNavH - miniH);
+}
+
 export function computeSheetVisualState(
   rawProgress: number,
   geometry: SheetMorphGeometry
 ): SheetVisualState {
   const p = clamp01(rawProgress);
   const viewportH = geometry.viewportHeight > 0 ? geometry.viewportHeight : 800;
-  const miniH = Math.max(0, Math.min(viewportH, geometry.miniBarHeight));
+  const bottomNavH = Math.max(
+    0,
+    Math.min(viewportH, geometry.bottomNavHeight ?? geometry.miniBarBottomInset ?? 0)
+  );
   const bottomInset = Math.max(0, Math.min(viewportH, geometry.miniBarBottomInset ?? 0));
-  const travel = Math.max(1, viewportH - miniH);
+  const travel = computeSheetTravelDistance(geometry);
 
   const sheetTranslateY = (1 - p) * travel;
   const sheetClipBottom = bottomInset > 0 ? sheetTranslateY + (1 - p) * bottomInset : 0;
-  const sheetOpacity = smoothstep(0, 0.16, p);
+  const sheetOpacity = p <= SHEET_VISIBILITY_EPSILON ? 0 : 1;
+  const sheetBgOpacity = computeSheetBackgroundOpacity(p);
   const scrimOpacity = p;
   const contentOpacity = smoothstep(0.25, 0.78, p);
+  const miniPlayerOpacity = computeMiniPlayerOpacity(p);
+  const bottomNavTranslateY = computeBottomNavTranslateY(p, bottomNavH);
 
   const fullW = Math.max(1, geometry.fullCover.width);
   const fullH = Math.max(1, geometry.fullCover.height);
@@ -307,7 +352,10 @@ export function computeSheetVisualState(
     sheetTranslateY,
     sheetClipBottom,
     sheetOpacity,
+    sheetBgOpacity,
     contentOpacity,
+    miniPlayerOpacity,
+    bottomNavTranslateY,
     flyingCover: {
       x,
       y,
