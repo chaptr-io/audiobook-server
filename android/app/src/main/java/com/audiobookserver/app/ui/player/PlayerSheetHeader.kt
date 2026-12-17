@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -350,8 +349,7 @@ internal fun PlayerDownloadCancelDialog(
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    PlayerModalDialogCard(
         containerColor = theme.surface,
         titleContentColor = theme.text,
         textContentColor = theme.textSecondary,
@@ -383,8 +381,7 @@ internal fun PlayerDownloadRemoveDialog(
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    PlayerModalDialogCard(
         containerColor = theme.surface,
         titleContentColor = theme.text,
         textContentColor = theme.textSecondary,

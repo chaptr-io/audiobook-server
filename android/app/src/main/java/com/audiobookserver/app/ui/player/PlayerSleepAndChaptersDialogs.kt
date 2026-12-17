@@ -62,7 +62,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -140,8 +139,7 @@ internal fun OfflineSleepTimerDialog(
     var customError by remember { mutableStateOf<String?>(null) }
     val activeLabel = OfflineChapterTimeline.formatSleepCountdown(sleepRemainingSec, sleepTimerKind)
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    PlayerModalDialogCard(
         containerColor = theme.surface,
         titleContentColor = theme.text,
         title = { Text("Sleep Timer") },
@@ -384,8 +382,7 @@ internal fun OfflineChaptersDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    PlayerModalDialogCard(
         containerColor = theme.surface,
         titleContentColor = theme.text,
         title = {

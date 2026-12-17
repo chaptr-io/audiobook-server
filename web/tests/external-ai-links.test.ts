@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import {
   buildExternalAiPrompt,
   buildExternalAiUrl,
@@ -7,9 +7,49 @@ import {
   saveExternalAiProvider,
 } from '../src/lib/external-ai-links';
 
+function installMockLocalStorage(): Storage {
+  const data = new Map<string, string>();
+  const storage: Storage = {
+    get length() {
+      return data.size;
+    },
+    clear() {
+      data.clear();
+    },
+    getItem(key: string) {
+      return data.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(data.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      data.delete(key);
+    },
+    setItem(key: string, value: string) {
+      data.set(key, value);
+    },
+  };
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: storage,
+    configurable: true,
+    writable: true,
+  });
+  return storage;
+}
+
+const originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+
 describe('external-ai-links', () => {
   beforeEach(() => {
-    localStorage.clear();
+    installMockLocalStorage();
+  });
+
+  afterEach(() => {
+    if (originalLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorage);
+    } else {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
   });
 
   it('defaults to chatgpt and persists valid provider selections', () => {
@@ -40,7 +80,7 @@ describe('external-ai-links', () => {
 
     const recap = buildExternalAiPrompt('series_recap', book);
     expect(recap).toContain('The Stormlight Archive');
-    expect(recap).toContain('book #2');
+    expect(recap).toContain('(The Stormlight Archive #2)');
     expect(recap).toContain('zero spoilers');
   });
 

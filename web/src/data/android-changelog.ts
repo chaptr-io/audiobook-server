@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.13.15',
+    date: '2026-12-16',
+    title: 'Smooth Player Modal Transitions',
+    changes: [
+      'Fixed the background darkening blink at the end of Android player modal transitions by rendering player dialogs with an in-window Compose modal backdrop',
+    ],
+  },
+  {
     version: '1.13.14',
     date: '2026-12-16',
     title: 'Smooth cover corners on player minimize',
