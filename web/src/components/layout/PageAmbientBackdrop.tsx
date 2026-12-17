@@ -107,15 +107,17 @@ export function PageAmbientBackdropView({
           }}
         >
           <div
+            data-testid="page-ambient-washes"
             className="absolute inset-0"
             style={{
-              transform: `translateY(${verticalOffsetPx}px) scale(${sizeScale})`,
+              transform: `translateY(${verticalOffsetPx}px) scaleY(${sizeScale})`,
               transformOrigin: 'top center',
             }}
           >
             {/* Primary wash — broad upper-left / top-center color field */}
             <div
-              className="absolute -left-[18%] -top-[22%] h-[440px] w-[85%] max-w-[960px] rounded-full transition-[background,opacity] duration-500 motion-reduce:transition-none"
+              data-testid="page-ambient-wash-primary"
+              className="absolute -left-[16%] -top-[34%] h-[480px] w-[92%] rounded-full transition-[background,opacity] duration-500 motion-reduce:transition-none"
               style={{
                 opacity: washOpacity,
                 background: palette
@@ -126,7 +128,8 @@ export function PageAmbientBackdropView({
 
             {/* Secondary wash — upper-right complementary bloom */}
             <div
-              className="absolute -right-[14%] -top-[14%] h-[400px] w-[75%] max-w-[840px] rounded-full transition-[background,opacity] duration-500 motion-reduce:transition-none"
+              data-testid="page-ambient-wash-secondary"
+              className="absolute -right-[16%] -top-[30%] h-[460px] w-[84%] rounded-full transition-[background,opacity] duration-500 motion-reduce:transition-none"
               style={{
                 opacity: washOpacity,
                 background: palette
@@ -137,7 +140,8 @@ export function PageAmbientBackdropView({
 
             {/* Accent wash — softer center-top highlight for depth */}
             <div
-              className="absolute left-1/2 -top-[4%] h-[360px] w-[72%] max-w-[780px] -translate-x-1/2 rounded-full transition-[background,opacity] duration-500 motion-reduce:transition-none"
+              data-testid="page-ambient-wash-accent"
+              className="absolute left-1/2 -top-[22%] h-[420px] w-[80%] -translate-x-1/2 rounded-full transition-[background,opacity] duration-500 motion-reduce:transition-none"
               style={{
                 opacity: washOpacity,
                 background: palette

@@ -762,9 +762,17 @@ export function HomePage({
     );
   }
 
+  const getBookLibraryLabel = (book: BookSummary, showLibrary: boolean): string | undefined =>
+    showLibrary && book.libraryId ? libraryNamesById[book.libraryId] : undefined;
+
   const renderReleaseEntryCard = (entry: ReleaseEntry, index: number, showLibrary: boolean) => {
-    const libraryLabel =
-      showLibrary && entry.libraryNames.length > 0 ? entry.libraryNames.join(', ') : undefined;
+    const libraryLabel = showLibrary
+      ? entry.libraryNames.length > 0
+        ? entry.libraryNames.join(', ')
+        : entry.kind === 'owned'
+          ? getBookLibraryLabel(entry.book, showLibrary)
+          : undefined
+      : undefined;
     if (entry.kind === 'owned') {
       const b = entry.book;
       return (
@@ -862,6 +870,7 @@ export function HomePage({
                 book={book}
                 coverVersion={coverVersions[book.id] ?? 0}
                 metaLine={formatInProgressMeta(book)}
+                libraryLabel={getBookLibraryLabel(book, moreInProgressAllLibraries)}
                 compact={compactCards}
                 selectionMode={selectionMode}
                 isSelected={selectedIds.has(book.id)}
@@ -910,6 +919,7 @@ export function HomePage({
                 coverVersion={coverVersions[item.book.id] ?? 0}
                 sequenceBadge={item.sequence}
                 metaLine={`Next in ${item.seriesName}`}
+                libraryLabel={getBookLibraryLabel(item.book, upNextAllLibraries)}
                 compact={compactCards}
                 selectionMode={selectionMode}
                 isSelected={selectedIds.has(item.book.id)}
@@ -954,11 +964,7 @@ export function HomePage({
               book={book}
               coverVersion={coverVersions[book.id] ?? 0}
               metaLine={formatRecentlyAddedMeta(book)}
-              libraryLabel={
-                recentlyAddedAllLibraries && book.libraryId
-                  ? libraryNamesById[book.libraryId]
-                  : undefined
-              }
+              libraryLabel={getBookLibraryLabel(book, recentlyAddedAllLibraries)}
               compact={compactCards}
               selectionMode={selectionMode}
               isSelected={selectedIds.has(book.id)}

@@ -129,7 +129,7 @@ function isSameDownloadStructure(a: DownloadEntry, b: DownloadEntry): boolean {
   );
 }
 
-const DownloadsContext = createContext<DownloadsContextValue | null>(null);
+export const DownloadsContext = createContext<DownloadsContextValue | null>(null);
 const DownloadProgressContext = createContext<DownloadProgressMap>({});
 
 export function DownloadsProvider({ children }: { children: ReactNode }) {

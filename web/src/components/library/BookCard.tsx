@@ -190,33 +190,45 @@ export const BookCard = memo(function BookCard({
           </button>
         )}
 
-        {isFinished && (
-          <div
-            title="Finished"
-            className="theme-accent-2-solid pointer-events-none absolute bottom-2 left-1.5 flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold shadow @[140px]:bottom-2.5 @[140px]:left-2 @[140px]:px-2"
-          >
-            <CheckCircle2 className="h-3 w-3 shrink-0" />
-            <span className="hidden @[140px]:inline">Finished</span>
-          </div>
-        )}
+        {(isFinished || isDownloaded || libraryLabel) && (
+          <div className="pointer-events-none absolute bottom-2 left-1.5 right-1.5 flex flex-col items-start gap-1 @[140px]:bottom-2.5 @[140px]:left-2 @[140px]:right-2">
+            {isDownloaded && !libraryLabel && (
+              <div
+                title="Downloaded on this device"
+                className="theme-accent-2-text flex items-center gap-1 rounded-full bg-stone-950/90 px-1.5 py-0.5 text-[10px] font-semibold shadow ring-1 ring-current/30"
+              >
+                <HardDriveDownload className="h-3 w-3" />
+              </div>
+            )}
 
-        {isDownloaded && (
-          <div
-            title="Downloaded on this device"
-            className={`theme-accent-2-text pointer-events-none absolute left-2 flex items-center gap-1 rounded-full bg-stone-950/90 px-1.5 py-0.5 text-[10px] font-semibold shadow ring-1 ring-current/30 ${
-              isFinished ? 'bottom-8' : 'bottom-2.5'
-            }`}
-          >
-            <HardDriveDownload className="h-3 w-3" />
-          </div>
-        )}
+            {isFinished && (
+              <div
+                title="Finished"
+                className="theme-accent-2-solid flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold shadow @[140px]:px-2"
+              >
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                <span className="hidden @[140px]:inline">Finished</span>
+              </div>
+            )}
 
-        {libraryLabel && !onToggleSelect && (
-          <div
-            title={`Library: ${libraryLabel}`}
-            className="pointer-events-none absolute left-1.5 top-1.5 max-w-[calc(100%-3rem)] truncate rounded-full border border-stone-700/70 bg-stone-950/85 px-2 py-0.5 text-[10px] font-medium text-stone-200 shadow backdrop-blur-sm @[160px]:left-2 @[160px]:top-2"
-          >
-            {libraryLabel}
+            {libraryLabel && (
+              <div
+                title={
+                  isDownloaded
+                    ? `Library: ${libraryLabel} · Downloaded on this device`
+                    : `Library: ${libraryLabel}`
+                }
+                className="flex max-w-full items-center gap-1 rounded-full border border-stone-700/70 bg-stone-950/85 px-2 py-0.5 text-[10px] font-medium text-stone-200 shadow backdrop-blur-sm"
+              >
+                <span className="min-w-0 truncate">{libraryLabel}</span>
+                {isDownloaded && (
+                  <HardDriveDownload
+                    aria-hidden="true"
+                    className="theme-accent-2-text h-3 w-3 shrink-0"
+                  />
+                )}
+              </div>
+            )}
           </div>
         )}
 

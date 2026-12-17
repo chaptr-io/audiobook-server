@@ -605,7 +605,7 @@ export function Sidebar({
   return (
     <aside
       style={{ viewTransitionName: 'app-sidebar' }}
-      className={`relative z-[25] hidden shrink-0 border-r border-stone-800/80 bg-stone-950/80 transition-all duration-200 md:flex md:flex-col ${
+      className={`relative z-[25] hidden shrink-0 border-r border-stone-800/80 bg-transparent transition-all duration-200 md:flex md:flex-col ${
         collapsed ? 'w-20' : 'w-56'
       }`}
     >
