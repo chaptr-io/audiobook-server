@@ -520,7 +520,6 @@ export function usePlayerPreferences({
   }, [prefs.themeStyle.chameleonMode, activeCoverUrl]);
 
   useLayoutEffect(() => {
-    void circadianTick;
     const effectiveThemeId = resolveCircadianThemeId(prefs.theme, prefs.themeStyle);
     applyVisualTheme(
       effectiveThemeId,

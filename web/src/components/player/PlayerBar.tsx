@@ -188,20 +188,20 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
       location.state && typeof location.state === 'object' && !Array.isArray(location.state)
         ? (location.state as Record<string, unknown>)
         : {};
-    navigate(`${location.pathname}${location.search}${location.hash}`, {
+    void navigate(`${location.pathname}${location.search}${location.hash}`, {
       state: { ...baseState, mobilePlayerExpanded: true },
     });
   }, [location.hash, location.pathname, location.search, location.state, mobileExpanded, navigate]);
 
   const minimizeMobilePlayer = useCallback(() => {
     if (mobileExpanded) {
-      navigate(-1);
+      void navigate(-1);
     }
   }, [mobileExpanded, navigate]);
 
   useEffect(() => {
     if (!player.book && mobileExpanded) {
-      navigate(-1);
+      void navigate(-1);
     }
   }, [player.book, mobileExpanded, navigate]);
 
@@ -981,7 +981,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
               onExpand={expandMobilePlayer}
               onMinimize={minimizeMobilePlayer}
               onClosePlayer={() => {
-                if (mobileExpanded) navigate(-1);
+                if (mobileExpanded) void navigate(-1);
                 player.closePlayer();
               }}
             />
@@ -1111,7 +1111,7 @@ function PlayerBarInner({ mobileDockSlot }: PlayerBarProps) {
           location.state && typeof location.state === 'object' && !Array.isArray(location.state)
             ? (location.state as Record<string, unknown>)
             : {};
-        navigate(`${location.pathname}${location.search}${location.hash}`, {
+        void navigate(`${location.pathname}${location.search}${location.hash}`, {
           state: { ...baseState, mobilePlayerExpanded: true },
         });
       }
@@ -1142,7 +1142,7 @@ function PlayerBarInner({ mobileDockSlot }: PlayerBarProps) {
 
   useEffect(() => {
     if (player.initialBookHydrated && !hasActiveBook && hasExpandedState) {
-      navigate(`${location.pathname}${location.search}${location.hash}`, {
+      void navigate(`${location.pathname}${location.search}${location.hash}`, {
         replace: true,
         state: withoutMobilePlayerExpandedState(location.state),
       });

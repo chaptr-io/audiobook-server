@@ -1135,8 +1135,8 @@ export function buildQuickMatchSearchQueries(book: QuickMatchBookInput): Audible
   const effectiveSeriesName = confirmedSeriesName ?? fallbackSeriesFolder;
   const dbAuthorMatchesFallbackFolder = Boolean(
     fallbackSeriesFolder &&
-      dbAuthor &&
-      normalizeForMatch(dbAuthor) === normalizeForMatch(fallbackSeriesFolder)
+    dbAuthor &&
+    normalizeForMatch(dbAuthor) === normalizeForMatch(fallbackSeriesFolder)
   );
 
   const rawQueries: AudibleSearchQuery[] = [];

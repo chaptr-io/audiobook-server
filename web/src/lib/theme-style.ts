@@ -246,7 +246,7 @@ export function normalizeThemeStyle(
   const override = normalizeThemeStyleOverride(raw);
   return {
     ...fallback,
-    ...(override ?? {}),
+    ...override,
   };
 }
 

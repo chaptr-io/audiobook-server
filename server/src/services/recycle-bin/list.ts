@@ -144,11 +144,11 @@ export function listRecycledBooks(
       if (sizeBytes !== null) totalSizeBytes += sizeBytes;
       const filesMoved = Boolean(
         version.trashedRecycleDir &&
-          folderPath &&
-          (() => {
-            const abs = resolvePathInsideRoot(folderPath, version.trashedRecycleDir);
-            return Boolean(abs && existsSync(abs));
-          })()
+        folderPath &&
+        (() => {
+          const abs = resolvePathInsideRoot(folderPath, version.trashedRecycleDir);
+          return Boolean(abs && existsSync(abs));
+        })()
       );
 
       items.push({

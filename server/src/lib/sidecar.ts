@@ -554,7 +554,7 @@ export function writeSidecarMetadata(
     explicit: boolean;
     abridged: boolean;
     matchedSource?: string | null;
-    matchedMethod?: MatchMethod | string | null;
+    matchedMethod?: string | null;
     matchedAt?: string | null;
     loudness?: SidecarLoudness | null;
     chapters?: SidecarChapterEntry[];

@@ -102,10 +102,21 @@ function formatFallbackDetailValue(key: string, value: unknown): string {
     if (entries.length === 0) return '{}';
     return entries
       .slice(0, 6)
-      .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+      .map(([k, v]) => {
+        const formatted =
+          v === null || v === undefined
+            ? String(v)
+            : typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+              ? String(v)
+              : JSON.stringify(v);
+        return `${k}=${formatted}`;
+      })
       .join(', ');
   }
-  return String(value);
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return JSON.stringify(value);
 }
 
 /** Keys rendered by dedicated structured sections so they aren't duplicated in the fallback grid. */

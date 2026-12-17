@@ -699,8 +699,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
     const bookHasSequence = Boolean(
       book.seriesIndex?.trim() ||
-        existingSeries.some((s) => s.sequence?.trim()) ||
-        /\b\d+\b/.test(book.title)
+      existingSeries.some((s) => s.sequence?.trim()) ||
+      /\b\d+\b/.test(book.title)
     );
 
     const autoMatchSettings = getAutoMatchSettings(deps.db);

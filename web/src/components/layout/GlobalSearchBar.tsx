@@ -362,7 +362,7 @@ export function GlobalSearchBar({
         onCloseMobile?.();
       }
       inputRef.current?.blur();
-      navigate(to);
+      void navigate(to);
     },
     [closeDropdown, navigate, onCloseMobile]
   );
@@ -444,7 +444,7 @@ export function GlobalSearchBar({
           setQuery('');
           closeDropdown();
           if (isSearchRoute) {
-            navigate(paths.search, { replace: true });
+            void navigate(paths.search, { replace: true });
           }
         }}
         clearLabel="Clear search"

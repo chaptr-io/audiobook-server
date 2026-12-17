@@ -25,7 +25,7 @@ export function isBookMatched(book: {
 }): boolean {
   return Boolean(
     (book.matchedAt && book.matchedAt.trim().length > 0) ||
-      (book.matchedSource && book.matchedSource.trim().length > 0)
+    (book.matchedSource && book.matchedSource.trim().length > 0)
   );
 }
 

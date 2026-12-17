@@ -47,7 +47,10 @@ export type FolderTemplateToken =
 export type SingleFileTemplateToken = FolderTemplateToken | 'parent_folder';
 
 export type MultiFileTemplateToken =
-  SingleFileTemplateToken | 'track_number' | 'track_title' | 'disc_number';
+  | SingleFileTemplateToken
+  | 'track_number'
+  | 'track_title'
+  | 'disc_number';
 
 export type TemplateTokenName = MultiFileTemplateToken;
 export type TemplateKind = 'folder' | 'single_file' | 'multi_file';
@@ -1416,7 +1419,8 @@ export function validateAndNormalizeManualFolderPath(
 }
 
 export type ManualTrackFilenameValidationResult =
-  { filename: string; error: null } | { filename: null; error: string };
+  | { filename: string; error: null }
+  | { filename: null; error: string };
 
 /**
  * Validates and normalizes an admin-supplied manual audio track filename.

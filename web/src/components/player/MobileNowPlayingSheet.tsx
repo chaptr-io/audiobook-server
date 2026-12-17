@@ -49,7 +49,12 @@ import { readViewportHeight, useSheetMorphGesture } from './useSheetMorphGesture
 import { WebAmbientPlayerBackdrop } from './WebAmbientPlayerBackdrop';
 
 export type ActivePlayerModal =
-  'chapters' | 'bookmarks' | 'history' | 'settings' | 'file-info' | null;
+  | 'chapters'
+  | 'bookmarks'
+  | 'history'
+  | 'settings'
+  | 'file-info'
+  | null;
 
 function MobileSheetSleepIcon({ kind }: { kind: SleepTimerMode['kind'] }) {
   const { sleepRemainingSec } = usePlayerTime();

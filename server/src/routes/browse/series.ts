@@ -324,7 +324,10 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       })
       .from(series)
       .get();
-    const linkStamp = deps.db.select({ count: sql<number>`count(*)` }).from(bookSeries).get();
+    const linkStamp = deps.db
+      .select({ count: sql<number>`count(*)` })
+      .from(bookSeries)
+      .get();
     const bookStamp = scope.impossible
       ? { count: 0, maxUpdatedAt: '' }
       : deps.db

@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { MissingSeriesBookCard } from '../src/components/library/MissingSeriesBookCard';
 import type { MissingSeriesBookItem } from '../src/lib/series-missing';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 const sampleMissing: MissingSeriesBookItem = {
   key: 'asin:B0TEST1234',
@@ -79,5 +81,46 @@ describe('MissingSeriesBookCard navigation links', () => {
     expect(anchors[0]).toContain('href="https://www.audible.com/pd/B0TEST1234"');
     expect(anchors[0]).toContain('The War of the Progenitors');
     expect(anchors[0]).not.toContain('<img');
+  });
+});
+
+describe('MissingSeriesBookCard search links popover', () => {
+  let dom: DomTestEnvironment;
+
+  beforeEach(() => {
+    dom = setupDomEnvironment();
+  });
+
+  afterEach(() => {
+    cleanup();
+    dom.cleanup();
+  });
+
+  it('opens the search links menu in top-layer fixed mode so scroll shelves cannot clip it', () => {
+    const { getByRole } = render(
+      <MemoryRouter>
+        <MissingSeriesBookCard
+          item={{
+            ...sampleMissing,
+            customSearchLinks: [
+              { id: 'abb', label: 'abb', href: 'https://example.com/abb' },
+              { id: 'ext', label: 'ext.to', href: 'https://example.com/ext' },
+            ],
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    const trigger = getByRole('button', {
+      name: `Search links for ${sampleMissing.title}`,
+    });
+    fireEvent.click(trigger);
+
+    const menu = getByRole('menu', {
+      name: `Search links for ${sampleMissing.title}`,
+    });
+    expect(menu.getAttribute('popover')).toBe('manual');
+    expect(menu.style.position).toBe('fixed');
+    expect(menu.style.margin).toBe('0px');
   });
 });

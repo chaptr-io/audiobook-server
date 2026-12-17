@@ -13,7 +13,13 @@ export type LibraryStatusFilter = 'all' | 'in_progress' | 'up_next' | 'finished'
 export type LibraryTypeFilter = 'all' | 'series' | 'standalone';
 
 export type LibraryRatingFilter =
-  '' | '4.5_plus' | '4_plus' | '3.5_plus' | '3_plus' | 'below_3' | 'unrated';
+  | ''
+  | '4.5_plus'
+  | '4_plus'
+  | '3.5_plus'
+  | '3_plus'
+  | 'below_3'
+  | 'unrated';
 
 export const LIBRARY_RATING_ORDER: ReadonlyArray<Exclude<LibraryRatingFilter, ''>> = [
   '4.5_plus',

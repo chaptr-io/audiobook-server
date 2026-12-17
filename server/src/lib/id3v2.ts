@@ -320,7 +320,9 @@ export interface Id3ParsedMetadata {
 }
 
 export type Id3CoverExtractionResult =
-  { status: 'found'; bytes: Uint8Array } | { status: 'none' } | { status: 'fallback' };
+  | { status: 'found'; bytes: Uint8Array }
+  | { status: 'none' }
+  | { status: 'fallback' };
 
 function readSynchsafe32(buf: Uint8Array, offset: number): number {
   return (

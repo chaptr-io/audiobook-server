@@ -223,7 +223,7 @@ function getEffectiveLibraryConfig(
 ): LibraryOrganizationConfig {
   const base = parseLibraryOrganizationConfig(lib?.organizationConfigJson);
   const patch: Partial<LibraryOrganizationConfig> = {
-    ...(options?.configOverride ?? {}),
+    ...options?.configOverride,
   };
   if (options?.renameAudioFiles !== undefined) {
     patch.renameAudioFiles = options.renameAudioFiles;
@@ -1267,7 +1267,6 @@ export async function planOrganization(
   }
 
   // Cross-book & on-disk conflict detection (fixed-point loop so cascading conflicts settle)
-  const itemById = new Map(items.map((it) => [it.bookId, it]));
   const srcKeyOf = (it: OrganizeBookPlanItem): string =>
     `${it.folderId ?? ''}::${it.folderFullPath}`;
   const dstKeyOf = (it: OrganizeBookPlanItem): string =>
@@ -1467,9 +1466,6 @@ export async function planOrganization(
       skippedCount++;
     }
   }
-
-  // Ensure any stale references in itemById aren't needed
-  void itemById;
 
   return {
     plan: {

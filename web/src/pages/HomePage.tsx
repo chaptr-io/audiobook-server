@@ -697,7 +697,7 @@ export function HomePage({
   const handleSurpriseMe = () => {
     if (surpriseMePool.length === 0) return;
     const picked = surpriseMePool[Math.floor(Math.random() * surpriseMePool.length)]!;
-    navigate(`/books/${picked.id}`);
+    void navigate(`/books/${picked.id}`);
   };
 
   const selectionMode = selectionModeProp ?? selectedIds.size > 0;

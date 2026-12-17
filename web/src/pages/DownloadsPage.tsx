@@ -273,7 +273,8 @@ export function DownloadedSeriesIdentity({
 }
 
 export type PendingDownloadDeleteTarget =
-  { kind: 'book'; entry: DownloadEntry } | { kind: 'series'; group: DownloadsSeriesGroup };
+  | { kind: 'book'; entry: DownloadEntry }
+  | { kind: 'series'; group: DownloadsSeriesGroup };
 
 export function getDeleteDownloadModalCopy(target: PendingDownloadDeleteTarget): {
   title: string;

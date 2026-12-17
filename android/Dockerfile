@@ -1,4 +1,4 @@
-FROM eclipse-temurin:17-jdk-jammy@sha256:8fa8154a51eb54bcc7d2579576ed1003beeb81e1efd6b9b2e2bee92d3e42ece3
+FROM eclipse-temurin:21-jdk-noble@sha256:a14f6874e06bff96fbb3eba067a30fdb3581cf6ec59e1666b0e32b8635242138
 
 ENV ANDROID_HOME=/opt/android-sdk \
     ANDROID_USER_HOME=/home/android/.android \
@@ -23,15 +23,17 @@ RUN mkdir -p /opt/android-sdk/cmdline-tools \
     && yes | sdkmanager --licenses > /dev/null \
     && sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
 
-# Install Gradle 9.9.2 so wrapperless or wrapper-bootstrapped builds work smoothly
-ARG GRADLE_SHA256=971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b
-RUN curl -fsSL https://services.gradle.org/distributions/gradle-9.9.2-bin.zip -o /tmp/gradle.zip \
+# Install Gradle 9.9.4 so wrapperless or wrapper-bootstrapped builds work smoothly
+ARG GRADLE_SHA256=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b
+RUN curl -fsSL https://services.gradle.org/distributions/gradle-9.9.4-bin.zip -o /tmp/gradle.zip \
     && echo "${GRADLE_SHA256}  /tmp/gradle.zip" | sha256sum -c - \
     && unzip -q /tmp/gradle.zip -d /opt \
-    && mv /opt/gradle-9.9.2 /opt/gradle \
+    && mv /opt/gradle-9.9.4 /opt/gradle \
     && rm /tmp/gradle.zip
 
-RUN groupadd --gid 1000 android \
+RUN (userdel -r ubuntu 2>/dev/null || true) \
+    && (groupdel ubuntu 2>/dev/null || true) \
+    && groupadd --gid 1000 android \
     && useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash android \
     && mkdir -p /home/android/.android /gradle-cache /app/android \
     && chown -R android:android /home/android /gradle-cache /app /opt/android-sdk

@@ -7,7 +7,7 @@
     "vscode": {
       "extensions": [
         "oven.bun-vscode",
-        "biomejs.biome",
+        "oxc.oxc-vscode",
         "bradlc.vscode-tailwindcss"
       ],
       "settings": {

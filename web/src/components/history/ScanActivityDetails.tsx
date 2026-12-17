@@ -100,8 +100,8 @@ function parseLibrariesScanned(raw: unknown): ScanLibrarySummaryDetail[] {
   return raw.filter((item): item is ScanLibrarySummaryDetail =>
     Boolean(
       item &&
-        typeof item === 'object' &&
-        typeof (item as { libraryName?: unknown }).libraryName === 'string'
+      typeof item === 'object' &&
+      typeof (item as { libraryName?: unknown }).libraryName === 'string'
     )
   );
 }

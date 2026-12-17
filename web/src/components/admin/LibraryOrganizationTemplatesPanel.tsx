@@ -11,7 +11,10 @@ import type { LibraryOrganizationConfig } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 
 type TemplateFieldKey =
-  'seriesFolderTemplate' | 'standaloneFolderTemplate' | 'singleFileTemplate' | 'multiFileTemplate';
+  | 'seriesFolderTemplate'
+  | 'standaloneFolderTemplate'
+  | 'singleFileTemplate'
+  | 'multiFileTemplate';
 
 const TOKEN_DESCRIPTIONS: Record<string, string> = {
   '{author}': 'Primary author (or series primary author)',

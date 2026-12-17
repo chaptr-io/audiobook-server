@@ -569,10 +569,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     try {
       const hadSrc = Boolean(audio.currentSrc || audio.getAttribute('src'));
       if (!hadSrc) {
-        const playPromise = audio.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {});
-        }
+        void Promise.resolve(audio.play()).catch(() => {});
       }
     } catch {
       // Ignore synchronous unlock errors

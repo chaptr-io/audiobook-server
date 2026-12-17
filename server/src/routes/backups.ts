@@ -264,9 +264,9 @@ export function createBackupRoutes(deps: AppDependencies) {
 
     const clearSessionsRaw = formData.get('clearSessions');
     const clearSessions =
-      clearSessionsRaw === null
+      typeof clearSessionsRaw !== 'string'
         ? true
-        : String(clearSessionsRaw).toLowerCase() !== 'false' && String(clearSessionsRaw) !== '0';
+        : clearSessionsRaw.toLowerCase() !== 'false' && clearSessionsRaw !== '0';
 
     mkdirSync(deps.config.backupsDir, { recursive: true });
     const tmpUploadPath = join(
@@ -382,9 +382,9 @@ export function createBackupRoutes(deps: AppDependencies) {
 
     const clearSessionsRaw = formData.get('clearSessions');
     const clearSessions =
-      clearSessionsRaw === null
+      typeof clearSessionsRaw !== 'string'
         ? true
-        : String(clearSessionsRaw).toLowerCase() !== 'false' && String(clearSessionsRaw) !== '0';
+        : clearSessionsRaw.toLowerCase() !== 'false' && clearSessionsRaw !== '0';
 
     mkdirSync(deps.config.backupsDir, { recursive: true });
     const tmpUploadPath = join(

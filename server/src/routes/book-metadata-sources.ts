@@ -425,8 +425,8 @@ export function registerBookMetadataSourceRoutes(
       : null;
     const hasSidecarMatch = Boolean(
       rawSidecarForImport &&
-        (rawSidecarForImport.matchedSource !== undefined ||
-          rawSidecarForImport.matchedAt !== undefined)
+      (rawSidecarForImport.matchedSource !== undefined ||
+        rawSidecarForImport.matchedAt !== undefined)
     );
 
     const nowIso = new Date().toISOString();

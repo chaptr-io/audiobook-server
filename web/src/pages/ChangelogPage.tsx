@@ -193,15 +193,15 @@ export function ChangelogPage({
   const apkVersion = androidApk?.version ?? null;
   const hasUpdate = Boolean(
     apkAvailable &&
-      installedVersion &&
-      apkVersion &&
-      compareAppVersions(apkVersion, installedVersion) > 0
+    installedVersion &&
+    apkVersion &&
+    compareAppVersions(apkVersion, installedVersion) > 0
   );
   const isLowerVersion = Boolean(
     apkAvailable &&
-      installedVersion &&
-      apkVersion &&
-      compareAppVersions(apkVersion, installedVersion) < 0
+    installedVersion &&
+    apkVersion &&
+    compareAppVersions(apkVersion, installedVersion) < 0
   );
   const apkDownloadName = apkVersion
     ? `audiobook-server-v${apkVersion}.apk`

@@ -31,9 +31,9 @@ export function formatRate(rate: number): string {
 export function isMobilePlayerExpandedState(state: unknown): boolean {
   return Boolean(
     state &&
-      typeof state === 'object' &&
-      !Array.isArray(state) &&
-      (state as Record<string, unknown>).mobilePlayerExpanded === true
+    typeof state === 'object' &&
+    !Array.isArray(state) &&
+    (state as Record<string, unknown>).mobilePlayerExpanded === true
   );
 }
 

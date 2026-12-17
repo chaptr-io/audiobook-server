@@ -114,7 +114,7 @@ export function extractPathMetadataCues(
     cues.filenameYear = parsedFn.publishedYear;
     cues.filenameAbridged = parsedFn.abridged;
     filenameAsin = parsedFn.asin;
-  } else if (trackFiles.length > 0) {
+  } else {
     // Still check embedded ASIN in raw track filename(s) even if stem was generic
     for (const f of trackFiles) {
       const found = extractEmbeddedAsin(f);

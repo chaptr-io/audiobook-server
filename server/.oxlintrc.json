@@ -1,0 +1,31 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "categories": {
+    "correctness": "error"
+  },
+  "options": {
+    "typeAware": true
+  },
+  "ignorePatterns": ["node_modules/**", "dist/**", "drizzle/**", "coverage/**"],
+  "rules": {
+    "no-control-regex": "off",
+    "unicorn/no-new-array": "off",
+    "typescript/no-non-null-assertion": "off",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/no-for-in-array": "error",
+    "typescript/no-base-to-string": "error",
+    "typescript/restrict-plus-operands": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "tests/**/*.ts"],
+      "rules": {
+        "typescript/await-thenable": "off",
+        "typescript/no-base-to-string": "off"
+      }
+    }
+  ]
+}

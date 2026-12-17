@@ -30,9 +30,9 @@ export function useAppVersionAndInbox({
   const nativeAppVersion = getNativeAppVersion();
   const hasAndroidUpdate = Boolean(
     nativeAppVersion &&
-      androidApk?.available &&
-      androidApk.version &&
-      compareAppVersions(androidApk.version, nativeAppVersion) > 0
+    androidApk?.available &&
+    androidApk.version &&
+    compareAppVersions(androidApk.version, nativeAppVersion) > 0
   );
   const hasWebUpdate = Boolean(
     latestWebVersion && compareAppVersions(latestWebVersion, WEB_APP_VERSION) > 0

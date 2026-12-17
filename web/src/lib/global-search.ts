@@ -1,6 +1,5 @@
 import type {
   AudibleMissingBook,
-  AudibleRegion,
   AuthorSummary,
   BookSummary,
   CustomSearchLink,
@@ -121,7 +120,7 @@ function parsePublishedYear(publishedDate: string | null | undefined): number | 
   return Number.isFinite(year) ? year : null;
 }
 
-function getAudibleTldForRegion(region: AudibleRegion | string | null | undefined): string {
+function getAudibleTldForRegion(region: string | null | undefined): string {
   switch (region) {
     case 'uk':
       return 'co.uk';

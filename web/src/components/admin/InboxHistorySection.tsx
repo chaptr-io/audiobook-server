@@ -112,7 +112,7 @@ export function InboxHistorySection() {
             <button
               type="button"
               disabled={clearing}
-              onClick={() => void handleClear()}
+              onClick={() => handleClear()}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
             >
               {clearing ? (

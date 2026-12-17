@@ -568,7 +568,7 @@ export function SchedulesTab({
 
                           <button
                             type="button"
-                            onClick={() => void handleDelete(task)}
+                            onClick={() => handleDelete(task)}
                             disabled={deletingId === task.id}
                             title="Delete schedule"
                             className="rounded-lg border border-stone-700 bg-stone-800/80 p-1.5 text-stone-400 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"

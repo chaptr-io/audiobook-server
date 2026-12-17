@@ -7,10 +7,12 @@ export const SLEEP_TIMER_MIN_SECONDS = 1;
 export const SLEEP_TIMER_MAX_SECONDS = SLEEP_TIMER_MAX_MINUTES * 60;
 
 export type ParseCustomSleepMinutesResult =
-  { minutes: number; error: null } | { minutes: null; error: string };
+  | { minutes: number; error: null }
+  | { minutes: null; error: string };
 
 export type ParseCustomSleepDurationResult =
-  { seconds: number; error: null } | { seconds: null; error: string };
+  | { seconds: number; error: null }
+  | { seconds: null; error: string };
 
 /**
  * Parses and validates user-entered custom sleep timer duration in whole minutes (1–720).

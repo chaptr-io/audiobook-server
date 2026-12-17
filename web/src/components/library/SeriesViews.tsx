@@ -624,7 +624,7 @@ export function SeriesDetailView({
       await api.deleteSeries(detail.id);
       setShowDeleteConfirm(false);
       onEntityUpdated();
-      navigate(paths.series, { replace: true });
+      void navigate(paths.series, { replace: true });
     } catch (err) {
       setDeleteError(err instanceof ApiError ? err.message : 'Failed to delete series');
     } finally {
@@ -774,7 +774,7 @@ export function SeriesDetailView({
           onJobStarted={(job) => {
             setShowDeleteConfirm(false);
             onBatchJobStarted?.(job);
-            navigate(paths.series, { replace: true });
+            void navigate(paths.series, { replace: true });
           }}
         />
       )}

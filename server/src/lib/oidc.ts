@@ -594,7 +594,9 @@ export function extractOidcClaims(
   const subject = String(idTokenPayload.sub).trim();
   const safeUserInfo =
     userInfoPayload &&
-    (userInfoPayload.sub === undefined || String(userInfoPayload.sub).trim() === subject)
+    (userInfoPayload.sub === undefined ||
+      ((typeof userInfoPayload.sub === 'string' || typeof userInfoPayload.sub === 'number') &&
+        String(userInfoPayload.sub).trim() === subject))
       ? userInfoPayload
       : null;
 

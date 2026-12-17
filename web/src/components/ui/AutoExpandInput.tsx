@@ -11,8 +11,10 @@ import {
 
 export type AutoExpandInputType = 'text' | 'search' | 'url' | 'email';
 
-export interface AutoExpandInputProps
-  extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'rows'> {
+export interface AutoExpandInputProps extends Omit<
+  TextareaHTMLAttributes<HTMLTextAreaElement>,
+  'rows'
+> {
   ref?: Ref<HTMLTextAreaElement>;
   /** Semantic input type used to infer mobile inputMode / enterKeyHint. */
   type?: AutoExpandInputType;

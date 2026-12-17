@@ -9,6 +9,12 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.13.19',
+    date: '2026-12-17',
+    title: 'Dependency Updates',
+    changes: ['Updated Android Gradle Plugin, Kotlin 2.5, Compose BOM, and AndroidX dependencies'],
+  },
+  {
     version: '1.13.18',
     date: '2026-12-16',
     title: 'Bottom Nav Tap Feedback',

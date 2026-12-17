@@ -414,8 +414,11 @@ export async function runMutagenTag(
     throw createAbortError('Embed cancelled');
   }
 
-  if (timedOutReason !== null) {
-    const combinedStderr = stderr.trim() ? `${stderr.trim()}\n${timedOutReason}` : timedOutReason;
+  const finalTimedOutReason = timedOutReason as string | null;
+  if (finalTimedOutReason !== null) {
+    const combinedStderr = stderr.trim()
+      ? `${stderr.trim()}\n${finalTimedOutReason}`
+      : finalTimedOutReason;
     return {
       stdout,
       stderr: combinedStderr,

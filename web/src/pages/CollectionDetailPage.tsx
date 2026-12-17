@@ -147,7 +147,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     setDeleting(true);
     try {
       await api.deleteCollection(collection.id);
-      navigate('/collections');
+      void navigate('/collections');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to delete collection');
       setDeleteOpen(false);

@@ -166,7 +166,6 @@ export function ThemesPage({
       muted: activeCustomPalette.muted,
       accent: activeCustomPalette.accent,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     activeCustomTheme?.id,
     activeCustomTheme?.name,

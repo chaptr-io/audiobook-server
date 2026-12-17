@@ -355,8 +355,8 @@ export async function searchAudibleSeriesBooks(params: {
             const entryKey = normalizeSeriesMatchKey(entry.name);
             return Boolean(
               targetKey &&
-                entryKey &&
-                (entryKey.includes(targetKey) || targetKey.includes(entryKey))
+              entryKey &&
+              (entryKey.includes(targetKey) || targetKey.includes(entryKey))
             );
           });
       const matchingSeries = exactMatch ?? fuzzyMatch;

@@ -501,8 +501,11 @@ export function createBookRoutes(deps: AppDependencies) {
 
     if (canPaginateInSql) {
       total =
-        deps.db.select({ count: sql<number>`count(*)` }).from(books).where(whereClause).get()
-          ?.count ?? 0;
+        deps.db
+          .select({ count: sql<number>`count(*)` })
+          .from(books)
+          .where(whereClause)
+          .get()?.count ?? 0;
       if (total === 0 || query.offset >= total) {
         return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
       }

@@ -454,7 +454,7 @@ export async function executeSingleBookMove(deps: {
       ? { signal }
       : undefined;
   const audioMoveOptions: MovePathSafeOptions | undefined = moveOptions?.onTransferProgress
-    ? { ...(effectiveMoveOptions ?? {}), onTransferProgress: moveOptions.onTransferProgress }
+    ? { ...effectiveMoveOptions, onTransferProgress: moveOptions.onTransferProgress }
     : effectiveMoveOptions;
   const rollbackMoveOptions: MovePathSafeOptions | undefined = effectiveMoveOptions
     ? { ...effectiveMoveOptions, signal: undefined }

@@ -13,10 +13,7 @@ export {
   upgradeGoogleBooksCoverUrl,
 } from './google-books';
 export { mapHardcoverBookToMatch, searchHardcoverMetadata } from './hardcover';
-export {
-  parseInternetArchiveDoc,
-  searchInternetArchiveMetadata,
-} from './internet-archive';
+export { parseInternetArchiveDoc, searchInternetArchiveMetadata } from './internet-archive';
 export {
   parseItunesAudiobookItem,
   searchItunesAudiobooks,

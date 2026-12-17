@@ -134,6 +134,7 @@ function GroupedReleaseSeriesCard({
     side: 'bottom',
     offset: 6,
     recomputeKey: firstMissing?.missing.customSearchLinks.length ?? 0,
+    topLayer: true,
   });
 
   usePopoverDismiss({
@@ -217,10 +218,11 @@ function GroupedReleaseSeriesCard({
               <div
                 id={menuId}
                 ref={searchPanelRef}
+                popover="manual"
                 role="menu"
                 aria-label={`Search links for ${group.seriesName}`}
                 style={popoverStyle}
-                className="absolute z-40 w-52 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
+                className="animate-popover-in absolute z-40 m-0 w-52 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
               >
                 <div className="py-1">
                   <a

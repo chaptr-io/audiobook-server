@@ -153,7 +153,9 @@ export function InboxPage({
   } = useInboxAudioPreview({
     items,
     isMainPlayerPlaying,
-    toggleMainPlayerPlay,
+    toggleMainPlayerPlay: () => {
+      void toggleMainPlayerPlay();
+    },
   });
 
   // Audible manual search modal state

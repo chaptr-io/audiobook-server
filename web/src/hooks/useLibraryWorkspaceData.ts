@@ -248,12 +248,12 @@ export function useLibraryWorkspaceData({
     if (!librariesLoaded) return;
     if (!activeLibraryId) {
       if (pathname.startsWith('/library/')) {
-        navigate('/', { replace: true });
+        void navigate('/', { replace: true });
       }
       return;
     }
     if (urlLibraryId && !libraries.some((l) => l.id === urlLibraryId)) {
-      navigate(libraryPaths(activeLibraryId).home, { replace: true, state: locationState });
+      void navigate(libraryPaths(activeLibraryId).home, { replace: true, state: locationState });
     }
   }, [
     activeLibraryId,
@@ -500,11 +500,8 @@ export function useLibraryWorkspaceData({
 
   useAppRefresh(async () => {
     clearApiRouteCache();
-    await Promise.allSettled([
-      loadLibrariesRef.current(),
-      loadAllRef.current(),
-      bridgeRef.current.refreshInboxCount({ force: true }),
-    ]);
+    bridgeRef.current.refreshInboxCount({ force: true });
+    await Promise.allSettled([loadLibrariesRef.current(), loadAllRef.current()]);
   });
 
   useEffect(() => {

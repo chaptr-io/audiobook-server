@@ -279,13 +279,13 @@ export function LibraryToolbar({
 
   const showAuthorDownloads = Boolean(
     authorMissingActions?.downloadSummary &&
-      authorMissingActions.onOpenDownloadModal &&
-      authorMissingActions.onCancelDownloads &&
-      hasOfflineDownloadAction(
-        authorMissingActions.downloadSummary,
-        totalBookCount,
-        Boolean(authorMissingActions.canDownload)
-      )
+    authorMissingActions.onOpenDownloadModal &&
+    authorMissingActions.onCancelDownloads &&
+    hasOfflineDownloadAction(
+      authorMissingActions.downloadSummary,
+      totalBookCount,
+      Boolean(authorMissingActions.canDownload)
+    )
   );
 
   const showManageMenu = customManageMenu !== null;
@@ -403,9 +403,9 @@ export function LibraryToolbar({
                 title={customManageMenu?.title ?? 'Manage'}
                 busy={Boolean(
                   customManageMenu?.busy ||
-                    startingAudibleCheck ||
-                    authorMissingActions?.checking ||
-                    authorMissingActions?.downloadSummary?.isDownloading
+                  startingAudibleCheck ||
+                  authorMissingActions?.checking ||
+                  authorMissingActions?.downloadSummary?.isDownloading
                 )}
                 active={Boolean(customManageMenu?.active)}
               >

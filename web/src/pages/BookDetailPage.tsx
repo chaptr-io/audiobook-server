@@ -630,9 +630,9 @@ export function BookDetailPage({
     onClick: () => {
       const historyIdx = (window.history.state as { idx?: number } | null)?.idx;
       if (typeof historyIdx === 'number' ? historyIdx > 0 : window.history.length > 1) {
-        navigate(-1);
+        void navigate(-1);
       } else {
-        navigate(displayBook?.missingAt ? paths.issues : paths.books);
+        void navigate(displayBook?.missingAt ? paths.issues : paths.books);
       }
     },
   });
@@ -678,7 +678,7 @@ export function BookDetailPage({
       await api.pruneMissingBook(detail.id);
       setConfirmPurgeOpen(false);
       onBookPurged?.(detail.title);
-      navigate(paths.issues, { replace: true });
+      void navigate(paths.issues, { replace: true });
     } catch (err) {
       setStatusMsg(err instanceof ApiError ? err.message : 'Failed to purge audiobook');
       setConfirmPurgeOpen(false);
@@ -1245,7 +1245,7 @@ export function BookDetailPage({
           onRetryLoadFiles={() => void loadBookFiles(displayBook.id)}
           onToggleLibraryDir={toggleLibraryDir}
           onToggleSiblingDir={(path) => void handleToggleSiblingDir(path)}
-          onDeleteLibraryFile={(file) => void handleDeleteLibraryFile(file)}
+          onDeleteLibraryFile={(file) => handleDeleteLibraryFile(file)}
         />
 
         {isAdmin &&

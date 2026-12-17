@@ -6,7 +6,12 @@ import type {
 } from '../types/api';
 
 export type LibraryFilesTreeRowKind =
-  'ancestor-dir' | 'book-dir' | 'sibling-dir' | 'empty-dir' | 'parent-file' | 'book-file';
+  | 'ancestor-dir'
+  | 'book-dir'
+  | 'sibling-dir'
+  | 'empty-dir'
+  | 'parent-file'
+  | 'book-file';
 
 export interface LibraryFilesTreeRow {
   kind: LibraryFilesTreeRowKind;

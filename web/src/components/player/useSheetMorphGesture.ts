@@ -911,7 +911,7 @@ export function useSheetMorphGesture({
         source === 'sheet' &&
         Boolean(
           (headerRef.current && target && headerRef.current.contains(target)) ||
-            target?.closest('.touch-none')
+          target?.closest('.touch-none')
         );
       if (source === 'sheet' && !bypassScrollCheck && isSheetScrolledDown()) {
         gesture = null;

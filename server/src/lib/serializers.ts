@@ -34,8 +34,8 @@ export function getBookCoverVersionToken(book: {
 export function buildBookCoverUrl(
   bookId: string | null | undefined,
   coverPath: string | null | undefined,
-  coverHash?: string | null | undefined,
-  updatedAt?: string | null | undefined
+  coverHash?: string | null,
+  updatedAt?: string | null
 ): string | null {
   if (!bookId || !coverPath) return null;
   const token = getBookCoverVersionToken({ coverPath, coverHash, updatedAt });

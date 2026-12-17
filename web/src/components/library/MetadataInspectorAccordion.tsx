@@ -168,10 +168,10 @@ export function MetadataInspectorAccordion({
   const hasAnyLoadedSources = Boolean(data && (data.sidecar.metadata || data.file.metadata));
   const hasSourceError = Boolean(
     data &&
-      ((data.sidecar.exists && !data.sidecar.metadata) ||
-        (data.file.exists && !data.file.metadata) ||
-        data.sidecar.error ||
-        data.file.error)
+    ((data.sidecar.exists && !data.sidecar.metadata) ||
+      (data.file.exists && !data.file.metadata) ||
+      data.sidecar.error ||
+      data.file.error)
   );
 
   const renderBadge = (exists: boolean, diffs: number, hasData: boolean) => {

@@ -111,7 +111,6 @@ export function useBookDetailFiles({
       setBookFilesLoading(false);
       setBookFilesError(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
 
   useEffect(() => {

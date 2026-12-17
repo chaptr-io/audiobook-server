@@ -408,7 +408,7 @@ function normalizeThemeStyle(raw: unknown): ThemeStyle {
   const override = normalizeThemeStyleOverride(raw);
   return {
     ...DEFAULT_THEME_STYLE,
-    ...(override ?? {}),
+    ...override,
   };
 }
 

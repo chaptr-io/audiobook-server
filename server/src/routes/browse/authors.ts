@@ -696,8 +696,8 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     );
     const removeTranslators = Boolean(
       rawBody &&
-        typeof rawBody === 'object' &&
-        (rawBody as { removeTranslators?: unknown }).removeTranslators === true
+      typeof rawBody === 'object' &&
+      (rawBody as { removeTranslators?: unknown }).removeTranslators === true
     );
 
     const allAuthors = deps.db

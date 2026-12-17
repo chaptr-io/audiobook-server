@@ -1,5 +1,11 @@
 export type LibrarySection =
-  'home' | 'books' | 'series' | 'authors' | 'narrators' | 'issues' | 'search';
+  | 'home'
+  | 'books'
+  | 'series'
+  | 'authors'
+  | 'narrators'
+  | 'issues'
+  | 'search';
 
 export function extractLibraryIdFromPath(pathname: string): string | null {
   const match = pathname.match(/^\/library\/([^/]+)(?:\/|$)/);
@@ -33,7 +39,7 @@ export function parseGroupSeriesParam(searchParams: URLSearchParams): boolean | 
 
 export function libraryPaths(libraryId: string | null | undefined) {
   const buildSeriesUrl = (baseBooksPath: string, params?: Record<string, string>) => {
-    const search = new URLSearchParams({ type: 'series', ...(params ?? {}) });
+    const search = new URLSearchParams({ type: 'series', ...params });
     return `${baseBooksPath}?${search.toString()}`;
   };
 

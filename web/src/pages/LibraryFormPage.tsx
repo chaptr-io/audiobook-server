@@ -63,9 +63,9 @@ export function LibraryFormPage({ libraries, onSaved }: LibraryFormPageProps) {
 
   const handleBack = useCallback(() => {
     if (window.history.length > 1) {
-      navigate(-1);
+      void navigate(-1);
     } else {
-      navigate('/admin');
+      void navigate('/admin');
     }
   }, [navigate]);
 

@@ -72,7 +72,8 @@ export type QuickMatchTarget =
   | { mode: 'book'; book: BookSummary };
 
 export type ImportFileMetadataTarget =
-  { mode: 'selection' } | { mode: 'library'; library: LibrarySummary };
+  | { mode: 'selection' }
+  | { mode: 'library'; library: LibrarySummary };
 
 export interface EmbedSeriesTarget {
   seriesId: string;

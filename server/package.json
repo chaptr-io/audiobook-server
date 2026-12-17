@@ -1,32 +1,34 @@
 {
   "name": "audiobook-server-api",
   "version": "1.0.0",
-  "license": "PolyForm-Noncommercial-1.0.0",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "lint": "biome lint .",
-    "format": "biome format --write .",
-    "check": "biome check .",
+    "lint": "oxlint --type-aware",
+    "format": "oxfmt --write .",
+    "check": "oxlint --type-aware && oxfmt --check .",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun src/db/migrate.ts"
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.6.4",
-    "@scalar/hono-api-reference": "^0.12.31",
+    "@scalar/hono-api-reference": "^0.12.33",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.3",
-    "music-metadata": "^13.5.1",
+    "music-metadata": "^13.6.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.11",
     "@types/bun": "^1.4.5",
     "drizzle-kit": "^0.31.11",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2"
   }
 }

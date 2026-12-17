@@ -206,7 +206,12 @@ export interface SeriesExternalLinkInput {
 }
 
 export type ExternalLinkSiteId =
-  'audible' | 'goodreads' | 'storygraph' | 'hardcover' | 'amazon' | 'custom';
+  | 'audible'
+  | 'goodreads'
+  | 'storygraph'
+  | 'hardcover'
+  | 'amazon'
+  | 'custom';
 
 export interface ExternalLinkItem {
   id: string;

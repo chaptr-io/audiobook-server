@@ -153,16 +153,18 @@ export function formatHistoryFieldValue(field: string, value: unknown): string {
     if (value.length === 0) return '—';
     const first = value[0];
     if (first && typeof first === 'object' && 'title' in first && 'startSec' in first) {
-      const titles = value
-        .slice(0, 3)
-        .map((ch) => String((ch as { title?: unknown }).title || 'Untitled'));
+      const titles = value.slice(0, 3).map((ch) => {
+        const title = (ch as { title?: unknown }).title;
+        return typeof title === 'string' && title ? title : 'Untitled';
+      });
       const suffix = value.length > 3 ? '…' : '';
       return `${value.length} chapter${value.length === 1 ? '' : 's'} (${titles.join(', ')}${suffix})`;
     }
     return value.join(', ');
   }
 
-  const str = String(value);
+  const str =
+    typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value);
   return str.length > 220 ? `${str.slice(0, 220)}…` : str;
 }
 

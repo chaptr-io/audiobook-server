@@ -830,10 +830,10 @@ export function applyVisualTheme(
   };
   const useViewTransition = Boolean(
     previousThemeAttr &&
-      previousThemeAttr !== nextThemeAttr &&
-      !hadPreload &&
-      !prefersReducedMotion &&
-      typeof docWithViewTransition.startViewTransition === 'function'
+    previousThemeAttr !== nextThemeAttr &&
+    !hadPreload &&
+    !prefersReducedMotion &&
+    typeof docWithViewTransition.startViewTransition === 'function'
   );
   const shouldSuppressTransitions = themeChanged && !hadPreload && !useViewTransition;
 
@@ -976,6 +976,7 @@ export function applyVisualTheme(
     }
 
     if (shouldSuppressTransitions) {
+      // oxlint-disable-next-line typescript/no-meaningless-void-operator -- intentional synchronous layout reflow
       void root.offsetHeight;
       if (win && typeof win.requestAnimationFrame === 'function') {
         pendingThemePreloadRaf = win.requestAnimationFrame(() => {

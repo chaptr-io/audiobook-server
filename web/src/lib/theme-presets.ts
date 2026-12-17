@@ -12,7 +12,12 @@ export interface VisualThemeSwatch {
 }
 
 export type VisualThemeGroup =
-  'classic' | 'hardware' | 'editorial' | 'retro' | 'atmospheric' | 'developer';
+  | 'classic'
+  | 'hardware'
+  | 'editorial'
+  | 'retro'
+  | 'atmospheric'
+  | 'developer';
 
 export interface VisualThemeDefinition {
   id: VisualThemeId;

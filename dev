@@ -56,8 +56,8 @@ Verification & Builds (uses fast `docker compose exec -T` when containers are up
                                  Smart check for changed stacks (or scoped flags) + version sync
   test [api|web|android|all]     Run unit tests (default: all)
   e2e                            Run Playwright browser E2E smoke tests against prod image
-  lint [api|web|all]             Run Biome lint & format check (default: all)
-  format [api|web|all]           Auto-format with Biome (default: all)
+  lint [api|web|all]             Run Oxlint & Oxfmt check (default: all)
+  format [api|web|all]           Auto-format with Oxfmt (default: all)
   typecheck [api|web|all]        Run TypeScript typechecks (default: all)
   build [web|android|all]        Build web bundle and/or Android debug APK (default: web)
 
@@ -223,11 +223,11 @@ cmd_format() {
   local target="${1:-all}"
   case "$target" in
     api|server)
-      log_step "Formatting server with Biome"
+      log_step "Formatting server with Oxfmt"
       run_in api bun run format
       ;;
     web)
-      log_step "Formatting web with Biome"
+      log_step "Formatting web with Oxfmt"
       run_in web bun run format
       ;;
     all)

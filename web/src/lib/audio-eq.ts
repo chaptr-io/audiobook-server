@@ -1,5 +1,10 @@
 export type EqPresetId =
-  'off' | 'vocal_clarity' | 'reduce_bass' | 'treble_boost' | 'warm' | 'custom';
+  | 'off'
+  | 'vocal_clarity'
+  | 'reduce_bass'
+  | 'treble_boost'
+  | 'warm'
+  | 'custom';
 
 export type EqBands = [number, number, number, number, number];
 

@@ -259,7 +259,10 @@ export function buildLibraryStats(
       .map(([source, count]) => ({ source, count }));
 
     const thirtyDaysAgoIso = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    const totalUsersRow = db.select({ count: sql<number>`COUNT(*)` }).from(users).get();
+    const totalUsersRow = db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(users)
+      .get();
     const recentServerSessions = db
       .select({
         userId: listeningSessions.userId,

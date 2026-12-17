@@ -165,9 +165,9 @@ export async function hasTrackAudio(
   try {
     const db = await openDb();
     const tx = db.transaction(STORE_TRACK_BLOBS, 'readonly');
-    const rec = (await idbRequest(tx.objectStore(STORE_TRACK_BLOBS).get(`${bookId}:${trackId}`))) as
-      | TrackBlobRecord
-      | undefined;
+    const rec = (await idbRequest(
+      tx.objectStore(STORE_TRACK_BLOBS).get(`${bookId}:${trackId}`)
+    )) as TrackBlobRecord | undefined;
     if (!rec?.blob) return false;
     if (expectedSizeBytes && expectedSizeBytes > 0 && rec.blob.size !== expectedSizeBytes) {
       return false;

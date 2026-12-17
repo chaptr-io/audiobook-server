@@ -38,11 +38,10 @@ export function requiresNativeInputForAutofill(autoComplete?: string): boolean {
     .some((token) => NATIVE_INPUT_AUTOCOMPLETE_TOKENS.has(token));
 }
 
-export interface ClearableInputProps
-  extends Omit<
-    InputHTMLAttributes<HTMLInputElement>,
-    'value' | 'onChange' | 'onKeyDown' | 'onFocus' | 'onBlur'
-  > {
+export interface ClearableInputProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'onChange' | 'onKeyDown' | 'onFocus' | 'onBlur'
+> {
   ref?: Ref<ClearableInputElement>;
   value: string | number;
   onChange?: ChangeEventHandler<ClearableInputElement>;

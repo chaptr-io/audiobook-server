@@ -44,7 +44,13 @@ const ALL_TAB_PEOPLE_LIMIT = 8;
 const TAB_CHUNK_SIZE = 48;
 
 type SearchCategoryTab =
-  'all' | 'books' | 'series' | 'upcoming' | 'missing' | 'authors' | 'narrators';
+  | 'all'
+  | 'books'
+  | 'series'
+  | 'upcoming'
+  | 'missing'
+  | 'authors'
+  | 'narrators';
 
 function isValidCategoryTab(value: string | null): value is SearchCategoryTab {
   return (

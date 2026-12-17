@@ -32,6 +32,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
 
   componentDidUpdate(prevProps: AppErrorBoundaryProps) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      // oxlint-disable-next-line react/no-did-update-set-state -- reset boundary on route/key change
       this.setState({ hasError: false, reloadingForUpdate: false, errorMessage: null });
     }
   }

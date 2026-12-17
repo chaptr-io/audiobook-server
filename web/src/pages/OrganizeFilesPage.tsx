@@ -105,17 +105,17 @@ export function OrganizeFilesPage({
 
   const handleBack = useCallback(() => {
     if (window.history.length > 1) {
-      navigate(-1);
+      void navigate(-1);
     } else if (resolvedLibraryId) {
-      navigate(`/library/${resolvedLibraryId}`);
+      void navigate(`/library/${resolvedLibraryId}`);
     } else {
-      navigate('/');
+      void navigate('/');
     }
   }, [navigate, resolvedLibraryId]);
 
   const handleOpenConflictBook = useCallback(
     (bookId: string) => {
-      navigate(`/books/${bookId}`);
+      void navigate(`/books/${bookId}`);
     },
     [navigate]
   );

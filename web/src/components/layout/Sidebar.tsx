@@ -122,7 +122,7 @@ function MobileBottomNav({
         if (path === pathname && window.scrollY > 0) {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         } else {
-          navigate(path);
+          void navigate(path);
         }
       }
     };

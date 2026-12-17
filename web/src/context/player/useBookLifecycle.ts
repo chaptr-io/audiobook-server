@@ -255,9 +255,9 @@ export function useBookLifecycle({
         if (!freshBook || freshBook.tracks.length === 0) {
           const isLocallyDownloaded = Boolean(
             offlineBook ||
-              getNativeDownloadsSnapshot()?.items.some(
-                (item) => item.bookId === bookId && item.status === 'downloaded'
-              )
+            getNativeDownloadsSnapshot()?.items.some(
+              (item) => item.bookId === bookId && item.status === 'downloaded'
+            )
           );
           if (!freshBook || isLocallyDownloaded) {
             if (offlineBook) {

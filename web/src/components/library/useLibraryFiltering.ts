@@ -936,15 +936,13 @@ export function useLibraryFiltering({
       if (next >= 2) return true;
       counts.set(key, next);
     }
-    if (authorMissingBooks.length > 0) {
-      for (const entry of authorMissingBooks) {
-        if (!entry.seriesName) continue;
-        const key =
-          seriesIdByName.get(entry.seriesName.toLowerCase()) ?? entry.seriesName.toLowerCase();
-        const next = (counts.get(key) ?? 0) + 1;
-        if (next >= 2) return true;
-        counts.set(key, next);
-      }
+    for (const entry of authorMissingBooks) {
+      if (!entry.seriesName) continue;
+      const key =
+        seriesIdByName.get(entry.seriesName.toLowerCase()) ?? entry.seriesName.toLowerCase();
+      const next = (counts.get(key) ?? 0) + 1;
+      if (next >= 2) return true;
+      counts.set(key, next);
     }
     return false;
   }, [books, authorMissingBooks, seriesIdByName]);
@@ -952,13 +950,13 @@ export function useLibraryFiltering({
   // Auto-expand collapsed series in List view when searching or triaging book-level filters
   const autoExpandListSeries = Boolean(
     deferredSearch.trim() ||
-      selectedMatch ||
-      selectedOrganization ||
-      selectedFileMetadata ||
-      (selectedIssue &&
-        selectedIssue !== 'missing_released' &&
-        selectedIssue !== 'split_folders' &&
-        selectedIssue !== 'sequence_gaps')
+    selectedMatch ||
+    selectedOrganization ||
+    selectedFileMetadata ||
+    (selectedIssue &&
+      selectedIssue !== 'missing_released' &&
+      selectedIssue !== 'split_folders' &&
+      selectedIssue !== 'sequence_gaps')
   );
 
   const groupedMissingSeries = useMemo(() => {
@@ -987,15 +985,15 @@ export function useLibraryFiltering({
 
   const hasSecondaryFilters = Boolean(
     selectedType !== 'all' ||
-      selectedRating ||
-      selectedAuthor ||
-      selectedGenre ||
-      selectedTag ||
-      selectedNarrator ||
-      selectedMatch ||
-      selectedOrganization ||
-      selectedFileMetadata ||
-      selectedIssue
+    selectedRating ||
+    selectedAuthor ||
+    selectedGenre ||
+    selectedTag ||
+    selectedNarrator ||
+    selectedMatch ||
+    selectedOrganization ||
+    selectedFileMetadata ||
+    selectedIssue
   );
   const isFiltered = statusFilter !== 'all' || hasSecondaryFilters || search.trim().length > 0;
 

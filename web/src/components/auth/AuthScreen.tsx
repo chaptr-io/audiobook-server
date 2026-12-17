@@ -171,13 +171,11 @@ export function AuthScreen() {
   useFormAriaInvalid(formRef);
 
   const scrollInputIntoView = (target: EventTarget | null) => {
-    if (
-      !(
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement
-      )
-    ) {
+    if (!(
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement
+    )) {
       return;
     }
     if (typeof target.scrollIntoView === 'function') {

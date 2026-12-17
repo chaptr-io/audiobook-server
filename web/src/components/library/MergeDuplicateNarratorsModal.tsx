@@ -338,7 +338,7 @@ export function MergeDuplicateNarratorsModal({
           <button
             type="button"
             disabled={isBusy}
-            onClick={() => void handleMergeAll()}
+            onClick={() => handleMergeAll()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
           >
             <GitMerge className="h-3.5 w-3.5" />

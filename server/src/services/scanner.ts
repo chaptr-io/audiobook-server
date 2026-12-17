@@ -177,8 +177,11 @@ export class LibraryScanner {
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const total =
-      this.db.select({ count: sql<number>`count(*)` }).from(scanRuns).where(whereClause).get()
-        ?.count ?? 0;
+      this.db
+        .select({ count: sql<number>`count(*)` })
+        .from(scanRuns)
+        .where(whereClause)
+        .get()?.count ?? 0;
 
     const page =
       total === 0 || offset >= total

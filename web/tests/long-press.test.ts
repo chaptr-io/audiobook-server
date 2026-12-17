@@ -22,7 +22,7 @@ function createFakeClock() {
     },
     advanceBy: (ms: number) => {
       currentTime += ms;
-      for (const [id, entry] of [...timers.entries()]) {
+      for (const [id, entry] of Array.from(timers.entries())) {
         if (entry.fireAt <= currentTime) {
           timers.delete(id);
           entry.cb();

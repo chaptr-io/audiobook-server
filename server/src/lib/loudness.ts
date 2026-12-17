@@ -8,7 +8,8 @@ export interface LoudnessMeasurement {
 }
 
 export type LoudnessAnalysisResult =
-  { measurement: LoudnessMeasurement; error?: undefined } | { measurement: null; error: string };
+  | { measurement: LoudnessMeasurement; error?: undefined }
+  | { measurement: null; error: string };
 
 export interface LoudnessTrackInput {
   path: string;

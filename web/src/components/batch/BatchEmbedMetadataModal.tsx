@@ -83,8 +83,8 @@ export function BatchEmbedMetadataModal({
 
   const isCheckJobRunning = Boolean(
     startingCheck ||
-      (activeCheckJob &&
-        (activeCheckJob.status === 'running' || activeCheckJob.status === 'cancelling'))
+    (activeCheckJob &&
+      (activeCheckJob.status === 'running' || activeCheckJob.status === 'cancelling'))
   );
 
   useEffect(() => {

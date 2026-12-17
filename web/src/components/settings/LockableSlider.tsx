@@ -1,8 +1,10 @@
 import { Lock, Unlock } from 'lucide-react';
 import { type InputHTMLAttributes, useState } from 'react';
 
-export interface LockableSliderProps
-  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
+export interface LockableSliderProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'size'
+> {
   lockLabel: string;
   size?: 'sm' | 'md';
   wrapperClassName?: string;

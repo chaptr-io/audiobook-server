@@ -217,12 +217,6 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
 
   // Clear preview whenever encoding settings change
   useEffect(() => {
-    void format;
-    void m4bBitrate;
-    void opusBitrate;
-    void autoPerBook;
-    void mono;
-    void sourceVersionId;
     clearPreview();
   }, [format, m4bBitrate, opusBitrate, autoPerBook, mono, sourceVersionId, clearPreview]);
 
@@ -300,19 +294,18 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
   const handleBack = useCallback(() => {
     clearPreview();
     if (window.history.length > 1) {
-      navigate(-1);
+      void navigate(-1);
     } else if (parsedScope.mode === 'series') {
-      navigate(`/series/${encodeURIComponent(parsedScope.seriesId)}`);
+      void navigate(`/series/${encodeURIComponent(parsedScope.seriesId)}`);
     } else if (parsedScope.mode === 'book') {
-      navigate(`/books/${encodeURIComponent(parsedScope.bookId)}`);
+      void navigate(`/books/${encodeURIComponent(parsedScope.bookId)}`);
     } else {
-      navigate('/');
+      void navigate('/');
     }
   }, [clearPreview, navigate, parsedScope]);
 
   // Reset manual selection flag when switching target format so auto-skip re-evaluates cleanly
   useEffect(() => {
-    void format;
     userTouchedSelectionRef.current = false;
   }, [format]);
 
@@ -513,7 +506,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
     clearPreview();
 
     try {
-      releasePlayerIfTargetingBooks(player, selectedBookIds);
+      await releasePlayerIfTargetingBooks(player, selectedBookIds);
       const perBookOptions = autoPerBook
         ? Object.fromEntries(
             selectedBookIds.map((id) => {

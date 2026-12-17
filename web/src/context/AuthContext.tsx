@@ -298,14 +298,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }, 20_000);
 
-    window.addEventListener('online', verifyOnlineAuth);
-    window.addEventListener(SERVER_RECONNECTED_EVENT, verifyOnlineAuth);
+    const onOnline = () => {
+      void verifyOnlineAuth();
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener(SERVER_RECONNECTED_EVENT, onOnline);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
       window.clearInterval(intervalId);
-      window.removeEventListener('online', verifyOnlineAuth);
-      window.removeEventListener(SERVER_RECONNECTED_EVENT, verifyOnlineAuth);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener(SERVER_RECONNECTED_EVENT, onOnline);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [isOfflineAuth]);

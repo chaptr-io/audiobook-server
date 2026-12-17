@@ -53,9 +53,9 @@ function renderPathSegments(
 
   const needsSeparator = Boolean(
     effectiveFirstFilename &&
-      (effectiveRelativePath
-        ? !effectiveRelativePath.endsWith('/')
-        : rootPrefix && !rootPrefix.endsWith('/'))
+    (effectiveRelativePath
+      ? !effectiveRelativePath.endsWith('/')
+      : rootPrefix && !rootPrefix.endsWith('/'))
   );
   return (
     <span className="break-all">

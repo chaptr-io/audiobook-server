@@ -564,9 +564,8 @@ describe('Audiobookshelf (/abs) compatibility layer', () => {
       .where(eq(users.id, listenerBody.user.id))
       .run();
 
-    const { authors, bookAuthors, bookSeries, listeningSessions, series } = await import(
-      '../src/db/schema'
-    );
+    const { authors, bookAuthors, bookSeries, listeningSessions, series } =
+      await import('../src/db/schema');
     const lib = ctx.deps.db.select().from(libraries).all()[0]!;
     const clean = seedBook({ title: 'Clean Book', explicit: false });
     const explicitBook = seedBook({ title: 'Explicit Only Book', explicit: true });

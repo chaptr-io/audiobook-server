@@ -194,7 +194,7 @@ function normalizeInlineChildren(nodes: ReactNode[], trimBlockEdges: boolean): R
       out.length > 0 &&
       (isBrElement(out[0]) || (typeof out[0] === 'string' && isWhitespaceOnlyText(out[0])))
     ) {
-      out.shift();
+      void out.shift();
     }
     while (
       out.length > 0 &&
@@ -202,7 +202,7 @@ function normalizeInlineChildren(nodes: ReactNode[], trimBlockEdges: boolean): R
         (typeof out[out.length - 1] === 'string' &&
           isWhitespaceOnlyText(out[out.length - 1] as string)))
     ) {
-      out.pop();
+      void out.pop();
     }
   }
 
@@ -342,14 +342,14 @@ function convertChildNodes(
       typeof results[0] === 'string' &&
       isWhitespaceOnlyText(results[0])
     ) {
-      results.shift();
+      void results.shift();
     }
     while (
       results.length > 0 &&
       typeof results[results.length - 1] === 'string' &&
       isWhitespaceOnlyText(results[results.length - 1] as string)
     ) {
-      results.pop();
+      void results.pop();
     }
     return results;
   }

@@ -416,13 +416,13 @@ function LibraryWorkspace() {
   const [embedSeriesTarget, setEmbedSeriesTarget] = useState<EmbedSeriesTarget | null>(null);
   const openOrganize = useCallback(
     (target: OrganizeTarget) => {
-      navigate(buildOrganizeUrl(target));
+      void navigate(buildOrganizeUrl(target));
     },
     [navigate]
   );
   const openConvert = useCallback(
     (target: ConvertTarget) => {
-      navigate(buildConvertUrl(target));
+      void navigate(buildConvertUrl(target));
     },
     [navigate]
   );
@@ -493,21 +493,21 @@ function LibraryWorkspace() {
       const section = extractLibrarySection(location.pathname);
 
       if (location.pathname === '/organize') {
-        navigate(`/organize?scope=library&libraryId=${encodeURIComponent(libraryId)}`);
+        void navigate(`/organize?scope=library&libraryId=${encodeURIComponent(libraryId)}`);
       } else if (section === 'books') {
-        navigate(`${nextPaths.books}${location.search}`);
+        void navigate(`${nextPaths.books}${location.search}`);
       } else if (section === 'series') {
-        navigate(nextPaths.series);
+        void navigate(nextPaths.series);
       } else if (section === 'authors') {
-        navigate(nextPaths.authors);
+        void navigate(nextPaths.authors);
       } else if (section === 'narrators') {
-        navigate(nextPaths.narrators);
+        void navigate(nextPaths.narrators);
       } else if (section === 'issues') {
-        navigate(nextPaths.issues);
+        void navigate(nextPaths.issues);
       } else if (section === 'search') {
-        navigate(`${nextPaths.search}${location.search}`);
+        void navigate(`${nextPaths.search}${location.search}`);
       } else {
-        navigate(nextPaths.home);
+        void navigate(nextPaths.home);
       }
     },
     [location.pathname, location.search, navigate, persistActiveLibraryId]
@@ -640,7 +640,7 @@ function LibraryWorkspace() {
       if (selectedBooks.length === 1) {
         const book = selectedBooks[0]!;
         clearSelection();
-        navigate(`/books/${book.id}`, {
+        void navigate(`/books/${book.id}`, {
           state: { bookSummary: book, openEditMetadata: true },
         });
         return;
@@ -1310,15 +1310,15 @@ function LibraryWorkspace() {
                           });
                           if (isNew) {
                             persistActiveLibraryId(saved.id);
-                            navigate(libraryPaths(saved.id).home, { replace: true });
+                            void navigate(libraryPaths(saved.id).home, { replace: true });
                           } else {
                             if (saved.id === activeLibraryId) {
                               void loadAll();
                             }
                             if (window.history.length > 1) {
-                              navigate(-1);
+                              void navigate(-1);
                             } else {
-                              navigate('/admin', { replace: true });
+                              void navigate('/admin', { replace: true });
                             }
                           }
                           void loadLibraries();
@@ -1445,7 +1445,7 @@ function LibraryWorkspace() {
               upsertBatchJob(job);
               const activeDetailMatch = location.pathname.match(/^\/books\/([^/]+)/);
               if (activeDetailMatch?.[1] && targetIds.has(activeDetailMatch[1])) {
-                navigate('/library', { replace: true });
+                void navigate('/library', { replace: true });
               }
             }}
             quickMatchTarget={quickMatchTarget}

@@ -3271,14 +3271,13 @@ html:not([data-chrome-style="classic"])
   background-image: linear-gradient(
     180deg,
     rgb(
-        255 255 255 /
-        calc(var(--header-glass-sheen-top-alpha, 0.14) * var(--header-glass-sheen, 1))
+        255 255 255 / calc(var(--header-glass-sheen-top-alpha, 0.14) * var(--header-glass-sheen, 1))
       )
       0%,
     transparent 56%,
     rgb(
         255 255 255 /
-        calc(var(--header-glass-rim-bottom-alpha, 0.14) * 0.35 * var(--header-glass-sheen, 1))
+          calc(var(--header-glass-rim-bottom-alpha, 0.14) * 0.35 * var(--header-glass-sheen, 1))
       )
       100%
   );
@@ -3289,16 +3288,20 @@ html:not([data-chrome-style="classic"])
   );
   box-shadow:
     inset 0 1px 0.5px
-    rgb(255 255 255 / calc(var(--header-glass-rim-top-alpha, 0.24) * var(--header-glass-sheen, 1))),
+      rgb(
+        255 255 255 / calc(var(--header-glass-rim-top-alpha, 0.24) * var(--header-glass-sheen, 1))
+      ),
     inset 0 -1px 0
-    rgb(
-      255 255 255 /
-      calc(var(--header-glass-rim-bottom-alpha, 0.14) * var(--header-glass-sheen, 1))
-    ),
+      rgb(
+        255 255 255 /
+          calc(var(--header-glass-rim-bottom-alpha, 0.14) * var(--header-glass-sheen, 1))
+      ),
     0 4px 14px -4px
-    rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * var(--header-glass-sheen, 1))),
+      rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * var(--header-glass-sheen, 1))),
     0 1px 2px
-    rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * 0.55 * var(--header-glass-sheen, 1)));
+      rgb(
+        0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * 0.55 * var(--header-glass-sheen, 1))
+      );
   backdrop-filter: blur(var(--header-glass-blur, 16px))
     saturate(var(--header-glass-saturation, 180%)) brightness(var(--header-glass-brightness, 1.1));
   -webkit-backdrop-filter: blur(var(--header-glass-blur, 16px))
@@ -3341,17 +3344,18 @@ html:not([data-chrome-style="classic"])
   background-image: linear-gradient(
     180deg,
     rgb(
-        255 255 255 /
-        calc(var(--header-glass-sheen-top-alpha, 0.14) * var(--header-glass-sheen, 1))
+        255 255 255 / calc(var(--header-glass-sheen-top-alpha, 0.14) * var(--header-glass-sheen, 1))
       )
       0%,
     transparent 60%
   );
   box-shadow:
     inset 0 1px 0.5px
-    rgb(255 255 255 / calc(var(--header-glass-rim-top-alpha, 0.24) * var(--header-glass-sheen, 1))),
+      rgb(
+        255 255 255 / calc(var(--header-glass-rim-top-alpha, 0.24) * var(--header-glass-sheen, 1))
+      ),
     0 4px 14px -4px
-    rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * var(--header-glass-sheen, 1)));
+      rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * var(--header-glass-sheen, 1)));
   backdrop-filter: blur(var(--header-glass-blur, 16px))
     saturate(var(--header-glass-saturation, 180%)) brightness(var(--header-glass-brightness, 1.1));
   -webkit-backdrop-filter: blur(var(--header-glass-blur, 16px))
@@ -3388,13 +3392,13 @@ html:not([data-chrome-style="classic"]) .ambient-glass-hero {
     180deg,
     rgb(
         255 255 255 /
-        calc(var(--header-glass-sheen-top-alpha, 0.065) * 0.85 * var(--header-glass-sheen, 1))
+          calc(var(--header-glass-sheen-top-alpha, 0.065) * 0.85 * var(--header-glass-sheen, 1))
       )
       0%,
     transparent 38%,
     rgb(
         255 255 255 /
-        calc(var(--header-glass-rim-bottom-alpha, 0.06) * 0.25 * var(--header-glass-sheen, 1))
+          calc(var(--header-glass-rim-bottom-alpha, 0.06) * 0.25 * var(--header-glass-sheen, 1))
       )
       100%
   );
@@ -3405,16 +3409,20 @@ html:not([data-chrome-style="classic"]) .ambient-glass-hero {
   );
   box-shadow:
     inset 0 1px 0.5px
-    rgb(255 255 255 / calc(var(--header-glass-rim-top-alpha, 0.18) * var(--header-glass-sheen, 1))),
+      rgb(
+        255 255 255 / calc(var(--header-glass-rim-top-alpha, 0.18) * var(--header-glass-sheen, 1))
+      ),
     inset 0 -1px 0
-    rgb(
-      255 255 255 /
-      calc(var(--header-glass-rim-bottom-alpha, 0.06) * var(--header-glass-sheen, 1))
-    ),
+      rgb(
+        255 255 255 /
+          calc(var(--header-glass-rim-bottom-alpha, 0.06) * var(--header-glass-sheen, 1))
+      ),
     0 12px 32px -10px
-    rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.48) * 1.15 * var(--header-glass-sheen, 1))),
+      rgb(
+        0 0 0 / calc(var(--header-glass-shadow-alpha, 0.48) * 1.15 * var(--header-glass-sheen, 1))
+      ),
     0 2px 6px
-    rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.48) * 0.5 * var(--header-glass-sheen, 1)));
+      rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.48) * 0.5 * var(--header-glass-sheen, 1)));
   backdrop-filter: blur(calc(var(--header-glass-blur, 16px) + 6px))
     saturate(var(--header-glass-saturation, 180%)) brightness(var(--header-glass-brightness, 0.94));
   -webkit-backdrop-filter: blur(calc(var(--header-glass-blur, 16px) + 6px))
@@ -3465,7 +3473,7 @@ html:not([data-chrome-style="classic"]) .ambient-glass-popover {
     180deg,
     rgb(
         255 255 255 /
-        calc(var(--header-glass-sheen-top-alpha, 0.14) * 0.75 * var(--header-glass-sheen, 1))
+          calc(var(--header-glass-sheen-top-alpha, 0.14) * 0.75 * var(--header-glass-sheen, 1))
       )
       0%,
     transparent 45%
@@ -3477,11 +3485,15 @@ html:not([data-chrome-style="classic"]) .ambient-glass-popover {
   );
   box-shadow:
     inset 0 1px 0.5px
-    rgb(255 255 255 / calc(var(--header-glass-rim-top-alpha, 0.24) * var(--header-glass-sheen, 1))),
+      rgb(
+        255 255 255 / calc(var(--header-glass-rim-top-alpha, 0.24) * var(--header-glass-sheen, 1))
+      ),
     0 14px 36px -10px
-    rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * 1.25 * var(--header-glass-sheen, 1))),
+      rgb(
+        0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * 1.25 * var(--header-glass-sheen, 1))
+      ),
     0 2px 8px
-    rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * 0.6 * var(--header-glass-sheen, 1)));
+      rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * 0.6 * var(--header-glass-sheen, 1)));
   backdrop-filter: blur(calc(var(--header-glass-blur, 16px) + 8px))
     saturate(var(--header-glass-saturation, 180%)) brightness(var(--header-glass-brightness, 1.1));
   -webkit-backdrop-filter: blur(calc(var(--header-glass-blur, 16px) + 8px))
@@ -3504,7 +3516,7 @@ html:not([data-chrome-style="classic"])
     180deg,
     rgb(
         255 255 255 /
-        calc(var(--header-glass-sheen-top-alpha, 0.065) * 0.9 * var(--header-glass-sheen, 1))
+          calc(var(--header-glass-sheen-top-alpha, 0.065) * 0.9 * var(--header-glass-sheen, 1))
       )
       0%,
     transparent 42%
@@ -3516,9 +3528,13 @@ html:not([data-chrome-style="classic"])
   );
   box-shadow:
     inset 0 1px 0.5px
-    rgb(255 255 255 / calc(var(--header-glass-rim-top-alpha, 0.18) * var(--header-glass-sheen, 1))),
+      rgb(
+        255 255 255 / calc(var(--header-glass-rim-top-alpha, 0.18) * var(--header-glass-sheen, 1))
+      ),
     0 -10px 28px -12px
-    rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.48) * 0.95 * var(--header-glass-sheen, 1)));
+      rgb(
+        0 0 0 / calc(var(--header-glass-shadow-alpha, 0.48) * 0.95 * var(--header-glass-sheen, 1))
+      );
   backdrop-filter: blur(calc(var(--header-glass-blur, 16px) + 6px))
     saturate(var(--header-glass-saturation, 180%)) brightness(var(--header-glass-brightness, 0.94));
   -webkit-backdrop-filter: blur(calc(var(--header-glass-blur, 16px) + 6px))
@@ -4007,7 +4023,7 @@ html[data-surface-effect="neon-glow"] .theme-card-elevation {
   box-shadow:
     var(--theme-card-shadow),
     0 0 calc(16px * var(--theme-surface-effect-strength, 1))
-    color-mix(in oklab, var(--theme-accent, #f59e0b) 20%, transparent),
+      color-mix(in oklab, var(--theme-accent, #f59e0b) 20%, transparent),
     inset 0 0 0 1px color-mix(in oklab, var(--theme-accent, #f59e0b) 24%, transparent);
 }
 
@@ -4015,7 +4031,7 @@ html[data-surface-effect="neon-glow"] .theme-card-elevation:hover {
   box-shadow:
     var(--theme-card-shadow-hover),
     0 0 calc(24px * var(--theme-surface-effect-strength, 1))
-    color-mix(in oklab, var(--theme-accent, #f59e0b) 32%, transparent),
+      color-mix(in oklab, var(--theme-accent, #f59e0b) 32%, transparent),
     inset 0 0 0 1px color-mix(in oklab, var(--theme-accent, #f59e0b) 42%, transparent);
 }
 
@@ -4157,8 +4173,7 @@ dialog.ui-modal-dialog::backdrop {
 .modal-backdrop-safe {
   padding-top: calc(var(--safe-inset-top, 0px) + 1rem);
   padding-bottom: calc(
-    max(var(--native-bottom-chrome-height, 0px), var(--safe-inset-bottom, 0px)) +
-    1rem
+    max(var(--native-bottom-chrome-height, 0px), var(--safe-inset-bottom, 0px)) + 1rem
   );
   padding-left: 1rem;
   padding-right: 1rem;
@@ -4174,8 +4189,7 @@ dialog.ui-modal-dialog::backdrop {
 @media (min-width: 640px) {
   .modal-sheet-backdrop-safe {
     padding-bottom: calc(
-      max(var(--native-bottom-chrome-height, 0px), var(--safe-inset-bottom, 0px)) +
-      1rem
+      max(var(--native-bottom-chrome-height, 0px), var(--safe-inset-bottom, 0px)) + 1rem
     );
     padding-left: 1rem;
     padding-right: 1rem;

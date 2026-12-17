@@ -113,6 +113,7 @@ export function createBodyLimitMiddleware(): MiddlewareHandler<HonoEnv> {
       const hasTransferEncoding = c.req.raw.headers.has('transfer-encoding');
       if (rawContentLength === undefined || hasTransferEncoding) {
         c.req.raw = new Request(c.req.raw, {
+          method: c.req.raw.method,
           body: wrapStreamWithByteLimit(c.req.raw.body, maxBytes),
         });
       }
