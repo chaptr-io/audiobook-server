@@ -467,17 +467,34 @@ describe('Bookmarks & Player Preferences API', () => {
     const patch2 = await ctx.app.request('/api/preferences', {
       method: 'PATCH',
       headers: aliceHeaders,
-      body: JSON.stringify({ forwardSec: 45 }),
+      body: JSON.stringify({
+        forwardSec: 45,
+        homeLayout: [
+          { id: 'hero', visible: true },
+          { id: 'recently_added', visible: true, allLibraries: true },
+          { id: 'recently_released', visible: true, allLibraries: true },
+          { id: 'upcoming_releases', visible: true, allLibraries: true },
+          { id: 'series', visible: true, allLibraries: true },
+        ],
+      }),
     });
     expect(patch2.status).toBe(200);
     const p2Body = (await patch2.json()) as {
       useChapterTrack: boolean;
       rewindSec: number;
       forwardSec: number;
+      homeLayout: Array<{ id: string; visible: boolean; allLibraries?: boolean }> | null;
     };
     expect(p2Body.useChapterTrack).toBe(false);
     expect(p2Body.rewindSec).toBe(10);
     expect(p2Body.forwardSec).toBe(45);
+    expect(p2Body.homeLayout).toEqual([
+      { id: 'hero', visible: true },
+      { id: 'recently_added', visible: true, allLibraries: true },
+      { id: 'recently_released', visible: true, allLibraries: true },
+      { id: 'upcoming_releases', visible: true, allLibraries: true },
+      { id: 'series', visible: true },
+    ]);
 
     // GET reflects saved state for Alice, while Bob still gets defaults
     const aliceGet = (await (

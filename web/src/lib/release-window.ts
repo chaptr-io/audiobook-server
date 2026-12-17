@@ -1,9 +1,19 @@
-import type { BookSummary } from '../types/api';
+import type {
+  AudibleAuthorMissingBook,
+  AudibleMissingBook,
+  AudibleRegion,
+  AuthorSummary,
+  BookSummary,
+  CustomSearchLink,
+  SeriesSummary,
+} from '../types/api';
 import { libraryPaths } from './library-routes';
 import {
   type AuthorMissingBookEntry,
+  buildAuthorMissingBookItems,
   getMissingBookUnmonitorKey,
   type MissingSeriesBookItem,
+  mergeSeriesBooksWithMissing,
 } from './series-missing';
 import { getBookPrimarySeries } from './sort';
 
@@ -114,6 +124,166 @@ export interface AuthorMissingReleaseInput {
   authorHref: string;
   libraryNames?: string[];
   entry: AuthorMissingBookEntry;
+}
+
+export interface ReleaseWindowApiResponse {
+  books: BookSummary[];
+  seriesMissing: Array<{
+    seriesId: string;
+    seriesName: string;
+    libraryIds: string[];
+    items: AudibleMissingBook[];
+  }>;
+  authorMissing: Array<{
+    authorId: string;
+    authorName: string;
+    libraryIds: string[];
+    items: AudibleAuthorMissingBook[];
+  }>;
+  libraryNames: Record<string, string>;
+}
+
+export function buildSeriesReleaseInputsFromSeriesList(
+  seriesList: readonly SeriesSummary[],
+  options: {
+    libraryId: string | null;
+    audibleRegion: AudibleRegion;
+    customSearchLinks: CustomSearchLink[];
+  }
+): SeriesMissingReleaseInput[] {
+  const { libraryId, audibleRegion, customSearchLinks } = options;
+  const paths = libraryPaths(libraryId);
+  const results: SeriesMissingReleaseInput[] = [];
+  for (const s of seriesList) {
+    if (s.ignoreMissingReleased) continue;
+    const missingBooks = s.audibleMissingBooks;
+    if (!missingBooks || missingBooks.length === 0) continue;
+    const merged = mergeSeriesBooksWithMissing(
+      [],
+      [],
+      missingBooks,
+      { name: s.name, author: null },
+      audibleRegion,
+      customSearchLinks,
+      {
+        seriesId: s.id,
+        includeUnmonitored: true,
+      }
+    );
+    const seriesHref = paths.seriesDetail(s.id);
+    for (const item of merged.items) {
+      if (item.kind !== 'missing') continue;
+      results.push({
+        key: `${s.id}:${item.missing.key}`,
+        seriesId: s.id,
+        seriesName: s.name,
+        seriesHref,
+        missing: item.missing,
+      });
+    }
+  }
+  return results;
+}
+
+export function buildAuthorReleaseInputsFromAuthors(
+  authors: readonly AuthorSummary[],
+  options: {
+    libraryId: string | null;
+    customSearchLinks: CustomSearchLink[];
+  }
+): AuthorMissingReleaseInput[] {
+  const { libraryId, customSearchLinks } = options;
+  const paths = libraryPaths(libraryId);
+  const results: AuthorMissingReleaseInput[] = [];
+  for (const author of authors) {
+    if (!author.audibleMissingBooks || author.audibleMissingBooks.length === 0) continue;
+    const items = buildAuthorMissingBookItems(author.audibleMissingBooks, customSearchLinks, {
+      includeUnmonitored: true,
+    });
+    const authorHref = paths.authorDetail(author.id);
+    for (const entry of items) {
+      results.push({
+        authorId: author.id,
+        authorName: author.name,
+        authorHref,
+        entry,
+      });
+    }
+  }
+  return results;
+}
+
+export function buildAllLibrariesReleaseInputs(
+  releaseWindow: ReleaseWindowApiResponse,
+  options: {
+    libraryId: string | null;
+    audibleRegion: AudibleRegion;
+    customSearchLinks: CustomSearchLink[];
+  }
+): {
+  seriesMissing: SeriesMissingReleaseInput[];
+  authorMissing: AuthorMissingReleaseInput[];
+} {
+  const { libraryId, audibleRegion, customSearchLinks } = options;
+  const seriesMissing: SeriesMissingReleaseInput[] = [];
+  for (const s of releaseWindow.seriesMissing) {
+    const merged = mergeSeriesBooksWithMissing(
+      [],
+      [],
+      s.items,
+      { name: s.seriesName, author: null },
+      audibleRegion,
+      customSearchLinks,
+      {
+        seriesId: s.seriesId,
+        includeUnmonitored: true,
+      }
+    );
+    const targetLibraryId =
+      libraryId && s.libraryIds.includes(libraryId) ? libraryId : (s.libraryIds[0] ?? libraryId);
+    const seriesHref = libraryPaths(targetLibraryId).seriesDetail(s.seriesId);
+    const seriesLibNames = s.libraryIds
+      .map((id) => releaseWindow.libraryNames[id])
+      .filter((name): name is string => Boolean(name));
+    for (const item of merged.items) {
+      if (item.kind !== 'missing') continue;
+      seriesMissing.push({
+        key: `${s.seriesId}:${item.missing.key}`,
+        seriesId: s.seriesId,
+        seriesName: s.seriesName,
+        seriesHref,
+        libraryNames: seriesLibNames,
+        missing: item.missing,
+      });
+    }
+  }
+
+  const authorMissing: AuthorMissingReleaseInput[] = [];
+  for (const author of releaseWindow.authorMissing) {
+    if (author.items.length === 0) continue;
+    const items = buildAuthorMissingBookItems(author.items, customSearchLinks, {
+      includeUnmonitored: true,
+    });
+    const targetLibraryId =
+      libraryId && author.libraryIds.includes(libraryId)
+        ? libraryId
+        : (author.libraryIds[0] ?? libraryId);
+    const authorHref = libraryPaths(targetLibraryId).authorDetail(author.authorId);
+    const authorLibNames = author.libraryIds
+      .map((id) => releaseWindow.libraryNames[id])
+      .filter((name): name is string => Boolean(name));
+    for (const entry of items) {
+      authorMissing.push({
+        authorId: author.authorId,
+        authorName: author.authorName,
+        authorHref,
+        libraryNames: authorLibNames,
+        entry,
+      });
+    }
+  }
+
+  return { seriesMissing, authorMissing };
 }
 
 export type ReleaseEntry =

@@ -7,6 +7,7 @@ import type {
   UserStatsResponse,
 } from '../types/api';
 import { isBookFinished, isBookInProgress, isBookUnread } from './progress';
+import type { ReleaseWindowApiResponse } from './release-window';
 import { getBookLastPlayedKey } from './sort';
 import type { UpNextSeriesBook } from './up-next';
 
@@ -15,6 +16,8 @@ const HOME_STATS_PREFIX = 'audiobook_home_stats_v1:';
 const HOME_COLLECTIONS_KEY = 'audiobook_home_collections_v1';
 const HOME_ALL_IN_PROGRESS_KEY = 'audiobook_home_all_in_progress_v1';
 const HOME_ALL_UP_NEXT_KEY = 'audiobook_home_all_up_next_v1';
+const HOME_ALL_RECENTLY_ADDED_KEY = 'audiobook_home_all_recently_added_v1';
+const HOME_ALL_RELEASE_WINDOW_PREFIX = 'audiobook_home_all_release_window_v1:';
 const BROWSE_LISTS_PREFIX = 'audiobook_browse_lists_v1:';
 const MAX_CACHED_BROWSE_ITEMS = 500;
 const FULL_LIBRARY_CACHE_LIMIT = 200;
@@ -325,6 +328,76 @@ export function writeCachedHomeAllUpNext(items: UpNextSeriesBook[]): void {
   }
 }
 
+export function readCachedHomeAllRecentlyAdded(): BookSummary[] | undefined {
+  if (typeof localStorage === 'undefined') return undefined;
+  try {
+    const raw = localStorage.getItem(HOME_ALL_RECENTLY_ADDED_KEY);
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    return parsed as BookSummary[];
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeCachedHomeAllRecentlyAdded(books: BookSummary[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(
+      HOME_ALL_RECENTLY_ADDED_KEY,
+      JSON.stringify(books.slice(0, 24).map(stripBookForHomeCache))
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function readCachedHomeAllReleaseWindow(
+  pastDays: number,
+  futureDays: number | 'all' = 30
+): ReleaseWindowApiResponse | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`${HOME_ALL_RELEASE_WINDOW_PREFIX}${pastDays}:${futureDays}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ReleaseWindowApiResponse>;
+    if (
+      !parsed ||
+      !Array.isArray(parsed.books) ||
+      !Array.isArray(parsed.seriesMissing) ||
+      !Array.isArray(parsed.authorMissing) ||
+      !parsed.libraryNames ||
+      typeof parsed.libraryNames !== 'object'
+    ) {
+      return null;
+    }
+    return parsed as ReleaseWindowApiResponse;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedHomeAllReleaseWindow(
+  pastDays: number,
+  futureDays: number | 'all',
+  data: ReleaseWindowApiResponse
+): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const stripped: ReleaseWindowApiResponse = {
+      ...data,
+      books: data.books.slice(0, 100).map(stripBookForHomeCache),
+    };
+    localStorage.setItem(
+      `${HOME_ALL_RELEASE_WINDOW_PREFIX}${pastDays}:${futureDays}`,
+      JSON.stringify(stripped)
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface CachedBrowseLists {
   libraryId: string;
   authors: AuthorSummary[];
@@ -395,6 +468,9 @@ export function clearHomeCaches(): void {
           key.startsWith(HOME_STATS_PREFIX) ||
           key === HOME_COLLECTIONS_KEY ||
           key === HOME_ALL_IN_PROGRESS_KEY ||
+          key === HOME_ALL_UP_NEXT_KEY ||
+          key === HOME_ALL_RECENTLY_ADDED_KEY ||
+          key.startsWith(HOME_ALL_RELEASE_WINDOW_PREFIX) ||
           key.startsWith(BROWSE_LISTS_PREFIX))
       ) {
         keysToRemove.push(key);

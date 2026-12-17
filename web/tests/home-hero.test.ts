@@ -202,6 +202,51 @@ describe('resolveHomeHero', () => {
     expect(nullRes.heroBook).toBeNull();
     expect(nullRes.otherContinueListening).toEqual([]);
   });
+
+  it('includes the hero book at the front of otherContinueListening when heroVisible is false', () => {
+    const bookA = makeBook({ id: 'a', title: 'Book A' });
+    const bookB = makeBook({ id: 'b', title: 'Book B' });
+    const bookById = new Map([
+      [bookA.id, bookA],
+      [bookB.id, bookB],
+    ]);
+
+    // Without active book: keeps the top in-progress book in the shelf
+    const noActiveRes = resolveHomeHero({
+      activeBook: null,
+      isPlaying: false,
+      bookById,
+      inProgressBooks: [bookA, bookB],
+      heroVisible: false,
+    });
+    expect(noActiveRes.heroBook?.id).toBe('a');
+    expect(noActiveRes.otherContinueListening.map((b) => b.id)).toEqual(['a', 'b']);
+    expect(noActiveRes.inProgressCount).toBe(2);
+
+    // With same-library active book: pins active book first without dropping it
+    const activeRes = resolveHomeHero({
+      activeBook: bookB,
+      isPlaying: true,
+      bookById,
+      inProgressBooks: [bookA, bookB],
+      heroVisible: false,
+    });
+    expect(activeRes.heroBook?.id).toBe('b');
+    expect(activeRes.otherContinueListening.map((b) => b.id)).toEqual(['b', 'a']);
+    expect(activeRes.inProgressCount).toBe(2);
+
+    // Single in-progress book: shelf still renders it when hero is hidden
+    const singleRes = resolveHomeHero({
+      activeBook: null,
+      isPlaying: false,
+      bookById: new Map([[bookA.id, bookA]]),
+      inProgressBooks: [bookA],
+      heroVisible: false,
+    });
+    expect(singleRes.heroBook?.id).toBe('a');
+    expect(singleRes.otherContinueListening.map((b) => b.id)).toEqual(['a']);
+    expect(singleRes.inProgressCount).toBe(1);
+  });
 });
 
 function makeSeriesBook(

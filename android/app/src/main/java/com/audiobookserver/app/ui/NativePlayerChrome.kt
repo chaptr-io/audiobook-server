@@ -1,6 +1,8 @@
 package com.audiobookserver.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -9,6 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +56,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -535,113 +541,127 @@ fun NativeBottomNavBar(
             ) {
                 navState.primary.forEach { item ->
                     val isActive = item.isActive && !moreOpen
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .clickable { onSelectItem(item) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (isActive) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .width(28.dp)
-                                    .height(2.dp)
-                                    .clip(RoundedCornerShape(1.dp))
-                                    .background(theme.accent)
-                            )
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Box(contentAlignment = Alignment.TopEnd) {
-                                Icon(
-                                    painter = painterResource(navIconRes(item.key)),
-                                    contentDescription = item.label,
-                                    tint = if (isActive) theme.accent else theme.muted,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                if (!item.badge.isNullOrBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .offset(x = 10.dp, y = (-4).dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(if (isActive) theme.accent else theme.surfaceElevated)
-                                            .border(1.dp, theme.bg, RoundedCornerShape(999.dp))
-                                            .padding(horizontal = 4.dp, vertical = 0.dp)
-                                    ) {
-                                        Text(
-                                            text = item.badge,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isActive) theme.onAccent else theme.textSecondary,
-                                            lineHeight = 12.sp,
-                                        )
-                                    }
+                    NativeBottomNavItem(
+                        label = item.label,
+                        iconRes = navIconRes(item.key),
+                        isActive = isActive,
+                        theme = theme,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelectItem(item) },
+                        badge = if (!item.badge.isNullOrBlank()) {
+                            {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = 10.dp, y = (-4).dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (isActive) theme.accent else theme.surfaceElevated)
+                                        .border(1.dp, theme.bg, RoundedCornerShape(999.dp))
+                                        .padding(horizontal = 4.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        text = item.badge,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isActive) theme.onAccent else theme.textSecondary,
+                                        lineHeight = 12.sp,
+                                    )
                                 }
                             }
-                            Text(
-                                text = item.label,
-                                fontSize = 10.sp,
-                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isActive) theme.accent else theme.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                        } else {
+                            null
+                        },
+                    )
                 }
 
                 // More tab
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .clickable(onClick = onToggleMore),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (moreActive) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .width(28.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(1.dp))
-                                .background(theme.accent)
-                        )
-                    }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Box(contentAlignment = Alignment.TopEnd) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_lucide_more),
-                                contentDescription = "More",
-                                tint = if (moreActive) theme.accent else theme.muted,
-                                modifier = Modifier.size(20.dp),
+                NativeBottomNavItem(
+                    label = "More",
+                    iconRes = R.drawable.ic_lucide_more,
+                    isActive = moreActive,
+                    theme = theme,
+                    modifier = Modifier.weight(1f),
+                    onClick = onToggleMore,
+                    badge = if (navState.hasMoreBadge) {
+                        {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(theme.accentSecondary)
                             )
-                            if (navState.hasMoreBadge) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(theme.accentSecondary)
-                                )
-                            }
                         }
-                        Text(
-                            text = "More",
-                            fontSize = 10.sp,
-                            fontWeight = if (moreActive) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (moreActive) theme.accent else theme.muted,
-                            maxLines = 1,
-                        )
-                    }
-                }
+                    } else {
+                        null
+                    },
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun NativeBottomNavItem(
+    label: String,
+    iconRes: Int,
+    isActive: Boolean,
+    theme: AppVisualTheme,
+    modifier: Modifier = Modifier,
+    badge: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = tween(durationMillis = 90),
+        label = "bottomNavItemPressScale",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isActive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .width(28.dp)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(theme.accent)
+            )
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            },
+        ) {
+            Box(contentAlignment = Alignment.TopEnd) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = label,
+                    tint = if (isActive) theme.accent else theme.muted,
+                    modifier = Modifier.size(20.dp),
+                )
+                badge?.invoke()
+            }
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isActive) theme.accent else theme.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

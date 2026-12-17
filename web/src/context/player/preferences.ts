@@ -5,6 +5,7 @@ import {
   readStoredAppIcon,
 } from '../../lib/app-icons';
 import { normalizeCustomSearchLinks, readStoredCustomSearchLinks } from '../../lib/external-links';
+import { HOME_ALL_LIBRARIES_SECTION_IDS } from '../../lib/home-layout';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
 import {
@@ -408,8 +409,7 @@ export function normalizePreferences(
           .map((item) => ({
             id: item.id,
             visible: item.visible,
-            ...((item.id === 'more_in_progress' || item.id === 'up_next_series') &&
-            item.allLibraries === true
+            ...(HOME_ALL_LIBRARIES_SECTION_IDS.has(item.id) && item.allLibraries === true
               ? { allLibraries: true }
               : {}),
           }))

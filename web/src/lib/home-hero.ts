@@ -7,6 +7,7 @@ export interface ResolveHomeHeroInput {
   isPlaying: boolean;
   bookById: ReadonlyMap<string, BookSummary>;
   inProgressBooks: readonly BookSummary[];
+  heroVisible?: boolean;
 }
 
 export interface ResolveHomeHeroResult {
@@ -16,23 +17,29 @@ export interface ResolveHomeHeroResult {
 }
 
 /**
- * Resolves the Home page hero book and the remaining "More In Progress" shelf.
+ * Resolves the Home page hero book and the "More In Progress" / "In Progress" shelf.
  *
  * Always scopes the hero to the currently viewed library, prioritizing the active
- * playback book only when it belongs to this library.
+ * playback book only when it belongs to this library. When `heroVisible` is false,
+ * the hero book is included at the front of `otherContinueListening` so it remains
+ * accessible on the Home page.
  */
 export function resolveHomeHero({
   activeBook,
   isPlaying,
   bookById,
   inProgressBooks,
+  heroVisible = true,
 }: ResolveHomeHeroInput): ResolveHomeHeroResult {
   if (activeBook) {
     const localBook = bookById.get(activeBook.id);
     if (localBook && (isPlaying || !isBookFinished(localBook))) {
+      const remaining = inProgressBooks.filter((b) => b.id !== localBook.id);
       return {
         heroBook: localBook,
-        otherContinueListening: inProgressBooks.filter((b) => b.id !== localBook.id).slice(0, 12),
+        otherContinueListening: heroVisible
+          ? remaining.slice(0, 12)
+          : [localBook, ...remaining].slice(0, 12),
         inProgressCount: inProgressBooks.length,
       };
     }
@@ -40,7 +47,9 @@ export function resolveHomeHero({
 
   return {
     heroBook: inProgressBooks[0] ?? null,
-    otherContinueListening: inProgressBooks.slice(1, 13),
+    otherContinueListening: heroVisible
+      ? inProgressBooks.slice(1, 13)
+      : inProgressBooks.slice(0, 12),
     inProgressCount: inProgressBooks.length,
   };
 }

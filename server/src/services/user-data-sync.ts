@@ -17,6 +17,7 @@ import { generateId } from '../lib/crypto';
 import { canAccessBook, loadUserAllowedLibraryIds } from '../lib/permissions';
 import {
   buildPreferencesRow,
+  HOME_ALL_LIBRARIES_SECTION_IDS,
   serializePreferences,
   type UpdatePreferencesBody,
 } from '../routes/preferences';
@@ -994,8 +995,7 @@ export function importUserData(
             remapped.push({
               id: nextId,
               visible: item.visible,
-              ...((nextId === 'more_in_progress' || nextId === 'up_next_series') &&
-              item.allLibraries === true
+              ...(HOME_ALL_LIBRARIES_SECTION_IDS.has(nextId) && item.allLibraries === true
                 ? { allLibraries: true }
                 : {}),
             });

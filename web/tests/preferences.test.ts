@@ -3,6 +3,7 @@ import {
   APPEARANCE_SYNC_MODE_STORAGE_KEY,
   areAppearancesEqual,
   DEFAULT_PREFS,
+  normalizePreferences,
   readStoredAppearanceSyncMode,
   resolveRemoteAppearanceForMode,
   resolveServerPreferencesForClient,
@@ -305,5 +306,29 @@ describe('toNetworkPreferencesPatch', () => {
       theme: 'nord',
       themeStyle: { radius: 'sharp' },
     });
+  });
+});
+
+describe('normalizePreferences', () => {
+  it('preserves allLibraries for supported home sections and strips it from others', () => {
+    const normalized = normalizePreferences({
+      homeLayout: [
+        { id: 'more_in_progress', visible: true, allLibraries: true },
+        { id: 'up_next_series', visible: true, allLibraries: true },
+        { id: 'recently_added', visible: true, allLibraries: true },
+        { id: 'recently_released', visible: true, allLibraries: true },
+        { id: 'upcoming_releases', visible: true, allLibraries: true },
+        { id: 'series', visible: true, allLibraries: true },
+      ],
+    });
+
+    expect(normalized.homeLayout).toEqual([
+      { id: 'more_in_progress', visible: true, allLibraries: true },
+      { id: 'up_next_series', visible: true, allLibraries: true },
+      { id: 'recently_added', visible: true, allLibraries: true },
+      { id: 'recently_released', visible: true, allLibraries: true },
+      { id: 'upcoming_releases', visible: true, allLibraries: true },
+      { id: 'series', visible: true },
+    ]);
   });
 });

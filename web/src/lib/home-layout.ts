@@ -6,6 +6,7 @@ export type HomeBuiltinSectionId =
   | 'more_in_progress'
   | 'up_next_series'
   | 'recently_added'
+  | 'recently_released'
   | 'upcoming_releases'
   | 'series'
   | 'short_listens'
@@ -30,8 +31,8 @@ export const HOME_BUILTIN_SECTIONS: readonly HomeBuiltinSectionMeta[] = [
   },
   {
     id: 'more_in_progress',
-    label: 'More In Progress',
-    description: 'Other audiobooks you have started listening to',
+    label: 'In Progress',
+    description: 'Audiobooks you have started listening to',
   },
   {
     id: 'up_next_series',
@@ -42,6 +43,11 @@ export const HOME_BUILTIN_SECTIONS: readonly HomeBuiltinSectionMeta[] = [
     id: 'recently_added',
     label: 'Recently Added',
     description: 'Newest audiobooks added to the library',
+  },
+  {
+    id: 'recently_released',
+    label: 'Recently Released',
+    description: 'Books and monitored releases published recently',
   },
   {
     id: 'upcoming_releases',
@@ -70,6 +76,9 @@ export const HOME_BUILTIN_SECTION_IDS = new Set<string>(HOME_BUILTIN_SECTIONS.ma
 export const HOME_ALL_LIBRARIES_SECTION_IDS = new Set<string>([
   'more_in_progress',
   'up_next_series',
+  'recently_added',
+  'recently_released',
+  'upcoming_releases',
 ]);
 
 const COLLECTION_PREFIX = 'collection:';

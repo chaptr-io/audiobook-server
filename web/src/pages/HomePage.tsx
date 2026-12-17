@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarCheck2,
   CalendarClock,
   Headphones,
   Loader2,
@@ -40,13 +41,18 @@ import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerState } from '../context/PlayerContext';
 import { api } from '../lib/api';
 import { buildCoverUrl } from '../lib/cover-url';
-import { formatDuration, formatRelativeTime } from '../lib/format';
+import { readStoredAudibleRegion } from '../lib/external-links';
+import { formatDuration, formatPublishedDate, formatRelativeTime } from '../lib/format';
 import {
   readCachedHomeAllInProgress,
+  readCachedHomeAllRecentlyAdded,
+  readCachedHomeAllReleaseWindow,
   readCachedHomeAllUpNext,
   readCachedHomeCollections,
   readCachedHomeStats,
   writeCachedHomeAllInProgress,
+  writeCachedHomeAllRecentlyAdded,
+  writeCachedHomeAllReleaseWindow,
   writeCachedHomeAllUpNext,
   writeCachedHomeCollections,
   writeCachedHomeStats,
@@ -62,11 +68,24 @@ import { parseCollectionSectionId } from '../lib/home-layout';
 import { createRandomSeed } from '../lib/home-series';
 import { libraryPaths } from '../lib/library-routes';
 import { getBookProgressMetrics } from '../lib/progress';
-import { collectUpcomingSeriesReleases, getMissingBookUnmonitorKey } from '../lib/series-missing';
+import {
+  buildAllLibrariesReleaseInputs,
+  buildAuthorReleaseInputsFromAuthors,
+  buildReleaseWindowEntries,
+  buildSeriesReleaseInputsFromSeriesList,
+  loadReleaseViewSettings,
+  type ReleaseEntry,
+  type ReleaseWindowApiResponse,
+  type ReleaseWindowDays,
+  saveReleaseViewSettings,
+  type UpcomingReleaseWindowDays,
+} from '../lib/release-window';
+import { getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { getBookLastPlayedKey } from '../lib/sort';
 import { computeUpNextInSeries, type UpNextSeriesBook } from '../lib/up-next';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import type {
+  AuthorSummary,
   BookSummary,
   CollectionSummary,
   LibrarySummary,
@@ -80,6 +99,7 @@ const CustomizeHomeModal = lazy(() =>
 );
 
 interface HomePageProps {
+  libraries?: LibrarySummary[];
   activeLibrary: LibrarySummary | null;
   activeLibraryId: string | null;
   books: BookSummary[];
@@ -133,6 +153,7 @@ function formatFinishedMeta(book: BookSummary): string | null {
 }
 
 export function HomePage({
+  libraries,
   activeLibrary,
   activeLibraryId,
   books,
@@ -158,7 +179,8 @@ export function HomePage({
   startupReady = true,
 }: HomePageProps) {
   const navigate = useNavigate();
-  const { homeLayout, updatePreferences, subscribeProgress } = usePlayerState();
+  const { homeLayout, updatePreferences, subscribeProgress, customSearchLinks } = usePlayerState();
+  const audibleRegion = useMemo(() => readStoredAudibleRegion(), []);
   const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
   const {
     unmonitoredKeys,
@@ -166,13 +188,13 @@ export function HomePage({
     toggleUnmonitor,
   } = useUnmonitoredMissingBooks(startupReady);
 
-  const upcomingReleases = useMemo(
-    () =>
-      collectUpcomingSeriesReleases(seriesList, undefined, {
-        unmonitoredKeys,
-      }),
-    [seriesList, unmonitoredKeys]
-  );
+  const libraryNamesById = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (libraries) {
+      for (const lib of libraries) map[lib.id] = lib.name;
+    }
+    return map;
+  }, [libraries]);
 
   const timeZone = useMemo(() => {
     try {
@@ -195,6 +217,22 @@ export function HomePage({
   const [allLibrariesUpNext, setAllLibrariesUpNext] = useState<UpNextSeriesBook[] | undefined>(() =>
     readCachedHomeAllUpNext()
   );
+  const [allLibrariesRecentlyAdded, setAllLibrariesRecentlyAdded] = useState<
+    BookSummary[] | undefined
+  >(() => readCachedHomeAllRecentlyAdded());
+  const [releasePastDays, setReleasePastDays] = useState<ReleaseWindowDays>(
+    () => loadReleaseViewSettings().pastDays
+  );
+  const [releaseFutureDays, setReleaseFutureDays] = useState<UpcomingReleaseWindowDays>(
+    () => loadReleaseViewSettings().futureDays
+  );
+  const [authorsForReleases, setAuthorsForReleases] = useState<AuthorSummary[] | null>(null);
+  const loadedAuthorsLibraryIdRef = useRef<string | null>(null);
+  const [allLibrariesReleaseWindow, setAllLibrariesReleaseWindow] =
+    useState<ReleaseWindowApiResponse | null>(() => {
+      const settings = loadReleaseViewSettings();
+      return readCachedHomeAllReleaseWindow(settings.pastDays, settings.futureDays);
+    });
   const allLibrariesUpNextCatalogRef = useRef<{
     books: BookSummary[];
     series: SeriesSummary[];
@@ -269,8 +307,14 @@ export function HomePage({
 
   const {
     resolvedLayout,
+    heroVisible,
     moreInProgressAllLibraries,
     upNextAllLibraries,
+    recentlyAddedAllLibraries,
+    recentlyReleasedVisible,
+    recentlyReleasedAllLibraries,
+    upcomingReleasesVisible,
+    upcomingReleasesAllLibraries,
     collectionsById,
     pinnedCollectionBooksMap,
     heroBook,
@@ -297,6 +341,7 @@ export function HomePage({
     seriesShuffleSeed,
     allLibrariesInProgressBooks,
     allLibrariesUpNext,
+    allLibrariesRecentlyAdded,
   });
 
   const ambientCoverSrc = useMemo(() => {
@@ -397,15 +442,226 @@ export function HomePage({
   }, [upNextAllLibraries, refreshKey, startupReady, activeBookId]);
 
   useEffect(() => {
-    onVisibleBooksChange(homeVisibleBooks);
-  }, [homeVisibleBooks, onVisibleBooksChange]);
+    if (!recentlyAddedAllLibraries || !startupReady) return;
+    let active = true;
+    const controller = new AbortController();
+    api
+      .listBooks(
+        {
+          sort: 'recent',
+          compact: true,
+          includeOrgStatus: false,
+          limit: 24,
+          noCache: true,
+        },
+        controller.signal
+      )
+      .then((res) => {
+        if (active) {
+          setAllLibrariesRecentlyAdded(res.items);
+          writeCachedHomeAllRecentlyAdded(res.items);
+        }
+      })
+      .catch(() => {
+        // Keep previous cross-library recently added list on transient network errors
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [recentlyAddedAllLibraries, refreshKey, startupReady]);
+
+  useEffect(() => {
+    const syncReleaseWindowSetting = () => {
+      const settings = loadReleaseViewSettings();
+      setReleasePastDays(settings.pastDays);
+      setReleaseFutureDays(settings.futureDays);
+    };
+    window.addEventListener('focus', syncReleaseWindowSetting);
+    window.addEventListener('storage', syncReleaseWindowSetting);
+    return () => {
+      window.removeEventListener('focus', syncReleaseWindowSetting);
+      window.removeEventListener('storage', syncReleaseWindowSetting);
+    };
+  }, []);
+
+  const needsCurrentLibraryReleases =
+    (recentlyReleasedVisible && !recentlyReleasedAllLibraries) ||
+    (upcomingReleasesVisible && !upcomingReleasesAllLibraries);
+  const needsAllLibrariesReleases =
+    (recentlyReleasedVisible && recentlyReleasedAllLibraries) ||
+    (upcomingReleasesVisible && upcomingReleasesAllLibraries);
+
+  useEffect(() => {
+    if (!needsCurrentLibraryReleases || !startupReady || !activeLibraryId) {
+      return;
+    }
+    if (loadedAuthorsLibraryIdRef.current !== activeLibraryId) {
+      setAuthorsForReleases(null);
+    } else if (refreshKey === 0) {
+      return;
+    }
+    let active = true;
+    api
+      .listAuthors(activeLibraryId)
+      .then((res) => {
+        if (!active) return;
+        loadedAuthorsLibraryIdRef.current = activeLibraryId;
+        setAuthorsForReleases(res.items);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthorsForReleases((prev) => prev ?? []);
+      });
+    return () => {
+      active = false;
+    };
+  }, [needsCurrentLibraryReleases, startupReady, activeLibraryId, refreshKey]);
+
+  useEffect(() => {
+    if (!needsAllLibrariesReleases || !startupReady) return;
+    const cached = readCachedHomeAllReleaseWindow(releasePastDays, releaseFutureDays);
+    if (cached) {
+      setAllLibrariesReleaseWindow((prev) => prev ?? cached);
+    }
+    const controller = new AbortController();
+    api
+      .getReleaseWindow(
+        { pastDays: releasePastDays, futureDays: releaseFutureDays },
+        controller.signal
+      )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setAllLibrariesReleaseWindow(res);
+        writeCachedHomeAllReleaseWindow(releasePastDays, releaseFutureDays, res);
+      })
+      .catch(() => {
+        // Keep previous/cached all-libraries release window on transient network errors
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [needsAllLibrariesReleases, startupReady, releasePastDays, releaseFutureDays, refreshKey]);
+
+  const currentLibraryReleaseEntries = useMemo(() => {
+    if (!needsCurrentLibraryReleases) {
+      return { recent: [] as ReleaseEntry[], upcoming: [] as ReleaseEntry[] };
+    }
+    const seriesMissing = buildSeriesReleaseInputsFromSeriesList(seriesList, {
+      libraryId: activeLibraryId,
+      audibleRegion,
+      customSearchLinks,
+    });
+    const authorMissing = authorsForReleases
+      ? buildAuthorReleaseInputsFromAuthors(authorsForReleases, {
+          libraryId: activeLibraryId,
+          customSearchLinks,
+        })
+      : [];
+    return buildReleaseWindowEntries({
+      books,
+      seriesMissing,
+      authorMissing,
+      pastDays: releasePastDays,
+      futureDays: releaseFutureDays,
+      sourceFilter: 'all',
+      includeUnmonitored: false,
+      unmonitoredKeys,
+    });
+  }, [
+    needsCurrentLibraryReleases,
+    seriesList,
+    activeLibraryId,
+    audibleRegion,
+    customSearchLinks,
+    authorsForReleases,
+    books,
+    releasePastDays,
+    releaseFutureDays,
+    unmonitoredKeys,
+  ]);
+
+  const allLibrariesReleaseEntries = useMemo(() => {
+    if (!needsAllLibrariesReleases || !allLibrariesReleaseWindow) {
+      return { recent: [] as ReleaseEntry[], upcoming: [] as ReleaseEntry[] };
+    }
+    const { seriesMissing, authorMissing } = buildAllLibrariesReleaseInputs(
+      allLibrariesReleaseWindow,
+      {
+        libraryId: activeLibraryId,
+        audibleRegion,
+        customSearchLinks,
+      }
+    );
+    return buildReleaseWindowEntries({
+      books: allLibrariesReleaseWindow.books,
+      seriesMissing,
+      authorMissing,
+      pastDays: releasePastDays,
+      futureDays: releaseFutureDays,
+      sourceFilter: 'all',
+      includeUnmonitored: false,
+      unmonitoredKeys,
+      libraryNamesById: allLibrariesReleaseWindow.libraryNames,
+    });
+  }, [
+    needsAllLibrariesReleases,
+    allLibrariesReleaseWindow,
+    activeLibraryId,
+    audibleRegion,
+    customSearchLinks,
+    releasePastDays,
+    releaseFutureDays,
+    unmonitoredKeys,
+  ]);
+
+  const recentlyReleased = useMemo(() => {
+    if (!recentlyReleasedVisible) return [];
+    return recentlyReleasedAllLibraries
+      ? allLibrariesReleaseEntries.recent
+      : currentLibraryReleaseEntries.recent;
+  }, [
+    recentlyReleasedVisible,
+    recentlyReleasedAllLibraries,
+    allLibrariesReleaseEntries,
+    currentLibraryReleaseEntries,
+  ]);
+
+  const upcomingReleases = useMemo(() => {
+    if (!upcomingReleasesVisible) return [];
+    return upcomingReleasesAllLibraries
+      ? allLibrariesReleaseEntries.upcoming
+      : currentLibraryReleaseEntries.upcoming;
+  }, [
+    upcomingReleasesVisible,
+    upcomingReleasesAllLibraries,
+    allLibrariesReleaseEntries,
+    currentLibraryReleaseEntries,
+  ]);
+
+  const allHomeVisibleBooks = useMemo(() => {
+    if (recentlyReleased.length === 0 && upcomingReleases.length === 0) return homeVisibleBooks;
+    const seen = new Set(homeVisibleBooks.map((b) => b.id));
+    const extras: BookSummary[] = [];
+    for (const entry of [...recentlyReleased, ...upcomingReleases]) {
+      if (entry.kind === 'owned' && !seen.has(entry.book.id)) {
+        seen.add(entry.book.id);
+        extras.push(entry.book);
+      }
+    }
+    return extras.length > 0 ? [...homeVisibleBooks, ...extras] : homeVisibleBooks;
+  }, [homeVisibleBooks, recentlyReleased, upcomingReleases]);
+
+  useEffect(() => {
+    onVisibleBooksChange(allHomeVisibleBooks);
+  }, [allHomeVisibleBooks, onVisibleBooksChange]);
 
   useEffect(() => {
     return () => onVisibleBooksChange([]);
   }, [onVisibleBooksChange]);
 
-  const homeVisibleBooksRef = useRef(homeVisibleBooks);
-  homeVisibleBooksRef.current = homeVisibleBooks;
+  const homeVisibleBooksRef = useRef(allHomeVisibleBooks);
+  homeVisibleBooksRef.current = allHomeVisibleBooks;
 
   const handleBookCardToggleSelect = useCallback(
     (e: MouseEvent, book: BookSummary) => {
@@ -506,6 +762,51 @@ export function HomePage({
     );
   }
 
+  const renderReleaseEntryCard = (entry: ReleaseEntry, index: number, showLibrary: boolean) => {
+    const libraryLabel =
+      showLibrary && entry.libraryNames.length > 0 ? entry.libraryNames.join(', ') : undefined;
+    if (entry.kind === 'owned') {
+      const b = entry.book;
+      return (
+        <div key={entry.key} data-shelf-item className="shrink-0" style={shelfCardStyle}>
+          <BookCard
+            book={b}
+            coverVersion={coverVersions[b.id] ?? 0}
+            metaLine={formatPublishedDate(b.publishedDate, b.publishedYear)}
+            libraryLabel={libraryLabel}
+            compact={compactCards}
+            selectionMode={selectionMode}
+            isSelected={selectedIds.has(b.id)}
+            onToggleSelect={handleBookCardToggleSelect}
+            priority={index < 4}
+          />
+        </div>
+      );
+    }
+    const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, entry.seriesId);
+    return (
+      <div key={entry.key} data-shelf-item className="shrink-0" style={shelfCardStyle}>
+        <MissingSeriesBookCard
+          item={entry.missing}
+          seriesId={entry.seriesId}
+          seriesName={entry.seriesName ?? undefined}
+          seriesHref={entry.seriesHref ?? undefined}
+          libraryLabel={libraryLabel}
+          onToggleUnmonitor={
+            isAdmin
+              ? () =>
+                  void toggleUnmonitor(entry.missing, {
+                    seriesId: entry.seriesId,
+                    seriesName: entry.seriesName,
+                  })
+              : undefined
+          }
+          togglingUnmonitor={togglingUnmonitorKey === unmonitorKey}
+        />
+      </div>
+    );
+  };
+
   const sectionRenderers: Record<string, ReactNode> = {
     hero: (
       <HomeHeroSection
@@ -530,12 +831,12 @@ export function HomePage({
     more_in_progress:
       otherContinueListening.length > 0 ? (
         <HorizontalShelf
-          title="More In Progress"
+          title={heroVisible ? 'More In Progress' : 'In Progress'}
           heading={
             moreInProgressAllLibraries ? (
               <div className="flex min-w-0 items-center gap-2">
                 <h2 className="truncate text-sm font-semibold uppercase tracking-wider text-stone-300">
-                  More In Progress
+                  {heroVisible ? 'More In Progress' : 'In Progress'}
                 </h2>
                 <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
                   All libraries
@@ -623,6 +924,18 @@ export function HomePage({
     recently_added: (
       <HorizontalShelf
         title="Recently Added"
+        heading={
+          recentlyAddedAllLibraries ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="truncate text-sm font-semibold uppercase tracking-wider text-stone-300">
+                Recently Added
+              </h2>
+              <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                All libraries
+              </span>
+            </div>
+          ) : undefined
+        }
         itemCount={recentlyAdded.length}
         layoutKey={cardSizePx}
         action={
@@ -630,7 +943,7 @@ export function HomePage({
             to={`${paths.books}?filter=all&sort=recent`}
             className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300"
           >
-            Full library ({books.length})
+            {recentlyAddedAllLibraries ? 'Full library' : `Full library (${books.length})`}
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         }
@@ -641,6 +954,11 @@ export function HomePage({
               book={book}
               coverVersion={coverVersions[book.id] ?? 0}
               metaLine={formatRecentlyAddedMeta(book)}
+              libraryLabel={
+                recentlyAddedAllLibraries && book.libraryId
+                  ? libraryNamesById[book.libraryId]
+                  : undefined
+              }
               compact={compactCards}
               selectionMode={selectionMode}
               isSelected={selectedIds.has(book.id)}
@@ -652,16 +970,67 @@ export function HomePage({
       </HorizontalShelf>
     ),
 
+    recently_released:
+      recentlyReleased.length > 0 ? (
+        <HorizontalShelf
+          title="Recently Released"
+          heading={
+            <div className="flex min-w-0 items-center gap-2">
+              <CalendarCheck2 className="h-4 w-4 shrink-0 text-amber-400" />
+              <h2 className="truncate text-sm font-semibold uppercase tracking-wider text-stone-300">
+                Recently Released
+              </h2>
+              <span className="shrink-0 rounded-full border border-stone-700/80 bg-stone-900/70 px-2 py-0.5 text-[10px] font-medium text-stone-400">
+                Last {releasePastDays}d
+              </span>
+              {recentlyReleasedAllLibraries && (
+                <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                  All libraries
+                </span>
+              )}
+            </div>
+          }
+          itemCount={recentlyReleased.length}
+          layoutKey={cardSizePx}
+          action={
+            <Link
+              to={paths.seriesWithParams({
+                issue: 'recent_upcoming',
+              })}
+              onClick={() => saveReleaseViewSettings({ activeTab: 'recent' })}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-amber-400 hover:text-amber-300"
+            >
+              View all ({recentlyReleased.length})
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          }
+        >
+          {recentlyReleased.map((entry, index) =>
+            renderReleaseEntryCard(entry, index, recentlyReleasedAllLibraries)
+          )}
+        </HorizontalShelf>
+      ) : null,
+
     upcoming_releases:
       upcomingReleases.length > 0 ? (
         <HorizontalShelf
           title="Upcoming Releases"
           heading={
-            <div className="flex items-center gap-2">
-              <CalendarClock className="h-4 w-4 theme-accent-2-text" />
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-300">
+            <div className="flex min-w-0 items-center gap-2">
+              <CalendarClock className="h-4 w-4 shrink-0 theme-accent-2-text" />
+              <h2 className="truncate text-sm font-semibold uppercase tracking-wider text-stone-300">
                 Upcoming Releases
               </h2>
+              {releaseFutureDays !== 'all' && (
+                <span className="shrink-0 rounded-full border border-stone-700/80 bg-stone-900/70 px-2 py-0.5 text-[10px] font-medium text-stone-400">
+                  Next {releaseFutureDays}d
+                </span>
+              )}
+              {upcomingReleasesAllLibraries && (
+                <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                  All libraries
+                </span>
+              )}
             </div>
           }
           itemCount={upcomingReleases.length}
@@ -671,32 +1040,17 @@ export function HomePage({
               to={paths.seriesWithParams({
                 issue: 'recent_upcoming',
               })}
-              className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300"
+              onClick={() => saveReleaseViewSettings({ activeTab: 'upcoming' })}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-amber-400 hover:text-amber-300"
             >
               View all ({upcomingReleases.length})
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           }
         >
-          {upcomingReleases.map((entry) => {
-            const unmonitorKey = getMissingBookUnmonitorKey(entry.item, entry.seriesId);
-            return (
-              <div key={entry.item.key} data-shelf-item className="shrink-0" style={shelfCardStyle}>
-                <MissingSeriesBookCard
-                  item={entry.item}
-                  seriesName={entry.seriesName}
-                  seriesHref={paths.seriesDetail(entry.seriesId)}
-                  onToggleUnmonitor={() =>
-                    void toggleUnmonitor(entry.item, {
-                      seriesId: entry.seriesId,
-                      seriesName: entry.seriesName,
-                    })
-                  }
-                  togglingUnmonitor={togglingUnmonitorKey === unmonitorKey}
-                />
-              </div>
-            );
-          })}
+          {upcomingReleases.map((entry, index) =>
+            renderReleaseEntryCard(entry, index, upcomingReleasesAllLibraries)
+          )}
         </HorizontalShelf>
       ) : null,
 

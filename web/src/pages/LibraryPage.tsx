@@ -53,19 +53,17 @@ import {
 import { libraryPaths, parseGroupSeriesParam } from '../lib/library-routes';
 import {
   type AuthorMissingReleaseInput,
+  buildAllLibrariesReleaseInputs,
+  buildAuthorReleaseInputsFromAuthors,
   loadReleaseViewSettings,
   type ReleaseLibraryScope,
+  type ReleaseWindowApiResponse,
   type ReleaseWindowDays,
   type SeriesMissingReleaseInput,
   saveReleaseViewSettings,
   type UpcomingReleaseWindowDays,
 } from '../lib/release-window';
-import {
-  type AuthorMissingBookEntry,
-  buildAuthorMissingBookItems,
-  getMissingBookUnmonitorKey,
-  mergeSeriesBooksWithMissing,
-} from '../lib/series-missing';
+import { type AuthorMissingBookEntry, getMissingBookUnmonitorKey } from '../lib/series-missing';
 import {
   compareSeriesSequence,
   getAlphabetBucket,
@@ -80,7 +78,6 @@ import {
   useWindowVirtualizer,
 } from '../lib/useWindowVirtualizer';
 import type {
-  AudibleAuthorMissingBook,
   AudibleMissingBook,
   AuthorSummary,
   BatchJob,
@@ -363,22 +360,8 @@ export function LibraryPage({
   const loadedAuthorsLibraryIdRef = useRef<string | null>(null);
 
   // Lazily fetch windowed all-libraries releases when libraryScope === 'all'
-  const [allLibrariesReleaseWindow, setAllLibrariesReleaseWindow] = useState<{
-    books: BookSummary[];
-    seriesMissing: Array<{
-      seriesId: string;
-      seriesName: string;
-      libraryIds: string[];
-      items: AudibleMissingBook[];
-    }>;
-    authorMissing: Array<{
-      authorId: string;
-      authorName: string;
-      libraryIds: string[];
-      items: AudibleAuthorMissingBook[];
-    }>;
-    libraryNames: Record<string, string>;
-  } | null>(null);
+  const [allLibrariesReleaseWindow, setAllLibrariesReleaseWindow] =
+    useState<ReleaseWindowApiResponse | null>(null);
 
   useEffect(() => {
     if (!isShowingRecentUpcoming || !libraryId || releaseLibraryScope !== 'current') return;
@@ -427,53 +410,34 @@ export function LibraryPage({
     };
   }, [isShowingRecentUpcoming, releaseLibraryScope, releasePastDays, releaseFutureDays]);
 
+  const allLibrariesReleaseInputs = useMemo(() => {
+    if (!isShowingRecentUpcoming || releaseLibraryScope !== 'all' || !allLibrariesReleaseWindow) {
+      return null;
+    }
+    return buildAllLibrariesReleaseInputs(allLibrariesReleaseWindow, {
+      libraryId: libraryId ?? null,
+      audibleRegion,
+      customSearchLinks,
+    });
+  }, [
+    isShowingRecentUpcoming,
+    releaseLibraryScope,
+    allLibrariesReleaseWindow,
+    libraryId,
+    audibleRegion,
+    customSearchLinks,
+  ]);
+
   const seriesReleaseInputs = useMemo<SeriesMissingReleaseInput[]>(() => {
     if (!isShowingRecentUpcoming) return [];
-    if (releaseLibraryScope === 'all' && allLibrariesReleaseWindow) {
-      const results: SeriesMissingReleaseInput[] = [];
-      for (const s of allLibrariesReleaseWindow.seriesMissing) {
-        const merged = mergeSeriesBooksWithMissing(
-          [],
-          [],
-          s.items,
-          { name: s.seriesName, author: null },
-          audibleRegion,
-          customSearchLinks,
-          {
-            seriesId: s.seriesId,
-            includeUnmonitored: true,
-          }
-        );
-        const targetLibraryId =
-          libraryId && s.libraryIds.includes(libraryId)
-            ? libraryId
-            : (s.libraryIds[0] ?? libraryId);
-        const seriesHref = libraryPaths(targetLibraryId).seriesDetail(s.seriesId);
-        const seriesLibNames = s.libraryIds
-          .map((id) => allLibrariesReleaseWindow.libraryNames[id])
-          .filter((name): name is string => Boolean(name));
-        for (const item of merged.items) {
-          if (item.kind !== 'missing') continue;
-          results.push({
-            key: `${s.seriesId}:${item.missing.key}`,
-            seriesId: s.seriesId,
-            seriesName: s.seriesName,
-            seriesHref,
-            libraryNames: seriesLibNames,
-            missing: item.missing,
-          });
-        }
-      }
-      return results;
+    if (releaseLibraryScope === 'all') {
+      return allLibrariesReleaseInputs?.seriesMissing ?? [];
     }
     return [...allMissingReleasedBooks, ...allUpcomingBooks];
   }, [
     isShowingRecentUpcoming,
     releaseLibraryScope,
-    allLibrariesReleaseWindow,
-    audibleRegion,
-    customSearchLinks,
-    paths,
+    allLibrariesReleaseInputs,
     allMissingReleasedBooks,
     allUpcomingBooks,
   ]);
@@ -481,58 +445,20 @@ export function LibraryPage({
   const authorReleaseInputs = useMemo<AuthorMissingReleaseInput[]>(() => {
     if (!isShowingRecentUpcoming) return [];
     if (releaseLibraryScope === 'all') {
-      if (!allLibrariesReleaseWindow) return [];
-      const results: AuthorMissingReleaseInput[] = [];
-      for (const author of allLibrariesReleaseWindow.authorMissing) {
-        if (author.items.length === 0) continue;
-        const items = buildAuthorMissingBookItems(author.items, customSearchLinks, {
-          includeUnmonitored: true,
-        });
-        const targetLibraryId =
-          libraryId && author.libraryIds.includes(libraryId)
-            ? libraryId
-            : (author.libraryIds[0] ?? libraryId);
-        const authorHref = libraryPaths(targetLibraryId).authorDetail(author.authorId);
-        const authorLibNames = author.libraryIds
-          .map((id) => allLibrariesReleaseWindow.libraryNames[id])
-          .filter((name): name is string => Boolean(name));
-        for (const entry of items) {
-          results.push({
-            authorId: author.authorId,
-            authorName: author.authorName,
-            authorHref,
-            libraryNames: authorLibNames,
-            entry,
-          });
-        }
-      }
-      return results;
+      return allLibrariesReleaseInputs?.authorMissing ?? [];
     }
     if (!authorsForReleases) return [];
-    const results: AuthorMissingReleaseInput[] = [];
-    for (const author of authorsForReleases) {
-      if (!author.audibleMissingBooks || author.audibleMissingBooks.length === 0) continue;
-      const items = buildAuthorMissingBookItems(author.audibleMissingBooks, customSearchLinks, {
-        includeUnmonitored: true,
-      });
-      const authorHref = paths.authorDetail(author.id);
-      for (const entry of items) {
-        results.push({
-          authorId: author.id,
-          authorName: author.name,
-          authorHref,
-          entry,
-        });
-      }
-    }
-    return results;
+    return buildAuthorReleaseInputsFromAuthors(authorsForReleases, {
+      libraryId: libraryId ?? null,
+      customSearchLinks,
+    });
   }, [
     isShowingRecentUpcoming,
     releaseLibraryScope,
-    allLibrariesReleaseWindow,
+    allLibrariesReleaseInputs,
     authorsForReleases,
+    libraryId,
     customSearchLinks,
-    paths,
   ]);
 
   const handleToggleShowUnmonitored = useCallback(() => {

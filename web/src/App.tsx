@@ -865,6 +865,7 @@ function LibraryWorkspace() {
 
   const homeElement = (
     <HomePage
+      libraries={libraries}
       activeLibrary={activeLibrary}
       activeLibraryId={activeLibraryId}
       books={books}

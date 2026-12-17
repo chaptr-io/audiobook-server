@@ -17,6 +17,9 @@ describe('home-layout helpers', () => {
     expect(layout.every((item) => item.visible)).toBe(true);
     expect(layout[0]?.id).toBe('hero');
     expect(layout[1]?.id).toBe('listening_pulse');
+    const ids = layout.map((item) => item.id);
+    expect(ids.indexOf('recently_released')).toBe(ids.indexOf('recently_added') + 1);
+    expect(ids.indexOf('recently_released')).toBe(ids.indexOf('upcoming_releases') - 1);
   });
 
   it('preserves custom order, visibility, and valid pinned collections', () => {
@@ -76,16 +79,22 @@ describe('home-layout helpers', () => {
     expect(parseCollectionSectionId('collection:')).toBeNull();
   });
 
-  it('preserves allLibraries only on more_in_progress and up_next_series', () => {
+  it('preserves allLibraries only on supported sections', () => {
     const resolved = resolveHomeLayout([
       { id: 'more_in_progress', visible: true, allLibraries: true },
       { id: 'up_next_series', visible: true, allLibraries: true },
       { id: 'recently_added', visible: true, allLibraries: true },
+      { id: 'recently_released', visible: true, allLibraries: true },
+      { id: 'upcoming_releases', visible: true, allLibraries: true },
+      { id: 'series', visible: true, allLibraries: true },
     ]);
 
     const byId = new Map(resolved.map((item) => [item.id, item]));
     expect(byId.get('more_in_progress')?.allLibraries).toBe(true);
     expect(byId.get('up_next_series')?.allLibraries).toBe(true);
-    expect(byId.get('recently_added')?.allLibraries).toBeUndefined();
+    expect(byId.get('recently_added')?.allLibraries).toBe(true);
+    expect(byId.get('recently_released')?.allLibraries).toBe(true);
+    expect(byId.get('upcoming_releases')?.allLibraries).toBe(true);
+    expect(byId.get('series')?.allLibraries).toBeUndefined();
   });
 });

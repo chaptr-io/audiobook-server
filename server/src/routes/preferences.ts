@@ -84,10 +84,18 @@ const VALID_HOME_BUILTIN_SECTIONS = new Set<string>([
   'more_in_progress',
   'up_next_series',
   'recently_added',
+  'recently_released',
   'upcoming_releases',
   'series',
   'short_listens',
   'recently_finished',
+]);
+export const HOME_ALL_LIBRARIES_SECTION_IDS = new Set<string>([
+  'more_in_progress',
+  'up_next_series',
+  'recently_added',
+  'recently_released',
+  'upcoming_releases',
 ]);
 const HOME_COLLECTION_SECTION_RE = /^collection:[a-zA-Z0-9_-]{1,100}$/;
 
@@ -117,7 +125,7 @@ function normalizeHomeLayout(raw: unknown): HomeSectionItem[] | null {
       id,
       visible: typeof rec.visible === 'boolean' ? rec.visible : true,
     };
-    if ((id === 'more_in_progress' || id === 'up_next_series') && rec.allLibraries === true) {
+    if (HOME_ALL_LIBRARIES_SECTION_IDS.has(id) && rec.allLibraries === true) {
       entry.allLibraries = true;
     }
     result.push(entry);

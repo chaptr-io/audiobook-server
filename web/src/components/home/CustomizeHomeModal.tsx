@@ -36,6 +36,18 @@ interface CustomizeHomeModalProps {
 
 const BUILTIN_META_MAP = new Map(HOME_BUILTIN_SECTIONS.map((section) => [section.id, section]));
 const DEFAULT_HOME_LAYOUT = getDefaultHomeLayout();
+const ALL_LIBRARIES_TOOLTIPS: Record<string, string> = {
+  more_in_progress:
+    'Show in-progress audiobooks from all libraries instead of only the current library',
+  up_next_series:
+    'Show up next series books from all libraries instead of only the current library',
+  recently_added:
+    'Show recently added audiobooks from all libraries instead of only the current library',
+  recently_released:
+    'Show recently released books from all libraries instead of only the current library',
+  upcoming_releases:
+    'Show upcoming releases from all libraries instead of only the current library',
+};
 
 export function CustomizeHomeModal({
   isOpen,
@@ -278,9 +290,8 @@ export function CustomizeHomeModal({
                           onClick={() => handleToggleAllLibraries(index)}
                           aria-pressed={Boolean(item.allLibraries)}
                           title={
-                            item.id === 'up_next_series'
-                              ? 'Show up next series books from all libraries instead of only the current library'
-                              : 'Show in-progress audiobooks from all libraries instead of only the current library'
+                            ALL_LIBRARIES_TOOLTIPS[item.id] ??
+                            'Show items from all libraries instead of only the current library'
                           }
                           className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
                             item.allLibraries

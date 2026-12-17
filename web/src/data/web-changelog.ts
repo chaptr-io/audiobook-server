@@ -7,6 +7,24 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.40.0',
+    date: '2026-12-17',
+    title: 'All Libraries for Upcoming & Recently Added',
+    changes: [
+      'Added the All libraries toggle in Customize Home for Upcoming Releases and Recently Added, with library badges on cross-library cards.',
+      'Synced the Upcoming Releases homepage shelf with your Recent & Upcoming Releases window setting and included monitored author releases alongside series.',
+    ],
+  },
+  {
+    version: '1.39.0',
+    date: '2026-12-16',
+    title: 'Recently Released on Home',
+    changes: [
+      'Added a Recently Released shelf to the homepage showing recently published library books and monitored missing releases from your series and authors, synced with your Recent & Upcoming Releases window setting.',
+      'Added Recently Released to the Customize Home modal with drag-and-drop ordering, visibility toggle, and an All libraries scope option.',
+    ],
+  },
+  {
     version: '1.38.5',
     date: '2026-12-16',
     title: 'Fix Popover Keyboard Page Shift',
