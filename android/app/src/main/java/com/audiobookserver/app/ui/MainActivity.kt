@@ -168,7 +168,10 @@ class MainActivity : ComponentActivity() {
     internal var capturedResumeBitmap: Bitmap? = null
     internal var shownResumeBitmap: Bitmap? = null
     internal var isActivityStopped = false
+    internal var isActivityPaused = false
+    internal var wasImeVisibleOnPause = false
     internal var wasStoppedBeforeResume = false
+    internal var deferredInsetSyncRunnable: Runnable? = null
     internal val reloadDiagnosticLock = Any()
     internal var pendingReloadDiagnostic: ReloadDiagnosticDto? = null
     internal var snapshotCaptureInFlight = false
@@ -609,7 +612,7 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            scaleType = ImageView.ScaleType.FIT_XY
+            scaleType = ImageView.ScaleType.MATRIX
             isClickable = false
             isFocusable = false
             visibility = View.GONE
@@ -761,6 +764,14 @@ class MainActivity : ComponentActivity() {
             if (imeChanged) {
                 imeVisible = nextImeVisible
                 imeBottomPx = nextImeBottomPx
+                if (shownResumeBitmap != null || capturedResumeBitmap != null || snapshotCaptureInFlight) {
+                    ++pendingSnapshotToken
+                    clearResumeSnapshot()
+                }
+                if (imeVisible) {
+                    wasImeVisibleOnPause = false
+                    cancelDeferredInsetSync()
+                }
                 mainColumn.setPadding(0, 0, 0, imeBottomPx)
                 bottomChromeComposeView.visibility = if (imeVisible) View.GONE else View.VISIBLE
                 bottomChromeHeightCssPx = computeNativeBottomChromeCssPx(
@@ -1713,6 +1724,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityPaused = false
+        cancelDeferredInsetSync()
+        if (wasImeVisibleOnPause && !imeVisible) {
+            val runnable = Runnable {
+                deferredInsetSyncRunnable = null
+                wasImeVisibleOnPause = false
+                injectInsetsIntoWebView()
+            }
+            deferredInsetSyncRunnable = runnable
+            mainHandler.postDelayed(runnable, 150L)
+        } else {
+            wasImeVisibleOnPause = false
+        }
         WidgetUpdater.requestUpdate(this)
         pendingWebBackCheck = false
         pendingWebForwardCheck = false
@@ -1770,6 +1794,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        isActivityPaused = true
+        wasImeVisibleOnPause = imeVisible
+        cancelDeferredInsetSync()
         if (app.offlineSyncStore.getPendingPreferences() != null) {
             schedulePreferencesFlush(immediate = true)
         }
@@ -1822,6 +1849,7 @@ class MainActivity : ComponentActivity() {
         pendingWebBackCheck = false
         pendingWebForwardCheck = false
         clearDeferredStartup()
+        cancelDeferredInsetSync()
         hasStartedSessionWork = false
         shellRevalidateJob?.cancel()
         shellRevalidateJob = null
@@ -2105,6 +2133,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    internal fun cancelDeferredInsetSync() {
+        deferredInsetSyncRunnable?.let { mainHandler.removeCallbacks(it) }
+        deferredInsetSyncRunnable = null
+    }
+
     internal fun injectInsetsIntoWebView() {
         val wv = webView ?: return
         if (insetTopPx == 0 && insetBottomPx == 0) {
@@ -2115,15 +2148,23 @@ class MainActivity : ComponentActivity() {
             }
         }
         hasAppliedInsets = true
+        val suppressBottomChromeDuringImeTransition =
+            !imeVisible &&
+                wasImeVisibleOnPause &&
+                (isActivityPaused || isActivityStopped || deferredInsetSyncRunnable != null)
         val effectiveBottomPx = if (imeVisible) 0 else insetBottomPx
-        val effectiveBottomChromeCssPx = if (imeVisible) 0 else bottomChromeHeightCssPx
-        wv.post {
-            wv.evaluateJavascript(
-                "document.documentElement.style.setProperty('--native-inset-top', '${insetTopPx}px');" +
-                    "document.documentElement.style.setProperty('--native-inset-bottom', '${effectiveBottomPx}px');" +
-                    "document.documentElement.style.setProperty('--native-bottom-chrome-height', '${effectiveBottomChromeCssPx}px');",
-                null,
-            )
+        val effectiveBottomChromeCssPx =
+            if (imeVisible || suppressBottomChromeDuringImeTransition) 0 else bottomChromeHeightCssPx
+        val js =
+            "document.documentElement.style.setProperty('--native-inset-top', '${insetTopPx}px');" +
+                "document.documentElement.style.setProperty('--native-inset-bottom', '${effectiveBottomPx}px');" +
+                "document.documentElement.style.setProperty('--native-bottom-chrome-height', '${effectiveBottomChromeCssPx}px');"
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            wv.evaluateJavascript(js, null)
+        } else {
+            wv.post {
+                wv.evaluateJavascript(js, null)
+            }
         }
     }
 

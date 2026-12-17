@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.13.17',
+    date: '2026-12-16',
+    title: 'Fix Keyboard Resume Visual Glitch',
+    changes: [
+      'Skip resume snapshot capture while the soft keyboard is open and prevent snapshot stretching on height changes',
+      'Avoid flashing the bottom-chrome glass blur strip above the keyboard when returning to the app',
+    ],
+  },
+  {
     version: '1.13.16',
     date: '2026-12-16',
     title: 'Fix WebView Keyboard Page Shift',

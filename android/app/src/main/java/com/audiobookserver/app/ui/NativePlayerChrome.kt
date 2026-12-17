@@ -174,6 +174,7 @@ internal fun shouldCaptureResumeSnapshot(
     moreSheetOpen: Boolean,
     hasCapturedSnapshot: Boolean,
     captureInFlight: Boolean,
+    imeVisible: Boolean = false,
 ): Boolean {
     return !showServerSetup &&
         !showOfflineLibrary &&
@@ -182,7 +183,19 @@ internal fun shouldCaptureResumeSnapshot(
         !playerExpanded &&
         !moreSheetOpen &&
         !hasCapturedSnapshot &&
-        !captureInFlight
+        !captureInFlight &&
+        !imeVisible
+}
+
+internal fun shouldShowResumeSnapshot(
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    containerWidth: Int,
+    containerHeight: Int,
+): Boolean {
+    if (bitmapWidth <= 0 || bitmapHeight <= 0) return false
+    if (containerWidth <= 0 || containerHeight <= 0) return false
+    return bitmapWidth == containerWidth && bitmapHeight == containerHeight
 }
 
 @OptIn(ExperimentalFoundationApi::class)

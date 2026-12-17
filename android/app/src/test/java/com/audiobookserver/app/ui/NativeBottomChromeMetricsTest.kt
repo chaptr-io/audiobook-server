@@ -172,6 +172,55 @@ class NativeBottomChromeMetricsTest {
                 captureInFlight = true,
             ),
         )
+        assertFalse(
+            shouldCaptureResumeSnapshot(
+                showServerSetup = false,
+                showOfflineLibrary = false,
+                hasWebError = false,
+                webContentReady = true,
+                playerExpanded = false,
+                moreSheetOpen = false,
+                hasCapturedSnapshot = false,
+                captureInFlight = false,
+                imeVisible = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `allows showing resume snapshot only when bitmap dimensions match container`() {
+        assertTrue(
+            shouldShowResumeSnapshot(
+                bitmapWidth = 1080,
+                bitmapHeight = 2340,
+                containerWidth = 1080,
+                containerHeight = 2340,
+            ),
+        )
+        assertFalse(
+            shouldShowResumeSnapshot(
+                bitmapWidth = 1080,
+                bitmapHeight = 1480,
+                containerWidth = 1080,
+                containerHeight = 2340,
+            ),
+        )
+        assertFalse(
+            shouldShowResumeSnapshot(
+                bitmapWidth = 0,
+                bitmapHeight = 2340,
+                containerWidth = 0,
+                containerHeight = 2340,
+            ),
+        )
+        assertFalse(
+            shouldShowResumeSnapshot(
+                bitmapWidth = 1080,
+                bitmapHeight = 2340,
+                containerWidth = 1080,
+                containerHeight = 0,
+            ),
+        )
     }
 
     @Test

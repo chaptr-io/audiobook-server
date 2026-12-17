@@ -122,6 +122,19 @@ import kotlin.math.ceil
 
 internal fun MainActivity.showResumeSnapshotOverlay(bitmap: Bitmap) {
     val overlay = snapshotOverlayView ?: return
+    val targetWidth = if (overlay.width > 0) overlay.width else (webView?.width ?: 0)
+    val targetHeight = if (overlay.height > 0) overlay.height else (webView?.height ?: 0)
+    if (
+        !shouldShowResumeSnapshot(
+            bitmapWidth = bitmap.width,
+            bitmapHeight = bitmap.height,
+            containerWidth = targetWidth,
+            containerHeight = targetHeight,
+        )
+    ) {
+        clearResumeSnapshot()
+        return
+    }
     shownResumeBitmap = bitmap
     overlay.setImageBitmap(bitmap)
     overlay.visibility = View.VISIBLE
@@ -212,6 +225,7 @@ internal fun MainActivity.captureResumeSnapshot(
             moreSheetOpen = nativeChromeState.moreSheetOpen,
             hasCapturedSnapshot = capturedResumeBitmap != null,
             captureInFlight = snapshotCaptureInFlight,
+            imeVisible = imeVisible,
         )
     ) {
         val existing = capturedResumeBitmap
