@@ -68,6 +68,7 @@ function makeBookDetail(): BookDetail {
     ],
     chapters: [],
     bookmarks: [],
+    hardcover: { enabled: false, mapping: null },
   };
 }
 

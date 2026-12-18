@@ -37,12 +37,12 @@ function createChangelogApiFetchMock() {
   const fetchMock = mock((input: RequestInfo | URL) => {
     const rawUrl =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    requestedUrls.push(rawUrl);
 
     const parsed = new URL(rawUrl, 'http://localhost');
     if (parsed.pathname !== '/api/changelog') {
       return Promise.resolve(new Response(null, { status: 404 }));
     }
+    requestedUrls.push(rawUrl);
 
     const platform = parsed.searchParams.get('platform') === 'android' ? 'android' : 'web';
     const rawPage = Number.parseInt(parsed.searchParams.get('page') ?? '1', 10);
@@ -226,12 +226,12 @@ describe('ChangelogPage API pagination', () => {
 
     await waitFor(() => {
       expect(getByText(`Page ${totalAndroidPages} of ${totalAndroidPages}`)).toBeTruthy();
+      expect(getByTestId('location-search').textContent).toBe(
+        `?tab=android&page=${totalAndroidPages}`
+      );
     });
     expect(getRenderedVersions(container)).toContain(
       `v${ANDROID_CHANGELOG[totalAndroid - 1]!.version}`
-    );
-    expect(getByTestId('location-search').textContent).toBe(
-      `?tab=android&page=${totalAndroidPages}`
     );
     unmount();
 
