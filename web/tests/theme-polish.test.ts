@@ -128,7 +128,9 @@ describe('light-mode CSS semantic tokens and theme regression guards', () => {
       expect(lightBlock).toContain(token);
     }
 
-    expect(css).toContain('html:not([data-chrome-style="classic"]) :is(button, a).bg-amber-500');
+    expect(css).toContain(
+      'html:not([data-chrome-style="classic"]):not([data-header-chrome]) :is(button, a).bg-amber-500'
+    );
     expect(css).toContain('[role="switch"]');
     expect(css).toContain('html[data-shadows="none"]:not([data-chrome-style="classic"])');
   });
