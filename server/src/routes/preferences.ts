@@ -76,9 +76,7 @@ const DEFAULT_THEME_STYLE: ThemeStyle = {
   classicPlayerBackdrop: 'translucent',
   playerShadow: true,
   classicBottomBackdrop: 'translucent',
-  classicDesktopNavBackdrop: 'hidden',
-  classicDesktopNavBorder: true,
-  classicDesktopNavShadow: false,
+  navMenuBorder: true,
   headerGlassOpacity: 18,
   headerGlassBlur: 16,
   headerGlassBorder: 26,
@@ -89,18 +87,18 @@ const DEFAULT_THEME_STYLE: ThemeStyle = {
   headerGlassBrightness: 100,
   headerGlassContrast: 100,
   headerGlassPill: true,
-  bottomGlassOpacity: 52,
-  bottomGlassBlur: 22,
-  bottomGlassBorder: 32,
+  bottomGlassOpacity: 18,
+  bottomGlassBlur: 16,
+  bottomGlassBorder: 26,
   bottomGlassSheen: 100,
   bottomGlassSaturation: 180,
   bottomGlassFrost: 0,
   bottomGlassNoise: 0,
   bottomGlassBrightness: 100,
   bottomGlassContrast: 100,
-  playerGlassOpacity: 52,
-  playerGlassBlur: 22,
-  playerGlassBorder: 32,
+  playerGlassOpacity: 18,
+  playerGlassBlur: 16,
+  playerGlassBorder: 26,
   playerGlassSheen: 100,
   playerGlassSaturation: 180,
   playerGlassFrost: 0,
@@ -458,17 +456,8 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   if (classicBottomBackdrop.success) {
     out.classicBottomBackdrop = classicBottomBackdrop.data;
   }
-  const classicDesktopNavBackdrop = HeaderBackdropModeSchema.safeParse(
-    obj.classicDesktopNavBackdrop
-  );
-  if (classicDesktopNavBackdrop.success) {
-    out.classicDesktopNavBackdrop = classicDesktopNavBackdrop.data;
-  }
-  if (typeof obj.classicDesktopNavBorder === 'boolean') {
-    out.classicDesktopNavBorder = obj.classicDesktopNavBorder;
-  }
-  if (typeof obj.classicDesktopNavShadow === 'boolean') {
-    out.classicDesktopNavShadow = obj.classicDesktopNavShadow;
+  if (typeof obj.navMenuBorder === 'boolean') {
+    out.navMenuBorder = obj.navMenuBorder;
   }
   if (typeof obj.headerGlassOpacity === 'number' && Number.isFinite(obj.headerGlassOpacity)) {
     out.headerGlassOpacity = Math.max(0, Math.min(100, Math.round(obj.headerGlassOpacity)));

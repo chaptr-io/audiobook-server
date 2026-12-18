@@ -13,10 +13,8 @@ import {
 } from 'lucide-react';
 import {
   type CSSProperties,
-  lazy,
   type MouseEvent,
   type ReactNode,
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -28,6 +26,7 @@ import {
   type SelectionBatchActions,
   SelectionManageMenu,
 } from '../components/batch/SelectionManageMenu';
+import { CustomizeHomeModal } from '../components/home/CustomizeHomeModal';
 import { HomeHeroSection } from '../components/home/HomeHeroSection';
 import { ListeningPulseCard } from '../components/home/ListeningPulseCard';
 import { type EnrichedHomeSeries, useHomeShelfData } from '../components/home/useHomeShelfData';
@@ -88,15 +87,63 @@ import type {
   AuthorSummary,
   BookSummary,
   CollectionSummary,
+  HomeSectionItem,
   LibrarySummary,
   ScanProgress,
   SeriesSummary,
   UserStatsResponse,
 } from '../types/api';
 
-const CustomizeHomeModal = lazy(() =>
-  import('../components/home/CustomizeHomeModal').then((m) => ({ default: m.CustomizeHomeModal }))
-);
+interface CustomizeHomeButtonProps {
+  savedLayout: HomeSectionItem[] | null | undefined;
+  collections: CollectionSummary[];
+  onSaveLayout: (nextLayout: HomeSectionItem[] | null) => void;
+  variant?: 'icon' | 'button';
+}
+
+function CustomizeHomeButton({
+  savedLayout,
+  collections,
+  onSaveLayout,
+  variant = 'icon',
+}: CustomizeHomeButtonProps) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      {variant === 'icon' ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-700/80 bg-stone-900/80 text-stone-300 transition hover:border-amber-500/50 hover:bg-stone-800 hover:text-amber-300"
+          title="Customize Home sections and pinned collections"
+          aria-label="Customize Home sections and pinned collections"
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          Customize Home
+        </button>
+      )}
+
+      {open && (
+        <CustomizeHomeModal
+          isOpen={open}
+          onClose={() => setOpen(false)}
+          savedLayout={savedLayout}
+          collections={collections}
+          onSaveLayout={onSaveLayout}
+        />
+      )}
+    </>
+  );
+}
 
 interface HomePageProps {
   libraries?: LibrarySummary[];
@@ -237,7 +284,6 @@ export function HomePage({
     books: BookSummary[];
     series: SeriesSummary[];
   } | null>(null);
-  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [seriesShuffleSeed, setSeriesShuffleSeed] = useState<number>(() => createRandomSeed());
   const [cardSizePx, setCardSizePx] = useState<number>(() => readStoredHomeCardSize());
 
@@ -1277,15 +1323,11 @@ export function HomePage({
               onGrow={() => setCardSizePx((prev) => stepHomeCardSize(prev, 1))}
               itemLabel="book"
             />
-            <button
-              type="button"
-              onClick={() => setCustomizeOpen(true)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-700/80 bg-stone-900/80 text-stone-300 transition hover:border-amber-500/50 hover:bg-stone-800 hover:text-amber-300"
-              title="Customize Home sections and pinned collections"
-              aria-label="Customize Home sections and pinned collections"
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-            </button>
+            <CustomizeHomeButton
+              savedLayout={homeLayout}
+              collections={collections}
+              onSaveLayout={(nextLayout) => updatePreferences({ homeLayout: nextLayout })}
+            />
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 && (
               <SelectionManageMenu actions={selectionBatchActions} size="sm" />
             )}
@@ -1322,27 +1364,13 @@ export function HomePage({
           <p className="mt-1 max-w-sm text-xs text-stone-400">
             Use Customize Home to show built-in categories or pin collections.
           </p>
-          <button
-            type="button"
-            onClick={() => setCustomizeOpen(true)}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            Customize Home
-          </button>
-        </div>
-      )}
-
-      {customizeOpen && (
-        <Suspense fallback={null}>
-          <CustomizeHomeModal
-            isOpen={customizeOpen}
-            onClose={() => setCustomizeOpen(false)}
+          <CustomizeHomeButton
+            variant="button"
             savedLayout={homeLayout}
             collections={collections}
             onSaveLayout={(nextLayout) => updatePreferences({ homeLayout: nextLayout })}
           />
-        </Suspense>
+        </div>
       )}
     </div>
   );

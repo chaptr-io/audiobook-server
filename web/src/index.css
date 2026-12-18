@@ -3807,7 +3807,7 @@ html[data-player-glass-split="true"]:not([data-chrome-style="classic"]):not(
         rgb(255 255 255) var(--bottom-glass-frost, 0%),
         var(--header-glass-surface-tint, var(--header-glass-tint))
       )
-      var(--bottom-glass-opacity, 52%),
+      var(--bottom-glass-opacity, 18%),
     transparent
   );
   background-image: linear-gradient(
@@ -3822,7 +3822,7 @@ html[data-player-glass-split="true"]:not([data-chrome-style="classic"]):not(
   border-top: 1px solid
     color-mix(
       in oklab,
-      var(--header-glass-border-tint) var(--bottom-glass-border, 32%),
+      var(--header-glass-border-tint) var(--bottom-glass-border, 26%),
       transparent
     );
   box-shadow:
@@ -3834,11 +3834,11 @@ html[data-player-glass-split="true"]:not([data-chrome-style="classic"]):not(
       rgb(
         0 0 0 / calc(var(--header-glass-shadow-alpha, 0.48) * 0.95 * var(--bottom-glass-sheen, 1))
       );
-  -webkit-backdrop-filter: blur(var(--bottom-glass-blur, 22px))
+  -webkit-backdrop-filter: blur(var(--bottom-glass-blur, 16px))
     saturate(var(--bottom-glass-saturation, 180%))
     brightness(calc(var(--header-glass-brightness, 0.94) * var(--bottom-glass-brightness-scale, 1)))
     contrast(var(--bottom-glass-contrast, 100%));
-  backdrop-filter: blur(var(--bottom-glass-blur, 22px))
+  backdrop-filter: blur(var(--bottom-glass-blur, 16px))
     saturate(var(--bottom-glass-saturation, 180%))
     brightness(calc(var(--header-glass-brightness, 0.94) * var(--bottom-glass-brightness-scale, 1)))
     contrast(var(--bottom-glass-contrast, 100%));
@@ -3859,7 +3859,7 @@ html[data-player-glass-split="true"]:not([data-chrome-style="classic"]):not(
         rgb(255 255 255) var(--player-glass-frost, 0%),
         var(--header-glass-surface-tint, var(--header-glass-tint))
       )
-      var(--player-glass-opacity, 52%),
+      var(--player-glass-opacity, 18%),
     transparent
   );
   background-image: linear-gradient(
@@ -3874,7 +3874,7 @@ html[data-player-glass-split="true"]:not([data-chrome-style="classic"]):not(
   border-top: 1px solid
     color-mix(
       in oklab,
-      var(--header-glass-border-tint) var(--player-glass-border, 32%),
+      var(--header-glass-border-tint) var(--player-glass-border, 26%),
       transparent
     );
   box-shadow:
@@ -3886,11 +3886,11 @@ html[data-player-glass-split="true"]:not([data-chrome-style="classic"]):not(
       rgb(
         0 0 0 / calc(var(--header-glass-shadow-alpha, 0.48) * 0.95 * var(--player-glass-sheen, 1))
       );
-  -webkit-backdrop-filter: blur(var(--player-glass-blur, 22px))
+  -webkit-backdrop-filter: blur(var(--player-glass-blur, 16px))
     saturate(var(--player-glass-saturation, 180%))
     brightness(calc(var(--header-glass-brightness, 0.94) * var(--player-glass-brightness-scale, 1)))
     contrast(var(--player-glass-contrast, 100%));
-  backdrop-filter: blur(var(--player-glass-blur, 22px))
+  backdrop-filter: blur(var(--player-glass-blur, 16px))
     saturate(var(--player-glass-saturation, 180%))
     brightness(calc(var(--header-glass-brightness, 0.94) * var(--player-glass-brightness-scale, 1)))
     contrast(var(--player-glass-contrast, 100%));
@@ -3990,7 +3990,7 @@ html[data-floating-mobile-chrome]:not([data-chrome-style="classic"])
   border: 1px solid
     color-mix(
       in oklab,
-      var(--header-glass-border-tint) var(--bottom-glass-border, 32%),
+      var(--header-glass-border-tint) var(--bottom-glass-border, 26%),
       transparent
     );
   background-color: color-mix(
@@ -4000,7 +4000,7 @@ html[data-floating-mobile-chrome]:not([data-chrome-style="classic"])
         rgb(255 255 255) var(--bottom-glass-frost, 0%),
         var(--header-glass-surface-tint, var(--header-glass-tint))
       )
-      var(--bottom-glass-opacity, 52%),
+      var(--bottom-glass-opacity, 18%),
     transparent
   );
   background-image: linear-gradient(
@@ -4036,11 +4036,11 @@ html[data-floating-mobile-chrome]:not([data-chrome-style="classic"])
       rgb(
         0 0 0 / calc(var(--header-glass-shadow-alpha, 0.48) * 0.55 * var(--bottom-glass-sheen, 1))
       );
-  -webkit-backdrop-filter: blur(var(--bottom-glass-blur, 22px))
+  -webkit-backdrop-filter: blur(var(--bottom-glass-blur, 16px))
     saturate(var(--bottom-glass-saturation, 180%))
     brightness(calc(var(--header-glass-brightness, 0.94) * var(--bottom-glass-brightness-scale, 1)))
     contrast(var(--bottom-glass-contrast, 100%));
-  backdrop-filter: blur(var(--bottom-glass-blur, 22px))
+  backdrop-filter: blur(var(--bottom-glass-blur, 16px))
     saturate(var(--bottom-glass-saturation, 180%))
     brightness(calc(var(--header-glass-brightness, 0.94) * var(--bottom-glass-brightness-scale, 1)))
     contrast(var(--bottom-glass-contrast, 100%));
@@ -4052,7 +4052,7 @@ html[data-floating-mobile-chrome]:not([data-chrome-style="classic"])
   border: 1px solid
     color-mix(
       in oklab,
-      var(--header-glass-border-tint) var(--player-glass-border, 32%),
+      var(--header-glass-border-tint) var(--player-glass-border, 26%),
       transparent
     );
   background-color: color-mix(
@@ -4062,7 +4062,7 @@ html[data-floating-mobile-chrome]:not([data-chrome-style="classic"])
         rgb(255 255 255) var(--player-glass-frost, 0%),
         var(--header-glass-surface-tint, var(--header-glass-tint))
       )
-      var(--player-glass-opacity, 52%),
+      var(--player-glass-opacity, 18%),
     transparent
   );
   background-image: linear-gradient(
@@ -4098,11 +4098,11 @@ html[data-floating-mobile-chrome]:not([data-chrome-style="classic"])
       rgb(
         0 0 0 / calc(var(--header-glass-shadow-alpha, 0.48) * 0.55 * var(--player-glass-sheen, 1))
       );
-  -webkit-backdrop-filter: blur(var(--player-glass-blur, 22px))
+  -webkit-backdrop-filter: blur(var(--player-glass-blur, 16px))
     saturate(var(--player-glass-saturation, 180%))
     brightness(calc(var(--header-glass-brightness, 0.94) * var(--player-glass-brightness-scale, 1)))
     contrast(var(--player-glass-contrast, 100%));
-  backdrop-filter: blur(var(--player-glass-blur, 22px))
+  backdrop-filter: blur(var(--player-glass-blur, 16px))
     saturate(var(--player-glass-saturation, 180%))
     brightness(calc(var(--header-glass-brightness, 0.94) * var(--player-glass-brightness-scale, 1)))
     contrast(var(--player-glass-contrast, 100%));
@@ -4362,6 +4362,36 @@ html[data-top-header-backdrop="hidden"] header[data-ambient-chrome="true"] {
   backdrop-filter: none;
 }
 
+html[data-top-header-backdrop="hidden"]
+  header[data-ambient-chrome="true"]
+  [data-header-brand-details="true"] {
+  opacity: calc(1 - var(--ambient-scroll-progress, 0));
+  will-change: opacity;
+}
+
+html[data-top-header-backdrop="hidden"]
+  header[data-ambient-chrome="true"]
+  [data-header-library-switcher="true"] {
+  transform: translate3d(
+    calc(var(--ambient-scroll-progress, 0) * var(--header-brand-shift, 0px)),
+    0,
+    0
+  );
+  will-change: transform;
+}
+
+html[data-top-header-backdrop]:not([data-top-header-backdrop="hidden"])
+  header[data-ambient-chrome="true"]
+  [data-header-brand-details="true"] {
+  opacity: 1;
+}
+
+html[data-top-header-backdrop]:not([data-top-header-backdrop="hidden"])
+  header[data-ambient-chrome="true"]
+  [data-header-library-switcher="true"] {
+  transform: none;
+}
+
 html[data-top-header-border="off"] header[data-ambient-chrome="true"] {
   border-bottom: 0;
 }
@@ -4448,6 +4478,26 @@ html[data-top-header-backdrop="translucent"][data-sticky-header-backdrop="transl
   box-shadow: none;
 }
 
+/* Fill the top-left corner above the desktop sidebar when the unified translucent header clears <header>'s own backdrop */
+@media (min-width: 768px) {
+  html[data-top-header-backdrop="translucent"][data-sticky-header-backdrop="translucent"]:has(
+      [data-sticky-page-header="true"]
+    )
+    [data-desktop-sidebar-sticky="true"]::before {
+    content: "";
+    position: absolute;
+    top: calc(-1 * var(--app-header-height, 65px));
+    left: 0;
+    right: -1px;
+    height: var(--app-header-height, 65px);
+    z-index: -1;
+    pointer-events: none;
+    background-color: color-mix(in oklab, var(--color-stone-950) 80%, transparent);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+  }
+}
+
 html[data-sticky-header-backdrop="hidden"]
   [data-sticky-page-header="true"]
   :is(
@@ -4530,6 +4580,75 @@ html[data-bottom-chrome="solid"]
   backdrop-filter: none;
 }
 
+/* Desktop sidebar right divider: extends from the top of the viewport to the bottom */
+@media (min-width: 768px) {
+  [data-desktop-sidebar-sticky="true"]::after {
+    content: "";
+    position: absolute;
+    top: calc(-1 * var(--app-header-height, 65px));
+    bottom: 0;
+    right: 0;
+    width: 1px;
+    pointer-events: none;
+    background-color: color-mix(in oklab, var(--color-stone-800) 80%, transparent);
+  }
+}
+
+/* Match desktop left sidebar surface to Translucent / Solid navigation chrome */
+html[data-bottom-chrome="classic"] [data-desktop-sidebar="true"],
+html[data-top-header-backdrop="translucent"] [data-desktop-sidebar="true"] {
+  background-color: color-mix(in oklab, var(--color-stone-950) 80%, transparent);
+  background-image: none;
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+}
+
+html[data-bottom-chrome="solid"] [data-desktop-sidebar="true"] {
+  background-color: var(--color-stone-950);
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html[data-bottom-chrome="solid"] [data-desktop-sidebar-sticky="true"]::after {
+  background-color: var(--color-stone-800);
+}
+
+@media (min-width: 768px) {
+  html[data-top-header-backdrop="solid"][data-bottom-chrome="solid"]:not(
+      [data-nav-menu-border="off"]
+    )
+    header[data-ambient-chrome="true"]::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(14rem - 1px);
+    width: 1px;
+    pointer-events: none;
+    background-color: var(--color-stone-800);
+    transition: left 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  html[data-top-header-backdrop="solid"][data-bottom-chrome="solid"]:not(
+      [data-nav-menu-border="off"]
+    )
+    header[data-ambient-chrome="true"][data-sidebar-collapsed="true"]::after {
+    left: calc(5rem - 1px);
+  }
+}
+
+html[data-nav-menu-border="off"] [data-desktop-sidebar-sticky="true"]::after {
+  display: none;
+}
+
+html[data-nav-menu-border="off"] [data-mobile-bottom-nav="true"],
+html[data-nav-menu-border="off"] [data-mobile-bottom-nav-surface="true"],
+html[data-nav-menu-border="off"] [data-mobile-dock-backdrop="true"] {
+  border-color: transparent !important;
+  border-top: 0 !important;
+}
+
 html[data-bottom-chrome] [data-mobile-bottom-nav-surface="true"]::after {
   display: none;
 }
@@ -4549,33 +4668,10 @@ html[data-player-shadow="off"] [data-mobile-dock-backdrop="true"] {
   box-shadow: none !important;
 }
 
-html[data-desktop-nav-backdrop="translucent"] [data-desktop-sidebar="true"] {
-  background-color: color-mix(in oklab, var(--color-stone-950) 80%, transparent);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-}
-
-html[data-desktop-nav-backdrop="solid"] [data-desktop-sidebar="true"] {
-  background-color: var(--color-stone-950);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-html[data-desktop-nav-backdrop="hidden"] [data-desktop-sidebar="true"] {
-  background-color: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-html[data-desktop-nav-border="off"] [data-desktop-sidebar="true"] {
-  border-right-color: transparent;
-}
-
-html[data-desktop-nav-shadow="on"] [data-desktop-sidebar="true"] {
-  box-shadow: 6px 0 22px -12px rgba(0, 0, 0, 0.45);
-}
-
 /* Smoothly fade sticky page header titles & non-interactive metadata as you scroll over content */
+html:not([data-chrome-style="classic"])
+  header[data-ambient-chrome="true"]
+  [data-header-brand-details="true"],
 html:not([data-chrome-style="classic"])
   [data-sticky-page-header="true"]
   [data-sticky-header-left="true"]
@@ -4583,6 +4679,17 @@ html:not([data-chrome-style="classic"])
 html:not([data-chrome-style="classic"]) [data-sticky-page-header="true"] h1:not(button *):not(a *) {
   opacity: calc(1 - var(--ambient-scroll-progress, 0));
   will-change: opacity;
+}
+
+html:not([data-chrome-style="classic"])
+  header[data-ambient-chrome="true"]
+  [data-header-library-switcher="true"] {
+  transform: translate3d(
+    calc(var(--ambient-scroll-progress, 0) * var(--header-brand-shift, 0px)),
+    0,
+    0
+  );
+  will-change: transform;
 }
 
 /* Let clicks/taps pass through the transparent sticky header shell & faded title while keeping controls interactive */

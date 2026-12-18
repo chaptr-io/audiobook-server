@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  applyChromeStyleDefaults,
   buildThemeStyleCssVars,
+  DEFAULT_CLASSIC_CHROME_STYLE,
+  DEFAULT_GLASS_CHROME_STYLE,
   DEFAULT_THEME_STYLE,
   getThemeStyleSummary,
   getThemeStyleSummaryParts,
   isDefaultThemeStyle,
+  matchesChromeStyleDefaults,
   normalizeThemeStyle,
   normalizeThemeStyleOverride,
   resolveEffectiveThemeStyle,
@@ -57,9 +61,6 @@ describe('theme surface & elevation style helpers', () => {
       classicPlayerBackdrop: 'translucent',
       playerShadow: true,
       classicBottomBackdrop: 'translucent',
-      classicDesktopNavBackdrop: 'hidden',
-      classicDesktopNavBorder: true,
-      classicDesktopNavShadow: false,
       headerGlassOpacity: 18,
       headerGlassBlur: 16,
       headerGlassBorder: 26,
@@ -70,18 +71,18 @@ describe('theme surface & elevation style helpers', () => {
       headerGlassBrightness: 100,
       headerGlassContrast: 100,
       headerGlassPill: true,
-      bottomGlassOpacity: 52,
-      bottomGlassBlur: 22,
-      bottomGlassBorder: 32,
+      bottomGlassOpacity: 18,
+      bottomGlassBlur: 16,
+      bottomGlassBorder: 26,
       bottomGlassSheen: 100,
       bottomGlassSaturation: 180,
       bottomGlassFrost: 0,
       bottomGlassNoise: 0,
       bottomGlassBrightness: 100,
       bottomGlassContrast: 100,
-      playerGlassOpacity: 52,
-      playerGlassBlur: 22,
-      playerGlassBorder: 32,
+      playerGlassOpacity: 18,
+      playerGlassBlur: 16,
+      playerGlassBorder: 26,
       playerGlassSheen: 100,
       playerGlassSaturation: 180,
       playerGlassFrost: 0,
@@ -273,9 +274,6 @@ describe('theme surface & elevation style helpers', () => {
       playerChromeStyle: 'solid',
       playerShadow: false,
       bottomChromeStyle: 'classic',
-      classicDesktopNavBackdrop: 'solid',
-      classicDesktopNavBorder: false,
-      classicDesktopNavShadow: true,
     });
     expect(mixed.headerChromeStyle).toBe('classic');
     expect(mixed.classicTopHeaderBackdrop).toBe('hidden');
@@ -287,9 +285,6 @@ describe('theme surface & elevation style helpers', () => {
     expect(mixed.classicPlayerBackdrop).toBe('solid');
     expect(mixed.playerShadow).toBe(false);
     expect(mixed.bottomChromeStyle).toBe('classic');
-    expect(mixed.classicDesktopNavBackdrop).toBe('solid');
-    expect(mixed.classicDesktopNavBorder).toBe(false);
-    expect(mixed.classicDesktopNavShadow).toBe(true);
 
     expect(normalizeThemeStyleOverride({ playerChromeStyle: 'neon' })).toBeUndefined();
     expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicBottomBackdrop: 'solid' })).toBe(
@@ -305,14 +300,86 @@ describe('theme surface & elevation style helpers', () => {
       false
     );
     expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, playerShadow: false })).toBe(false);
-    expect(
-      isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicDesktopNavBackdrop: 'solid' })
-    ).toBe(false);
-    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicDesktopNavBorder: false })).toBe(
-      false
+  });
+
+  test('applies and matches built-in Glass and Classic Chrome Style defaults while preserving non-chrome settings', () => {
+    const customized = {
+      ...DEFAULT_THEME_STYLE,
+      borders: 'minimal' as const,
+      shadows: 'dramatic' as const,
+      radius: 'rounded' as const,
+      chameleonMode: 'accent' as const,
+      circadianEnabled: true,
+      headerChromeStyle: 'classic' as const,
+      playerChromeStyle: 'glass' as const,
+      bottomChromeStyle: 'classic' as const,
+      classicTopHeaderBackdrop: 'hidden' as const,
+      classicPlayerBackdrop: 'solid' as const,
+      headerGlassOpacity: 44,
+      playerGlassBlur: 32,
+      bottomGlassNoise: 25,
+      floatingMobileChrome: true,
+      floatingMobileChromeShape: 'squircle' as const,
+    };
+
+    expect(matchesChromeStyleDefaults(customized, 'glass')).toBe(false);
+    expect(matchesChromeStyleDefaults(customized, 'classic')).toBe(false);
+
+    const glassApplied = applyChromeStyleDefaults(customized, 'glass');
+    expect(glassApplied.chromeStyle).toBe('glass');
+    expect(glassApplied.headerChromeStyle).toBe('glass');
+    expect(glassApplied.playerChromeStyle).toBe('glass');
+    expect(glassApplied.bottomChromeStyle).toBe('glass');
+    expect(glassApplied.headerGlassOpacity).toBe(DEFAULT_GLASS_CHROME_STYLE.headerGlassOpacity);
+    expect(glassApplied.playerGlassBlur).toBe(DEFAULT_GLASS_CHROME_STYLE.playerGlassBlur);
+    expect(glassApplied.bottomGlassNoise).toBe(DEFAULT_GLASS_CHROME_STYLE.bottomGlassNoise);
+    expect(glassApplied.floatingMobileChrome).toBe(false);
+    expect(glassApplied.borders).toBe('minimal');
+    expect(glassApplied.shadows).toBe('dramatic');
+    expect(glassApplied.radius).toBe('rounded');
+    expect(glassApplied.chameleonMode).toBe('accent');
+    expect(glassApplied.circadianEnabled).toBe(true);
+    expect(matchesChromeStyleDefaults(glassApplied, 'glass')).toBe(true);
+    expect(matchesChromeStyleDefaults(glassApplied, 'classic')).toBe(false);
+
+    const classicApplied = applyChromeStyleDefaults(customized, 'classic');
+    expect(classicApplied.chromeStyle).toBe('classic');
+    expect(classicApplied.headerChromeStyle).toBe('classic');
+    expect(classicApplied.playerChromeStyle).toBe('classic');
+    expect(classicApplied.bottomChromeStyle).toBe('classic');
+    expect(classicApplied.classicTopHeaderBackdrop).toBe(
+      DEFAULT_CLASSIC_CHROME_STYLE.classicTopHeaderBackdrop
     );
-    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicDesktopNavShadow: true })).toBe(
-      false
+    expect(classicApplied.classicPlayerBackdrop).toBe(
+      DEFAULT_CLASSIC_CHROME_STYLE.classicPlayerBackdrop
     );
+    expect(classicApplied.floatingMobileChrome).toBe(false);
+    expect(classicApplied.borders).toBe('minimal');
+    expect(classicApplied.shadows).toBe('dramatic');
+    expect(classicApplied.radius).toBe('rounded');
+    expect(classicApplied.chameleonMode).toBe('accent');
+    expect(classicApplied.circadianEnabled).toBe(true);
+    expect(matchesChromeStyleDefaults(classicApplied, 'classic')).toBe(true);
+    expect(matchesChromeStyleDefaults(classicApplied, 'classic-solid')).toBe(false);
+    expect(matchesChromeStyleDefaults(classicApplied, 'glass')).toBe(false);
+
+    const classicSolidApplied = applyChromeStyleDefaults(customized, 'classic-solid');
+    expect(classicSolidApplied.chromeStyle).toBe('classic');
+    expect(classicSolidApplied.headerChromeStyle).toBe('classic');
+    expect(classicSolidApplied.playerChromeStyle).toBe('classic');
+    expect(classicSolidApplied.bottomChromeStyle).toBe('classic');
+    expect(classicSolidApplied.classicTopHeaderBackdrop).toBe('solid');
+    expect(classicSolidApplied.classicStickyHeaderBackdrop).toBe('solid');
+    expect(classicSolidApplied.classicPlayerBackdrop).toBe('solid');
+    expect(classicSolidApplied.classicBottomBackdrop).toBe('solid');
+    expect(classicSolidApplied.floatingMobileChrome).toBe(false);
+    expect(classicSolidApplied.borders).toBe('minimal');
+    expect(classicSolidApplied.shadows).toBe('dramatic');
+    expect(classicSolidApplied.radius).toBe('rounded');
+    expect(classicSolidApplied.chameleonMode).toBe('accent');
+    expect(classicSolidApplied.circadianEnabled).toBe(true);
+    expect(matchesChromeStyleDefaults(classicSolidApplied, 'classic-solid')).toBe(true);
+    expect(matchesChromeStyleDefaults(classicSolidApplied, 'classic')).toBe(false);
+    expect(matchesChromeStyleDefaults(classicSolidApplied, 'glass')).toBe(false);
   });
 });

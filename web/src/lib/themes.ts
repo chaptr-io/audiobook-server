@@ -964,23 +964,14 @@ export function applyVisualTheme(
     }
     if (effectiveStyle.bottomChromeStyle === 'glass') {
       delete root.dataset.bottomChrome;
-      delete root.dataset.desktopNavBackdrop;
-      delete root.dataset.desktopNavBorder;
-      delete root.dataset.desktopNavShadow;
     } else {
       root.dataset.bottomChrome =
         effectiveStyle.classicBottomBackdrop === 'solid' ? 'solid' : 'classic';
-      root.dataset.desktopNavBackdrop = effectiveStyle.classicDesktopNavBackdrop;
-      if (effectiveStyle.classicDesktopNavBorder) {
-        delete root.dataset.desktopNavBorder;
-      } else {
-        root.dataset.desktopNavBorder = 'off';
-      }
-      if (effectiveStyle.classicDesktopNavShadow) {
-        root.dataset.desktopNavShadow = 'on';
-      } else {
-        delete root.dataset.desktopNavShadow;
-      }
+    }
+    if (effectiveStyle.navMenuBorder) {
+      delete root.dataset.navMenuBorder;
+    } else {
+      root.dataset.navMenuBorder = 'off';
     }
 
     if (effectiveStyle.headerGlassPill) {

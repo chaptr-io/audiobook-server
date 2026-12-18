@@ -33,8 +33,7 @@ export interface GlassFinishPreset {
   id: GlassFinishPresetId;
   label: string;
   hint: string;
-  header: GlassSlidersConfig;
-  surface: GlassSlidersConfig;
+  values: GlassSlidersConfig;
 }
 
 export const GLASS_FINISH_PRESETS: ReadonlyArray<GlassFinishPreset> = [
@@ -42,21 +41,10 @@ export const GLASS_FINISH_PRESETS: ReadonlyArray<GlassFinishPreset> = [
     id: 'liquid',
     label: 'Liquid',
     hint: 'Glossy, vivid Apple Liquid Glass with crisp specular sheen',
-    header: {
+    values: {
       opacity: 18,
       blur: 16,
       border: 26,
-      sheen: 100,
-      saturation: 180,
-      frost: 0,
-      noise: 0,
-      brightness: 100,
-      contrast: 100,
-    },
-    surface: {
-      opacity: 52,
-      blur: 22,
-      border: 32,
       sheen: 100,
       saturation: 180,
       frost: 0,
@@ -69,7 +57,7 @@ export const GLASS_FINISH_PRESETS: ReadonlyArray<GlassFinishPreset> = [
     id: 'frosted',
     label: 'Frosted',
     hint: 'Milky etched glass with heavy blur, micro-grain, and soft contrast',
-    header: {
+    values: {
       opacity: 36,
       blur: 36,
       border: 34,
@@ -80,23 +68,12 @@ export const GLASS_FINISH_PRESETS: ReadonlyArray<GlassFinishPreset> = [
       brightness: 110,
       contrast: 85,
     },
-    surface: {
-      opacity: 58,
-      blur: 42,
-      border: 38,
-      sheen: 45,
-      saturation: 80,
-      frost: 30,
-      noise: 50,
-      brightness: 110,
-      contrast: 85,
-    },
   },
   {
     id: 'smoked',
     label: 'Smoked',
     hint: 'Darkened tinted glass with subdued highlights and soft grain',
-    header: {
+    values: {
       opacity: 56,
       blur: 28,
       border: 22,
@@ -107,23 +84,12 @@ export const GLASS_FINISH_PRESETS: ReadonlyArray<GlassFinishPreset> = [
       brightness: 80,
       contrast: 95,
     },
-    surface: {
-      opacity: 72,
-      blur: 32,
-      border: 26,
-      sheen: 35,
-      saturation: 90,
-      frost: 0,
-      noise: 25,
-      brightness: 80,
-      contrast: 95,
-    },
   },
   {
     id: 'clear',
     label: 'Clear',
     hint: 'Minimal ultra-transparent glass with crisp edges',
-    header: {
+    values: {
       opacity: 8,
       blur: 10,
       border: 36,
@@ -134,26 +100,12 @@ export const GLASS_FINISH_PRESETS: ReadonlyArray<GlassFinishPreset> = [
       brightness: 100,
       contrast: 100,
     },
-    surface: {
-      opacity: 20,
-      blur: 12,
-      border: 38,
-      sheen: 120,
-      saturation: 140,
-      frost: 0,
-      noise: 0,
-      brightness: 100,
-      contrast: 100,
-    },
   },
 ];
 
-export function matchGlassFinishPreset(
-  values: GlassSlidersConfig,
-  scope: 'header' | 'surface'
-): GlassFinishPresetId | null {
+export function matchGlassFinishPreset(values: GlassSlidersConfig): GlassFinishPresetId | null {
   for (const preset of GLASS_FINISH_PRESETS) {
-    const target = scope === 'header' ? preset.header : preset.surface;
+    const target = preset.values;
     if (
       values.opacity === target.opacity &&
       values.blur === target.blur &&
@@ -211,9 +163,7 @@ export interface ThemeStyleSettings {
   classicPlayerBackdrop: BarBackdropMode;
   playerShadow: boolean;
   classicBottomBackdrop: BarBackdropMode;
-  classicDesktopNavBackdrop: HeaderBackdropMode;
-  classicDesktopNavBorder: boolean;
-  classicDesktopNavShadow: boolean;
+  navMenuBorder: boolean;
   headerGlassOpacity: number;
   headerGlassBlur: number;
   headerGlassBorder: number;
@@ -283,9 +233,7 @@ export const DEFAULT_THEME_STYLE: ThemeStyleSettings = {
   classicPlayerBackdrop: 'translucent',
   playerShadow: true,
   classicBottomBackdrop: 'translucent',
-  classicDesktopNavBackdrop: 'hidden',
-  classicDesktopNavBorder: true,
-  classicDesktopNavShadow: false,
+  navMenuBorder: true,
   headerGlassOpacity: 18,
   headerGlassBlur: 16,
   headerGlassBorder: 26,
@@ -296,18 +244,18 @@ export const DEFAULT_THEME_STYLE: ThemeStyleSettings = {
   headerGlassBrightness: 100,
   headerGlassContrast: 100,
   headerGlassPill: true,
-  bottomGlassOpacity: 52,
-  bottomGlassBlur: 22,
-  bottomGlassBorder: 32,
+  bottomGlassOpacity: 18,
+  bottomGlassBlur: 16,
+  bottomGlassBorder: 26,
   bottomGlassSheen: 100,
   bottomGlassSaturation: 180,
   bottomGlassFrost: 0,
   bottomGlassNoise: 0,
   bottomGlassBrightness: 100,
   bottomGlassContrast: 100,
-  playerGlassOpacity: 52,
-  playerGlassBlur: 22,
-  playerGlassBorder: 32,
+  playerGlassOpacity: 18,
+  playerGlassBlur: 16,
+  playerGlassBorder: 26,
   playerGlassSheen: 100,
   playerGlassSaturation: 180,
   playerGlassFrost: 0,
@@ -326,6 +274,200 @@ export const DEFAULT_THEME_STYLE: ThemeStyleSettings = {
   circadianDayStartHour: 7,
   circadianNightStartHour: 19,
 };
+
+export type ChromeStyleSettingKey =
+  | 'chromeStyle'
+  | 'headerChromeStyle'
+  | 'playerChromeStyle'
+  | 'bottomChromeStyle'
+  | 'classicTopHeaderBackdrop'
+  | 'classicTopHeaderBorder'
+  | 'classicStickyHeaderBackdrop'
+  | 'classicStickyHeaderBorder'
+  | 'classicStickyHeaderShadow'
+  | 'classicPlayerBackdrop'
+  | 'playerShadow'
+  | 'classicBottomBackdrop'
+  | 'navMenuBorder'
+  | 'headerGlassOpacity'
+  | 'headerGlassBlur'
+  | 'headerGlassBorder'
+  | 'headerGlassSheen'
+  | 'headerGlassSaturation'
+  | 'headerGlassFrost'
+  | 'headerGlassNoise'
+  | 'headerGlassBrightness'
+  | 'headerGlassContrast'
+  | 'headerGlassPill'
+  | 'bottomGlassOpacity'
+  | 'bottomGlassBlur'
+  | 'bottomGlassBorder'
+  | 'bottomGlassSheen'
+  | 'bottomGlassSaturation'
+  | 'bottomGlassFrost'
+  | 'bottomGlassNoise'
+  | 'bottomGlassBrightness'
+  | 'bottomGlassContrast'
+  | 'playerGlassOpacity'
+  | 'playerGlassBlur'
+  | 'playerGlassBorder'
+  | 'playerGlassSheen'
+  | 'playerGlassSaturation'
+  | 'playerGlassFrost'
+  | 'playerGlassNoise'
+  | 'playerGlassBrightness'
+  | 'playerGlassContrast'
+  | 'floatingMobileChrome'
+  | 'floatingMobileChromeShape'
+  | 'floatingMobileChromeCompact';
+
+export type ChromeStyleSettings = Pick<ThemeStyleSettings, ChromeStyleSettingKey>;
+
+const CHROME_STYLE_SETTING_KEYS: ReadonlyArray<ChromeStyleSettingKey> = [
+  'chromeStyle',
+  'headerChromeStyle',
+  'playerChromeStyle',
+  'bottomChromeStyle',
+  'classicTopHeaderBackdrop',
+  'classicTopHeaderBorder',
+  'classicStickyHeaderBackdrop',
+  'classicStickyHeaderBorder',
+  'classicStickyHeaderShadow',
+  'classicPlayerBackdrop',
+  'playerShadow',
+  'classicBottomBackdrop',
+  'navMenuBorder',
+  'headerGlassOpacity',
+  'headerGlassBlur',
+  'headerGlassBorder',
+  'headerGlassSheen',
+  'headerGlassSaturation',
+  'headerGlassFrost',
+  'headerGlassNoise',
+  'headerGlassBrightness',
+  'headerGlassContrast',
+  'headerGlassPill',
+  'bottomGlassOpacity',
+  'bottomGlassBlur',
+  'bottomGlassBorder',
+  'bottomGlassSheen',
+  'bottomGlassSaturation',
+  'bottomGlassFrost',
+  'bottomGlassNoise',
+  'bottomGlassBrightness',
+  'bottomGlassContrast',
+  'playerGlassOpacity',
+  'playerGlassBlur',
+  'playerGlassBorder',
+  'playerGlassSheen',
+  'playerGlassSaturation',
+  'playerGlassFrost',
+  'playerGlassNoise',
+  'playerGlassBrightness',
+  'playerGlassContrast',
+  'floatingMobileChrome',
+  'floatingMobileChromeShape',
+  'floatingMobileChromeCompact',
+];
+
+function pickChromeStyleSettings(source: ThemeStyleSettings): ChromeStyleSettings {
+  return {
+    chromeStyle: source.chromeStyle,
+    headerChromeStyle: source.headerChromeStyle,
+    playerChromeStyle: source.playerChromeStyle,
+    bottomChromeStyle: source.bottomChromeStyle,
+    classicTopHeaderBackdrop: source.classicTopHeaderBackdrop,
+    classicTopHeaderBorder: source.classicTopHeaderBorder,
+    classicStickyHeaderBackdrop: source.classicStickyHeaderBackdrop,
+    classicStickyHeaderBorder: source.classicStickyHeaderBorder,
+    classicStickyHeaderShadow: source.classicStickyHeaderShadow,
+    classicPlayerBackdrop: source.classicPlayerBackdrop,
+    playerShadow: source.playerShadow,
+    classicBottomBackdrop: source.classicBottomBackdrop,
+    navMenuBorder: source.navMenuBorder,
+    headerGlassOpacity: source.headerGlassOpacity,
+    headerGlassBlur: source.headerGlassBlur,
+    headerGlassBorder: source.headerGlassBorder,
+    headerGlassSheen: source.headerGlassSheen,
+    headerGlassSaturation: source.headerGlassSaturation,
+    headerGlassFrost: source.headerGlassFrost,
+    headerGlassNoise: source.headerGlassNoise,
+    headerGlassBrightness: source.headerGlassBrightness,
+    headerGlassContrast: source.headerGlassContrast,
+    headerGlassPill: source.headerGlassPill,
+    bottomGlassOpacity: source.bottomGlassOpacity,
+    bottomGlassBlur: source.bottomGlassBlur,
+    bottomGlassBorder: source.bottomGlassBorder,
+    bottomGlassSheen: source.bottomGlassSheen,
+    bottomGlassSaturation: source.bottomGlassSaturation,
+    bottomGlassFrost: source.bottomGlassFrost,
+    bottomGlassNoise: source.bottomGlassNoise,
+    bottomGlassBrightness: source.bottomGlassBrightness,
+    bottomGlassContrast: source.bottomGlassContrast,
+    playerGlassOpacity: source.playerGlassOpacity,
+    playerGlassBlur: source.playerGlassBlur,
+    playerGlassBorder: source.playerGlassBorder,
+    playerGlassSheen: source.playerGlassSheen,
+    playerGlassSaturation: source.playerGlassSaturation,
+    playerGlassFrost: source.playerGlassFrost,
+    playerGlassNoise: source.playerGlassNoise,
+    playerGlassBrightness: source.playerGlassBrightness,
+    playerGlassContrast: source.playerGlassContrast,
+    floatingMobileChrome: source.floatingMobileChrome,
+    floatingMobileChromeShape: source.floatingMobileChromeShape,
+    floatingMobileChromeCompact: source.floatingMobileChromeCompact,
+  };
+}
+
+export const DEFAULT_GLASS_CHROME_STYLE: ChromeStyleSettings = {
+  ...pickChromeStyleSettings(DEFAULT_THEME_STYLE),
+  chromeStyle: 'glass',
+  headerChromeStyle: 'glass',
+  playerChromeStyle: 'glass',
+  bottomChromeStyle: 'glass',
+};
+
+export const DEFAULT_CLASSIC_CHROME_STYLE: ChromeStyleSettings = {
+  ...pickChromeStyleSettings(DEFAULT_THEME_STYLE),
+  chromeStyle: 'classic',
+  headerChromeStyle: 'classic',
+  playerChromeStyle: 'classic',
+  bottomChromeStyle: 'classic',
+};
+
+export const DEFAULT_CLASSIC_SOLID_CHROME_STYLE: ChromeStyleSettings = {
+  ...DEFAULT_CLASSIC_CHROME_STYLE,
+  classicTopHeaderBackdrop: 'solid',
+  classicStickyHeaderBackdrop: 'solid',
+  classicPlayerBackdrop: 'solid',
+  classicBottomBackdrop: 'solid',
+};
+
+export type ChromeStyleDefaultsPreset = 'glass' | 'classic' | 'classic-solid';
+
+export function getChromeStyleDefaults(preset: ChromeStyleDefaultsPreset): ChromeStyleSettings {
+  if (preset === 'classic-solid') return DEFAULT_CLASSIC_SOLID_CHROME_STYLE;
+  if (preset === 'classic') return DEFAULT_CLASSIC_CHROME_STYLE;
+  return DEFAULT_GLASS_CHROME_STYLE;
+}
+
+export function applyChromeStyleDefaults(
+  current: ThemeStyleSettings,
+  preset: ChromeStyleDefaultsPreset
+): ThemeStyleSettings {
+  return {
+    ...current,
+    ...getChromeStyleDefaults(preset),
+  };
+}
+
+export function matchesChromeStyleDefaults(
+  current: ThemeStyleSettings,
+  preset: ChromeStyleDefaultsPreset
+): boolean {
+  const target = getChromeStyleDefaults(preset);
+  return CHROME_STYLE_SETTING_KEYS.every((key) => current[key] === target[key]);
+}
 
 export const BORDER_PRESET_STRENGTH: Record<BorderStylePreset, number> = {
   none: 0,
@@ -492,14 +634,8 @@ export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | 
   if (isValidBarBackdropMode(obj.classicBottomBackdrop)) {
     out.classicBottomBackdrop = obj.classicBottomBackdrop;
   }
-  if (isValidHeaderBackdropMode(obj.classicDesktopNavBackdrop)) {
-    out.classicDesktopNavBackdrop = obj.classicDesktopNavBackdrop;
-  }
-  if (typeof obj.classicDesktopNavBorder === 'boolean') {
-    out.classicDesktopNavBorder = obj.classicDesktopNavBorder;
-  }
-  if (typeof obj.classicDesktopNavShadow === 'boolean') {
-    out.classicDesktopNavShadow = obj.classicDesktopNavShadow;
+  if (typeof obj.navMenuBorder === 'boolean') {
+    out.navMenuBorder = obj.navMenuBorder;
   }
   if (typeof obj.headerGlassOpacity === 'number' && Number.isFinite(obj.headerGlassOpacity)) {
     out.headerGlassOpacity = Math.max(0, Math.min(100, Math.round(obj.headerGlassOpacity)));
@@ -696,9 +832,7 @@ export function isDefaultThemeStyle(style: ThemeStyleSettings): boolean {
     style.classicPlayerBackdrop === DEFAULT_THEME_STYLE.classicPlayerBackdrop &&
     style.playerShadow === DEFAULT_THEME_STYLE.playerShadow &&
     style.classicBottomBackdrop === DEFAULT_THEME_STYLE.classicBottomBackdrop &&
-    style.classicDesktopNavBackdrop === DEFAULT_THEME_STYLE.classicDesktopNavBackdrop &&
-    style.classicDesktopNavBorder === DEFAULT_THEME_STYLE.classicDesktopNavBorder &&
-    style.classicDesktopNavShadow === DEFAULT_THEME_STYLE.classicDesktopNavShadow &&
+    style.navMenuBorder === DEFAULT_THEME_STYLE.navMenuBorder &&
     style.headerGlassOpacity === DEFAULT_THEME_STYLE.headerGlassOpacity &&
     style.headerGlassBlur === DEFAULT_THEME_STYLE.headerGlassBlur &&
     style.headerGlassBorder === DEFAULT_THEME_STYLE.headerGlassBorder &&

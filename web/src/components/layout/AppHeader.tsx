@@ -1,5 +1,5 @@
 import { ArrowLeft, Headphones, Palette, Search, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useHeaderBackState } from '../../context/HeaderBackContext';
 import { WEB_APP_VERSION } from '../../lib/app-version';
@@ -18,6 +18,7 @@ import { type SwitchableAccount, UserMenu } from './UserMenu';
 export interface AppHeaderProps {
   homePath: string;
   pathname: string;
+  sidebarCollapsed?: boolean;
   liveConnected: boolean;
   libraries: LibrarySummary[];
   activeLibrary: LibrarySummary | null;
@@ -63,6 +64,7 @@ export interface AppHeaderProps {
 export function AppHeader({
   homePath,
   pathname,
+  sidebarCollapsed = false,
   liveConnected,
   libraries,
   activeLibrary,
@@ -105,8 +107,32 @@ export function AppHeader({
   tasksSlot,
 }: AppHeaderProps) {
   const headerBack = useHeaderBackState();
+  const brandDetailsRef = useRef<HTMLDivElement>(null);
+  const [brandShiftPx, setBrandShiftPx] = useState(0);
+
+  useEffect(() => {
+    const el = brandDetailsRef.current;
+    if (!el) return;
+    const update = () => {
+      const width = el.getBoundingClientRect().width;
+      // Include gap-2.5 (10px) between the home/back icon and brandDetails
+      setBrandShiftPx(width > 0 ? Math.round(width + 10) : 0);
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [headerBack]);
+
   const brandDetails = (
-    <div className="hidden sm:block">
+    <div
+      ref={brandDetailsRef}
+      data-header-brand-details="true"
+      className={`hidden transition-[margin] duration-200 sm:block ${
+        sidebarCollapsed ? 'md:ml-[34px] lg:ml-[42px]' : ''
+      }`}
+    >
       <div className="flex items-center gap-2">
         <h1 className="text-base font-bold tracking-tight text-stone-100">Audiobook Server</h1>
         <span
@@ -122,7 +148,8 @@ export function AppHeader({
   return (
     <header
       data-ambient-chrome="true"
-      className="bg-transparent"
+      data-sidebar-collapsed={sidebarCollapsed ? 'true' : 'false'}
+      className="relative bg-transparent"
       style={{ paddingTop: 'var(--safe-inset-top)' }}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2.5 px-4 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
@@ -170,15 +197,25 @@ export function AppHeader({
             </Link>
           )}
 
-          <LibrarySwitcher
-            libraries={libraries}
-            activeLibrary={activeLibrary}
-            isAdmin={isAdmin}
-            scanningLibraryIds={scanningLibraryIds}
-            onSelect={onSelectLibrary}
-            onManageLibraries={onManageLibraries}
-            onAddLibrary={onAddLibrary}
-          />
+          <div
+            data-header-library-switcher="true"
+            className="relative z-10"
+            style={
+              brandShiftPx > 0
+                ? ({ '--header-brand-shift': `-${brandShiftPx}px` } as CSSProperties)
+                : undefined
+            }
+          >
+            <LibrarySwitcher
+              libraries={libraries}
+              activeLibrary={activeLibrary}
+              isAdmin={isAdmin}
+              scanningLibraryIds={scanningLibraryIds}
+              onSelect={onSelectLibrary}
+              onManageLibraries={onManageLibraries}
+              onAddLibrary={onAddLibrary}
+            />
+          </div>
         </div>
 
         {/* Global search bar */}
@@ -238,7 +275,7 @@ export function AppHeader({
                     : `Android app v${nativeAppVersion} — view changelog`
               }
               aria-label={`Android app version ${nativeAppVersion}, view changelog`}
-              className={`relative hidden h-7 items-center gap-1.5 rounded-lg border px-2 font-mono text-[11px] font-medium transition sm:inline-flex ${
+              className={`relative hidden h-9 items-center gap-1.5 rounded-xl border px-2.5 font-mono text-xs font-medium transition sm:inline-flex ${
                 pathname === '/changelog'
                   ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
                   : 'border-stone-800 bg-stone-900/90 text-stone-400 hover:border-amber-500/40 hover:text-amber-300'
@@ -262,7 +299,7 @@ export function AppHeader({
                   ? `Web app version ${WEB_APP_VERSION}, version ${latestWebVersion} available, view changelog`
                   : `Web app version ${WEB_APP_VERSION}, view changelog`
               }
-              className={`relative hidden h-7 items-center gap-1.5 rounded-lg border px-2 font-mono text-[11px] font-medium transition sm:inline-flex ${
+              className={`relative hidden h-9 items-center gap-1.5 rounded-xl border px-2.5 font-mono text-xs font-medium transition sm:inline-flex ${
                 pathname === '/changelog'
                   ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
                   : 'border-stone-800 bg-stone-900/90 text-stone-400 hover:border-amber-500/40 hover:text-amber-300'
@@ -278,13 +315,13 @@ export function AppHeader({
             to="/themes"
             title="Themes"
             aria-label="Open Themes"
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition sm:h-7 sm:w-7 sm:rounded-lg ${
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition ${
               pathname === '/themes'
                 ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
                 : 'border-stone-800 bg-stone-900/90 text-stone-300 hover:border-amber-500/40 hover:text-amber-300 sm:text-stone-400'
             }`}
           >
-            <Palette className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
+            <Palette className="h-4 w-4 shrink-0" />
           </Link>
           {tasksSlot}
 

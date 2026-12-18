@@ -910,6 +910,7 @@ function LibraryWorkspace() {
             <AppHeader
               homePath={paths.home}
               pathname={location.pathname}
+              sidebarCollapsed={sidebarCollapsed}
               liveConnected={liveConnected}
               libraries={libraries}
               activeLibrary={activeLibrary}

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { DEFAULT_THEME_STYLE } from '../src/lib/theme-style';
+import { ChromeStyleControls } from '../src/components/settings/ChromeStyleControls';
+import { applyChromeStyleDefaults, DEFAULT_THEME_STYLE } from '../src/lib/theme-style';
 import { DEFAULT_VISUAL_THEME } from '../src/lib/themes';
 import { ThemesPage } from '../src/pages/ThemesPage';
 
@@ -43,5 +44,25 @@ describe('ThemesPage', () => {
     expect(html).not.toContain('aria-label="Unlock Surface &amp; Style"');
     expect(html).not.toContain('aria-label="Unlock Color Theme"');
     expect(html).toContain('aria-expanded="false"');
+  });
+
+  it('renders Glass, Classic, and Classic Solid default buttons in ChromeStyleControls', () => {
+    const glassHtml = renderToStaticMarkup(
+      <ChromeStyleControls idPrefix="test" value={DEFAULT_THEME_STYLE} onChange={() => {}} />
+    );
+    expect(glassHtml).toContain('Glass Defaults');
+    expect(glassHtml).toContain('Classic Defaults');
+    expect(glassHtml).toContain('Classic Solid Defaults');
+
+    const classicSolidHtml = renderToStaticMarkup(
+      <ChromeStyleControls
+        idPrefix="test"
+        value={applyChromeStyleDefaults(DEFAULT_THEME_STYLE, 'classic-solid')}
+        onChange={() => {}}
+      />
+    );
+    expect(classicSolidHtml).toContain('Glass Defaults');
+    expect(classicSolidHtml).toContain('Classic Defaults');
+    expect(classicSolidHtml).toContain('Classic Solid Defaults');
   });
 });

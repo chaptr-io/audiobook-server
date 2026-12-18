@@ -1,12 +1,14 @@
 import { RotateCcw } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import {
+  applyChromeStyleDefaults,
   type BarBackdropMode,
   DEFAULT_THEME_STYLE,
   type FloatingMobileChromeShape,
   GLASS_FINISH_PRESETS,
   type GlassSlidersConfig,
   type HeaderBackdropMode,
+  matchesChromeStyleDefaults,
   matchGlassFinishPreset,
   type SectionChromeStyle,
   type ThemeStyleSettings,
@@ -131,19 +133,12 @@ function SliderResetButton({
 interface GlassSlidersGridProps {
   idPrefix: string;
   scopeLabel: string;
-  presetScope: 'header' | 'surface';
   values: GlassSlidersConfig;
   onChange: (patch: Partial<GlassSlidersConfig>, immediate?: boolean) => void;
 }
 
-function GlassSlidersGrid({
-  idPrefix,
-  scopeLabel,
-  presetScope,
-  values,
-  onChange,
-}: GlassSlidersGridProps) {
-  const activePreset = matchGlassFinishPreset(values, presetScope);
+function GlassSlidersGrid({ idPrefix, scopeLabel, values, onChange }: GlassSlidersGridProps) {
+  const activePreset = matchGlassFinishPreset(values);
 
   return (
     <div className="space-y-3">
@@ -157,7 +152,6 @@ function GlassSlidersGrid({
         >
           {GLASS_FINISH_PRESETS.map((preset) => {
             const active = activePreset === preset.id;
-            const target = presetScope === 'header' ? preset.header : preset.surface;
             return (
               <button
                 key={preset.id}
@@ -165,7 +159,7 @@ function GlassSlidersGrid({
                 role="radio"
                 aria-checked={active}
                 title={preset.hint}
-                onClick={() => onChange({ ...target }, true)}
+                onClick={() => onChange({ ...preset.values }, true)}
                 className={`cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                   active
                     ? 'bg-amber-500/20 text-amber-300'
@@ -486,6 +480,10 @@ export function ChromeStyleControls({
       ? value.headerChromeStyle
       : null;
 
+  const isGlassDefaults = matchesChromeStyleDefaults(value, 'glass');
+  const isClassicDefaults = matchesChromeStyleDefaults(value, 'classic');
+  const isClassicSolidDefaults = matchesChromeStyleDefaults(value, 'classic-solid');
+
   const updateSectionStyle = (
     patch: Partial<
       Pick<ThemeStyleSettings, 'headerChromeStyle' | 'playerChromeStyle' | 'bottomChromeStyle'>
@@ -542,42 +540,94 @@ export function ChromeStyleControls({
   return (
     <div className={compact ? 'space-y-3' : 'space-y-3.5'}>
       {/* Quick-set Chrome mode preset */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
-        <div>
-          <p className="text-xs font-semibold text-stone-100">Chrome mode</p>
-          <p className="text-[11px] text-stone-400">
-            {uniformStyle
-              ? SECTION_STYLE_OPTIONS.find((opt) => opt.id === uniformStyle)?.hint
-              : 'Mixed — each section below is configured independently.'}
-          </p>
+      <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold text-stone-100">Chrome mode</p>
+            <p className="text-[11px] text-stone-400">
+              {uniformStyle
+                ? SECTION_STYLE_OPTIONS.find((opt) => opt.id === uniformStyle)?.hint
+                : 'Mixed — each section below is configured independently.'}
+            </p>
+          </div>
+          <div
+            role="group"
+            aria-label="Set chrome style for all sections"
+            className="inline-flex rounded-lg border border-stone-800 bg-stone-900 p-0.5"
+          >
+            {SECTION_STYLE_OPTIONS.map((opt) => {
+              const active = uniformStyle === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    updateSectionStyle({
+                      headerChromeStyle: opt.id,
+                      playerChromeStyle: opt.id,
+                      bottomChromeStyle: opt.id,
+                    })
+                  }
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                    active ? 'bg-amber-500 text-stone-950' : 'text-stone-400 hover:text-stone-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div
-          role="group"
-          aria-label="Set chrome style for all sections"
-          className="inline-flex rounded-lg border border-stone-800 bg-stone-900 p-0.5"
-        >
-          {SECTION_STYLE_OPTIONS.map((opt) => {
-            const active = uniformStyle === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() =>
-                  updateSectionStyle({
-                    headerChromeStyle: opt.id,
-                    playerChromeStyle: opt.id,
-                    bottomChromeStyle: opt.id,
-                  })
-                }
-                className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-                  active ? 'bg-amber-500 text-stone-950' : 'text-stone-400 hover:text-stone-100'
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-800/80 pt-2.5">
+          <div>
+            <p className="text-[11px] font-medium text-stone-200">Default presets</p>
+            <p className="text-[10px] text-stone-400">
+              Reset all header, player, and navigation chrome settings to built-in defaults.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={isGlassDefaults}
+              onClick={() => onChange(applyChromeStyleDefaults(value, 'glass'), true)}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                isGlassDefaults
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                  : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+              }`}
+            >
+              <RotateCcw className="h-3 w-3" />
+              Glass Defaults
+            </button>
+            <button
+              type="button"
+              aria-pressed={isClassicDefaults}
+              onClick={() => onChange(applyChromeStyleDefaults(value, 'classic'), true)}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                isClassicDefaults
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                  : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+              }`}
+            >
+              <RotateCcw className="h-3 w-3" />
+              Classic Defaults
+            </button>
+            <button
+              type="button"
+              aria-pressed={isClassicSolidDefaults}
+              onClick={() => onChange(applyChromeStyleDefaults(value, 'classic-solid'), true)}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                isClassicSolidDefaults
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                  : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+              }`}
+            >
+              <RotateCcw className="h-3 w-3" />
+              Classic Solid Defaults
+            </button>
+          </div>
         </div>
       </div>
 
@@ -733,7 +783,6 @@ export function ChromeStyleControls({
               <GlassSlidersGrid
                 idPrefix={`${idPrefix}-header-glass`}
                 scopeLabel="header glass"
-                presetScope="header"
                 values={{
                   opacity: value.headerGlassOpacity,
                   blur: value.headerGlassBlur,
@@ -900,7 +949,6 @@ export function ChromeStyleControls({
             <GlassSlidersGrid
               idPrefix={`${idPrefix}-player-glass`}
               scopeLabel="player glass"
-              presetScope="surface"
               values={{
                 opacity: value.playerGlassOpacity,
                 blur: value.playerGlassBlur,
@@ -990,102 +1038,45 @@ export function ChromeStyleControls({
           />
         </div>
 
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-800/70 bg-stone-900/40 px-2.5 py-2">
+          <div>
+            <p className="text-[11px] font-medium text-stone-300">Border</p>
+            <p className="text-[10px] text-stone-500">
+              Show divider border on desktop sidebar and mobile nav bar
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={value.navMenuBorder}
+            aria-label="Navigation menu border"
+            onClick={() => onChange({ ...value, navMenuBorder: !value.navMenuBorder }, true)}
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+              value.navMenuBorder
+                ? 'border-amber-500/50 bg-amber-500/25'
+                : 'border-stone-700 bg-stone-800'
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                value.navMenuBorder ? 'translate-x-4 bg-amber-400' : 'translate-x-0.5 bg-stone-400'
+              }`}
+            />
+          </button>
+        </div>
+
         {value.bottomChromeStyle === 'classic' && (
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-800/70 bg-stone-900/40 px-2.5 py-2">
-              <div>
-                <p className="text-[11px] font-medium text-stone-300">Mobile bar background</p>
-                <p className="text-[10px] text-stone-500">Translucent blur or solid opaque bar</p>
-              </div>
-              <SegmentedPicker
-                options={BAR_BACKDROP_OPTIONS}
-                value={value.classicBottomBackdrop}
-                onChange={(next) => onChange({ ...value, classicBottomBackdrop: next }, true)}
-                ariaLabel="Classic navigation menu background"
-              />
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-800/70 bg-stone-900/40 px-2.5 py-2">
+            <div>
+              <p className="text-[11px] font-medium text-stone-300">Mobile bar background</p>
+              <p className="text-[10px] text-stone-500">Translucent blur or solid opaque bar</p>
             </div>
-            <div className="divide-y divide-stone-800/70 rounded-lg border border-stone-800/70 bg-stone-900/40">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2">
-                <div>
-                  <p className="text-[11px] font-medium text-stone-300">Desktop sidebar</p>
-                  <p className="text-[10px] text-stone-500">
-                    Background fill for the desktop navigation menu
-                  </p>
-                </div>
-                <SegmentedPicker
-                  options={HEADER_BACKDROP_OPTIONS}
-                  value={value.classicDesktopNavBackdrop}
-                  onChange={(next) => onChange({ ...value, classicDesktopNavBackdrop: next }, true)}
-                  ariaLabel="Classic desktop sidebar background"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-                <div>
-                  <p className="text-[11px] font-medium text-stone-300">Right border</p>
-                  <p className="text-[10px] text-stone-500">
-                    Divider line along the right edge of the sidebar
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={value.classicDesktopNavBorder}
-                  aria-label="Show right border on desktop sidebar"
-                  onClick={() =>
-                    onChange(
-                      { ...value, classicDesktopNavBorder: !value.classicDesktopNavBorder },
-                      true
-                    )
-                  }
-                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-                    value.classicDesktopNavBorder
-                      ? 'border-amber-500/60 bg-amber-500/30'
-                      : 'border-stone-700 bg-stone-900'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-3.5 w-3.5 transform rounded-full transition ${
-                      value.classicDesktopNavBorder
-                        ? 'translate-x-4 bg-amber-400'
-                        : 'translate-x-0.5 bg-stone-400'
-                    }`}
-                  />
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-                <div>
-                  <p className="text-[11px] font-medium text-stone-300">Drop shadow</p>
-                  <p className="text-[10px] text-stone-500">
-                    Shadow along the right edge of the sidebar
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={value.classicDesktopNavShadow}
-                  aria-label="Show drop shadow on desktop sidebar"
-                  onClick={() =>
-                    onChange(
-                      { ...value, classicDesktopNavShadow: !value.classicDesktopNavShadow },
-                      true
-                    )
-                  }
-                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-                    value.classicDesktopNavShadow
-                      ? 'border-amber-500/60 bg-amber-500/30'
-                      : 'border-stone-700 bg-stone-900'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-3.5 w-3.5 transform rounded-full transition ${
-                      value.classicDesktopNavShadow
-                        ? 'translate-x-4 bg-amber-400'
-                        : 'translate-x-0.5 bg-stone-400'
-                    }`}
-                  />
-                </button>
-              </div>
-            </div>
+            <SegmentedPicker
+              options={BAR_BACKDROP_OPTIONS}
+              value={value.classicBottomBackdrop}
+              onChange={(next) => onChange({ ...value, classicBottomBackdrop: next }, true)}
+              ariaLabel="Classic navigation menu background"
+            />
           </div>
         )}
 
@@ -1095,7 +1086,6 @@ export function ChromeStyleControls({
               <GlassSlidersGrid
                 idPrefix={`${idPrefix}-bottom-glass`}
                 scopeLabel="navigation menu glass"
-                presetScope="surface"
                 values={{
                   opacity: value.bottomGlassOpacity,
                   blur: value.bottomGlassBlur,

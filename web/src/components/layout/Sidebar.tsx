@@ -628,11 +628,12 @@ export function Sidebar({
     <aside
       data-desktop-sidebar="true"
       style={{ viewTransitionName: 'app-sidebar' }}
-      className={`relative z-[25] hidden shrink-0 border-r border-stone-800/80 bg-transparent transition-all duration-200 md:flex md:flex-col ${
+      className={`relative z-[25] hidden shrink-0 bg-transparent transition-all duration-200 md:flex md:flex-col ${
         collapsed ? 'w-20' : 'w-56'
       }`}
     >
       <div
+        data-desktop-sidebar-sticky="true"
         className={`sticky top-[var(--app-header-height,65px)] flex h-[calc(100dvh-var(--app-header-height,65px)-var(--app-player-height,0px))] flex-col gap-2 ${
           collapsed ? 'p-2' : 'p-2.5'
         }`}
