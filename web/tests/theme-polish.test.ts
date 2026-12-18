@@ -87,7 +87,7 @@ describe('light-mode CSS semantic tokens and theme regression guards', () => {
     const playerBar = readWebSrc('components/player/PlayerBar.tsx');
     expect(playerBar).not.toContain('to right, #d6d3d1');
     expect(playerBar).not.toContain('rgba(0,0,0,0.65)');
-    expect(playerBar).toContain('var(--color-stone-300');
+    expect(playerBar).toContain('var(--color-amber-500');
     expect(playerBar).toContain('var(--color-stone-800');
     expect(playerBar).toContain('theme-sheet-shadow');
 
