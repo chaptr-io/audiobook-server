@@ -200,17 +200,24 @@ export function useLibraryWorkspaceData({
     return schedulePrimaryRoutePreload();
   }, [startupReady]);
 
+  const booksRef = useRef(books);
+  booksRef.current = books;
+  const seriesListRef = useRef(seriesList);
+  seriesListRef.current = seriesList;
+
   useEffect(() => {
-    if (!startupReady || (books.length === 0 && seriesList.length === 0)) return;
+    const currentBooks = booksRef.current;
+    const currentSeries = seriesListRef.current;
+    if (!startupReady || (currentBooks.length === 0 && currentSeries.length === 0)) return;
     const urls: Array<string | null> = [];
-    for (const book of books.slice(0, 16)) {
+    for (const book of currentBooks.slice(0, 16)) {
       if (book.coverUrl) {
         urls.push(
           buildCoverUrl(book.coverUrl, { version: coverVersions[book.id] ?? 0, size: 'thumb' })
         );
       }
     }
-    for (const entry of seriesList.slice(0, 12)) {
+    for (const entry of currentSeries.slice(0, 12)) {
       if (entry.books.length >= 2) {
         urls.push(buildSeriesCollageUrl(entry.books, coverVersions, 'thumb'));
       } else if (entry.books[0]?.coverUrl) {
@@ -221,7 +228,7 @@ export function useLibraryWorkspaceData({
       }
     }
     return scheduleCoverPreload(urls);
-  }, [startupReady, books, seriesList, coverVersions]);
+  }, [startupReady, booksLoadRevision, coverVersions]);
 
   const persistActiveLibraryId = useCallback((id: string | null) => {
     setStoredLibraryId(id);
@@ -541,14 +548,37 @@ export function useLibraryWorkspaceData({
   }, [activeLibraryId, booksLoadRevision, isAdmin, isHomeRoute, loadedLibraryId, startupReady]);
 
   const applyProgressUpdate = useCallback((updated: Progress) => {
-    setBooks((prev) =>
-      prev.map((b) => (b.id === updated.bookId ? { ...b, progress: updated } : b))
-    );
+    setBooks((prev) => {
+      const idx = prev.findIndex((b) => b.id === updated.bookId);
+      if (idx === -1) return prev;
+      const existingBook = prev[idx]!;
+      const cur = existingBook.progress;
+      if (
+        cur &&
+        cur.isFinished === updated.isFinished &&
+        cur.finishedAt === updated.finishedAt &&
+        cur.trackId === updated.trackId
+      ) {
+        const curPos = cur.overallPositionSec ?? cur.positionSec;
+        const nextPos = updated.overallPositionSec ?? updated.positionSec;
+        const dur = existingBook.durationSec || 0;
+        const samePct =
+          dur <= 0 || Math.round((curPos / dur) * 100) === Math.round((nextPos / dur) * 100);
+        if (samePct && Math.abs(nextPos - curPos) < 30) {
+          return prev;
+        }
+      }
+      const next = prev.slice();
+      next[idx] = { ...existingBook, progress: updated };
+      return next;
+    });
   }, []);
 
+  const { subscribeProgress, applyRemoteProgress } = player;
+
   useEffect(() => {
-    return player.subscribeProgress(applyProgressUpdate);
-  }, [applyProgressUpdate, player]);
+    return subscribeProgress(applyProgressUpdate);
+  }, [applyProgressUpdate, subscribeProgress]);
 
   const pullProgressDelta = useCallback(async () => {
     try {
@@ -557,20 +587,24 @@ export function useLibraryWorkspaceData({
       lastSyncRef.current = res.serverTime;
       if (res.items.length > 0) {
         const map = new Map(res.items.map((p) => [p.bookId, p]));
-        setBooks((prev) =>
-          prev.map((b) => {
+        setBooks((prev) => {
+          let changed = false;
+          const next = prev.map((b) => {
             const newer = map.get(b.id);
-            return newer ? { ...b, progress: newer } : b;
-          })
-        );
+            if (!newer) return b;
+            changed = true;
+            return { ...b, progress: newer };
+          });
+          return changed ? next : prev;
+        });
         for (const item of res.items) {
-          player.applyRemoteProgress(item);
+          applyRemoteProgress(item);
         }
       }
     } catch {
       // ignore transient sync error
     }
-  }, [player]);
+  }, [applyRemoteProgress]);
 
   // Keep latest handlers in a ref so the SSE EventSource is opened ONCE and never
   // torn down when PlayerContext state (e.g. currentTime) ticks during playback.
@@ -610,7 +644,27 @@ export function useLibraryWorkspaceData({
   // Visibility-aware SSE live push subscription (connects after initial load to avoid cold-start contention)
   useEffect(() => {
     if (!startupReady) return;
-    return subscribeServerEvents({
+    let libraryUpdateTimer: number | null = null;
+    let pendingLibraryReloadAll = false;
+
+    const scheduleCoalescedLibraryReload = (reloadActiveLibrary: boolean) => {
+      if (reloadActiveLibrary) {
+        pendingLibraryReloadAll = true;
+      }
+      if (libraryUpdateTimer !== null) return;
+      libraryUpdateTimer = window.setTimeout(() => {
+        libraryUpdateTimer = null;
+        const shouldReloadActive = pendingLibraryReloadAll;
+        pendingLibraryReloadAll = false;
+        void sseCallbacksRef.current.loadLibraries();
+        if (shouldReloadActive) {
+          void sseCallbacksRef.current.loadAll();
+          setRefreshKey((k) => k + 1);
+        }
+      }, 350);
+    };
+
+    const unsubscribe = subscribeServerEvents({
       onConnectionChange: setLiveConnected,
       onReconnect: () => {
         clearDetailCache();
@@ -622,6 +676,7 @@ export function useLibraryWorkspaceData({
           void sseCallbacksRef.current.loadLibraries();
         }
         void sseCallbacksRef.current.loadAll();
+        setRefreshKey((k) => k + 1);
         bridgeRef.current.refreshAndroidApk();
         bridgeRef.current.refreshWebVersion();
         bridgeRef.current.refreshInboxCount({ force: true });
@@ -658,16 +713,12 @@ export function useLibraryWorkspaceData({
         } else if (ev.reason === 'book_updated' || ev.reason === 'scan') {
           void sseCallbacksRef.current.refreshActiveBookMetadata(ev.bookId, false);
         }
-        void sseCallbacksRef.current.loadLibraries();
-        if (
+        const affectsActiveLibrary = !(
           ev.libraryId &&
           sseCallbacksRef.current.activeLibraryId &&
           ev.libraryId !== sseCallbacksRef.current.activeLibraryId
-        ) {
-          return;
-        }
-        void sseCallbacksRef.current.loadAll();
-        setRefreshKey((k) => k + 1);
+        );
+        scheduleCoalescedLibraryReload(affectsActiveLibrary);
       },
       onScanProgress: (progress) => {
         bridgeRef.current.handleScanProgressEvent(progress);
@@ -745,6 +796,13 @@ export function useLibraryWorkspaceData({
         setRefreshKey((k) => k + 1);
       },
     });
+    return () => {
+      if (libraryUpdateTimer !== null) {
+        window.clearTimeout(libraryUpdateTimer);
+        libraryUpdateTimer = null;
+      }
+      unsubscribe();
+    };
   }, [bridgeRef, startupReady]);
 
   const getActiveLibraryId = useCallback(() => sseCallbacksRef.current.activeLibraryId, []);

@@ -7,16 +7,16 @@ import { formatClock } from '../../lib/format';
 import type { Bookmark } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
-import { type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
+import { PLAYER_MODAL_PANEL_CLASS, type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
 
 interface BookmarksModalProps {
   bookTitle: string;
   bookmarks: Bookmark[];
   timeline: BookTimeline;
-  currentOverallTime: number;
-  activeChapterTitle: string | null;
   showChaptersTab?: boolean;
   chapterLabel?: string;
+  embedded?: boolean;
+  onBusyChange?: (busy: boolean) => void;
   onSwitchTab?: (tab: PlayerModalTab) => void;
   onCreateBookmark: (title?: string) => Promise<Bookmark | null>;
   onUpdateBookmark: (bookmarkId: string, title: string) => Promise<Bookmark | null>;
@@ -30,6 +30,8 @@ export function BookmarksModal({
   bookmarks,
   showChaptersTab = true,
   chapterLabel = 'Chapters',
+  embedded = false,
+  onBusyChange,
   onSwitchTab,
   onCreateBookmark,
   onUpdateBookmark,
@@ -46,6 +48,11 @@ export function BookmarksModal({
   const [error, setError] = useState<string | null>(null);
 
   const isBusy = creating || savingId !== null || deletingId !== null;
+
+  useEffect(() => {
+    onBusyChange?.(isBusy);
+    return () => onBusyChange?.(false);
+  }, [isBusy, onBusyChange]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -116,14 +123,8 @@ export function BookmarksModal({
     }
   };
 
-  return (
-    <Modal
-      onClose={onClose}
-      disableClose={isBusy}
-      closeOnEscape={false}
-      ariaLabel="Bookmarks"
-      panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-    >
+  const content = (
+    <>
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-4 py-3">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-stone-100">Bookmarks</h2>
@@ -289,6 +290,20 @@ export function BookmarksModal({
           Close
         </button>
       </div>
+    </>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <Modal
+      onClose={onClose}
+      disableClose={isBusy}
+      closeOnEscape={false}
+      ariaLabel="Bookmarks"
+      panelClassName={PLAYER_MODAL_PANEL_CLASS}
+    >
+      {content}
     </Modal>
   );
 }

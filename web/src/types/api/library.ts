@@ -1,3 +1,5 @@
+import type { CoverAmbientPalette } from '../../lib/cover-palette';
+import type { BookHardcoverStatusResponse } from './hardcover';
 import type { AudibleRegion } from './jobs-and-stats';
 import type {
   Bookmark,
@@ -126,6 +128,7 @@ export interface BookSummary {
   seriesList: BookSeriesRef[];
   publisher: string | null;
   description: string | null;
+  hasDescription?: boolean;
   publishedYear: number | null;
   publishedDate: string | null;
   genres: string[];
@@ -139,13 +142,13 @@ export interface BookSummary {
   sizeBytes: number;
   chapterCount?: number;
   isSingleFile: boolean;
-  organizePathPinned: boolean;
   isOrganized: boolean | null;
   organizedAt?: string | null;
   fileMetadataSynced: boolean | null;
   fileMetadataDiffCount: number | null;
   hasCover: boolean;
   coverUrl: string | null;
+  coverPalette?: CoverAmbientPalette | null;
   isMatched: boolean;
   matchedSource: string | null;
   matchedMethod: MatchMethod | null;
@@ -158,6 +161,7 @@ export interface BookSummary {
   createdAt: string;
   updatedAt: string;
   progress: Progress | null;
+  hardcover?: BookHardcoverStatusResponse;
 }
 
 export interface BookReviewItem {
@@ -328,7 +332,7 @@ export interface SeriesDetail {
   totalDurationSec: number;
   commonFolder: FolderLocation | null;
   distinctFolders: FolderLocation[];
-  books: Array<BookSummary & { sequence: string | null }>;
+  books: Array<BookSummary & { sequence: string | null; audioCodec?: string | null }>;
 }
 
 export interface AudibleMissingBook {

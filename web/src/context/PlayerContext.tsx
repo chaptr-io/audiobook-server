@@ -18,9 +18,15 @@ import {
 } from '../lib/audio-eq';
 import { isProgressSyncPausedForBookmark } from '../lib/bookmark-return';
 import { type BookTimeline, buildBookTimeline, findActiveTimelineChapter } from '../lib/chapters';
+import { resolvePlaybackBookDetail } from '../lib/download-sync';
 import { SERVER_RECONNECTED_EVENT } from '../lib/events';
 import { computeOverallPosition, findActiveChapter } from '../lib/format';
-import { getNativeBridge, isNativeAndroid, nativeSyncRemoteProgress } from '../lib/native-bridge';
+import {
+  getNativeBridge,
+  getNativeOfflineBookDetail,
+  isNativeAndroid,
+  nativeSyncRemoteProgress,
+} from '../lib/native-bridge';
 import { classifyPlaybackError, isBenignPlayRejection } from '../lib/playback-error';
 import {
   type BufferingDelayController,
@@ -269,6 +275,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setEqPresetState,
     setEqBandsState,
     activeCoverUrl: book?.coverUrl ?? null,
+    activeCoverPalette: book?.coverPalette ?? null,
   });
   const [autoNormalizeEnabled, setAutoNormalizeEnabledState] = useState(
     () => prefs.autoNormalizeEnabled
@@ -522,7 +529,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const currentTrack = book?.tracks[currentTrackIndex] ?? book?.tracks[0] ?? null;
   const activeChapter =
     book && currentTrack ? findActiveChapter(book, currentTrack.id, currentTime) : null;
-  const timeline = useMemo(() => buildBookTimeline(book), [book]);
+  const timeline = useMemo(
+    () => buildBookTimeline(book),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuild only when book tracks/chapters/duration identity changes, not on progress ticks
+    [book?.id, book?.tracks, book?.chapters, book?.durationSec]
+  );
   timelineRef.current = timeline;
 
   const { chapter: activeTimelineChapter, index: activeTimelineChapterIndex } = useMemo(
@@ -546,9 +557,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       p,
       activeBook?.id === p.bookId ? activeBook.tracks : null
     );
-    setBook((prev) =>
-      prev && prev.id === enriched.bookId ? { ...prev, progress: enriched } : prev
-    );
+    if (activeBook && activeBook.id === enriched.bookId) {
+      bookRef.current = { ...activeBook, progress: enriched };
+    }
+    setBook((prev) => {
+      if (!prev || prev.id !== enriched.bookId) return prev;
+      // Only clone book state when completion state changes; routine 10s position heartbeats
+      // are delivered via subscribeProgress and PlayerTimeContext without re-rendering PlayerStateContext.
+      if (
+        prev.progress?.isFinished === enriched.isFinished &&
+        prev.progress?.finishedAt === enriched.finishedAt
+      ) {
+        return prev;
+      }
+      return { ...prev, progress: enriched };
+    });
     for (const fn of listenersRef.current) {
       fn(enriched);
     }
@@ -1025,7 +1048,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     resumeAudioContextIfCreated,
     setPlaybackRate,
     setDefaultPlaybackRate,
-    applyCurrentRateAsDefault,
     resetBookRateToDefault,
     setVolume,
     toggleMute,
@@ -1036,16 +1058,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setDefaultDrcEnabled,
     resetBookDrcToDefault,
     setVolumeBoostDb,
-    applyCurrentBoostAsDefault,
     resetBookBoostToDefault,
     setDefaultVolumeBoostDb,
     setDefaultEqPreset,
     setDefaultEqBand,
-    resetDefaultEq,
     setEqPreset,
     setEqBand,
-    resetEq,
-    applyCurrentEqAsDefault,
     resetBookEqToDefault,
   } = useAudioSettings({
     audioRef,
@@ -1056,7 +1074,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     updatePreferences,
     defaultPlaybackRate,
     setDefaultPlaybackRateState,
-    playbackRateRef,
     setPlaybackRateState,
     hasBookRateOverride,
     setHasBookRateOverride,
@@ -1236,6 +1253,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   // Flush progress on tab hide / page unload + catch up from phone on tab focus
   useEffect(() => {
+    let lastVisibilityRefreshMs = 0;
+    const VISIBILITY_REFRESH_COOLDOWN_MS = 30_000;
+
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         persistStandbySnapshot();
@@ -1244,6 +1264,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           void syncProgressNow({ requireActiveOrDirty: true });
         }
       } else if (document.visibilityState === 'visible') {
+        const now = Date.now();
+        if (now - lastVisibilityRefreshMs < VISIBILITY_REFRESH_COOLDOWN_MS) {
+          return;
+        }
+        lastVisibilityRefreshMs = now;
         const versionAtStart = prefsVersionRef.current;
         void api
           .getPreferences()
@@ -1461,6 +1486,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [syncBookmarksForBook]
   );
 
+  const resolveStandbyBookDetail = useCallback(
+    async (freshBook: BookDetail): Promise<BookDetail> => {
+      try {
+        let offlineBook: BookDetail | null = null;
+        if (isNativeAndroid()) {
+          offlineBook = getNativeOfflineBookDetail(freshBook.id);
+        } else {
+          const { getOfflineBook } = await loadOfflineDb();
+          const offline = await getOfflineBook(freshBook.id);
+          offlineBook = offline?.detail ?? null;
+        }
+        const { detail: resolved } = resolvePlaybackBookDetail(freshBook, offlineBook);
+        return resolved ?? freshBook;
+      } catch {
+        return freshBook;
+      }
+    },
+    []
+  );
+
   const loadStandbyBook = useCallback(
     async (bookId: string) => {
       if (!bookId || (bookRef.current && !isCachedStandbyRef.current)) return;
@@ -1469,12 +1514,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const freshBook = await api.getBook(bookId);
         if ((bookRef.current && !isCachedStandbyRef.current) || freshBook.tracks.length === 0)
           return;
-        applyStandbyBookDetail(freshBook);
+        const resolvedBook = await resolveStandbyBookDetail(freshBook);
+        if (bookRef.current && !isCachedStandbyRef.current) return;
+        applyStandbyBookDetail(resolvedBook);
       } catch {
         // Ignore transient network errors when hydrating standby book
       }
     },
-    [applyStandbyBookDetail, setUserClosed]
+    [applyStandbyBookDetail, resolveStandbyBookDetail, setUserClosed]
   );
 
   // Pre-populate mini-player in standby mode with the most recently played book
@@ -1524,7 +1571,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           ) {
             return;
           }
-          applyStandbyBookDetail(freshBook);
+          const resolvedBook = await resolveStandbyBookDetail(freshBook);
+          if (
+            cancelled ||
+            userClosedRef.current ||
+            (bookRef.current && !isCachedStandbyRef.current)
+          ) {
+            return;
+          }
+          applyStandbyBookDetail(resolvedBook);
         })
         .catch(() => {
           // Ignore transient network errors on initial standby load
@@ -1539,7 +1594,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [applyStandbyBookDetail]);
+  }, [applyStandbyBookDetail, resolveStandbyBookDetail]);
 
   // Sync state from native Android Media3 service when running inside the Android WebView
   useNativeAndroidSync({
@@ -1586,11 +1641,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     syncBookmarksForBook,
   });
 
+  const bookIdForStandby = book?.id ?? null;
+  const bookUpdatedAtForStandby = book?.updatedAt ?? null;
   useEffect(() => {
-    if (book && !userClosedRef.current) {
+    if (bookIdForStandby && !userClosedRef.current) {
       persistStandbySnapshot();
     }
-  }, [book, currentTrackIndex, isPlaying, persistStandbySnapshot]);
+  }, [
+    bookIdForStandby,
+    bookUpdatedAtForStandby,
+    currentTrackIndex,
+    isPlaying,
+    persistStandbySnapshot,
+  ]);
 
   const jumpToHistoryEntry = useCallback(
     async (entry: PlaybackPositionHistoryEntry) => {
@@ -1692,7 +1755,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       themeStyle: prefs.themeStyle,
       appearanceSyncMode,
       remotePreferencesSnapshot,
-      appIcon: prefs.appIcon,
       customSearchLinks: prefs.customSearchLinks,
       searchAllLibraries: prefs.searchAllLibraries,
       homeLayout: prefs.homeLayout,
@@ -1716,7 +1778,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       prevChapter,
       setPlaybackRate,
       setDefaultPlaybackRate,
-      applyCurrentRateAsDefault,
       resetBookRateToDefault,
       setVolume,
       setVolumeBoostDb,
@@ -1727,15 +1788,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setDefaultDrcEnabled,
       resetBookDrcToDefault,
       setDefaultVolumeBoostDb,
-      applyCurrentBoostAsDefault,
       resetBookBoostToDefault,
       setEqPreset,
       setEqBand,
-      resetEq,
       setDefaultEqPreset,
       setDefaultEqBand,
-      resetDefaultEq,
-      applyCurrentEqAsDefault,
       resetBookEqToDefault,
       recordPositionHistory,
       refreshPlaybackHistory,
@@ -1811,7 +1868,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       prefs.themeStyle,
       appearanceSyncMode,
       remotePreferencesSnapshot,
-      prefs.appIcon,
       prefs.customSearchLinks,
       prefs.searchAllLibraries,
       prefs.homeLayout,
@@ -1894,18 +1950,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       defaultEqBands,
       hasBookEqOverride,
       playbackHistory,
-      applyCurrentRateAsDefault,
       resetBookRateToDefault,
-      applyCurrentBoostAsDefault,
       resetBookBoostToDefault,
       setEqPreset,
       setEqBand,
-      resetEq,
       setDefaultVolumeBoostDb,
       setDefaultEqPreset,
       setDefaultEqBand,
-      resetDefaultEq,
-      applyCurrentEqAsDefault,
       resetBookEqToDefault,
       recordPositionHistory,
       refreshPlaybackHistory,

@@ -5,7 +5,6 @@ export type OrganizeScope = 'library' | 'series' | 'book' | 'books';
 export interface OrganizeBookOverride {
   targetRelativePath?: string;
   trackFilenames?: Record<string, string>;
-  pinPath?: boolean;
 }
 
 export interface OrganizeRequest {
@@ -56,7 +55,7 @@ export interface OrganizeBookPlanItem {
   author: string | null;
   series: string | null;
   seriesIndex: string | null;
-  status: 'move' | 'unchanged' | 'pinned' | 'conflict' | 'skipped';
+  status: 'move' | 'unchanged' | 'conflict' | 'skipped';
   reason: string | null;
   conflictBook?: OrganizeConflictBookRef | null;
   warnings: string[];
@@ -66,10 +65,8 @@ export interface OrganizeBookPlanItem {
   currentPathKind: 'folder' | 'file';
   folderChanged: boolean;
   trackRenameCount: number;
-  isPathPinned: boolean;
   isMatched: boolean;
   hasManualOverride: boolean;
-  pinPathAfterMove: boolean;
   tracks: OrganizeTrackChange[];
 }
 
@@ -77,7 +74,6 @@ export interface OrganizePlan {
   totalBooks: number;
   willMoveCount: number;
   unchangedCount: number;
-  pinnedCount: number;
   conflictCount: number;
   skippedCount: number;
   totalTrackRenames: number;
@@ -89,7 +85,6 @@ export interface InternalOrganizePlan {
   affectedLibraryIds: string[];
   cleanEmptyFoldersByBookId: Map<string, boolean>;
   srcHasNestedOtherBooksByBookId: Map<string, boolean>;
-  pinPathByBookId: Map<string, boolean>;
 }
 
 export class OrganizeValidationError extends Error {

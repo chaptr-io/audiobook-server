@@ -36,19 +36,26 @@ export function useMediaSessionAndHotkeys({
   const lastMediaSessionPauseMsRef = useRef<number | null>(null);
 
   // Browser Media Session integration (hardware keys + OS lock screen)
+  const bookId = book?.id ?? null;
+  const bookTitle = book?.title ?? null;
+  const bookAuthor = book?.author ?? null;
+  const bookCoverUrl = book?.coverUrl ?? null;
+  const activeTimelineTitle = activeTimelineChapter?.title ?? null;
+  const activeChapterTitle = activeChapter?.title ?? null;
+  const currentTrackTitle = currentTrack?.title ?? null;
+
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !book) return;
+    if (!('mediaSession' in navigator) || !bookId || !bookTitle) return;
     navigator.mediaSession.metadata = new MediaMetadata({
-      title:
-        activeTimelineChapter?.title ?? activeChapter?.title ?? currentTrack?.title ?? book.title,
-      artist: book.author ?? 'Unknown Author',
-      album: book.title,
-      artwork: book.coverUrl
+      title: activeTimelineTitle ?? activeChapterTitle ?? currentTrackTitle ?? bookTitle,
+      artist: bookAuthor ?? 'Unknown Author',
+      album: bookTitle,
+      artwork: bookCoverUrl
         ? [
             {
               src:
-                buildCoverUrl(book.coverUrl, { version: coverVersion, size: 'thumb' }) ??
-                book.coverUrl,
+                buildCoverUrl(bookCoverUrl, { version: coverVersion, size: 'thumb' }) ??
+                bookCoverUrl,
               sizes: '500x500',
             },
           ]
@@ -76,11 +83,14 @@ export function useMediaSessionAndHotkeys({
     navigator.mediaSession.setActionHandler('previoustrack', () => skip(-prefs.rewindSec));
     navigator.mediaSession.setActionHandler('nexttrack', () => skip(prefs.forwardSec));
   }, [
-    activeChapter,
-    activeTimelineChapter,
-    book,
+    activeChapterTitle,
+    activeTimelineTitle,
+    bookAuthor,
+    bookCoverUrl,
+    bookId,
+    bookTitle,
     coverVersion,
-    currentTrack,
+    currentTrackTitle,
     prefs.forwardSec,
     prefs.rewindSec,
     pendingPauseReasonRef,

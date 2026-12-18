@@ -43,18 +43,30 @@ class AuthTokenStore(
 
     private fun currentServerId(): String = sanitizeServerId(activeServerIdProvider())
 
+    private val decryptedCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+
     private fun readEncrypted(key: String): String? {
-        val raw = prefs.getString(key, null) ?: return null
+        val raw = prefs.getString(key, null) ?: run {
+            decryptedCache.remove(key)
+            return null
+        }
+        decryptedCache[key]?.let { (cachedRaw, cachedPlain) ->
+            if (cachedRaw == raw) return cachedPlain
+        }
         val secretKey = runCatching { getOrCreateSecretKey() }.getOrNull() ?: return null
-        return AesGcmTokenCipher.decrypt(secretKey, raw, associatedData = key)
+        val plain = AesGcmTokenCipher.decrypt(secretKey, raw, associatedData = key) ?: return null
+        decryptedCache[key] = raw to plain
+        return plain
     }
 
     private fun writeEncrypted(key: String, value: String?) {
         if (value == null) {
+            decryptedCache.remove(key)
             prefs.edit().remove(key).apply()
             return
         }
         val encrypted = encryptWithRecovery(key, value) ?: return
+        decryptedCache[key] = encrypted to value
         prefs.edit().putString(key, encrypted).apply()
     }
 
@@ -82,11 +94,12 @@ class AuthTokenStore(
                 return@synchronized null
             }
             // Recover from permanent Keystore invalidation by resetting the key and clearing stale entries.
-            runCatching {
-                resetSecretKey()
-                prefs.edit().clear().apply()
-                AesGcmTokenCipher.encrypt(getOrCreateSecretKey(), value, associatedData = key)
-            }.getOrNull()
+                runCatching {
+                    resetSecretKey()
+                    decryptedCache.clear()
+                    prefs.edit().clear().apply()
+                    AesGcmTokenCipher.encrypt(getOrCreateSecretKey(), value, associatedData = key)
+                }.getOrNull()
         }
     }
 
@@ -131,15 +144,18 @@ class AuthTokenStore(
                 }
                 runCatching {
                     resetSecretKey()
+                    decryptedCache.clear()
                     prefs.edit().clear().apply()
                     val secretKey = getOrCreateSecretKey()
                     entries.map { (k, v) -> k to AesGcmTokenCipher.encrypt(secretKey, v, associatedData = k) }
                 }.getOrNull()
             }
         } ?: return
+        val plainByKey = entries.toMap()
         prefs.edit().apply {
             for ((k, v) in encrypted) {
                 putString(k, v)
+                plainByKey[k]?.let { plain -> decryptedCache[k] = v to plain }
             }
         }.apply()
     }
@@ -166,13 +182,19 @@ class AuthTokenStore(
 
     fun clearForServer(serverId: String) {
         val safeId = sanitizeServerId(serverId)
-        prefs.edit()
-            .remove(scopedKey(safeId, KEY_ACCESS_TOKEN))
-            .remove(scopedKey(safeId, KEY_REFRESH_TOKEN))
-            .remove(scopedKey(safeId, KEY_SESSION_ID))
-            .remove(scopedKey(safeId, KEY_USERNAME))
-            .remove(scopedKey(safeId, KEY_ROLE))
-            .apply()
+        val keys = listOf(
+            scopedKey(safeId, KEY_ACCESS_TOKEN),
+            scopedKey(safeId, KEY_REFRESH_TOKEN),
+            scopedKey(safeId, KEY_SESSION_ID),
+            scopedKey(safeId, KEY_USERNAME),
+            scopedKey(safeId, KEY_ROLE),
+        )
+        for (k in keys) {
+            decryptedCache.remove(k)
+        }
+        prefs.edit().apply {
+            for (k in keys) remove(k)
+        }.apply()
     }
 
     companion object {
@@ -192,10 +214,17 @@ class AuthTokenStore(
             return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
 
+        @Volatile
+        private var cachedSecretKey: SecretKey? = null
+
         @Synchronized
         private fun getOrCreateSecretKey(): SecretKey {
+            cachedSecretKey?.let { return it }
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+            (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let {
+                cachedSecretKey = it
+                return it
+            }
 
             val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
             val spec = KeyGenParameterSpec.Builder(
@@ -207,11 +236,12 @@ class AuthTokenStore(
                 .setKeySize(256)
                 .build()
             keyGen.init(spec)
-            return keyGen.generateKey()
+            return keyGen.generateKey().also { cachedSecretKey = it }
         }
 
         @Synchronized
         private fun resetSecretKey() {
+            cachedSecretKey = null
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (keyStore.containsAlias(KEY_ALIAS)) {
                 keyStore.deleteEntry(KEY_ALIAS)

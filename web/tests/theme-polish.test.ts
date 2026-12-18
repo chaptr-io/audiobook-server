@@ -112,27 +112,22 @@ describe('light-mode CSS semantic tokens and theme regression guards', () => {
     expect(css).not.toMatch(/(?<!-)backdrop-filter:[^;]+;\s*-webkit-backdrop-filter:/);
   });
 
-  test('index.css defines Prominent Tinted Glass CTA tokens for dark and light modes and excludes non-CTA roles', () => {
+  test('index.css defines Material 3 Expressive Filled Button defaults across all chrome styles and excludes non-CTA roles', () => {
     const css = readWebSrc('index.css');
-    const lightBlockMatch = css.match(/html\.light\s*\{([\s\S]*?)\n\}/);
-    expect(lightBlockMatch).not.toBeNull();
-    const lightBlock = lightBlockMatch![1]!;
-
-    for (const token of [
-      '--glass-cta-fill-alpha',
-      '--glass-cta-hover-alpha',
-      '--glass-cta-rim-top-alpha',
-      '--glass-cta-glow-alpha',
-    ]) {
-      expect(css).toContain(token);
-      expect(lightBlock).toContain(token);
-    }
 
     expect(css).toContain(
-      'html:not([data-chrome-style="classic"]):not([data-header-chrome]) :is(button, a).bg-amber-500'
+      ':is(button, a).bg-amber-500 {\n  --m3-btn-bg: var(--color-amber-500);\n}'
     );
+    expect(css).toContain('background-color: var(--m3-btn-bg);');
+    expect(css).toContain('background-image: none;');
+    expect(css).toContain('box-shadow: none;');
     expect(css).toContain('[role="switch"]');
-    expect(css).toContain('html[data-shadows="none"]:not([data-chrome-style="classic"])');
+    expect(css).toContain('[data-no-m3-button]');
+    expect(css).toContain('html:not([data-radius="sharp"])');
+    expect(css).toContain('border-radius: 9999px;');
+    expect(css).toContain('border-radius: 0.75rem;');
+    expect(css).toContain('.m3-btn-morph');
+    expect(css).toContain('color-mix(in oklab, var(--m3-btn-bg) 92%, currentColor)');
   });
 
   test('index.css does not override position on fixed/absolute glass surfaces like native-chrome-glass-backdrop', () => {
@@ -146,5 +141,17 @@ describe('light-mode CSS semantic tokens and theme regression guards', () => {
       expect(selector).not.toContain('.ambient-glass-bar');
       expect(selector).not.toContain('.ambient-glass-popover');
     }
+  });
+
+  test('ambient-glass-popover keeps a legible frosted opacity floor and PlayerBar popovers use topLayer', () => {
+    const css = readWebSrc('index.css');
+    expect(css).toContain('clamp(86%, calc(var(--header-glass-opacity, 18%) + 68%), 96%)');
+
+    const playerBar = readWebSrc('components/player/PlayerBar.tsx');
+    expect(playerBar.match(/topLayer:\s*true/g)?.length).toBe(4);
+    expect(playerBar.match(/popover="manual"/g)?.length).toBe(3);
+
+    const downloadChip = readWebSrc('components/player/controls/PlayerDownloadChip.tsx');
+    expect(downloadChip).toContain('popover="manual"');
   });
 });

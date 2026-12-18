@@ -7,7 +7,7 @@ import {
   parseMetadataFromTags,
   probeAudioFile,
 } from './ffprobe';
-import { readId3v2MultiValueTagsAsync } from './id3v2';
+import { readId3v2MetadataAsync, readId3v2MultiValueTagsAsync } from './id3v2';
 
 function stringifyNativeValue(value: unknown): string | null {
   if (typeof value === 'string') {
@@ -50,7 +50,7 @@ export async function probeMp3InProcess(
   try {
     let meta = await parseFile(filePath, {
       duration: false,
-      skipCovers: false,
+      skipCovers: true,
       skipPostHeaders: true,
     });
 
@@ -62,7 +62,7 @@ export async function probeMp3InProcess(
     if (Object.keys(meta.native).length === 0) {
       meta = await parseFile(filePath, {
         duration: false,
-        skipCovers: false,
+        skipCovers: true,
         skipPostHeaders: false,
       });
 
@@ -178,12 +178,24 @@ export async function probeMp3InProcess(
       }
     }
 
-    // Preserve multi-value ID3v2.3/2.4 frames (e.g. multiple authors/narrators separated by NUL)
-    if ('ID3v2.3' in meta.native || 'ID3v2.4' in meta.native) {
-      const id3Multi = await readId3v2MultiValueTagsAsync(filePath).catch(() => []);
-      for (const entry of id3Multi) {
-        if (entry.values.length > 0 && entry.defaultKey) {
-          rawTags[entry.defaultKey.toLowerCase()] = entry.values.join('; ');
+    // Preserve multi-value ID3v2.3/2.4 frames and detect embedded cover presence without
+    // allocating full APIC image buffers during parseFile().
+    let hasEmbeddedCover = false;
+    const hasId3v2 =
+      'ID3v2.2' in meta.native || 'ID3v2.3' in meta.native || 'ID3v2.4' in meta.native;
+    if (hasId3v2) {
+      const id3Meta = await readId3v2MetadataAsync(filePath, { includeCover: false }).catch(
+        () => null
+      );
+      if (id3Meta) {
+        hasEmbeddedCover = id3Meta.hasEmbeddedCover;
+      }
+      if ('ID3v2.3' in meta.native || 'ID3v2.4' in meta.native) {
+        const id3Multi = await readId3v2MultiValueTagsAsync(filePath).catch(() => []);
+        for (const entry of id3Multi) {
+          if (entry.values.length > 0 && entry.defaultKey) {
+            rawTags[entry.defaultKey.toLowerCase()] = entry.values.join('; ');
+          }
         }
       }
     }
@@ -193,8 +205,6 @@ export async function probeMp3InProcess(
       typeof meta.format.bitrate === 'number' && Number.isFinite(meta.format.bitrate)
         ? Math.round(meta.format.bitrate)
         : null;
-    const pictures = common.picture ?? common.pictures;
-    const hasEmbeddedCover = Array.isArray(pictures) && pictures.length > 0;
 
     return {
       durationSec,

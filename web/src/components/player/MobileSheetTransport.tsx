@@ -12,9 +12,10 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { usePlayerState } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
+import type { BookTimeline } from '../../lib/chapters';
 import { formatClock, formatDuration } from '../../lib/format';
 import { useLongPress } from '../../lib/useLongPress';
 import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
@@ -22,7 +23,46 @@ import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
 import { useLongSkipFeedback } from './useLongSkipFeedback';
 import { usePlayerScrubber } from './usePlayerScrubber';
 
+const MobileChapterTicks = memo(function MobileChapterTicks({
+  timeline,
+  overallDuration,
+  mode,
+}: {
+  timeline: BookTimeline;
+  overallDuration: number;
+  mode: 'book' | 'chapter';
+}) {
+  const ticks = useMemo(() => {
+    if (mode !== 'book' || overallDuration <= 0 || timeline.chapters.length <= 1) {
+      return [];
+    }
+    return timeline.chapters
+      .filter((ch) => ch.bookStartSec > 0 && ch.bookStartSec < overallDuration)
+      .map((ch) => ({
+        id: ch.id,
+        pct: Math.min(100, Math.max(0, (ch.bookStartSec / overallDuration) * 100)),
+      }));
+  }, [mode, overallDuration, timeline.chapters]);
+
+  if (ticks.length === 0) return null;
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 top-full -mt-0.5 h-1.5 overflow-hidden"
+    >
+      {ticks.map((tick) => (
+        <span
+          key={tick.id}
+          style={{ left: `${tick.pct}%` }}
+          className="absolute top-0 h-1.5 w-px bg-stone-600/70"
+        />
+      ))}
+    </div>
+  );
+});
+
 export interface MobileSheetTransportProps {
+  active?: boolean;
   hasChapters: boolean;
   chapterHeading: string;
   prevLabel: string;
@@ -31,14 +71,27 @@ export interface MobileSheetTransportProps {
   onOpenChapters: () => void;
 }
 
-export function MobileSheetTransport({
+export function MobileSheetTransport({ active = true, ...props }: MobileSheetTransportProps) {
+  if (!active) {
+    // Keep layout height reserved for morph measurements without subscribing to 4-10Hz timeupdate ticks while hidden.
+    return (
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none select-none opacity-0 ${props.isCompact ? 'h-[158px]' : 'h-[186px]'}`}
+      />
+    );
+  }
+  return <MobileSheetTransportLive {...props} />;
+}
+
+function MobileSheetTransportLive({
   hasChapters,
   chapterHeading,
   prevLabel,
   nextLabel,
   isCompact,
   onOpenChapters,
-}: MobileSheetTransportProps) {
+}: Omit<MobileSheetTransportProps, 'active'>) {
   const player = usePlayerState();
   const { scrubber, nextChapterTarget, centerLabel } = usePlayerScrubber();
   const { longSkipFeedback, triggerLongSkip } = useLongSkipFeedback(player.skip);
@@ -177,20 +230,11 @@ export function MobileSheetTransport({
 
         <div className="flex w-full items-center gap-2 py-1.5">
           <div className="relative min-w-0 flex-1">
-            {scrubber.chapterTicks.length > 0 && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-full -mt-0.5 h-1.5 overflow-hidden"
-              >
-                {scrubber.chapterTicks.map((tick) => (
-                  <span
-                    key={tick.id}
-                    style={{ left: `${tick.pct}%` }}
-                    className="absolute top-0 h-1.5 w-px bg-stone-600/70"
-                  />
-                ))}
-              </div>
-            )}
+            <MobileChapterTicks
+              timeline={player.timeline}
+              overallDuration={scrubber.overallDuration}
+              mode={scrubber.mode}
+            />
 
             <ThumbOnlyScrubber
               id="mobile-player-scrubber"

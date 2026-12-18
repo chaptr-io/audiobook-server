@@ -29,9 +29,65 @@ export const DEFAULT_FALLBACK_COVER_PALETTE: CoverAmbientPalette = {
 const SAMPLE_GRID = 24;
 const HUE_BUCKETS = 24;
 const MIN_HUE_SEPARATION_DEG = 34;
-const MAX_CACHE_ENTRIES = 32;
+const MAX_CACHE_ENTRIES = 64;
+const MAX_PERSISTED_CACHE_ENTRIES = 200;
+const PALETTE_STORAGE_KEY = 'audiobook_cover_palette_cache_v1';
 
 const paletteCache = new Map<string, CoverAmbientPalette>();
+let persistedCacheLoaded = false;
+
+function isValidRgbTuple(value: unknown): value is CoverRgb {
+  return (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((ch) => typeof ch === 'number' && Number.isInteger(ch) && ch >= 0 && ch <= 255)
+  );
+}
+
+function isValidPalette(value: unknown): value is CoverAmbientPalette {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    isValidRgbTuple(obj.primary) &&
+    isValidRgbTuple(obj.secondary) &&
+    isValidRgbTuple(obj.accent) &&
+    isValidRgbTuple(obj.glow)
+  );
+}
+
+function ensurePersistedCacheLoaded(): void {
+  if (persistedCacheLoaded) return;
+  persistedCacheLoaded = true;
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(PALETTE_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return;
+    for (const entry of parsed) {
+      if (
+        Array.isArray(entry) &&
+        entry.length === 2 &&
+        typeof entry[0] === 'string' &&
+        isValidPalette(entry[1])
+      ) {
+        paletteCache.set(entry[0], entry[1]);
+      }
+    }
+  } catch {
+    // Ignore storage read/parse errors (private mode, quota, SSR)
+  }
+}
+
+function persistPaletteCache(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const entries = Array.from(paletteCache.entries()).slice(-MAX_PERSISTED_CACHE_ENTRIES);
+    window.localStorage.setItem(PALETTE_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // Ignore storage quota/access errors
+  }
+}
 
 export function toRgbaCss(rgb: CoverRgb, alpha: number): string {
   const clampedAlpha = Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : 0));
@@ -40,6 +96,7 @@ export function toRgbaCss(rgb: CoverRgb, alpha: number): string {
 
 export function getCachedCoverPalette(key: string | null | undefined): CoverAmbientPalette | null {
   if (!key) return null;
+  ensurePersistedCacheLoaded();
   const hit = paletteCache.get(key);
   if (!hit) return null;
   // Refresh LRU order
@@ -48,20 +105,58 @@ export function getCachedCoverPalette(key: string | null | undefined): CoverAmbi
   return hit;
 }
 
-function putCachedCoverPalette(key: string, palette: CoverAmbientPalette): void {
+function putCachedCoverPalette(
+  key: string,
+  palette: CoverAmbientPalette,
+  options?: { persist?: boolean }
+): void {
+  ensurePersistedCacheLoaded();
   if (paletteCache.has(key)) {
     paletteCache.delete(key);
-  } else if (paletteCache.size >= MAX_CACHE_ENTRIES) {
+  } else if (paletteCache.size >= Math.max(MAX_CACHE_ENTRIES, MAX_PERSISTED_CACHE_ENTRIES)) {
     const oldestKey = paletteCache.keys().next().value;
     if (oldestKey !== undefined) {
       paletteCache.delete(oldestKey);
     }
   }
   paletteCache.set(key, palette);
+  if (options?.persist) {
+    persistPaletteCache();
+  }
+}
+
+/**
+ * Seeds the in-memory palette cache with a server-precomputed palette so
+ * subsequent lookups for the same cover URL resolve synchronously.
+ */
+export function primeCoverPaletteCache(
+  key: string | null | undefined,
+  palette: CoverAmbientPalette | null | undefined
+): void {
+  if (!key || !palette || !isValidPalette(palette)) return;
+  putCachedCoverPalette(key, palette, { persist: false });
 }
 
 export function clearCoverPaletteCache(): void {
   paletteCache.clear();
+  persistedCacheLoaded = false;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(PALETTE_STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+}
+
+function isCrossOriginUrl(src: string): boolean {
+  if (typeof window === 'undefined' || !window.location?.origin) return false;
+  try {
+    const resolved = new URL(src, window.location.origin);
+    return resolved.origin !== window.location.origin;
+  } catch {
+    return false;
+  }
 }
 
 interface Hsl {
@@ -274,7 +369,11 @@ export async function extractCoverPaletteFromUrl(
 
   return new Promise<CoverAmbientPalette>((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    // Only request CORS for cross-origin URLs so same-origin covers/portraits
+    // reuse the browser's existing non-CORS HTTP/memory image cache.
+    if (isCrossOriginUrl(src)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.decoding = 'async';
 
     img.onload = () => {
@@ -290,7 +389,7 @@ export async function extractCoverPaletteFromUrl(
         ctx.drawImage(img, 0, 0, SAMPLE_GRID, SAMPLE_GRID);
         const data = ctx.getImageData(0, 0, SAMPLE_GRID, SAMPLE_GRID).data;
         const extracted = extractCoverPaletteFromRgba(data);
-        putCachedCoverPalette(src, extracted);
+        putCachedCoverPalette(src, extracted, { persist: true });
         resolve(extracted);
       } catch {
         resolve(DEFAULT_FALLBACK_COVER_PALETTE);

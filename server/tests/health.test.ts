@@ -29,7 +29,7 @@ describe('Health & OpenAPI docs', () => {
       paths: Record<string, unknown>;
     };
     expect(spec.openapi).toBe('3.1.0');
-    expect(spec.info.title).toBe('Audiobook Server API');
+    expect(spec.info.title).toBe('Powerful Audiobook Server API');
     expect(spec.paths['/health']).toBeDefined();
     expect(spec.paths['/api/auth/login']).toBeDefined();
     expect(spec.paths['/api/books']).toBeDefined();

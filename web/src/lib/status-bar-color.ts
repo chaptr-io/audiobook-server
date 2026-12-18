@@ -104,11 +104,28 @@ function resolveActiveStatusBarColor(doc: Document): string {
   return computeAmbientStatusBarColor(baseThemeColor, activeLayer.palette, effectiveStrength);
 }
 
+let cachedMetaDoc: Document | null = null;
+let cachedThemeColorMeta: Element | null = null;
+
+function getThemeColorMeta(doc: Document): Element | null {
+  if (
+    cachedMetaDoc === doc &&
+    cachedThemeColorMeta &&
+    (typeof cachedThemeColorMeta.isConnected !== 'boolean' || cachedThemeColorMeta.isConnected)
+  ) {
+    return cachedThemeColorMeta;
+  }
+  const meta = doc.querySelector('meta[name="theme-color"]');
+  cachedMetaDoc = doc;
+  cachedThemeColorMeta = meta;
+  return meta;
+}
+
 function syncThemeColorMeta(
   doc: Document | null = typeof document !== 'undefined' ? document : null
 ): void {
   if (!doc) return;
-  const themeColorMeta = doc.querySelector('meta[name="theme-color"]');
+  const themeColorMeta = getThemeColorMeta(doc);
   if (!themeColorMeta) return;
   const next = resolveActiveStatusBarColor(doc);
   const current =

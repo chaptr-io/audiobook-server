@@ -292,9 +292,13 @@ function MobileBottomNav({
                   }}
                   onClick={(e) => {
                     setMoreOpen(false);
-                    if (isActive && exactTopLevelKey === item.key && window.scrollY > 0) {
-                      e.preventDefault();
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    if (isActive && exactTopLevelKey === item.key) {
+                      if (window.scrollY > 0) {
+                        e.preventDefault();
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      } else if (`${pathname}${window.location.search}` === item.to) {
+                        e.preventDefault();
+                      }
                     }
                   }}
                   className={`relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 transition active:scale-95 ${
@@ -547,6 +551,8 @@ export function Sidebar({
   const hasIssues = counts.issues > 0;
   const navPages = getNavPages(activeLibraryId, isAdmin, hasIssues, showDownloads);
   const activeNavKey = getActiveNavKey(pathname, isAdmin, search);
+  const exactTopLevelKey = getExactTopLevelNavKey(pathname, isAdmin);
+  const currentUrl = `${pathname}${search}`;
 
   const navMeta: Record<
     NavPageKey,
@@ -673,6 +679,14 @@ export function Sidebar({
                   onTouchStart={() => {
                     preloadNavRoute(item.key);
                     prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+                  }}
+                  onClick={(e) => {
+                    if (isActive && exactTopLevelKey === item.key && currentUrl === item.to) {
+                      e.preventDefault();
+                      if (window.scrollY > 0) {
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    }
                   }}
                   className={`flex w-full rounded-xl font-medium transition ${
                     collapsed

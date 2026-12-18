@@ -19,6 +19,7 @@ import {
   hasArchivedBookCover,
   resolveArchivedBookCoverPath,
 } from '../lib/cover-history';
+import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { generateId } from '../lib/crypto';
 import { inspectImageFile } from '../lib/image-info';
@@ -479,9 +480,6 @@ export function registerBookHistoryRoutes(
         case 'abridged':
           patch.abridged = Boolean(val);
           break;
-        case 'organizePathPinned':
-          patch.organizePathPinned = Boolean(val);
-          break;
         case 'chapters': {
           const list = Array.isArray(val) ? val : [];
           chaptersRevertTarget = list
@@ -563,6 +561,7 @@ export function registerBookHistoryRoutes(
         patch.coverPath = coverFilename;
         patch.coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
         patch.coverHash = restoredHash;
+        patch.coverPaletteJson = await extractCoverPaletteJsonFromFile(cachedDestPath);
 
         if (writeSidecar) {
           const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
@@ -584,6 +583,7 @@ export function registerBookHistoryRoutes(
         patch.coverPath = null;
         patch.coverMime = null;
         patch.coverHash = null;
+        patch.coverPaletteJson = null;
       }
     }
 

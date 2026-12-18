@@ -46,23 +46,27 @@ describe('ThemesPage', () => {
     expect(html).toContain('aria-expanded="false"');
   });
 
-  it('renders Glass, Classic, and Classic Solid default buttons in ChromeStyleControls', () => {
+  it('renders Glass, Classic Translucent, Classic Solid, and Classic Hidden preset buttons in ChromeStyleControls', () => {
     const glassHtml = renderToStaticMarkup(
       <ChromeStyleControls idPrefix="test" value={DEFAULT_THEME_STYLE} onChange={() => {}} />
     );
-    expect(glassHtml).toContain('Glass Defaults');
-    expect(glassHtml).toContain('Classic Defaults');
-    expect(glassHtml).toContain('Classic Solid Defaults');
+    expect(glassHtml).toContain('Glass');
+    expect(glassHtml).toContain('Classic Translucent');
+    expect(glassHtml).toContain('Classic Solid');
+    expect(glassHtml).toContain('Classic Hidden');
+    expect(glassHtml).not.toContain('Glass Defaults');
+    expect(glassHtml).not.toContain('Classic Solid Defaults');
+    expect(glassHtml).not.toContain('Classic Hidden Defaults');
 
-    const classicSolidHtml = renderToStaticMarkup(
+    const classicHiddenHtml = renderToStaticMarkup(
       <ChromeStyleControls
         idPrefix="test"
-        value={applyChromeStyleDefaults(DEFAULT_THEME_STYLE, 'classic-solid')}
+        value={applyChromeStyleDefaults(DEFAULT_THEME_STYLE, 'classic-hidden')}
         onChange={() => {}}
       />
     );
-    expect(classicSolidHtml).toContain('Glass Defaults');
-    expect(classicSolidHtml).toContain('Classic Defaults');
-    expect(classicSolidHtml).toContain('Classic Solid Defaults');
+    expect(classicHiddenHtml).toContain('Classic Translucent');
+    expect(classicHiddenHtml).toContain('Classic Solid');
+    expect(classicHiddenHtml).toContain('Classic Hidden');
   });
 });

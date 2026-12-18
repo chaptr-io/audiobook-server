@@ -66,10 +66,15 @@ export function MobileMiniPlayer({
       data-mobile-mini-player-surface="true"
       className="relative md:hidden"
     >
-      <div data-mobile-mini-player-progress="true" className="h-[2.5px] w-full bg-stone-500/20">
+      <div
+        data-mobile-mini-player-progress="true"
+        className="h-[2.5px] w-full overflow-hidden bg-stone-500/20"
+      >
         <div
-          className={`h-full bg-amber-500 ${mobileExpanded ? '' : 'transition-[width] duration-150'}`}
-          style={{ width: `${Math.min(100, Math.max(0, scrubber.percent))}%` }}
+          className={`h-full w-full origin-left bg-amber-500 ${mobileExpanded ? '' : 'transition-transform duration-150'}`}
+          style={{
+            transform: `scaleX(${Math.min(1, Math.max(0, scrubber.percent / 100))})`,
+          }}
         />
       </div>
       <div className="flex items-stretch">

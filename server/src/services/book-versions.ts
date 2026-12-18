@@ -179,11 +179,19 @@ export function ensurePrimaryVersionForBook(db: AppDatabase, bookId: string): st
     .get();
 
   if (existingPrimary) {
-    // Attach any unlinked tracks to the primary version
-    db.update(tracks)
-      .set({ versionId: existingPrimary.id })
+    // Only acquire a write lock when unlinked tracks actually exist (avoids write-on-read on GET /books/:id)
+    const unlinkedTrack = db
+      .select({ id: tracks.id })
+      .from(tracks)
       .where(and(eq(tracks.bookId, bookId), isNull(tracks.versionId)))
-      .run();
+      .limit(1)
+      .get();
+    if (unlinkedTrack) {
+      db.update(tracks)
+        .set({ versionId: existingPrimary.id })
+        .where(and(eq(tracks.bookId, bookId), isNull(tracks.versionId)))
+        .run();
+    }
     return existingPrimary.id;
   }
 
@@ -283,16 +291,11 @@ export function listBookVersions(
   }));
 }
 
-/**
- * Resolves which version to serve for a book given an optional explicit `requestedVersionId`
- * and optional user `preferredVersionId`, falling back to the book's Primary version.
- */
-export function resolveBookVersion(
-  db: AppDatabase,
-  bookId: string,
+export function pickBookVersion(
+  versions: readonly BookVersionSummary[],
   options?: { requestedVersionId?: string | null; userPreferredVersionId?: string | null }
 ): BookVersionSummary | null {
-  const activeVersions = listBookVersions(db, bookId, { includeTrashed: false });
+  const activeVersions = versions.filter((v) => v.trashedAt === null);
   if (activeVersions.length === 0) return null;
 
   if (options?.requestedVersionId) {
@@ -306,6 +309,19 @@ export function resolveBookVersion(
   }
 
   return activeVersions.find((v) => v.isPrimary) ?? activeVersions[0]!;
+}
+
+/**
+ * Resolves which version to serve for a book given an optional explicit `requestedVersionId`
+ * and optional user `preferredVersionId`, falling back to the book's Primary version.
+ */
+export function resolveBookVersion(
+  db: AppDatabase,
+  bookId: string,
+  options?: { requestedVersionId?: string | null; userPreferredVersionId?: string | null }
+): BookVersionSummary | null {
+  const activeVersions = listBookVersions(db, bookId, { includeTrashed: false });
+  return pickBookVersion(activeVersions, options);
 }
 
 /**

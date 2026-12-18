@@ -333,19 +333,20 @@ internal fun MainActivity.removeSavedServer(serverId: String) {
             prepareForServerSwitch()
         }
         app.authTokenStore.clearForServer(serverId)
-        app.downloadStore.deleteAllForServer(serverId)
-        app.offlineSyncStore.deleteForServer(serverId)
-        CoverContentProvider.clearCacheForServer(cacheDir, serverId)
-
         val nextActive = app.serverConfigStore.removeServer(serverId)
         val targetKey = com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(target.url)
         val otherProfileSharesOrigin = app.serverConfigStore.savedServers.any {
             com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(it.url) == targetKey
         }
-        if (!otherProfileSharesOrigin) {
-            webShellCache.clear(target.url)
-            webAssetCache.clear(target.url)
-            webCoverCache.clear(target.url)
+        withContext(Dispatchers.IO) {
+            app.downloadStore.deleteAllForServer(serverId)
+            app.offlineSyncStore.deleteForServer(serverId)
+            CoverContentProvider.clearCacheForServer(cacheDir, serverId)
+            if (!otherProfileSharesOrigin) {
+                webShellCache.clear(target.url)
+                webAssetCache.clear(target.url)
+                webCoverCache.clear(target.url)
+            }
         }
 
         app.downloadManager.onActiveServerChanged()

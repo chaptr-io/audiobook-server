@@ -18,6 +18,7 @@ import {
   tracks,
 } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
+import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
@@ -861,38 +862,6 @@ export async function runScanSingleLibrary(
 
       const totalDurationSec = trackPayloads.reduce((sum, t) => sum + t.durationSec, 0);
 
-      setBookStage('chapters');
-      const { chaptersToWriteByTrackId, chaptersChangedFromCue } =
-        await resolveEffectiveChaptersForBook({
-          db: deps.db,
-          group,
-          trackPayloads,
-          probeTrack: (absPath) =>
-            probeLimiter.run(() => probeAudioFile(absPath, workerSignal), workerSignal, bookIdx),
-        });
-
-      if (workerSignal.aborted) return;
-
-      // Stage 3: Cover art extraction/caching + optional sidecar read (concurrently, skipping absent sidecars)
-      let coverPath = targetBook?.coverPath ?? null;
-      let coverMime = targetBook?.coverMime ?? null;
-      let coverHash = targetBook?.coverHash ?? null;
-      let coverRefreshed = false;
-
-      const cleanupNewCoverIfAborted = () => {
-        if (isNewBook && coverRefreshed && coverPath) {
-          const coverAbs = resolveCoverPath(deps.config.coversDir, coverPath);
-          if (coverAbs) {
-            try {
-              rmSync(coverAbs, { force: true });
-            } catch {
-              // ignore cleanup failure
-            }
-          }
-          invalidateCoverThumbnail(deps.config.coversDir, bookId);
-        }
-      };
-
       const sidecarPath = resolveSidecarMetadataPath(group.folderFullPath, group.bookRelPath);
       const actualSidecarPath = (() => {
         if (!sidecarPath) return null;
@@ -904,6 +873,7 @@ export async function runScanSingleLibrary(
 
       const prevScanCache = parseBookScanCache(targetBook?.scanCacheJson);
       let currentSidecarMtimeMs: number | null = null;
+      let sidecarSkippedUnchanged = false;
       const canSkipSidecarRead =
         !isNewBook &&
         !anyProbed &&
@@ -922,6 +892,7 @@ export async function runScanSingleLibrary(
             prevScanCache?.sidecarPath === actualSidecarPath &&
             prevScanCache?.sidecarMtimeMs === currentSidecarMtimeMs
           ) {
+            sidecarSkippedUnchanged = true;
             return null;
           }
         } catch {
@@ -929,6 +900,45 @@ export async function runScanSingleLibrary(
         }
         return readSidecarMetadataAsync(actualSidecarPath);
       })();
+
+      const resolvedPreloadedSidecar = await sidecarPromise;
+
+      setBookStage('chapters');
+      const { chaptersToWriteByTrackId, chaptersChangedFromCue } =
+        await resolveEffectiveChaptersForBook({
+          db: deps.db,
+          group,
+          trackPayloads,
+          probeTrack: (absPath) =>
+            probeLimiter.run(() => probeAudioFile(absPath, workerSignal), workerSignal, bookIdx),
+          preloadedSidecar: {
+            skippedUnchanged: sidecarSkippedUnchanged,
+            sidecar: resolvedPreloadedSidecar,
+          },
+        });
+
+      if (workerSignal.aborted) return;
+
+      // Stage 3: Cover art extraction/caching + optional sidecar read (concurrently, skipping absent sidecars)
+      let coverPath = targetBook?.coverPath ?? null;
+      let coverMime = targetBook?.coverMime ?? null;
+      let coverHash = targetBook?.coverHash ?? null;
+      let coverPaletteJson = targetBook?.coverPaletteJson ?? null;
+      let coverRefreshed = false;
+
+      const cleanupNewCoverIfAborted = () => {
+        if (isNewBook && coverRefreshed && coverPath) {
+          const coverAbs = resolveCoverPath(deps.config.coversDir, coverPath);
+          if (coverAbs) {
+            try {
+              rmSync(coverAbs, { force: true });
+            } catch {
+              // ignore cleanup failure
+            }
+          }
+          invalidateCoverThumbnail(deps.config.coversDir, bookId);
+        }
+      };
 
       const primaryTrackPayload = trackPayloads[0] ?? null;
       let sharedPrimaryEmbeddedCoverPromise: Promise<Uint8Array | null> | null = null;
@@ -1026,6 +1036,7 @@ export async function runScanSingleLibrary(
               coverPath = coverFilename;
               coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
               coverHash = toCoverHashToken(cachedMeta?.sha256);
+              coverPaletteJson = await extractCoverPaletteJsonFromFile(destPath);
               coverRefreshed = true;
             }
           }
@@ -1274,6 +1285,43 @@ export async function runScanSingleLibrary(
         return;
       }
       const bookNowIso = new Date().toISOString();
+      const nextScanCacheJson = JSON.stringify({
+        dirMtimeMs: group.isSingleFile
+          ? null
+          : (dirMtimeByPathKey.get(pathKey(group.folderId, group.bookRelPath)) ?? null),
+        sidecarPath: actualSidecarPath,
+        sidecarMtimeMs: currentSidecarMtimeMs,
+      } satisfies BookScanCache);
+
+      const canSkipUnchangedDbWrite =
+        !isNewBook &&
+        !anyChanged &&
+        !relationsMissing &&
+        !anyProbed &&
+        !mergedIntoFolderBook &&
+        mergedStandaloneCandidates.length === 0 &&
+        chaptersToWriteByTrackId.size === 0 &&
+        Boolean(targetBook) &&
+        targetBook!.missingAt === null &&
+        targetBook!.libraryId === library.id &&
+        targetBook!.folderId === group.folderId &&
+        targetBook!.relativePath === group.bookRelPath &&
+        targetBook!.scanCacheJson === nextScanCacheJson &&
+        targetBook!.fileMetadataJson === fileMetadataJson &&
+        trackPayloads.every((tp, idx) => {
+          const existing = tp.prep.existingTrack;
+          return (
+            existing !== null &&
+            existing.bookId === bookId &&
+            existing.missingAt === null &&
+            existing.trackIndex === idx &&
+            existing.folderId === group.folderId &&
+            existing.relativePath === tp.prep.file.relPath &&
+            existing.mtimeMs === tp.prep.file.mtimeMs &&
+            existing.sizeBytes === tp.prep.file.sizeBytes
+          );
+        });
+
       const writeBookTx = deps.sqlite.transaction(() => {
         if (isNewBook) {
           deps.db
@@ -1305,14 +1353,9 @@ export async function runScanSingleLibrary(
               coverPath,
               coverMime,
               coverHash,
+              coverPaletteJson,
               fileMetadataJson,
-              scanCacheJson: JSON.stringify({
-                dirMtimeMs: group.isSingleFile
-                  ? null
-                  : (dirMtimeByPathKey.get(pathKey(group.folderId, group.bookRelPath)) ?? null),
-                sidecarPath: actualSidecarPath,
-                sidecarMtimeMs: currentSidecarMtimeMs,
-              } satisfies BookScanCache),
+              scanCacheJson: nextScanCacheJson,
               matchedSource: finalMatchedSource,
               matchedMethod: finalMatchedMethod,
               matchedAt: finalMatchedAt,
@@ -1354,14 +1397,9 @@ export async function runScanSingleLibrary(
               coverPath,
               coverMime,
               coverHash,
+              coverPaletteJson,
               fileMetadataJson,
-              scanCacheJson: JSON.stringify({
-                dirMtimeMs: group.isSingleFile
-                  ? null
-                  : (dirMtimeByPathKey.get(pathKey(group.folderId, group.bookRelPath)) ?? null),
-                sidecarPath: actualSidecarPath,
-                sidecarMtimeMs: currentSidecarMtimeMs,
-              } satisfies BookScanCache),
+              scanCacheJson: nextScanCacheJson,
               matchedSource: finalMatchedSource,
               matchedMethod: finalMatchedMethod,
               matchedAt: finalMatchedAt,
@@ -1532,12 +1570,15 @@ export async function runScanSingleLibrary(
         }
       });
 
-      const beforeBook = !isNewBook
-        ? deps.db.select().from(books).where(eq(books.id, bookId)).get()
-        : undefined;
+      const beforeBook =
+        !isNewBook && anyChanged
+          ? deps.db.select().from(books).where(eq(books.id, bookId)).get()
+          : undefined;
       const beforeChapters = beforeBook && anyChanged ? deps.loadChapterSnapshot(bookId) : null;
       const beforeTrackCount = beforeBook && anyChanged ? deps.countActiveTracks(bookId) : null;
-      writeBookTx();
+      if (!canSkipUnchangedDbWrite) {
+        writeBookTx();
+      }
       if (isNewBook) {
         const addedBook = deps.db.select().from(books).where(eq(books.id, bookId)).get();
         const addChanges: BookHistoryChange[] = [];

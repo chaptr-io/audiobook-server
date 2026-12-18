@@ -286,40 +286,60 @@ class PlayerPreferencesStore(
         set(value) = prefs.edit().putString(KEY_DEFAULT_EQ_BANDS_JSON, value).apply()
 
     fun writeSyncedPlayerPreferences(prefsDto: PlayerPreferencesDto) {
-        rewindSec = prefsDto.rewindSec.coerceIn(1, 300)
-        forwardSec = prefsDto.forwardSec.coerceIn(1, 300)
-        longRewindSec = prefsDto.longRewindSec.coerceIn(1, 3600)
-        longForwardSec = prefsDto.longForwardSec.coerceIn(1, 3600)
-        smartRewindEnabled = prefsDto.smartRewindEnabled
-        smartRewindMaxSec = prefsDto.smartRewindMaxSec.coerceIn(5, 120)
-        useChapterTrack = prefsDto.useChapterTrack
-        showChapterSkipButtons = prefsDto.showChapterSkipButtons
-        shakeToResetSleepTimer = prefsDto.shakeToResetSleepTimer
-        shakeToResetIntensity = prefsDto.shakeToResetIntensity.coerceIn(0, 100)
-        shakeToResetWindowSec = prefsDto.shakeToResetWindowSec
-        sleepTimerResetToneEnabled = prefsDto.sleepTimerResetToneEnabled
-        sleepTimerResetTonePreset = prefsDto.sleepTimerResetTonePreset
-        sleepTimerResetToneLoudness = prefsDto.sleepTimerResetToneLoudness
-        sleepTimerResetToneDuckPercent = prefsDto.sleepTimerResetToneDuckPercent
-        sleepTimerWarningToneEnabled = prefsDto.sleepTimerWarningToneEnabled
-        sleepTimerWarningLeadSec = prefsDto.sleepTimerWarningLeadSec
-        sleepTimerWarningTonePreset = prefsDto.sleepTimerWarningTonePreset
-        sleepTimerWarningToneLoudness = prefsDto.sleepTimerWarningToneLoudness
-        sleepTimerWarningToneDuckPercent = prefsDto.sleepTimerWarningToneDuckPercent
-        sleepTimerFadeOutEnabled = prefsDto.sleepTimerFadeOutEnabled
-        sleepTimerFadeOutSec = prefsDto.sleepTimerFadeOutSec
-        headsetRewindToneEnabled = prefsDto.headsetRewindToneEnabled
-        headsetRewindTonePreset = prefsDto.headsetRewindTonePreset
-        headsetRewindToneLoudness = prefsDto.headsetRewindToneLoudness
-        headsetRewindToneDuckPercent = prefsDto.headsetRewindToneDuckPercent
-        defaultAutoNormalizeEnabled = prefsDto.autoNormalizeEnabled
-        defaultDrcEnabled = prefsDto.drcEnabled
-        defaultEqPreset = prefsDto.eqPreset
-        if (prefsDto.eqBands.size == 5) {
-            defaultEqBandsJson = prefsDto.eqBands.joinToString(prefix = "[", postfix = "]") { it.toString() }
-        }
-        defaultPlaybackRate = prefsDto.defaultPlaybackRate
-        defaultVolumeBoostDb = prefsDto.defaultVolumeBoostDb
+        prefs.edit().apply {
+            putInt(KEY_REWIND_SEC, prefsDto.rewindSec.coerceIn(1, 300))
+            putInt(KEY_FORWARD_SEC, prefsDto.forwardSec.coerceIn(1, 300))
+            putInt(KEY_LONG_REWIND_SEC, prefsDto.longRewindSec.coerceIn(1, 3600))
+            putInt(KEY_LONG_FORWARD_SEC, prefsDto.longForwardSec.coerceIn(1, 3600))
+            putBoolean(KEY_SMART_REWIND_ENABLED, prefsDto.smartRewindEnabled)
+            putInt(KEY_SMART_REWIND_MAX_SEC, prefsDto.smartRewindMaxSec.coerceIn(5, 120))
+            putBoolean(KEY_USE_CHAPTER_TRACK, prefsDto.useChapterTrack)
+            putBoolean(KEY_SHOW_CHAPTER_SKIP_BUTTONS, prefsDto.showChapterSkipButtons)
+            putBoolean(KEY_SHAKE_TO_RESET_SLEEP_TIMER, prefsDto.shakeToResetSleepTimer)
+            putInt(KEY_SHAKE_TO_RESET_INTENSITY, prefsDto.shakeToResetIntensity.coerceIn(0, 100))
+            putInt(KEY_SHAKE_TO_RESET_WINDOW_SEC, prefsDto.shakeToResetWindowSec.coerceIn(15, 300))
+            putBoolean(KEY_SLEEP_TIMER_RESET_TONE_ENABLED, prefsDto.sleepTimerResetToneEnabled)
+            putString(KEY_SLEEP_TIMER_RESET_TONE_PRESET, normalizeTonePreset(prefsDto.sleepTimerResetTonePreset))
+            val resetLoudness = prefsDto.sleepTimerResetToneLoudness
+            if (resetLoudness == null) {
+                remove(KEY_SLEEP_TIMER_RESET_TONE_LOUDNESS)
+            } else {
+                putInt(KEY_SLEEP_TIMER_RESET_TONE_LOUDNESS, resetLoudness.coerceIn(0, 100))
+            }
+            putInt(KEY_SLEEP_TIMER_RESET_TONE_DUCK_PERCENT, prefsDto.sleepTimerResetToneDuckPercent.coerceIn(0, 100))
+            putBoolean(KEY_SLEEP_TIMER_WARNING_TONE_ENABLED, prefsDto.sleepTimerWarningToneEnabled)
+            putInt(KEY_SLEEP_TIMER_WARNING_LEAD_SEC, prefsDto.sleepTimerWarningLeadSec.coerceIn(5, 3600))
+            putString(KEY_SLEEP_TIMER_WARNING_TONE_PRESET, normalizeTonePreset(prefsDto.sleepTimerWarningTonePreset))
+            val warningLoudness = prefsDto.sleepTimerWarningToneLoudness
+            if (warningLoudness == null) {
+                remove(KEY_SLEEP_TIMER_WARNING_TONE_LOUDNESS)
+            } else {
+                putInt(KEY_SLEEP_TIMER_WARNING_TONE_LOUDNESS, warningLoudness.coerceIn(0, 100))
+            }
+            putInt(KEY_SLEEP_TIMER_WARNING_TONE_DUCK_PERCENT, prefsDto.sleepTimerWarningToneDuckPercent.coerceIn(0, 100))
+            putBoolean(KEY_SLEEP_TIMER_FADE_OUT_ENABLED, prefsDto.sleepTimerFadeOutEnabled)
+            putInt(KEY_SLEEP_TIMER_FADE_OUT_SEC, prefsDto.sleepTimerFadeOutSec.coerceIn(5, 300))
+            putBoolean(KEY_HEADSET_REWIND_TONE_ENABLED, prefsDto.headsetRewindToneEnabled)
+            putString(KEY_HEADSET_REWIND_TONE_PRESET, normalizeSingleTonePreset(prefsDto.headsetRewindTonePreset))
+            val headsetLoudness = prefsDto.headsetRewindToneLoudness
+            if (headsetLoudness == null) {
+                remove(KEY_HEADSET_REWIND_TONE_LOUDNESS)
+            } else {
+                putInt(KEY_HEADSET_REWIND_TONE_LOUDNESS, headsetLoudness.coerceIn(0, 100))
+            }
+            putInt(KEY_HEADSET_REWIND_TONE_DUCK_PERCENT, prefsDto.headsetRewindToneDuckPercent.coerceIn(0, 100))
+            putBoolean(KEY_DEFAULT_AUTO_NORMALIZE_ENABLED, prefsDto.autoNormalizeEnabled)
+            putBoolean(KEY_DEFAULT_DRC_ENABLED, prefsDto.drcEnabled)
+            putString(KEY_DEFAULT_EQ_PRESET, prefsDto.eqPreset)
+            if (prefsDto.eqBands.size == 5) {
+                putString(
+                    KEY_DEFAULT_EQ_BANDS_JSON,
+                    prefsDto.eqBands.joinToString(prefix = "[", postfix = "]") { it.toString() },
+                )
+            }
+            putFloat(KEY_DEFAULT_PLAYBACK_RATE, prefsDto.defaultPlaybackRate.coerceIn(0.5f, 3.0f))
+            putInt(KEY_DEFAULT_VOLUME_BOOST_DB, prefsDto.defaultVolumeBoostDb.coerceIn(0, 12))
+        }.apply()
     }
 
     fun readPlayerPreferencesDto(): PlayerPreferencesDto = PlayerPreferencesDto(

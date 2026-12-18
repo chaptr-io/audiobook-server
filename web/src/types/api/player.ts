@@ -1,5 +1,3 @@
-import type { AppIconId } from '../../lib/app-icons';
-
 export interface Progress {
   bookId: string;
   trackId: string | null;
@@ -217,7 +215,6 @@ export interface PlayerPreferences {
   themeStyle?: ThemeStyleSettings;
   androidTheme?: VisualThemeId | null;
   androidThemeStyle?: ThemeStyleSettings | null;
-  appIcon?: AppIconId;
   eqPreset?: EqPreset;
   eqBands?: number[];
   defaultPlaybackRate?: number;

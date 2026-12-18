@@ -483,6 +483,7 @@ export function ChromeStyleControls({
   const isGlassDefaults = matchesChromeStyleDefaults(value, 'glass');
   const isClassicDefaults = matchesChromeStyleDefaults(value, 'classic');
   const isClassicSolidDefaults = matchesChromeStyleDefaults(value, 'classic-solid');
+  const isClassicHiddenDefaults = matchesChromeStyleDefaults(value, 'classic-hidden');
 
   const updateSectionStyle = (
     patch: Partial<
@@ -520,7 +521,9 @@ export function ChromeStyleControls({
     value.bottomChromeStyle === 'classic'
       ? value.classicBottomBackdrop === 'solid'
         ? 'Classic · Solid'
-        : 'Classic'
+        : value.classicBottomBackdrop === 'hidden'
+          ? 'Classic · Hidden'
+          : 'Classic'
       : [
           bottomSlidersModified ? 'Custom' : null,
           value.floatingMobileChrome ? `Floating (${value.floatingMobileChromeShape})` : null,
@@ -599,7 +602,7 @@ export function ChromeStyleControls({
               }`}
             >
               <RotateCcw className="h-3 w-3" />
-              Glass Defaults
+              Glass
             </button>
             <button
               type="button"
@@ -612,7 +615,7 @@ export function ChromeStyleControls({
               }`}
             >
               <RotateCcw className="h-3 w-3" />
-              Classic Defaults
+              Classic Translucent
             </button>
             <button
               type="button"
@@ -625,7 +628,20 @@ export function ChromeStyleControls({
               }`}
             >
               <RotateCcw className="h-3 w-3" />
-              Classic Solid Defaults
+              Classic Solid
+            </button>
+            <button
+              type="button"
+              aria-pressed={isClassicHiddenDefaults}
+              onClick={() => onChange(applyChromeStyleDefaults(value, 'classic-hidden'), true)}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                isClassicHiddenDefaults
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                  : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+              }`}
+            >
+              <RotateCcw className="h-3 w-3" />
+              Classic Hidden
             </button>
           </div>
         </div>
@@ -996,7 +1012,9 @@ export function ChromeStyleControls({
         bodyClassName="space-y-3 p-3"
       >
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] text-stone-400">Mobile bottom navigation bar.</p>
+          <p className="text-[11px] text-stone-400">
+            Desktop left sidebar and mobile bottom navigation bar.
+          </p>
           {value.bottomChromeStyle === 'glass' && bottomSlidersModified && (
             <SliderResetButton
               title="Reset navigation menu glass sliders to default"
@@ -1068,11 +1086,13 @@ export function ChromeStyleControls({
         {value.bottomChromeStyle === 'classic' && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-800/70 bg-stone-900/40 px-2.5 py-2">
             <div>
-              <p className="text-[11px] font-medium text-stone-300">Mobile bar background</p>
-              <p className="text-[10px] text-stone-500">Translucent blur or solid opaque bar</p>
+              <p className="text-[11px] font-medium text-stone-300">Background</p>
+              <p className="text-[10px] text-stone-500">
+                Desktop sidebar &amp; mobile nav bar; hide to keep only floating controls
+              </p>
             </div>
             <SegmentedPicker
-              options={BAR_BACKDROP_OPTIONS}
+              options={HEADER_BACKDROP_OPTIONS}
               value={value.classicBottomBackdrop}
               onChange={(next) => onChange({ ...value, classicBottomBackdrop: next }, true)}
               ariaLabel="Classic navigation menu background"

@@ -192,7 +192,6 @@ export function getRecycledVersionPlaybackDetail(
     sizeBytes: totalSizeBytes > 0 ? totalSizeBytes : version.totalSizeBytes,
     chapterCount: chaptersOut.length,
     isSingleFile: existingEntries.length === 1,
-    organizePathPinned: false,
     isOrganized: null,
     fileMetadataSynced: null,
     fileMetadataDiffCount: null,

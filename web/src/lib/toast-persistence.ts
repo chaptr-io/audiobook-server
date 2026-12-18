@@ -2,7 +2,7 @@ import type { DownloadEntry } from '../context/DownloadsContext';
 import type { BatchJob, EmbedJob, ScanProgress } from '../types/api';
 import type { DownloadToastSummary } from './download-toast';
 import { isActiveDownloadStatus } from './series-downloads';
-import { isBatchJobRunning, isEmbedRunning, isScanRunning } from './toast-stack';
+import { isBatchJobPaused, isBatchJobRunning, isEmbedRunning, isScanRunning } from './toast-stack';
 import {
   type InboxUploadFileEntry,
   type InboxUploadToastSummary,
@@ -111,7 +111,7 @@ export function extractPersistedToastState(params: {
   uploadSummary: InboxUploadToastSummary | null;
 }): PersistedToastState {
   const batchJobs = params.batchJobs
-    .filter((job) => !isBatchJobRunning(job.status))
+    .filter((job) => !isBatchJobRunning(job.status) && !isBatchJobPaused(job.status))
     .slice(0, MAX_PERSISTED_BATCH_JOBS);
 
   const dismissedBatchJobIds = Array.from(
@@ -190,6 +190,7 @@ function isValidFinishedBatchJob(value: unknown): value is BatchJob {
     typeof value.kind === 'string' &&
     typeof value.status === 'string' &&
     !isBatchJobRunning(value.status as BatchJob['status']) &&
+    !isBatchJobPaused(value.status as BatchJob['status']) &&
     Array.isArray(value.results)
   );
 }

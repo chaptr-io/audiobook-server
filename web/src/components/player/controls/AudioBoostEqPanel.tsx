@@ -26,12 +26,9 @@ export interface AudioBoostEqPanelProps {
   onResetBookAutoNormalizeToDefault: () => void;
   onResetBookDrcToDefault: () => void;
   onSetVolumeBoostDb: (db: number) => void;
-  onApplyCurrentBoostAsDefault: () => void;
   onResetBookBoostToDefault: () => void;
   onSelectEqPreset: (preset: EqPresetId) => void;
   onChangeEqBand: (index: number, db: number) => void;
-  onResetEq: () => void;
-  onApplyCurrentEqAsDefault: () => void;
   onResetBookEqToDefault: () => void;
 }
 
@@ -54,12 +51,9 @@ export function AudioBoostEqPanel({
   onResetBookAutoNormalizeToDefault,
   onResetBookDrcToDefault,
   onSetVolumeBoostDb,
-  onApplyCurrentBoostAsDefault,
   onResetBookBoostToDefault,
   onSelectEqPreset,
   onChangeEqBand,
-  onResetEq,
-  onApplyCurrentEqAsDefault,
   onResetBookEqToDefault,
 }: AudioBoostEqPanelProps) {
   const isMobile = variant === 'mobile';
@@ -134,7 +128,7 @@ export function AudioBoostEqPanel({
                 <button
                   type="button"
                   onClick={() => onSetVolumeBoostDb(0)}
-                  className="rounded-md bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
+                  className="rounded-md border border-stone-700 bg-stone-950/60 px-2 py-0.5 text-[11px] font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
                 >
                   Reset
                 </button>
@@ -200,22 +194,13 @@ export function AudioBoostEqPanel({
             className={`mt-2 flex items-center justify-between gap-2 border-t ${dividerBorderClass} pt-2 text-[11px]`}
           >
             <span className="text-amber-300/90">Book override</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onApplyCurrentBoostAsDefault}
-                className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-200 transition hover:bg-stone-700"
-              >
-                {isMobile ? 'Set as default' : 'Set default'}
-              </button>
-              <button
-                type="button"
-                onClick={onResetBookBoostToDefault}
-                className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-300 transition hover:bg-stone-700"
-              >
-                {isMobile ? `Reset (${formatVolumeBoostLabel(defaultVolumeBoostDb)})` : 'Reset'}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onResetBookBoostToDefault}
+              className="rounded-md border border-stone-700 bg-stone-950/60 px-2 py-0.5 text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+            >
+              {isMobile ? `Reset (${formatVolumeBoostLabel(defaultVolumeBoostDb)})` : 'Reset'}
+            </button>
           </div>
         )}
       </div>
@@ -226,7 +211,6 @@ export function AudioBoostEqPanel({
           eqBands={eqBands}
           onSelectPreset={onSelectEqPreset}
           onChangeBand={onChangeEqBand}
-          onReset={onResetEq}
           compact
         />
         {hasBookEqOverride && (
@@ -234,22 +218,13 @@ export function AudioBoostEqPanel({
             className={`mt-2 flex items-center justify-between gap-2 border-t ${dividerBorderClass} pt-2 text-[11px]`}
           >
             <span className="text-amber-300/90">Book override</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onApplyCurrentEqAsDefault}
-                className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-200 transition hover:bg-stone-700"
-              >
-                {isMobile ? 'Set as default' : 'Set default'}
-              </button>
-              <button
-                type="button"
-                onClick={onResetBookEqToDefault}
-                className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-300 transition hover:bg-stone-700"
-              >
-                Reset
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onResetBookEqToDefault}
+              className="rounded-md border border-stone-700 bg-stone-950/60 px-2 py-0.5 text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+            >
+              Reset
+            </button>
           </div>
         )}
       </div>

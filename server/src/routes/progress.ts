@@ -311,7 +311,8 @@ export function createProgressRoutes(deps: AppDependencies) {
       deps.db.insert(progress).values(nextRow).run();
     }
 
-    const offsetSec = computeSingleProgressTrackOffset(deps.db, nextRow);
+    const offsetSec =
+      validatedTrackIndex === 0 ? 0 : computeSingleProgressTrackOffset(deps.db, nextRow);
     const serialized = serializeProgress(nextRow, offsetSec);
     deps.events.emitProgress(auth.userId, auth.sessionId, serialized);
 
@@ -322,6 +323,7 @@ export function createProgressRoutes(deps: AppDependencies) {
       isFinished: nextRow.isFinished,
       finishedAt: nextRow.finishedAt,
       wasFinished,
+      durationSec: book.durationSec,
     });
     const durationSec =
       typeof book.durationSec === 'number' &&

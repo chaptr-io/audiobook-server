@@ -78,31 +78,41 @@ export function pruneMissingEntries(
     invalidateCoverThumbnail(ctx.config.coversDir, b.id);
   }
 
-  // Recompute duration for any active book that had missing tracks pruned
-  const activeBooks = ctx.db
-    .select()
-    .from(books)
-    .where(
-      libraryId
-        ? and(eq(books.libraryId, libraryId), isNull(books.missingAt))
-        : isNull(books.missingAt)
-    )
-    .all();
-  for (const b of activeBooks) {
-    const nonPrimaryVersionIds = getNonPrimaryVersionIds(ctx.db, b.id);
-    const activeTracks = ctx.db
-      .select()
-      .from(tracks)
-      .where(and(eq(tracks.bookId, b.id), isNull(tracks.missingAt)))
-      .all()
-      .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId));
-    const total = activeTracks.reduce((sum, t) => sum + t.durationSec, 0);
-    if (Math.abs(total - b.durationSec) > 0.01) {
-      ctx.db
-        .update(books)
-        .set({ durationSec: total, updatedAt: new Date().toISOString() })
-        .where(eq(books.id, b.id))
-        .run();
+  // Recompute duration only for active books that actually had missing tracks pruned
+  const missingBookIdSet = new Set(missingBookIds);
+  const affectedBookIds = Array.from(
+    new Set(missingTracks.map((t) => t.bookId).filter((bookId) => !missingBookIdSet.has(bookId)))
+  );
+
+  if (affectedBookIds.length > 0) {
+    const affectedBooks = ctx.db
+      .select({ id: books.id, durationSec: books.durationSec })
+      .from(books)
+      .where(and(inArray(books.id, affectedBookIds), isNull(books.missingAt)))
+      .all();
+
+    if (affectedBooks.length > 0) {
+      const nowIso = new Date().toISOString();
+      const updateDurationsTx = ctx.sqlite.transaction(() => {
+        for (const b of affectedBooks) {
+          const nonPrimaryVersionIds = getNonPrimaryVersionIds(ctx.db, b.id);
+          const activeTracks = ctx.db
+            .select({ durationSec: tracks.durationSec, versionId: tracks.versionId })
+            .from(tracks)
+            .where(and(eq(tracks.bookId, b.id), isNull(tracks.missingAt)))
+            .all()
+            .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId));
+          const total = activeTracks.reduce((sum, t) => sum + t.durationSec, 0);
+          if (Math.abs(total - b.durationSec) > 0.01) {
+            ctx.db
+              .update(books)
+              .set({ durationSec: total, updatedAt: nowIso })
+              .where(eq(books.id, b.id))
+              .run();
+          }
+        }
+      });
+      updateDurationsTx();
     }
   }
 

@@ -73,9 +73,7 @@ describe('AppHeader home-to-back button behavior', () => {
 
     expect(html).toContain('aria-label="Back to Authors"');
     expect(html).toContain('href="/libraries/lib-1/authors"');
-    // Desktop brand title still links to Home
-    expect(html).toContain('href="/libraries/lib-1"');
-    expect(html).toContain('Audiobook Server');
+    expect(html).not.toContain('aria-label="Home"');
   });
 
   it('renders a disabled Back button when an `onClick` back action is registered with disabled=true', () => {
@@ -90,6 +88,21 @@ describe('AppHeader home-to-back button behavior', () => {
     expect(html).toContain('<button');
     expect(html).toContain('aria-label="Back"');
     expect(html).toContain('disabled=""');
-    expect(html).toContain('href="/libraries/lib-1"');
+    expect(html).not.toContain('aria-label="Home"');
+  });
+
+  it('renders the library switcher without the brand title or live status dot', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <HeaderBackProvider>
+          <AppHeader {...createHeaderProps()} />
+        </HeaderBackProvider>
+      </MemoryRouter>
+    );
+
+    expect(html).toContain('data-header-library-switcher="true"');
+    expect(html).not.toContain('data-header-brand-details="true"');
+    expect(html).not.toContain('Powerful Audiobook Server');
+    expect(html).not.toContain('Live sync connected');
   });
 });

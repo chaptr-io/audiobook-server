@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
-import { books, libraries, series } from '../db/schema';
+import { authors, books, libraries, narrators, series } from '../db/schema';
 import type { AudibleSeriesBookItem } from '../lib/audible';
-import { reconcileBookSeriesAudibleMissing, syncBookRelations } from './relations';
+import {
+  cleanupOrphanedEntities,
+  reconcileBookSeriesAudibleMissing,
+  syncBookRelations,
+} from './relations';
 
 describe('reconcileSeriesAudibleMissing / syncBookRelations', () => {
   let conn: DatabaseConnection;
@@ -216,5 +220,89 @@ describe('reconcileSeriesAudibleMissing / syncBookRelations', () => {
     const row = conn.db.select().from(series).where(eq(series.name, 'Unchecked Series')).get()!;
     expect(row.audibleMissingCount).toBeNull();
     expect(row.audibleMissingJson).toBeNull();
+  });
+
+  test('cleanupOrphanedEntities removes unreferenced entities while preserving linked ones and authors with bio or image', () => {
+    insertBook({ id: 'book-keep', title: 'Kept Book' });
+    syncBookRelations(conn.db, 'book-keep', {
+      authors: ['Active Author'],
+      narrators: ['Active Narrator'],
+      series: [{ name: 'Active Series', sequence: '1' }],
+    });
+
+    conn.db
+      .insert(authors)
+      .values([
+        {
+          id: 'author-orphan-plain',
+          name: 'Orphan Plain',
+          nameLower: 'orphan plain',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'author-orphan-bio',
+          name: 'Orphan Bio',
+          nameLower: 'orphan bio',
+          bio: 'Has custom bio',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'author-orphan-img',
+          name: 'Orphan Img',
+          nameLower: 'orphan img',
+          imagePath: 'authors/img.jpg',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    conn.db
+      .insert(narrators)
+      .values({
+        id: 'narrator-orphan',
+        name: 'Orphan Narrator',
+        nameLower: 'orphan narrator',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(series)
+      .values({
+        id: 'series-orphan',
+        name: 'Orphan Series',
+        nameLower: 'orphan series',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    cleanupOrphanedEntities(conn.db);
+
+    const remainingAuthors = conn.db
+      .select({ name: authors.name })
+      .from(authors)
+      .all()
+      .map((a) => a.name)
+      .sort();
+    expect(remainingAuthors).toEqual(['Active Author', 'Orphan Bio', 'Orphan Img']);
+
+    const remainingNarrators = conn.db
+      .select({ name: narrators.name })
+      .from(narrators)
+      .all()
+      .map((n) => n.name);
+    expect(remainingNarrators).toEqual(['Active Narrator']);
+
+    const remainingSeries = conn.db
+      .select({ name: series.name })
+      .from(series)
+      .all()
+      .map((s) => s.name);
+    expect(remainingSeries).toEqual(['Active Series']);
   });
 });

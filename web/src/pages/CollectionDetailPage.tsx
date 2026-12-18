@@ -156,12 +156,15 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     }
   };
 
-  const ambientCoverSrc = useMemo(() => {
+  const ambientCover = useMemo(() => {
     const firstWithCover = collection?.books.find((b) => Boolean(b.coverUrl)) ?? null;
-    if (!firstWithCover?.coverUrl) return null;
-    return buildCoverUrl(firstWithCover.coverUrl, { size: 'thumb' });
+    if (!firstWithCover?.coverUrl) return { src: null, palette: null };
+    return {
+      src: buildCoverUrl(firstWithCover.coverUrl, { size: 'thumb' }),
+      palette: firstWithCover.coverPalette ?? null,
+    };
   }, [collection?.books]);
-  usePageAmbientCover(ambientCoverSrc);
+  usePageAmbientCover(ambientCover.src, ambientCover.palette);
   useHeaderBackAction({ to: '/collections', label: 'Back to Collections' });
 
   if (loading) {

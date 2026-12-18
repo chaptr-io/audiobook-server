@@ -4,10 +4,7 @@ import {
   ArrowRight,
   CheckCircle2,
   ExternalLink,
-  Loader2,
   Pencil,
-  Pin,
-  PinOff,
 } from 'lucide-react';
 import { memo } from 'react';
 import { buildCoverUrl } from '../../../lib/cover-url';
@@ -24,28 +21,9 @@ function splitRelativeFilePath(relativePath: string): { dir: string; file: strin
   };
 }
 
-function formatDisplayFolderPath(
-  folderFullPath: string | null | undefined,
-  relativePath: string
-): string {
-  const trimmedFolder = folderFullPath?.replace(/[\\/]+$/, '') ?? '';
-  const folderName = trimmedFolder ? (trimmedFolder.split(/[\\/]/).pop() ?? '') : '';
-  if (!folderName) return relativePath;
-  const rel = relativePath.replace(/^[\\/]+/, '');
-  return rel ? `${folderName}/${rel}` : folderName;
-}
-
 function renderStatusBadge(item: OrganizeBookPlanItem) {
   if (item.status === 'move') {
     return null;
-  }
-  if (item.status === 'pinned') {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-semibold">
-        <Pin className="h-2.5 w-2.5" />
-        Pinned
-      </span>
-    );
   }
   if (item.status === 'unchanged') {
     return (
@@ -73,13 +51,11 @@ interface OrganizePlanItemRowProps {
   isChecked: boolean;
   tracksExpanded: boolean;
   defaultPathsExpanded?: boolean;
-  isPinning: boolean;
   loading: boolean;
   starting: boolean;
   libraryNameById: Map<string, string>;
   onToggleChecked: (bookId: string) => void;
   onToggleTracksExpanded: (bookId: string) => void;
-  onTogglePin: (item: OrganizeBookPlanItem, nextPinned: boolean) => void;
   onEditMetadata: (item: OrganizeBookPlanItem) => void;
   onOpenConflictBook: (bookId: string) => void;
 }
@@ -89,13 +65,11 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
   isChecked,
   tracksExpanded,
   defaultPathsExpanded = false,
-  isPinning,
   loading,
   starting,
   libraryNameById,
   onToggleChecked,
   onToggleTracksExpanded,
-  onTogglePin,
   onEditMetadata,
   onOpenConflictBook,
 }: OrganizePlanItemRowProps) {
@@ -134,13 +108,11 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
       className={`rounded-2xl border p-3.5 transition sm:p-4 ${
         item.status === 'conflict'
           ? 'border-rose-500/40 bg-rose-950/15'
-          : item.status === 'pinned'
-            ? 'border-stone-700/80 bg-stone-900/60'
-            : item.status === 'move'
-              ? isChecked
-                ? 'border-stone-700 bg-stone-900/75'
-                : 'border-stone-800/80 bg-stone-900/40 opacity-75'
-              : 'border-stone-800/80 bg-stone-900/50'
+          : item.status === 'move'
+            ? isChecked
+              ? 'border-stone-700 bg-stone-900/75'
+              : 'border-stone-800/80 bg-stone-900/40 opacity-75'
+            : 'border-stone-800/80 bg-stone-900/50'
       }`}
     >
       <div className="space-y-3">
@@ -194,18 +166,6 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
                   Manual
                 </span>
               )}
-              {item.status === 'move' && item.pinPathAfterMove && !item.isPathPinned && (
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-medium">
-                  <Pin className="h-2.5 w-2.5" />
-                  Will Pin
-                </span>
-              )}
-              {item.status === 'move' && !item.pinPathAfterMove && item.isPathPinned && (
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300 ring-1 ring-stone-700">
-                  <PinOff className="h-2.5 w-2.5" />
-                  Will Unpin
-                </span>
-              )}
               {item.tracks.length > 0 && (
                 <span className="text-[11px] text-stone-400">
                   {item.tracks.length} track{item.tracks.length === 1 ? '' : 's'}
@@ -227,22 +187,6 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
             <Pencil className="h-3 w-3 text-amber-400" />
             Edit Metadata
           </button>
-          {item.status !== 'skipped' && item.isPathPinned && (
-            <button
-              type="button"
-              disabled={loading || starting || isPinning}
-              onClick={() => onTogglePin(item, false)}
-              title="Unpin custom path so future Organize runs follow the library schema"
-              className="inline-flex items-center gap-1 rounded-lg border theme-accent-2-button px-2.5 py-1 text-[11px] font-medium transition hover:brightness-110 disabled:opacity-50"
-            >
-              {isPinning ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <PinOff className="h-3 w-3" />
-              )}
-              Unpin
-            </button>
-          )}
         </div>
 
         <div className="min-w-0 space-y-2.5">
@@ -261,24 +205,6 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
               firstFilename: firstCurrentFilename,
               extraCount: extraTrackCount,
               defaultExpanded: defaultPathsExpanded,
-              footer:
-                item.status === 'pinned' ? (
-                  <p className="mt-1.5 text-[11px] theme-accent-2-text">
-                    Custom path pinned — excluded from automatic schema organization.
-                    {item.schemaTargetRelativePath &&
-                      item.schemaTargetRelativePath !== item.currentRelativePath && (
-                        <span className="ml-1 text-stone-500">
-                          Schema would use:{' '}
-                          <span className="font-mono">
-                            {formatDisplayFolderPath(
-                              item.targetFolderFullPath || item.folderFullPath,
-                              item.schemaTargetRelativePath
-                            )}
-                          </span>
-                        </span>
-                      )}
-                  </p>
-                ) : undefined,
             }}
             tracks={item.tracks.map((t) => ({
               key: t.trackId,

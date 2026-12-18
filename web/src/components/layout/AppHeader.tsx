@@ -1,5 +1,5 @@
 import { ArrowLeft, Headphones, Palette, Search, X } from 'lucide-react';
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useHeaderBackState } from '../../context/HeaderBackContext';
 import { WEB_APP_VERSION } from '../../lib/app-version';
@@ -107,43 +107,6 @@ export function AppHeader({
   tasksSlot,
 }: AppHeaderProps) {
   const headerBack = useHeaderBackState();
-  const brandDetailsRef = useRef<HTMLDivElement>(null);
-  const [brandShiftPx, setBrandShiftPx] = useState(0);
-
-  useEffect(() => {
-    const el = brandDetailsRef.current;
-    if (!el) return;
-    const update = () => {
-      const width = el.getBoundingClientRect().width;
-      // Include gap-2.5 (10px) between the home/back icon and brandDetails
-      setBrandShiftPx(width > 0 ? Math.round(width + 10) : 0);
-    };
-    update();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [headerBack]);
-
-  const brandDetails = (
-    <div
-      ref={brandDetailsRef}
-      data-header-brand-details="true"
-      className={`hidden transition-[margin] duration-200 sm:block ${
-        sidebarCollapsed ? 'md:ml-[34px] lg:ml-[42px]' : ''
-      }`}
-    >
-      <div className="flex items-center gap-2">
-        <h1 className="text-base font-bold tracking-tight text-stone-100">Audiobook Server</h1>
-        <span
-          title={liveConnected ? 'Live sync connected' : 'Live sync reconnecting'}
-          className={`h-2 w-2 rounded-full transition ${
-            liveConnected ? 'bg-emerald-400 ring-2 ring-emerald-400/35' : 'bg-stone-600'
-          }`}
-        />
-      </div>
-    </div>
-  );
 
   return (
     <header
@@ -155,56 +118,53 @@ export function AppHeader({
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2.5 px-4 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:gap-3">
           {headerBack ? (
-            <div className="flex shrink-0 items-center gap-2.5 text-left">
-              {headerBack.onClick || !headerBack.to ? (
-                <button
-                  type="button"
-                  onClick={headerBack.onClick}
-                  disabled={headerBack.disabled}
-                  title={headerBack.label}
-                  aria-label={headerBack.label}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-amber-400 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <ArrowLeft className="h-5 w-5" />
-                </button>
-              ) : (
-                <Link
-                  to={headerBack.to}
-                  title={headerBack.label}
-                  aria-label={headerBack.label}
-                  aria-disabled={headerBack.disabled || undefined}
-                  className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-amber-400 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300 ${
-                    headerBack.disabled ? 'pointer-events-none opacity-50' : ''
-                  }`}
-                >
-                  <ArrowLeft className="h-5 w-5" />
-                </Link>
-              )}
-              <Link to={homePath} className="hidden text-left sm:block">
-                {brandDetails}
+            headerBack.onClick || !headerBack.to ? (
+              <button
+                type="button"
+                onClick={headerBack.onClick}
+                disabled={headerBack.disabled}
+                title={headerBack.label}
+                aria-label={headerBack.label}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-amber-400 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+            ) : (
+              <Link
+                to={headerBack.to}
+                title={headerBack.label}
+                aria-label={headerBack.label}
+                aria-disabled={headerBack.disabled || undefined}
+                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-amber-400 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300 ${
+                  headerBack.disabled ? 'pointer-events-none opacity-50' : ''
+                }`}
+              >
+                <ArrowLeft className="h-5 w-5" />
               </Link>
-            </div>
+            )
           ) : (
             <Link
               to={homePath}
               aria-label="Home"
-              className="flex shrink-0 items-center gap-2.5 text-left"
+              onClick={(e) => {
+                if (pathname === homePath && !window.location.search) {
+                  e.preventDefault();
+                  if (window.scrollY > 0) {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }
+              }}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900"
             >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900">
-                <Headphones className="h-5 w-5 text-amber-400" />
-              </div>
-              {brandDetails}
+              <Headphones className="h-5 w-5 text-amber-400" />
             </Link>
           )}
 
           <div
             data-header-library-switcher="true"
-            className="relative z-10"
-            style={
-              brandShiftPx > 0
-                ? ({ '--header-brand-shift': `-${brandShiftPx}px` } as CSSProperties)
-                : undefined
-            }
+            className={`relative z-10 transition-[margin] duration-200 ${
+              sidebarCollapsed ? 'md:ml-[32px] lg:ml-[40px]' : ''
+            }`}
           >
             <LibrarySwitcher
               libraries={libraries}

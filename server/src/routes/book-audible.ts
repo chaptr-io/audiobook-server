@@ -30,6 +30,7 @@ import {
   toConfidenceDTO,
 } from '../lib/audible-match';
 import { archiveBookCover } from '../lib/cover-history';
+import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import { HardcoverClient } from '../lib/hardcover';
@@ -1311,6 +1312,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
         const cachedMeta = inspectImageFile(cachedCoverPath);
         const coverHash = toCoverHashToken(cachedMeta?.sha256);
+        const coverPaletteJson = await extractCoverPaletteJsonFromFile(cachedCoverPath);
         if (historyEnabled) {
           archiveBookCover(deps.config.coversDir, id, coverFilename, coverHash);
         }
@@ -1321,6 +1323,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             coverPath: coverFilename,
             coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
             coverHash,
+            coverPaletteJson,
             updatedAt: new Date().toISOString(),
           })
           .where(eq(books.id, id))

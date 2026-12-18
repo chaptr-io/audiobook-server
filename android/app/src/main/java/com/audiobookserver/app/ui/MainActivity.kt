@@ -667,7 +667,10 @@ class MainActivity : ComponentActivity() {
                                 syncOnlineOverlayVisibility()
                             },
                         )
-                    } else if (activeBookId != null) {
+                    } else if (
+                        activeBookId != null &&
+                        (nativeChromeState.playerExpanded || nativeChromeState.playerSheetMotion.isOverlayVisible)
+                    ) {
                         val downloadedDetail by produceState<BookDetailDto?>(
                             initialValue = null,
                             key1 = activeBookId,
@@ -1059,21 +1062,6 @@ class MainActivity : ComponentActivity() {
     internal fun readCurrentPlayerPreferences(): PlayerPreferencesDto =
         app.serverConfigStore.readPlayerPreferencesDto()
 
-    internal fun syncAudioPreferencesToServer(transform: (PlayerPreferencesDto) -> PlayerPreferencesDto) {
-        val next = transform(readCurrentPlayerPreferences())
-        nativeChromeState.playerPreferences = next
-        overlayComposeState?.playerPreferences = next
-        app.offlineSyncStore.recordPreferences(next)
-        schedulePreferencesFlush()
-    }
-
-    private fun clearActiveBookAudioOverride(
-        update: (com.audiobookserver.app.data.BookAudioOverride) -> com.audiobookserver.app.data.BookAudioOverride,
-    ) {
-        val bookId = playerSnapshot.bookId?.takeIf { it.isNotBlank() } ?: return
-        app.serverConfigStore.updateBookAudioOverride(bookId, update)
-    }
-
     internal fun buildBasePlayerControlsCallbacks(): PlayerControlsCallbacks = PlayerControlsCallbacks(
         onTogglePlay = { jsBridge.togglePlay() },
         onSkip = { delta -> jsBridge.skip(delta) },
@@ -1085,25 +1073,7 @@ class MainActivity : ComponentActivity() {
         onSelectChapter = { chId -> jsBridge.selectChapter(chId, true) },
         onSelectTrack = { idx -> jsBridge.selectTrack(idx, 0.0, true) },
         onSetPlaybackRate = { rate -> jsBridge.setPlaybackRate(rate) },
-        onSetDefaultPlaybackRate = { rate ->
-            val clamped = rate.coerceIn(0.5f, 3.0f)
-            app.serverConfigStore.defaultPlaybackRate = clamped
-            clearActiveBookAudioOverride { it.copy(playbackRate = null) }
-            AudiobookMediaService.syncDefaultAudioSnapshot(
-                defaultPlaybackRate = clamped,
-            )
-            syncAudioPreferencesToServer { it.copy(defaultPlaybackRate = clamped) }
-        },
         onSetVolumeBoostDb = { db -> jsBridge.setVolumeBoost(db) },
-        onSetDefaultVolumeBoostDb = { db ->
-            val clamped = db.coerceIn(0, 12)
-            app.serverConfigStore.defaultVolumeBoostDb = clamped
-            clearActiveBookAudioOverride { it.copy(volumeBoostDb = null) }
-            AudiobookMediaService.syncDefaultAudioSnapshot(
-                defaultVolumeBoostDb = clamped,
-            )
-            syncAudioPreferencesToServer { it.copy(defaultVolumeBoostDb = clamped) }
-        },
         onSetAudioLeveling = { autoNorm ->
             jsBridge.setAudioLeveling(
                 autoNormalizeEnabled = autoNorm,
@@ -1111,35 +1081,8 @@ class MainActivity : ComponentActivity() {
                 bookTruePeakDb = Double.NaN,
             )
         },
-        onSetDefaultAutoNormalize = { enabled ->
-            app.serverConfigStore.defaultAutoNormalizeEnabled = enabled
-            clearActiveBookAudioOverride { it.copy(autoNormalizeEnabled = null) }
-            AudiobookMediaService.syncDefaultAudioSnapshot(
-                defaultAutoNormalizeEnabled = enabled,
-            )
-            syncAudioPreferencesToServer { it.copy(autoNormalizeEnabled = enabled) }
-        },
         onSetDrcEnabled = { enabled -> jsBridge.setDrcEnabled(enabled) },
-        onSetDefaultDrcEnabled = { enabled ->
-            app.serverConfigStore.defaultDrcEnabled = enabled
-            clearActiveBookAudioOverride { it.copy(drcEnabled = null) }
-            AudiobookMediaService.syncDefaultAudioSnapshot(
-                defaultDrcEnabled = enabled,
-            )
-            syncAudioPreferencesToServer { it.copy(drcEnabled = enabled) }
-        },
         onSetAudioEq = { preset, bandsJson -> jsBridge.setAudioEq(preset, bandsJson) },
-        onSetDefaultAudioEq = { preset, bandsJson ->
-            app.serverConfigStore.defaultEqPreset = preset
-            app.serverConfigStore.defaultEqBandsJson = bandsJson
-            clearActiveBookAudioOverride { it.copy(eqPreset = null, eqBandsJson = null) }
-            val parsedBands = com.audiobookserver.app.media.parseEqBands(bandsJson)
-            AudiobookMediaService.syncDefaultAudioSnapshot(
-                defaultEqPreset = preset,
-                defaultEqBands = parsedBands,
-            )
-            syncAudioPreferencesToServer { it.copy(eqPreset = preset, eqBands = parsedBands) }
-        },
         onSetSleepMinutes = { mins -> jsBridge.setSleepMinutes(mins) },
         onSetSleepSeconds = { secs -> jsBridge.setSleepSeconds(secs) },
         onSetSleepEndOfChapter = { jsBridge.setSleepEndOfChapter() },
@@ -1825,7 +1768,6 @@ class MainActivity : ComponentActivity() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
-        runCatching { AppIconManager.applyLauncherIcon(applicationContext, app.serverConfigStore.appIconId) }
         super.onStop()
     }
 

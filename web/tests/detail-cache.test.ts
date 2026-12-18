@@ -50,4 +50,62 @@ describe('detail-cache', () => {
     cache.clear();
     expect(cache.size()).toBe(0);
   });
+
+  it('persists and restores book, series, author, and narrator details in sessionStorage', () => {
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      sessionStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+      },
+    };
+
+    try {
+      const writer = createDetailCache(20, { persistBookDetailsInSession: true });
+      writer.set('book:b1', { id: 'b1', title: 'Book One' });
+      writer.set('series:lib1:s1', { id: 's1', name: 'Dungeon Crawler Carl' });
+      writer.set('author:lib1:a1', { id: 'a1', name: 'Matt Dinniman' });
+      writer.set('narrator:lib1:n1', { id: 'n1', name: 'Jeff Hays' });
+      writer.set('stats:overview', { totalSeconds: 123 });
+
+      // Simulate a full page reload with a fresh in-memory cache
+      const reader = createDetailCache(20, { persistBookDetailsInSession: true });
+      expect(reader.get('book:b1')).toEqual({ id: 'b1', title: 'Book One' });
+      expect(reader.get('series:lib1:s1')).toEqual({ id: 's1', name: 'Dungeon Crawler Carl' });
+      expect(reader.get('author:lib1:a1')).toEqual({ id: 'a1', name: 'Matt Dinniman' });
+      expect(reader.get('narrator:lib1:n1')).toEqual({ id: 'n1', name: 'Jeff Hays' });
+      // Non-detail keys are not persisted
+      expect(reader.get('stats:overview')).toBeUndefined();
+
+      // Exact invalidation removes persisted series key
+      reader.invalidate('series:lib1:s1');
+      const afterExact = createDetailCache(20, { persistBookDetailsInSession: true });
+      expect(afterExact.get('series:lib1:s1')).toBeUndefined();
+      expect(afterExact.get('author:lib1:a1')).toEqual({ id: 'a1', name: 'Matt Dinniman' });
+
+      // Prefix invalidation removes persisted author keys
+      afterExact.invalidate('author:', { prefix: true });
+      const afterPrefix = createDetailCache(20, { persistBookDetailsInSession: true });
+      expect(afterPrefix.get('author:lib1:a1')).toBeUndefined();
+      expect(afterPrefix.get('narrator:lib1:n1')).toEqual({ id: 'n1', name: 'Jeff Hays' });
+
+      // Clear wipes sessionStorage
+      afterPrefix.clear();
+      const afterClear = createDetailCache(20, { persistBookDetailsInSession: true });
+      expect(afterClear.get('book:b1')).toBeUndefined();
+      expect(afterClear.get('narrator:lib1:n1')).toBeUndefined();
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
 });

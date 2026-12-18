@@ -21,7 +21,6 @@ export interface AudioSettingsSectionProps {
   defaultEqBands: EqBands;
   onSelectDefaultEqPreset: (preset: EqPresetId) => void;
   onChangeDefaultEqBand: (index: number, db: number) => void;
-  onResetDefaultEq: () => void;
   onBatchJobStarted?: (job: BatchJob) => void;
   compact?: boolean;
 }
@@ -65,7 +64,6 @@ export function AudioSettingsSection({
   defaultEqBands,
   onSelectDefaultEqPreset,
   onChangeDefaultEqBand,
-  onResetDefaultEq,
   onBatchJobStarted,
   compact = false,
 }: AudioSettingsSectionProps) {
@@ -194,7 +192,6 @@ export function AudioSettingsSection({
             eqBands={defaultEqBands}
             onSelectPreset={onSelectDefaultEqPreset}
             onChangeBand={onChangeDefaultEqBand}
-            onReset={onResetDefaultEq}
             compact={compact}
             collapsibleBands
           />
@@ -231,7 +228,6 @@ export function ConnectedAudioSettingsSection({
       defaultEqBands={player.defaultEqBands}
       onSelectDefaultEqPreset={player.setDefaultEqPreset}
       onChangeDefaultEqBand={player.setDefaultEqBand}
-      onResetDefaultEq={player.resetDefaultEq}
       onBatchJobStarted={onBatchJobStarted}
       compact={compact}
     />

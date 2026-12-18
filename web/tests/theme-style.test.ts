@@ -275,6 +275,7 @@ describe('theme surface & elevation style helpers', () => {
       playerChromeStyle: 'solid',
       playerShadow: false,
       bottomChromeStyle: 'classic',
+      classicBottomBackdrop: 'hidden',
     });
     expect(mixed.headerChromeStyle).toBe('classic');
     expect(mixed.classicTopHeaderBackdrop).toBe('hidden');
@@ -286,9 +287,13 @@ describe('theme surface & elevation style helpers', () => {
     expect(mixed.classicPlayerBackdrop).toBe('solid');
     expect(mixed.playerShadow).toBe(false);
     expect(mixed.bottomChromeStyle).toBe('classic');
+    expect(mixed.classicBottomBackdrop).toBe('hidden');
 
     expect(normalizeThemeStyleOverride({ playerChromeStyle: 'neon' })).toBeUndefined();
     expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicBottomBackdrop: 'solid' })).toBe(
+      false
+    );
+    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicBottomBackdrop: 'hidden' })).toBe(
       false
     );
     expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicTopHeaderBorder: false })).toBe(
@@ -380,7 +385,28 @@ describe('theme surface & elevation style helpers', () => {
     expect(classicSolidApplied.chameleonMode).toBe('accent');
     expect(classicSolidApplied.circadianEnabled).toBe(true);
     expect(matchesChromeStyleDefaults(classicSolidApplied, 'classic-solid')).toBe(true);
+    expect(matchesChromeStyleDefaults(classicSolidApplied, 'classic-hidden')).toBe(false);
     expect(matchesChromeStyleDefaults(classicSolidApplied, 'classic')).toBe(false);
     expect(matchesChromeStyleDefaults(classicSolidApplied, 'glass')).toBe(false);
+
+    const classicHiddenApplied = applyChromeStyleDefaults(customized, 'classic-hidden');
+    expect(classicHiddenApplied.chromeStyle).toBe('classic');
+    expect(classicHiddenApplied.headerChromeStyle).toBe('classic');
+    expect(classicHiddenApplied.playerChromeStyle).toBe('classic');
+    expect(classicHiddenApplied.bottomChromeStyle).toBe('classic');
+    expect(classicHiddenApplied.classicTopHeaderBackdrop).toBe('hidden');
+    expect(classicHiddenApplied.classicStickyHeaderBackdrop).toBe('hidden');
+    expect(classicHiddenApplied.classicPlayerBackdrop).toBe('translucent');
+    expect(classicHiddenApplied.classicBottomBackdrop).toBe('hidden');
+    expect(classicHiddenApplied.floatingMobileChrome).toBe(false);
+    expect(classicHiddenApplied.borders).toBe('minimal');
+    expect(classicHiddenApplied.shadows).toBe('dramatic');
+    expect(classicHiddenApplied.radius).toBe('rounded');
+    expect(classicHiddenApplied.chameleonMode).toBe('accent');
+    expect(classicHiddenApplied.circadianEnabled).toBe(true);
+    expect(matchesChromeStyleDefaults(classicHiddenApplied, 'classic-hidden')).toBe(true);
+    expect(matchesChromeStyleDefaults(classicHiddenApplied, 'classic-solid')).toBe(false);
+    expect(matchesChromeStyleDefaults(classicHiddenApplied, 'classic')).toBe(false);
+    expect(matchesChromeStyleDefaults(classicHiddenApplied, 'glass')).toBe(false);
   });
 });

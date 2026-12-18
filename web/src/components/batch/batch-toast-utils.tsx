@@ -11,6 +11,7 @@ import {
   GitMerge,
   Inbox,
   Loader2,
+  Pause,
   RefreshCw,
   Sparkles,
   Trash2,
@@ -53,6 +54,9 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
 export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob['status'] }) {
   if (status === 'queued') {
     return <Clock className="h-4 w-4 shrink-0 text-amber-400/80" />;
+  }
+  if (status === 'paused') {
+    return <Pause className="h-4 w-4 shrink-0 text-amber-400" />;
   }
   if (isBatchJobRunning(status)) {
     return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />;

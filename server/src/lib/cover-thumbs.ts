@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
@@ -33,6 +34,20 @@ export interface CoverThumbResult {
 
 const inFlightThumbs = new Map<string, Promise<CoverThumbResult | null>>();
 const thumbEncodeLimiter = createConcurrencyLimiter(MAX_CONCURRENT_THUMB_ENCODES);
+const PASSTHROUGH_CACHE_MAX = 2000;
+const passthroughCache = new Map<string, string | null>();
+
+function getCachedPassthroughMime(key: string): string | null | undefined {
+  return passthroughCache.get(key);
+}
+
+function setCachedPassthroughMime(key: string, mimeType: string | null): void {
+  if (passthroughCache.size >= PASSTHROUGH_CACHE_MAX) {
+    const oldest = passthroughCache.keys().next().value;
+    if (oldest !== undefined) passthroughCache.delete(oldest);
+  }
+  passthroughCache.set(key, mimeType);
+}
 
 export function getCoverThumbsDir(coversDir: string): string {
   return join(coversDir, 'thumbs');
@@ -53,6 +68,33 @@ export function invalidateCoverThumbnail(coversDir: string, bookId: string): voi
       }
     }
   }
+}
+
+async function findFreshCachedThumbAsync(
+  thumbsDir: string,
+  bookId: string,
+  sourceMtimeMs: number,
+  variant: CoverThumbVariant = 'thumb'
+): Promise<CoverThumbResult | null> {
+  const baseName = getThumbBaseName(bookId, variant);
+  const candidates: Array<{ ext: string; mimeType: string }> = [
+    { ext: '.webp', mimeType: 'image/webp' },
+    { ext: '.jpg', mimeType: 'image/jpeg' },
+  ];
+
+  for (const candidate of candidates) {
+    const candidatePath = join(thumbsDir, `${baseName}${candidate.ext}`);
+    try {
+      const st = await stat(candidatePath);
+      if (st.isFile() && st.size > 0 && st.mtimeMs >= sourceMtimeMs) {
+        return { path: candidatePath, mimeType: candidate.mimeType };
+      }
+    } catch {
+      // file does not exist or unreadable
+    }
+  }
+
+  return null;
 }
 
 function findFreshCachedThumb(
@@ -208,9 +250,9 @@ export async function getOrCreateCoverThumbnail(
   sourceAbsPath: string,
   variant: CoverThumbVariant = 'thumb'
 ): Promise<CoverThumbResult | null> {
-  let sourceStat: ReturnType<typeof statSync>;
+  let sourceStat: Awaited<ReturnType<typeof stat>>;
   try {
-    sourceStat = statSync(sourceAbsPath);
+    sourceStat = await stat(sourceAbsPath);
     if (!sourceStat.isFile() || sourceStat.size === 0) return null;
   } catch {
     return null;
@@ -221,26 +263,36 @@ export async function getOrCreateCoverThumbnail(
   const passthroughMaxBytes = getVariantPassthroughMaxBytes(variant);
 
   // 1. Check fresh cached thumbnail on disk
-  const cached = findFreshCachedThumb(thumbsDir, bookId, sourceStat.mtimeMs, variant);
+  const cached = await findFreshCachedThumbAsync(thumbsDir, bookId, sourceStat.mtimeMs, variant);
   if (cached) return cached;
 
   // 2. Fast-path: already small web-safe cover does not need re-encoding
   if (sourceStat.size <= passthroughMaxBytes) {
-    const meta = inspectImageFile(sourceAbsPath);
-    const isWebSafe =
-      meta?.mimeType === 'image/webp' ||
-      meta?.mimeType === 'image/jpeg' ||
-      meta?.mimeType === 'image/png';
-    if (
-      meta &&
-      isWebSafe &&
-      meta.mimeType &&
-      meta.width !== null &&
-      meta.height !== null &&
-      meta.width <= maxDimension &&
-      meta.height <= maxDimension
-    ) {
-      return { path: sourceAbsPath, mimeType: meta.mimeType };
+    const cacheKey = `${variant}:${sourceAbsPath}:${Math.trunc(sourceStat.mtimeMs)}:${sourceStat.size}`;
+    const cachedMime = getCachedPassthroughMime(cacheKey);
+    if (cachedMime !== undefined) {
+      if (cachedMime !== null) {
+        return { path: sourceAbsPath, mimeType: cachedMime };
+      }
+    } else {
+      const meta = inspectImageFile(sourceAbsPath);
+      const isWebSafe =
+        meta?.mimeType === 'image/webp' ||
+        meta?.mimeType === 'image/jpeg' ||
+        meta?.mimeType === 'image/png';
+      if (
+        meta &&
+        isWebSafe &&
+        meta.mimeType &&
+        meta.width !== null &&
+        meta.height !== null &&
+        meta.width <= maxDimension &&
+        meta.height <= maxDimension
+      ) {
+        setCachedPassthroughMime(cacheKey, meta.mimeType);
+        return { path: sourceAbsPath, mimeType: meta.mimeType };
+      }
+      setCachedPassthroughMime(cacheKey, null);
     }
   }
 

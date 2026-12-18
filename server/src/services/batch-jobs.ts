@@ -23,6 +23,7 @@ import type {
   StageRestoreOptions,
   StageRestoreResult,
 } from './backup';
+import { createThrottledLibraryNotifier } from './batch/throttled-library-notify';
 import {
   type BatchJobPauseState,
   isBatchJobKindPausable,
@@ -294,8 +295,8 @@ export class BatchJobManager {
         ),
       launchQueueableJob: (kind, ids, options, runner, conflictSpec, resumeOptions) =>
         this.launchQueueableJob(kind, ids, options, runner, conflictSpec, resumeOptions),
-      runSequentialJob: (jobId, queue, worker, completionReason, signal) =>
-        this.runSequentialJob(jobId, queue, worker, completionReason, signal),
+      runSequentialJob: (jobId, queue, worker, completionReason, signal, options) =>
+        this.runSequentialJob(jobId, queue, worker, completionReason, signal, options),
       runSequentialSeriesJob: (jobId, queue, worker, signal) =>
         this.runSequentialSeriesJob(jobId, queue, worker, signal),
       runSequentialAuthorJob: (jobId, queue, worker, signal) =>
@@ -1584,6 +1585,9 @@ export class BatchJobManager {
       }
 
       let cancelled = false;
+      const libraryNotifier = createThrottledLibraryNotifier((reason, bId, lId) =>
+        this.events.emitLibraryUpdated(reason, bId, lId)
+      );
       let lastEmitAt = 0;
       const emitThrottled = (job: BatchJobState, force = false) => {
         const now = Date.now();
@@ -1641,9 +1645,14 @@ export class BatchJobManager {
         const next = this.jobs.get(jobId)!;
         next.results.push(itemResult);
         next.completedBooks++;
-        if (itemResult.status === 'succeeded') next.succeededCount++;
-        else if (itemResult.status === 'skipped') next.skippedCount++;
-        else next.failedCount++;
+        if (itemResult.status === 'succeeded') {
+          next.succeededCount++;
+          libraryNotifier.notify('entity_updated');
+        } else if (itemResult.status === 'skipped') {
+          next.skippedCount++;
+        } else {
+          next.failedCount++;
+        }
         next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
         emitThrottled(next, i === queue.length - 1);
 
@@ -1654,6 +1663,7 @@ export class BatchJobManager {
           break;
         }
         if (this.isPauseRequested(jobId) && i < queue.length - 1) {
+          libraryNotifier.flush();
           return this.pauseJobAtBoundary(jobId, {
             kind: next.kind,
             queue: queue.slice(i + 1),
@@ -1674,9 +1684,7 @@ export class BatchJobManager {
       }
       this.emitBatchProgress(done);
 
-      if (done.succeededCount > 0) {
-        this.events.emitLibraryUpdated('entity_updated');
-      }
+      libraryNotifier.flush();
 
       return this.cloneJob(done);
     } catch (err) {
@@ -1720,6 +1728,9 @@ export class BatchJobManager {
       }
 
       let cancelled = false;
+      const libraryNotifier = createThrottledLibraryNotifier((reason, bId, lId) =>
+        this.events.emitLibraryUpdated(reason, bId, lId)
+      );
       let lastEmitAt = 0;
       const emitThrottled = (job: BatchJobState, force = false) => {
         const now = Date.now();
@@ -1777,9 +1788,14 @@ export class BatchJobManager {
         const next = this.jobs.get(jobId)!;
         next.results.push(itemResult);
         next.completedBooks++;
-        if (itemResult.status === 'succeeded') next.succeededCount++;
-        else if (itemResult.status === 'skipped') next.skippedCount++;
-        else next.failedCount++;
+        if (itemResult.status === 'succeeded') {
+          next.succeededCount++;
+          libraryNotifier.notify('entity_updated');
+        } else if (itemResult.status === 'skipped') {
+          next.skippedCount++;
+        } else {
+          next.failedCount++;
+        }
         next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
         emitThrottled(next, i === queue.length - 1);
 
@@ -1790,6 +1806,7 @@ export class BatchJobManager {
           break;
         }
         if (this.isPauseRequested(jobId) && i < queue.length - 1) {
+          libraryNotifier.flush();
           return this.pauseJobAtBoundary(jobId, {
             kind: next.kind,
             queue: queue.slice(i + 1),
@@ -1810,9 +1827,7 @@ export class BatchJobManager {
       }
       this.emitBatchProgress(done);
 
-      if (done.succeededCount > 0) {
-        this.events.emitLibraryUpdated('entity_updated');
-      }
+      libraryNotifier.flush();
 
       return this.cloneJob(done);
     } catch (err) {
@@ -2105,7 +2120,8 @@ export class BatchJobManager {
       options: TOptions
     ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
     completionReason: 'book_updated' | 'scan',
-    signal: AbortSignal
+    signal: AbortSignal,
+    options?: { notifyPerItem?: boolean }
   ): Promise<BatchJobState> {
     try {
       const booksById = new Map<string, Book>();
@@ -2118,6 +2134,9 @@ export class BatchJobManager {
       }
 
       let cancelled = false;
+      const libraryNotifier = createThrottledLibraryNotifier((reason, bId, lId) =>
+        this.events.emitLibraryUpdated(reason, bId, lId)
+      );
       let lastEmitAt = 0;
       const emitThrottled = (job: BatchJobState, force = false) => {
         const now = Date.now();
@@ -2182,6 +2201,13 @@ export class BatchJobManager {
         next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
         emitThrottled(next, i === queue.length - 1);
 
+        if (
+          options?.notifyPerItem &&
+          (itemResult.status === 'succeeded' || completionReason === 'scan')
+        ) {
+          libraryNotifier.notify(completionReason, bookId, book?.libraryId ?? undefined);
+        }
+
         if (signal.aborted) {
           if (i < queue.length - 1) {
             cancelled = true;
@@ -2189,6 +2215,9 @@ export class BatchJobManager {
           break;
         }
         if (this.isPauseRequested(jobId) && i < queue.length - 1) {
+          if (options?.notifyPerItem) {
+            libraryNotifier.flush();
+          }
           return this.pauseJobAtBoundary(jobId, {
             kind: next.kind,
             queue: queue.slice(i + 1),
@@ -2210,7 +2239,12 @@ export class BatchJobManager {
       }
       this.emitBatchProgress(done);
 
-      if (done.succeededCount > 0 || (completionReason === 'scan' && done.completedBooks > 0)) {
+      if (options?.notifyPerItem) {
+        libraryNotifier.flush();
+      } else if (
+        done.succeededCount > 0 ||
+        (completionReason === 'scan' && done.completedBooks > 0)
+      ) {
         this.events.emitLibraryUpdated(completionReason);
       }
 

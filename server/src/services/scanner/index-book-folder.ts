@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, chapters, libraries, libraryFolders, tracks } from '../../db/schema';
+import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
@@ -200,6 +201,7 @@ export async function indexBookFolderEntry(
   let coverPath: string | null = null;
   let coverMime: string | null = null;
   let coverHash: string | null = null;
+  let coverPaletteJson: string | null = null;
   const externalCover = findExternalCover(group, group.imagesByDir);
   const embeddedTrack = trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover);
   const coverSource = externalCover ?? embeddedTrack?.prep.file.absPath ?? null;
@@ -223,6 +225,7 @@ export async function indexBookFolderEntry(
       coverPath = coverFilename;
       coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
       coverHash = toCoverHashToken(cachedMeta?.sha256);
+      coverPaletteJson = await extractCoverPaletteJsonFromFile(destPath);
     }
   }
 
@@ -315,6 +318,7 @@ export async function indexBookFolderEntry(
         coverPath,
         coverMime,
         coverHash,
+        coverPaletteJson,
         fileMetadataJson,
         matchedSource: resolvedMeta.finalMatchedSource,
         matchedMethod: resolvedMeta.finalMatchedMethod,

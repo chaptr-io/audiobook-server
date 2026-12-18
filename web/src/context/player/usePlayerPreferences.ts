@@ -9,7 +9,6 @@ import {
   useState,
 } from 'react';
 import { api } from '../../lib/api';
-import { applyWebAppIcon, normalizeAppIcon } from '../../lib/app-icons';
 import {
   DEFAULT_EQ_BANDS,
   type EqBands,
@@ -83,6 +82,7 @@ export interface UsePlayerPreferencesParams {
   setEqPresetState: Dispatch<SetStateAction<EqPresetId>>;
   setEqBandsState: Dispatch<SetStateAction<EqBands>>;
   activeCoverUrl?: string | null;
+  activeCoverPalette?: CoverAmbientPalette | null;
 }
 
 export function usePlayerPreferences({
@@ -101,6 +101,7 @@ export function usePlayerPreferences({
   setEqPresetState,
   setEqBandsState,
   activeCoverUrl = null,
+  activeCoverPalette = null,
 }: UsePlayerPreferencesParams) {
   const [prefs, setPrefsState] = useState<StoredPlayerPreferences>(() => readStoredPreferences());
   const [appearanceSyncMode, setAppearanceSyncModeState] = useState<AppearanceSyncMode>(() => {
@@ -434,9 +435,6 @@ export function usePlayerPreferences({
           ...patch.themeStyle,
         });
       }
-      if (patch.appIcon !== undefined) {
-        sanitizedPatch.appIcon = normalizeAppIcon(patch.appIcon, prefsRef.current.appIcon);
-      }
       if (patch.customSearchLinks !== undefined) {
         sanitizedPatch.customSearchLinks = normalizeCustomSearchLinks(patch.customSearchLinks);
       }
@@ -487,7 +485,15 @@ export function usePlayerPreferences({
   );
 
   const [circadianTick, setCircadianTick] = useState(0);
-  const [chameleonPalette, setChameleonPalette] = useState<CoverAmbientPalette | null>(null);
+  const [asyncChameleonPalette, setAsyncChameleonPalette] = useState<{
+    src: string;
+    palette: CoverAmbientPalette;
+  } | null>(null);
+  const chameleonPalette =
+    prefs.themeStyle.chameleonMode === 'off' || !activeCoverUrl
+      ? null
+      : (activeCoverPalette ??
+        (asyncChameleonPalette?.src === activeCoverUrl ? asyncChameleonPalette.palette : null));
 
   useEffect(() => {
     if (!prefs.themeStyle.circadianEnabled) return;
@@ -498,26 +504,25 @@ export function usePlayerPreferences({
   }, [prefs.themeStyle.circadianEnabled]);
 
   useEffect(() => {
-    if (prefs.themeStyle.chameleonMode === 'off' || !activeCoverUrl) {
-      setChameleonPalette(null);
+    if (prefs.themeStyle.chameleonMode === 'off' || !activeCoverUrl || activeCoverPalette) {
       return;
     }
     let cancelled = false;
     extractCoverPaletteFromUrl(activeCoverUrl)
       .then((palette) => {
         if (!cancelled) {
-          setChameleonPalette(palette);
+          setAsyncChameleonPalette({ src: activeCoverUrl, palette });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setChameleonPalette(null);
+          setAsyncChameleonPalette(null);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [prefs.themeStyle.chameleonMode, activeCoverUrl]);
+  }, [prefs.themeStyle.chameleonMode, activeCoverUrl, activeCoverPalette]);
 
   useLayoutEffect(() => {
     const effectiveThemeId = resolveCircadianThemeId(prefs.theme, prefs.themeStyle);
@@ -538,10 +543,6 @@ export function usePlayerPreferences({
   useEffect(() => {
     writeStoredFavoriteVisualThemes(prefs.favoriteThemes);
   }, [prefs.favoriteThemes]);
-
-  useEffect(() => {
-    applyWebAppIcon(prefs.appIcon);
-  }, [prefs.appIcon]);
 
   const setUseChapterTrack = useCallback(
     (enabled: boolean) => {

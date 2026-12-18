@@ -16,6 +16,7 @@ import type {
   QuickMatchProvider,
   UpdateBookMetadataInput,
 } from '../../types/api';
+import type { CoverAmbientPalette } from '../cover-palette';
 import { apiRequest } from './client';
 import { getCachedApiRequest } from './route-cache';
 
@@ -152,13 +153,14 @@ export const booksApi = {
   uploadCover: async (id: string, file: File, writeSidecar = true) => {
     const form = new FormData();
     form.append('file', file);
-    return apiRequest<{ coverUrl: string; sidecarWritten: boolean }>(
-      `/api/books/${id}/cover?writeSidecar=${writeSidecar ? 'true' : 'false'}`,
-      {
-        method: 'PUT',
-        body: form,
-      }
-    );
+    return apiRequest<{
+      coverUrl: string;
+      coverPalette?: CoverAmbientPalette | null;
+      sidecarWritten: boolean;
+    }>(`/api/books/${id}/cover?writeSidecar=${writeSidecar ? 'true' : 'false'}`, {
+      method: 'PUT',
+      body: form,
+    });
   },
   startEmbed: (id: string, embedCover = true, embedChapters = false) =>
     apiRequest<EmbedJob>(`/api/books/${id}/embed`, {
@@ -309,14 +311,15 @@ export const booksApi = {
     );
   },
   importBookCoverFromUrl: (id: string, url: string, writeSidecar = true) =>
-    apiRequest<{ coverUrl: string; sidecarWritten: boolean }>(
-      `/api/books/${encodeURIComponent(id)}/cover/from-url`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, writeSidecar }),
-      }
-    ),
+    apiRequest<{
+      coverUrl: string;
+      coverPalette?: CoverAmbientPalette | null;
+      sidecarWritten: boolean;
+    }>(`/api/books/${encodeURIComponent(id)}/cover/from-url`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, writeSidecar }),
+    }),
   searchCoverImages: (query: string) => {
     const qs = new URLSearchParams();
     qs.set('q', query);

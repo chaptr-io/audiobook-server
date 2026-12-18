@@ -29,6 +29,14 @@ export function resolveTimeZone(tz?: string): string {
 }
 
 export function createDateKeyFormatter(tz: string) {
+  if (tz === 'UTC' || tz === 'Etc/UTC') {
+    return (date: Date): string => {
+      const y = date.getUTCFullYear();
+      const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(date.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+  }
   const fmt = new Intl.DateTimeFormat('en-CA', {
     timeZone: tz,
     year: 'numeric',
@@ -72,6 +80,9 @@ export function weekdayLabelForDateKey(dateKey: string): string {
 }
 
 export function createHourFormatter(tz: string) {
+  if (tz === 'UTC' || tz === 'Etc/UTC') {
+    return (date: Date): number => date.getUTCHours();
+  }
   const fmt = new Intl.DateTimeFormat('en-US', {
     timeZone: tz,
     hour: '2-digit',

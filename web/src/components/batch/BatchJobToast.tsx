@@ -117,6 +117,9 @@ function ToastTrayStatusSubtitle({
   if (traySummary.queuedCount > 0) {
     statusParts.push(`${traySummary.queuedCount} queued`);
   }
+  if (traySummary.pausedCount > 0) {
+    statusParts.push(`${traySummary.pausedCount} paused`);
+  }
   if (traySummary.finishedCount > 0) {
     statusParts.push(`${traySummary.finishedCount} finished`);
   }

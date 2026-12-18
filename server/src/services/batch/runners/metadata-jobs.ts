@@ -43,6 +43,7 @@ import {
   type BatchSyncSidecarsOptions,
   type SyncSidecarsScope,
 } from '../types';
+import { createThrottledLibraryNotifier } from '../throttled-library-notify';
 import type { BatchJobHost } from './host';
 
 const EMBED_STAGE_LABELS: Record<EmbedJobState['stage'], string> = {
@@ -170,7 +171,8 @@ export function startBatchRescan(
           };
         },
         'scan',
-        signal
+        signal,
+        { notifyPerItem: true }
       ),
     { conflictingKinds: ['organize', 'move_library', 'batch_delete'] }
   );
@@ -238,7 +240,8 @@ export function startBatchImportFileMetadata(
           };
         },
         'book_updated',
-        signal
+        signal,
+        { notifyPerItem: true }
       )
   );
 }
@@ -716,6 +719,9 @@ export function startBatchCheckFileMetadata(
 
         const concurrency = Math.max(1, Math.min(4, host.config.SCAN_CONCURRENCY));
         const limiter = createConcurrencyLimiter(concurrency);
+        const libraryNotifier = createThrottledLibraryNotifier((reason, bId, lId) =>
+          host.events.emitLibraryUpdated(reason, bId, lId)
+        );
         let nextIdx = 0;
         let cancelled = false;
 
@@ -866,9 +872,14 @@ export function startBatchCheckFileMetadata(
             const next = host.getJobRef(jobId)!;
             next.results.push(itemResult);
             next.completedBooks++;
-            if (itemResult.status === 'succeeded') next.succeededCount++;
-            else if (itemResult.status === 'skipped') next.skippedCount++;
-            else next.failedCount++;
+            if (itemResult.status === 'succeeded') {
+              next.succeededCount++;
+              libraryNotifier.notify('book_updated', bookId, book?.libraryId ?? undefined);
+            } else if (itemResult.status === 'skipped') {
+              next.skippedCount++;
+            } else {
+              next.failedCount++;
+            }
             next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
             host.events.emitBatchProgress(next);
           }
@@ -879,6 +890,7 @@ export function startBatchCheckFileMetadata(
         );
 
         if (host.isPauseRequested(jobId) && !signal.aborted && nextIdx < queue.length) {
+          libraryNotifier.flush();
           return host.pauseJobAtBoundary(jobId, {
             kind: 'check_file_metadata',
             queue: queue.slice(nextIdx),
@@ -903,9 +915,7 @@ export function startBatchCheckFileMetadata(
         }
         host.events.emitBatchProgress(done);
 
-        if (done.succeededCount > 0) {
-          host.events.emitLibraryUpdated('book_updated');
-        }
+        libraryNotifier.flush();
 
         return host.cloneJob(done);
       } catch (err) {

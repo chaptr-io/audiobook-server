@@ -592,47 +592,27 @@ export function reconcileBookSeriesAudibleMissing(db: AppDatabase, bookId: strin
  * Removes empty authors (without custom bio/image), narrators, and series that have no remaining books.
  */
 export function cleanupOrphanedEntities(db: AppDatabase): void {
-  const usedAuthorIds = new Set(
-    db
-      .select({ id: bookAuthors.authorId })
-      .from(bookAuthors)
-      .all()
-      .map((r) => r.id)
-  );
-  const allAuthors = db.select().from(authors).all();
-  for (const a of allAuthors) {
-    if (!usedAuthorIds.has(a.id) && !a.bio && !a.imagePath) {
-      db.delete(authors).where(eq(authors.id, a.id)).run();
-    }
-  }
+  db.delete(authors)
+    .where(
+      and(
+        or(isNull(authors.bio), eq(authors.bio, '')),
+        or(isNull(authors.imagePath), eq(authors.imagePath, '')),
+        sql`NOT EXISTS (SELECT 1 FROM ${bookAuthors} WHERE ${bookAuthors.authorId} = ${authors.id})`
+      )
+    )
+    .run();
 
-  const usedNarratorIds = new Set(
-    db
-      .select({ id: bookNarrators.narratorId })
-      .from(bookNarrators)
-      .all()
-      .map((r) => r.id)
-  );
-  const allNarrators = db.select().from(narrators).all();
-  for (const n of allNarrators) {
-    if (!usedNarratorIds.has(n.id)) {
-      db.delete(narrators).where(eq(narrators.id, n.id)).run();
-    }
-  }
+  db.delete(narrators)
+    .where(
+      sql`NOT EXISTS (SELECT 1 FROM ${bookNarrators} WHERE ${bookNarrators.narratorId} = ${narrators.id})`
+    )
+    .run();
 
-  const usedSeriesIds = new Set(
-    db
-      .select({ id: bookSeries.seriesId })
-      .from(bookSeries)
-      .all()
-      .map((r) => r.id)
-  );
-  const allSeries = db.select().from(series).all();
-  for (const s of allSeries) {
-    if (!usedSeriesIds.has(s.id)) {
-      db.delete(series).where(eq(series.id, s.id)).run();
-    }
-  }
+  db.delete(series)
+    .where(
+      sql`NOT EXISTS (SELECT 1 FROM ${bookSeries} WHERE ${bookSeries.seriesId} = ${series.id})`
+    )
+    .run();
 }
 
 /**

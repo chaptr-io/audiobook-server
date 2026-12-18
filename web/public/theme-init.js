@@ -78,6 +78,45 @@
     'mac-aqua': { mode: 'light', bg: '#eef3f8', fg: '#1a2330' },
     'ipod-classic': { mode: 'light', bg: '#f4f5f7', fg: '#1b1f24' },
     'mac-classic': { mode: 'light', bg: '#e6e5df', fg: '#141413' },
+    'paperback': { mode: 'light', bg: '#f6efe2', fg: '#1f1a16' },
+    'art-deco': { mode: 'dark', bg: '#0b1412', fg: '#f5efe2' },
+    'bauhaus': { mode: 'light', bg: '#f2f0ea', fg: '#141414' },
+    'braun': { mode: 'light', bg: '#e6e5e0', fg: '#1c1c1a' },
+    'thinkpad': { mode: 'dark', bg: '#111214', fg: '#f2f2f3' },
+    'analog-synth': { mode: 'dark', bg: '#191411', fg: '#f4ece3' },
+    'nothing-glyph': { mode: 'dark', bg: '#09090a', fg: '#f5f5f7' },
+    'night-vision': { mode: 'dark', bg: '#000000', fg: '#e05a5a' },
+    'fireside': { mode: 'dark', bg: '#170e0b', fg: '#f8efe8' },
+    'aurora': { mode: 'dark', bg: '#09131f', fg: '#ebf5ff' },
+    'rainy-cafe': { mode: 'dark', bg: '#181d24', fg: '#edf1f5' },
+    'win95': { mode: 'light', bg: '#c0c0c0', fg: '#0a0a0a' },
+    'commodore': { mode: 'dark', bg: '#1a1852', fg: '#b8c4ff' },
+    'teletext': { mode: 'dark', bg: '#050507', fg: '#f7f7fa' },
+    'flexoki-dark': { mode: 'dark', bg: '#100f0f', fg: '#cecdc3' },
+    'tokyo-night-day': { mode: 'light', bg: '#e1e2e7', fg: '#3760bf' },
+    'fog': { mode: 'light', bg: '#e5e7ea', fg: '#181a1d' },
+    'concrete': { mode: 'light', bg: '#d4d4d2', fg: '#1c1c1a' },
+    'pewter': { mode: 'dark', bg: '#262729', fg: '#f2f2f3' },
+    'basalt': { mode: 'dark', bg: '#1e1e1c', fg: '#f3f2ee' },
+    'oat-milk': { mode: 'light', bg: '#e8dfd1', fg: '#2b221a' },
+    'caramel-latte': { mode: 'light', bg: '#e2d2be', fg: '#2c1e14' },
+    'kraft-paper': { mode: 'light', bg: '#d9c5a9', fg: '#261b12' },
+    'mocha-suede': { mode: 'dark', bg: '#362a22', fg: '#f7efe8' },
+    'sepia': { mode: 'light', bg: '#ebe0c9', fg: '#382819' },
+    'mushroom': { mode: 'light', bg: '#dcd6ce', fg: '#24201c' },
+    'chai-cream': { mode: 'light', bg: '#e7d9c4', fg: '#2b1e14' },
+    'biscuit': { mode: 'light', bg: '#e6d3b1', fg: '#2a1f12' },
+    'adobe-clay': { mode: 'light', bg: '#e4cfc2', fg: '#2b1a14' },
+    'safari-khaki': { mode: 'light', bg: '#dad2be', fg: '#212218' },
+    'raw-linen': { mode: 'light', bg: '#e3dccf', fg: '#23201b' },
+    'toffee': { mode: 'light', bg: '#cfb495', fg: '#24170c' },
+    'almond-milk': { mode: 'light', bg: '#e9dfd5', fg: '#29211d' },
+    'starlight': { mode: 'light', bg: '#eae5dc', fg: '#1d1b18' },
+    'natural-titanium': { mode: 'light', bg: '#d9d6cf', fg: '#1b1b19' },
+    'desert-titanium': { mode: 'light', bg: '#e3d7c7', fg: '#241d16' },
+    'space-gray': { mode: 'dark', bg: '#24262a', fg: '#f2f3f5' },
+    'midnight-aluminum': { mode: 'dark', bg: '#101521', fg: '#eff4ff' },
+    'bondi-blue': { mode: 'light', bg: '#e6f2f4', fg: '#102429' },
   };
   try {
     var saved = window.localStorage.getItem('audiobook_visual_theme');
@@ -193,74 +232,6 @@
         window.localStorage.getItem('audiobook_use_native_android_player') !== 'false'
       ) {
         root.style.setProperty('--app-bottom-nav-height', 'var(--native-bottom-chrome-height, 0px)');
-      }
-    }
-    var savedIcon = window.localStorage.getItem('audiobook_app_icon');
-    var validIcons = {
-      default: 1,
-      midnight: 1,
-      emerald: 1,
-      crimson: 1,
-      violet: 1,
-      paper: 1,
-      book: 1,
-      'book-midnight': 1,
-      'book-emerald': 1,
-      'book-crimson': 1,
-      'book-violet': 1,
-      'book-paper': 1,
-      'wave-amber': 1,
-      'wave-midnight': 1,
-      'wave-emerald': 1,
-      'wave-crimson': 1,
-      'wave-violet': 1,
-      'wave-paper': 1,
-      'bookmark-amber': 1,
-      'bookmark-midnight': 1,
-      'bookmark-emerald': 1,
-      'bookmark-crimson': 1,
-      'bookmark-violet': 1,
-      'bookmark-paper': 1,
-      'vinyl-amber': 1,
-      'vinyl-midnight': 1,
-      'vinyl-emerald': 1,
-      'vinyl-crimson': 1,
-      'vinyl-violet': 1,
-      'vinyl-paper': 1,
-      'play-amber': 1,
-      'play-midnight': 1,
-      'play-emerald': 1,
-      'play-crimson': 1,
-      'play-violet': 1,
-      'play-paper': 1,
-      'mic-amber': 1,
-      'mic-midnight': 1,
-      'mic-emerald': 1,
-      'mic-crimson': 1,
-      'mic-violet': 1,
-      'mic-paper': 1,
-      'cassette-amber': 1,
-      'cassette-midnight': 1,
-      'cassette-emerald': 1,
-      'cassette-crimson': 1,
-      'cassette-violet': 1,
-      'cassette-paper': 1,
-    };
-    if (savedIcon && validIcons[savedIcon] && savedIcon !== 'default') {
-      var applySavedIcon = function () {
-        var svgLink = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
-        if (svgLink) svgLink.setAttribute('href', '/icons/' + savedIcon + '/icon.svg');
-        var fallbackLink = document.querySelector('link[rel="icon"]:not([type="image/svg+xml"])');
-        if (fallbackLink) fallbackLink.setAttribute('href', '/icons/' + savedIcon + '/icon-192.png');
-        var appleLink = document.querySelector('link[rel="apple-touch-icon"]');
-        if (appleLink) appleLink.setAttribute('href', '/icons/' + savedIcon + '/apple-touch-icon.png');
-        var manifestLink = document.querySelector('link[rel="manifest"]');
-        if (manifestLink) manifestLink.setAttribute('href', '/manifest.webmanifest?icon=' + encodeURIComponent(savedIcon));
-      };
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', applySavedIcon, { once: true });
-      } else {
-        applySavedIcon();
       }
     }
   } catch (e) {}

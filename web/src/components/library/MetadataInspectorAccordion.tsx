@@ -490,7 +490,7 @@ export function MetadataInspectorAccordion({
                 e.stopPropagation();
                 void fetchSources(selectedTrackId);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-stone-800 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:bg-stone-700 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950/60 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-60"
               title="Re-read metadata from Database, metadata.json, and Audio File"
             >
               <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin text-amber-400' : ''}`} />
@@ -615,7 +615,7 @@ export function MetadataInspectorAccordion({
                         <button
                           type="button"
                           onClick={() => setShowRawSidecar((v) => !v)}
-                          className="inline-flex items-center gap-1 rounded-md bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-300 hover:bg-stone-700"
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950/60 px-2 py-0.5 text-[11px] font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
                         >
                           <Code2 className="h-3 w-3" />
                           {showRawSidecar ? 'Hide Raw JSON' : 'Show Raw JSON'}
@@ -712,7 +712,7 @@ export function MetadataInspectorAccordion({
                         <button
                           type="button"
                           onClick={() => setShowRawTags((v) => !v)}
-                          className="inline-flex items-center gap-1 rounded-md bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-300 hover:bg-stone-700"
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950/60 px-2 py-0.5 text-[11px] font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
                         >
                           <Code2 className="h-3 w-3" />
                           {showRawTags

@@ -220,7 +220,6 @@ export async function getRecycledInboxPlaybackDetail(
     sizeBytes: totalSizeBytes > 0 ? totalSizeBytes : (item.sizeBytes ?? 0),
     chapterCount: chaptersOut.length,
     isSingleFile: audioFiles.length === 1,
-    organizePathPinned: false,
     isOrganized: null,
     fileMetadataSynced: null,
     fileMetadataDiffCount: null,

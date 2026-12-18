@@ -7,6 +7,127 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.43.3',
+    date: '2026-12-18',
+    title: 'Remove Selectable App Icons',
+    changes: [
+      'Removed the custom app icon picker from Themes, dynamic web manifest icon switching, and associated icon variant assets.',
+    ],
+  },
+  {
+    version: '1.43.2',
+    date: '2026-12-18',
+    title: 'Rebrand to Powerful Audiobook Server',
+    changes: [
+      'Updated Web PWA, login screen, settings copy, API docs, and documentation branding to Powerful Audiobook Server.',
+    ],
+  },
+  {
+    version: '1.43.1',
+    date: '2026-12-18',
+    title: 'Consistent Height Across All Tabbed Modals',
+    changes: [
+      'Use fixed desktop heights (clamped by safe-area max-h-full) in Player Settings, Schedule, and Batch Manual Match modals so switching tabs or modes never shifts modal size',
+    ],
+  },
+  {
+    version: '1.43.0',
+    date: '2026-12-18',
+    title: '15 New Tan, Sepia & Apple Finish Themes',
+    changes: [
+      'Added 9 light tan, brown, and sepia reading themes (Sepia, Mushroom, Chai Cream, Biscuit, Adobe Clay, Safari Khaki, Raw Linen, Toffee, and Almond Milk).',
+      'Added 6 Apple hardware and retro finish themes (Starlight, Natural Titanium, Desert Titanium, Space Gray, Midnight Aluminum, and Bondi Blue).',
+    ],
+  },
+  {
+    version: '1.42.0',
+    date: '2026-12-18',
+    title: '24 New Visual Themes',
+    changes: [
+      'Added 16 curated themes across Editorial, Hardware, Bedtime/Low-Light, Atmospheric, Retro, and Developer categories (including Paperback, Art Deco, Bauhaus, Braun, ThinkPad, Analog Synth, Nothing Glyph, Night Vision, Fireside, Aurora, Rainy Café, Win95, Commodore, Teletext, Flexoki Dark, and Tokyo Night Day).',
+      'Added 8 new gray and light brown themes (Fog, Concrete, Pewter, Basalt, Oat Milk, Caramel Latte, Kraft Paper, and Mocha Suede).',
+    ],
+  },
+  {
+    version: '1.41.10',
+    date: '2026-12-18',
+    title: 'Smooth Player Modal Tabs & History Clear Confirm',
+    changes: [
+      'Keep a single persistent modal shell mounted across Chapters, Bookmarks, and History tabs to eliminate backdrop blinking on tab switches',
+      'Require confirmation before clearing Playback Position History',
+    ],
+  },
+  {
+    version: '1.41.9',
+    date: '2026-12-18',
+    title: 'Consistent Player Modal Height',
+    changes: [
+      'Use a fixed desktop height across the tabbed Chapters, Bookmarks, and Playback Position History modals so switching tabs no longer shifts the dialog or tab bar',
+    ],
+  },
+  {
+    version: '1.41.8',
+    date: '2026-12-18',
+    title: 'Remove Changelog Back Button',
+    changes: ['Removed the redundant back button from the Changelog page header.'],
+  },
+  {
+    version: '1.41.7',
+    date: '2026-12-18',
+    title: 'Remove Path Pinning & Series Audible Check Info',
+    changes: [
+      'Removed organize path pinning across the database, organizer API, and web UI.',
+      'Added an info icon popover next to Audible Check on the series detail page.',
+    ],
+  },
+  {
+    version: '1.41.6',
+    date: '2026-12-18',
+    title: 'Admin Status Info Icons',
+    changes: [
+      "Added interactive info popovers next to Matched, Organized, Loudness, and File Metadata on book and series detail pages explaining each field's purpose and why it is shown to admins.",
+    ],
+  },
+  {
+    version: '1.41.5',
+    date: '2026-12-18',
+    title: 'Simplify Per-Book Audio Overrides',
+    changes: [
+      "Removed 'Set default' buttons from per-book override sections in the Speed and Audio/EQ player controls (manage account-wide defaults in Settings)",
+    ],
+  },
+  {
+    version: '1.41.4',
+    date: '2026-12-18',
+    title: 'Server DB Indexes, Scanner & Stats Scaling',
+    changes: [
+      'Added 21 SQLite composite, sort, and foreign-key indexes via migration 0085 and gated startup foreign_key_check to migration runs',
+      'Accelerated incremental library re-scans by skipping unchanged book/track writes, reusing cached sidecars, scoping missing-track pruning, and avoiding APIC cover buffer allocation in MP3 fast-probe',
+      'Pushed library counts, codec/session stats, and series stats into indexed SQL queries and switched ZIP streaming to native SIMD zlib.crc32',
+    ],
+  },
+  {
+    version: '1.41.3',
+    date: '2026-12-18',
+    title: 'Web Playback, Reconnect & Precache Performance',
+    changes: [
+      'Eliminated 10-second full-app re-renders and standby localStorage writes during active playback',
+      'Debounced EQ preference saves and eliminated audio listener re-binding on track load and speed changes',
+      'Added a 15-second SSE hidden grace period and coalesced library_updated reloads to prevent tab-switch request storms',
+      'Lazy-loaded HomePage and trimmed/batched the Service Worker precache manifest for faster cold starts',
+    ],
+  },
+  {
+    version: '1.41.2',
+    date: '2026-12-18',
+    title: 'Web & Server Performance Optimizations',
+    changes: [
+      'Improved scrolling smoothness on Android WebView and ambient pages by eliminating permanent non-passive touch listeners and scroll-time layout thrashing',
+      'Reduced CPU and battery usage during playback by eliminating wasted player modal, hidden sheet, scrubber, and inbox preview re-renders',
+      'Eliminated O(N^2) database and filesystem bottlenecks in batch delete, Recycle Bin, Organizer planning, orphan cleanup, and hot cover/stream/progress API paths',
+    ],
+  },
+  {
     version: '1.41.1',
     date: '2026-12-17',
     title: 'Soft Tinted Liquid Glass Buttons',

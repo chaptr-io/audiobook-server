@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test.describe.serial('Audiobook Server E2E Smoke', () => {
+test.describe.serial('Powerful Audiobook Server E2E Smoke', () => {
   test('registers first admin, scans seeded audiobook, searches via FTS5, plays audio, and verifies Admin Backups + modal Back button', async ({
     page,
   }, testInfo) => {

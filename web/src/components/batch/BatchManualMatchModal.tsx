@@ -103,7 +103,7 @@ export function BatchManualMatchModal({
     <Modal
       onClose={onClose}
       disableClose={submitting}
-      panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
+      panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl sm:h-[34rem]"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800 px-5 py-4">
         <div className="flex min-w-0 items-center gap-2.5">

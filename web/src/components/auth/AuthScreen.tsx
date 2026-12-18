@@ -226,7 +226,9 @@ export function AuthScreen() {
           <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 shadow-lg shadow-amber-500/10 ring-1 ring-amber-500/30">
             <Headphones className="h-7 w-7 text-amber-400" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-stone-100">Audiobook Server</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-stone-100">
+            Powerful Audiobook Server
+          </h1>
           <p className="mt-1 text-sm text-stone-400">
             Self-hosted library with seamless web &amp; mobile sync
           </p>

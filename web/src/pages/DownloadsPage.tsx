@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { DownloadUpdateModal } from '../components/downloads/DownloadUpdateModal';
 import { BookCover } from '../components/library/BookCover';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
@@ -342,6 +343,7 @@ export function DownloadsPage() {
   });
   const player = usePlayerState();
   const [pendingDelete, setPendingDelete] = useState<PendingDownloadDeleteTarget | null>(null);
+  const [pendingUpdateEntry, setPendingUpdateEntry] = useState<DownloadEntry | null>(null);
 
   const [prefs, setPrefs] = useState<DownloadsViewPrefs>(() => loadDownloadsViewPrefs());
   const [filters, setFilters] = useState<DownloadsFilterState>(DEFAULT_DOWNLOADS_FILTER_STATE);
@@ -512,9 +514,11 @@ export function DownloadsPage() {
               <button
                 type="button"
                 disabled={!isOnline}
-                onClick={() => void redownloadBook(entry.bookId)}
+                onClick={() => setPendingUpdateEntry(entry)}
                 title={
-                  isOnline ? 'Download the updated audio files' : 'Connect to the server to update'
+                  isOnline
+                    ? 'Server audio files changed — click to see what changed and update'
+                    : 'Connect to the server to update'
                 }
                 className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -1055,6 +1059,14 @@ export function DownloadsPage() {
             </div>
           )}
         </section>
+
+        {pendingUpdateEntry && (
+          <DownloadUpdateModal
+            entry={pendingUpdateEntry}
+            onConfirm={() => redownloadBook(pendingUpdateEntry.bookId)}
+            onClose={() => setPendingUpdateEntry(null)}
+          />
+        )}
 
         {pendingDelete &&
           (() => {

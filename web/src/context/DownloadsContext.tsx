@@ -210,7 +210,22 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       }
       return next;
     });
-    setAvailableBytes(snap.availableBytes ?? null);
+    const nextAvailableBytes = snap.availableBytes ?? null;
+    const hasActiveDownloads = Object.keys(nextProgress).length > 0;
+    setAvailableBytes((prev) => {
+      if (prev === nextAvailableBytes) return prev;
+      // Avoid re-rendering every BookCard/BookCover on each 400ms download chunk
+      // when only a few megabytes of free space changed during an active transfer.
+      if (
+        hasActiveDownloads &&
+        prev !== null &&
+        nextAvailableBytes !== null &&
+        Math.abs(prev - nextAvailableBytes) < 10 * 1024 * 1024
+      ) {
+        return prev;
+      }
+      return nextAvailableBytes;
+    });
     setStorageUnavailableReason(null);
     setPendingSyncCount(snap.pendingSyncCount ?? 0);
   }, []);
@@ -1011,7 +1026,19 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     window.addEventListener(SERVER_RECONNECTED_EVENT, handleServerReconnected);
 
     if (typeof navigator !== 'undefined' && navigator.onLine) {
-      void syncNow();
+      if (isNativeAndroid()) {
+        void syncNow();
+      } else {
+        // Avoid double IDB scans and loading web-downloads.ts on clean startups with 0 pending items.
+        void loadOfflineDb()
+          .then(({ countPendingSyncItems }) => countPendingSyncItems())
+          .then((pending) => {
+            if (pending > 0) {
+              void syncNow();
+            }
+          })
+          .catch(() => {});
+      }
     }
 
     return () => {

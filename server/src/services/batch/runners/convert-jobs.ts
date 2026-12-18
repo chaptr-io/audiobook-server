@@ -220,6 +220,7 @@ export function startBatchConvertJob(
               convertedBytes: result.convertedBytes,
               savedBytes: result.savedBytes,
             });
+            host.events.emitLibraryUpdated('book_updated', book.id, book.libraryId ?? undefined);
           } catch (err) {
             if (isAbortError(err) || signal.aborted) {
               break;
@@ -334,9 +335,6 @@ export function startBatchConvertJob(
         });
 
         host.events.emitBatchProgress(job);
-        if (job.succeededCount > 0) {
-          host.events.emitLibraryUpdated('book_updated');
-        }
         return host.cloneJob(job);
       } finally {
         host.cleanupActiveJob(jobId);

@@ -5,7 +5,6 @@ import { Scalar } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import { createAbsCompatApp } from './compat/abs';
-import { buildWebManifest, isValidAppIcon, normalizeAppIcon } from './lib/app-icons';
 import { resolvePathInsideRoot } from './lib/path-safety';
 import { createBodyLimitMiddleware } from './middleware/body-limit';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
@@ -18,6 +17,7 @@ import { createBatchRoutes } from './routes/batch';
 import { createBookmarkRoutes } from './routes/bookmarks';
 import { createBookRoutes } from './routes/books';
 import { createBrowseRoutes } from './routes/browse';
+import { createChangelogRoutes } from './routes/changelog';
 import { createCollectionRoutes } from './routes/collections';
 import { createEventRoutes } from './routes/events';
 import { createHardcoverRoutes } from './routes/hardcover';
@@ -108,6 +108,38 @@ export function createApp(deps: AppDependencies) {
       return;
     }
 
+    // Hono's c.json() omits Content-Length; buffer JSON responses without Content-Length so
+    // tiny payloads (< 1 KB) skip gzip overhead instead of allocating a CompressionStream.
+    if (!Number.isFinite(contentLength) && contentType.includes('application/json')) {
+      const rawBytes = new Uint8Array(await res.arrayBuffer());
+      if (rawBytes.byteLength < 1024) {
+        const passthroughHeaders = new Headers(res.headers);
+        passthroughHeaders.set('Content-Length', String(rawBytes.byteLength));
+        c.res = new Response(rawBytes, {
+          status: res.status,
+          statusText: res.statusText,
+          headers: passthroughHeaders,
+        });
+        return;
+      }
+      const compressed = Bun.gzipSync(rawBytes);
+      const headers = new Headers(res.headers);
+      headers.set('Content-Encoding', 'gzip');
+      headers.set('Content-Length', String(compressed.byteLength));
+      const vary = headers.get('Vary');
+      if (!vary) {
+        headers.set('Vary', 'Accept-Encoding');
+      } else if (!vary.toLowerCase().includes('accept-encoding')) {
+        headers.set('Vary', `${vary}, Accept-Encoding`);
+      }
+      c.res = new Response(compressed, {
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+      });
+      return;
+    }
+
     const headers = new Headers(res.headers);
     headers.set('Content-Encoding', 'gzip');
     headers.delete('Content-Length');
@@ -182,6 +214,7 @@ export function createApp(deps: AppDependencies) {
   );
 
   app.route('/', createHealthRoutes(deps));
+  app.route('/api/changelog', createChangelogRoutes(deps));
   app.route('/api/auth/sso', createSsoRoutes(deps));
   app.route('/api/auth', createAuthRoutes(deps));
   app.route('/api/libraries', createLibraryRoutes(deps));
@@ -219,7 +252,7 @@ export function createApp(deps: AppDependencies) {
     app.doc('/api/openapi.json', {
       openapi: '3.1.0',
       info: {
-        title: 'Audiobook Server API',
+        title: 'Powerful Audiobook Server API',
         version: '0.1.0',
         description:
           'Self-hosted audiobook server API supporting concurrent Web (HttpOnly cookie) and Mobile (Bearer JWT + refresh rotation) clients, Range streaming, and conflict-safe offline progress sync.',
@@ -230,23 +263,10 @@ export function createApp(deps: AppDependencies) {
       '/api/docs',
       Scalar({
         url: '/api/openapi.json',
-        pageTitle: 'Audiobook Server API Docs',
+        pageTitle: 'Powerful Audiobook Server API Docs',
       })
     );
   }
-
-  // Dynamic PWA manifest supporting per-user/selected app icon (?icon=<id>)
-  app.get('/manifest.webmanifest', (c) => {
-    const requestedIcon = c.req.query('icon');
-    const iconId = isValidAppIcon(requestedIcon) ? requestedIcon : normalizeAppIcon(undefined);
-    return new Response(JSON.stringify(buildWebManifest(iconId), null, 2), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/manifest+json; charset=utf-8',
-        'Cache-Control': 'no-cache',
-      },
-    });
-  });
 
   // Serve built React SPA static files in production when WEB_DIST_DIR is present
   const webDistDir = deps.config.WEB_DIST_DIR ? resolve(deps.config.WEB_DIST_DIR) : null;

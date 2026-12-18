@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSyn
 import { dirname } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { authors, books } from '../db/schema';
+import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { inspectImageBytes, inspectImageFile } from '../lib/image-info';
 import { resolveCoverPath } from '../lib/path-safety';
@@ -185,11 +186,22 @@ export function writeSyncBookCoverBytes(
       coverPath: relPath,
       coverMime,
       coverHash,
+      coverPaletteJson: null,
     })
     .where(eq(books.id, bookId))
     .run();
 
   invalidateCoverThumbnail(deps.config.coversDir, bookId);
+  void extractCoverPaletteJsonFromFile(fullPath)
+    .then((paletteJson) => {
+      if (!paletteJson) return;
+      deps.db
+        .update(books)
+        .set({ coverPaletteJson: paletteJson })
+        .where(eq(books.id, bookId))
+        .run();
+    })
+    .catch(() => {});
   return { coverHash, coverMime };
 }
 

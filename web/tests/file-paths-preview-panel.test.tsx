@@ -31,10 +31,8 @@ function makePlanItem(overrides: Partial<OrganizeBookPlanItem> = {}): OrganizeBo
     currentPathKind: 'file',
     folderChanged: false,
     trackRenameCount: 0,
-    isPathPinned: false,
     isMatched: true,
     hasManualOverride: false,
-    pinPathAfterMove: false,
     tracks: [],
     ...overrides,
   };
@@ -49,13 +47,11 @@ function renderOrganizeRow(item: OrganizeBookPlanItem, defaultPathsExpanded = tr
         isChecked={false}
         tracksExpanded={false}
         defaultPathsExpanded={defaultPathsExpanded}
-        isPinning={false}
         loading={false}
         starting={false}
         libraryNameById={new Map()}
         onToggleChecked={noop}
         onToggleTracksExpanded={noop}
-        onTogglePin={noop}
         onEditMetadata={noop}
         onOpenConflictBook={noop}
       />
@@ -102,13 +98,11 @@ describe('OrganizePlanItemRow standalone file paths', () => {
           })}
           isChecked={true}
           tracksExpanded={false}
-          isPinning={false}
           loading={false}
           starting={false}
           libraryNameById={new Map()}
           onToggleChecked={noop}
           onToggleTracksExpanded={noop}
-          onTogglePin={noop}
           onEditMetadata={noop}
           onOpenConflictBook={noop}
         />
@@ -129,12 +123,11 @@ describe('OrganizePlanItemRow standalone file paths', () => {
     );
   });
 
-  it('does not duplicate the filename for pinned standalone file items', () => {
+  it('does not duplicate the filename for unchanged standalone file items', () => {
     const html = renderOrganizeRow(
       makePlanItem({
-        status: 'pinned',
+        status: 'unchanged',
         reason: null,
-        isPathPinned: true,
         tracks: [
           {
             trackId: 't-1',

@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
@@ -123,6 +123,7 @@ export interface ProgressSyncSnapshot {
   isFinished: boolean;
   finishedAt: string | null;
   wasFinished: boolean;
+  durationSec?: number | null;
 }
 
 export interface HardcoverBulkProgressUpdate {
@@ -387,6 +388,25 @@ export class HardcoverSyncService {
     return row ? serializeHardcoverMapping(row) : null;
   }
 
+  getBookMappingsForBooks(
+    userId: string,
+    bookIds: string[]
+  ): Map<string, SerializedHardcoverBookMapping> {
+    const map = new Map<string, SerializedHardcoverBookMapping>();
+    if (bookIds.length === 0) return map;
+    const rows = this.db
+      .select()
+      .from(userHardcoverBooks)
+      .where(
+        and(eq(userHardcoverBooks.userId, userId), inArray(userHardcoverBooks.bookId, bookIds))
+      )
+      .all();
+    for (const row of rows) {
+      map.set(row.bookId, serializeHardcoverMapping(row));
+    }
+    return map;
+  }
+
   async searchBooksForUser(
     userId: string,
     query: string,
@@ -505,14 +525,18 @@ export class HardcoverSyncService {
       return;
     }
 
-    const book = this.db
-      .select({ durationSec: books.durationSec })
-      .from(books)
-      .where(eq(books.id, bookId))
-      .get();
-    if (!book) return;
+    let rawDuration = snapshot.durationSec;
+    if (rawDuration === undefined) {
+      const book = this.db
+        .select({ durationSec: books.durationSec })
+        .from(books)
+        .where(eq(books.id, bookId))
+        .get();
+      if (!book) return;
+      rawDuration = book.durationSec;
+    }
 
-    const durationSec = Math.max(0, book.durationSec || 0);
+    const durationSec = Math.max(0, rawDuration || 0);
     const percent = snapshot.isFinished
       ? 100
       : durationSec > 0
@@ -539,6 +563,10 @@ export class HardcoverSyncService {
 
     const runNow = () => {
       this.pendingTimers.delete(key);
+      if (this.lastAutoSyncState.size >= 2000) {
+        const oldestKey = this.lastAutoSyncState.keys().next().value;
+        if (oldestKey !== undefined) this.lastAutoSyncState.delete(oldestKey);
+      }
       this.lastAutoSyncState.set(key, { atMs: Date.now(), percent });
       void this.syncBook(userId, bookId, { force: finishedChanged }).catch(() => {
         // Errors are already persisted on mapping/settings

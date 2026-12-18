@@ -118,14 +118,14 @@ export function HomeHeroSection({
           <button
             type="button"
             onClick={onSurpriseMe}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-stone-950 shadow-lg shadow-amber-500/15 transition hover:bg-amber-400 active:scale-[0.98]"
+            className="inline-flex h-11 items-center gap-2 rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 sm:h-12"
           >
-            <Shuffle className="h-4 w-4" />
+            <Shuffle className="h-[18px] w-[18px]" />
             {unreadCount > 0 ? 'Surprise Me (Random Unread)' : 'Pick a Random Book'}
           </button>
           <Link
             to={paths.books}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/80 px-4 py-2.5 text-sm font-medium text-stone-200 transition hover:border-stone-600 hover:bg-stone-800"
+            className="m3-btn-morph inline-flex h-11 items-center gap-1.5 rounded-full bg-stone-900/90 px-5 text-sm font-medium text-stone-200 hover:bg-stone-800 sm:h-12"
           >
             Browse Full Library
             <ArrowRight className="h-4 w-4" />
@@ -160,7 +160,7 @@ export function HomeHeroSection({
     <section
       onClick={handleHeroSectionClick}
       {...heroLongPressHandlers}
-      className={`group/hero relative isolate overflow-hidden rounded-2xl border transition ${
+      className={`group/hero relative isolate overflow-hidden rounded-2xl border transition-colors ${
         pageAmbientActive
           ? 'ambient-glass-hero theme-card-elevation bg-stone-900/60'
           : 'theme-card-elevation bg-stone-900/60'
@@ -348,20 +348,18 @@ export function HomeHeroSection({
             type="button"
             disabled={heroSelectionLocked}
             onClick={() => onQuickPlay(heroBook)}
-            className={`inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-stone-950 shadow-lg shadow-amber-500/15 transition ${
-              heroSelectionLocked
-                ? 'pointer-events-none opacity-45'
-                : 'hover:bg-amber-400 active:scale-[0.98]'
+            className={`inline-flex h-11 items-center gap-2 rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 sm:h-12 ${
+              heroSelectionLocked ? 'pointer-events-none opacity-45' : ''
             }`}
           >
             {heroIsPlaying ? (
               <>
-                <Pause className="h-4 w-4 fill-current" />
+                <Pause className="h-[18px] w-[18px] fill-current" />
                 Pause
               </>
             ) : (
               <>
-                <Play className="h-4 w-4 fill-current" />
+                <Play className="h-[18px] w-[18px] fill-current" />
                 Resume
               </>
             )}
@@ -381,13 +379,13 @@ export function HomeHeroSection({
             aria-disabled={heroSelectionLocked || undefined}
             title="Details"
             aria-label="Details"
-            className={`inline-flex h-[42px] w-[42px] items-center justify-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/80 text-sm font-medium text-stone-200 transition sm:w-auto sm:px-4 ${
+            className={`m3-btn-morph inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-full bg-stone-900/90 text-sm font-medium text-stone-200 sm:h-12 sm:w-auto sm:px-5 ${
               heroSelectionLocked
                 ? 'pointer-events-none opacity-45'
-                : 'hover:border-stone-600 hover:bg-stone-800 hover:text-stone-50'
+                : 'hover:bg-stone-800 hover:text-stone-50'
             }`}
           >
-            <BookOpen className="h-4 w-4 text-stone-400" />
+            <BookOpen className="h-[18px] w-[18px] text-stone-400" />
             <span className="hidden sm:inline">Details</span>
           </Link>
 
@@ -397,13 +395,13 @@ export function HomeHeroSection({
               disabled={heroSelectionLocked}
               onClick={onSurpriseMe}
               title="Open a random unread audiobook"
-              className={`ml-auto inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/70 px-3 py-2 text-xs font-medium text-stone-300 transition ${
+              className={`m3-btn-morph ml-auto inline-flex h-11 items-center gap-1.5 rounded-full bg-stone-900/80 px-4 text-xs font-medium text-stone-300 sm:h-12 ${
                 heroSelectionLocked
                   ? 'pointer-events-none opacity-45'
-                  : 'hover:border-amber-500/40 hover:text-amber-300'
+                  : 'hover:bg-stone-800 hover:text-amber-300'
               }`}
             >
-              <Shuffle className="h-3.5 w-3.5" />
+              <Shuffle className="h-4 w-4" />
               <span className="hidden sm:inline">Surprise Me</span>
             </button>
           )}

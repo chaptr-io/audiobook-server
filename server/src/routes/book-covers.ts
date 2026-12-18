@@ -8,6 +8,7 @@ import { getBookHistoryEnabled } from '../lib/app-settings';
 import { fetchRemoteImage } from '../lib/audible';
 import { archiveBookCover } from '../lib/cover-history';
 import { searchCoverImages } from '../lib/cover-image-search';
+import { extractCoverPaletteFromFile, serializeCoverPalette } from '../lib/cover-palette';
 import { getOrCreateCoverThumbnail, invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../lib/image-info';
@@ -25,7 +26,7 @@ import { requireAdmin } from '../middleware/auth';
 import { recordBookDiff } from '../services/book-history';
 import { getBookRootDir } from '../services/libraries';
 import type { AppDependencies, HonoEnv } from '../types';
-import { ErrorSchema } from './schemas';
+import { CoverAmbientPaletteSchema, ErrorSchema } from './schemas';
 
 const MAX_COVER_BYTES = 15 * 1024 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -136,6 +137,7 @@ const importCoverFromUrlRoute = createRoute({
         'application/json': {
           schema: z.object({
             coverUrl: z.string(),
+            coverPalette: CoverAmbientPaletteSchema.nullable().optional(),
             sidecarWritten: z.boolean(),
           }),
         },
@@ -182,6 +184,7 @@ const uploadCoverRoute = createRoute({
         'application/json': {
           schema: z.object({
             coverUrl: z.string(),
+            coverPalette: CoverAmbientPaletteSchema.nullable().optional(),
             sidecarWritten: z.boolean(),
           }),
         },
@@ -486,6 +489,8 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
       const cachedMeta = inspectImageFile(cachedDestPath);
       const coverHash = toCoverHashToken(cachedMeta?.sha256);
+      const coverPalette = await extractCoverPaletteFromFile(cachedDestPath);
+      const coverPaletteJson = coverPalette ? serializeCoverPalette(coverPalette) : null;
       if (historyEnabled) {
         archiveBookCover(deps.config.coversDir, book.id, coverFilename, coverHash);
       }
@@ -500,6 +505,7 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
           coverPath: coverFilename,
           coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
           coverHash,
+          coverPaletteJson,
           updatedAt,
         })
         .where(eq(books.id, book.id))
@@ -526,6 +532,7 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       return c.json(
         {
           coverUrl: buildBookCoverUrl(book.id, coverFilename, coverHash, updatedAt)!,
+          coverPalette,
           sidecarWritten,
         },
         200
@@ -581,6 +588,8 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
       const cachedMeta = inspectImageFile(cachedDestPath);
       const coverHash = toCoverHashToken(cachedMeta?.sha256);
+      const coverPalette = await extractCoverPaletteFromFile(cachedDestPath);
+      const coverPaletteJson = coverPalette ? serializeCoverPalette(coverPalette) : null;
       if (historyEnabled) {
         archiveBookCover(deps.config.coversDir, book.id, coverFilename, coverHash);
       }
@@ -595,6 +604,7 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
           coverPath: coverFilename,
           coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
           coverHash,
+          coverPaletteJson,
           updatedAt,
         })
         .where(eq(books.id, book.id))
@@ -621,6 +631,7 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       return c.json(
         {
           coverUrl: buildBookCoverUrl(book.id, coverFilename, coverHash, updatedAt)!,
+          coverPalette,
           sidecarWritten,
         },
         200

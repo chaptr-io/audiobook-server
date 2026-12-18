@@ -53,6 +53,8 @@ export interface BookManageMenuProps {
   size?: 'md' | 'sm';
   /** Render as a square icon-only button on mobile (< sm) and reveal label + chevron at sm+ (default true). */
   iconOnlyOnMobile?: boolean;
+  /** Disable the trigger button while full book detail is still loading. */
+  disabled?: boolean;
 }
 
 export function BookManageMenu({
@@ -81,6 +83,7 @@ export function BookManageMenu({
   onOpenClientFolder,
   size = 'md',
   iconOnlyOnMobile = true,
+  disabled = false,
 }: BookManageMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -156,13 +159,16 @@ export function BookManageMenu({
         <button
           ref={triggerRef}
           type="button"
+          disabled={disabled}
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={open ? menuId : undefined}
           aria-label="Manage book"
           title="Manage book (Edit, Match, Embed, Loudness, Organize, Folder)"
-          onClick={() => setOpen((v) => !v)}
-          className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border text-xs font-medium transition ${
+          onClick={() => {
+            if (!disabled) setOpen((v) => !v);
+          }}
+          className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
             size === 'sm'
               ? iconOnlyOnMobile
                 ? 'h-9 w-9 sm:w-auto sm:px-3'

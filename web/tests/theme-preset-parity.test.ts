@@ -61,7 +61,7 @@ test('H8: every built-in theme block in index.css defines all 10 --theme-* seman
     '--theme-code-fg:',
   ];
   const blocks = [...css.matchAll(/html\[data-theme="([^"]+)"\]\s*\{([^}]+)\}/g)];
-  expect(blocks.length).toBeGreaterThanOrEqual(78);
+  expect(blocks.length).toBeGreaterThanOrEqual(117);
   for (const [, name, body] of blocks) {
     for (const v of requiredVars) {
       expect(body, `Theme ${name} missing ${v}`).toContain(v);

@@ -3,12 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  hasAnyPathInsideRoot,
   isEmptyDir,
   isInsideRoot,
   isStrictlyDescendantCaseInsensitive,
   isStrictlyInsideRoot,
   normalizeRelPosix,
   pathsOverlapCaseInsensitive,
+  sortResolvedPaths,
 } from './path-safety';
 
 describe('path-safety', () => {
@@ -61,5 +63,20 @@ describe('path-safety', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('sortResolvedPaths and hasAnyPathInsideRoot detect exact and nested matches without sibling false positives', () => {
+    const sorted = sortResolvedPaths([
+      '/lib/Author/Book 2/part.m4b',
+      '/lib/Author/Book/Sub/Nested',
+      '/lib/Other/Title',
+    ]);
+
+    expect(hasAnyPathInsideRoot(sorted, '/lib/Author/Book')).toBe(true);
+    expect(hasAnyPathInsideRoot(sorted, '/lib/Other/Title')).toBe(true);
+    expect(hasAnyPathInsideRoot(sorted, '/lib/Author/Book 2')).toBe(true);
+    expect(hasAnyPathInsideRoot(sorted, '/lib/Author/Boo')).toBe(false);
+    expect(hasAnyPathInsideRoot(sorted, '/lib/Author/Book 3')).toBe(false);
+    expect(hasAnyPathInsideRoot([], '/lib/Author/Book')).toBe(false);
   });
 });

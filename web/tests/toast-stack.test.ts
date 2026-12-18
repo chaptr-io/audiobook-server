@@ -1038,6 +1038,7 @@ describe('getToastTraySummary', () => {
       totalCount: 0,
       runningCount: 0,
       queuedCount: 0,
+      pausedCount: 0,
       finishedCount: 0,
       errorCount: 0,
       aggregatePercent: null,
@@ -1061,6 +1062,7 @@ describe('getToastTraySummary', () => {
       totalCount: 6,
       runningCount: 3,
       queuedCount: 0,
+      pausedCount: 0,
       finishedCount: 3,
       errorCount: 3,
       aggregatePercent: 60,
@@ -1081,6 +1083,7 @@ describe('getToastTraySummary', () => {
       totalCount: 2,
       runningCount: 0,
       queuedCount: 0,
+      pausedCount: 0,
       finishedCount: 2,
       errorCount: 0,
       aggregatePercent: null,
@@ -1115,6 +1118,7 @@ describe('getToastTraySummary', () => {
       totalCount: 3,
       runningCount: 1,
       queuedCount: 2,
+      pausedCount: 0,
       finishedCount: 0,
       errorCount: 0,
       aggregatePercent: 60,
@@ -1364,5 +1368,148 @@ describe('toast sorting helpers', () => {
       results: fullResults.slice(0, 2),
     });
     expect(mergeBatchJobUpdate(smallExisting, smallStale)).toBe(smallExisting);
+  });
+
+  it('transitions paused -> running and paused -> queued on resume while rejecting stale pre-pause snapshots', () => {
+    const paused = makeBatchJob({
+      jobId: 'convert-1',
+      kind: 'convert',
+      status: 'paused',
+      totalBooks: 34,
+      completedBooks: 1,
+      succeededCount: 1,
+      percent: 3,
+      stage: 'Paused',
+      finishedAt: null,
+      canResume: true,
+      canPause: false,
+      results: [{ bookId: 'b1', title: 'Book 1', status: 'succeeded', message: 'M4B (Opus 48k)' }],
+    });
+
+    const resumedRunning = makeBatchJob({
+      ...paused,
+      status: 'running',
+      stage: 'Preparing tracks & chapters',
+      currentBookId: 'b2',
+      currentBookTitle: 'Book 2',
+      canResume: false,
+      canPause: true,
+    });
+    const mergedRunning = mergeBatchJobUpdate(paused, resumedRunning);
+    expect(mergedRunning).toBe(resumedRunning);
+    expect(mergedRunning.status).toBe('running');
+
+    const resumedQueued = makeBatchJob({
+      ...paused,
+      status: 'queued',
+      queuePosition: 1,
+      stage: 'Waiting for Organize Files',
+      canResume: false,
+      canPause: true,
+    });
+    const mergedQueued = mergeBatchJobUpdate(paused, resumedQueued);
+    expect(mergedQueued).toBe(resumedQueued);
+    expect(mergedQueued.status).toBe('queued');
+
+    // Stale pre-pause pausing snapshot must not regress paused back to pausing
+    const stalePausing = makeBatchJob({
+      ...paused,
+      status: 'pausing',
+      stage: 'Encoding Opus audio',
+      canResume: false,
+    });
+    expect(mergeBatchJobUpdate(paused, stalePausing)).toBe(paused);
+
+    // Stale pre-pause running snapshot with lower completedBooks must not regress paused
+    const staleRegressedRunning = makeBatchJob({
+      ...paused,
+      status: 'running',
+      completedBooks: 0,
+      succeededCount: 0,
+      percent: 2,
+      canResume: false,
+    });
+    expect(mergeBatchJobUpdate(paused, staleRegressedRunning)).toBe(paused);
+  });
+
+  it('preserves pausing status when merging active updates and prioritizes cancelling over pausing', () => {
+    const running = makeBatchJob({
+      jobId: 'convert-2',
+      kind: 'convert',
+      status: 'running',
+      totalBooks: 10,
+      completedBooks: 1,
+      percent: 15,
+      stage: 'Encoding Opus audio',
+      finishedAt: null,
+    });
+    const pausing = makeBatchJob({
+      ...running,
+      status: 'pausing',
+      percent: 16,
+    });
+    const mergedToPausing = mergeBatchJobUpdate(running, pausing);
+    expect(mergedToPausing.status).toBe('pausing');
+
+    const inFlightRunningTick = makeBatchJob({
+      ...running,
+      status: 'running',
+      percent: 18,
+    });
+    const keptPausing = mergeBatchJobUpdate(mergedToPausing, inFlightRunningTick);
+    expect(keptPausing.status).toBe('pausing');
+    expect(keptPausing.percent).toBe(18);
+
+    const cancelling = makeBatchJob({
+      ...keptPausing,
+      status: 'cancelling',
+    });
+    expect(mergeBatchJobUpdate(keptPausing, cancelling).status).toBe('cancelling');
+  });
+
+  it('tracks paused jobs separately in tray summary and excludes them from dismissible jobs', () => {
+    const pausedJob = makeBatchJob({
+      jobId: 'paused-1',
+      kind: 'convert',
+      status: 'paused',
+      totalBooks: 34,
+      completedBooks: 1,
+      succeededCount: 1,
+      percent: 3,
+      finishedAt: null,
+      canResume: true,
+    });
+    const finishedJob = makeBatchJob({
+      jobId: 'done-1',
+      status: 'completed',
+      percent: 100,
+    });
+
+    const traySummary = getToastTraySummary({
+      jobs: [pausedJob, finishedJob],
+      scans: [],
+      embeds: [],
+    });
+    expect(traySummary).toEqual({
+      totalCount: 2,
+      runningCount: 0,
+      queuedCount: 0,
+      pausedCount: 1,
+      finishedCount: 1,
+      errorCount: 0,
+      aggregatePercent: null,
+      hasAny: true,
+    });
+
+    const dismissible = getDismissibleToastSummary({
+      jobs: [pausedJob, finishedJob],
+      scans: [],
+      embeds: [],
+      canDismissScan: true,
+      canDismissEmbed: true,
+    });
+    expect(dismissible.dismissibleJobIds).toEqual(['done-1']);
+    expect(dismissible.dismissibleCount).toBe(1);
+    expect(dismissible.hasRunning).toBe(true);
   });
 });

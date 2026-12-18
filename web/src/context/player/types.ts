@@ -1,4 +1,3 @@
-import type { AppIconId } from '../../lib/app-icons';
 import type { EqBands, EqPresetId } from '../../lib/audio-eq';
 import type { BookmarkReturnPosition } from '../../lib/bookmark-return';
 import type { BookTimeline, TimelineChapter } from '../../lib/chapters';
@@ -98,7 +97,6 @@ export interface PlayerStateContextValue {
   themeStyle: ThemeStyleSettings;
   appearanceSyncMode: AppearanceSyncMode;
   remotePreferencesSnapshot: PlayerPreferences | null;
-  appIcon: AppIconId;
   customSearchLinks: CustomSearchLink[];
   searchAllLibraries: boolean;
   homeLayout: HomeSectionItem[] | null;
@@ -122,7 +120,6 @@ export interface PlayerStateContextValue {
   prevChapter: () => Promise<void>;
   setPlaybackRate: (rate: number) => void;
   setDefaultPlaybackRate: (rate: number) => void;
-  applyCurrentRateAsDefault: () => void;
   resetBookRateToDefault: () => void;
   setVolume: (vol: number) => void;
   setVolumeBoostDb: (db: number) => void;
@@ -133,15 +130,11 @@ export interface PlayerStateContextValue {
   setDefaultDrcEnabled: (enabled: boolean) => void;
   resetBookDrcToDefault: () => void;
   setDefaultVolumeBoostDb: (db: number) => void;
-  applyCurrentBoostAsDefault: () => void;
   resetBookBoostToDefault: () => void;
   setEqPreset: (preset: EqPresetId) => void;
   setEqBand: (index: number, db: number) => void;
-  resetEq: () => void;
   setDefaultEqPreset: (preset: EqPresetId) => void;
   setDefaultEqBand: (index: number, db: number) => void;
-  resetDefaultEq: () => void;
-  applyCurrentEqAsDefault: () => void;
   resetBookEqToDefault: () => void;
   recordPositionHistory: (reason: PlaybackPositionHistoryReason) => void;
   refreshPlaybackHistory: () => void;

@@ -356,7 +356,7 @@ export function ScheduleModal({
     <Modal
       onClose={onClose}
       disableClose={saving}
-      panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
+      panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl sm:h-[42rem]"
     >
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 bg-stone-900/95 px-5 py-4">
         <div className="flex items-center gap-2.5">

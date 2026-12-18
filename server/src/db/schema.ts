@@ -154,13 +154,11 @@ export const books = sqliteTable(
     durationSec: real('duration_sec').notNull().default(0),
     relativePath: text('relative_path').notNull(),
     isSingleFile: integer('is_single_file', { mode: 'boolean' }).notNull().default(false),
-    organizePathPinned: integer('organize_path_pinned', { mode: 'boolean' })
-      .notNull()
-      .default(false),
     organizedAt: text('organized_at'),
     coverPath: text('cover_path'),
     coverMime: text('cover_mime'),
     coverHash: text('cover_hash'),
+    coverPaletteJson: text('cover_palette_json'),
     fileMetadataJson: text('file_metadata_json'),
     scanCacheJson: text('scan_cache_json'),
     matchedSource: text('matched_source'),
@@ -649,7 +647,6 @@ export const userPreferences = sqliteTable('user_preferences', {
   themeStyle: text('theme_style'),
   androidTheme: text('android_theme'),
   androidThemeStyle: text('android_theme_style'),
-  appIcon: text('app_icon').notNull().default('default'),
   eqPreset: text('eq_preset').notNull().default('off'),
   eqBands: text('eq_bands').notNull().default('[0,0,0,0,0]'),
   defaultPlaybackRate: real('default_playback_rate').notNull().default(1),

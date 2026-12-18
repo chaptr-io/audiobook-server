@@ -1,4 +1,5 @@
 import type { BookDetail } from '../types/api';
+import { formatBytes, formatClock } from './format';
 
 export type DownloadSyncStatus = 'current' | 'update_available' | 'removed' | 'unknown';
 
@@ -110,6 +111,9 @@ export function resolvePlaybackBookDetail(
         tracks: offlineBook.tracks,
         chapters: offlineBook.chapters,
         durationSec: offlineBook.durationSec,
+        sizeBytes: offlineBook.sizeBytes,
+        activeVersionId: offlineBook.activeVersionId ?? null,
+        versions: offlineBook.versions,
       },
       usingOfflineTimeline: true,
     };
@@ -232,4 +236,213 @@ export async function fetchServerBookWithTimeout(options: {
       clearTimeout(timer);
     }
   }
+}
+
+export type DownloadUpdateReasonKind =
+  | 'track_count'
+  | 'format'
+  | 'replaced'
+  | 'duration'
+  | 'size'
+  | 'content_in_place';
+
+export interface DownloadUpdateReason {
+  kind: DownloadUpdateReasonKind;
+  label: string;
+}
+
+export interface DownloadUpdateSummary {
+  localTrackCount: number;
+  serverTrackCount: number;
+  localTotalBytes: number;
+  serverTotalBytes: number;
+  sizeDeltaBytes: number;
+  localDurationSec: number;
+  serverDurationSec: number;
+  localFormat: string | null;
+  serverFormat: string | null;
+  serverVersionLabel: string | null;
+  localDownloadedAt: string | null;
+  serverUpdatedAt: string | null;
+}
+
+export interface DownloadUpdateDetails {
+  reasons: DownloadUpdateReason[];
+  likelyCause: string | null;
+  isLikelyMetadataOnly: boolean;
+  summary: DownloadUpdateSummary;
+}
+
+function formatTrackCollectionFormat(tracks: ReadonlyArray<TrackDigest>): string | null {
+  const first = tracks[0];
+  if (!first) return null;
+  const codec = first.codec?.trim().toUpperCase() || null;
+  const extMatch = first.filename?.match(/\.([a-z0-9]+)$/i);
+  const ext = extMatch?.[1]?.toUpperCase() || null;
+  if (codec && ext && codec !== ext) {
+    return `${codec} (${ext})`;
+  }
+  return codec ?? ext ?? null;
+}
+
+/**
+ * Produces a human-readable explanation of why a locally downloaded copy is
+ * flagged as `update_available` compared to the current server tracks.
+ */
+export function describeDownloadUpdate(
+  localTracks: ReadonlyArray<TrackDigest>,
+  serverTracks: ReadonlyArray<TrackDigest>,
+  options?: {
+    localDownloadedAt?: string | null;
+    serverDetail?: BookDetail | null;
+  }
+): DownloadUpdateDetails {
+  const serverDetail = options?.serverDetail ?? null;
+  const localTrackCount = localTracks.length;
+  const serverTrackCount = serverTracks.length;
+  const localTotalBytes = localTracks.reduce((sum, t) => sum + Math.max(0, t.sizeBytes), 0);
+  const serverTotalBytes = serverTracks.reduce((sum, t) => sum + Math.max(0, t.sizeBytes), 0);
+  const sizeDeltaBytes = serverTotalBytes - localTotalBytes;
+  const localDurationSec = localTracks.reduce((sum, t) => sum + Math.max(0, t.durationSec), 0);
+  const serverDurationSec = serverTracks.reduce((sum, t) => sum + Math.max(0, t.durationSec), 0);
+  const localFormat = formatTrackCollectionFormat(localTracks);
+  const serverFormat = formatTrackCollectionFormat(serverTracks);
+
+  const activeVersion =
+    serverDetail?.versions?.find((v) => v.id === serverDetail.activeVersionId) ??
+    serverDetail?.versions?.find((v) => v.isPrimary) ??
+    null;
+  const serverVersionLabel = activeVersion?.label ?? null;
+
+  const sameCount = localTrackCount === serverTrackCount;
+  let trackIdsChanged = !sameCount;
+  let fingerprintChanged = false;
+  if (sameCount) {
+    for (let i = 0; i < localTrackCount; i++) {
+      const local = localTracks[i]!;
+      const server = serverTracks[i]!;
+      if (local.id !== server.id) {
+        trackIdsChanged = true;
+      } else if (
+        local.fingerprint &&
+        server.fingerprint &&
+        local.fingerprint !== server.fingerprint
+      ) {
+        fingerprintChanged = true;
+      }
+    }
+  }
+
+  const formatChanged = Boolean(localFormat && serverFormat && localFormat !== serverFormat);
+  const durationChanged =
+    localDurationSec > 0 &&
+    serverDurationSec > 0 &&
+    Math.abs(localDurationSec - serverDurationSec) > 0.5;
+  const sizeChanged =
+    localTotalBytes > 0 && serverTotalBytes > 0 && localTotalBytes !== serverTotalBytes;
+
+  const reasons: DownloadUpdateReason[] = [];
+
+  if (!sameCount) {
+    reasons.push({
+      kind: 'track_count',
+      label: `Track count changed (${localTrackCount} ${localTrackCount === 1 ? 'file' : 'files'} → ${serverTrackCount} ${serverTrackCount === 1 ? 'file' : 'files'})`,
+    });
+  } else if (trackIdsChanged) {
+    reasons.push({
+      kind: 'replaced',
+      label: serverVersionLabel
+        ? `Audio tracks were replaced on the server (active version: ${serverVersionLabel})`
+        : 'Audio tracks were replaced on the server',
+    });
+  }
+
+  if (formatChanged) {
+    reasons.push({
+      kind: 'format',
+      label: `Audio format changed (${localFormat} → ${serverFormat})`,
+    });
+  }
+
+  if (durationChanged) {
+    reasons.push({
+      kind: 'duration',
+      label: `Duration changed (${formatClock(localDurationSec)} → ${formatClock(serverDurationSec)})`,
+    });
+  }
+
+  if (sizeChanged) {
+    const sign = sizeDeltaBytes > 0 ? '+' : '−';
+    const deltaText = `${sign}${formatBytes(Math.abs(sizeDeltaBytes))}`;
+    const localSizeText = formatBytes(localTotalBytes);
+    const serverSizeText = formatBytes(serverTotalBytes);
+    reasons.push({
+      kind: 'size',
+      label:
+        localSizeText === serverSizeText
+          ? `File size changed by ${deltaText} (still ~${serverSizeText})`
+          : `File size changed by ${deltaText} (${localSizeText} → ${serverSizeText})`,
+    });
+  }
+
+  if (sameCount && !trackIdsChanged && fingerprintChanged) {
+    reasons.push({
+      kind: 'content_in_place',
+      label:
+        !formatChanged && !durationChanged
+          ? 'File content changed in place on the server (same track, format, and duration)'
+          : 'File content fingerprint changed on the server',
+    });
+  }
+
+  if (reasons.length === 0) {
+    reasons.push({
+      kind: 'content_in_place',
+      label: 'Server audio files differ from the copy stored on this device',
+    });
+  }
+
+  const smallSizeChange =
+    !sizeChanged ||
+    Math.abs(sizeDeltaBytes) < Math.max(5 * 1024 * 1024, Math.round(localTotalBytes * 0.05));
+  const isLikelyMetadataOnly =
+    sameCount &&
+    !trackIdsChanged &&
+    !formatChanged &&
+    !durationChanged &&
+    (fingerprintChanged || sizeChanged) &&
+    smallSizeChange;
+
+  let likelyCause: string | null = null;
+  if (isLikelyMetadataOnly) {
+    likelyCause = serverDetail?.fileMetadataSynced
+      ? 'This book’s file metadata is synced on the server. Embedding tags, cover art, or chapters rewrites the file header and changes its fingerprint even though the audio itself is unchanged. Your local copy will continue to play normally, or you can re-download to match the server.'
+      : 'This usually happens when metadata, cover art, or chapters are embedded into the file on the server. Your local copy will continue to play normally, or you can re-download to match the server.';
+  } else if (!sameCount || trackIdsChanged || formatChanged) {
+    likelyCause =
+      'The server is serving a different audio file or version than the copy downloaded on this device (for example, after converting formats, switching the active version, or replacing the source files).';
+  } else if (durationChanged) {
+    likelyCause =
+      'The audio length on the server differs from your downloaded copy. Re-downloading keeps chapters and playback timestamps aligned.';
+  }
+
+  return {
+    reasons,
+    likelyCause,
+    isLikelyMetadataOnly,
+    summary: {
+      localTrackCount,
+      serverTrackCount,
+      localTotalBytes,
+      serverTotalBytes,
+      sizeDeltaBytes,
+      localDurationSec,
+      serverDurationSec,
+      localFormat,
+      serverFormat,
+      serverVersionLabel,
+      localDownloadedAt: options?.localDownloadedAt ?? null,
+      serverUpdatedAt: serverDetail?.updatedAt ?? null,
+    },
+  };
 }

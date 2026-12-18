@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { access, readdir } from 'node:fs/promises';
-import { basename, dirname, posix, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
@@ -242,7 +242,6 @@ function getEffectiveLibraryConfig(
 /**
  * Evaluates whether each book's current database folder path and active track
  * filenames conform to its library's active organization schema settings.
- * Pinned books (`organizePathPinned = true`) are considered organized.
  * Runs purely against SQLite records (no filesystem I/O).
  */
 export function evaluateBooksOrganizationStatus(
@@ -253,21 +252,19 @@ export function evaluateBooksOrganizationStatus(
   const result = new Map<string, boolean>();
   if (targetBooks.length === 0) return result;
 
-  const unpinnedBooks: Book[] = [];
+  const eligibleBooks: Book[] = [];
   for (const book of targetBooks) {
-    if (book.organizePathPinned) {
-      result.set(book.id, true);
-    } else if (!book.libraryId || book.missingAt !== null) {
+    if (!book.libraryId || book.missingAt !== null) {
       result.set(book.id, false);
     } else {
-      unpinnedBooks.push(book);
+      eligibleBooks.push(book);
     }
   }
 
-  if (unpinnedBooks.length === 0) return result;
+  if (eligibleBooks.length === 0) return result;
 
   const targetLibIds = Array.from(
-    new Set(unpinnedBooks.map((b) => b.libraryId).filter((id): id is string => Boolean(id)))
+    new Set(eligibleBooks.map((b) => b.libraryId).filter((id): id is string => Boolean(id)))
   );
   const libRows =
     targetLibIds.length > 0
@@ -275,14 +272,14 @@ export function evaluateBooksOrganizationStatus(
       : [];
   const libById = new Map(libRows.map((l) => [l.id, l]));
 
-  const unpinnedIds = unpinnedBooks.map((b) => b.id);
+  const eligibleIds = eligibleBooks.map((b) => b.id);
   const missingRelIds = preloadedRelMap
-    ? unpinnedIds.filter((id) => !preloadedRelMap.has(id))
-    : unpinnedIds;
+    ? eligibleIds.filter((id) => !preloadedRelMap.has(id))
+    : eligibleIds;
   const loadedRelMap = missingRelIds.length > 0 ? loadBookRelationsMap(db, missingRelIds) : null;
 
   const seriesKeysByLibId = new Map<string, Set<string>>();
-  for (const book of unpinnedBooks) {
+  for (const book of eligibleBooks) {
     const libId = book.libraryId!;
     const rel = preloadedRelMap?.get(book.id) ?? loadedRelMap?.get(book.id);
     const primarySeriesName =
@@ -325,7 +322,7 @@ export function evaluateBooksOrganizationStatus(
       trackIndex: tracks.trackIndex,
     })
     .from(tracks)
-    .where(and(inArray(tracks.bookId, unpinnedIds), isNull(tracks.missingAt)))
+    .where(and(inArray(tracks.bookId, eligibleIds), isNull(tracks.missingAt)))
     .orderBy(asc(tracks.trackIndex))
     .all();
 
@@ -337,7 +334,7 @@ export function evaluateBooksOrganizationStatus(
     tracksByBookId.set(t.bookId, list);
   }
 
-  for (const book of unpinnedBooks) {
+  for (const book of eligibleBooks) {
     const libId = book.libraryId!;
     const lib = libById.get(libId);
     const libConfig = configByLibId.get(libId) ?? parseLibraryOrganizationConfig(undefined);
@@ -532,7 +529,6 @@ export async function planOrganization(
         totalBooks: 0,
         willMoveCount: 0,
         unchangedCount: 0,
-        pinnedCount: 0,
         conflictCount: 0,
         skippedCount: 0,
         totalTrackRenames: 0,
@@ -541,7 +537,6 @@ export async function planOrganization(
       affectedLibraryIds: initialAffectedLibraryIds,
       cleanEmptyFoldersByBookId: new Map(),
       srcHasNestedOtherBooksByBookId: new Map(),
-      pinPathByBookId: new Map(),
     };
   }
 
@@ -607,20 +602,70 @@ export async function planOrganization(
       ? db.select().from(books).where(inArray(books.folderId, touchedFolderIds)).all()
       : db.select().from(books).all();
 
-  const dbBooksByFolderKey = new Map<string, Book[]>();
-  for (const b of allBooksInTouchedFolders) {
-    const root = b.folderId
-      ? (folderPathById.get(b.folderId) ?? config.AUDIOBOOKS_DIR)
-      : config.AUDIOBOOKS_DIR;
-    const key = `${b.folderId ?? ''}::${resolve(root)}`;
-    const list = dbBooksByFolderKey.get(key) ?? [];
-    list.push(b);
-    dbBooksByFolderKey.set(key, list);
+  interface FolderDbBookEntry {
+    book: Book;
+    rel: string;
+    relLower: string;
+    absBookPath: string;
+    isFile: boolean | null;
   }
+
+  const dbBooksByFolderKey = new Map<string, FolderDbBookEntry[]>();
+  const dbBooksByFolderAndLower = new Map<string, Map<string, FolderDbBookEntry[]>>();
+  for (const b of allBooksInTouchedFolders) {
+    const root = resolve(
+      b.folderId ? (folderPathById.get(b.folderId) ?? config.AUDIOBOOKS_DIR) : config.AUDIOBOOKS_DIR
+    );
+    const key = `${b.folderId ?? ''}::${root}`;
+    const rel = normalizeRelPosix(b.relativePath);
+    const relLower = rel.toLowerCase();
+    const entry: FolderDbBookEntry = {
+      book: b,
+      rel,
+      relLower,
+      absBookPath: resolve(root, rel),
+      isFile: null,
+    };
+    const list = dbBooksByFolderKey.get(key) ?? [];
+    list.push(entry);
+    dbBooksByFolderKey.set(key, list);
+
+    let lowerMap = dbBooksByFolderAndLower.get(key);
+    if (!lowerMap) {
+      lowerMap = new Map();
+      dbBooksByFolderAndLower.set(key, lowerMap);
+    }
+    const bucket = lowerMap.get(relLower) ?? [];
+    bucket.push(entry);
+    lowerMap.set(relLower, bucket);
+  }
+  for (const list of dbBooksByFolderKey.values()) {
+    list.sort((a, b) => (a.relLower < b.relLower ? -1 : a.relLower > b.relLower ? 1 : 0));
+  }
+
+  const lowerBoundFolderEntries = (list: readonly FolderDbBookEntry[], target: string): number => {
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (list[mid]!.relLower < target) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  };
+
+  const getEntryIsFile = (entry: FolderDbBookEntry): boolean => {
+    if (entry.isFile === null) {
+      entry.isFile = isStandaloneFileBook(entry.rel, { absBookPath: entry.absBookPath });
+    }
+    return entry.isFile;
+  };
 
   const cleanEmptyFoldersByBookId = new Map<string, boolean>();
   const srcHasNestedOtherBooksByBookId = new Map<string, boolean>();
-  const pinPathByBookId = new Map<string, boolean>();
   const items: OrganizeBookPlanItem[] = [];
 
   // Pre-fetch directory listings asynchronously with bounded concurrency so we never
@@ -740,13 +785,6 @@ export async function planOrganization(
     const trackOverridesById = new Map(activeTrackOverrideEntries);
     const hasManualTracks = trackOverridesById.size > 0;
     const hasManualOverride = hasManualFolder || hasManualTracks;
-    const isPathPinned = Boolean(book.organizePathPinned);
-    const effectivePinPath =
-      rawBookOverride?.pinPath !== undefined
-        ? rawBookOverride.pinPath
-        : isCrossLocationMove
-          ? false
-          : isPathPinned;
 
     const makeUnchangedTracks = (): OrganizeTrackChange[] =>
       bookTracks.map((t) => {
@@ -774,7 +812,6 @@ export async function planOrganization(
       extra?: {
         schemaTargetRelativePath?: string;
         hasManualOverride?: boolean;
-        pinPathAfterMove?: boolean;
       }
     ): OrganizeBookPlanItem => ({
       bookId: book.id,
@@ -798,10 +835,8 @@ export async function planOrganization(
       currentPathKind,
       folderChanged,
       trackRenameCount,
-      isPathPinned,
       isMatched: Boolean(book.matchedAt),
       hasManualOverride: extra?.hasManualOverride ?? false,
-      pinPathAfterMove: extra?.pinPathAfterMove ?? effectivePinPath,
       tracks: trackChanges,
     });
 
@@ -858,18 +893,28 @@ export async function planOrganization(
       continue;
     }
 
-    // Check if another DB book lives inside this source folder
+    // Check if another DB book lives inside this source folder (O(log N) via sorted entries)
     const folderDbBooks = dbBooksByFolderKey.get(folderKey) ?? [];
-    const srcHasNestedOtherBooks =
-      currentPathKind === 'folder' &&
-      folderDbBooks.some((other) => {
-        if (other.id === book.id) return false;
-        const otherRel = normalizeRelPosix(other.relativePath);
-        return (
-          isStrictlyDescendantCaseInsensitive(otherRel, currentRel) ||
-          otherRel.toLowerCase() === currentRel.toLowerCase()
-        );
-      });
+    let srcHasNestedOtherBooks = false;
+    if (currentPathKind === 'folder' && folderDbBooks.length > 0) {
+      const currentLower = currentRel.toLowerCase();
+      // Exact match check
+      const exactBucket = dbBooksByFolderAndLower.get(folderKey)?.get(currentLower);
+      if (exactBucket?.some((other) => other.book.id !== book.id)) {
+        srcHasNestedOtherBooks = true;
+      } else {
+        const prefix = currentLower ? `${currentLower}/` : '';
+        const startIdx = prefix ? lowerBoundFolderEntries(folderDbBooks, prefix) : 0;
+        for (let idx = startIdx; idx < folderDbBooks.length; idx++) {
+          const other = folderDbBooks[idx]!;
+          if (prefix && !other.relLower.startsWith(prefix)) break;
+          if (other.book.id !== book.id) {
+            srcHasNestedOtherBooks = true;
+            break;
+          }
+        }
+      }
+    }
     srcHasNestedOtherBooksByBookId.set(book.id, srcHasNestedOtherBooks);
 
     // Build template context using series-level stats
@@ -915,18 +960,6 @@ export async function planOrganization(
       ? normalizeRelPosix(folderRender.relativePath)
       : '';
 
-    // Pinned books are skipped by automatic schema runs unless an explicit manual override or cross-library/folder move is requested
-    if (isPathPinned && !hasManualOverride && !isCrossLocationMove) {
-      items.push(
-        makeBaseItem('pinned', null, currentRel, makeUnchangedTracks(), [], false, 0, {
-          schemaTargetRelativePath: schemaTargetRel,
-          hasManualOverride: false,
-          pinPathAfterMove: true,
-        })
-      );
-      continue;
-    }
-
     let targetFolderRel: string;
     let effectiveFolderName: string;
     let warnings: string[];
@@ -948,7 +981,6 @@ export async function planOrganization(
             {
               schemaTargetRelativePath: schemaTargetRel,
               hasManualOverride: true,
-              pinPathAfterMove: effectivePinPath,
             }
           )
         );
@@ -956,16 +988,6 @@ export async function planOrganization(
       }
       targetFolderRel = manualValidation.normalizedPath;
       effectiveFolderName = manualValidation.folderName;
-      warnings = [];
-    } else if (
-      isPathPinned &&
-      hasManualTracks &&
-      currentPathKind === 'folder' &&
-      !isCrossLocationMove
-    ) {
-      // Track-filename-only manual edit on an already-pinned folder book: keep its pinned folder
-      targetFolderRel = currentRel;
-      effectiveFolderName = posix.basename(currentRel);
       warnings = [];
     } else {
       warnings = [...folderRender.warnings];
@@ -982,7 +1004,6 @@ export async function planOrganization(
             {
               schemaTargetRelativePath: '',
               hasManualOverride,
-              pinPathAfterMove: effectivePinPath,
             }
           )
         );
@@ -1008,7 +1029,6 @@ export async function planOrganization(
           {
             schemaTargetRelativePath: schemaTargetRel,
             hasManualOverride,
-            pinPathAfterMove: effectivePinPath,
           }
         )
       );
@@ -1166,7 +1186,6 @@ export async function planOrganization(
           {
             schemaTargetRelativePath: schemaTargetRel,
             hasManualOverride,
-            pinPathAfterMove: effectivePinPath,
           }
         )
       );
@@ -1186,7 +1205,6 @@ export async function planOrganization(
           {
             schemaTargetRelativePath: schemaTargetRel,
             hasManualOverride,
-            pinPathAfterMove: effectivePinPath,
           }
         )
       );
@@ -1206,7 +1224,6 @@ export async function planOrganization(
           {
             schemaTargetRelativePath: schemaTargetRel,
             hasManualOverride,
-            pinPathAfterMove: effectivePinPath,
           }
         )
       );
@@ -1224,28 +1241,12 @@ export async function planOrganization(
 
     if (!folderChanged && !anyTrackChanged) {
       items.push(
-        makeBaseItem(
-          isPathPinned ? 'pinned' : 'unchanged',
-          null,
-          targetFolderRel,
-          trackChanges,
-          warnings,
-          false,
-          0,
-          {
-            schemaTargetRelativePath: schemaTargetRel,
-            hasManualOverride,
-            pinPathAfterMove: effectivePinPath,
-          }
-        )
+        makeBaseItem('unchanged', null, targetFolderRel, trackChanges, warnings, false, 0, {
+          schemaTargetRelativePath: schemaTargetRel,
+          hasManualOverride,
+        })
       );
       continue;
-    }
-
-    if (rawBookOverride?.pinPath !== undefined) {
-      pinPathByBookId.set(book.id, rawBookOverride.pinPath);
-    } else if (isCrossLocationMove && isPathPinned) {
-      pinPathByBookId.set(book.id, false);
     }
 
     items.push(
@@ -1260,7 +1261,6 @@ export async function planOrganization(
         {
           schemaTargetRelativePath: schemaTargetRel,
           hasManualOverride,
-          pinPathAfterMove: effectivePinPath,
         }
       )
     );
@@ -1283,21 +1283,37 @@ export async function planOrganization(
   }
 
   for (const group of itemsByTargetFolderKey.values()) {
-    for (let i = 0; i < group.length; i++) {
-      const a = group[i]!;
-      for (let j = i + 1; j < group.length; j++) {
-        const b = group[j]!;
-        if (pathsOverlapCaseInsensitive(a.targetRelativePath, b.targetRelativePath)) {
-          if (a.status === 'move') {
-            a.status = 'conflict';
-            a.reason = `Target folder conflicts with "${b.title}" in this batch`;
-          }
-          if (b.status === 'move') {
-            b.status = 'conflict';
-            b.reason = `Target folder conflicts with "${a.title}" in this batch`;
+    if (group.length < 2) continue;
+    const sortedGroup = group
+      .map((item) => ({
+        item,
+        lower: normalizeRelPosix(item.targetRelativePath).toLowerCase(),
+      }))
+      .sort((a, b) => (a.lower < b.lower ? -1 : a.lower > b.lower ? 1 : 0));
+
+    const activeAncestors: Array<{ item: OrganizeBookPlanItem; lower: string }> = [];
+    for (const cur of sortedGroup) {
+      while (activeAncestors.length > 0) {
+        const top = activeAncestors[activeAncestors.length - 1]!;
+        const overlaps =
+          cur.lower === top.lower || top.lower === '' || cur.lower.startsWith(`${top.lower}/`);
+        if (overlaps) break;
+        activeAncestors.pop();
+      }
+      if (activeAncestors.length > 0) {
+        const first = activeAncestors[0]!;
+        for (const anc of activeAncestors) {
+          if (anc.item.status === 'move') {
+            anc.item.status = 'conflict';
+            anc.item.reason = `Target folder conflicts with "${cur.item.title}" in this batch`;
           }
         }
+        if (cur.item.status === 'move') {
+          cur.item.status = 'conflict';
+          cur.item.reason = `Target folder conflicts with "${first.item.title}" in this batch`;
+        }
       }
+      activeAncestors.push(cur);
     }
   }
 
@@ -1350,29 +1366,72 @@ export async function planOrganization(
       if (item.status !== 'move') continue;
       const dstKey = dstKeyOf(item);
       const folderDbBooks = dbBooksByFolderKey.get(dstKey) ?? [];
+      const lowerMap = dbBooksByFolderAndLower.get(dstKey);
 
-      // Check against all non-moving DB books in the target folder root
-      for (const other of folderDbBooks) {
-        if (other.id === item.bookId) continue;
-        if (movingBookIds.has(other.id)) continue;
+      // Check against non-moving DB books in the target folder root in O(depth + log N)
+      const targetLower = normalizeRelPosix(item.targetRelativePath).toLowerCase();
+      let conflictEntry: FolderDbBookEntry | null = null;
 
-        const otherRel = normalizeRelPosix(other.relativePath);
-        const otherIsFile = isStandaloneFileBook(otherRel, {
-          absBookPath: resolve(item.targetFolderFullPath, otherRel),
-        });
-        const overlaps = otherIsFile
-          ? otherRel.toLowerCase() === item.targetRelativePath.toLowerCase() ||
-            isStrictlyDescendantCaseInsensitive(otherRel, item.targetRelativePath)
-          : pathsOverlapCaseInsensitive(item.targetRelativePath, otherRel);
-
-        if (overlaps) {
-          const described = describeBookPathConflict(item.targetRelativePath, other);
-          item.status = 'conflict';
-          item.reason = described.reason;
-          item.conflictBook = described.conflictBook;
-          changed = true;
+      // 1) Exact match (conflicts for both standalone files and folders)
+      const exactMatches = lowerMap?.get(targetLower);
+      if (exactMatches) {
+        for (const other of exactMatches) {
+          if (other.book.id === item.bookId || movingBookIds.has(other.book.id)) continue;
+          conflictEntry = other;
           break;
         }
+      }
+
+      // 2) Ancestor folders of targetLower (only folder books conflict as ancestors)
+      if (!conflictEntry && lowerMap) {
+        if (targetLower !== '') {
+          const rootBucket = lowerMap.get('');
+          if (rootBucket) {
+            for (const other of rootBucket) {
+              if (other.book.id === item.bookId || movingBookIds.has(other.book.id)) continue;
+              if (!getEntryIsFile(other)) {
+                conflictEntry = other;
+                break;
+              }
+            }
+          }
+        }
+        let slashIdx = targetLower.indexOf('/');
+        while (!conflictEntry && slashIdx !== -1) {
+          const ancestorLower = targetLower.slice(0, slashIdx);
+          const ancBucket = lowerMap.get(ancestorLower);
+          if (ancBucket) {
+            for (const other of ancBucket) {
+              if (other.book.id === item.bookId || movingBookIds.has(other.book.id)) continue;
+              if (!getEntryIsFile(other)) {
+                conflictEntry = other;
+                break;
+              }
+            }
+          }
+          slashIdx = targetLower.indexOf('/', slashIdx + 1);
+        }
+      }
+
+      // 3) Descendants of targetLower (conflicts for both standalone files and folders)
+      if (!conflictEntry && folderDbBooks.length > 0) {
+        const descPrefix = targetLower ? `${targetLower}/` : '';
+        const startIdx = descPrefix ? lowerBoundFolderEntries(folderDbBooks, descPrefix) : 0;
+        for (let idx = startIdx; idx < folderDbBooks.length; idx++) {
+          const other = folderDbBooks[idx]!;
+          if (descPrefix && !other.relLower.startsWith(descPrefix)) break;
+          if (other.book.id === item.bookId || movingBookIds.has(other.book.id)) continue;
+          conflictEntry = other;
+          break;
+        }
+      }
+
+      if (conflictEntry) {
+        const described = describeBookPathConflict(item.targetRelativePath, conflictEntry.book);
+        item.status = 'conflict';
+        item.reason = described.reason;
+        item.conflictBook = described.conflictBook;
+        changed = true;
       }
       if (item.status !== 'move') continue;
 
@@ -1447,7 +1506,6 @@ export async function planOrganization(
 
   let willMoveCount = 0;
   let unchangedCount = 0;
-  let pinnedCount = 0;
   let conflictCount = 0;
   let skippedCount = 0;
   let totalTrackRenames = 0;
@@ -1458,8 +1516,6 @@ export async function planOrganization(
       totalTrackRenames += item.trackRenameCount;
     } else if (item.status === 'unchanged') {
       unchangedCount++;
-    } else if (item.status === 'pinned') {
-      pinnedCount++;
     } else if (item.status === 'conflict') {
       conflictCount++;
     } else {
@@ -1472,7 +1528,6 @@ export async function planOrganization(
       totalBooks: items.length,
       willMoveCount,
       unchangedCount,
-      pinnedCount,
       conflictCount,
       skippedCount,
       totalTrackRenames,
@@ -1481,6 +1536,5 @@ export async function planOrganization(
     affectedLibraryIds: targetLibIds,
     cleanEmptyFoldersByBookId,
     srcHasNestedOtherBooksByBookId,
-    pinPathByBookId,
   };
 }

@@ -1,5 +1,5 @@
 {
-  "name": "Audiobook Server (Bun + FFmpeg)",
+  "name": "Powerful Audiobook Server (Bun + FFmpeg)",
   "dockerComposeFile": ["../docker-compose.yml"],
   "service": "api",
   "workspaceFolder": "/app/server",

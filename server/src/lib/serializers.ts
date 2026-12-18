@@ -1,5 +1,6 @@
 import type { Book, Progress } from '../db/schema';
 import type { BookRelationsDTO } from '../services/relations';
+import { parseCoverPaletteJson } from './cover-palette';
 import { evaluateBookFileMetadataStatus, type FileMetadataSyncStatus } from './file-metadata-sync';
 import {
   isBookMatched,
@@ -85,6 +86,7 @@ export function serializeBookSummary(
     seriesList: rel?.seriesList ?? [],
     publisher: b.publisher,
     description: options?.omitDescription ? null : b.description,
+    hasDescription: Boolean(b.description?.trim()),
     publishedYear: b.publishedYear,
     publishedDate: b.publishedDate,
     genres: parseStringListJson(b.genresJson),
@@ -98,13 +100,13 @@ export function serializeBookSummary(
     sizeBytes: rel?.sizeBytes ?? 0,
     chapterCount: rel?.chapterCount ?? 0,
     isSingleFile: b.isSingleFile,
-    organizePathPinned: Boolean(b.organizePathPinned),
     isOrganized: isOrganized ?? null,
     organizedAt: b.organizedAt ?? null,
     fileMetadataSynced: resolvedFileMeta.synced,
     fileMetadataDiffCount: resolvedFileMeta.diffCount,
     hasCover,
     coverUrl: buildBookCoverUrl(b.id, b.coverPath, b.coverHash, b.updatedAt),
+    coverPalette: hasCover ? parseCoverPaletteJson(b.coverPaletteJson) : null,
     isMatched: isBookMatched(b),
     matchedSource: normalizeMatchSource(b.matchedSource),
     matchedMethod: normalizeMatchMethod(b.matchedMethod),

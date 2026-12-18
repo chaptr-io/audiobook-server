@@ -393,7 +393,6 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   const showPauseButton =
     Boolean(job.canPause) &&
     isRunning &&
-    !isPausingStatus &&
     (isAdmin || Boolean(job.ownerUserId)) &&
     Boolean(onPauseJob);
   const showResumeButton =
@@ -401,6 +400,9 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
     Boolean(job.canResume) &&
     (isAdmin || Boolean(job.ownerUserId)) &&
     Boolean(onResumeJob);
+  const showCancelButton =
+    (isRunning || isPaused) && (isAdmin || Boolean(job.ownerUserId)) && Boolean(onCancelJob);
+  const showCombinedControls = (showPauseButton || showResumeButton) && showCancelButton;
   const showRetryButton =
     isDone &&
     Boolean(job.canRetry) &&
@@ -513,6 +515,19 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
         : job.totalBooks > 0
           ? `Stopping at ${job.completedBooks}/${job.totalBooks}…`
           : `Stopping ${jobLabel.toLowerCase()}…`;
+  } else if (isPausingStatus) {
+    subtitleText =
+      job.totalBooks > 0
+        ? `Pausing after current item (${job.completedBooks}/${job.totalBooks})…`
+        : 'Pausing after current item…';
+  } else if (isPaused) {
+    const parts = [
+      job.totalBooks > 0 ? `Paused at ${job.completedBooks}/${job.totalBooks}` : 'Paused',
+    ];
+    if (job.succeededCount > 0) parts.push(`${job.succeededCount} succeeded`);
+    if (job.skippedCount > 0) parts.push(`${job.skippedCount} skipped`);
+    if (job.failedCount > 0) parts.push(`${job.failedCount} failed`);
+    subtitleText = parts.join(' • ');
   } else if (isRunning) {
     if (job.kind === 'backup') {
       subtitleText = job.stage ?? 'Starting backup…';
@@ -592,15 +607,19 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
       })
     : isQueued
       ? (job.stage ?? 'Queued')
-      : isRunning
-        ? isCancelling
-          ? 'Stopping…'
-          : (job.stage ?? 'Running')
-        : isCancelled
-          ? 'Cancelled'
-          : job.status === 'failed'
-            ? 'Failed'
-            : 'Completed';
+      : isPaused
+        ? 'Paused'
+        : isRunning
+          ? isCancelling
+            ? 'Stopping…'
+            : isPausingStatus
+              ? 'Pausing…'
+              : (job.stage ?? 'Running')
+          : isCancelled
+            ? 'Cancelled'
+            : job.status === 'failed'
+              ? 'Failed'
+              : 'Completed';
   const itemUnitLabel = job.kind === 'match_authors' ? 'Authors' : 'Items';
   const showItemsMetric = job.totalBooks > 0;
   const showTransferMetric =
@@ -706,50 +725,114 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                 )}
               </button>
             )}
-            {showPauseButton && onPauseJob && (
-              <button
-                type="button"
-                disabled={isPausing || isPausingStatus || isCancelling}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onPauseJob(job.jobId);
-                }}
-                title={isPausing || isPausingStatus ? `Pausing ${jobLabel}…` : `Pause ${jobLabel}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-amber-500/15 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+            {showCombinedControls && onCancelJob ? (
+              <div
+                role="group"
+                aria-label={`${jobLabel} controls`}
+                className="inline-flex items-center divide-x divide-stone-700/80 overflow-hidden rounded-lg border border-stone-700/80 bg-stone-800/80"
               >
-                <Pause className="h-2.5 w-2.5 fill-current" />
-                <span>{isPausing || isPausingStatus ? 'Pausing…' : 'Pause'}</span>
-              </button>
-            )}
-            {showResumeButton && onResumeJob && (
-              <button
-                type="button"
-                disabled={isResuming || isCancelling}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onResumeJob(job.jobId);
-                }}
-                title={isResuming ? `Resuming ${jobLabel}…` : `Resume ${jobLabel}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[11px] font-medium text-amber-200 transition hover:border-amber-400/60 hover:bg-amber-500/25 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Play className="h-2.5 w-2.5 fill-current" />
-                <span>{isResuming ? 'Resuming…' : 'Resume'}</span>
-              </button>
-            )}
-            {(isRunning || isPaused) && (isAdmin || Boolean(job.ownerUserId)) && onCancelJob && (
-              <button
-                type="button"
-                disabled={isCancelling}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCancelJob(job.jobId);
-                }}
-                title={isCancelling ? `Stopping ${jobLabel}…` : `Cancel ${jobLabel}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Square className="h-2.5 w-2.5 fill-current" />
-                <span>{isCancelling ? 'Stopping…' : 'Cancel'}</span>
-              </button>
+                {showPauseButton && onPauseJob && (
+                  <button
+                    type="button"
+                    disabled={isPausing || isPausingStatus || isCancelling}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onPauseJob(job.jobId);
+                    }}
+                    title={
+                      isPausing || isPausingStatus ? `Pausing ${jobLabel}…` : `Pause ${jobLabel}`
+                    }
+                    aria-label={
+                      isPausing || isPausingStatus ? `Pausing ${jobLabel}` : `Pause ${jobLabel}`
+                    }
+                    className="inline-flex items-center justify-center px-2 py-1.5 text-stone-300 transition hover:bg-amber-500/15 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Pause
+                      className={`h-3 w-3 fill-current ${isPausing || isPausingStatus ? 'animate-pulse' : ''}`}
+                    />
+                  </button>
+                )}
+                {showResumeButton && onResumeJob && (
+                  <button
+                    type="button"
+                    disabled={isResuming || isCancelling}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onResumeJob(job.jobId);
+                    }}
+                    title={isResuming ? `Resuming ${jobLabel}…` : `Resume ${jobLabel}`}
+                    aria-label={isResuming ? `Resuming ${jobLabel}` : `Resume ${jobLabel}`}
+                    className="inline-flex items-center justify-center bg-amber-500/15 px-2 py-1.5 text-amber-300 transition hover:bg-amber-500/25 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Play className={`h-3 w-3 fill-current ${isResuming ? 'animate-pulse' : ''}`} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isCancelling}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCancelJob(job.jobId);
+                  }}
+                  title={isCancelling ? `Stopping ${jobLabel}…` : `Cancel ${jobLabel}`}
+                  aria-label={isCancelling ? `Stopping ${jobLabel}` : `Cancel ${jobLabel}`}
+                  className="inline-flex items-center justify-center px-2 py-1.5 text-stone-300 transition hover:bg-rose-500/15 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-rose-400/70 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Square
+                    className={`h-3 w-3 fill-current ${isCancelling ? 'animate-pulse' : ''}`}
+                  />
+                </button>
+              </div>
+            ) : (
+              <>
+                {showPauseButton && onPauseJob && (
+                  <button
+                    type="button"
+                    disabled={isPausing || isPausingStatus || isCancelling}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onPauseJob(job.jobId);
+                    }}
+                    title={
+                      isPausing || isPausingStatus ? `Pausing ${jobLabel}…` : `Pause ${jobLabel}`
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-amber-500/15 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Pause className="h-2.5 w-2.5 fill-current" />
+                    <span>{isPausing || isPausingStatus ? 'Pausing…' : 'Pause'}</span>
+                  </button>
+                )}
+                {showResumeButton && onResumeJob && (
+                  <button
+                    type="button"
+                    disabled={isResuming || isCancelling}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onResumeJob(job.jobId);
+                    }}
+                    title={isResuming ? `Resuming ${jobLabel}…` : `Resume ${jobLabel}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[11px] font-medium text-amber-200 transition hover:border-amber-400/60 hover:bg-amber-500/25 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Play className="h-2.5 w-2.5 fill-current" />
+                    <span>{isResuming ? 'Resuming…' : 'Resume'}</span>
+                  </button>
+                )}
+                {showCancelButton && onCancelJob && (
+                  <button
+                    type="button"
+                    disabled={isCancelling}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCancelJob(job.jobId);
+                    }}
+                    title={isCancelling ? `Stopping ${jobLabel}…` : `Cancel ${jobLabel}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Square className="h-2.5 w-2.5 fill-current" />
+                    <span>{isCancelling ? 'Stopping…' : 'Cancel'}</span>
+                  </button>
+                )}
+              </>
             )}
             {showRetryButton && onRetryJob && (
               <button

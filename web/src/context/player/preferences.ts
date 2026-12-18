@@ -1,9 +1,3 @@
-import {
-  type AppIconId,
-  DEFAULT_APP_ICON,
-  normalizeAppIcon,
-  readStoredAppIcon,
-} from '../../lib/app-icons';
 import { normalizeCustomSearchLinks, readStoredCustomSearchLinks } from '../../lib/external-links';
 import { HOME_ALL_LIBRARIES_SECTION_IDS } from '../../lib/home-layout';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
@@ -184,7 +178,6 @@ export interface StoredPlayerPreferences {
   customThemes: SavedCustomVisualTheme[];
   favoriteThemes: VisualThemeId[];
   themeStyle: ThemeStyleSettings;
-  appIcon: AppIconId;
   customSearchLinks: CustomSearchLink[];
   searchAllLibraries: boolean;
   homeLayout: HomeSectionItem[] | null;
@@ -228,7 +221,6 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   customThemes: [],
   favoriteThemes: [],
   themeStyle: { ...DEFAULT_THEME_STYLE },
-  appIcon: DEFAULT_APP_ICON,
   customSearchLinks: [],
   searchAllLibraries: false,
   homeLayout: null,
@@ -391,7 +383,6 @@ export function normalizePreferences(
         : readStoredFavoriteVisualThemes(),
     themeStyle:
       raw.themeStyle !== undefined ? normalizeThemeStyle(raw.themeStyle) : readStoredThemeStyle(),
-    appIcon: normalizeAppIcon(raw.appIcon, readStoredAppIcon()),
     customSearchLinks:
       raw.customSearchLinks !== undefined
         ? normalizeCustomSearchLinks(raw.customSearchLinks)
@@ -446,7 +437,6 @@ export function readStoredPreferences(
     customThemes: readStoredCustomVisualThemes(storage),
     favoriteThemes: readStoredFavoriteVisualThemes(storage),
     themeStyle: readStoredThemeStyle(storage),
-    appIcon: readStoredAppIcon(storage),
     customSearchLinks: readStoredCustomSearchLinks(),
   });
   if (!storage) return fallback();

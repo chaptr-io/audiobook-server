@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, RotateCcw, Sliders } from 'lucide-react';
+import { ChevronDown, ChevronUp, Sliders } from 'lucide-react';
 import { useState } from 'react';
 import {
   EQ_BAND_DEFINITIONS,
@@ -7,7 +7,6 @@ import {
   type EqPresetId,
   formatEqPresetLabel,
   getPresetBands,
-  isEqActive,
   MAX_EQ_DB,
   MIN_EQ_DB,
 } from '../../lib/audio-eq';
@@ -18,7 +17,6 @@ interface AudioEqControlProps {
   eqBands: EqBands;
   onSelectPreset: (preset: EqPresetId) => void;
   onChangeBand: (index: number, db: number) => void;
-  onReset: () => void;
   compact?: boolean;
   collapsibleBands?: boolean;
   title?: string;
@@ -29,13 +27,11 @@ export function AudioEqControl({
   eqBands,
   onSelectPreset,
   onChangeBand,
-  onReset,
   compact = false,
   collapsibleBands = false,
   title = 'Vocal EQ',
 }: AudioEqControlProps) {
   const effectiveBands = getPresetBands(eqPreset, eqBands);
-  const active = isEqActive(eqPreset, eqBands);
   const [bandsExpanded, setBandsExpanded] = useState(false);
   const showBands = !collapsibleBands || eqPreset === 'custom' || bandsExpanded;
 
@@ -49,29 +45,17 @@ export function AudioEqControl({
             ({formatEqPresetLabel(eqPreset)})
           </span>
         </div>
-        <div className="flex items-center gap-1">
-          {collapsibleBands && eqPreset !== 'custom' && (
-            <button
-              type="button"
-              onClick={() => setBandsExpanded((prev) => !prev)}
-              aria-expanded={showBands}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
-            >
-              <span>{showBands ? 'Hide bands' : 'Fine-tune'}</span>
-              {showBands ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-            </button>
-          )}
-          {active && (
-            <button
-              type="button"
-              onClick={onReset}
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Reset
-            </button>
-          )}
-        </div>
+        {collapsibleBands && eqPreset !== 'custom' && (
+          <button
+            type="button"
+            onClick={() => setBandsExpanded((prev) => !prev)}
+            aria-expanded={showBands}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
+          >
+            <span>{showBands ? 'Hide bands' : 'Fine-tune'}</span>
+            {showBands ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+          </button>
+        )}
       </div>
 
       <div className={`grid gap-1.5 ${compact ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-6'}`}>

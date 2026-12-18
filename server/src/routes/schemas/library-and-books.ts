@@ -112,6 +112,37 @@ export const BookLoudnessSchema = z
   })
   .openapi('BookLoudness');
 
+export const BookHardcoverMappingSchema = z.object({
+  bookId: z.string().uuid(),
+  hardcoverBookId: z.number().int(),
+  hardcoverEditionId: z.number().int().nullable(),
+  hardcoverSlug: z.string().nullable(),
+  hardcoverTitle: z.string().nullable(),
+  hardcoverUrl: z.string(),
+  matchMethod: z.string(),
+  editionAudioSeconds: z.number().int().nullable(),
+  editionPages: z.number().int().nullable(),
+  lastSyncedPositionSec: z.number().nullable(),
+  lastSyncedFinished: z.boolean(),
+  lastSyncedAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+});
+
+const CoverRgbSchema = z.tuple([
+  z.number().int().min(0).max(255),
+  z.number().int().min(0).max(255),
+  z.number().int().min(0).max(255),
+]);
+
+export const CoverAmbientPaletteSchema = z
+  .object({
+    primary: CoverRgbSchema,
+    secondary: CoverRgbSchema,
+    accent: CoverRgbSchema,
+    glow: CoverRgbSchema,
+  })
+  .openapi('CoverAmbientPalette');
+
 export const BookSummarySchema = z
   .object({
     id: z.string().uuid(),
@@ -127,6 +158,7 @@ export const BookSummarySchema = z
     seriesList: z.array(BookSeriesRefSchema),
     publisher: z.string().nullable(),
     description: z.string().nullable(),
+    hasDescription: z.boolean().optional(),
     publishedYear: z.number().int().nullable(),
     publishedDate: z.string().nullable(),
     genres: z.array(z.string()),
@@ -140,13 +172,13 @@ export const BookSummarySchema = z
     sizeBytes: z.number().int().nonnegative(),
     chapterCount: z.number().int().nonnegative(),
     isSingleFile: z.boolean(),
-    organizePathPinned: z.boolean(),
     isOrganized: z.boolean().nullable(),
     organizedAt: z.string().datetime().nullable(),
     fileMetadataSynced: z.boolean().nullable(),
     fileMetadataDiffCount: z.number().int().nonnegative().nullable(),
     hasCover: z.boolean(),
     coverUrl: z.string().nullable(),
+    coverPalette: CoverAmbientPaletteSchema.nullable().optional(),
     isMatched: z.boolean(),
     matchedSource: z.string().nullable(),
     matchedMethod: MatchMethodSchema.nullable(),
@@ -159,6 +191,12 @@ export const BookSummarySchema = z
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
     progress: ProgressSchema.nullable(),
+    hardcover: z
+      .object({
+        enabled: z.boolean(),
+        mapping: BookHardcoverMappingSchema.nullable(),
+      })
+      .optional(),
   })
   .openapi('BookSummary');
 
@@ -254,6 +292,7 @@ export const SeriesDetailSchema = z
     books: z.array(
       BookSummarySchema.extend({
         sequence: z.string().nullable(),
+        audioCodec: z.string().nullable().optional(),
       })
     ),
   })
@@ -724,7 +763,7 @@ export const OrganizeBookPlanItemSchema = z
     author: z.string().nullable(),
     series: z.string().nullable(),
     seriesIndex: z.string().nullable(),
-    status: z.enum(['move', 'unchanged', 'pinned', 'conflict', 'skipped']),
+    status: z.enum(['move', 'unchanged', 'conflict', 'skipped']),
     reason: z.string().nullable(),
     warnings: z.array(z.string()),
     currentRelativePath: z.string(),
@@ -733,9 +772,7 @@ export const OrganizeBookPlanItemSchema = z
     currentPathKind: z.enum(['folder', 'file']),
     folderChanged: z.boolean(),
     trackRenameCount: z.number().int().nonnegative(),
-    isPathPinned: z.boolean(),
     hasManualOverride: z.boolean(),
-    pinPathAfterMove: z.boolean(),
     tracks: z.array(OrganizeTrackChangeSchema),
   })
   .openapi('OrganizeBookPlanItem');
@@ -745,7 +782,6 @@ export const OrganizePlanSchema = z
     totalBooks: z.number().int().nonnegative(),
     willMoveCount: z.number().int().nonnegative(),
     unchangedCount: z.number().int().nonnegative(),
-    pinnedCount: z.number().int().nonnegative(),
     conflictCount: z.number().int().nonnegative(),
     skippedCount: z.number().int().nonnegative(),
     totalTrackRenames: z.number().int().nonnegative(),

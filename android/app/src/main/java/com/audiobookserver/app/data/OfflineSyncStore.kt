@@ -114,6 +114,7 @@ class OfflineSyncStore(
     private fun writeSnapshot(
         snapshot: OfflineSyncQueueSnapshot,
         serverId: String? = activeServerIdProvider?.invoke(),
+        notifyQueueChanged: Boolean = true,
     ) {
         synchronized(fileLock) {
             val queueFile = queueFileFor(serverId)
@@ -132,10 +133,17 @@ class OfflineSyncStore(
                 cachedSnapshot = snapshot
                 val count = countItems(snapshot)
                 _pendingCountFlow.value = count
-                if (count > 0) {
+                if (notifyQueueChanged && count > 0) {
                     onQueueChanged?.invoke(count)
                 }
             }
+        }
+    }
+
+    fun notifyIfPending() {
+        val count = _pendingCountFlow.value
+        if (count > 0) {
+            onQueueChanged?.invoke(count)
         }
     }
 
@@ -144,7 +152,11 @@ class OfflineSyncStore(
 
     fun pendingCount(): Int = _pendingCountFlow.value
 
-    fun recordProgress(bookId: String, request: UpsertProgressRequest) {
+    fun recordProgress(
+        bookId: String,
+        request: UpsertProgressRequest,
+        notifyQueueChanged: Boolean = true,
+    ) {
         synchronized(fileLock) {
             val snap = readSnapshot()
             val existing = snap.pendingProgress[bookId]
@@ -155,7 +167,10 @@ class OfflineSyncStore(
             if (isNewerOrEqual) {
                 val nextMap = snap.pendingProgress.toMutableMap()
                 nextMap[bookId] = PendingProgressEntry(bookId = bookId, request = request)
-                writeSnapshot(snap.copy(pendingProgress = nextMap))
+                writeSnapshot(
+                    snapshot = snap.copy(pendingProgress = nextMap),
+                    notifyQueueChanged = notifyQueueChanged,
+                )
             }
         }
     }
@@ -175,11 +190,17 @@ class OfflineSyncStore(
         }
     }
 
-    fun recordSession(request: ListeningSessionRequest) {
+    fun recordSession(
+        request: ListeningSessionRequest,
+        notifyQueueChanged: Boolean = true,
+    ) {
         synchronized(fileLock) {
             val snap = readSnapshot()
             val filtered = snap.pendingSessions.filterNot { it.id == request.id }
-            writeSnapshot(snap.copy(pendingSessions = filtered + request))
+            writeSnapshot(
+                snapshot = snap.copy(pendingSessions = filtered + request),
+                notifyQueueChanged = notifyQueueChanged,
+            )
         }
     }
 
@@ -494,11 +515,11 @@ class OfflineSyncStore(
             }
         }
 
+        val remaining = computePendingCount(targetServerId)
         if (targetServerId == null || targetServerId == activeServerIdProvider?.invoke()) {
-            refreshPendingCount()
-        } else {
-            computePendingCount(targetServerId)
+            _pendingCountFlow.value = remaining
         }
+        remaining
     }
 
     companion object {

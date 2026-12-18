@@ -1,4 +1,4 @@
-import { existsSync, rmSync, statSync } from 'node:fs';
+import { rm, stat } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { eq, inArray } from 'drizzle-orm';
@@ -6,14 +6,19 @@ import { books, tracks } from '../../db/schema';
 import { AUDIO_EXTENSIONS } from '../../lib/audio-formats';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import {
-  isInsideRoot,
+  hasAnyPathInsideRoot,
   isStrictlyInsideRoot,
   resolveCoverPath,
   resolvePathInsideRoot,
+  sortResolvedPaths,
 } from '../../lib/path-safety';
 import { isStandaloneFileBook } from '../../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../../lib/sidecar';
-import { getBookRootDir, getTrackRootDir } from '../../services/libraries';
+import {
+  loadLibraryFolderRootMap,
+  resolveBookRootDirFromMap,
+  resolveTrackRootDirFromMap,
+} from '../../services/libraries';
 import { archiveBooksUserData } from '../../services/progress-archive';
 import { moveBooksToRecycleBin } from '../../services/recycle-bin';
 import { cleanupOrphanedEntities } from '../../services/relations';
@@ -22,7 +27,7 @@ import { batchDeleteRoute, batchDeleteStartRoute } from './schemas';
 
 export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   // 3. Batch Delete (Admin only)
-  router.openapi(batchDeleteRoute, (c) => {
+  router.openapi(batchDeleteRoute, async (c) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
     const uniqueIds = Array.from(new Set(body.bookIds));
@@ -64,11 +69,33 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     let filesDeletedCount = 0;
 
     if (shouldDeleteFiles) {
-      const allBooksInDb = deps.db.select().from(books).all();
-      const nonSelectedBooks = allBooksInDb.filter((b) => !selectedSet.has(b.id));
+      const folderRootMap = loadLibraryFolderRootMap(deps.db);
+      const bookFolderIdByBookId = new Map<string, string | null>(
+        targetBooks.map((b) => [b.id, b.folderId])
+      );
+      const nonSelectedPaths: string[] = [];
+      const allBookPathRows = deps.db
+        .select({ id: books.id, folderId: books.folderId, relativePath: books.relativePath })
+        .from(books)
+        .all();
+      for (const other of allBookPathRows) {
+        if (selectedSet.has(other.id)) continue;
+        const otherRoot = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, other));
+        nonSelectedPaths.push(resolve(otherRoot, other.relativePath));
+      }
+      const sortedNonSelectedPaths = sortResolvedPaths(nonSelectedPaths);
+
+      const pathExists = async (p: string): Promise<boolean> => {
+        try {
+          await stat(p);
+          return true;
+        } catch {
+          return false;
+        }
+      };
 
       for (const book of targetBooks) {
-        const rootDir = resolve(getBookRootDir(deps.db, deps.config, book));
+        const rootDir = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, book));
         const absBookPath = resolvePathInsideRoot(rootDir, book.relativePath, { strict: true });
 
         if (!absBookPath) {
@@ -81,27 +108,23 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           isStandaloneFileBook(book.relativePath, { absBookPath });
         try {
           if (isStandaloneFile) {
-            if (existsSync(absBookPath)) {
-              rmSync(absBookPath, { force: true });
+            if (await pathExists(absBookPath)) {
+              await rm(absBookPath, { force: true });
               filesDeletedCount++;
             }
             const sidecarMeta = resolveSidecarMetadataPath(rootDir, book.relativePath);
-            if (sidecarMeta && existsSync(sidecarMeta)) {
-              rmSync(sidecarMeta, { force: true });
+            if (sidecarMeta && (await pathExists(sidecarMeta))) {
+              await rm(sidecarMeta, { force: true });
             }
             for (const ext of ['.jpg', '.png', '.webp'] as const) {
               const sidecarCover = resolveSidecarCoverPath(rootDir, book.relativePath, ext);
-              if (sidecarCover && existsSync(sidecarCover)) {
-                rmSync(sidecarCover, { force: true });
+              if (sidecarCover && (await pathExists(sidecarCover))) {
+                await rm(sidecarCover, { force: true });
               }
             }
           } else {
             // Safety guard: check if any non-selected book lives inside this directory
-            const hasNestedOtherBook = nonSelectedBooks.some((other) => {
-              const otherRoot = resolve(getBookRootDir(deps.db, deps.config, other));
-              const otherAbs = resolve(otherRoot, other.relativePath);
-              return isInsideRoot(absBookPath, otherAbs);
-            });
+            const hasNestedOtherBook = hasAnyPathInsideRoot(sortedNonSelectedPaths, absBookPath);
 
             if (hasNestedOtherBook) {
               const bookTracks = deps.db
@@ -111,23 +134,28 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
                 .all();
               let deletedAny = false;
               for (const t of bookTracks) {
-                const trackRoot = resolve(getTrackRootDir(deps.db, deps.config, t));
+                const trackRoot = resolve(
+                  resolveTrackRootDirFromMap(folderRootMap, bookFolderIdByBookId, deps.config, t)
+                );
                 const trackAbs = resolve(trackRoot, t.relativePath);
-                if (
-                  isStrictlyInsideRoot(trackRoot, trackAbs) &&
-                  existsSync(trackAbs) &&
-                  statSync(trackAbs).isFile()
-                ) {
-                  rmSync(trackAbs, { force: true });
-                  deletedAny = true;
+                if (isStrictlyInsideRoot(trackRoot, trackAbs)) {
+                  try {
+                    const st = await stat(trackAbs);
+                    if (st.isFile()) {
+                      await rm(trackAbs, { force: true });
+                      deletedAny = true;
+                    }
+                  } catch {
+                    // Track file already absent
+                  }
                 }
               }
               if (deletedAny) filesDeletedCount++;
               warnings.push(
                 `Kept shared folder for "${book.title}" because another book exists inside it (deleted audio files only).`
               );
-            } else if (existsSync(absBookPath)) {
-              rmSync(absBookPath, { recursive: true, force: true });
+            } else if (await pathExists(absBookPath)) {
+              await rm(absBookPath, { recursive: true, force: true });
               filesDeletedCount++;
             }
           }
@@ -152,7 +180,7 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       const coverAbs = resolveCoverPath(deps.config.coversDir, b.coverPath);
       if (coverAbs) {
         try {
-          rmSync(coverAbs, { force: true });
+          await rm(coverAbs, { force: true });
         } catch {
           // ignore
         }

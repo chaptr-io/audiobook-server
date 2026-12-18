@@ -60,6 +60,7 @@ export function ThumbOnlyScrubber({
   className = '',
 }: ThumbOnlyScrubberProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const dragTrackRectRef = useRef<DOMRect | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
   const draftValueRef = useRef<number | null>(null);
   const isCancelledRef = useRef(false);
@@ -91,6 +92,7 @@ export function ThumbOnlyScrubber({
       e.currentTarget.setPointerCapture(e.pointerId);
 
       const initial = clampScrubValue(clampedLiveValue, safeMax, step);
+      dragTrackRectRef.current = trackRef.current?.getBoundingClientRect() ?? null;
       activePointerIdRef.current = e.pointerId;
       draftValueRef.current = initial;
       isCancelledRef.current = false;
@@ -110,7 +112,8 @@ export function ThumbOnlyScrubber({
 
       const track = trackRef.current;
       if (!track) return;
-      const rect = track.getBoundingClientRect();
+      const rect = dragTrackRectRef.current ?? track.getBoundingClientRect();
+      dragTrackRectRef.current = rect;
 
       if (isVerticalDragCancelled(e.clientY, rect.top, rect.height)) {
         if (!isCancelledRef.current) {
@@ -144,6 +147,7 @@ export function ThumbOnlyScrubber({
       const wasCancelled = isCancelledRef.current;
 
       activePointerIdRef.current = null;
+      dragTrackRectRef.current = null;
       draftValueRef.current = null;
       isCancelledRef.current = false;
 
@@ -216,8 +220,8 @@ export function ThumbOnlyScrubber({
       {/* Track (intentionally non-interactive so stray taps never scrub) */}
       <div className="pointer-events-none relative h-[6px] w-full overflow-hidden rounded-full bg-stone-800">
         <div
-          className={`h-full rounded-full ${locked ? 'bg-amber-500/50' : 'bg-amber-500'}`}
-          style={{ width: `${percent}%` }}
+          className={`h-full w-full origin-left rounded-full ${locked ? 'bg-amber-500/50' : 'bg-amber-500'}`}
+          style={{ transform: `scaleX(${Math.min(1, Math.max(0, percent / 100))})` }}
         />
       </div>
 

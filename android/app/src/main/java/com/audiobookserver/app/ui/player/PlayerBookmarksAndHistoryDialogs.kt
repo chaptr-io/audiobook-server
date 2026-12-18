@@ -60,6 +60,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -310,6 +311,48 @@ internal fun NativePlaybackHistoryDialog(
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = theme.surface,
+            titleContentColor = theme.text,
+            textContentColor = theme.textSecondary,
+            title = {
+                Text(
+                    text = "Clear Playback History?",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            },
+            text = {
+                Text(
+                    text = if (bookTitle.isNotBlank()) {
+                        "Clear all recorded playback positions for \"$bookTitle\"? This cannot be undone."
+                    } else {
+                        "Clear all recorded playback positions for this book? This cannot be undone."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel", color = theme.textSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        onClear()
+                    },
+                ) {
+                    Text("Clear History", color = theme.danger)
+                }
+            },
+        )
+    }
+
     PlayerModalDialogCard(
         containerColor = theme.surface,
         titleContentColor = theme.text,
@@ -350,7 +393,7 @@ internal fun NativePlaybackHistoryDialog(
                 }
                 if (entries.isNotEmpty()) {
                     TextButton(
-                        onClick = onClear,
+                        onClick = { showClearConfirm = true },
                         contentPadding = PaddingValues(horizontal = 8.dp),
                     ) {
                         Text(

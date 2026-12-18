@@ -38,7 +38,7 @@ export function HeaderTasksButton({
     align: 'right',
     side: 'bottom',
     offset: 6,
-    recomputeKey: `${summary.totalCount}:${summary.runningCount}:${summary.queuedCount}:${summary.errorCount}`,
+    recomputeKey: `${summary.totalCount}:${summary.runningCount}:${summary.queuedCount}:${summary.pausedCount}:${summary.errorCount}`,
   });
 
   useEffect(() => {
@@ -86,6 +86,9 @@ export function HeaderTasksButton({
   }
   if (summary.queuedCount > 0) {
     statusParts.push(`${summary.queuedCount} queued`);
+  }
+  if (summary.pausedCount > 0) {
+    statusParts.push(`${summary.pausedCount} paused`);
   }
   if (summary.finishedCount > 0) {
     statusParts.push(`${summary.finishedCount} finished`);

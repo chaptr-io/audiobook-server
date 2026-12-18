@@ -1,6 +1,15 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
-import { type Book, bookSeries, books, libraryFolders, progress, series } from '../../db/schema';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import {
+  type Book,
+  bookSeries,
+  books,
+  bookVersions,
+  libraryFolders,
+  progress,
+  series,
+  tracks,
+} from '../../db/schema';
 import {
   filterMissingAudibleSeriesBooks,
   inferPreferredLanguage,
@@ -41,6 +50,53 @@ import {
   searchQuery,
   syncBookSidecars,
 } from './shared';
+
+function loadPrimaryAudioCodecMap(
+  db: AppDependencies['db'],
+  bookIds: string[]
+): Map<string, string | null> {
+  const codecMap = new Map<string, string | null>();
+  if (bookIds.length === 0) return codecMap;
+
+  const primaryVersions = db
+    .select({ bookId: bookVersions.bookId, codec: bookVersions.codec })
+    .from(bookVersions)
+    .where(
+      and(
+        inArray(bookVersions.bookId, bookIds),
+        eq(bookVersions.isPrimary, true),
+        isNull(bookVersions.trashedAt)
+      )
+    )
+    .all();
+
+  for (const row of primaryVersions) {
+    const normalized = row.codec?.trim() || null;
+    if (normalized) {
+      codecMap.set(row.bookId, normalized);
+    }
+  }
+
+  const missingIds = bookIds.filter((id) => !codecMap.has(id));
+  if (missingIds.length > 0) {
+    const fallbackTracks = db
+      .select({ bookId: tracks.bookId, codec: tracks.codec })
+      .from(tracks)
+      .where(and(inArray(tracks.bookId, missingIds), isNull(tracks.missingAt)))
+      .orderBy(asc(tracks.trackIndex))
+      .all();
+
+    for (const row of fallbackTracks) {
+      if (codecMap.has(row.bookId)) continue;
+      const normalized = row.codec?.trim() || null;
+      if (normalized) {
+        codecMap.set(row.bookId, normalized);
+      }
+    }
+  }
+
+  return codecMap;
+}
 
 // ─── Series Routes ────────────────────────────────────────────────────────────
 
@@ -557,6 +613,10 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       deps.db,
       rows.map(({ book }) => progressMap.get(book.id))
     );
+    const audioCodecMap = loadPrimaryAudioCodecMap(
+      deps.db,
+      rows.map((r) => r.book.id)
+    );
     let completedCount = 0;
     let totalDurationSec = 0;
     const serializedBooks = rows.map(({ book, sequence }) => {
@@ -575,6 +635,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           }
         ),
         sequence,
+        audioCodec: audioCodecMap.get(book.id) ?? null,
       };
     });
 

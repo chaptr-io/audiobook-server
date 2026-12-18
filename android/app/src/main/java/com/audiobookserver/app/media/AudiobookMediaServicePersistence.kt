@@ -161,18 +161,30 @@ internal fun AudiobookMediaService.flushProgressAndSession(
         val payloadToRecord = sessionPayload
         app.applicationScope.launch(Dispatchers.IO) {
             if (reqToRecord != null && localDtoToRecord != null) {
-                app.offlineSyncStore.recordProgress(bookIdToRecord, reqToRecord)
+                app.offlineSyncStore.recordProgress(
+                    bookId = bookIdToRecord,
+                    request = reqToRecord,
+                    notifyQueueChanged = false,
+                )
                 app.downloadStore.updateLocalBookProgress(bookIdToRecord, localDtoToRecord)
             }
             if (payloadToRecord != null) {
-                app.offlineSyncStore.recordSession(payloadToRecord)
+                app.offlineSyncStore.recordSession(
+                    request = payloadToRecord,
+                    notifyQueueChanged = false,
+                )
             }
-            app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) { syncedBookId, response ->
+            val remaining = app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) { syncedBookId, response ->
                 serviceScope.launch(Dispatchers.Main.immediate) {
                     onServerProgressSynced(syncedBookId, response)
                 }
             }
-            app.downloadManager.refreshSnapshot()
+            if (remaining > 0) {
+                app.offlineSyncStore.notifyIfPending()
+            }
+            if (localDtoToRecord != null) {
+                app.downloadManager.refreshBookProgress(bookIdToRecord, localDtoToRecord)
+            }
         }
     }
 }

@@ -5,6 +5,7 @@ import {
   defaultClientFolderPreferences,
   getActiveClientRoots,
   getEffectiveFolderMappings,
+  isCompatibleClientForPath,
   isWindowsClientPath,
   joinClientPath,
   normalizeClientRoot,
@@ -296,5 +297,36 @@ describe('windows-helper generators', () => {
     expect(uninstall).toContain(`HKCU\\Software\\Classes\\${PROTOCOL_SCHEME}`);
     expect(uninstall).toContain(`%LOCALAPPDATA%\\${WINDOWS_HELPER_DIR_NAME}`);
     expect(uninstall).toContain('\r\n');
+  });
+
+  it('matches client path compatibility against client OS and mobile user agents', () => {
+    const winDesktop =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36';
+    const macDesktop =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36';
+    const linuxDesktop =
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36';
+    const androidMobile =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36';
+    const iosMobile =
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148';
+
+    // Windows paths: only compatible with Windows desktop
+    expect(isCompatibleClientForPath('U:\\books\\audiobooks\\Book', winDesktop)).toBe(true);
+    expect(isCompatibleClientForPath('\\\\NAS\\Media\\Book', winDesktop)).toBe(true);
+    expect(isCompatibleClientForPath('U:\\books\\audiobooks\\Book', macDesktop)).toBe(false);
+    expect(isCompatibleClientForPath('U:\\books\\audiobooks\\Book', linuxDesktop)).toBe(false);
+    expect(isCompatibleClientForPath('U:\\books\\audiobooks\\Book', androidMobile)).toBe(false);
+    expect(isCompatibleClientForPath('U:\\books\\audiobooks\\Book', iosMobile)).toBe(false);
+
+    // POSIX paths: compatible with macOS / Linux desktop, not Windows or mobile
+    expect(isCompatibleClientForPath('/Volumes/Audiobooks/Book', macDesktop)).toBe(true);
+    expect(isCompatibleClientForPath('/mnt/audiobooks/Book', linuxDesktop)).toBe(true);
+    expect(isCompatibleClientForPath('/Volumes/Audiobooks/Book', winDesktop)).toBe(false);
+    expect(isCompatibleClientForPath('/Volumes/Audiobooks/Book', androidMobile)).toBe(false);
+
+    // Empty path or empty UA: never compatible
+    expect(isCompatibleClientForPath('', winDesktop)).toBe(false);
+    expect(isCompatibleClientForPath('U:\\books\\audiobooks\\Book', '')).toBe(false);
   });
 });

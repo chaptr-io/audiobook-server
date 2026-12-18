@@ -6,12 +6,30 @@ import { eq } from 'drizzle-orm';
 import { authors } from '../../db/schema';
 import { fetchRemoteImage } from '../../lib/audible';
 import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
+import { isNotModified } from '../../lib/etag';
 import { extractAndResizeCover } from '../../lib/ffprobe';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../../lib/image-info';
 import { BodyTooLargeError, readStreamWithLimit } from '../../lib/read-body';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { ErrorSchema } from '../schemas';
 import { idParam, MAX_AUTHOR_IMAGE_BYTES, resolveAuthorImageFullPath } from './shared';
+
+const AUTHOR_MIME_CACHE_MAX = 1000;
+const authorMimeCache = new Map<string, string>();
+
+function getCachedAuthorMime(fullPath: string, size: number, lastModified: number): string {
+  const key = `${fullPath}:${size}:${Math.trunc(lastModified)}`;
+  const cached = authorMimeCache.get(key);
+  if (cached) return cached;
+  const meta = inspectImageFile(fullPath);
+  const mime = meta?.mimeType ?? 'image/jpeg';
+  if (authorMimeCache.size >= AUTHOR_MIME_CACHE_MAX) {
+    const oldest = authorMimeCache.keys().next().value;
+    if (oldest !== undefined) authorMimeCache.delete(oldest);
+  }
+  authorMimeCache.set(key, mime);
+  return mime;
+}
 
 const getAuthorImageRoute = createRoute({
   method: 'get',
@@ -143,9 +161,8 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       return c.json({ error: 'Author image file missing on disk' }, 404);
     }
 
-    const meta = inspectImageFile(fullPath);
     let servedFile = imageFile;
-    let servedMime = meta?.mimeType ?? 'image/jpeg';
+    let servedMime: string | null = null;
 
     if (size === 'thumb' || size === 'small') {
       const thumb = await getOrCreateCoverThumbnail(
@@ -169,15 +186,24 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         ? 'private, max-age=3600'
         : 'private, no-cache';
     const etag = `"author-img-${size}-${author.id}-${servedFile.size}-${Math.trunc(servedFile.lastModified)}"`;
+
+    if (isNotModified(c.req.header('if-none-match'), etag)) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          'Cache-Control': cacheControl,
+        },
+      });
+    }
+
+    const finalMime =
+      servedMime ?? getCachedAuthorMime(fullPath, servedFile.size, servedFile.lastModified);
     const headers: Record<string, string> = {
-      'Content-Type': servedMime,
+      'Content-Type': finalMime,
       ETag: etag,
       'Cache-Control': cacheControl,
     };
-
-    if (c.req.header('if-none-match') === etag) {
-      return new Response(null, { status: 304, headers });
-    }
 
     return new Response(servedFile, { status: 200, headers });
   });

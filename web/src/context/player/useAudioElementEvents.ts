@@ -1,4 +1,4 @@
-import { type MutableRefObject, useEffect } from 'react';
+import { type MutableRefObject, useEffect, useRef } from 'react';
 import { refreshAuthCookieDetailed } from '../../lib/api';
 import { type BookTimeline, findActiveTimelineChapter } from '../../lib/chapters';
 import { findActiveChapter } from '../../lib/format';
@@ -124,7 +124,6 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     activeObjectUrlRef,
     audioLoadGenRef,
     scheduleRecoverableFailureRef,
-    playbackRate,
     duration,
     setDuration,
     setCurrentTime,
@@ -144,6 +143,9 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     syncProgressNow,
   } = opts;
 
+  const durationRef = useRef(duration);
+  durationRef.current = duration;
+
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -152,7 +154,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
       }
-      audio.playbackRate = playbackRate;
+      audio.playbackRate = playbackRateRef.current;
       if (pendingSeekRef.current !== null) {
         const target = Math.min(pendingSeekRef.current, audio.duration || pendingSeekRef.current);
         audio.currentTime = target;
@@ -473,7 +475,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
         void syncProgressNow({
           isFinished: true,
           creditDuration: false,
-          overridePosition: audio.duration || duration,
+          overridePosition: audio.duration || durationRef.current,
         });
       }
     };
@@ -514,7 +516,6 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     clearStallTimer,
     commitListeningDelta,
     currentTimeRef,
-    duration,
     emitPlaybackActivity,
     ensureListeningSessionRunning,
     flushListeningSession,
@@ -527,7 +528,6 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     pendingPauseReasonRef,
     pendingPlayReasonRef,
     pendingSeekRef,
-    playbackRate,
     playbackRateRef,
     prefsRef,
     recordPositionHistoryRef,

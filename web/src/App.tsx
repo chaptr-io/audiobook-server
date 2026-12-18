@@ -60,7 +60,11 @@ import { applyDownloadProgressMap, type DownloadToastSummary } from './lib/downl
 import { readStoredAudibleRegion } from './lib/external-links';
 import { clearHomeCaches } from './lib/home-cache';
 import { clearCachedLibraries } from './lib/library-cache';
-import { extractLibrarySection, libraryPaths } from './lib/library-routes';
+import {
+  computeIsWorkspaceLoading,
+  extractLibrarySection,
+  libraryPaths,
+} from './lib/library-routes';
 import {
   addNativeAccountForCurrentServer,
   getNativeCurrentServerAccounts,
@@ -83,9 +87,9 @@ import { useBatchActions } from './lib/useBatchActions';
 import { useBookSelection } from './lib/useBookSelection';
 import { useElementHeightVar } from './lib/useElementHeightVar';
 import { useScanActions } from './lib/useScanActions';
-import { HomePage } from './pages/HomePage';
 import type { BookSummary, EmbedJob, LibrarySummary, ScanProgress } from './types/api';
 
+const loadHomePage = createMemoizedLoader(() => import('./pages/HomePage'));
 const loadAuthScreen = createMemoizedLoader(() => import('./components/auth/AuthScreen'));
 const loadBatchJobToast = createMemoizedLoader(() => import('./components/batch/BatchJobToast'));
 const loadSeriesDownloadModal = createMemoizedLoader(
@@ -99,6 +103,7 @@ const loadReloadDiagnosticToast = createMemoizedLoader(
   () => import('./components/ui/ReloadDiagnosticToast')
 );
 
+const HomePage = lazy(() => loadHomePage().then((m) => ({ default: m.HomePage })));
 const AuthScreen = lazy(() => loadAuthScreen().then((m) => ({ default: m.AuthScreen })));
 const BatchJobToast = lazy(() => loadBatchJobToast().then((m) => ({ default: m.BatchJobToast })));
 const SeriesDownloadModal = lazy(() =>
@@ -560,17 +565,18 @@ function LibraryWorkspace() {
     [player.book?.id, player.playBook, player.togglePlay]
   );
 
-  const currentSection = extractLibrarySection(location.pathname);
-  const isHomeView = currentSection === 'home' || location.pathname === '/';
-  const libraryDataLoading =
-    activeLibraryId !== null &&
-    (loadedLibraryId !== activeLibraryId || (!isHomeView && !hasFullLibraryData));
-  const isLibraryScopedRoute = currentSection !== null || location.pathname === '/';
-  const isWorkspaceLoading =
-    loading ||
-    ((libraryDataLoading || (!activeLibrary && !librariesLoaded)) &&
-      isLibraryScopedRoute &&
-      !error);
+  const isWorkspaceLoading = computeIsWorkspaceLoading({
+    pathname: location.pathname,
+    loading,
+    activeLibraryId,
+    loadedLibraryId,
+    hasFullLibraryData,
+    hasActiveLibrary: Boolean(activeLibrary),
+    librariesLoaded,
+    hasCachedAuthors: authorsList.length > 0,
+    hasCachedNarrators: narratorsList.length > 0,
+    hasError: Boolean(error),
+  });
 
   const isPendingHomeRedirect = location.pathname === '/' && activeLibraryId !== null;
   const isWorkspaceContentReady = !isWorkspaceLoading && !isPendingHomeRedirect;

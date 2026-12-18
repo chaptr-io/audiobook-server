@@ -660,7 +660,6 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
     sizeBytes:
       typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes) ? raw.sizeBytes : 0,
     isSingleFile: typeof raw.isSingleFile === 'boolean' ? raw.isSingleFile : tracks.length <= 1,
-    organizePathPinned: Boolean(raw.organizePathPinned),
     isOrganized: raw.isOrganized ?? null,
     fileMetadataSynced: raw.fileMetadataSynced ?? null,
     fileMetadataDiffCount: raw.fileMetadataDiffCount ?? null,

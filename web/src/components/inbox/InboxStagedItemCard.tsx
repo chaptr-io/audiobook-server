@@ -13,7 +13,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { type Dispatch, type SetStateAction, useState } from 'react';
+import { type Dispatch, memo, type SetStateAction, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatBytes, formatClock, formatDuration } from '../../lib/format';
 import {
@@ -79,7 +79,7 @@ interface InboxStagedItemCardProps {
   onCustomSearchLinksChange: (links: CustomSearchLink[]) => void;
 }
 
-export function InboxStagedItemCard({
+export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   item,
   allItems,
   libraries,
@@ -599,4 +599,4 @@ export function InboxStagedItemCard({
       </div>
     </div>
   );
-}
+});

@@ -1,8 +1,9 @@
-import { existsSync, statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, inArray, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../db/schema';
+import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import { canAccessBook, canUserDownload } from '../../lib/permissions';
 import {
@@ -10,7 +11,7 @@ import {
   sanitizeZipSegment,
   type ZipStreamEntry,
 } from '../../lib/zip-stream';
-import { getTrackRootDir } from '../../services/libraries';
+import { loadLibraryFolderRootMap, resolveTrackRootDirFromMap } from '../../services/libraries';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { BatchBookIdsSchema } from './schemas';
 
@@ -102,6 +103,16 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     }
 
     const entries: ZipStreamEntry[] = [];
+    const folderRootMap = loadLibraryFolderRootMap(deps.db);
+    const bookFolderIdByBookId = new Map<string, string | null>(
+      orderedBooks.map((b) => [b.id, b.folderId])
+    );
+
+    const candidates: Array<{
+      folderName: string;
+      safeName: string;
+      absPath: string;
+    }> = [];
     const usedFolderNames = new Map<string, number>();
 
     for (const book of orderedBooks) {
@@ -111,38 +122,60 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       usedFolderNames.set(baseFolder.toLowerCase(), count);
       const folderName = count === 1 ? baseFolder : `${baseFolder} (${count})`;
 
-      const usedFileNames = new Map<string, number>();
-
       for (const track of bookTracks) {
-        const trackRoot = resolve(getTrackRootDir(deps.db, deps.config, track));
+        const trackRoot = resolve(
+          resolveTrackRootDirFromMap(folderRootMap, bookFolderIdByBookId, deps.config, track)
+        );
         const absPath = resolvePathInsideRoot(trackRoot, track.relativePath, { strict: true });
-        if (!absPath || !existsSync(absPath)) continue;
-
-        let stat;
-        try {
-          stat = statSync(absPath);
-          if (!stat.isFile()) continue;
-        } catch {
-          continue;
-        }
-
-        const safeName = sanitizeZipSegment(track.filename, `track-${track.trackIndex + 1}`);
-        const nameCount = (usedFileNames.get(safeName.toLowerCase()) ?? 0) + 1;
-        usedFileNames.set(safeName.toLowerCase(), nameCount);
-        let finalFileName = safeName;
-        if (nameCount > 1) {
-          const ext = extname(safeName);
-          const stem = ext ? safeName.slice(0, -ext.length) : safeName;
-          finalFileName = `${stem} (${nameCount})${ext}`;
-        }
-
-        entries.push({
-          archivePath: `${folderName}/${finalFileName}`,
+        if (!absPath) continue;
+        candidates.push({
+          folderName,
+          safeName: sanitizeZipSegment(track.filename, `track-${track.trackIndex + 1}`),
           absPath,
-          sizeBytes: stat.size,
-          mtimeMs: stat.mtimeMs,
         });
       }
+    }
+
+    const statLimiter = createConcurrencyLimiter(16);
+    const statResults = await Promise.all(
+      candidates.map((cand) =>
+        statLimiter.run(async () => {
+          try {
+            const st = await stat(cand.absPath);
+            if (!st.isFile()) return null;
+            return { sizeBytes: st.size, mtimeMs: st.mtimeMs };
+          } catch {
+            return null;
+          }
+        })
+      )
+    );
+
+    const usedFileNamesByFolder = new Map<string, Map<string, number>>();
+    for (let i = 0; i < candidates.length; i++) {
+      const st = statResults[i];
+      if (!st) continue;
+      const cand = candidates[i]!;
+      let usedFileNames = usedFileNamesByFolder.get(cand.folderName);
+      if (!usedFileNames) {
+        usedFileNames = new Map<string, number>();
+        usedFileNamesByFolder.set(cand.folderName, usedFileNames);
+      }
+      const nameCount = (usedFileNames.get(cand.safeName.toLowerCase()) ?? 0) + 1;
+      usedFileNames.set(cand.safeName.toLowerCase(), nameCount);
+      let finalFileName = cand.safeName;
+      if (nameCount > 1) {
+        const ext = extname(cand.safeName);
+        const stem = ext ? cand.safeName.slice(0, -ext.length) : cand.safeName;
+        finalFileName = `${stem} (${nameCount})${ext}`;
+      }
+
+      entries.push({
+        archivePath: `${cand.folderName}/${finalFileName}`,
+        absPath: cand.absPath,
+        sizeBytes: st.sizeBytes,
+        mtimeMs: st.mtimeMs,
+      });
     }
 
     if (entries.length === 0) {

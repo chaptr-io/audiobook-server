@@ -101,6 +101,11 @@ export function ClearableInput({
       ? '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
       : '';
 
+  const searchResetClass =
+    type === 'search'
+      ? '[&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden'
+      : '';
+
   const handleClear = () => {
     onClear();
   };
@@ -142,7 +147,7 @@ export function ClearableInput({
           onKeyDown={onKeyDown as KeyboardEventHandler<HTMLInputElement> | undefined}
           onFocus={onFocus as FocusEventHandler<HTMLInputElement> | undefined}
           onBlur={onBlur as FocusEventHandler<HTMLInputElement> | undefined}
-          className={`${className} ${rightPaddingClass} ${numberResetClass}`.trim()}
+          className={`${className} ${rightPaddingClass} ${numberResetClass} ${searchResetClass}`.trim()}
           {...rest}
         />
       )}

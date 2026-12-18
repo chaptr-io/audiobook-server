@@ -93,6 +93,7 @@ export function CoverImageSearchModal({
         ...detail,
         hasCover: true,
         coverUrl: res.coverUrl,
+        coverPalette: res.coverPalette ?? null,
       };
       onCoverUpdated(
         updatedSummary,

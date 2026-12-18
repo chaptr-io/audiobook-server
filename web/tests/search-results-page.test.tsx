@@ -60,7 +60,6 @@ const mockBook: BookSummary = {
   durationSec: 36000,
   sizeBytes: 1000,
   isSingleFile: true,
-  organizePathPinned: false,
   isOrganized: null,
   fileMetadataSynced: null,
   fileMetadataDiffCount: null,

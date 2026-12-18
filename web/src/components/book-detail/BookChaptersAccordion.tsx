@@ -101,6 +101,7 @@ function ActiveBookChaptersRows({
 
 export interface BookChaptersAccordionProps {
   detail: BookDetail | null;
+  chapterCount?: number;
   open: boolean;
   onToggle: () => void;
   isCurrentBook: boolean;
@@ -112,6 +113,7 @@ export interface BookChaptersAccordionProps {
 
 export function BookChaptersAccordion({
   detail,
+  chapterCount,
   open,
   onToggle,
   isCurrentBook,
@@ -120,6 +122,7 @@ export function BookChaptersAccordion({
   canEdit = false,
   onEditChapters,
 }: BookChaptersAccordionProps) {
+  const displayChapterCount = detail ? detail.chapters.length : chapterCount;
   return (
     <div className="rounded-xl border border-stone-800/90 bg-stone-900/70">
       <div
@@ -136,26 +139,27 @@ export function BookChaptersAccordion({
           <span className="text-sm font-semibold text-stone-100">Chapters</span>
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-              detail && detail.chapters.length > 0
+              displayChapterCount !== undefined && displayChapterCount > 0
                 ? 'theme-accent-2-pill'
                 : 'bg-stone-800 text-stone-300'
             }`}
           >
-            {detail ? detail.chapters.length : '…'}
+            {displayChapterCount !== undefined ? displayChapterCount : '…'}
           </span>
         </button>
         <div
           onClick={onToggle}
           className="flex shrink-0 cursor-pointer items-center gap-2 py-3.5 pl-2 pr-4"
         >
-          {canEdit && detail && onEditChapters && (
+          {canEdit && onEditChapters && (
             <button
               type="button"
+              disabled={!detail}
               onClick={(e) => {
                 e.stopPropagation();
-                onEditChapters();
+                if (detail) onEditChapters();
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:bg-stone-800 hover:text-amber-200"
+              className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:bg-stone-800 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Pencil className="h-3 w-3" />
               <span>Edit</span>

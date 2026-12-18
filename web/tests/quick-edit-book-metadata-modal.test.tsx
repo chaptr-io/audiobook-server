@@ -28,10 +28,8 @@ function makePlanItem(overrides: Partial<OrganizeBookPlanItem> = {}): OrganizeBo
     currentPathKind: 'directory',
     folderChanged: true,
     trackRenameCount: 0,
-    isPathPinned: false,
     isMatched: true,
     hasManualOverride: false,
-    pinPathAfterMove: false,
     tracks: [],
     ...overrides,
   };
@@ -46,13 +44,11 @@ describe('OrganizePlanItemRow actions', () => {
           item={makePlanItem()}
           isChecked={true}
           tracksExpanded={false}
-          isPinning={false}
           loading={false}
           starting={false}
           libraryNameById={new Map([['lib-1', 'scifi']])}
           onToggleChecked={noop}
           onToggleTracksExpanded={noop}
-          onTogglePin={noop}
           onEditMetadata={noop}
           onOpenConflictBook={noop}
         />

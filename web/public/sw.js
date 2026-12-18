@@ -27,7 +27,12 @@ self.addEventListener('install', (event) => {
                 (p) => typeof p === 'string' && p.startsWith('/assets/')
               );
               const validSet = new Set(validAssets);
-              await Promise.allSettled(validAssets.map((p) => cache.add(p)));
+              // Precache in small batches to avoid saturating mobile/HTTP1.1 connections
+              const PRECACHE_CONCURRENCY = 6;
+              for (let i = 0; i < validAssets.length; i += PRECACHE_CONCURRENCY) {
+                const batch = validAssets.slice(i, i + PRECACHE_CONCURRENCY);
+                await Promise.allSettled(batch.map((p) => cache.add(p)));
+              }
               // Prune stale hashed /assets/* entries from previous deploys
               const existingKeys = await cache.keys();
               await Promise.allSettled(

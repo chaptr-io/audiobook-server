@@ -26,7 +26,7 @@ function createMemoryStorage() {
 
 describe('themes', () => {
   it('validates and normalizes visual theme IDs', () => {
-    expect(VISUAL_THEMES.length).toBe(78);
+    expect(VISUAL_THEMES.length).toBe(117);
     expect(DEFAULT_VISUAL_THEME).toBe('warm-stone');
     expect(isValidVisualTheme('oled-black')).toBe(true);
     expect(isValidVisualTheme('warm-stone')).toBe(true);
@@ -105,6 +105,45 @@ describe('themes', () => {
       'mac-aqua',
       'ipod-classic',
       'mac-classic',
+      'paperback',
+      'art-deco',
+      'bauhaus',
+      'braun',
+      'thinkpad',
+      'analog-synth',
+      'nothing-glyph',
+      'night-vision',
+      'fireside',
+      'aurora',
+      'rainy-cafe',
+      'win95',
+      'commodore',
+      'teletext',
+      'flexoki-dark',
+      'tokyo-night-day',
+      'fog',
+      'concrete',
+      'pewter',
+      'basalt',
+      'oat-milk',
+      'caramel-latte',
+      'kraft-paper',
+      'mocha-suede',
+      'sepia',
+      'mushroom',
+      'chai-cream',
+      'biscuit',
+      'adobe-clay',
+      'safari-khaki',
+      'raw-linen',
+      'toffee',
+      'almond-milk',
+      'starlight',
+      'natural-titanium',
+      'desert-titanium',
+      'space-gray',
+      'midnight-aluminum',
+      'bondi-blue',
     ]) {
       expect(isValidVisualTheme(devId)).toBe(true);
     }

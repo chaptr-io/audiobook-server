@@ -90,8 +90,10 @@ internal fun AudiobookMediaService.buildMediaItemsForBook(book: BookDetailDto, b
         CoverContentProvider.uriForBook(book.id, version = coverVersion)
     } else null
 
+    val localTrackFiles = app.downloadStore.getLocalTrackFiles(book.id)
+
     return book.tracks.mapIndexedNotNull { idx, track ->
-        val localFile = app.downloadStore.getLocalTrackFile(book.id, track.id)
+        val localFile = localTrackFiles[track.id]
         val uri = when {
             localFile != null -> Uri.fromFile(localFile)
             baseUrl != null -> Uri.parse("$baseUrl/api/tracks/${track.id}/stream")

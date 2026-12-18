@@ -32,16 +32,20 @@ function suppressHmrDisconnectReload(): Plugin {
 }
 
 /**
- * Serves live Web & Android changelogs at /changelog.json in dev (bypassing stale
- * in-memory HMR bundles) and emits dist/changelog.json during production builds.
+ * Serves live Web & Android changelogs at /changelog.json and /api/changelog in dev
+ * (bypassing stale in-memory HMR bundles) and emits dist/changelog.json during production builds.
  */
 function serveChangelogJson(): Plugin {
   return {
     name: 'serve-changelog-json',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const reqPath = req.url?.split('?')[0];
-        if (req.method !== 'GET' || reqPath !== '/changelog.json') {
+        const reqUrl = req.url ?? '';
+        const reqPath = reqUrl.split('?')[0];
+        if (
+          req.method !== 'GET' ||
+          (reqPath !== '/changelog.json' && reqPath !== '/api/changelog')
+        ) {
           next();
           return;
         }
@@ -58,13 +62,99 @@ function serveChangelogJson(): Plugin {
               server.ssrLoadModule('/src/data/web-changelog.ts'),
               server.ssrLoadModule('/src/data/android-changelog.ts'),
             ]);
+            const webEntries = Array.isArray(webMod.WEB_CHANGELOG) ? webMod.WEB_CHANGELOG : [];
+            const androidEntries = Array.isArray(androidMod.ANDROID_CHANGELOG)
+              ? androidMod.ANDROID_CHANGELOG
+              : [];
+
             res.statusCode = 200;
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
             res.setHeader('Cache-Control', 'no-store');
+
+            if (reqPath === '/changelog.json') {
+              res.end(
+                JSON.stringify({
+                  web: webEntries,
+                  android: androidEntries,
+                })
+              );
+              return;
+            }
+
+            const parsedUrl = new URL(reqUrl, 'http://localhost');
+            const rawPlatform = parsedUrl.searchParams.get('platform');
+            const platform = rawPlatform === 'android' ? 'android' : 'web';
+            const rawPage = Number.parseInt(parsedUrl.searchParams.get('page') ?? '1', 10);
+            const rawLimit = Number.parseInt(parsedUrl.searchParams.get('limit') ?? '20', 10);
+            const rawQuery = (parsedUrl.searchParams.get('q') ?? '').trim().slice(0, 200);
+            const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, rawLimit)) : 20;
+            const requestedPage = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+
+            const allEntries = platform === 'android' ? androidEntries : webEntries;
+            const entries = rawQuery
+              ? allEntries.filter(
+                  (entry: { version: string; date: string; title: string; changes: string[] }) => {
+                    const tokens = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
+                    const dateMatch = entry.date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    const shortMonths = [
+                      'jan',
+                      'feb',
+                      'mar',
+                      'apr',
+                      'may',
+                      'jun',
+                      'jul',
+                      'aug',
+                      'sep',
+                      'oct',
+                      'nov',
+                      'dec',
+                    ];
+                    const longMonths = [
+                      'january',
+                      'february',
+                      'march',
+                      'april',
+                      'may',
+                      'june',
+                      'july',
+                      'august',
+                      'september',
+                      'october',
+                      'november',
+                      'december',
+                    ];
+                    const searchableDate =
+                      dateMatch?.[1] && dateMatch[2] && dateMatch[3]
+                        ? `${entry.date} ${shortMonths[Number(dateMatch[2]) - 1] ?? ''} ${Number(dateMatch[3])}, ${dateMatch[1]} ${longMonths[Number(dateMatch[2]) - 1] ?? ''} ${Number(dateMatch[3])}, ${dateMatch[1]}`
+                        : entry.date;
+                    const haystack = [
+                      `v${entry.version}`,
+                      searchableDate,
+                      entry.title,
+                      ...entry.changes,
+                    ]
+                      .join(' ')
+                      .toLowerCase();
+                    return tokens.every((token) => haystack.includes(token));
+                  }
+                )
+              : allEntries;
+            const total = entries.length;
+            const totalPages = Math.max(1, Math.ceil(total / limit));
+            const page = Math.min(requestedPage, totalPages);
+            const startIndex = (page - 1) * limit;
+
             res.end(
               JSON.stringify({
-                web: webMod.WEB_CHANGELOG ?? [],
-                android: androidMod.ANDROID_CHANGELOG ?? [],
+                platform,
+                items: entries.slice(startIndex, startIndex + limit),
+                page,
+                limit,
+                total,
+                totalPages,
+                latestWebVersion: webEntries[0]?.version ?? null,
+                latestAndroidVersion: androidEntries[0]?.version ?? null,
               })
             );
           } catch (err) {
@@ -86,9 +176,25 @@ function serveChangelogJson(): Plugin {
   };
 }
 
+const PRECACHE_EXCLUDED_PATTERNS = [
+  /RichTextEditor-/,
+  /AdminPage-/,
+  /InboxPage-/,
+  /OrganizeFilesPage-/,
+  /ConvertAudioPage-/,
+  /ChangelogPage-/,
+  /StatsPage-/,
+  /ThemesPage-/,
+  /HistoryPage-/,
+  /SettingsPage-/,
+  /LibraryFormPage-/,
+  /inter-(cyrillic|greek|vietnamese)-/,
+];
+
 /**
- * Emits dist/precache-manifest.json listing all built /assets/*.js and /assets/*.css
- * chunks so the Service Worker can precache lazy-loaded routes for offline navigation.
+ * Emits dist/precache-manifest.json listing essential built /assets/*.js, /assets/*.css,
+ * and Latin font chunks so the Service Worker can precache offline playback & navigation
+ * routes without saturating mobile connections with admin/editor/non-Latin chunks.
  */
 function emitPrecacheManifest(): Plugin {
   return {
@@ -99,7 +205,8 @@ function emitPrecacheManifest(): Plugin {
         .filter(
           (file) =>
             file.startsWith('assets/') &&
-            (file.endsWith('.js') || file.endsWith('.css') || file.endsWith('.woff2'))
+            (file.endsWith('.js') || file.endsWith('.css') || file.endsWith('.woff2')) &&
+            !PRECACHE_EXCLUDED_PATTERNS.some((pattern) => pattern.test(file))
         )
         .map((file) => `/${file}`)
         .sort();

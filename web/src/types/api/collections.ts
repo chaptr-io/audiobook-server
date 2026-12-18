@@ -1,3 +1,5 @@
+import type { CoverAmbientPalette } from '../../lib/cover-palette';
+
 export interface ShelfBookItem {
   id: string;
   libraryId: string | null;
@@ -11,6 +13,7 @@ export interface ShelfBookItem {
   trackCount: number;
   hasCover: boolean;
   coverUrl: string | null;
+  coverPalette?: CoverAmbientPalette | null;
   sortOrder: number;
   addedAt: string;
   progress: {

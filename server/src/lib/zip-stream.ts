@@ -1,4 +1,5 @@
 import { createReadStream, type ReadStream, statSync } from 'node:fs';
+import { crc32 as nativeCrc32 } from 'node:zlib';
 
 export interface ZipStreamEntry {
   /** Archive-internal POSIX path (e.g. "My Book/01.mp3"). */
@@ -24,6 +25,9 @@ const CRC32_TABLE = (() => {
 })();
 
 function updateCrc32(crc: number, chunk: Uint8Array): number {
+  if (typeof nativeCrc32 === 'function') {
+    return nativeCrc32(chunk, crc) >>> 0;
+  }
   let c = crc ^ 0xffffffff;
   for (let i = 0; i < chunk.length; i++) {
     c = CRC32_TABLE[(c ^ chunk[i]!) & 0xff]! ^ (c >>> 8);

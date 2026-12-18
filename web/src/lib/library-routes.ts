@@ -224,3 +224,85 @@ export function getExactTopLevelNavKey(pathname: string, isAdmin: boolean): NavP
 
   return null;
 }
+
+const LIBRARY_DETAIL_ROUTE_RE = /^\/library\/[^/]+\/(?:series|authors|narrators)\/[^/]+$/;
+
+/**
+ * Returns true for library-scoped detail routes that fetch their own entity payload
+ * independently of the full library books/series lists.
+ */
+export function isLibraryDetailRoute(pathname: string): boolean {
+  return LIBRARY_DETAIL_ROUTE_RE.test(normalizePathname(pathname));
+}
+
+export interface WorkspaceLoadingParams {
+  pathname: string;
+  loading: boolean;
+  activeLibraryId: string | null;
+  loadedLibraryId: string | null;
+  hasFullLibraryData: boolean;
+  hasActiveLibrary: boolean;
+  librariesLoaded: boolean;
+  hasCachedAuthors: boolean;
+  hasCachedNarrators: boolean;
+  hasError: boolean;
+}
+
+/**
+ * Determines whether the workspace shell should block route rendering behind a
+ * full-page loading placeholder while library-wide data loads.
+ */
+export function computeIsWorkspaceLoading({
+  pathname,
+  loading,
+  activeLibraryId,
+  loadedLibraryId,
+  hasFullLibraryData,
+  hasActiveLibrary,
+  librariesLoaded,
+  hasCachedAuthors,
+  hasCachedNarrators,
+  hasError,
+}: WorkspaceLoadingParams): boolean {
+  if (hasError) return false;
+
+  const normalized = normalizePathname(pathname);
+  const currentSection = extractLibrarySection(normalized);
+  const isLibraryScopedRoute = currentSection !== null || normalized === '/';
+  if (!isLibraryScopedRoute) {
+    return false;
+  }
+
+  if (isLibraryDetailRoute(normalized)) {
+    return false;
+  }
+
+  if (loading) return true;
+
+  if (!hasActiveLibrary && !librariesLoaded) {
+    return true;
+  }
+
+  if (activeLibraryId === null) {
+    return false;
+  }
+
+  if (loadedLibraryId !== activeLibraryId) {
+    return true;
+  }
+
+  const isHomeView = currentSection === 'home' || normalized === '/';
+  if (isHomeView) {
+    return false;
+  }
+
+  if (currentSection === 'authors' && hasCachedAuthors) {
+    return false;
+  }
+
+  if (currentSection === 'narrators' && hasCachedNarrators) {
+    return false;
+  }
+
+  return !hasFullLibraryData;
+}

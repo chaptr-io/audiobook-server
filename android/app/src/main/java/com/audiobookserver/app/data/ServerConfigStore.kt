@@ -301,13 +301,6 @@ class ServerConfigStore(context: Context) {
             }
         }
 
-    var appIconId: String
-        get() = prefs.getString(KEY_APP_ICON_ID, DEFAULT_APP_ICON_ID) ?: DEFAULT_APP_ICON_ID
-        set(value) {
-            val normalized = value.trim().lowercase().ifEmpty { DEFAULT_APP_ICON_ID }
-            prefs.edit().putString(KEY_APP_ICON_ID, normalized).apply()
-        }
-
     private val customVisualThemeJsonFlowLazy = lazy {
         MutableStateFlow(prefs.getString(KEY_CUSTOM_VISUAL_THEME_JSON, null))
     }
@@ -379,11 +372,9 @@ class ServerConfigStore(context: Context) {
     companion object {
         const val DEFAULT_SERVER_ID = "default"
         const val DEFAULT_VISUAL_THEME_ID = "warm-stone"
-        const val DEFAULT_APP_ICON_ID = "default"
         private const val KEY_SAVED_SERVERS = "saved_servers"
         private const val KEY_ACTIVE_SERVER_ID = "active_server_id"
         private const val KEY_VISUAL_THEME_ID = "visual_theme_id"
-        private const val KEY_APP_ICON_ID = "app_icon_id"
         private const val KEY_CUSTOM_VISUAL_THEME_JSON = "custom_visual_theme_json"
         private const val KEY_VISUAL_THEME_STYLE_JSON = "visual_theme_style_json"
         private const val KEY_LAST_PLAYED_PREFIX = "last_played_"

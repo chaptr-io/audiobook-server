@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  formatAudioCodecLabel,
   formatSeriesBookRef,
   type SeriesBookLike,
   summarizeSeriesBookStatus,
@@ -96,6 +97,69 @@ describe('summarizeSeriesBookStatus', () => {
     const summary = summarizeSeriesBookStatus(books);
     expect(summary.organizationConfigured).toBe(false);
     expect(summary.unorganizedBooks).toEqual([]);
+  });
+
+  it('summarizes audio codecs for all-Opus, all-AAC, mixed, and missing codec series', () => {
+    const allOpus = summarizeSeriesBookStatus([
+      makeBook({ id: 'b1', audioCodec: 'opus' }),
+      makeBook({ id: 'b2', audioCodec: ' OPUS ' }),
+    ]);
+    expect(allOpus.audioCodecSummary.hasCodecData).toBe(true);
+    expect(allOpus.audioCodecSummary.allOpus).toBe(true);
+    expect(allOpus.audioCodecSummary.uniformCodec).toBe('Opus');
+    expect(allOpus.audioCodecSummary.groups.map((g) => `${g.books.length} ${g.label}`)).toEqual([
+      '2 Opus',
+    ]);
+    expect(allOpus.audioCodecSummary.nonOpusBooks).toEqual([]);
+
+    const allAac = summarizeSeriesBookStatus([
+      makeBook({ id: 'b1', audioCodec: 'aac' }),
+      makeBook({ id: 'b2', audioCodec: 'aac' }),
+    ]);
+    expect(allAac.audioCodecSummary.hasCodecData).toBe(true);
+    expect(allAac.audioCodecSummary.allOpus).toBe(false);
+    expect(allAac.audioCodecSummary.uniformCodec).toBe('AAC');
+    expect(allAac.audioCodecSummary.nonOpusBooks.map((b) => b.id)).toEqual(['b1', 'b2']);
+
+    const mixed = summarizeSeriesBookStatus([
+      makeBook({ id: 'b1', sequence: '1', audioCodec: 'opus' }),
+      makeBook({ id: 'b2', sequence: '2', audioCodec: 'aac' }),
+      makeBook({ id: 'b3', sequence: '3', audioCodec: 'mp3' }),
+      makeBook({ id: 'b4', sequence: '4', audioCodec: 'aac' }),
+      makeBook({ id: 'b5', sequence: '5', audioCodec: null }),
+    ]);
+    expect(mixed.audioCodecSummary.hasCodecData).toBe(true);
+    expect(mixed.audioCodecSummary.allOpus).toBe(false);
+    expect(mixed.audioCodecSummary.uniformCodec).toBeNull();
+    expect(mixed.audioCodecSummary.groups.map((g) => `${g.books.length} ${g.label}`)).toEqual([
+      '1 Opus',
+      '2 AAC',
+      '1 MP3',
+      '1 Unknown',
+    ]);
+    expect(mixed.audioCodecSummary.nonOpusBooks.map((b) => b.id)).toEqual(['b2', 'b3', 'b4', 'b5']);
+
+    const missing = summarizeSeriesBookStatus([
+      makeBook({ id: 'b1', audioCodec: null }),
+      makeBook({ id: 'b2' }),
+    ]);
+    expect(missing.audioCodecSummary.hasCodecData).toBe(false);
+    expect(missing.audioCodecSummary.allOpus).toBe(false);
+    expect(missing.audioCodecSummary.uniformCodec).toBeNull();
+    expect(missing.audioCodecSummary.groups).toEqual([]);
+    expect(missing.audioCodecSummary.nonOpusBooks).toEqual([]);
+  });
+});
+
+describe('formatAudioCodecLabel', () => {
+  it('formats common audio codecs consistently', () => {
+    expect(formatAudioCodecLabel('opus')).toBe('Opus');
+    expect(formatAudioCodecLabel('aac')).toBe('AAC');
+    expect(formatAudioCodecLabel('mp3')).toBe('MP3');
+    expect(formatAudioCodecLabel('flac')).toBe('FLAC');
+    expect(formatAudioCodecLabel('vorbis')).toBe('Vorbis');
+    expect(formatAudioCodecLabel('ac3')).toBe('AC3');
+    expect(formatAudioCodecLabel('   ')).toBe('Unknown');
   });
 });
 

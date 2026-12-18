@@ -222,7 +222,7 @@ export function AuthorMatchPanel({
           <button
             type="submit"
             disabled={searching}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-stone-800 px-3 py-1.5 text-sm font-medium text-stone-100 transition hover:bg-stone-700 disabled:opacity-60"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-sm font-medium text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-60"
           >
             {searching ? (
               <Loader2 className="h-4 w-4 animate-spin" />

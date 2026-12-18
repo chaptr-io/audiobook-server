@@ -390,17 +390,20 @@ export function HomePage({
     allLibrariesRecentlyAdded,
   });
 
-  const ambientCoverSrc = useMemo(() => {
+  const ambientCover = useMemo(() => {
     const sourceBook = heroBook?.coverUrl
       ? heroBook
       : (recentlyAdded.find((b) => Boolean(b.coverUrl)) ?? null);
-    if (!sourceBook?.coverUrl) return null;
-    return buildCoverUrl(sourceBook.coverUrl, {
-      version: coverVersions[sourceBook.id] ?? 0,
-      size: 'thumb',
-    });
+    if (!sourceBook?.coverUrl) return { src: null, palette: null };
+    return {
+      src: buildCoverUrl(sourceBook.coverUrl, {
+        version: coverVersions[sourceBook.id] ?? 0,
+        size: 'thumb',
+      }),
+      palette: sourceBook.coverPalette ?? null,
+    };
   }, [heroBook, recentlyAdded, coverVersions]);
-  usePageAmbientCover(ambientCoverSrc);
+  usePageAmbientCover(ambientCover.src, ambientCover.palette);
 
   useEffect(() => {
     if (!moreInProgressAllLibraries) return;
@@ -549,7 +552,7 @@ export function HomePage({
     }
     let active = true;
     api
-      .listAuthors(activeLibraryId)
+      .listAuthors(undefined, activeLibraryId)
       .then((res) => {
         if (!active) return;
         loadedAuthorsLibraryIdRef.current = activeLibraryId;

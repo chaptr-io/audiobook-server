@@ -45,7 +45,7 @@ export function computeLibrarySeriesStats(
         and(
           eq(books.libraryId, libraryId),
           isNull(books.missingAt),
-          inArray(sql`lower(trim(${series.name}))`, targetKeys)
+          inArray(series.nameLower, targetKeys)
         )
       )
       .all();

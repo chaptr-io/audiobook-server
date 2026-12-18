@@ -1,5 +1,5 @@
 {
-  "name": "Audiobook Server",
+  "name": "Powerful Audiobook Server",
   "short_name": "Audiobooks",
   "description": "Self-hosted audiobook player with offline downloads and cross-device sync",
   "start_url": "/",

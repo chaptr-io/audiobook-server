@@ -321,17 +321,20 @@ export function SeriesDetailView({
     : null;
   const [detail, setDetail] = useState<SeriesDetail | null>(initialCachedSeries);
 
-  const ambientCoverSrc = useMemo(() => {
+  const ambientCover = useMemo(() => {
     const books = detail?.books ?? [];
     const inProgressWithCover = books.find((b) => Boolean(b.coverUrl) && isBookInProgress(b));
     const chosen = inProgressWithCover ?? books.find((b) => Boolean(b.coverUrl)) ?? null;
-    if (!chosen?.coverUrl) return null;
-    return buildCoverUrl(chosen.coverUrl, {
-      version: coverVersions[chosen.id] ?? 0,
-      size: 'thumb',
-    });
+    if (!chosen?.coverUrl) return { src: null, palette: null };
+    return {
+      src: buildCoverUrl(chosen.coverUrl, {
+        version: coverVersions[chosen.id] ?? 0,
+        size: 'thumb',
+      }),
+      palette: chosen.coverPalette ?? null,
+    };
   }, [detail?.books, coverVersions]);
-  usePageAmbientCover(ambientCoverSrc);
+  usePageAmbientCover(ambientCover.src, ambientCover.palette);
   const [loading, setLoading] = useState(!initialCachedSeries);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(initialCachedSeries?.name ?? '');

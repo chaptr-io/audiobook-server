@@ -484,7 +484,6 @@ class AudiobookJsBridge(
                     prefs.headsetRewindToneLoudness?.let { store.headsetRewindToneLoudness = it }
                 }
                 prefs.headsetRewindToneDuckPercent?.let { store.headsetRewindToneDuckPercent = it }
-                prefs.appIcon?.let { store.appIconId = AppIconManager.normalizeIconId(it) }
             }
             sendCommand(AudiobookMediaService.CMD_UPDATE_PREFS, emptyBundle())
             onPreferencesUpdated()

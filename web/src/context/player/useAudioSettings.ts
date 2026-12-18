@@ -4,11 +4,11 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useRef,
 } from 'react';
 import { api } from '../../lib/api';
 import {
   clampEqDb,
-  DEFAULT_EQ_BANDS,
   type EqBands,
   type EqPresetId,
   getPresetBands,
@@ -39,7 +39,6 @@ export interface UseAudioSettingsParams {
   updatePreferences: (patch: PlayerPreferencesPatch) => void;
   defaultPlaybackRate: number;
   setDefaultPlaybackRateState: Dispatch<SetStateAction<number>>;
-  playbackRateRef: MutableRefObject<number>;
   setPlaybackRateState: Dispatch<SetStateAction<number>>;
   hasBookRateOverride: boolean;
   setHasBookRateOverride: Dispatch<SetStateAction<boolean>>;
@@ -98,7 +97,6 @@ export function useAudioSettings({
   updatePreferences,
   defaultPlaybackRate,
   setDefaultPlaybackRateState,
-  playbackRateRef,
   setPlaybackRateState,
   hasBookRateOverride,
   setHasBookRateOverride,
@@ -188,22 +186,6 @@ export function useAudioSettings({
     },
     [hasBookRateOverride, updatePreferences]
   );
-
-  const applyCurrentRateAsDefault = useCallback(() => {
-    const rate = playbackRateRef.current;
-    setDefaultPlaybackRateState(rate);
-    try {
-      localStorage.setItem(RATE_STORAGE_KEY, String(rate));
-    } catch {
-      // ignore
-    }
-    updatePreferences({ defaultPlaybackRate: rate });
-    const activeBookId = bookRef.current?.id;
-    if (activeBookId) {
-      setBookPlaybackOverride(activeBookId, { playbackRate: null });
-      setHasBookRateOverride(false);
-    }
-  }, [updatePreferences]);
 
   const resetBookRateToDefault = useCallback(() => {
     const rate = defaultPlaybackRate;
@@ -359,22 +341,6 @@ export function useAudioSettings({
     [applyWebAudioEffects, defaultVolumeBoostDb, eqBands, eqPreset]
   );
 
-  const applyCurrentBoostAsDefault = useCallback(() => {
-    const db = volumeBoostDb;
-    setDefaultVolumeBoostDbState(db);
-    try {
-      localStorage.setItem(VOLUME_BOOST_STORAGE_KEY, String(db));
-    } catch {
-      // ignore
-    }
-    updatePreferences({ defaultVolumeBoostDb: db });
-    const activeBookId = bookRef.current?.id;
-    if (activeBookId) {
-      setBookPlaybackOverride(activeBookId, { volumeBoostDb: null });
-      setHasBookBoostOverride(false);
-    }
-  }, [updatePreferences, volumeBoostDb]);
-
   const resetBookBoostToDefault = useCallback(() => {
     const db = defaultVolumeBoostDb;
     setVolumeBoostDbState(db);
@@ -415,18 +381,51 @@ export function useAudioSettings({
     [applyWebAudioEffects, eqBands, eqPreset, hasBookBoostOverride, updatePreferences]
   );
 
-  const syncDefaultEqToServer = useCallback((nextPreset: EqPresetId, nextBands: EqBands) => {
+  const eqSyncTimerRef = useRef<number | null>(null);
+  const pendingEqSyncRef = useRef<{ preset: EqPresetId; bands: EqBands } | null>(null);
+
+  const flushDefaultEqSync = useCallback(() => {
+    if (eqSyncTimerRef.current !== null) {
+      window.clearTimeout(eqSyncTimerRef.current);
+      eqSyncTimerRef.current = null;
+    }
+    const pending = pendingEqSyncRef.current;
+    if (!pending) return;
+    pendingEqSyncRef.current = null;
     try {
-      localStorage.setItem('audiobook_eq_preset', nextPreset);
-      localStorage.setItem('audiobook_eq_bands', JSON.stringify(nextBands));
+      localStorage.setItem('audiobook_eq_preset', pending.preset);
+      localStorage.setItem('audiobook_eq_bands', JSON.stringify(pending.bands));
     } catch {
       // ignore
     }
-    void api.updatePreferences({ eqPreset: nextPreset, eqBands: nextBands }).catch(() => {});
+    void api
+      .updatePreferences({ eqPreset: pending.preset, eqBands: pending.bands })
+      .catch(() => {});
     getNativeBridge()?.updatePreferences(
-      JSON.stringify({ eqPreset: nextPreset, eqBands: nextBands })
+      JSON.stringify({ eqPreset: pending.preset, eqBands: pending.bands })
     );
   }, []);
+
+  useEffect(() => {
+    return () => {
+      flushDefaultEqSync();
+    };
+  }, [flushDefaultEqSync]);
+
+  const syncDefaultEqToServer = useCallback(
+    (nextPreset: EqPresetId, nextBands: EqBands, immediate = false) => {
+      pendingEqSyncRef.current = { preset: nextPreset, bands: nextBands };
+      if (immediate) {
+        flushDefaultEqSync();
+        return;
+      }
+      if (eqSyncTimerRef.current !== null) {
+        window.clearTimeout(eqSyncTimerRef.current);
+      }
+      eqSyncTimerRef.current = window.setTimeout(flushDefaultEqSync, 300);
+    },
+    [flushDefaultEqSync]
+  );
 
   const applyActiveEq = useCallback(
     (nextPreset: EqPresetId, nextBands: EqBands) => {
@@ -486,18 +485,6 @@ export function useAudioSettings({
     [applyActiveEq, defaultEqBands, hasBookEqOverride, syncDefaultEqToServer]
   );
 
-  const resetDefaultEq = useCallback(() => {
-    const flat: EqBands = [...DEFAULT_EQ_BANDS];
-    setDefaultEqPresetState('off');
-    setDefaultEqBandsState(flat);
-    syncDefaultEqToServer('off', flat);
-    if (!hasBookEqOverride) {
-      setEqPresetState('off');
-      setEqBandsState(flat);
-      applyActiveEq('off', flat);
-    }
-  }, [applyActiveEq, hasBookEqOverride, syncDefaultEqToServer]);
-
   const eqDiffersFromDefault = useCallback(
     (preset: EqPresetId, bands: EqBands) => {
       if (preset !== defaultEqPreset) return true;
@@ -551,35 +538,6 @@ export function useAudioSettings({
     },
     [applyActiveEq, eqBands, eqDiffersFromDefault, syncDefaultEqToServer]
   );
-
-  const resetEq = useCallback(() => {
-    const flat: EqBands = [...DEFAULT_EQ_BANDS];
-    setEqPresetState('off');
-    setEqBandsState(flat);
-    applyActiveEq('off', flat);
-    const activeBookId = bookRef.current?.id;
-    if (activeBookId) {
-      setBookPlaybackOverride(activeBookId, { eqPreset: 'off', eqBands: flat });
-      setHasBookEqOverride(eqDiffersFromDefault('off', flat));
-    } else {
-      setDefaultEqPresetState('off');
-      setDefaultEqBandsState(flat);
-      syncDefaultEqToServer('off', flat);
-    }
-  }, [applyActiveEq, eqDiffersFromDefault, syncDefaultEqToServer]);
-
-  const applyCurrentEqAsDefault = useCallback(() => {
-    const nextPreset = eqPreset;
-    const nextBands = getPresetBands(eqPreset, eqBands);
-    setDefaultEqPresetState(nextPreset);
-    setDefaultEqBandsState(nextBands);
-    syncDefaultEqToServer(nextPreset, nextBands);
-    const activeBookId = bookRef.current?.id;
-    if (activeBookId) {
-      setBookPlaybackOverride(activeBookId, { eqPreset: null, eqBands: null });
-      setHasBookEqOverride(false);
-    }
-  }, [eqBands, eqPreset, syncDefaultEqToServer]);
 
   const resetBookEqToDefault = useCallback(() => {
     const nextPreset = defaultEqPreset;
@@ -696,7 +654,6 @@ export function useAudioSettings({
     resumeAudioContextIfCreated,
     setPlaybackRate,
     setDefaultPlaybackRate,
-    applyCurrentRateAsDefault,
     resetBookRateToDefault,
     setVolume,
     toggleMute,
@@ -707,16 +664,12 @@ export function useAudioSettings({
     setDefaultDrcEnabled,
     resetBookDrcToDefault,
     setVolumeBoostDb,
-    applyCurrentBoostAsDefault,
     resetBookBoostToDefault,
     setDefaultVolumeBoostDb,
     setDefaultEqPreset,
     setDefaultEqBand,
-    resetDefaultEq,
     setEqPreset,
     setEqBand,
-    resetEq,
-    applyCurrentEqAsDefault,
     resetBookEqToDefault,
   };
 }

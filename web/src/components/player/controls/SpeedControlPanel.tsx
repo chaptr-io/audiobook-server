@@ -8,7 +8,6 @@ export interface SpeedControlPanelProps {
   defaultPlaybackRate: number;
   hasBookRateOverride: boolean;
   onChangeRate: (rate: number) => void;
-  onApplyAsDefault: () => void;
   onResetToDefault: () => void;
 }
 
@@ -18,7 +17,6 @@ export function SpeedControlPanel({
   defaultPlaybackRate,
   hasBookRateOverride,
   onChangeRate,
-  onApplyAsDefault,
   onResetToDefault,
 }: SpeedControlPanelProps) {
   const isMobile = variant === 'mobile';
@@ -84,22 +82,13 @@ export function SpeedControlPanel({
           }`}
         >
           <span className="text-amber-300/90">Book override</span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onApplyAsDefault}
-              className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-200 transition hover:bg-stone-700"
-            >
-              {isMobile ? 'Set as default' : 'Set default'}
-            </button>
-            <button
-              type="button"
-              onClick={onResetToDefault}
-              className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-300 transition hover:bg-stone-700"
-            >
-              {isMobile ? `Reset (${formatRate(defaultPlaybackRate)})` : 'Reset'}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onResetToDefault}
+            className="rounded-md border border-stone-700 bg-stone-950/60 px-2 py-0.5 text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+          >
+            {isMobile ? `Reset (${formatRate(defaultPlaybackRate)})` : 'Reset'}
+          </button>
         </div>
       )}
     </>

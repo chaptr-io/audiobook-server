@@ -60,7 +60,43 @@ class DownloadStore(
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+    private data class CachedRecordEntry(
+        val lastModified: Long,
+        val length: Long,
+        val record: DownloadedBookRecord,
+    )
+
     private val lock = Any()
+    private val recordCache = HashMap<String, CachedRecordEntry>()
+
+    private fun readRecordLocked(file: File): DownloadedBookRecord? {
+        if (!file.exists()) {
+            recordCache.remove(file.absolutePath)
+            return null
+        }
+        val mtime = file.lastModified()
+        val len = file.length()
+        val cached = recordCache[file.absolutePath]
+        if (cached != null && cached.lastModified == mtime && cached.length == len) {
+            return cached.record
+        }
+        val decoded = runCatching {
+            json.decodeFromString<DownloadedBookRecord>(file.readText())
+        }.getOrNull() ?: return null
+        recordCache[file.absolutePath] = CachedRecordEntry(mtime, len, decoded)
+        return decoded
+    }
+
+    private fun invalidateCachePrefixLocked(dir: File) {
+        val prefix = dir.absolutePath + File.separator
+        val iter = recordCache.keys.iterator()
+        while (iter.hasNext()) {
+            val key = iter.next()
+            if (key == dir.absolutePath || key.startsWith(prefix)) {
+                iter.remove()
+            }
+        }
+    }
 
     private fun serverDir(serverId: String? = activeServerIdProvider?.invoke()): File {
         if (serverId == null) return rootDir
@@ -91,22 +127,14 @@ class DownloadStore(
     fun saveDownloadedBook(record: DownloadedBookRecord) {
         synchronized(lock) {
             val dir = bookDir(record.book.id)
-            dir.mkdirs()
-            val file = metadataFile(record.book.id)
-            val tmp = File(dir, "metadata.json.tmp")
-            tmp.writeText(json.encodeToString(record))
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
+            val file = File(dir, "metadata.json")
+            writeMetadataFileLocked(dir, file, record)
         }
     }
 
     fun getDownloadedBook(bookId: String): DownloadedBookRecord? {
         synchronized(lock) {
-            val file = metadataFile(bookId)
-            if (!file.exists()) return null
-            return runCatching { json.decodeFromString<DownloadedBookRecord>(file.readText()) }.getOrNull()
+            return readRecordLocked(metadataFile(bookId))
         }
     }
 
@@ -118,31 +146,33 @@ class DownloadStore(
 
     fun listDownloadedBookCountForServer(serverId: String): Int {
         synchronized(lock) {
-            return listDownloadedBooksInDir(serverDir(serverId)).size
+            val dirs = serverDir(serverId).listFiles { f -> f.isDirectory } ?: return 0
+            return dirs.count { dir -> File(dir, "metadata.json").isFile }
         }
     }
 
     fun deleteAllForServer(serverId: String) {
         synchronized(lock) {
-            serverDir(serverId).deleteRecursively()
+            val dir = serverDir(serverId)
+            dir.deleteRecursively()
+            invalidateCachePrefixLocked(dir)
         }
     }
 
     private fun listDownloadedBooksInDir(dirRoot: File): List<DownloadedBookRecord> {
         val dirs = dirRoot.listFiles { f -> f.isDirectory } ?: return emptyList()
         return dirs.mapNotNull { dir ->
-            val meta = File(dir, "metadata.json")
-            if (!meta.exists()) return@mapNotNull null
-            runCatching { json.decodeFromString<DownloadedBookRecord>(meta.readText()) }.getOrNull()
+            readRecordLocked(File(dir, "metadata.json"))
         }.sortedByDescending { it.downloadedAt }
     }
 
     fun isBookDownloaded(bookId: String): Boolean {
         val record = getDownloadedBook(bookId) ?: return false
         if (record.book.tracks.isEmpty()) return false
+        val dir = bookDir(bookId)
         return record.book.tracks.all { track ->
             val relName = record.trackFiles[track.id] ?: return@all false
-            val f = File(bookDir(bookId), relName)
+            val f = File(dir, relName)
             f.exists() && f.length() > 0L
         }
     }
@@ -152,6 +182,20 @@ class DownloadStore(
         val relName = record.trackFiles[trackId] ?: return null
         val f = File(bookDir(bookId), relName)
         return if (f.exists() && f.length() > 0L) f else null
+    }
+
+    fun getLocalTrackFiles(bookId: String): Map<String, File> {
+        val record = getDownloadedBook(bookId) ?: return emptyMap()
+        if (record.trackFiles.isEmpty()) return emptyMap()
+        val dir = bookDir(bookId)
+        val result = HashMap<String, File>(record.trackFiles.size)
+        for ((trackId, relName) in record.trackFiles) {
+            val f = File(dir, relName)
+            if (f.exists() && f.length() > 0L) {
+                result[trackId] = f
+            }
+        }
+        return result
     }
 
     fun getLocalCoverFile(bookId: String): File? {
@@ -167,10 +211,7 @@ class DownloadStore(
         synchronized(lock) {
             val dir = if (serverId != null) bookDirForServer(serverId, bookId) else bookDir(bookId)
             val file = File(dir, "metadata.json")
-            if (!file.exists()) return
-            val existing = runCatching {
-                json.decodeFromString<DownloadedBookRecord>(file.readText())
-            }.getOrNull() ?: return
+            val existing = readRecordLocked(file) ?: return
             val updated = existing.copy(book = existing.book.copy(progress = progress))
             writeMetadataFileLocked(dir, file, updated)
         }
@@ -188,10 +229,7 @@ class DownloadStore(
         synchronized(lock) {
             val dir = if (serverId != null) bookDirForServer(serverId, bookId) else bookDir(bookId)
             val file = File(dir, "metadata.json")
-            if (!file.exists()) return
-            val existing = runCatching {
-                json.decodeFromString<DownloadedBookRecord>(file.readText())
-            }.getOrNull() ?: return
+            val existing = readRecordLocked(file) ?: return
             val updated = existing.copy(book = existing.book.copy(bookmarks = bookmarks))
             writeMetadataFileLocked(dir, file, updated)
         }
@@ -205,6 +243,11 @@ class DownloadStore(
             tmp.copyTo(file, overwrite = true)
             tmp.delete()
         }
+        recordCache[file.absolutePath] = CachedRecordEntry(
+            lastModified = file.lastModified(),
+            length = file.length(),
+            record = record,
+        )
     }
 
     fun updateLocalBookMetadata(bookId: String, freshBook: BookDetailDto): Boolean {
@@ -267,7 +310,9 @@ class DownloadStore(
 
     fun deleteBook(bookId: String) {
         synchronized(lock) {
-            bookDir(bookId).deleteRecursively()
+            val dir = bookDir(bookId)
+            dir.deleteRecursively()
+            invalidateCachePrefixLocked(dir)
         }
     }
 
@@ -287,11 +332,12 @@ class DownloadStore(
     }
 
     private fun sanitizeId(id: String): String {
-        val cleaned = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val cleaned = id.replace(INVALID_ID_CHARS_REGEX, "_")
         return cleaned.ifEmpty { "_" }
     }
 
     companion object {
         private const val SERVERS_DIR_NAME = "servers"
+        private val INVALID_ID_CHARS_REGEX = Regex("[^a-zA-Z0-9_-]")
     }
 }

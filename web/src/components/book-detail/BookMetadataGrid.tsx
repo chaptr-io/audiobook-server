@@ -11,13 +11,13 @@ import {
   FolderOpen,
   History,
   Monitor,
-  Pin,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import {
   copyTextToClipboard,
+  isCompatibleClientForPath,
   type ResolvedClientTarget,
   triggerOpenClientFolder,
 } from '../../lib/client-paths';
@@ -35,8 +35,16 @@ import {
   formatMatchMethodLabel,
   formatMatchSourceLabel,
 } from '../../lib/match-sources';
-import type { AudibleRegion, BookDetail, LibrarySummary, Progress } from '../../types/api';
+import { formatAudioCodecLabel } from '../../lib/series-metadata';
+import type {
+  AudibleRegion,
+  BookDetail,
+  HardcoverBookMapping,
+  LibrarySummary,
+  Progress,
+} from '../../types/api';
 import { HardcoverBookRow } from '../books/HardcoverBookRow';
+import { AdminStatusTerm } from '../shared/AdminStatusTerm';
 import { RatingBadge } from '../shared/RatingBadge';
 import { DateInput } from '../ui/DateInput';
 import { BookReviewsModal } from './BookReviewsModal';
@@ -55,6 +63,7 @@ interface BookMetadataGridProps {
   detail: BookDetail | null;
   hasFullDetail: boolean;
   isAdmin: boolean;
+  userId?: string | null;
   isFinished: boolean;
   progressPct: number;
   assignedLibrary: LibrarySummary | null;
@@ -65,6 +74,7 @@ interface BookMetadataGridProps {
   onOpenPathHistory: () => void;
   onOpenClientFolderSetup?: () => void;
   onFinishedDateSaved: (progress: Progress) => void;
+  onHardcoverMappingChanged?: (mapping: HardcoverBookMapping | null) => void;
 }
 
 export function BookMetadataGrid({
@@ -72,6 +82,7 @@ export function BookMetadataGrid({
   detail,
   hasFullDetail,
   isAdmin,
+  userId,
   isFinished,
   progressPct,
   assignedLibrary,
@@ -82,6 +93,7 @@ export function BookMetadataGrid({
   onOpenPathHistory,
   onOpenClientFolderSetup,
   onFinishedDateSaved,
+  onHardcoverMappingChanged,
 }: BookMetadataGridProps) {
   const [showFilePath, setShowFilePath] = useState(false);
   const [revealedStatusDates, setRevealedStatusDates] = useState<{
@@ -89,7 +101,7 @@ export function BookMetadataGrid({
     organized: boolean;
     loudness: boolean;
   }>({ matched: false, organized: false, loudness: false });
-  const [copiedPathKind, setCopiedPathKind] = useState<'client' | 'server' | null>(null);
+  const [copiedServerPath, setCopiedServerPath] = useState(false);
   const copyFilePathTimeoutRef = useRef<number | null>(null);
 
   const [editingFinishedDate, setEditingFinishedDate] = useState(false);
@@ -104,7 +116,7 @@ export function BookMetadataGrid({
   useEffect(() => {
     setShowFilePath(false);
     setRevealedStatusDates({ matched: false, organized: false, loudness: false });
-    setCopiedPathKind(null);
+    setCopiedServerPath(false);
     setEditingFinishedDate(false);
     if (copyFilePathTimeoutRef.current !== null) {
       window.clearTimeout(copyFilePathTimeoutRef.current);
@@ -126,16 +138,16 @@ export function BookMetadataGrid({
     };
   }, []);
 
-  const handleCopyPath = async (text: string | null, kind: 'client' | 'server') => {
+  const handleCopyServerPath = async (text: string | null) => {
     if (!text) return;
     const copied = await copyTextToClipboard(text);
     if (copied) {
-      setCopiedPathKind(kind);
+      setCopiedServerPath(true);
       if (copyFilePathTimeoutRef.current !== null) {
         window.clearTimeout(copyFilePathTimeoutRef.current);
       }
       copyFilePathTimeoutRef.current = window.setTimeout(() => {
-        setCopiedPathKind(null);
+        setCopiedServerPath(false);
         copyFilePathTimeoutRef.current = null;
       }, 1500);
     }
@@ -175,6 +187,25 @@ export function BookMetadataGrid({
   const totalSizeBytes = detail
     ? detail.tracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0)
     : displayBook.sizeBytes;
+  const audioCodecLabel = (() => {
+    if (!detail) return null;
+    const activeVersion =
+      (detail.activeVersionId
+        ? detail.versions?.find((v) => v.id === detail.activeVersionId)
+        : undefined) ?? detail.versions?.find((v) => v.isPrimary);
+    const versionCodec = activeVersion?.codec?.trim();
+    if (versionCodec) return formatAudioCodecLabel(versionCodec);
+
+    const trackCodecs = new Set<string>();
+    for (const track of detail.tracks) {
+      const normalized = track.codec?.trim().toLowerCase();
+      if (normalized) trackCodecs.add(normalized);
+    }
+    if (trackCodecs.size === 0) return null;
+    return Array.from(trackCodecs)
+      .map((codec) => formatAudioCodecLabel(codec))
+      .join(', ');
+  })();
   const publishedDisplay = formatPublishedDate(
     displayBook.publishedDate,
     displayBook.publishedYear
@@ -191,6 +222,11 @@ export function BookMetadataGrid({
   const splitClientPath = resolvedClientTarget
     ? splitFilePath(resolvedClientTarget.clientPath)
     : null;
+  const showClientPath = Boolean(
+    resolvedClientTarget &&
+    splitClientPath &&
+    isCompatibleClientForPath(resolvedClientTarget.clientPath)
+  );
 
   return (
     <dl className="order-3 grid min-w-0 grid-cols-[8rem_1fr] items-baseline gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[9rem_1fr] md:order-none md:col-start-2 md:row-start-2 md:mt-5 md:self-start">
@@ -420,6 +456,10 @@ export function BookMetadataGrid({
         bookId={displayBook.id}
         bookTitle={displayBook.title}
         bookAuthor={displayBook.author ?? null}
+        userId={userId}
+        initialStatus={detail?.hardcover ?? displayBook.hardcover ?? null}
+        loadingDetail={!hasFullDetail}
+        onMappingChanged={onHardcoverMappingChanged}
       />
 
       {displayBook.explicit && (
@@ -453,7 +493,19 @@ export function BookMetadataGrid({
       {totalSizeBytes > 0 && (
         <>
           <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Size</dt>
-          <dd className="min-w-0 text-stone-200">{formatBytes(totalSizeBytes)}</dd>
+          <dd className="min-w-0 text-stone-200">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>{formatBytes(totalSizeBytes)}</span>
+              {audioCodecLabel && (
+                <>
+                  <span className="text-stone-500" aria-hidden="true">
+                    •
+                  </span>
+                  <span className="text-stone-400">{audioCodecLabel}</span>
+                </>
+              )}
+            </div>
+          </dd>
         </>
       )}
 
@@ -477,7 +529,7 @@ export function BookMetadataGrid({
 
       {isAdmin && (
         <>
-          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Matched</dt>
+          <AdminStatusTerm scope="book" status="matched" />
           <dd className="min-w-0 text-stone-200">
             {displayBook.isMatched ? (
               matchedDateLabel ? (
@@ -524,7 +576,7 @@ export function BookMetadataGrid({
             )}
           </dd>
 
-          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Organized</dt>
+          <AdminStatusTerm scope="book" status="organized" />
           <dd className="min-w-0 text-stone-200">
             <div className="inline-flex flex-wrap items-center gap-1.5">
               <button
@@ -541,7 +593,7 @@ export function BookMetadataGrid({
                   <>
                     <CheckCircle2 className="theme-accent-2-text h-3.5 w-3.5 shrink-0" />
                     <span className="theme-accent-2-text transition group-hover:opacity-90">
-                      {displayBook.organizePathPinned ? 'Pinned' : 'Organized'}
+                      Organized
                     </span>
                   </>
                 ) : displayBook.isOrganized === false ? (
@@ -551,6 +603,11 @@ export function BookMetadataGrid({
                       Needs organization
                     </span>
                   </>
+                ) : !hasFullDetail ? (
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-4 w-24 animate-pulse rounded bg-stone-800/70"
+                  />
                 ) : (
                   <span className="text-stone-400 transition group-hover:text-stone-300">
                     Not configured
@@ -583,7 +640,7 @@ export function BookMetadataGrid({
             </div>
           </dd>
 
-          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Loudness</dt>
+          <AdminStatusTerm scope="book" status="loudness" />
           <dd className="min-w-0 text-stone-200">
             {displayBook.loudness ? (
               loudnessDateLabel ? (
@@ -632,9 +689,7 @@ export function BookMetadataGrid({
             )}
           </dd>
 
-          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-            File Metadata
-          </dt>
+          <AdminStatusTerm scope="book" status="fileMetadata" />
           <dd className="min-w-0 text-stone-200">
             {displayBook.fileMetadataSynced === true ? (
               <span className="theme-accent-2-text inline-flex items-center gap-1.5">
@@ -655,195 +710,6 @@ export function BookMetadataGrid({
               </span>
             ) : (
               <span className="text-stone-500">Not checked</span>
-            )}
-          </dd>
-        </>
-      )}
-
-      {isAdmin && primaryFilePath && splitPath && (
-        <>
-          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">File Path</dt>
-          <dd className="min-w-0 text-stone-200">
-            {showFilePath ? (
-              <div className="space-y-1.5">
-                {resolvedClientTarget && splitClientPath ? (
-                  <>
-                    <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-stone-950/75 px-2.5 py-1.5">
-                      <Monitor
-                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/90"
-                        aria-hidden="true"
-                      />
-                      <code className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed">
-                        <span className="text-stone-400">{splitClientPath.dir}</span>
-                        <span className="font-semibold text-stone-100">{splitClientPath.file}</span>
-                      </code>
-                      {extraTrackCount > 0 && (
-                        <span className="mt-0.5 shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
-                          +{extraTrackCount} more {extraTrackCount === 1 ? 'file' : 'files'}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-start gap-2 rounded-lg border border-stone-800/70 bg-stone-950/40 px-2.5 py-1">
-                      <FolderOpen
-                        className="mt-0.5 h-3 w-3 shrink-0 text-stone-500"
-                        aria-hidden="true"
-                      />
-                      <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed text-stone-400">
-                        <span className="text-stone-500">{splitPath.dir}</span>
-                        <span>{splitPath.file}</span>
-                      </code>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex items-start gap-2 rounded-lg border border-stone-800/90 bg-stone-950/70 px-2.5 py-1.5">
-                    <FolderOpen
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
-                      aria-hidden="true"
-                    />
-                    <code className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed">
-                      <span className="text-stone-400">{splitPath.dir}</span>
-                      <span className="font-semibold text-stone-100">{splitPath.file}</span>
-                    </code>
-                    {extraTrackCount > 0 && (
-                      <span className="mt-0.5 shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
-                        +{extraTrackCount} more {extraTrackCount === 1 ? 'file' : 'files'}
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {resolvedClientTarget && protocolHandlerEnabled && (
-                    <button
-                      type="button"
-                      onClick={() => triggerOpenClientFolder(resolvedClientTarget.protocolUri)}
-                      title={
-                        resolvedClientTarget.pathKind === 'file'
-                          ? `Reveal file in Explorer: ${resolvedClientTarget.clientPath}`
-                          : `Open in Explorer: ${resolvedClientTarget.clientPath}`
-                      }
-                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
-                    >
-                      <FolderOpen className="h-3 w-3" />
-                      {resolvedClientTarget.pathKind === 'file' ? 'Reveal File' : 'Open Folder'}
-                    </button>
-                  )}
-
-                  {resolvedClientTarget ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleCopyPath(resolvedClientTarget.clientPath, 'client')
-                        }
-                        className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
-                      >
-                        {copiedPathKind === 'client' ? (
-                          <>
-                            <Check className="h-3 w-3 text-emerald-400" />
-                            <span className="text-emerald-300">Copied Client Path</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3" />
-                            Client Path
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyPath(primaryFilePath, 'server')}
-                        className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
-                      >
-                        {copiedPathKind === 'server' ? (
-                          <>
-                            <Check className="h-3 w-3 text-emerald-400" />
-                            <span className="text-emerald-300">Copied Server Path</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3" />
-                            Server Path
-                          </>
-                        )}
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyPath(primaryFilePath, 'server')}
-                      className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
-                    >
-                      {copiedPathKind === 'server' ? (
-                        <>
-                          <Check className="h-3 w-3 text-emerald-400" />
-                          <span className="text-emerald-300">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" />
-                          Copy
-                        </>
-                      )}
-                    </button>
-                  )}
-
-                  {onOpenClientFolderSetup && (
-                    <button
-                      type="button"
-                      onClick={onOpenClientFolderSetup}
-                      className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-amber-500/40 hover:text-amber-300"
-                    >
-                      <Monitor className="h-3 w-3" />
-                      {resolvedClientTarget ? 'Configure' : 'Set up client folder'}
-                    </button>
-                  )}
-
-                  {displayBook.organizePathPinned && (
-                    <span
-                      title="Custom path pinned — excluded from automatic library schema organization"
-                      className="inline-flex items-center gap-1 rounded-md theme-accent-2-pill px-2 py-0.5 text-[11px] font-medium"
-                    >
-                      <Pin className="h-3 w-3" />
-                      <span>Pinned</span>
-                    </span>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowFilePath(false);
-                      setCopiedPathKind(null);
-                    }}
-                    aria-expanded={true}
-                    className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
-                  >
-                    <EyeOff className="h-3 w-3" />
-                    Hide
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowFilePath(true)}
-                  aria-expanded={false}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-stone-800 bg-stone-900/70 px-2.5 py-0.5 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-200"
-                >
-                  <Eye className="h-3.5 w-3.5 text-stone-400" />
-                  Show file path
-                </button>
-                {displayBook.organizePathPinned && (
-                  <span
-                    title="Custom path pinned — excluded from automatic library schema organization"
-                    className="inline-flex items-center gap-1 rounded-md theme-accent-2-pill px-2 py-0.5 text-[11px] font-medium"
-                  >
-                    <Pin className="h-3 w-3" />
-                    Pinned path
-                  </span>
-                )}
-              </div>
             )}
           </dd>
         </>
@@ -891,23 +757,146 @@ export function BookMetadataGrid({
                       })
                     : 'Date not set'}
                 </span>
-                {hasFullDetail && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFinishedDateInput(toLocalDateInputValue(displayBook.progress?.finishedAt));
-                      setEditingFinishedDate(true);
-                    }}
-                    className="rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
-                  >
-                    Edit date
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={!hasFullDetail}
+                  onClick={() => {
+                    setFinishedDateInput(toLocalDateInputValue(displayBook.progress?.finishedAt));
+                    setEditingFinishedDate(true);
+                  }}
+                  className="rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Edit date
+                </button>
               </div>
             )}
           </dd>
         </>
       )}
+
+      {isAdmin &&
+        ((primaryFilePath && splitPath) || (!hasFullDetail && !displayBook.missingAt)) && (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              File Path
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              {showFilePath && primaryFilePath && splitPath ? (
+                <div className="space-y-1.5">
+                  {showClientPath && splitClientPath ? (
+                    <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-stone-950/75 px-2.5 py-1.5">
+                      <Monitor
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/90"
+                        aria-hidden="true"
+                      />
+                      <code className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed">
+                        <span className="text-stone-400">{splitClientPath.dir}</span>
+                        <span className="font-semibold text-stone-100">{splitClientPath.file}</span>
+                      </code>
+                      {extraTrackCount > 0 && (
+                        <span className="mt-0.5 shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
+                          +{extraTrackCount} more {extraTrackCount === 1 ? 'file' : 'files'}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-start gap-2 rounded-lg border border-stone-800/90 bg-stone-950/70 px-2.5 py-1.5">
+                      <FolderOpen
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                        aria-hidden="true"
+                      />
+                      <code className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed">
+                        <span className="text-stone-400">{splitPath.dir}</span>
+                        <span className="font-semibold text-stone-100">{splitPath.file}</span>
+                      </code>
+                      {extraTrackCount > 0 && (
+                        <span className="mt-0.5 shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
+                          +{extraTrackCount} more {extraTrackCount === 1 ? 'file' : 'files'}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {showClientPath && resolvedClientTarget && protocolHandlerEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => triggerOpenClientFolder(resolvedClientTarget.protocolUri)}
+                        title={
+                          resolvedClientTarget.pathKind === 'file'
+                            ? `Reveal file in Explorer: ${resolvedClientTarget.clientPath}`
+                            : `Open in Explorer: ${resolvedClientTarget.clientPath}`
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
+                      >
+                        <FolderOpen className="h-3 w-3" />
+                        {resolvedClientTarget.pathKind === 'file' ? 'Reveal File' : 'Open Folder'}
+                      </button>
+                    )}
+
+                    {!showClientPath && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyServerPath(primaryFilePath)}
+                        className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
+                      >
+                        {copiedServerPath ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-400" />
+                            <span className="text-emerald-300">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            Copy
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    {onOpenClientFolderSetup && (
+                      <button
+                        type="button"
+                        onClick={onOpenClientFolderSetup}
+                        className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-amber-500/40 hover:text-amber-300"
+                      >
+                        <Monitor className="h-3 w-3" />
+                        {resolvedClientTarget ? 'Configure' : 'Set up client folder'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFilePath(false);
+                        setCopiedServerPath(false);
+                      }}
+                      aria-expanded={true}
+                      className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
+                    >
+                      <EyeOff className="h-3 w-3" />
+                      Hide
+                    </button>
+                  </div>
+                </div>
+              ) : showFilePath ? (
+                <span className="text-xs text-stone-400">Loading file path…</span>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowFilePath(true)}
+                    aria-expanded={false}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-stone-800 bg-stone-900/70 px-2.5 py-0.5 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-200"
+                  >
+                    <Eye className="h-3.5 w-3.5 text-stone-400" />
+                    Show file path
+                  </button>
+                </div>
+              )}
+            </dd>
+          </>
+        )}
     </dl>
   );
 }

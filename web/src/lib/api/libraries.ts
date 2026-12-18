@@ -76,15 +76,6 @@ export const librariesApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  setOrganizePathPinned: (bookId: string, pinned: boolean) =>
-    apiRequest<{ bookId: string; organizePathPinned: boolean }>(
-      `/api/organize/books/${encodeURIComponent(bookId)}/pin`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pinned }),
-      }
-    ),
   browseFilesystem: (path?: string) => {
     const qs = path ? `?path=${encodeURIComponent(path)}` : '';
     return apiRequest<FilesystemBrowseResponse>(`/api/admin/filesystem${qs}`);

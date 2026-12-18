@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
@@ -258,6 +258,50 @@ export function ensureDefaultLibrary(
   return { library: defaultLib, folder: defaultFolder };
 }
 
+export function loadLibraryFolderRootMap(db: AppDatabase): Map<string, string> {
+  const rows = db
+    .select({ id: libraryFolders.id, fullPath: libraryFolders.fullPath })
+    .from(libraryFolders)
+    .all();
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    if (row.fullPath) {
+      map.set(row.id, row.fullPath);
+    }
+  }
+  return map;
+}
+
+export function resolveBookRootDirFromMap(
+  folderRootMap: ReadonlyMap<string, string>,
+  config: AppConfig,
+  book: Pick<Book, 'folderId'>
+): string {
+  if (book.folderId) {
+    const fullPath = folderRootMap.get(book.folderId);
+    if (fullPath) return fullPath;
+  }
+  return config.AUDIOBOOKS_DIR;
+}
+
+export function resolveTrackRootDirFromMap(
+  folderRootMap: ReadonlyMap<string, string>,
+  bookFolderIdByBookId: ReadonlyMap<string, string | null>,
+  config: AppConfig,
+  track: Pick<Track, 'folderId' | 'bookId'>
+): string {
+  if (track.folderId) {
+    const fullPath = folderRootMap.get(track.folderId);
+    if (fullPath) return fullPath;
+  }
+  const bookFolderId = bookFolderIdByBookId.get(track.bookId);
+  if (bookFolderId) {
+    const fullPath = folderRootMap.get(bookFolderId);
+    if (fullPath) return fullPath;
+  }
+  return config.AUDIOBOOKS_DIR;
+}
+
 export function getBookRootDir(
   db: AppDatabase,
   config: AppConfig,
@@ -327,14 +371,18 @@ export function listLibrariesWithStats(
 
   const allFolders = db.select().from(libraryFolders).orderBy(asc(libraryFolders.createdAt)).all();
 
-  const activeBooks = db
-    .select({ libraryId: books.libraryId })
+  const countRows = db
+    .select({
+      libraryId: books.libraryId,
+      count: sql<number>`COUNT(*)`,
+    })
     .from(books)
     .where(
       options.excludeExplicit
         ? and(isNull(books.missingAt), eq(books.explicit, false))
         : isNull(books.missingAt)
     )
+    .groupBy(books.libraryId)
     .all();
 
   const foldersByLib = new Map<string, LibraryFolderDTO[]>();
@@ -350,9 +398,9 @@ export function listLibrariesWithStats(
   }
 
   const countByLib = new Map<string, number>();
-  for (const b of activeBooks) {
-    if (b.libraryId) {
-      countByLib.set(b.libraryId, (countByLib.get(b.libraryId) ?? 0) + 1);
+  for (const row of countRows) {
+    if (row.libraryId) {
+      countByLib.set(row.libraryId, Number(row.count) || 0);
     }
   }
 
@@ -388,15 +436,15 @@ export function getLibraryWithStats(
     .orderBy(asc(libraryFolders.createdAt))
     .all();
 
-  const activeBooks = db
-    .select({ id: books.id })
+  const countRow = db
+    .select({ count: sql<number>`COUNT(*)` })
     .from(books)
     .where(
       options.excludeExplicit
         ? and(eq(books.libraryId, libraryId), isNull(books.missingAt), eq(books.explicit, false))
         : and(eq(books.libraryId, libraryId), isNull(books.missingAt))
     )
-    .all();
+    .get();
 
   return {
     id: lib.id,
@@ -405,7 +453,7 @@ export function getLibraryWithStats(
     usePathFallback: lib.usePathFallback,
     organization: parseLibraryOrganizationConfig(lib.organizationConfigJson),
     displayOrder: lib.displayOrder,
-    bookCount: activeBooks.length,
+    bookCount: Number(countRow?.count) || 0,
     isScanning: runningLibraryIds.has(lib.id),
     folders: folders.map((f) => ({
       id: f.id,

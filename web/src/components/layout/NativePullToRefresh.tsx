@@ -54,19 +54,38 @@ export function NativePullToRefresh() {
       }
     };
 
+    let touchMoveAttached = false;
+
+    const detachTouchMove = () => {
+      if (!touchMoveAttached) return;
+      touchMoveAttached = false;
+      window.removeEventListener('touchmove', handleTouchMove);
+    };
+
     const handleTouchStart = (e: TouchEvent) => {
       if (refreshingRef.current) return;
       const touch = e.touches[0];
-      if (!touch || e.touches.length !== 1 || shouldIgnorePullToRefreshTarget(e.target)) {
+      const scrollY = getPageScrollY();
+      if (
+        !touch ||
+        e.touches.length !== 1 ||
+        scrollY > 0 ||
+        shouldIgnorePullToRefreshTarget(e.target)
+      ) {
+        detachTouchMove();
         controller.cancel();
         return;
       }
       controller.start({
         x: touch.clientX,
         y: touch.clientY,
-        scrollY: getPageScrollY(),
+        scrollY,
         touchCount: e.touches.length,
       });
+      if (!touchMoveAttached) {
+        touchMoveAttached = true;
+        window.addEventListener('touchmove', handleTouchMove, { passive: false });
+      }
     };
 
     const handleTouchMove = (e: TouchEvent) => {
@@ -87,13 +106,17 @@ export function NativePullToRefresh() {
         }
         applyVisual(preview.distance, preview.progress, false);
         setReadyState(preview.ready);
-      } else if (prevPhase === 'pulling' && controller.getPhase() === 'cancelled') {
-        applyVisual(0, 0, true);
-        setReadyState(false);
+      } else if (controller.getPhase() === 'cancelled') {
+        detachTouchMove();
+        if (prevPhase === 'pulling') {
+          applyVisual(0, 0, true);
+          setReadyState(false);
+        }
       }
     };
 
     const handleTouchEnd = () => {
+      detachTouchMove();
       if (refreshingRef.current) return;
       const shouldRefresh = controller.end();
       if (shouldRefresh) {
@@ -109,6 +132,7 @@ export function NativePullToRefresh() {
     };
 
     const handleTouchCancel = () => {
+      detachTouchMove();
       if (refreshingRef.current) return;
       controller.cancel();
       applyVisual(0, 0, true);
@@ -116,13 +140,12 @@ export function NativePullToRefresh() {
     };
 
     window.addEventListener('touchstart', handleTouchStart, { passive: true });
-    window.addEventListener('touchmove', handleTouchMove, { passive: false });
     window.addEventListener('touchend', handleTouchEnd, { passive: true });
     window.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 
     return () => {
       window.removeEventListener('touchstart', handleTouchStart);
-      window.removeEventListener('touchmove', handleTouchMove);
+      detachTouchMove();
       window.removeEventListener('touchend', handleTouchEnd);
       window.removeEventListener('touchcancel', handleTouchCancel);
       controller.finishRefresh();

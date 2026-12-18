@@ -73,11 +73,15 @@ function InfoRow({ label, value, mono = false }: InfoRowProps) {
 export interface FileInfoContentProps {
   book: BookDetail;
   currentTrack: Track | null;
+  /** 'player' shows the playing/local copy; 'book-detail' shows the server's active version. */
+  context?: 'player' | 'book-detail';
 }
 
-export function FileInfoContent({ book, currentTrack }: FileInfoContentProps) {
-  const { isDownloaded } = useDownloads();
-  const downloaded = isDownloaded(book.id);
+export function FileInfoContent({ book, currentTrack, context = 'player' }: FileInfoContentProps) {
+  const { getDownload } = useDownloads();
+  const dl = getDownload(book.id);
+  const downloaded = dl?.status === 'downloaded';
+  const hasUpdate = downloaded && dl?.syncStatus === 'update_available';
 
   const tracks = book.tracks ?? [];
   const activeTrack = currentTrack ?? tracks[0] ?? null;
@@ -86,8 +90,9 @@ export function FileInfoContent({ book, currentTrack }: FileInfoContentProps) {
     book.versions?.find((v) => v.isPrimary) ??
     null;
 
+  const tracksSizeBytes = tracks.reduce((sum, t) => sum + Math.max(t.sizeBytes, 0), 0);
   const totalSizeBytes =
-    activeVersion?.totalSizeBytes ?? tracks.reduce((sum, t) => sum + Math.max(t.sizeBytes, 0), 0);
+    tracksSizeBytes > 0 ? tracksSizeBytes : (activeVersion?.totalSizeBytes ?? 0);
   const totalDurationSec =
     book.durationSec > 0
       ? book.durationSec
@@ -98,10 +103,18 @@ export function FileInfoContent({ book, currentTrack }: FileInfoContentProps) {
   const sampleRate = formatSampleRate(activeTrack?.sampleRate);
   const channels = formatChannels(activeTrack?.channels, activeVersion?.mono);
 
-  const containerFormat =
-    activeVersion?.format?.toUpperCase() ??
-    activeTrack?.filename.split('.').pop()?.toUpperCase() ??
-    null;
+  const trackExt = activeTrack?.filename.includes('.')
+    ? activeTrack.filename.split('.').pop()?.toUpperCase()
+    : null;
+  const containerFormat = trackExt ?? activeVersion?.format?.toUpperCase() ?? null;
+
+  const playbackSourceLabel = !downloaded
+    ? 'Streaming'
+    : hasUpdate
+      ? context === 'player'
+        ? 'Downloaded (Update available)'
+        : 'Downloaded (Older copy cached)'
+      : 'Downloaded (Offline ready)';
 
   const loudness = book.loudness ?? null;
   const hasLoudness =
@@ -110,6 +123,16 @@ export function FileInfoContent({ book, currentTrack }: FileInfoContentProps) {
 
   return (
     <div className="space-y-4">
+      {hasUpdate && context === 'player' && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-200">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          <p>
+            Playing the older copy cached on this device. A newer version is available on the server
+            — use <strong>Update</strong> on the book or Downloads page to re-download.
+          </p>
+        </div>
+      )}
+
       {/* Source & Summary */}
       <section className="rounded-xl border border-stone-800 bg-stone-900/60 px-4 py-3">
         <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-stone-400">
@@ -121,10 +144,7 @@ export function FileInfoContent({ book, currentTrack }: FileInfoContentProps) {
           Source &amp; Summary
         </div>
         <div className="divide-y divide-stone-800/70">
-          <InfoRow
-            label="Playback source"
-            value={downloaded ? 'Downloaded (Offline ready)' : 'Streaming'}
-          />
+          <InfoRow label="Playback source" value={playbackSourceLabel} />
           {activeVersion?.label && <InfoRow label="Version" value={activeVersion.label} />}
           <InfoRow label="Format" value={containerFormat} />
           <InfoRow label="Total size" value={formatFileSize(totalSizeBytes)} />

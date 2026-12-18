@@ -9,6 +9,70 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.3',
+    date: '2026-12-18',
+    title: 'Remove Selectable App Icons',
+    changes: [
+      'Removed the custom launcher icon switcher and restored the default launcher icon directly on MainActivity.',
+    ],
+  },
+  {
+    version: '1.15.2',
+    date: '2026-12-18',
+    title: 'Rebrand to Powerful Audiobooks',
+    changes: [
+      'Updated Android app name, Now Playing widget, server setup screen, and Android Auto browse title to Powerful Audiobooks.',
+    ],
+  },
+  {
+    version: '1.15.1',
+    date: '2026-12-18',
+    title: 'Navigation menu background options',
+    changes: [
+      'Added Hidden option to Navigation menu Background setting alongside Translucent and Solid for the native bottom navigation bar',
+    ],
+  },
+  {
+    version: '1.15.0',
+    date: '2026-12-18',
+    title: '15 New Tan, Sepia & Apple Finish Themes',
+    changes: [
+      'Added 1:1 native Android support for 9 light tan/brown/sepia themes and 6 Apple hardware/retro finish themes.',
+    ],
+  },
+  {
+    version: '1.14.0',
+    date: '2026-12-18',
+    title: '24 New Visual Themes',
+    changes: [
+      'Added 1:1 native Android support for 24 new visual themes across Editorial, Hardware, Bedtime, Atmospheric, Retro, Developer, Gray, and Light Brown palettes.',
+    ],
+  },
+  {
+    version: '1.13.29',
+    date: '2026-12-18',
+    title: 'History Clear Confirmation',
+    changes: ['Require confirmation before clearing Playback Position History'],
+  },
+  {
+    version: '1.13.28',
+    date: '2026-12-18',
+    title: 'Simplify Per-Book Audio Overrides',
+    changes: [
+      "Removed 'Set default' / 'Set as default' buttons from per-book override sections in the Speed and Sound dialogs (manage account-wide defaults in Settings)",
+    ],
+  },
+  {
+    version: '1.13.27',
+    date: '2026-12-18',
+    title: 'Android Performance & Battery Optimizations',
+    changes: [
+      'Added in-memory caching for downloaded book metadata and auth tokens to eliminate redundant disk JSON reads and Keystore IPCs',
+      'Reduced battery drain and Compose recomposition by gating hidden player sheet composition, caching chapter timelines and ambient backdrop shaders, and throttling background WorkManager sync jobs',
+      'Moved saved-server data deletion off the main thread, eliminated 48 PackageManager IPCs on every app backgrounding, and batched player preference writes',
+    ],
+  },
+  {
     version: '1.13.26',
     date: '2026-12-17',
     title: 'Classic chrome backdrop options',

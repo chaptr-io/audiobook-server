@@ -1,5 +1,13 @@
 export type PlayerModalTab = 'chapters' | 'bookmarks' | 'history';
 
+/**
+ * Shared panel classes for the tabbed player modals (Chapters, Bookmarks, History).
+ * Uses a fixed desktop height (`sm:h-[42rem]`, clamped by Modal's `max-h-full`) so
+ * switching tabs never causes the modal or tab bar to jump vertically.
+ */
+export const PLAYER_MODAL_PANEL_CLASS =
+  'max-w-lg rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl sm:h-[42rem]';
+
 interface PlayerModalTabsProps {
   activeTab: PlayerModalTab;
   showChaptersTab?: boolean;

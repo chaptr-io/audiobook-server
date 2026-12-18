@@ -198,6 +198,22 @@ class BookDownloadManager(
         }
     }
 
+    fun refreshBookProgress(bookId: String, progress: ProgressDto) {
+        var changed = false
+        synchronized(cacheLock) {
+            val idx = cachedDownloadedItems.indexOfFirst { it.bookId == bookId }
+            if (idx >= 0) {
+                val updated = cachedDownloadedItems.toMutableList()
+                updated[idx] = updated[idx].copy(progress = progress)
+                cachedDownloadedItems = updated
+                changed = true
+            }
+        }
+        if (changed) {
+            emitSnapshot()
+        }
+    }
+
     fun onActiveServerChanged() {
         scope.launch {
             reloadDownloadedCache()

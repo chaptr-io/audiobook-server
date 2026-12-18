@@ -3,12 +3,20 @@ import { basename, dirname, extname, join, posix, resolve } from 'node:path';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../db/schema';
 import { AUDIO_EXTENSIONS } from '../../lib/audio-formats';
-import { isInsideRoot, isStrictlyInsideRoot } from '../../lib/path-safety';
+import {
+  hasAnyPathInsideRoot,
+  isStrictlyInsideRoot,
+  sortResolvedPaths,
+} from '../../lib/path-safety';
 import { isStandaloneFileBook } from '../../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../../lib/sidecar';
 import type { AppDependencies } from '../../types';
 import { recordBookDiff } from '../book-history';
-import { getBookRootDir, getTrackRootDir } from '../libraries';
+import {
+  loadLibraryFolderRootMap,
+  resolveBookRootDirFromMap,
+  resolveTrackRootDirFromMap,
+} from '../libraries';
 import {
   cleanupEmptyParentDirs,
   computePathSizeBytes,
@@ -18,11 +26,17 @@ import {
 } from './helpers';
 import { RECYCLE_BIN_DIR_NAME, type RecycleMoveResult, SIDECAR_COVER_EXTS } from './types';
 
+export interface MoveBooksToRecycleBinPreloaded {
+  folderRootMap?: ReadonlyMap<string, string>;
+  sortedOtherActiveBookPaths?: readonly string[];
+}
+
 export function moveBooksToRecycleBin(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
   bookIds: string[],
   actorUserId: string | null,
-  actorUsername: string | null = null
+  actorUsername: string | null = null,
+  preloaded?: MoveBooksToRecycleBinPreloaded
 ): RecycleMoveResult {
   const uniqueIds = Array.from(new Set(bookIds));
   if (uniqueIds.length === 0) {
@@ -39,13 +53,27 @@ export function moveBooksToRecycleBin(
     return { trashedCount: 0, filesMovedCount: 0, trashedBookIds: [], warnings: [] };
   }
 
-  const selectedSet = new Set(targetBooks.map((b) => b.id));
-  const otherActiveBooks = deps.db
-    .select()
-    .from(books)
-    .where(isNull(books.trashedAt))
-    .all()
-    .filter((b) => !selectedSet.has(b.id));
+  const folderRootMap = preloaded?.folderRootMap ?? loadLibraryFolderRootMap(deps.db);
+  const bookFolderIdByBookId = new Map<string, string | null>(
+    targetBooks.map((b) => [b.id, b.folderId])
+  );
+
+  let sortedOtherActiveBookPaths = preloaded?.sortedOtherActiveBookPaths;
+  if (!sortedOtherActiveBookPaths) {
+    const selectedSet = new Set(targetBooks.map((b) => b.id));
+    const otherPaths: string[] = [];
+    const activePathRows = deps.db
+      .select({ id: books.id, folderId: books.folderId, relativePath: books.relativePath })
+      .from(books)
+      .where(isNull(books.trashedAt))
+      .all();
+    for (const other of activePathRows) {
+      if (selectedSet.has(other.id)) continue;
+      const otherRoot = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, other));
+      otherPaths.push(resolve(otherRoot, other.relativePath));
+    }
+    sortedOtherActiveBookPaths = sortResolvedPaths(otherPaths);
+  }
 
   const nowIso = new Date().toISOString();
   const warnings: string[] = [];
@@ -53,7 +81,7 @@ export function moveBooksToRecycleBin(
   const trashedBookIds: string[] = [];
 
   for (const book of targetBooks) {
-    const rootDir = resolve(getBookRootDir(deps.db, deps.config, book));
+    const rootDir = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, book));
     const absBookPath = resolve(rootDir, book.relativePath);
     const binBookRelDir = posix.join(RECYCLE_BIN_DIR_NAME, book.id);
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
@@ -101,16 +129,14 @@ export function moveBooksToRecycleBin(
             });
           }
         } else {
-          const hasNestedOtherBook = otherActiveBooks.some((other) => {
-            const otherRoot = resolve(getBookRootDir(deps.db, deps.config, other));
-            const otherAbs = resolve(otherRoot, other.relativePath);
-            return isInsideRoot(absBookPath, otherAbs);
-          });
+          const hasNestedOtherBook = hasAnyPathInsideRoot(sortedOtherActiveBookPaths, absBookPath);
 
           if (hasNestedOtherBook) {
             let movedAny = false;
             for (const t of bookTracks) {
-              const trackRoot = resolve(getTrackRootDir(deps.db, deps.config, t));
+              const trackRoot = resolve(
+                resolveTrackRootDirFromMap(folderRootMap, bookFolderIdByBookId, deps.config, t)
+              );
               const trackAbs = resolve(trackRoot, t.relativePath);
               const fileName = basename(t.relativePath);
               if (

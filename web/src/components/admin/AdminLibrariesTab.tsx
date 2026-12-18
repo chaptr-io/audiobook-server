@@ -145,7 +145,7 @@ export function AdminLibrariesTab({
       </SettingsPanel>
 
       <SettingsPanel
-        title="Desktop Helper"
+        title="Client Folders & Explorer Helper"
         summary={libraries.length > 0 ? `${mappedHelperCount}/${libraries.length} mapped` : 'Setup'}
         autoOpen={defaultOpenHelper}
       >

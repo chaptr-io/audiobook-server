@@ -192,44 +192,50 @@ export function buildLibraryStats(
 
   let serverHealth: ServerMediaHealth | null = null;
   if (auth.role === 'admin') {
-    const trackRows =
+    const codecExpr = sql<string>`UPPER(COALESCE(NULLIF(TRIM(${tracks.codec}), ''), 'unknown'))`;
+    const codecRows =
       bookIds.length === 0
         ? []
         : db
             .select({
-              sizeBytes: tracks.sizeBytes,
-              codec: tracks.codec,
-              bitrate: tracks.bitrate,
+              codec: codecExpr,
+              trackCount: sql<number>`COUNT(*)`,
+              sizeBytes: sql<number>`COALESCE(SUM(CASE WHEN ${tracks.sizeBytes} > 0 THEN ${tracks.sizeBytes} ELSE 0 END), 0)`,
+              bitrateSum: sql<number>`COALESCE(SUM(CASE WHEN ${tracks.bitrate} > 0 THEN ${tracks.bitrate} ELSE 0 END), 0)`,
+              bitrateCount: sql<number>`COALESCE(SUM(CASE WHEN ${tracks.bitrate} > 0 THEN 1 ELSE 0 END), 0)`,
             })
             .from(tracks)
-            .where(and(isNull(tracks.missingAt), inArray(tracks.bookId, bookIds)))
+            .innerJoin(books, eq(tracks.bookId, books.id))
+            .where(
+              and(
+                isNull(tracks.missingAt),
+                isNull(books.missingAt),
+                isNull(books.trashedAt),
+                ...scope.conditions
+              )
+            )
+            .groupBy(codecExpr)
             .all();
 
     let totalSizeBytes = 0;
+    let totalTracks = 0;
     let bitrateSum = 0;
     let bitrateCount = 0;
-    const codecMap = new Map<string, { codec: string; trackCount: number; sizeBytes: number }>();
 
-    for (const t of trackRows) {
-      const size = Math.max(0, t.sizeBytes ?? 0);
-      totalSizeBytes += size;
-      if (t.bitrate && t.bitrate > 0) {
-        bitrateSum += t.bitrate;
-        bitrateCount++;
-      }
-      const codecLabel = (t.codec?.trim() || 'unknown').toUpperCase();
-      let entry = codecMap.get(codecLabel);
-      if (!entry) {
-        entry = { codec: codecLabel, trackCount: 0, sizeBytes: 0 };
-        codecMap.set(codecLabel, entry);
-      }
-      entry.trackCount++;
-      entry.sizeBytes += size;
+    for (const row of codecRows) {
+      totalSizeBytes += Number(row.sizeBytes) || 0;
+      totalTracks += Number(row.trackCount) || 0;
+      bitrateSum += Number(row.bitrateSum) || 0;
+      bitrateCount += Number(row.bitrateCount) || 0;
     }
 
-    const totalTracks = trackRows.length;
     const avgBitrateKbps = bitrateCount > 0 ? Math.round(bitrateSum / bitrateCount / 1000) : 0;
-    const codecs = Array.from(codecMap.values())
+    const codecs = codecRows
+      .map((row) => ({
+        codec: row.codec,
+        trackCount: Number(row.trackCount) || 0,
+        sizeBytes: Number(row.sizeBytes) || 0,
+      }))
       .sort((a, b) => b.sizeBytes - a.sizeBytes)
       .slice(0, 6)
       .map((entry) => ({
@@ -263,10 +269,11 @@ export function buildLibraryStats(
       .select({ count: sql<number>`COUNT(*)` })
       .from(users)
       .get();
-    const recentServerSessions = db
+    const recentSessionsAgg = db
       .select({
-        userId: listeningSessions.userId,
-        timeListeningSec: listeningSessions.timeListeningSec,
+        totalSessions: sql<number>`COUNT(*)`,
+        activeUsers: sql<number>`COUNT(DISTINCT CASE WHEN ${listeningSessions.timeListeningSec} >= 1 THEN ${listeningSessions.userId} END)`,
+        totalSec: sql<number>`COALESCE(SUM(CASE WHEN ${listeningSessions.timeListeningSec} >= 1 THEN ${listeningSessions.timeListeningSec} ELSE 0 END), 0)`,
       })
       .from(listeningSessions)
       .where(
@@ -275,16 +282,9 @@ export function buildLibraryStats(
           ...(libraryId ? [eq(listeningSessions.libraryId, libraryId)] : [])
         )
       )
-      .all();
+      .get();
 
-    const activeUsersSet = new Set<string>();
-    let serverListeningSec30d = 0;
-    for (const s of recentServerSessions) {
-      if (s.timeListeningSec >= 1) {
-        activeUsersSet.add(s.userId);
-        serverListeningSec30d += s.timeListeningSec;
-      }
-    }
+    const serverListeningSec30d = Number(recentSessionsAgg?.totalSec) || 0;
 
     serverHealth = {
       totalSizeBytes,
@@ -298,9 +298,9 @@ export function buildLibraryStats(
       organizedCount,
       multiUser: {
         totalUsers: totalUsersRow?.count ?? 0,
-        activeUsers30d: activeUsersSet.size,
+        activeUsers30d: Number(recentSessionsAgg?.activeUsers) || 0,
         serverListeningSec30d: Math.round(serverListeningSec30d * 100) / 100,
-        serverSessionsCount30d: recentServerSessions.length,
+        serverSessionsCount30d: Number(recentSessionsAgg?.totalSessions) || 0,
       },
     };
   }

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { renderSafeHtml } from '../../lib/safe-html';
 
 interface RichTextProps {
@@ -69,11 +69,11 @@ export function ExpandableRichText({
   const [isOverflowing, setIsOverflowing] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setExpanded(false);
   }, [resetKey]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el || expanded) return;
 
@@ -83,6 +83,9 @@ export function ExpandableRichText({
       const nextOverflowing = el.scrollHeight > visibleHeight + 2;
       setIsOverflowing((prev) => (prev === nextOverflowing ? prev : nextOverflowing));
     };
+
+    // Measure synchronously before paint so the "Read more" button never pops in a frame late
+    updateOverflow();
 
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver((entries) => {
@@ -95,8 +98,7 @@ export function ExpandableRichText({
       return () => observer.disconnect();
     }
 
-    const rafId = window.requestAnimationFrame(() => updateOverflow());
-    return () => window.cancelAnimationFrame(rafId);
+    return undefined;
   }, [content, expanded, collapsedLines]);
 
   const showToggle = expanded || isOverflowing;

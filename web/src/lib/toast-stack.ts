@@ -54,6 +54,64 @@ export function isServerBackedBatchJob(_kind: BatchJobKind, jobId?: string): boo
   return true;
 }
 
+export interface BatchJobSyncTransitions {
+  shouldRefreshLibrary: boolean;
+  inboxJobFinished: boolean;
+  inactiveJobIds: string[];
+  nonPausedJobIds: string[];
+}
+
+/**
+ * Inspects a batch of incoming job snapshots against previously tracked jobs to detect
+ * active-to-finished transitions (including jobs that completed while SSE was quiet or
+ * disconnected) and transient UI button states that should be cleared.
+ */
+export function detectBatchJobSyncTransitions(
+  prevJobs: readonly BatchJob[],
+  incomingJobs: readonly BatchJob[]
+): BatchJobSyncTransitions {
+  const prevById = new Map<string, BatchJob>();
+  for (const job of prevJobs) {
+    prevById.set(job.jobId, job);
+  }
+
+  let shouldRefreshLibrary = false;
+  let inboxJobFinished = false;
+  const inactiveJobIds: string[] = [];
+  const nonPausedJobIds: string[] = [];
+
+  for (const incoming of incomingJobs) {
+    const incomingActive = isBatchJobRunning(incoming.status);
+    const incomingPaused = isBatchJobPaused(incoming.status);
+
+    if (!incomingActive) {
+      inactiveJobIds.push(incoming.jobId);
+    }
+    if (!incomingPaused) {
+      nonPausedJobIds.push(incoming.jobId);
+    }
+
+    const prevJob = prevById.get(incoming.jobId);
+    if (!prevJob || !isBatchJobRunning(prevJob.status) || incomingActive || incomingPaused) {
+      continue;
+    }
+
+    if (incoming.succeededCount > 0 && incoming.kind !== 'backup') {
+      shouldRefreshLibrary = true;
+    }
+    if (incoming.kind === 'import' || incoming.kind === 'inbox_scan') {
+      inboxJobFinished = true;
+    }
+  }
+
+  return {
+    shouldRefreshLibrary,
+    inboxJobFinished,
+    inactiveJobIds,
+    nonPausedJobIds,
+  };
+}
+
 function isConvertTelemetryEqual(
   a: BatchConvertTelemetry | null | undefined,
   b: BatchConvertTelemetry | null | undefined
@@ -136,16 +194,25 @@ function isBatchJobSnapshotEqual(a: BatchJob, b: BatchJob): boolean {
  */
 export function mergeBatchJobUpdate(existing: BatchJob, incoming: BatchJob): BatchJob {
   const existingActive = isBatchJobRunning(existing.status);
+  const existingPaused = isBatchJobPaused(existing.status);
   const incomingActive = isBatchJobRunning(incoming.status);
 
-  if (!existingActive && incomingActive) {
+  if (!existingActive && !existingPaused && incomingActive) {
     return existing;
+  }
+
+  if (existingPaused && incomingActive) {
+    // Reject stale pre-pause snapshots (pausing status or regressed completedBooks)
+    if (incoming.status === 'pausing' || incoming.completedBooks < existing.completedBooks) {
+      return existing;
+    }
+    return isBatchJobSnapshotEqual(existing, incoming) ? existing : incoming;
   }
 
   if (existingActive && incomingActive) {
     // Handle transitions involving `queued`:
-    // - `running`/`cancelling` never regresses back to `queued`
-    // - `queued` -> `running`/`cancelling` transitions immediately
+    // - `running`/`cancelling`/`pausing` never regresses back to `queued`
+    // - `queued` -> `running`/`cancelling`/`pausing` transitions immediately
     // - `queued` -> `queued` accepts queuePosition/stage/totalBooks updates
     if (existing.status !== 'queued' && incoming.status === 'queued') {
       return existing;
@@ -163,7 +230,9 @@ export function mergeBatchJobUpdate(existing: BatchJob, incoming: BatchJob): Bat
     const nextStatus: BatchJob['status'] =
       existing.status === 'cancelling' || incoming.status === 'cancelling'
         ? 'cancelling'
-        : 'running';
+        : existing.status === 'pausing' || incoming.status === 'pausing'
+          ? 'pausing'
+          : 'running';
 
     const queueExpanded = incoming.totalBooks > existing.totalBooks;
     const stageAdvanced =
@@ -290,7 +359,7 @@ export function getDismissibleToastSummary(params: {
   }
 
   for (const job of jobs) {
-    if (isBatchJobRunning(job.status)) {
+    if (isBatchJobRunning(job.status) || isBatchJobPaused(job.status)) {
       hasRunning = true;
     } else {
       dismissibleJobIds.push(job.jobId);
@@ -319,6 +388,7 @@ export interface ToastTraySummary {
   totalCount: number;
   runningCount: number;
   queuedCount: number;
+  pausedCount: number;
   finishedCount: number;
   errorCount: number;
   aggregatePercent: number | null;
@@ -345,6 +415,7 @@ export function getToastTraySummary(params: {
   let totalCount = 0;
   let runningCount = 0;
   let queuedCount = 0;
+  let pausedCount = 0;
   let errorCount = 0;
   let percentSum = 0;
   let percentCount = 0;
@@ -404,6 +475,8 @@ export function getToastTraySummary(params: {
     totalCount += 1;
     if (isBatchJobQueued(job.status)) {
       queuedCount += 1;
+    } else if (isBatchJobPaused(job.status)) {
+      pausedCount += 1;
     } else if (isBatchJobRunning(job.status)) {
       runningCount += 1;
       recordPercent(job.percent);
@@ -413,7 +486,7 @@ export function getToastTraySummary(params: {
     }
   }
 
-  const finishedCount = totalCount - runningCount - queuedCount;
+  const finishedCount = totalCount - runningCount - queuedCount - pausedCount;
   const aggregatePercent =
     runningCount > 0 && percentCount > 0 ? Math.round(percentSum / percentCount) : null;
 
@@ -421,6 +494,7 @@ export function getToastTraySummary(params: {
     totalCount,
     runningCount,
     queuedCount,
+    pausedCount,
     finishedCount,
     errorCount,
     aggregatePercent,

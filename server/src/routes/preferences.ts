@@ -1,11 +1,9 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq } from 'drizzle-orm';
 import { type UserPreference, userPreferences } from '../db/schema';
-import { type AppIconId, DEFAULT_APP_ICON, normalizeAppIcon } from '../lib/app-icons';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
 import {
-  AppIconSchema,
   BorderStylePresetSchema,
   BuiltinVisualThemeSchema,
   ChameleonModeSchema,
@@ -209,7 +207,6 @@ const DEFAULT_PLAYER_PREFERENCES = {
   themeStyle: { ...DEFAULT_THEME_STYLE },
   androidTheme: null as VisualTheme | null,
   androidThemeStyle: null as typeof DEFAULT_THEME_STYLE | null,
-  appIcon: DEFAULT_APP_ICON as AppIconId,
   eqPreset: 'off' as EqPreset,
   eqBands: [...DEFAULT_EQ_BANDS],
   defaultPlaybackRate: 1,
@@ -452,7 +449,7 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   if (typeof obj.playerShadow === 'boolean') {
     out.playerShadow = obj.playerShadow;
   }
-  const classicBottomBackdrop = BarBackdropModeSchema.safeParse(obj.classicBottomBackdrop);
+  const classicBottomBackdrop = HeaderBackdropModeSchema.safeParse(obj.classicBottomBackdrop);
   if (classicBottomBackdrop.success) {
     out.classicBottomBackdrop = classicBottomBackdrop.data;
   }
@@ -827,7 +824,6 @@ export function serializePreferences(row: UserPreference | undefined) {
     themeStyle: normalizeThemeStyle(row.themeStyle),
     androidTheme: row.androidTheme ? normalizeTheme(row.androidTheme) : null,
     androidThemeStyle: row.androidThemeStyle ? normalizeThemeStyle(row.androidThemeStyle) : null,
-    appIcon: normalizeAppIcon(row.appIcon),
     eqPreset: normalizeEqPreset(row.eqPreset),
     eqBands: normalizeEqBands(row.eqBands),
     defaultPlaybackRate:
@@ -896,7 +892,6 @@ export const UpdatePreferencesBodySchema = z
     themeStyle: ThemeStyleOverrideSchema.optional(),
     androidTheme: VisualThemeSchema.nullable().optional(),
     androidThemeStyle: ThemeStyleOverrideSchema.nullable().optional(),
-    appIcon: AppIconSchema.optional(),
     eqPreset: EqPresetSchema.optional(),
     eqBands: EqBandsSchema.optional(),
     defaultPlaybackRate: z.number().min(0.5).max(3).optional(),
@@ -1136,12 +1131,6 @@ export function buildPreferencesRow(
               })
             )
         : (existing?.androidThemeStyle ?? null),
-    appIcon:
-      body.appIcon !== undefined
-        ? normalizeAppIcon(body.appIcon)
-        : existing
-          ? normalizeAppIcon(existing.appIcon)
-          : DEFAULT_PLAYER_PREFERENCES.appIcon,
     eqPreset:
       body.eqPreset ??
       (existing ? normalizeEqPreset(existing.eqPreset) : DEFAULT_PLAYER_PREFERENCES.eqPreset),
@@ -1284,7 +1273,6 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           themeStyle: nextRow.themeStyle,
           androidTheme: nextRow.androidTheme,
           androidThemeStyle: nextRow.androidThemeStyle,
-          appIcon: nextRow.appIcon,
           eqPreset: nextRow.eqPreset,
           eqBands: nextRow.eqBands,
           defaultPlaybackRate: nextRow.defaultPlaybackRate,

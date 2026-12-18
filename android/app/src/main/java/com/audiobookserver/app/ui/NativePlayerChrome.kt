@@ -103,7 +103,11 @@ internal fun resolveNativeChromeGlassTokens(
             NativeChromeSurface.PLAYER -> style.classicPlayerBackdrop
             NativeChromeSurface.NAVIGATION -> style.classicBottomBackdrop
         }
-        val alpha = if (backdrop == "solid") 1f else NATIVE_CHROME_GLASS_ALPHA
+        val alpha = when (backdrop) {
+            "solid" -> 1f
+            "hidden" -> 0f
+            else -> NATIVE_CHROME_GLASS_ALPHA
+        }
         return NativeChromeGlassTokens(
             isGlass = false,
             barSurfaceColor = theme.bg.copy(alpha = alpha),
@@ -237,9 +241,13 @@ fun NativeMiniPlayer(
     onSkip: (Double) -> Unit,
     onClose: () -> Unit,
 ) {
-    val miniScrubber = remember(bookDetail, playerState) {
+    val preparedTimeline = remember(bookDetail) {
+        OfflineChapterTimeline.prepareBookTimeline(bookDetail)
+    }
+    val coverImageBitmap = remember(coverBitmap) { coverBitmap?.asImageBitmap() }
+    val miniScrubber = remember(preparedTimeline, playerState) {
         OfflineChapterTimeline.computeScrubberState(
-            book = bookDetail,
+            prepared = preparedTimeline,
             playerState = playerState,
             useChapterTrack = playerState.useChapterTrack,
         )
@@ -359,9 +367,9 @@ fun NativeMiniPlayer(
                         .border(1.dp, theme.border, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (coverBitmap != null) {
+                    if (coverImageBitmap != null) {
                         Image(
-                            bitmap = coverBitmap.asImageBitmap(),
+                            bitmap = coverImageBitmap,
                             contentDescription = bookDetail?.title ?: fallbackTitle ?: "Cover",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),

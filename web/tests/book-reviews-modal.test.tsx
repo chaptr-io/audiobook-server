@@ -1,0 +1,166 @@
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { BookReviewsModal } from '../src/components/book-detail/BookReviewsModal';
+import { api } from '../src/lib/api';
+import type { BookReviewsResponse } from '../src/types/api';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
+
+let dom: DomTestEnvironment;
+const originalGetBookReviews = api.getBookReviews;
+
+function makeReviewsResponse(overrides: Partial<BookReviewsResponse> = {}): BookReviewsResponse {
+  return {
+    source: 'audible',
+    availableProviders: ['audible', 'hardcover'],
+    region: 'us',
+    sourceUrl: 'https://www.audible.com/pd/B000123',
+    overallRating: 4.8,
+    performanceRating: 4.8,
+    storyRating: 4.7,
+    ratingCount: 636,
+    starCounts: { 5: 538, 4: 56, 3: 29, 2: 8, 1: 5 },
+    page: 1,
+    hasMore: true,
+    reviews: [
+      {
+        id: 'rev-1',
+        authorName: 'Victor',
+        title: 'Worth the wait',
+        body: 'Great continuation of the series.',
+        overallRating: 5,
+        performanceRating: 5,
+        storyRating: 5,
+        submissionDate: '2024-04-21T00:00:00Z',
+        helpfulCount: 3,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  dom = setupDomEnvironment();
+});
+
+afterEach(() => {
+  api.getBookReviews = originalGetBookReviews;
+  cleanup();
+  dom.cleanup();
+});
+
+describe('BookReviewsModal', () => {
+  it('fetches reviews only once on initial open and uses stable full height without resize flash', async () => {
+    const getBookReviews = mock(async () => makeReviewsResponse());
+    api.getBookReviews = getBookReviews;
+
+    render(
+      <BookReviewsModal
+        isOpen={true}
+        bookId="book-1"
+        bookTitle="Reborn: Apocalypse, Volume 4"
+        seriesName="Reborn: Apocalypse"
+        seriesIndex="4"
+        region="us"
+        onClose={mock(() => {})}
+      />
+    );
+
+    const dialog = within(document.body).getByRole('dialog', {
+      name: 'Customer reviews for Reborn: Apocalypse, Volume 4',
+    });
+    const panel = dialog.firstElementChild as HTMLElement;
+    expect(panel.className).toContain('h-full');
+    expect(panel.className).not.toMatch(/h-\[[^\]]*(vh|dvh)\]/);
+
+    // Wait for initial load to settle
+    await waitFor(() => {
+      expect(within(dialog).getByText('Worth the wait')).toBeTruthy();
+    });
+
+    // Must not re-fetch when resolving default provider from server response
+    expect(getBookReviews).toHaveBeenCalledTimes(1);
+
+    // Clicking the already-active provider tab must not trigger a redundant fetch
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Audible' }));
+    expect(getBookReviews).toHaveBeenCalledTimes(1);
+
+    // Load more forwards the resolved provider even when user never clicked a tab
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Load more reviews' }));
+    await waitFor(() => {
+      expect(getBookReviews).toHaveBeenCalledTimes(2);
+    });
+    expect(getBookReviews.mock.calls[1]?.[1]).toMatchObject({
+      page: 2,
+      provider: 'audible',
+    });
+  });
+
+  it('keeps filter controls mounted while refetching sort changes and switches providers cleanly', async () => {
+    let resolveNext: ((value: BookReviewsResponse) => void) | null = null;
+    const getBookReviews = mock((_bookId: string, opts?: { provider?: string; sort?: string }) => {
+      if (opts?.provider === 'hardcover') {
+        return Promise.resolve(
+          makeReviewsResponse({
+            source: 'hardcover',
+            sourceUrl: 'https://hardcover.app/books/reborn-4',
+            reviews: [
+              {
+                id: 'hc-1',
+                authorName: 'Alex',
+                title: 'Hardcover review',
+                body: 'Solid read.',
+                overallRating: 4,
+                performanceRating: null,
+                storyRating: null,
+                submissionDate: '2024-05-01T00:00:00Z',
+                helpfulCount: 1,
+              },
+            ],
+          })
+        );
+      }
+      if (opts?.sort === 'recent') {
+        return new Promise<BookReviewsResponse>((resolve) => {
+          resolveNext = resolve;
+        });
+      }
+      return Promise.resolve(makeReviewsResponse());
+    });
+    api.getBookReviews = getBookReviews;
+
+    render(
+      <BookReviewsModal
+        isOpen={true}
+        bookId="book-1"
+        bookTitle="Reborn: Apocalypse, Volume 4"
+        region="us"
+        onClose={mock(() => {})}
+      />
+    );
+
+    const dialog = within(document.body).getByRole('dialog');
+    await waitFor(() => {
+      expect(within(dialog).getByText('Worth the wait')).toBeTruthy();
+    });
+
+    // Switch sort to Most Recent: controls remain mounted while loading spinner renders in list area
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Most Recent' }));
+    await waitFor(() => {
+      expect(within(dialog).getByText('Loading reviews…')).toBeTruthy();
+    });
+    expect(within(dialog).getByPlaceholderText('Search loaded reviews…')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Most Helpful' })).toBeTruthy();
+
+    resolveNext?.(makeReviewsResponse());
+    await waitFor(() => {
+      expect(within(dialog).getByText('Worth the wait')).toBeTruthy();
+    });
+
+    // Switch to Hardcover tab
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hardcover' }));
+    await waitFor(() => {
+      expect(within(dialog).getByText('Hardcover review')).toBeTruthy();
+    });
+    expect(within(dialog).getByText('View all on Hardcover')).toBeTruthy();
+  });
+});

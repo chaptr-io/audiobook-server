@@ -170,9 +170,8 @@ export function GlobalSearchBar({
 
   const deferredQuery = useDeferredValue(query);
   const trimmedQuery = query.trim();
-  const { unmonitoredKeys } = useUnmonitoredMissingBooks();
-
   const showDropdown = dropdownOpen && (trimmedQuery.length > 0 || canSearchAllLibraries);
+  const { unmonitoredKeys } = useUnmonitoredMissingBooks(dropdownOpen);
   const libraryNameMap = useMemo(() => buildLibraryNameMap(libraries), [libraries]);
 
   const effectiveServerLibraryId = isSearchingAllLibraries ? null : activeLibraryId;
@@ -454,17 +453,17 @@ export function GlobalSearchBar({
             : 'Search books, series, authors, narrators…'
         }
         leftAdornment={
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-500" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-stone-500" />
         }
         rightAdornment={
           <kbd
             aria-hidden="true"
-            className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 items-center rounded-md border border-stone-700/80 bg-stone-950/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-stone-400 sm:inline-flex"
+            className="pointer-events-none absolute right-3 top-1/2 z-10 hidden -translate-y-1/2 items-center rounded-full border border-stone-700/50 bg-stone-950/30 px-2 py-0.5 font-mono text-[10px] font-medium text-stone-400 sm:inline-flex"
           >
             /
           </kbd>
         }
-        className="w-full rounded-xl border border-stone-800 bg-stone-900/90 py-2 pl-9 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
+        className="w-full rounded-xl border border-stone-800 bg-stone-900/90 py-2 pl-10 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
       />
 
       {showDropdown && (

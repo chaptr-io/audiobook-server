@@ -43,7 +43,6 @@ export const FIELD_LABELS: Record<string, string> = {
   isbn: 'ISBN',
   explicit: 'Explicit',
   abridged: 'Abridged',
-  organizePathPinned: 'Path Pinned',
   libraryId: 'Library',
   relativePath: 'Path',
   coverHash: 'Cover',
@@ -132,10 +131,6 @@ export function formatHistoryFieldValue(field: string, value: unknown): string {
 
   if (field === 'matchedSource' && typeof value === 'string') {
     return formatMatchSourceLabel(value);
-  }
-
-  if (field === 'organizePathPinned' && typeof value === 'boolean') {
-    return value ? 'Pinned' : 'Unpinned';
   }
 
   if (field === 'missingAt') {

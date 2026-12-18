@@ -358,7 +358,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         body: JSON.stringify({
           username: body.username.trim(),
           password: body.password,
-          deviceName: 'Audiobook Server Sync',
+          deviceName: 'Powerful Audiobook Server Sync',
         }),
         redirect: 'error',
         signal: AbortSignal.any([syncSignal, AbortSignal.timeout(15_000)]),

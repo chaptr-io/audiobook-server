@@ -23,6 +23,7 @@ import {
 import type { QuickMatchBookInput } from '../../../lib/audible-match';
 import { runAutoMatchForBook } from '../../../lib/auto-match';
 import { archiveBookCover } from '../../../lib/cover-history';
+import { extractCoverPaletteJsonFromFile } from '../../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../../lib/cover-thumbs';
 import { createAbortError, extractAndResizeCover, isAbortError } from '../../../lib/ffprobe';
 import { inspectImageFile } from '../../../lib/image-info';
@@ -437,6 +438,7 @@ export function startBatchQuickMatch(
 
               const meta = inspectImageFile(cachedDest);
               const newCoverHash = toCoverHashToken(meta?.sha256);
+              const newCoverPaletteJson = await extractCoverPaletteJsonFromFile(cachedDest);
               if (historyEnabled) {
                 archiveBookCover(host.config.coversDir, bookId, coverFilename, newCoverHash);
               }
@@ -446,6 +448,7 @@ export function startBatchQuickMatch(
                   coverPath: coverFilename,
                   coverMime: meta?.mimeType ?? 'image/jpeg',
                   coverHash: newCoverHash,
+                  coverPaletteJson: newCoverPaletteJson,
                   updatedAt: new Date().toISOString(),
                 })
                 .where(eq(books.id, bookId))
@@ -477,7 +480,8 @@ export function startBatchQuickMatch(
         };
       },
       'book_updated',
-      signal
+      signal,
+      { notifyPerItem: true }
     )
   );
 }

@@ -46,15 +46,25 @@ export function useAppVersionAndInbox({
     }
     lastWebVersionFetchAtRef.current = now;
     const requestId = ++webVersionRequestIdRef.current;
-    fetch('/changelog.json', { cache: 'no-store' })
+    fetch('/api/changelog?platform=web&page=1&limit=1', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { web?: Array<{ version?: unknown }> } | null) => {
-        if (webVersionRequestIdRef.current !== requestId) return;
-        const latest = data?.web?.[0]?.version;
-        if (typeof latest === 'string' && latest.trim()) {
-          setLatestWebVersion(latest.trim());
+      .then(
+        (
+          data: {
+            latestWebVersion?: unknown;
+            items?: Array<{ version?: unknown }>;
+          } | null
+        ) => {
+          if (webVersionRequestIdRef.current !== requestId) return;
+          const latest =
+            typeof data?.latestWebVersion === 'string'
+              ? data.latestWebVersion
+              : data?.items?.[0]?.version;
+          if (typeof latest === 'string' && latest.trim()) {
+            setLatestWebVersion(latest.trim());
+          }
         }
-      })
+      )
       .catch(() => {
         if (webVersionRequestIdRef.current === requestId) {
           lastWebVersionFetchAtRef.current = 0;

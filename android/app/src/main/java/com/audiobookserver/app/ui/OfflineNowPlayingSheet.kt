@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -113,9 +114,13 @@ fun OfflineNowPlayingSheet(
     onDragDismissTarget: (() -> Unit)? = null,
 ) {
     val baseTheme = LocalVisualTheme.current
-    val scrubber = remember(bookDetail, playerState) {
+    val preparedTimeline = remember(bookDetail) {
+        OfflineChapterTimeline.prepareBookTimeline(bookDetail)
+    }
+    val coverImageBitmap = remember(coverBitmap) { coverBitmap?.asImageBitmap() }
+    val scrubber = remember(preparedTimeline, playerState) {
         OfflineChapterTimeline.computeScrubberState(
-            book = bookDetail,
+            prepared = preparedTimeline,
             playerState = playerState,
             useChapterTrack = playerState.useChapterTrack,
         )
@@ -392,29 +397,34 @@ fun OfflineNowPlayingSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (glowScale > 0f) {
-                        Canvas(
+                        Box(
                             modifier = Modifier
                                 .matchParentSize()
                                 .graphicsLayer {
                                     scaleX = 1.16f
                                     scaleY = 1.16f
+                                }
+                                .drawWithCache {
+                                    val radius = size.minDimension * 0.56f
+                                    val glowCenter = Offset(size.width / 2f, size.height / 2f)
+                                    val glowBrush = Brush.radialGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to coverGlowColor.copy(alpha = (0.34f * glowScale).coerceIn(0f, 1f)),
+                                            0.55f to coverGlowColor.copy(alpha = (0.14f * glowScale).coerceIn(0f, 1f)),
+                                            1.0f to Color.Transparent,
+                                        ),
+                                        center = glowCenter,
+                                        radius = radius.coerceAtLeast(1f),
+                                    )
+                                    onDrawBehind {
+                                        drawCircle(
+                                            brush = glowBrush,
+                                            radius = radius,
+                                            center = glowCenter,
+                                        )
+                                    }
                                 },
-                        ) {
-                            val radius = size.minDimension * 0.56f
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to coverGlowColor.copy(alpha = (0.34f * glowScale).coerceIn(0f, 1f)),
-                                        0.55f to coverGlowColor.copy(alpha = (0.14f * glowScale).coerceIn(0f, 1f)),
-                                        1.0f to Color.Transparent,
-                                    ),
-                                    center = center,
-                                    radius = radius,
-                                ),
-                                radius = radius,
-                                center = center,
-                            )
-                        }
+                        )
                     }
                     Box(
                         modifier = Modifier
@@ -442,9 +452,9 @@ fun OfflineNowPlayingSheet(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (coverBitmap != null) {
+                        if (coverImageBitmap != null) {
                             Image(
-                                bitmap = coverBitmap.asImageBitmap(),
+                                bitmap = coverImageBitmap,
                                 contentDescription = title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -758,9 +768,9 @@ fun OfflineNowPlayingSheet(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                if (coverBitmap != null) {
+                if (coverImageBitmap != null) {
                     Image(
-                        bitmap = coverBitmap.asImageBitmap(),
+                        bitmap = coverImageBitmap,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),

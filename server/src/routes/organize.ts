@@ -1,8 +1,5 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { eq } from 'drizzle-orm';
-import { books } from '../db/schema';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
-import { recordBookDiff } from '../services/book-history';
 import { OrganizeValidationError, planOrganization } from '../services/organizer';
 import type { AppDependencies, HonoEnv } from '../types';
 import {
@@ -22,7 +19,6 @@ const OrganizeBookOverrideSchema = z
   .object({
     targetRelativePath: z.string().max(500).optional(),
     trackFilenames: z.record(z.string(), z.string().max(300)).optional(),
-    pinPath: z.boolean().optional(),
   })
   .openapi('OrganizeBookOverride');
 
@@ -43,23 +39,6 @@ const OrganizePreviewBodySchema = z
 const OrganizeExecuteBodySchema = OrganizePreviewBodySchema.extend({
   selectedBookIds: z.array(z.string().uuid()).max(5000).optional(),
 }).openapi('OrganizeExecuteRequest');
-
-const PinBookPathParamsSchema = z.object({
-  bookId: z.string().uuid(),
-});
-
-const PinBookPathBodySchema = z
-  .object({
-    pinned: z.boolean(),
-  })
-  .openapi('OrganizeBookPinRequest');
-
-const PinBookPathResponseSchema = z
-  .object({
-    bookId: z.string().uuid(),
-    organizePathPinned: z.boolean(),
-  })
-  .openapi('OrganizeBookPinResponse');
 
 const previewOrganizeRoute = createRoute({
   method: 'post',
@@ -139,40 +118,6 @@ const executeOrganizeRoute = createRoute({
   },
 });
 
-const pinBookPathRoute = createRoute({
-  method: 'patch',
-  path: '/books/{bookId}/pin',
-  tags: ['Organizer'],
-  summary:
-    'Pin or unpin an audiobook’s current filesystem path so future schema organization skips or includes it (admin only)',
-  security: [{ BearerAuth: [] }],
-  request: {
-    params: PinBookPathParamsSchema,
-    body: {
-      required: true,
-      content: { 'application/json': { schema: PinBookPathBodySchema } },
-    },
-  },
-  responses: {
-    200: {
-      description: 'Updated book path pin state',
-      content: { 'application/json': { schema: PinBookPathResponseSchema } },
-    },
-    401: {
-      description: 'Unauthorized',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-    403: {
-      description: 'Admin privileges required',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-    404: {
-      description: 'Audiobook not found',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-  },
-});
-
 export function createOrganizeRoutes(deps: AppDependencies) {
   const router = new OpenAPIHono<HonoEnv>();
   const requireAuth = createAuthMiddleware(deps);
@@ -214,41 +159,6 @@ export function createOrganizeRoutes(deps: AppDependencies) {
       }
       throw err;
     }
-  });
-
-  router.openapi(pinBookPathRoute, (c) => {
-    const { bookId } = c.req.valid('param');
-    const { pinned } = c.req.valid('json');
-    const existing = deps.db.select().from(books).where(eq(books.id, bookId)).get();
-    if (!existing) {
-      return c.json({ error: 'Audiobook not found' }, 404);
-    }
-
-    const nowIso = new Date().toISOString();
-    deps.db
-      .update(books)
-      .set({
-        organizePathPinned: pinned,
-        updatedAt: nowIso,
-      })
-      .where(eq(books.id, bookId))
-      .run();
-
-    const updated = deps.db.select().from(books).where(eq(books.id, bookId)).get();
-    if (updated) {
-      const auth = c.get('auth');
-      recordBookDiff(deps.db, {
-        before: existing,
-        after: updated,
-        action: 'edit',
-        source: 'manual',
-        summary: pinned ? 'Pinned book path' : 'Unpinned book path',
-        actor: { userId: auth.userId, username: auth.username },
-      });
-    }
-
-    deps.events.emitLibraryUpdated('book_updated', existing.id, existing.libraryId ?? undefined);
-    return c.json({ bookId: existing.id, organizePathPinned: pinned }, 200);
   });
 
   return router;

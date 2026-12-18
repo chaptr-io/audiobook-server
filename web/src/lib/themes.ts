@@ -92,6 +92,45 @@ export const VISUAL_THEME_IDS = [
   'mac-aqua',
   'ipod-classic',
   'mac-classic',
+  'paperback',
+  'art-deco',
+  'bauhaus',
+  'braun',
+  'thinkpad',
+  'analog-synth',
+  'nothing-glyph',
+  'night-vision',
+  'fireside',
+  'aurora',
+  'rainy-cafe',
+  'win95',
+  'commodore',
+  'teletext',
+  'flexoki-dark',
+  'tokyo-night-day',
+  'fog',
+  'concrete',
+  'pewter',
+  'basalt',
+  'oat-milk',
+  'caramel-latte',
+  'kraft-paper',
+  'mocha-suede',
+  'sepia',
+  'mushroom',
+  'chai-cream',
+  'biscuit',
+  'adobe-clay',
+  'safari-khaki',
+  'raw-linen',
+  'toffee',
+  'almond-milk',
+  'starlight',
+  'natural-titanium',
+  'desert-titanium',
+  'space-gray',
+  'midnight-aluminum',
+  'bondi-blue',
   'custom',
 ] as const;
 
@@ -966,7 +1005,11 @@ export function applyVisualTheme(
       delete root.dataset.bottomChrome;
     } else {
       root.dataset.bottomChrome =
-        effectiveStyle.classicBottomBackdrop === 'solid' ? 'solid' : 'classic';
+        effectiveStyle.classicBottomBackdrop === 'solid'
+          ? 'solid'
+          : effectiveStyle.classicBottomBackdrop === 'hidden'
+            ? 'hidden'
+            : 'classic';
     }
     if (effectiveStyle.navMenuBorder) {
       delete root.dataset.navMenuBorder;

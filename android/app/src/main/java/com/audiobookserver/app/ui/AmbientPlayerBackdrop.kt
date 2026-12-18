@@ -3,7 +3,7 @@ package com.audiobookserver.app.ui
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,9 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.PI
 import kotlin.math.cos
@@ -22,6 +24,7 @@ import kotlin.math.sin
 
 private const val TWO_PI = (2.0 * PI).toFloat()
 private const val CYCLE_DURATION_SEC = 13f
+private const val MIN_PHASE_STEP_NANOS = 40_000_000L // ~25 FPS cap for 13s slow drift
 
 internal data class AmbientOrbState(
     val centerX: Float,
@@ -136,71 +139,95 @@ fun AmbientPlayerBackdrop(
         label = "ambientAccent",
     )
 
+    val glowScale = (theme.style.ambientGlow / 100f).coerceIn(0f, 1.5f)
     var phase by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(isPlaying, animationsEnabled) {
-        if (!isPlaying || !animationsEnabled) return@LaunchedEffect
-        var lastNanos = 0L
+    LaunchedEffect(isPlaying, animationsEnabled, glowScale > 0f) {
+        if (!isPlaying || !animationsEnabled || glowScale <= 0f) return@LaunchedEffect
+        var lastCommitNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
-                if (lastNanos != 0L) {
-                    val deltaSec = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    phase = (phase + (deltaSec / CYCLE_DURATION_SEC) * TWO_PI) % (TWO_PI * 100f)
+                if (lastCommitNanos == 0L) {
+                    lastCommitNanos = frameNanos
+                } else {
+                    val elapsedNanos = frameNanos - lastCommitNanos
+                    if (elapsedNanos >= MIN_PHASE_STEP_NANOS) {
+                        val deltaSec = (elapsedNanos / 1_000_000_000f).coerceIn(0f, 0.25f)
+                        phase = (phase + (deltaSec / CYCLE_DURATION_SEC) * TWO_PI) % (TWO_PI * 100f)
+                        lastCommitNanos = frameNanos
+                    }
                 }
-                lastNanos = frameNanos
             }
         }
     }
 
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-
-        // Solid theme background base
-        drawRect(color = baseColor)
-
-        val glowScale = (theme.style.ambientGlow / 100f).coerceIn(0f, 1.5f)
-        if (glowScale > 0f) {
-            val orbs = computeAmbientOrbs(
-                phase = phase,
-                width = w,
-                height = h,
-                isLightTheme = theme.isLight,
-            )
-            val orbColors = listOf(primaryColor, secondaryColor, accentColor)
-
-            orbs.forEachIndexed { index, orb ->
-                val color = orbColors[index]
-                val center = Offset(orb.centerX, orb.centerY)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to color.copy(alpha = (orb.coreAlpha * glowScale).coerceIn(0f, 1f)),
-                            orb.midStop to color.copy(alpha = (orb.midAlpha * glowScale).coerceIn(0f, 1f)),
-                            1.0f to Color.Transparent,
-                        ),
-                        center = center,
-                        radius = orb.radius,
-                    ),
-                    radius = orb.radius,
-                    center = center,
-                )
-            }
-        }
-
-        // Vertical theme scrim so the bottom half (controls, scrubber, utility bar)
-        // stays calm and high-contrast while the upper aura stays vivid.
-        drawRect(
-            brush = Brush.verticalGradient(
+    val isLightTheme = theme.isLight
+    Box(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val scrimBrush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0.0f to baseColor.copy(alpha = 0.10f),
                     0.38f to baseColor.copy(alpha = 0.16f),
                     0.62f to baseColor.copy(alpha = 0.80f),
                     0.80f to baseColor.copy(alpha = 0.97f),
                     1.0f to baseColor,
-                )
+                ),
             )
-        )
-    }
+            // Pre-build unit-radius radial gradients once per color/glow change and transform per frame.
+            val sampleOrbs = if (glowScale > 0f && w > 0f && h > 0f) {
+                computeAmbientOrbs(phase = 0f, width = w, height = h, isLightTheme = isLightTheme)
+            } else {
+                emptyList()
+            }
+            val orbColors = arrayOf(primaryColor, secondaryColor, accentColor)
+            val unitOrbBrushes = sampleOrbs.mapIndexed { index, orb ->
+                val color = orbColors[index]
+                Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to color.copy(alpha = (orb.coreAlpha * glowScale).coerceIn(0f, 1f)),
+                        orb.midStop to color.copy(alpha = (orb.midAlpha * glowScale).coerceIn(0f, 1f)),
+                        1.0f to Color.Transparent,
+                    ),
+                    center = Offset.Zero,
+                    radius = 1f,
+                )
+            }
+
+            onDrawBehind {
+                if (w <= 0f || h <= 0f) return@onDrawBehind
+
+                // Solid theme background base
+                drawRect(color = baseColor)
+
+                if (glowScale > 0f && unitOrbBrushes.isNotEmpty()) {
+                    val orbs = computeAmbientOrbs(
+                        phase = phase,
+                        width = w,
+                        height = h,
+                        isLightTheme = isLightTheme,
+                    )
+                    for (index in orbs.indices) {
+                        val orb = orbs[index]
+                        val brush = unitOrbBrushes[index]
+                        withTransform({
+                            translate(left = orb.centerX, top = orb.centerY)
+                            scale(scaleX = orb.radius, scaleY = orb.radius, pivot = Offset.Zero)
+                        }) {
+                            drawCircle(
+                                brush = brush,
+                                radius = 1f,
+                                center = Offset.Zero,
+                            )
+                        }
+                    }
+                }
+
+                // Vertical theme scrim so the bottom half (controls, scrubber, utility bar)
+                // stays calm and high-contrast while the upper aura stays vivid.
+                drawRect(brush = scrimBrush)
+            }
+        },
+    )
 }

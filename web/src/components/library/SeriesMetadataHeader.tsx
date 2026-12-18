@@ -19,6 +19,7 @@ import { Link } from 'react-router-dom';
 import { useHeaderBackAction } from '../../context/HeaderBackContext';
 import {
   copyTextToClipboard,
+  isCompatibleClientForPath,
   type ResolvedClientTarget,
   resolveClientTarget,
   triggerOpenClientFolder,
@@ -29,7 +30,11 @@ import { computeSeriesRatingStats } from '../../lib/library-display';
 import { LibraryIcon } from '../../lib/library-icons';
 import { libraryPaths } from '../../lib/library-routes';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
-import { formatSeriesBookRef, type SeriesBookStatusSummary } from '../../lib/series-metadata';
+import {
+  formatAudioCodecLabel,
+  formatSeriesBookRef,
+  type SeriesBookStatusSummary,
+} from '../../lib/series-metadata';
 import type {
   MissingSeriesBookItem,
   SeriesBookFilter,
@@ -45,6 +50,7 @@ import type {
 } from '../../types/api';
 import { type SelectionBatchActions, SelectionManageMenu } from '../batch/SelectionManageMenu';
 import { RatingBadge } from '../shared/RatingBadge';
+import { AdminStatusTerm } from '../shared/AdminStatusTerm';
 import { ClearableInput } from '../ui/ClearableInput';
 import { LazyRichTextEditor } from '../ui/LazyRichTextEditor';
 import { PageHeader } from '../ui/PageHeader';
@@ -179,6 +185,7 @@ export function SeriesMetadataHeader({
   const { prefs: clientFolderPrefs } = useClientFolderPreferences();
   const [copiedFolderPath, setCopiedFolderPath] = useState<string | null>(null);
   const [showSeriesPath, setShowSeriesPath] = useState(false);
+  const [showCodecBooks, setShowCodecBooks] = useState(false);
   const copyFolderTimerRef = useRef<number | null>(null);
 
   const resolvedCommonFolder = useMemo(() => {
@@ -237,6 +244,7 @@ export function SeriesMetadataHeader({
   useEffect(() => {
     setCopiedFolderPath(null);
     setShowSeriesPath(false);
+    setShowCodecBooks(false);
   }, [detail.id]);
 
   useEffect(() => {
@@ -497,7 +505,74 @@ export function SeriesMetadataHeader({
               Total Size
             </dt>
             <dd className="min-w-0 text-stone-200">
-              {formatBytes(seriesBookStatus.totalSizeBytes)}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>{formatBytes(seriesBookStatus.totalSizeBytes)}</span>
+                {seriesBookStatus.audioCodecSummary.hasCodecData && (
+                  <>
+                    <span className="text-stone-500" aria-hidden="true">
+                      •
+                    </span>
+                    {seriesBookStatus.audioCodecSummary.uniformCodec ? (
+                      <span className="text-stone-400">
+                        {seriesBookStatus.audioCodecSummary.uniformCodec}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowCodecBooks((prev) => !prev)}
+                        aria-expanded={showCodecBooks}
+                        className="inline-flex items-center gap-1 rounded-md text-left text-stone-400 transition hover:text-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60"
+                      >
+                        <span>
+                          {seriesBookStatus.audioCodecSummary.groups
+                            .map((group) => `${group.books.length} ${group.label}`)
+                            .join(', ')}
+                        </span>
+                        {showCodecBooks ? (
+                          <ChevronUp className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                        )}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+              {showCodecBooks &&
+                seriesBookStatus.audioCodecSummary.hasCodecData &&
+                !seriesBookStatus.audioCodecSummary.uniformCodec &&
+                seriesBookStatus.audioCodecSummary.nonOpusBooks.length > 0 && (
+                  <div className="mt-1 text-xs leading-relaxed text-stone-300">
+                    <span className="mr-1.5 text-stone-400">Not Opus:</span>
+                    {(() => {
+                      const nonOpusLabels = new Set(
+                        seriesBookStatus.audioCodecSummary.nonOpusBooks.map((book) =>
+                          formatAudioCodecLabel(book.audioCodec ?? '')
+                        )
+                      );
+                      const showPerBookCodec = nonOpusLabels.size > 1;
+                      return seriesBookStatus.audioCodecSummary.nonOpusBooks.map((book, idx) => (
+                        <span key={book.id}>
+                          <Link
+                            to={`/books/${book.id}`}
+                            className="text-amber-300/90 transition hover:text-amber-200"
+                          >
+                            {formatSeriesBookRef(book)}
+                          </Link>
+                          {showPerBookCodec && (
+                            <span className="text-stone-400">
+                              {' '}
+                              ({formatAudioCodecLabel(book.audioCodec ?? '')})
+                            </span>
+                          )}
+                          {idx < seriesBookStatus.audioCodecSummary.nonOpusBooks.length - 1 && (
+                            <span className="text-stone-500">, </span>
+                          )}
+                        </span>
+                      ));
+                    })()}
+                  </div>
+                )}
             </dd>
           </>
         )}
@@ -529,7 +604,7 @@ export function SeriesMetadataHeader({
 
         {isAdmin && detail.books.length > 0 && (
           <>
-            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Matched</dt>
+            <AdminStatusTerm scope="series" status="matched" />
             <dd className="min-w-0 text-stone-200">
               {seriesBookStatus.unmatchedBooks.length === 0 ? (
                 <span className="inline-flex items-center gap-1.5 theme-accent-2-text">
@@ -545,9 +620,7 @@ export function SeriesMetadataHeader({
               )}
             </dd>
 
-            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-              Organized
-            </dt>
+            <AdminStatusTerm scope="series" status="organized" />
             <dd className="min-w-0 text-stone-200">
               {!seriesBookStatus.organizationConfigured ? (
                 <span className="text-stone-400">Not configured</span>
@@ -565,9 +638,7 @@ export function SeriesMetadataHeader({
               )}
             </dd>
 
-            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-              Loudness
-            </dt>
+            <AdminStatusTerm scope="series" status="loudness" />
             <dd className="min-w-0 text-stone-200">
               {seriesBookStatus.unanalyzedLoudnessBooks.length === 0 ? (
                 <span className="inline-flex items-center gap-1.5 theme-accent-2-text">
@@ -583,9 +654,7 @@ export function SeriesMetadataHeader({
               )}
             </dd>
 
-            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-              File Metadata
-            </dt>
+            <AdminStatusTerm scope="series" status="fileMetadata" />
             <dd className="min-w-0 text-stone-200">
               {seriesBookStatus.unsyncedFileMetadataBooks.length === 0 ? (
                 <span className="inline-flex items-center gap-1.5 theme-accent-2-text">
@@ -601,9 +670,7 @@ export function SeriesMetadataHeader({
               )}
             </dd>
 
-            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-              Audible Check
-            </dt>
+            <AdminStatusTerm scope="series" status="audibleCheck" />
             <dd className="min-w-0 text-stone-200">
               {detail.audibleCheckedAt ? (
                 <span
@@ -648,78 +715,80 @@ export function SeriesMetadataHeader({
                         <span>Show path</span>
                       </button>
                     ) : (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <div className="flex min-w-0 max-w-full items-start gap-1.5 rounded-lg border border-stone-800/90 bg-stone-950/70 px-2 py-1">
-                          {resolvedCommonFolder ? (
-                            <Monitor
-                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/90"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <FolderOpen
-                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <code className="min-w-0 break-all font-mono text-xs leading-relaxed text-stone-200">
-                            {resolvedCommonFolder?.clientPath ??
-                              (detail.commonFolder.relativePath
-                                ? `${detail.commonFolder.folderFullPath}/${detail.commonFolder.relativePath}`
-                                : detail.commonFolder.folderFullPath)}
-                          </code>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleCopySeriesFolder(
-                              resolvedCommonFolder?.clientPath ??
-                                (detail.commonFolder!.relativePath
-                                  ? `${detail.commonFolder!.folderFullPath}/${detail.commonFolder!.relativePath}`
-                                  : detail.commonFolder!.folderFullPath)
-                            )
-                          }
-                          title="Copy folder path"
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
-                        >
-                          {copiedFolderPath ===
-                          (resolvedCommonFolder?.clientPath ??
-                            (detail.commonFolder.relativePath
+                      (() => {
+                        const showCommonClientPath = Boolean(
+                          resolvedCommonFolder &&
+                          isCompatibleClientForPath(resolvedCommonFolder.clientPath)
+                        );
+                        const commonDisplayPath =
+                          showCommonClientPath && resolvedCommonFolder
+                            ? resolvedCommonFolder.clientPath
+                            : detail.commonFolder.relativePath
                               ? `${detail.commonFolder.folderFullPath}/${detail.commonFolder.relativePath}`
-                              : detail.commonFolder.folderFullPath)) ? (
-                            <>
-                              <Check className="h-3 w-3 text-emerald-400" />
-                              <span className="text-emerald-300">Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" />
-                              <span>Copy</span>
-                            </>
-                          )}
-                        </button>
-                        {resolvedCommonFolder && clientFolderPrefs.protocolHandlerEnabled && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              triggerOpenClientFolder(resolvedCommonFolder.protocolUri)
-                            }
-                            title="Open folder on this computer"
-                            className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
-                          >
-                            <FolderOpen className="h-3 w-3" />
-                            <span>Open</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setShowSeriesPath(false)}
-                          aria-expanded={true}
-                          className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-1 text-xs font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
-                        >
-                          <EyeOff className="h-3 w-3" />
-                          <span>Hide</span>
-                        </button>
-                      </div>
+                              : detail.commonFolder.folderFullPath;
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex min-w-0 max-w-full items-start gap-1.5 rounded-lg border border-stone-800/90 bg-stone-950/70 px-2 py-1">
+                              {showCommonClientPath ? (
+                                <Monitor
+                                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/90"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <FolderOpen
+                                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <code className="min-w-0 break-all font-mono text-xs leading-relaxed text-stone-200">
+                                {commonDisplayPath}
+                              </code>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopySeriesFolder(commonDisplayPath)}
+                              title="Copy folder path"
+                              className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                            >
+                              {copiedFolderPath === commonDisplayPath ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-400" />
+                                  <span className="text-emerald-300">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" />
+                                  <span>Copy</span>
+                                </>
+                              )}
+                            </button>
+                            {showCommonClientPath &&
+                              resolvedCommonFolder &&
+                              clientFolderPrefs.protocolHandlerEnabled && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    triggerOpenClientFolder(resolvedCommonFolder.protocolUri)
+                                  }
+                                  title="Open folder on this computer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                                >
+                                  <FolderOpen className="h-3 w-3" />
+                                  <span>Open</span>
+                                </button>
+                              )}
+                            <button
+                              type="button"
+                              onClick={() => setShowSeriesPath(false)}
+                              aria-expanded={true}
+                              className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-1 text-xs font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
+                            >
+                              <EyeOff className="h-3 w-3" />
+                              <span>Hide</span>
+                            </button>
+                          </div>
+                        );
+                      })()
                     )
                   ) : (
                     <div>
@@ -749,11 +818,15 @@ export function SeriesMetadataHeader({
                               },
                               libraries
                             );
+                            const showResolvedClientPath = Boolean(
+                              resolved && isCompatibleClientForPath(resolved.clientPath)
+                            );
                             const displayPath =
-                              resolved?.clientPath ??
-                              (loc.relativePath
-                                ? `${loc.folderFullPath}/${loc.relativePath}`
-                                : loc.folderFullPath);
+                              showResolvedClientPath && resolved
+                                ? resolved.clientPath
+                                : loc.relativePath
+                                  ? `${loc.folderFullPath}/${loc.relativePath}`
+                                  : loc.folderFullPath;
                             const folderBooks = (loc.bookIds ?? [])
                               .map((bookId) => bookById.get(bookId))
                               .filter((b): b is SeriesDetail['books'][number] => Boolean(b));
@@ -764,7 +837,7 @@ export function SeriesMetadataHeader({
                               >
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <div className="flex min-w-0 max-w-full items-start gap-1.5 rounded-lg border border-stone-800/90 bg-stone-950/70 px-2 py-1">
-                                    {resolved ? (
+                                    {showResolvedClientPath ? (
                                       <Monitor
                                         className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/90"
                                         aria-hidden="true"
@@ -800,17 +873,21 @@ export function SeriesMetadataHeader({
                                       </>
                                     )}
                                   </button>
-                                  {resolved && clientFolderPrefs.protocolHandlerEnabled && (
-                                    <button
-                                      type="button"
-                                      onClick={() => triggerOpenClientFolder(resolved.protocolUri)}
-                                      title="Open folder on this computer"
-                                      className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
-                                    >
-                                      <FolderOpen className="h-3 w-3" />
-                                      <span>Open</span>
-                                    </button>
-                                  )}
+                                  {showResolvedClientPath &&
+                                    resolved &&
+                                    clientFolderPrefs.protocolHandlerEnabled && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          triggerOpenClientFolder(resolved.protocolUri)
+                                        }
+                                        title="Open folder on this computer"
+                                        className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                                      >
+                                        <FolderOpen className="h-3 w-3" />
+                                        <span>Open</span>
+                                      </button>
+                                    )}
                                 </div>
                                 {folderBooks.length > 0 && (
                                   <div className="pl-2 text-xs leading-relaxed text-stone-300">

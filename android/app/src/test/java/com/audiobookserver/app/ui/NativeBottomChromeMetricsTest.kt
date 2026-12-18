@@ -282,5 +282,15 @@ class NativeBottomChromeMetricsTest {
         assertFalse(solidPlayer2.isGlass)
         assertEquals(1f, solidPlayer2.barSurfaceColor.alpha, 0.001f)
         assertTrue(glassNav.isGlass)
+
+        val hiddenNavTheme = VisualThemes.resolve(
+            "warm-stone",
+            null,
+            """{"playerChromeStyle":"solid","bottomChromeStyle":"classic","classicBottomBackdrop":"hidden"}""",
+        )
+        val hiddenNav = resolveNativeChromeGlassTokens(hiddenNavTheme, NativeChromeSurface.NAVIGATION)
+        assertFalse(hiddenNav.isGlass)
+        assertEquals(0f, hiddenNav.barSurfaceColor.alpha, 0.001f)
+        assertEquals(0f, hiddenNav.topBorderColor.alpha, 0.001f)
     }
 }

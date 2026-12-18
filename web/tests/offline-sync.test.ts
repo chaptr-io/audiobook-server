@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { ApiError } from '../src/lib/api';
 import {
   compareTracksForUpdate,
+  describeDownloadUpdate,
   reconcileNativeSyncStatuses,
   resolvePlaybackBookDetail,
   type TrackDigest,
@@ -179,6 +180,137 @@ describe('compareTracksForUpdate', () => {
   });
 });
 
+describe('describeDownloadUpdate', () => {
+  const localSingle: TrackDigest[] = [
+    {
+      id: 't1',
+      fingerprint: 'fp-old',
+      sizeBytes: 341_100_000,
+      durationSec: 46_382,
+      filename: 'Book.m4b',
+      codec: 'opus',
+      mimeType: 'audio/mp4',
+    },
+  ];
+
+  it('identifies in-place metadata/fingerprint changes with small size delta', () => {
+    const serverSingle: TrackDigest[] = [
+      {
+        ...localSingle[0]!,
+        fingerprint: 'fp-new',
+        sizeBytes: 341_120_480,
+      },
+    ];
+    const details = describeDownloadUpdate(localSingle, serverSingle, {
+      localDownloadedAt: '2026-12-01T00:00:00.000Z',
+      serverDetail: makeBookDetail({ fileMetadataSynced: true }),
+    });
+
+    expect(details.isLikelyMetadataOnly).toBe(true);
+    expect(details.reasons.map((r) => r.kind)).toEqual(['size', 'content_in_place']);
+    expect(details.reasons[0]?.label).toContain('+20.0 KB');
+    expect(details.likelyCause).toContain('file metadata is synced');
+    expect(details.summary.sizeDeltaBytes).toBe(20_480);
+  });
+
+  it('identifies track count and format changes (e.g. multi-MP3 converted to M4B)', () => {
+    const localMp3s: TrackDigest[] = [
+      {
+        id: 'mp3-1',
+        fingerprint: 'fp-1',
+        sizeBytes: 100_000_000,
+        durationSec: 1800,
+        filename: '01.mp3',
+        codec: 'mp3',
+      },
+      {
+        id: 'mp3-2',
+        fingerprint: 'fp-2',
+        sizeBytes: 100_000_000,
+        durationSec: 1800,
+        filename: '02.mp3',
+        codec: 'mp3',
+      },
+    ];
+    const serverM4b: TrackDigest[] = [
+      {
+        id: 'm4b-1',
+        fingerprint: 'fp-m4b',
+        sizeBytes: 80_000_000,
+        durationSec: 3600,
+        filename: 'Book.m4b',
+        codec: 'opus',
+      },
+    ];
+
+    const details = describeDownloadUpdate(localMp3s, serverM4b);
+    expect(details.isLikelyMetadataOnly).toBe(false);
+    expect(details.reasons.map((r) => r.kind)).toEqual(['track_count', 'format', 'size']);
+    expect(details.reasons[0]?.label).toContain('2 files → 1 file');
+    expect(details.reasons[1]?.label).toContain('MP3 → OPUS (M4B)');
+    expect(details.likelyCause).toContain('different audio file or version');
+  });
+
+  it('identifies replaced track IDs and includes active version label when available', () => {
+    const serverReplaced: TrackDigest[] = [
+      {
+        id: 't2',
+        fingerprint: 'fp-v2',
+        sizeBytes: 341_100_000,
+        durationSec: 46_382,
+        filename: 'Book.m4b',
+        codec: 'opus',
+      },
+    ];
+    const details = describeDownloadUpdate(localSingle, serverReplaced, {
+      serverDetail: makeBookDetail({
+        activeVersionId: 'v-opus',
+        versions: [
+          {
+            id: 'v-opus',
+            bookId: 'book-1',
+            label: 'OPUS · 48k · Mono',
+            format: 'm4b',
+            codec: 'opus',
+            bitrate: 57,
+            mono: true,
+            isPrimary: true,
+            storageSubdir: null,
+            trackCount: 1,
+            totalSizeBytes: 341_100_000,
+            durationSec: 46_382,
+            sourceVersionId: null,
+            createdFrom: 'convert',
+            trashedAt: null,
+            trashedRecycleDir: null,
+            trashedByUserId: null,
+            createdAt: '2026-12-01T00:00:00.000Z',
+            updatedAt: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+      }),
+    });
+
+    expect(details.isLikelyMetadataOnly).toBe(false);
+    expect(details.reasons[0]?.kind).toBe('replaced');
+    expect(details.reasons[0]?.label).toContain('OPUS · 48k · Mono');
+    expect(details.summary.serverVersionLabel).toBe('OPUS · 48k · Mono');
+  });
+
+  it('identifies duration changes on legacy downloads without fingerprints', () => {
+    const localLegacy: TrackDigest[] = [{ id: 't1', sizeBytes: 10_000_000, durationSec: 3600 }];
+    const serverTrack: TrackDigest[] = [
+      { id: 't1', fingerprint: 'fp-1', sizeBytes: 10_000_000, durationSec: 3615 },
+    ];
+
+    const details = describeDownloadUpdate(localLegacy, serverTrack);
+    expect(details.isLikelyMetadataOnly).toBe(false);
+    expect(details.reasons.map((r) => r.kind)).toEqual(['duration']);
+    expect(details.reasons[0]?.label).toContain('1:00:00 → 1:00:15');
+    expect(details.likelyCause).toContain('chapters and playback timestamps aligned');
+  });
+});
+
 function makeBookDetail(overrides: Partial<BookDetail> = {}): BookDetail {
   return {
     id: 'book-1',
@@ -206,7 +338,6 @@ function makeBookDetail(overrides: Partial<BookDetail> = {}): BookDetail {
     durationSec: 100,
     sizeBytes: 1000,
     isSingleFile: true,
-    organizePathPinned: false,
     isOrganized: true,
     fileMetadataSynced: true,
     fileMetadataDiffCount: 0,
@@ -277,11 +408,62 @@ describe('resolvePlaybackBookDetail', () => {
     expect(resolved.detail?.tracks[0]?.id).toBe('t1');
   });
 
-  it('protects local tracks and chapters when server audio changed after download', () => {
-    const offline = makeBookDetail();
+  it('protects local tracks, chapters, size, and version metadata when server audio changed after download', () => {
+    const offline = makeBookDetail({
+      sizeBytes: 702_100_000,
+      activeVersionId: 'v-aac',
+      versions: [
+        {
+          id: 'v-aac',
+          bookId: 'book-1',
+          label: 'Original · AAC',
+          format: 'm4b',
+          codec: 'aac',
+          bitrate: 128,
+          mono: false,
+          isPrimary: true,
+          storageSubdir: null,
+          trackCount: 1,
+          totalSizeBytes: 702_100_000,
+          durationSec: 100,
+          sourceVersionId: null,
+          createdFrom: 'scan',
+          trashedAt: null,
+          trashedRecycleDir: null,
+          trashedByUserId: null,
+          createdAt: '2026-11-01T00:00:00.000Z',
+          updatedAt: '2026-11-01T00:00:00.000Z',
+        },
+      ],
+    });
     const serverUpdated = makeBookDetail({
       title: 'Renamed Title',
       durationSec: 250,
+      sizeBytes: 325_400_000,
+      activeVersionId: 'v-opus',
+      versions: [
+        {
+          id: 'v-opus',
+          bookId: 'book-1',
+          label: 'OPUS · 48k · Mono',
+          format: 'm4b',
+          codec: 'opus',
+          bitrate: 57,
+          mono: true,
+          isPrimary: true,
+          storageSubdir: null,
+          trackCount: 1,
+          totalSizeBytes: 325_400_000,
+          durationSec: 250,
+          sourceVersionId: 'v-aac',
+          createdFrom: 'convert',
+          trashedAt: null,
+          trashedRecycleDir: null,
+          trashedByUserId: null,
+          createdAt: '2026-11-20T00:00:00.000Z',
+          updatedAt: '2026-11-20T00:00:00.000Z',
+        },
+      ],
       tracks: [
         {
           ...offline.tracks[0]!,
@@ -306,6 +488,9 @@ describe('resolvePlaybackBookDetail', () => {
     expect(resolved.usingOfflineTimeline).toBe(true);
     expect(resolved.detail?.title).toBe('Renamed Title');
     expect(resolved.detail?.durationSec).toBe(100);
+    expect(resolved.detail?.sizeBytes).toBe(702_100_000);
+    expect(resolved.detail?.activeVersionId).toBe('v-aac');
+    expect(resolved.detail?.versions?.[0]?.label).toBe('Original · AAC');
     expect(resolved.detail?.chapters[0]?.title).toBe('Old Chapter');
   });
 });

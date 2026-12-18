@@ -3,10 +3,19 @@ package com.audiobookserver.app.ui
 import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.ChapterDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
+import com.audiobookserver.app.media.BookTimeline
 import com.audiobookserver.app.media.ChapterTimelineHelper
 import com.audiobookserver.app.media.TimelineChapter
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+internal data class PreparedBookTimeline(
+    val normalizedBook: BookDetailDto?,
+    val timeline: BookTimeline,
+    val trackOffsets: DoubleArray,
+    val sumTrackDurationSec: Double,
+    val chaptersById: Map<String, ChapterDto>,
+)
 
 internal data class OfflineScrubberState(
     val mode: Mode,
@@ -42,6 +51,30 @@ internal data class OfflineScrubberState(
 }
 
 internal object OfflineChapterTimeline {
+    private val TRAILING_ZERO_REGEX = Regex("\\.?0+$")
+
+    fun prepareBookTimeline(book: BookDetailDto?): PreparedBookTimeline {
+        val normalizedBook = book?.let { b ->
+            if (b.tracks.size > 1) b.copy(tracks = b.tracks.sortedBy { it.trackIndex }) else b
+        }
+        val timeline = ChapterTimelineHelper.buildBookTimeline(normalizedBook)
+        val tracks = normalizedBook?.tracks.orEmpty()
+        val offsets = DoubleArray(tracks.size)
+        var running = 0.0
+        for (i in tracks.indices) {
+            offsets[i] = running
+            running += tracks[i].durationSec.coerceAtLeast(0.0)
+        }
+        val chaptersById = normalizedBook?.chapters?.associateBy { it.id }.orEmpty()
+        return PreparedBookTimeline(
+            normalizedBook = normalizedBook,
+            timeline = timeline,
+            trackOffsets = offsets,
+            sumTrackDurationSec = running,
+            chaptersById = chaptersById,
+        )
+    }
+
     fun computeOverallPositionSec(
         book: BookDetailDto?,
         playerState: NativePlayerStateSnapshot,
@@ -93,22 +126,38 @@ internal object OfflineChapterTimeline {
         playerState: NativePlayerStateSnapshot,
         useChapterTrack: Boolean,
     ): OfflineScrubberState {
-        val normalizedBook = book?.let { b ->
-            if (b.tracks.size > 1) b.copy(tracks = b.tracks.sortedBy { it.trackIndex }) else b
-        }
-        val timeline = ChapterTimelineHelper.buildBookTimeline(normalizedBook)
-        val overallDuration = max(
-            timeline.totalDurationSec,
-            computeOverallDurationSec(normalizedBook, playerState),
+        return computeScrubberState(
+            prepared = prepareBookTimeline(book),
+            playerState = playerState,
+            useChapterTrack = useChapterTrack,
         )
-        val overallPos = computeOverallPositionSec(normalizedBook, playerState)
-            .coerceIn(0.0, overallDuration)
+    }
+
+    fun computeScrubberState(
+        prepared: PreparedBookTimeline,
+        playerState: NativePlayerStateSnapshot,
+        useChapterTrack: Boolean,
+    ): OfflineScrubberState {
+        val normalizedBook = prepared.normalizedBook
+        val timeline = prepared.timeline
+        val bookDuration = if (normalizedBook == null) {
+            playerState.duration.coerceAtLeast(0.0)
+        } else {
+            max(normalizedBook.durationSec, max(prepared.sumTrackDurationSec, playerState.duration))
+                .coerceAtLeast(0.0)
+        }
+        val overallDuration = max(timeline.totalDurationSec, bookDuration)
+        val overallPos = if (prepared.trackOffsets.isEmpty()) {
+            playerState.currentTime.coerceAtLeast(0.0)
+        } else {
+            val activeIdx = playerState.trackIndex.coerceIn(0, prepared.trackOffsets.lastIndex)
+            prepared.trackOffsets[activeIdx] + playerState.currentTime.coerceAtLeast(0.0)
+        }.coerceIn(0.0, overallDuration)
+
         val found = findTimelineChapterAtOverallTime(timeline.chapters, overallPos)
         val activeIdx = found?.first ?: -1
         val activeTimelineChapter = found?.second
-        val activeChapterDto = activeTimelineChapter?.let { tc ->
-            normalizedBook?.chapters?.firstOrNull { it.id == tc.id }
-        }
+        val activeChapterDto = activeTimelineChapter?.let { tc -> prepared.chaptersById[tc.id] }
         val heading = activeTimelineChapter?.title?.takeIf { it.isNotBlank() }
             ?: normalizedBook?.tracks?.getOrNull(playerState.trackIndex)?.let { track ->
                 track.title?.takeIf { it.isNotBlank() } ?: "Track ${track.trackIndex + 1}"
@@ -161,7 +210,7 @@ internal object OfflineChapterTimeline {
     fun formatPlaybackRate(rate: Float): String {
         val rounded = (rate * 1000f).roundToInt() / 1000f
         val formatted = String.format(java.util.Locale.US, "%.3f", rounded)
-            .replace(Regex("\\.?0+$"), "")
+            .replace(TRAILING_ZERO_REGEX, "")
         return "${formatted}x"
     }
 

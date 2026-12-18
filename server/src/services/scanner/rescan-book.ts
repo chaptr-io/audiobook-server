@@ -5,6 +5,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, chapters, libraries, type Track, tracks } from '../../db/schema';
+import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
@@ -462,6 +463,7 @@ export async function rescanSingleBook(
   let coverPath = book.coverPath;
   let coverMime = book.coverMime;
   let coverHash = book.coverHash;
+  let coverPaletteJson = book.coverPaletteJson;
   let coverRefreshed = false;
 
   const cachedCoverAbsPath = resolveCoverPath(ctx.config.coversDir, coverPath);
@@ -490,6 +492,7 @@ export async function rescanSingleBook(
       coverPath = coverFilename;
       coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
       coverHash = toCoverHashToken(cachedMeta?.sha256);
+      coverPaletteJson = await extractCoverPaletteJsonFromFile(destPath);
       coverRefreshed = true;
     }
   } else if (!externalCover && coverFileOnDisk && cachedCoverAbsPath) {
@@ -629,6 +632,7 @@ export async function rescanSingleBook(
         coverPath,
         coverMime,
         coverHash,
+        coverPaletteJson,
         fileMetadataJson,
         matchedSource: finalMatchedSource,
         matchedMethod: finalMatchedMethod,

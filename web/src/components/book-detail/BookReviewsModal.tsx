@@ -75,6 +75,7 @@ export function BookReviewsModal({
   region,
   onClose,
 }: BookReviewsModalProps) {
+  const [loadedBookId, setLoadedBookId] = useState(bookId);
   const [provider, setProvider] = useState<BookReviewsProvider | undefined>(undefined);
   const [sort, setSort] = useState<ReviewSort>('helpful');
   const [starFilter, setStarFilter] = useState<StarFilter>(0);
@@ -85,6 +86,21 @@ export function BookReviewsModal({
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<Omit<BookReviewsResponse, 'reviews'> | null>(null);
   const [reviews, setReviews] = useState<BookReviewItem[]>([]);
+
+  if (loadedBookId !== bookId) {
+    setLoadedBookId(bookId);
+    setProvider(undefined);
+    setSort('helpful');
+    setStarFilter(0);
+    setSearchQuery('');
+    setMeta(null);
+    setReviews([]);
+    setError(null);
+  }
+
+  const activeProvider: BookReviewsProvider | undefined =
+    provider ??
+    (meta?.source === 'audible' || meta?.source === 'hardcover' ? meta.source : undefined);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -110,9 +126,6 @@ export function BookReviewsModal({
 
         const resolvedProvider =
           provider ?? (res.source === 'audible' || res.source === 'hardcover' ? res.source : null);
-        if (!provider && resolvedProvider) {
-          setProvider(resolvedProvider);
-        }
 
         // For Audible star filters, progressively scan additional batches until we have ~15 matches
         if (
@@ -183,7 +196,7 @@ export function BookReviewsModal({
         region,
         page: nextPage,
         sort,
-        provider,
+        provider: activeProvider,
         star: starFilter > 0 ? starFilter : undefined,
       });
       setMeta((prev) =>
@@ -218,7 +231,7 @@ export function BookReviewsModal({
     } finally {
       setLoadingMore(false);
     }
-  }, [bookId, loadingMore, meta, provider, region, sort, starFilter]);
+  }, [activeProvider, bookId, loadingMore, meta, region, sort, starFilter]);
 
   const filteredReviews = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -239,12 +252,16 @@ export function BookReviewsModal({
 
   if (!isOpen) return null;
 
+  const isSwitchingProvider =
+    loading && provider != null && meta != null && meta.source !== provider;
+  const showFullBodyLoading = (!meta && !error) || isSwitchingProvider;
+
   return (
     <Modal
       onClose={onClose}
       variant="dialog"
       ariaLabel={`Customer reviews for ${bookTitle}`}
-      panelClassName="flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 text-stone-100"
+      panelClassName="h-full max-w-2xl rounded-2xl border border-stone-800 bg-stone-900 text-stone-100 shadow-2xl"
     >
       <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">
         <div className="min-w-0">
@@ -260,12 +277,13 @@ export function BookReviewsModal({
           {meta?.availableProviders && meta.availableProviders.length > 1 && (
             <div className="inline-flex rounded-xl border border-stone-800 bg-stone-950/70 p-0.5 text-xs">
               {meta.availableProviders.map((p) => {
-                const active = (provider ?? meta.source) === p;
+                const active = activeProvider === p;
                 return (
                   <button
                     key={p}
                     type="button"
                     onClick={() => {
+                      if (p === activeProvider) return;
                       setProvider(p);
                       setStarFilter(0);
                     }}
@@ -291,12 +309,12 @@ export function BookReviewsModal({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-sm text-stone-400">
+        {showFullBodyLoading ? (
+          <div className="flex h-full items-center justify-center gap-2 py-12 text-sm text-stone-400">
             <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
             <span>Loading reviews…</span>
           </div>
-        ) : error && reviews.length === 0 ? (
+        ) : error && !meta ? (
           <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
             {error}
           </div>
@@ -415,7 +433,12 @@ export function BookReviewsModal({
               </div>
             )}
 
-            {filteredReviews.length === 0 ? (
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 py-12 text-sm text-stone-400">
+                <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                <span>Loading reviews…</span>
+              </div>
+            ) : filteredReviews.length === 0 ? (
               <div className="rounded-xl border border-stone-800 bg-stone-950/40 px-4 py-8 text-center text-xs text-stone-400">
                 {reviews.length === 0
                   ? 'No customer reviews were returned for this edition.'
@@ -479,7 +502,7 @@ export function BookReviewsModal({
               </ul>
             )}
 
-            {autoScanning ? (
+            {loading ? null : autoScanning ? (
               <div className="flex items-center justify-center gap-2 pt-1 text-xs text-stone-400">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
                 <span>Scanning more Audible reviews…</span>
@@ -507,7 +530,7 @@ export function BookReviewsModal({
       </div>
 
       <div className="flex items-center justify-between gap-3 border-t border-stone-800 px-5 py-3">
-        {meta?.sourceUrl ? (
+        {!isSwitchingProvider && meta?.sourceUrl ? (
           <a
             href={meta.sourceUrl}
             target="_blank"

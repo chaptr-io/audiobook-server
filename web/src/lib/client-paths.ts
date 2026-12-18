@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { LibrarySummary } from '../types/api';
+import { isNativeAndroid } from './native-bridge';
 
 export const PROTOCOL_SCHEME = 'library-folder';
 export const CLIENT_FOLDER_PREFS_STORAGE_KEY = 'library_client_folder_prefs_v1';
@@ -66,6 +67,24 @@ export function isWindowsClientPath(path: string): boolean {
     /^[A-Za-z]:/.test(trimmed) ||
     trimmed.includes('\\')
   );
+}
+
+/**
+ * Returns true when the current client OS/device is compatible with the given client path:
+ * - Mobile browsers and native Android WebView are never compatible.
+ * - Windows paths (drive letters, UNC, backslashes) require a Windows desktop client.
+ * - POSIX paths require a non-Windows desktop client (macOS, Linux, etc.).
+ */
+export function isCompatibleClientForPath(clientPath: string, userAgent?: string): boolean {
+  if (!clientPath.trim()) return false;
+  if (userAgent === undefined && isNativeAndroid()) return false;
+  const ua =
+    userAgent ??
+    (typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '');
+  if (!ua || isLikelyMobileDevice(ua)) return false;
+
+  const isWindowsClient = /\bWindows\b/i.test(ua);
+  return isWindowsClientPath(clientPath) ? isWindowsClient : !isWindowsClient;
 }
 
 export function normalizeServerRoot(raw: string): string {

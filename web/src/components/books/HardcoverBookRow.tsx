@@ -11,19 +11,85 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
-import type { HardcoverBookMapping } from '../../types/api';
+import type { BookHardcoverStatusResponse, HardcoverBookMapping } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { HardcoverMatchModal } from './HardcoverMatchModal';
+
+const HARDCOVER_ENABLED_STORAGE_PREFIX = 'audiobook:hardcover-enabled:';
+const lastKnownHardcoverEnabledByUser = new Map<string, boolean>();
+
+function readKnownHardcoverEnabled(userCacheKey: string): boolean {
+  const mem = lastKnownHardcoverEnabledByUser.get(userCacheKey);
+  if (mem !== undefined) return mem;
+  try {
+    const raw = window.localStorage.getItem(`${HARDCOVER_ENABLED_STORAGE_PREFIX}${userCacheKey}`);
+    if (raw === '1') {
+      lastKnownHardcoverEnabledByUser.set(userCacheKey, true);
+      return true;
+    }
+    if (raw === '0') {
+      lastKnownHardcoverEnabledByUser.set(userCacheKey, false);
+      return false;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function writeKnownHardcoverEnabled(userCacheKey: string, enabled: boolean): void {
+  lastKnownHardcoverEnabledByUser.set(userCacheKey, enabled);
+  try {
+    window.localStorage.setItem(
+      `${HARDCOVER_ENABLED_STORAGE_PREFIX}${userCacheKey}`,
+      enabled ? '1' : '0'
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearHardcoverEnabledCache(options?: { clearStorage?: boolean }): void {
+  lastKnownHardcoverEnabledByUser.clear();
+  if (options?.clearStorage !== false) {
+    try {
+      for (let i = window.localStorage.length - 1; i >= 0; i--) {
+        const key = window.localStorage.key(i);
+        if (key?.startsWith(HARDCOVER_ENABLED_STORAGE_PREFIX)) {
+          window.localStorage.removeItem(key);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
 
 interface HardcoverBookRowProps {
   bookId: string;
   bookTitle: string;
   bookAuthor: string | null;
+  userId?: string | null;
+  initialStatus?: BookHardcoverStatusResponse | null;
+  loadingDetail?: boolean;
+  onMappingChanged?: (mapping: HardcoverBookMapping | null) => void;
 }
 
-export function HardcoverBookRow({ bookId, bookTitle, bookAuthor }: HardcoverBookRowProps) {
-  const [enabled, setEnabled] = useState(false);
-  const [mapping, setMapping] = useState<HardcoverBookMapping | null>(null);
+export function HardcoverBookRow({
+  bookId,
+  bookTitle,
+  bookAuthor,
+  userId,
+  initialStatus,
+  loadingDetail = false,
+  onMappingChanged,
+}: HardcoverBookRowProps) {
+  const userCacheKey = userId ?? '__default__';
+  const [localStatus, setLocalStatus] = useState<{
+    bookId: string;
+    enabled: boolean;
+    mapping: HardcoverBookMapping | null;
+  } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -53,29 +119,79 @@ export function HardcoverBookRow({ bookId, bookTitle, bookAuthor }: HardcoverBoo
     returnFocusRef: menuTriggerRef,
   });
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.getBookHardcoverStatus(bookId);
-      setEnabled(res.enabled);
-      setMapping(res.mapping);
-    } catch {
-      setEnabled(false);
+  // Record known enabled state whenever initialStatus arrives from BookDetail
+  useEffect(() => {
+    if (initialStatus != null) {
+      writeKnownHardcoverEnabled(userCacheKey, initialStatus.enabled);
     }
-  }, [bookId]);
+  }, [initialStatus, userCacheKey]);
 
+  // Reset transient feedback/local overrides when switching books
   useEffect(() => {
     setFeedback(null);
-    void load();
-  }, [load]);
+    setLocalStatus((prev) => (prev?.bookId === bookId ? prev : null));
+  }, [bookId]);
 
-  if (!enabled) return null;
+  // Fallback fetch only when full detail is loaded without embedded hardcover status
+  // (e.g. offline cache or older server response)
+  useEffect(() => {
+    if (initialStatus != null || loadingDetail) return;
+    let active = true;
+    void api
+      .getBookHardcoverStatus(bookId)
+      .then((res) => {
+        if (!active) return;
+        writeKnownHardcoverEnabled(userCacheKey, res.enabled);
+        setLocalStatus({ bookId, enabled: res.enabled, mapping: res.mapping });
+      })
+      .catch(() => {
+        if (!active) return;
+        setLocalStatus({ bookId, enabled: false, mapping: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [bookId, initialStatus, loadingDetail, userCacheKey]);
+
+  const resolvedStatus =
+    localStatus?.bookId === bookId
+      ? localStatus
+      : initialStatus != null
+        ? { bookId, enabled: initialStatus.enabled, mapping: initialStatus.mapping }
+        : null;
+
+  const knownEnabled = readKnownHardcoverEnabled(userCacheKey);
+
+  if (!resolvedStatus) {
+    if (!knownEnabled) return null;
+    return (
+      <>
+        <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Hardcover</dt>
+        <dd className="min-w-0 text-stone-200">
+          <div className="flex h-6 min-w-0 items-center">
+            <span
+              aria-hidden="true"
+              className="inline-block h-4 w-28 animate-pulse rounded bg-stone-800/70"
+            />
+          </div>
+        </dd>
+      </>
+    );
+  }
+
+  if (!resolvedStatus.enabled) return null;
+
+  const mapping = resolvedStatus.mapping;
 
   const handleSyncNow = async () => {
     setSyncing(true);
     setFeedback(null);
     try {
       const res = await api.syncBookToHardcover(bookId);
-      if (res.mapping) setMapping(res.mapping);
+      if (res.mapping) {
+        setLocalStatus({ bookId, enabled: true, mapping: res.mapping });
+        onMappingChanged?.(res.mapping);
+      }
       setFeedback({
         type: res.status === 'failed' ? 'error' : 'ok',
         text: res.message,
@@ -95,7 +211,8 @@ export function HardcoverBookRow({ bookId, bookTitle, bookAuthor }: HardcoverBoo
     setFeedback(null);
     try {
       await api.unlinkBookHardcoverMatch(bookId);
-      setMapping(null);
+      setLocalStatus({ bookId, enabled: true, mapping: null });
+      onMappingChanged?.(null);
       setUnlinkModalOpen(false);
       setFeedback({ type: 'ok', text: 'Unlinked from Hardcover.' });
     } catch (err) {
@@ -262,7 +379,8 @@ export function HardcoverBookRow({ bookId, bookTitle, bookAuthor }: HardcoverBoo
         currentMapping={mapping}
         onClose={() => setMatchModalOpen(false)}
         onMatched={(updated, syncMessage) => {
-          setMapping(updated);
+          setLocalStatus({ bookId, enabled: true, mapping: updated });
+          onMappingChanged?.(updated);
           setFeedback({
             type: 'ok',
             text: syncMessage || 'Linked to Hardcover.',

@@ -4,24 +4,33 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
+import { type CoverAmbientPalette, primeCoverPaletteCache } from '../lib/cover-palette';
 import { STICKY_HEADER_SCROLL_FADE_PX } from '../lib/sticky-header-scroll';
+
+interface CoverAmbientEntry {
+  src: string | null;
+  palette: CoverAmbientPalette | null;
+}
 
 interface PageAmbientContextValue {
   coverSrc: string | null;
+  coverPalette: CoverAmbientPalette | null;
   enabled: boolean;
   intensity: number;
   size: number;
   position: number;
-  setCoverEntry: (id: symbol, src: string | null) => void;
+  setCoverEntry: (id: symbol, src: string | null, palette?: CoverAmbientPalette | null) => void;
   clearCoverEntry: (id: symbol) => void;
 }
 
 const PageAmbientContext = createContext<PageAmbientContextValue>({
   coverSrc: null,
+  coverPalette: null,
   enabled: false,
   intensity: 100,
   size: 100,
@@ -45,8 +54,11 @@ export function PageAmbientProvider({
   position = 0,
   children,
 }: PageAmbientProviderProps) {
-  const entriesRef = useRef<Map<symbol, string | null>>(new Map());
-  const [coverSrc, setCoverSrc] = useState<string | null>(null);
+  const entriesRef = useRef<Map<symbol, CoverAmbientEntry>>(new Map());
+  const [activeCover, setActiveCover] = useState<CoverAmbientEntry>({
+    src: null,
+    palette: null,
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -54,11 +66,15 @@ export function PageAmbientProvider({
     }
     const root = document.documentElement;
     let rafId: number | null = null;
+    let lastProgressStr: string | null = null;
     const apply = () => {
       rafId = null;
       const scrollY = window.scrollY;
       const progress = Math.max(0, Math.min(1, scrollY / STICKY_HEADER_SCROLL_FADE_PX));
-      root.style.setProperty('--ambient-scroll-progress', progress.toFixed(3));
+      const nextStr = progress.toFixed(3);
+      if (nextStr === lastProgressStr) return;
+      lastProgressStr = nextStr;
+      root.style.setProperty('--ambient-scroll-progress', nextStr);
     };
     const onScroll = () => {
       if (rafId === null) {
@@ -78,23 +94,36 @@ export function PageAmbientProvider({
   }, []);
 
   const recomputeActiveCover = useCallback(() => {
-    let latest: string | null = null;
-    for (const src of entriesRef.current.values()) {
-      if (src) {
-        latest = src;
+    let latest: CoverAmbientEntry = { src: null, palette: null };
+    for (const entry of entriesRef.current.values()) {
+      if (entry.src) {
+        latest = entry;
       }
     }
-    setCoverSrc((prev) => (prev === latest ? prev : latest));
+    setActiveCover((prev) =>
+      prev.src === latest.src && prev.palette === latest.palette ? prev : latest
+    );
   }, []);
 
   const setCoverEntry = useCallback(
-    (id: symbol, src: string | null) => {
-      const normalized = src && src.trim().length > 0 ? src : null;
+    (id: symbol, src: string | null, palette?: CoverAmbientPalette | null) => {
+      const normalizedSrc = src && src.trim().length > 0 ? src : null;
+      const normalizedPalette = normalizedSrc ? (palette ?? null) : null;
+      if (normalizedSrc && normalizedPalette) {
+        primeCoverPaletteCache(normalizedSrc, normalizedPalette);
+      }
       const existing = entriesRef.current.get(id);
-      if (existing === normalized && entriesRef.current.has(id)) return;
+      if (
+        existing &&
+        existing.src === normalizedSrc &&
+        existing.palette === normalizedPalette &&
+        entriesRef.current.has(id)
+      ) {
+        return;
+      }
       // Delete and re-insert so the most recently updated page wins during route transitions.
       entriesRef.current.delete(id);
-      entriesRef.current.set(id, normalized);
+      entriesRef.current.set(id, { src: normalizedSrc, palette: normalizedPalette });
       recomputeActiveCover();
     },
     [recomputeActiveCover]
@@ -110,7 +139,8 @@ export function PageAmbientProvider({
 
   const value = useMemo<PageAmbientContextValue>(
     () => ({
-      coverSrc,
+      coverSrc: activeCover.src,
+      coverPalette: activeCover.palette,
       enabled,
       intensity,
       size,
@@ -118,7 +148,7 @@ export function PageAmbientProvider({
       setCoverEntry,
       clearCoverEntry,
     }),
-    [coverSrc, enabled, intensity, size, position, setCoverEntry, clearCoverEntry]
+    [activeCover, enabled, intensity, size, position, setCoverEntry, clearCoverEntry]
   );
 
   return <PageAmbientContext.Provider value={value}>{children}</PageAmbientContext.Provider>;
@@ -126,15 +156,18 @@ export function PageAmbientProvider({
 
 export function usePageAmbientState(): {
   coverSrc: string | null;
+  coverPalette: CoverAmbientPalette | null;
   enabled: boolean;
   intensity: number;
   size: number;
   position: number;
   active: boolean;
 } {
-  const { coverSrc, enabled, intensity, size, position } = useContext(PageAmbientContext);
+  const { coverSrc, coverPalette, enabled, intensity, size, position } =
+    useContext(PageAmbientContext);
   return {
     coverSrc,
+    coverPalette,
     enabled,
     intensity,
     size,
@@ -143,23 +176,29 @@ export function usePageAmbientState(): {
   };
 }
 
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
 /**
- * Registers the current page's cover image URL for the top-of-page ambient
- * blur gradient backdrop. Automatically cleans up on unmount.
+ * Registers the current page's cover image URL (and optional server-precomputed
+ * palette) for the top-of-page ambient blur gradient backdrop. Uses layout effect
+ * so precomputed/cached palettes render on the same frame as page content.
  */
-export function usePageAmbientCover(coverSrc: string | null | undefined): void {
+export function usePageAmbientCover(
+  coverSrc: string | null | undefined,
+  precomputedPalette?: CoverAmbientPalette | null
+): void {
   const { setCoverEntry, clearCoverEntry } = useContext(PageAmbientContext);
   const idRef = useRef<symbol | null>(null);
   if (idRef.current === null) {
     idRef.current = Symbol('page-ambient-cover');
   }
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const id = idRef.current!;
-    setCoverEntry(id, coverSrc ?? null);
-  }, [coverSrc, setCoverEntry]);
+    setCoverEntry(id, coverSrc ?? null, precomputedPalette ?? null);
+  }, [coverSrc, precomputedPalette, setCoverEntry]);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const id = idRef.current!;
     return () => {
       clearCoverEntry(id);

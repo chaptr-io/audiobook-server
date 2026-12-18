@@ -265,8 +265,9 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
       {props.open && (
         <div
           ref={props.panelRef}
+          popover="manual"
           style={props.popoverStyle}
-          className="animate-popover-in absolute z-40 w-64 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 theme-popover-shadow backdrop-blur-xl"
+          className="animate-popover-in fixed z-40 m-0 w-64 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"
         >
           {isDownloading ? (
             <div className="space-y-2.5">

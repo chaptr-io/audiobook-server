@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import {
   addDaysToDateKey,
   computeStreaks,
+  createDateKeyFormatter,
+  createHourFormatter,
   resolveTimeZone,
   safeParseStringArray,
   weekdayLabelForDateKey,
@@ -53,5 +55,15 @@ describe('stats date-utils', () => {
     expect(safeParseStringArray('["Sci-Fi", "", 42, "Fantasy"]')).toEqual(['Sci-Fi', 'Fantasy']);
     expect(safeParseStringArray('not-json')).toEqual([]);
     expect(safeParseStringArray(null)).toEqual([]);
+  });
+
+  test('createDateKeyFormatter and createHourFormatter UTC fast path formats dates accurately', () => {
+    const toDateKey = createDateKeyFormatter('UTC');
+    const toHour = createHourFormatter('UTC');
+    const dt = new Date('2026-03-05T07:45:00.000Z');
+    expect(toDateKey(dt)).toBe('2026-03-05');
+    expect(toHour(dt)).toBe(7);
+    expect(toHour(new Date('2026-12-31T00:05:00.000Z'))).toBe(0);
+    expect(toHour(new Date('2026-12-31T23:59:59.000Z'))).toBe(23);
   });
 });

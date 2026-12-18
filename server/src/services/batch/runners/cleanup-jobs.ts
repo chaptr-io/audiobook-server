@@ -5,16 +5,21 @@ import { books, tracks } from '../../../db/schema';
 import { AUDIO_EXTENSIONS } from '../../../lib/audio-formats';
 import { invalidateCoverThumbnail } from '../../../lib/cover-thumbs';
 import {
-  isInsideRoot,
+  hasAnyPathInsideRoot,
   isStrictlyInsideRoot,
   resolveCoverPath,
   resolvePathInsideRoot,
+  sortResolvedPaths,
 } from '../../../lib/path-safety';
 import { isStandaloneFileBook } from '../../../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../../../lib/sidecar';
 import type { BatchJobItemResult, BatchJobState } from '../../events';
 import { deleteInboxItems, type InboxDeleteItemInput } from '../../inbox';
-import { getBookRootDir, getTrackRootDir } from '../../libraries';
+import {
+  loadLibraryFolderRootMap,
+  resolveBookRootDirFromMap,
+  resolveTrackRootDirFromMap,
+} from '../../libraries';
 import { archiveBooksUserData } from '../../progress-archive';
 import {
   emptyRecycleBin,
@@ -78,8 +83,44 @@ export function startBatchDeleteJob(
         }
 
         const selectedSet = new Set(targetBooks.map((b) => b.id));
-        const allBooksInDb = mode === 'delete_files' ? host.db.select().from(books).all() : [];
-        const nonSelectedBooks = allBooksInDb.filter((b) => !selectedSet.has(b.id));
+        const folderRootMap =
+          mode === 'delete_files' || mode === 'recycle_bin'
+            ? loadLibraryFolderRootMap(host.db)
+            : new Map<string, string>();
+        const bookFolderIdByBookId = new Map<string, string | null>(
+          targetBooks.map((b) => [b.id, b.folderId])
+        );
+        const sortedNonSelectedPaths =
+          mode === 'delete_files' || mode === 'recycle_bin'
+            ? sortResolvedPaths(
+                (mode === 'recycle_bin'
+                  ? host.db
+                      .select({
+                        id: books.id,
+                        folderId: books.folderId,
+                        relativePath: books.relativePath,
+                      })
+                      .from(books)
+                      .where(isNull(books.trashedAt))
+                      .all()
+                  : host.db
+                      .select({
+                        id: books.id,
+                        folderId: books.folderId,
+                        relativePath: books.relativePath,
+                      })
+                      .from(books)
+                      .all()
+                )
+                  .filter((b) => !selectedSet.has(b.id))
+                  .map((other) => {
+                    const otherRoot = resolve(
+                      resolveBookRootDirFromMap(folderRootMap, host.config, other)
+                    );
+                    return resolve(otherRoot, other.relativePath);
+                  })
+              )
+            : [];
 
         let cancelled = false;
         for (let i = 0; i < targetBooks.length; i++) {
@@ -113,7 +154,11 @@ export function startBatchDeleteJob(
                 },
                 [book.id],
                 options.actorUserId ?? null,
-                options.actorUsername ?? null
+                options.actorUsername ?? null,
+                {
+                  folderRootMap,
+                  sortedOtherActiveBookPaths: sortedNonSelectedPaths,
+                }
               );
               itemResult = {
                 bookId: book.id,
@@ -124,7 +169,9 @@ export function startBatchDeleteJob(
             } else {
               const warnings: string[] = [];
               if (mode === 'delete_files') {
-                const rootDir = resolve(getBookRootDir(host.db, host.config, book));
+                const rootDir = resolve(
+                  resolveBookRootDirFromMap(folderRootMap, host.config, book)
+                );
                 const absBookPath = resolvePathInsideRoot(rootDir, book.relativePath, {
                   strict: true,
                 });
@@ -146,11 +193,10 @@ export function startBatchDeleteJob(
                       }
                     }
                   } else {
-                    const hasNestedOtherBook = nonSelectedBooks.some((other) => {
-                      const otherRoot = resolve(getBookRootDir(host.db, host.config, other));
-                      const otherAbs = resolve(otherRoot, other.relativePath);
-                      return isInsideRoot(absBookPath, otherAbs);
-                    });
+                    const hasNestedOtherBook = hasAnyPathInsideRoot(
+                      sortedNonSelectedPaths,
+                      absBookPath
+                    );
                     if (hasNestedOtherBook) {
                       const bookTracks = host.db
                         .select()
@@ -158,7 +204,14 @@ export function startBatchDeleteJob(
                         .where(eq(tracks.bookId, book.id))
                         .all();
                       for (const t of bookTracks) {
-                        const trackRoot = resolve(getTrackRootDir(host.db, host.config, t));
+                        const trackRoot = resolve(
+                          resolveTrackRootDirFromMap(
+                            folderRootMap,
+                            bookFolderIdByBookId,
+                            host.config,
+                            t
+                          )
+                        );
                         const trackAbs = resolve(trackRoot, t.relativePath);
                         if (
                           isStrictlyInsideRoot(trackRoot, trackAbs) &&

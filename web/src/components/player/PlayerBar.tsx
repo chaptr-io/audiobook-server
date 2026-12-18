@@ -24,6 +24,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -47,6 +48,7 @@ import { useLongPress } from '../../lib/useLongPress';
 import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import { BookCover } from '../library/BookCover';
+import { Modal } from '../ui/Modal';
 import { AudioBoostEqPanel } from './controls/AudioBoostEqPanel';
 import { PlayerDownloadChip } from './controls/PlayerDownloadChip';
 import { SleepTimerPanel } from './controls/SleepTimerPanel';
@@ -59,6 +61,7 @@ import {
   isMobilePlayerExpandedState,
   withoutMobilePlayerExpandedState,
 } from './player-bar-utils';
+import { PLAYER_MODAL_PANEL_CLASS, type PlayerModalTab } from './PlayerModalTabs';
 import { useLongSkipFeedback } from './useLongSkipFeedback';
 import { usePlayerScrubber } from './usePlayerScrubber';
 
@@ -141,19 +144,6 @@ function ConnectedChaptersModal({
   return <ChaptersModal {...props} activeChapterId={activeChapterId} />;
 }
 
-function ConnectedBookmarksModal(
-  props: Omit<ComponentProps<typeof BookmarksModal>, 'currentOverallTime' | 'activeChapterTitle'>
-) {
-  const { scrubber, activeTimelineChapter } = usePlayerScrubber();
-  return (
-    <BookmarksModal
-      {...props}
-      currentOverallTime={scrubber.overallTime}
-      activeChapterTitle={activeTimelineChapter?.title ?? null}
-    />
-  );
-}
-
 function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   const { user } = useAuth();
   const canDownload = canUserDownload(user);
@@ -217,6 +207,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     }
   }, [showHistoryModal, player.refreshPlaybackHistory]);
   const [activeModal, setActiveModal] = useState<ActivePlayerModal>(null);
+  const [bookmarksBusy, setBookmarksBusy] = useState(false);
 
   const speedContainerRef = useRef<HTMLDivElement | null>(null);
   const speedPanelRef = useRef<HTMLDivElement | null>(null);
@@ -234,6 +225,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     align: 'right',
     side: 'top',
     offset: 8,
+    topLayer: true,
   });
 
   const audioPopoverStyle = usePopoverPosition({
@@ -243,6 +235,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     align: 'right',
     side: 'top',
     offset: 8,
+    topLayer: true,
   });
 
   const sleepPopoverStyle = usePopoverPosition({
@@ -252,6 +245,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     align: 'right',
     side: 'top',
     offset: 8,
+    topLayer: true,
   });
 
   const downloadPopoverStyle = usePopoverPosition({
@@ -261,6 +255,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     align: 'left',
     side: 'top',
     offset: 8,
+    topLayer: true,
   });
 
   useEffect(() => {
@@ -346,27 +341,31 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
         ? 'track'
         : 'none';
   const modalChapterHeading = modalChapterSource === 'track' ? 'Tracks' : 'Chapters';
-  const modalChapters =
-    timeline.chapters.length > 0
-      ? timeline.chapters
-      : book.tracks.map((t, idx) => {
-          const dur = Math.max(0, t.durationSec || 0);
-          const bookStartSec = timeline.trackOffsets[idx] ?? 0;
-          const label = t.title?.trim() || t.filename.replace(/\.[^.]+$/, '') || `Track ${idx + 1}`;
-          return {
-            id: `track:${t.id}`,
-            index: idx,
-            title: label,
-            trackId: t.id,
-            trackIndex: idx,
-            trackStartSec: 0,
-            trackEndSec: dur,
-            bookStartSec,
-            bookEndSec: bookStartSec + dur,
-            durationSec: dur,
-            source: 'track' as const,
-          };
-        });
+  const modalChapters = useMemo(
+    () =>
+      timeline.chapters.length > 0
+        ? timeline.chapters
+        : book.tracks.map((t, idx) => {
+            const dur = Math.max(0, t.durationSec || 0);
+            const bookStartSec = timeline.trackOffsets[idx] ?? 0;
+            const label =
+              t.title?.trim() || t.filename.replace(/\.[^.]+$/, '') || `Track ${idx + 1}`;
+            return {
+              id: `track:${t.id}`,
+              index: idx,
+              title: label,
+              trackId: t.id,
+              trackIndex: idx,
+              trackStartSec: 0,
+              trackEndSec: dur,
+              bookStartSec,
+              bookEndSec: bookStartSec + dur,
+              durationSec: dur,
+              source: 'track' as const,
+            };
+          }),
+    [book.tracks, timeline.chapters, timeline.trackOffsets]
+  );
   const prevLabel =
     timeline.chapterSource === 'track'
       ? 'Previous track (or restart)'
@@ -386,6 +385,44 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     setShowHistoryModal(false);
     setActiveModal((prev) => (prev === modal ? null : modal));
   };
+
+  const activeTabbedModal: PlayerModalTab | null = showHistoryModal
+    ? 'history'
+    : activeModal === 'chapters' && hasChaptersOrTracks
+      ? 'chapters'
+      : activeModal === 'bookmarks'
+        ? 'bookmarks'
+        : null;
+
+  useEffect(() => {
+    if (!activeTabbedModal) return;
+    if (hasChaptersOrTracks) void loadChaptersModal();
+    void loadBookmarksModal();
+    void loadPlaybackHistoryModal();
+  }, [activeTabbedModal, hasChaptersOrTracks]);
+
+  const handleSwitchTabbedModal = useCallback((tab: PlayerModalTab) => {
+    if (tab === 'history') {
+      setActiveModal(null);
+      setShowHistoryModal(true);
+    } else {
+      setShowHistoryModal(false);
+      setActiveModal(tab);
+    }
+  }, []);
+
+  const handleCloseTabbedModal = useCallback(() => {
+    setShowHistoryModal(false);
+    setActiveModal(null);
+    setBookmarksBusy(false);
+  }, []);
+
+  const tabbedModalAriaLabel =
+    activeTabbedModal === 'chapters'
+      ? modalChapterHeading
+      : activeTabbedModal === 'bookmarks'
+        ? 'Bookmarks'
+        : 'Playback position history';
 
   const useMobileDockPortal = !isDesktop && mobileDockSlot !== undefined;
 
@@ -607,8 +644,9 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     {showSpeedMenu && (
                       <div
                         ref={speedPanelRef}
+                        popover="manual"
                         style={speedPopoverStyle}
-                        className="ambient-glass-popover animate-popover-in absolute z-40 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 theme-popover-shadow backdrop-blur-xl"
+                        className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"
                       >
                         <SpeedControlPanel
                           variant="desktop"
@@ -616,7 +654,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                           defaultPlaybackRate={player.defaultPlaybackRate}
                           hasBookRateOverride={player.hasBookRateOverride}
                           onChangeRate={player.setPlaybackRate}
-                          onApplyAsDefault={player.applyCurrentRateAsDefault}
                           onResetToDefault={player.resetBookRateToDefault}
                         />
                       </div>
@@ -655,8 +692,9 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     {showAudioMenu && (
                       <div
                         ref={audioPanelRef}
+                        popover="manual"
                         style={audioPopoverStyle}
-                        className="ambient-glass-popover animate-popover-in absolute z-40 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 theme-popover-shadow backdrop-blur-xl"
+                        className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"
                       >
                         <AudioBoostEqPanel
                           variant="desktop"
@@ -677,12 +715,9 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                           onResetBookAutoNormalizeToDefault={player.resetBookAutoNormalizeToDefault}
                           onResetBookDrcToDefault={player.resetBookDrcToDefault}
                           onSetVolumeBoostDb={player.setVolumeBoostDb}
-                          onApplyCurrentBoostAsDefault={player.applyCurrentBoostAsDefault}
                           onResetBookBoostToDefault={player.resetBookBoostToDefault}
                           onSelectEqPreset={player.setEqPreset}
                           onChangeEqBand={player.setEqBand}
-                          onResetEq={player.resetEq}
-                          onApplyCurrentEqAsDefault={player.applyCurrentEqAsDefault}
                           onResetBookEqToDefault={player.resetBookEqToDefault}
                         />
                       </div>
@@ -724,8 +759,9 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     {showSleepMenu && (
                       <div
                         ref={sleepPanelRef}
+                        popover="manual"
                         style={sleepPopoverStyle}
-                        className="ambient-glass-popover animate-popover-in absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 theme-popover-shadow backdrop-blur-xl"
+                        className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 text-stone-100 theme-popover-shadow backdrop-blur-xl"
                       >
                         <SleepTimerPanel
                           variant="desktop"
@@ -849,7 +885,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     aria-label="Volume"
                     className="audio-range w-20"
                     style={{
-                      background: `linear-gradient(to right, var(--color-stone-300, #d6d3d1) ${(player.muted ? 0 : player.volume) * 100}%, var(--color-stone-800, #292524) ${(player.muted ? 0 : player.volume) * 100}%)`,
+                      background: `linear-gradient(to right, var(--color-amber-500, #f59e0b) ${(player.muted ? 0 : player.volume) * 100}%, var(--color-stone-800, #292524) ${(player.muted ? 0 : player.volume) * 100}%)`,
                       height: '5px',
                       borderRadius: '9999px',
                     }}
@@ -906,7 +942,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     type="button"
                     onClick={() => void player.togglePlay()}
                     aria-label={player.isPlaying ? 'Pause' : 'Play'}
-                    className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 transition hover:scale-105 hover:bg-amber-400"
+                    className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 transition hover:bg-amber-400 active:scale-[0.97]"
                   >
                     {player.isBuffering ? (
                       <Loader2 className="h-5 w-5 animate-spin" />
@@ -990,71 +1026,73 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
           )}
       </Suspense>
 
+      {activeTabbedModal && (
+        <Modal
+          onClose={handleCloseTabbedModal}
+          disableClose={activeTabbedModal === 'bookmarks' && bookmarksBusy}
+          closeOnEscape={activeTabbedModal !== 'bookmarks'}
+          ariaLabel={tabbedModalAriaLabel}
+          panelClassName={PLAYER_MODAL_PANEL_CLASS}
+        >
+          <Suspense
+            fallback={
+              <div className="flex min-h-48 flex-1 items-center justify-center">
+                <Loader2 className="h-5 w-5 animate-spin text-stone-400" />
+              </div>
+            }
+          >
+            {activeTabbedModal === 'chapters' && (
+              <ConnectedChaptersModal
+                embedded
+                bookTitle={book.title}
+                chapters={modalChapters}
+                chapterSource={modalChapterSource}
+                currentTrackId={currentTrack.id}
+                isPlaying={player.isPlaying}
+                onSelectChapter={(ch) => void player.selectTimelineChapter(ch, true)}
+                onSwitchTab={handleSwitchTabbedModal}
+                onClose={handleCloseTabbedModal}
+              />
+            )}
+
+            {activeTabbedModal === 'bookmarks' && (
+              <BookmarksModal
+                embedded
+                bookTitle={book.title}
+                bookmarks={player.bookmarks}
+                timeline={timeline}
+                showChaptersTab={hasChaptersOrTracks}
+                chapterLabel={modalChapterHeading}
+                onBusyChange={setBookmarksBusy}
+                onSwitchTab={handleSwitchTabbedModal}
+                onCreateBookmark={(title) => player.createBookmark(title)}
+                onUpdateBookmark={(id, title) => player.updateBookmark(id, title)}
+                onDeleteBookmark={(id) => player.deleteBookmark(id)}
+                onJumpToBookmark={(bm) => void player.jumpToBookmark(bm, true)}
+                onClose={handleCloseTabbedModal}
+              />
+            )}
+
+            {activeTabbedModal === 'history' && (
+              <PlaybackHistoryModal
+                embedded
+                isOpen
+                bookTitle={book.title}
+                entries={player.playbackHistory}
+                showChaptersTab={hasChaptersOrTracks}
+                chapterLabel={modalChapterHeading}
+                onSwitchTab={handleSwitchTabbedModal}
+                onClose={handleCloseTabbedModal}
+                onJump={player.jumpToHistoryEntry}
+                onClear={player.clearPlaybackHistoryForBook}
+              />
+            )}
+          </Suspense>
+        </Modal>
+      )}
+
       <Suspense fallback={null}>
         {/* Player Modals */}
-        {activeModal === 'chapters' && hasChaptersOrTracks && (
-          <ConnectedChaptersModal
-            bookTitle={book.title}
-            chapters={modalChapters}
-            chapterSource={modalChapterSource}
-            currentTrackId={currentTrack.id}
-            isPlaying={player.isPlaying}
-            onSelectChapter={(ch) => void player.selectTimelineChapter(ch, true)}
-            onSwitchTab={(tab) => {
-              if (tab === 'history') {
-                setActiveModal(null);
-                setShowHistoryModal(true);
-              } else {
-                setShowHistoryModal(false);
-                setActiveModal(tab);
-              }
-            }}
-            onClose={() => setActiveModal(null)}
-          />
-        )}
-
-        {activeModal === 'bookmarks' && (
-          <ConnectedBookmarksModal
-            bookTitle={book.title}
-            bookmarks={player.bookmarks}
-            timeline={timeline}
-            showChaptersTab={hasChaptersOrTracks}
-            chapterLabel={modalChapterHeading}
-            onSwitchTab={(tab) => {
-              if (tab === 'history') {
-                setActiveModal(null);
-                setShowHistoryModal(true);
-              } else {
-                setShowHistoryModal(false);
-                setActiveModal(tab);
-              }
-            }}
-            onCreateBookmark={(title) => player.createBookmark(title)}
-            onUpdateBookmark={(id, title) => player.updateBookmark(id, title)}
-            onDeleteBookmark={(id) => player.deleteBookmark(id)}
-            onJumpToBookmark={(bm) => void player.jumpToBookmark(bm, true)}
-            onClose={() => setActiveModal(null)}
-          />
-        )}
-
-        {showHistoryModal && (
-          <PlaybackHistoryModal
-            isOpen
-            bookTitle={book.title}
-            entries={player.playbackHistory}
-            showChaptersTab={hasChaptersOrTracks}
-            chapterLabel={modalChapterHeading}
-            onSwitchTab={(tab) => {
-              if (tab === 'history') return;
-              setShowHistoryModal(false);
-              setActiveModal(tab);
-            }}
-            onClose={() => setShowHistoryModal(false)}
-            onJump={player.jumpToHistoryEntry}
-            onClear={player.clearPlaybackHistoryForBook}
-          />
-        )}
-
         {activeModal === 'settings' && <PlayerSettingsModal onClose={() => setActiveModal(null)} />}
         {activeModal === 'file-info' && (
           <FileInfoModal

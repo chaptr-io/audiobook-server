@@ -6,7 +6,6 @@ import type {
   SleepTimerKind,
   TonePreset,
 } from '../types/api';
-import type { AppIconId } from './app-icons';
 import type { ThemeStyleOverride } from './theme-style';
 import type { SavedCustomVisualTheme, VisualThemeId } from './themes';
 
@@ -79,7 +78,6 @@ export interface PlayerPreferencesPatch {
   customThemes?: SavedCustomVisualTheme[];
   favoriteThemes?: VisualThemeId[];
   themeStyle?: ThemeStyleOverride;
-  appIcon?: AppIconId;
   customSearchLinks?: CustomSearchLink[];
   searchAllLibraries?: boolean;
   homeLayout?: HomeSectionItem[] | null;

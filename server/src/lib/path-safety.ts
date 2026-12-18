@@ -57,6 +57,54 @@ export function isInsideAnyRoot(roots: Iterable<string>, targetPath: string): bo
   return false;
 }
 
+function lowerBoundStrings(sorted: readonly string[], target: string): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sorted[mid]! < target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+/**
+ * Normalizes and sorts an iterable of absolute paths in standard lexicographical order
+ * for O(log N) prefix queries via `hasAnyPathInsideRoot`.
+ */
+export function sortResolvedPaths(paths: Iterable<string>): string[] {
+  const result: string[] = [];
+  for (const p of paths) {
+    if (!hasNullByte(p)) {
+      result.push(resolve(p));
+    }
+  }
+  result.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return result;
+}
+
+/**
+ * Returns true if any path in `sortedResolvedPaths` (produced by `sortResolvedPaths`)
+ * equals `rootDir` or is nested inside `rootDir`. Runs in O(log N).
+ */
+export function hasAnyPathInsideRoot(
+  sortedResolvedPaths: readonly string[],
+  rootDir: string
+): boolean {
+  if (sortedResolvedPaths.length === 0 || hasNullByte(rootDir)) return false;
+  const root = resolve(rootDir);
+  const exactIdx = lowerBoundStrings(sortedResolvedPaths, root);
+  if (exactIdx < sortedResolvedPaths.length && sortedResolvedPaths[exactIdx] === root) {
+    return true;
+  }
+  const prefix = rootPrefix(root);
+  const childIdx = lowerBoundStrings(sortedResolvedPaths, prefix);
+  return childIdx < sortedResolvedPaths.length && sortedResolvedPaths[childIdx]!.startsWith(prefix);
+}
+
 /**
  * Verify that `targetPath` is lexically inside one of `roots` AND that its symlink-resolved
  * realpath (or nearest existing ancestor's realpath for non-existent targets) stays inside

@@ -198,7 +198,6 @@ export function OrganizeFilesPage({
   const [expandedTrackBookIds, setExpandedTrackBookIds] = useState<Set<string>>(() => new Set());
 
   const [editingMetadataBook, setEditingMetadataBook] = useState<QuickEditBookTarget | null>(null);
-  const [pinningBookId, setPinningBookId] = useState<string | null>(null);
 
   const hasLoadedOnceRef = useRef(false);
   const prevMovableIdsRef = useRef<Set<string>>(new Set());
@@ -315,7 +314,6 @@ export function OrganizeFilesPage({
       const pickDefaultTab = (): PreviewFilter => {
         if (result.willMoveCount > 0) return 'changes';
         if (result.conflictCount + result.skippedCount > 0) return 'conflicts';
-        if (result.pinnedCount > 0 && result.totalBooks === result.pinnedCount) return 'pinned';
         return 'unchanged';
       };
 
@@ -323,12 +321,9 @@ export function OrganizeFilesPage({
         hasLoadedOnceRef.current = true;
         setFilter(pickDefaultTab());
       } else {
-        // Keep current tab unless it just became empty (e.g., resolved last conflict or pinned last book)
+        // Keep current tab unless it just became empty (e.g., resolved last conflict)
         setFilter((cur) => {
           if (cur === 'conflicts' && result.conflictCount + result.skippedCount === 0) {
-            return pickDefaultTab();
-          }
-          if (cur === 'pinned' && result.pinnedCount === 0) {
             return pickDefaultTab();
           }
           if (cur === 'unchanged' && result.unchangedCount === 0) {
@@ -467,7 +462,6 @@ export function OrganizeFilesPage({
     );
     let willMoveCount = 0;
     let unchangedCount = 0;
-    let pinnedCount = 0;
     let conflictCount = 0;
     let skippedCount = 0;
     let totalTrackRenames = 0;
@@ -476,7 +470,6 @@ export function OrganizeFilesPage({
         willMoveCount += 1;
         totalTrackRenames += item.trackRenameCount;
       } else if (item.status === 'unchanged') unchangedCount += 1;
-      else if (item.status === 'pinned') pinnedCount += 1;
       else if (item.status === 'conflict') conflictCount += 1;
       else if (item.status === 'skipped') skippedCount += 1;
     }
@@ -486,7 +479,6 @@ export function OrganizeFilesPage({
       totalBooks: items.length,
       willMoveCount,
       unchangedCount,
-      pinnedCount,
       conflictCount,
       skippedCount,
       totalTrackRenames,
@@ -526,7 +518,6 @@ export function OrganizeFilesPage({
       if (filter === 'conflicts' && item.status !== 'conflict' && item.status !== 'skipped') {
         return false;
       }
-      if (filter === 'pinned' && item.status !== 'pinned') return false;
       if (filter === 'unchanged' && item.status !== 'unchanged') return false;
       if (!q) return true;
       return (
@@ -616,20 +607,6 @@ export function OrganizeFilesPage({
     },
     [totalPages]
   );
-
-  const handleTogglePin = async (item: OrganizeBookPlanItem, nextPinned: boolean) => {
-    setPinningBookId(item.bookId);
-    setError(null);
-    try {
-      await api.setOrganizePathPinned(item.bookId, nextPinned);
-      onBooksChanged?.();
-      await loadPreview();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to update pinned path status');
-    } finally {
-      setPinningBookId(null);
-    }
-  };
 
   const toggleBookChecked = (bookId: string) => {
     setCheckedBookIds((prev) => {
@@ -855,23 +832,9 @@ export function OrganizeFilesPage({
                     Everything is already organized
                   </p>
                   <p className="max-w-sm text-xs text-stone-400">
-                    {plan.pinnedCount > 0 ? (
-                      <>
-                        {plan.unchangedCount}{' '}
-                        {plan.unchangedCount === 1 ? 'book matches' : 'books match'} the library
-                        schema and {plan.pinnedCount}{' '}
-                        {plan.pinnedCount === 1
-                          ? 'has a pinned custom path'
-                          : 'have pinned custom paths'}
-                        .
-                      </>
-                    ) : (
-                      <>
-                        All {plan.unchangedCount}{' '}
-                        {plan.unchangedCount === 1 ? 'audiobook matches' : 'audiobooks match'} this
-                        library&apos;s organization schema.
-                      </>
-                    )}
+                    All {plan.unchangedCount}{' '}
+                    {plan.unchangedCount === 1 ? 'audiobook matches' : 'audiobooks match'} this
+                    library&apos;s organization schema.
                   </p>
                 </>
               ) : (
@@ -953,13 +916,11 @@ export function OrganizeFilesPage({
                   item={item}
                   isChecked={item.status === 'move' && checkedBookIds.has(item.bookId)}
                   tracksExpanded={expandedTrackBookIds.has(item.bookId)}
-                  isPinning={pinningBookId === item.bookId}
                   loading={loading}
                   starting={starting}
                   libraryNameById={libraryNameById}
                   onToggleChecked={toggleBookChecked}
                   onToggleTracksExpanded={toggleTracksExpanded}
-                  onTogglePin={handleTogglePin}
                   onEditMetadata={handleEditMetadata}
                   onOpenConflictBook={handleOpenConflictBook}
                 />

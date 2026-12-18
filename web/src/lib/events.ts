@@ -19,6 +19,7 @@ const DEFAULT_HEARTBEAT_TIMEOUT_MS = 35_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 15_000;
 const DEFAULT_INITIAL_BACKOFF_MS = 2_000;
 const DEFAULT_MAX_BACKOFF_MS = 30_000;
+const DEFAULT_HIDDEN_CLOSE_GRACE_MS = 15_000;
 const STALE_COOKIE_REFRESH_MAX_AGE_MS = 10_000;
 
 export function requestServerEventsReconnect(): void {
@@ -31,6 +32,7 @@ export interface SubscribeServerEventsOptions {
   connectTimeoutMs?: number;
   initialBackoffMs?: number;
   maxBackoffMs?: number;
+  hiddenCloseGraceMs?: number;
   ensureFreshSession?: (maxAgeMs?: number) => Promise<'ok' | 'unauthorized' | 'transient_error'>;
   eventSourceFactory?: (url: string, init: EventSourceInit) => EventSource;
 }
@@ -99,6 +101,7 @@ export function subscribeServerEvents(
   const connectTimeoutMs = options?.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
   const initialBackoffMs = options?.initialBackoffMs ?? DEFAULT_INITIAL_BACKOFF_MS;
   const maxBackoffMs = options?.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
+  const hiddenCloseGraceMs = options?.hiddenCloseGraceMs ?? DEFAULT_HIDDEN_CLOSE_GRACE_MS;
   const ensureFresh = options?.ensureFreshSession ?? ensureFreshSessionDetailed;
   const createEventSource =
     options?.eventSourceFactory ?? ((url, init) => new EventSource(url, init));
@@ -107,6 +110,7 @@ export function subscribeServerEvents(
   let source: EventSource | null = null;
   let reconnectTimer: number | null = null;
   let watchdogTimer: number | null = null;
+  let hiddenCloseTimer: number | null = null;
   let connectSeq = 0;
   let connectedThisAttempt = false;
   let forceRefreshNextConnect = false;
@@ -125,6 +129,13 @@ export function subscribeServerEvents(
     if (watchdogTimer !== null) {
       window.clearTimeout(watchdogTimer);
       watchdogTimer = null;
+    }
+  };
+
+  const clearHiddenClose = () => {
+    if (hiddenCloseTimer !== null) {
+      window.clearTimeout(hiddenCloseTimer);
+      hiddenCloseTimer = null;
     }
   };
 
@@ -373,9 +384,25 @@ export function subscribeServerEvents(
   const onVisibilityChange = () => {
     if (disposed) return;
     if (document.visibilityState === 'hidden') {
-      connectSeq++;
-      closeSource();
+      if (hiddenCloseGraceMs <= 0) {
+        clearHiddenClose();
+        connectSeq++;
+        closeSource();
+      } else if (hiddenCloseTimer === null) {
+        hiddenCloseTimer = window.setTimeout(() => {
+          hiddenCloseTimer = null;
+          if (disposed || document.visibilityState !== 'hidden') return;
+          connectSeq++;
+          closeSource();
+        }, hiddenCloseGraceMs);
+      }
     } else if (document.visibilityState === 'visible') {
+      clearHiddenClose();
+      if (source && connectedThisAttempt) {
+        // Brief tab switch returned within grace period while stream stayed healthy;
+        // avoid tearing down SSE or firing a full cache-wipe reconnect storm.
+        return;
+      }
       backoffMs = initialBackoffMs;
       void connect(true);
     }
@@ -383,12 +410,14 @@ export function subscribeServerEvents(
 
   const onOnline = () => {
     if (disposed || document.visibilityState !== 'visible') return;
+    clearHiddenClose();
     backoffMs = initialBackoffMs;
     void connect(true);
   };
 
   const onOffline = () => {
     if (disposed) return;
+    clearHiddenClose();
     connectSeq++;
     closeSource();
   };
@@ -414,6 +443,7 @@ export function subscribeServerEvents(
   return () => {
     disposed = true;
     connectSeq++;
+    clearHiddenClose();
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('online', onOnline);
     window.removeEventListener('offline', onOffline);

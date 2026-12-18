@@ -56,14 +56,21 @@ export type ActivePlayerModal =
   | 'file-info'
   | null;
 
-function MobileSheetSleepIcon({ kind }: { kind: SleepTimerMode['kind'] }) {
+function MobileSheetSleepCountdown() {
   const { sleepRemainingSec } = usePlayerTime();
-  if (kind === 'minutes' && sleepRemainingSec !== null) {
-    return (
-      <span className="font-mono text-xs font-semibold tabular-nums">
-        {formatClock(sleepRemainingSec)}
-      </span>
-    );
+  if (sleepRemainingSec === null) {
+    return <Moon className="h-[18px] w-[18px]" />;
+  }
+  return (
+    <span className="font-mono text-xs font-semibold tabular-nums">
+      {formatClock(sleepRemainingSec)}
+    </span>
+  );
+}
+
+function MobileSheetSleepIcon({ kind, active }: { kind: SleepTimerMode['kind']; active: boolean }) {
+  if (kind === 'minutes') {
+    return active ? <MobileSheetSleepCountdown /> : <Moon className="h-[18px] w-[18px]" />;
   }
   if (kind === 'end_of_chapter') {
     return <span className="font-mono text-[11px] font-semibold">End</span>;
@@ -229,30 +236,33 @@ function MobileNowPlayingSheetImpl({
         size: 'thumb',
       })
     : null;
-  const [ambientPalette, setAmbientPalette] = useState<CoverAmbientPalette | null>(() =>
-    getCachedCoverPalette(ambientCoverSrc)
-  );
+  const [asyncAmbientPalette, setAsyncAmbientPalette] = useState<{
+    src: string;
+    palette: CoverAmbientPalette;
+  } | null>(null);
+  const syncAmbientPalette = ambientCoverSrc
+    ? (book?.coverPalette ?? getCachedCoverPalette(ambientCoverSrc))
+    : null;
+  const ambientPalette =
+    syncAmbientPalette ??
+    (ambientCoverSrc && asyncAmbientPalette?.src === ambientCoverSrc
+      ? asyncAmbientPalette.palette
+      : null);
 
   useEffect(() => {
-    if (!ambientCoverSrc) {
-      setAmbientPalette(null);
-      return;
-    }
-    const cached = getCachedCoverPalette(ambientCoverSrc);
-    if (cached) {
-      setAmbientPalette(cached);
+    if (!ambientCoverSrc || syncAmbientPalette) {
       return;
     }
     let active = true;
     void extractCoverPaletteFromUrl(ambientCoverSrc).then((extracted) => {
       if (active) {
-        setAmbientPalette(extracted);
+        setAsyncAmbientPalette({ src: ambientCoverSrc, palette: extracted });
       }
     });
     return () => {
       active = false;
     };
-  }, [ambientCoverSrc]);
+  }, [ambientCoverSrc, syncAmbientPalette]);
 
   useEffect(() => {
     if (open && ambientPalette) {
@@ -597,6 +607,7 @@ function MobileNowPlayingSheetImpl({
             {/* Scrubber & Transport */}
             <div ref={controlsRef} className="shrink-0">
               <MobileSheetTransport
+                active={open}
                 hasChapters={hasChapters}
                 chapterHeading={chapterHeading}
                 prevLabel={prevLabel}
@@ -668,7 +679,7 @@ function MobileNowPlayingSheetImpl({
                     }`}
                   >
                     <span className="flex h-5 items-center justify-center">
-                      <MobileSheetSleepIcon kind={player.sleepTimer.kind} />
+                      <MobileSheetSleepIcon kind={player.sleepTimer.kind} active={open} />
                     </span>
                     <span
                       className={`text-[10px] leading-tight ${
@@ -814,7 +825,6 @@ function MobileNowPlayingSheetImpl({
                   defaultPlaybackRate={player.defaultPlaybackRate}
                   hasBookRateOverride={player.hasBookRateOverride}
                   onChangeRate={player.setPlaybackRate}
-                  onApplyAsDefault={player.applyCurrentRateAsDefault}
                   onResetToDefault={player.resetBookRateToDefault}
                 />
               )}
@@ -840,12 +850,9 @@ function MobileNowPlayingSheetImpl({
                     onResetBookAutoNormalizeToDefault={player.resetBookAutoNormalizeToDefault}
                     onResetBookDrcToDefault={player.resetBookDrcToDefault}
                     onSetVolumeBoostDb={player.setVolumeBoostDb}
-                    onApplyCurrentBoostAsDefault={player.applyCurrentBoostAsDefault}
                     onResetBookBoostToDefault={player.resetBookBoostToDefault}
                     onSelectEqPreset={player.setEqPreset}
                     onChangeEqBand={player.setEqBand}
-                    onResetEq={player.resetEq}
-                    onApplyCurrentEqAsDefault={player.applyCurrentEqAsDefault}
                     onResetBookEqToDefault={player.resetBookEqToDefault}
                   />
                 </div>

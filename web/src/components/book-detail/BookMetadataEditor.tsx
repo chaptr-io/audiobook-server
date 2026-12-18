@@ -70,6 +70,7 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
         ...detail,
         hasCover: true,
         coverUrl: res.coverUrl,
+        coverPalette: res.coverPalette ?? null,
       };
       onCoverUpdated(
         updatedSummary,
@@ -98,6 +99,7 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
         ...detail,
         hasCover: true,
         coverUrl: res.coverUrl,
+        coverPalette: res.coverPalette ?? null,
       };
       setCoverUrlInput('');
       setCoverUrlOpen(false);
@@ -670,7 +672,7 @@ export function BookMetadataEditor({
           <button
             type="button"
             onClick={() => setFormSeriesRows((prev) => [...prev, { name: '', sequence: '' }])}
-            className="inline-flex items-center gap-1 rounded-md bg-stone-800 px-2.5 py-1 text-[11px] font-medium text-amber-300 hover:bg-stone-700"
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500/20"
           >
             <Plus className="h-3 w-3" />
             Add Series

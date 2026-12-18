@@ -163,6 +163,7 @@ export function buildFtsQuery(raw: string): string | null {
 export interface FtsBookSearchOptions {
   libraryId?: string;
   includeMissing?: boolean;
+  includeTrashed?: boolean;
   limit?: number;
 }
 
@@ -189,6 +190,9 @@ export function searchBookIdsFts(
     }
     if (options?.includeMissing === false) {
       whereClauses.push('b.missing_at IS NULL');
+    }
+    if (options?.includeTrashed !== true) {
+      whereClauses.push('b.trashed_at IS NULL');
     }
 
     const limitClause = options?.limit !== undefined && options.limit > 0 ? 'LIMIT ?' : '';

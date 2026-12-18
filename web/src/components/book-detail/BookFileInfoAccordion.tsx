@@ -80,7 +80,7 @@ export function BookFileInfoAccordion({
               <span>Loading file info…</span>
             </div>
           ) : (
-            <FileInfoContent book={detail} currentTrack={currentTrack} />
+            <FileInfoContent book={detail} currentTrack={currentTrack} context="book-detail" />
           )}
         </div>
       )}

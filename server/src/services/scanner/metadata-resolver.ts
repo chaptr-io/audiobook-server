@@ -86,18 +86,28 @@ export async function resolveEffectiveChaptersForBook(params: {
     prep: PreparedTrack;
   }>;
   probeTrack: (absPath: string) => Promise<ProbeResult>;
+  preloadedSidecar?: {
+    skippedUnchanged: boolean;
+    sidecar: SidecarMetadata | null;
+  };
 }): Promise<{
   chaptersToWriteByTrackId: Map<string, ProbedChapter[]>;
   chaptersChangedFromCue: boolean;
 }> {
-  const { db, group, trackPayloads, probeTrack } = params;
+  const { db, group, trackPayloads, probeTrack, preloadedSidecar } = params;
   const chaptersToWriteByTrackId = new Map<string, ProbedChapter[]>();
   let chaptersChangedFromCue = false;
 
   // Sidecar metadata.json chapters take highest precedence when present so user-edited chapters survive rescans.
-  const sidecarPath = resolveSidecarMetadataPath(group.folderFullPath, group.bookRelPath);
-  if (sidecarPath) {
-    const sidecar = await readSidecarMetadataAsync(sidecarPath);
+  if (!preloadedSidecar?.skippedUnchanged) {
+    const sidecarPath = preloadedSidecar
+      ? null
+      : resolveSidecarMetadataPath(group.folderFullPath, group.bookRelPath);
+    const sidecar = preloadedSidecar
+      ? preloadedSidecar.sidecar
+      : sidecarPath
+        ? await readSidecarMetadataAsync(sidecarPath)
+        : null;
     if (sidecar?.chapters && sidecar.chapters.length > 0) {
       const { byTrackId } = mapBookChaptersToTracks(
         sidecar.chapters,

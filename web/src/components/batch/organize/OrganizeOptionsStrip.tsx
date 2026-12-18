@@ -1,11 +1,10 @@
-import { Info, Pin, RefreshCw, Search, X } from 'lucide-react';
-import { useState } from 'react';
+import { RefreshCw, Search } from 'lucide-react';
 import type { LibrarySummary, OrganizePlan } from '../../../types/api';
 import { ClearableInput } from '../../ui/ClearableInput';
-import { Modal } from '../../ui/Modal';
+import { InfoPopover } from '../../ui/InfoPopover';
 import { Select } from '../../ui/Select';
 
-export type PreviewFilter = 'changes' | 'conflicts' | 'pinned' | 'unchanged';
+export type PreviewFilter = 'changes' | 'conflicts' | 'unchanged';
 export type MatchFilter = 'all' | 'matched' | 'unmatched';
 export type OrganizeSortBy = 'series' | 'author' | 'title';
 export const ORGANIZE_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
@@ -74,190 +73,203 @@ export function OrganizeOptionsStrip({
   searchQuery,
   onChangeSearchQuery,
 }: OrganizeOptionsStripProps) {
-  const [showMatchedInfo, setShowMatchedInfo] = useState(false);
+  const matchOptions: ReadonlyArray<{ id: MatchFilter; label: string; count: number }> = [
+    { id: 'all', label: 'All', count: matchedCount + unmatchedCount },
+    { id: 'matched', label: 'Matched', count: matchedCount },
+    { id: 'unmatched', label: 'Unmatched', count: unmatchedCount },
+  ];
 
   return (
-    <div className="space-y-2 border-b border-stone-800/80 bg-stone-900/50 px-4 py-2.5 sm:space-y-3 sm:px-5 sm:py-3">
-      {showTargetLibraryPicker && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-stone-800/90 bg-stone-950/60 px-3 py-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <label
-              htmlFor="organize-target-library"
-              className="shrink-0 text-[11px] font-medium text-stone-300"
-            >
-              Destination Library
-            </label>
-            <Select
-              id="organize-target-library"
-              disabled={loading || starting}
-              value={selectedTargetLibraryId}
-              onChange={onChangeTargetLibrary}
-              variant="surface"
-              className="min-w-0 flex-1"
-              triggerClassName="border-stone-700 py-1"
-              options={[
-                { value: '', label: 'Keep current library' },
-                ...libraries.map((lib) => ({
-                  value: lib.id,
-                  label: `${lib.name}${lib.id === sourceLibraryId ? ' (current)' : ''}`,
-                })),
-              ]}
-            />
-          </div>
+    <div className="divide-y divide-stone-800/70 bg-stone-900/50">
+      {/* Row 1: Organization options & metadata match scope */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-3.5 py-2.5 sm:px-4">
+        <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 sm:w-auto">
+          {showTargetLibraryPicker && (
+            <>
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                <label
+                  htmlFor="organize-target-library"
+                  className="shrink-0 text-xs font-medium text-stone-400"
+                >
+                  Destination
+                </label>
+                <Select
+                  id="organize-target-library"
+                  disabled={loading || starting}
+                  value={selectedTargetLibraryId}
+                  onChange={onChangeTargetLibrary}
+                  variant="default"
+                  className="min-w-0 flex-1 sm:w-52 sm:flex-none"
+                  triggerClassName="border-stone-800 py-1"
+                  options={[
+                    { value: '', label: 'Keep current library' },
+                    ...libraries.map((lib) => ({
+                      value: lib.id,
+                      label: `${lib.name}${lib.id === sourceLibraryId ? ' (current)' : ''}`,
+                    })),
+                  ]}
+                />
+              </div>
 
-          {selectedTargetLibrary && selectedTargetLibrary.folders.length > 1 && (
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <label
-                htmlFor="organize-target-folder"
-                className="shrink-0 text-[11px] font-medium text-stone-300"
-              >
-                Destination Folder
-              </label>
-              <Select
-                id="organize-target-folder"
-                disabled={loading || starting}
-                value={selectedTargetFolderId}
-                onChange={onChangeTargetFolder}
-                variant="surface"
-                className="min-w-0 flex-1"
-                triggerClassName="border-stone-700 py-1"
-                options={selectedTargetLibrary.folders.map((folder) => ({
-                  value: folder.id,
-                  label: folder.fullPath,
-                }))}
-              />
-            </div>
+              {selectedTargetLibrary && selectedTargetLibrary.folders.length > 1 && (
+                <div className="flex w-full items-center gap-2 sm:w-auto">
+                  <label
+                    htmlFor="organize-target-folder"
+                    className="shrink-0 text-xs font-medium text-stone-400"
+                  >
+                    Folder
+                  </label>
+                  <Select
+                    id="organize-target-folder"
+                    disabled={loading || starting}
+                    value={selectedTargetFolderId}
+                    onChange={onChangeTargetFolder}
+                    variant="default"
+                    className="min-w-0 flex-1 sm:w-60 sm:flex-none"
+                    triggerClassName="border-stone-800 py-1"
+                    options={selectedTargetLibrary.folders.map((folder) => ({
+                      value: folder.id,
+                      label: folder.fullPath,
+                    }))}
+                  />
+                </div>
+              )}
+
+              <span aria-hidden="true" className="hidden h-4 w-px bg-stone-800 sm:block" />
+            </>
           )}
-        </div>
-      )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-4 text-xs text-stone-300">
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              id="organize-rename-audio-files"
-              name="renameAudioFiles"
-              type="checkbox"
-              disabled={loading || starting}
-              checked={renameAudioFiles}
-              onChange={(e) => onChangeRenameAudioFiles(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-900 accent-amber-500"
-            />
-            <span>Rename audio files</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              id="organize-clean-empty-folders"
-              name="cleanEmptyFolders"
-              type="checkbox"
-              disabled={loading || starting}
-              checked={cleanEmptyFolders}
-              onChange={(e) => onChangeCleanEmptyFolders(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-900 accent-amber-500"
-            />
-            <span>Clean empty folders</span>
-          </label>
-          <div className="flex items-center gap-1.5">
-            <div
-              className={`inline-flex items-center rounded-lg text-[11px] font-medium transition ${
-                loading || starting ? 'opacity-50' : ''
-              } ${
-                matchFilter === 'matched'
-                  ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
-                  : 'bg-stone-900 text-stone-400'
-              }`}
-            >
-              <button
-                type="button"
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-stone-300">
+            <label className="flex cursor-pointer select-none items-center gap-2">
+              <input
+                id="organize-rename-audio-files"
+                name="renameAudioFiles"
+                type="checkbox"
                 disabled={loading || starting}
-                onClick={() => onChangeMatchFilter(matchFilter === 'matched' ? 'all' : 'matched')}
-                className={`rounded-l-lg py-1 pl-2.5 pr-1.5 transition disabled:cursor-not-allowed ${
-                  matchFilter === 'matched' ? '' : 'hover:text-stone-200'
-                }`}
-              >
-                Matched{plan ? ` (${matchedCount})` : ''}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowMatchedInfo(true)}
-                aria-label="About organizing matched books"
-                title="Why organize matched books?"
-                className={`inline-flex items-center justify-center rounded-r-lg py-1 pl-1 pr-2 transition ${
-                  matchFilter === 'matched'
-                    ? 'text-amber-300/80 hover:text-amber-100'
-                    : 'text-stone-500 hover:text-stone-200'
-                }`}
-              >
-                <Info className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <button
-              type="button"
-              disabled={loading || starting}
-              onClick={() => onChangeMatchFilter(matchFilter === 'unmatched' ? 'all' : 'unmatched')}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
-                matchFilter === 'unmatched'
-                  ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
-                  : 'bg-stone-900 text-stone-400 hover:text-stone-200'
-              }`}
-            >
-              Unmatched{plan ? ` (${unmatchedCount})` : ''}
-            </button>
+                checked={renameAudioFiles}
+                onChange={(e) => onChangeRenameAudioFiles(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-900 accent-amber-500"
+              />
+              <span>Rename audio files</span>
+            </label>
+            <label className="flex cursor-pointer select-none items-center gap-2">
+              <input
+                id="organize-clean-empty-folders"
+                name="cleanEmptyFolders"
+                type="checkbox"
+                disabled={loading || starting}
+                checked={cleanEmptyFolders}
+                onChange={(e) => onChangeCleanEmptyFolders(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-900 accent-amber-500"
+              />
+              <span>Clean empty folders</span>
+            </label>
           </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <div
+            role="group"
+            aria-label="Metadata match filter"
+            className={`inline-flex items-center gap-0.5 rounded-lg border border-stone-800/90 bg-stone-950/70 p-0.5 ${
+              loading || starting ? 'opacity-50' : ''
+            }`}
+          >
+            {matchOptions.map((opt) => {
+              const isActive = matchFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={loading || starting}
+                  aria-pressed={isActive}
+                  onClick={() => onChangeMatchFilter(opt.id)}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed ${
+                    isActive
+                      ? 'bg-stone-800 text-stone-100 shadow-sm ring-1 ring-stone-700/60'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {plan && (
+                    <span
+                      className={`tabular-nums ${isActive ? 'text-stone-300' : 'text-stone-500'}`}
+                    >
+                      {opt.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <InfoPopover
+            align="right"
+            label="About organizing matched books"
+            title="Why organize matched books?"
+          >
+            <p>
+              Matched books have verified metadata (author, title, series, and sequence) from a
+              metadata provider. Filtering to{' '}
+              <span className="font-medium text-amber-200">Matched</span> lets you organize those
+              books first while leaving unmatched books untouched.
+            </p>
+          </InfoPopover>
         </div>
       </div>
 
+      {/* Row 2: Preview status tabs & list controls */}
       {plan && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 sm:px-4">
+          <div
+            role="tablist"
+            aria-label="Preview status filter"
+            className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-stone-800/90 bg-stone-950/70 p-0.5"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={filter === 'changes'}
               onClick={() => onChangeFilter('changes')}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                 filter === 'changes'
-                  ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
-                  : 'bg-stone-900 text-stone-400 hover:text-stone-200'
+                  ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/35'
+                  : 'text-stone-400 hover:text-stone-200'
               }`}
             >
-              Changes ({plan.willMoveCount})
+              <span>Changes</span>
+              <span className="tabular-nums opacity-80">{plan.willMoveCount}</span>
             </button>
             {(plan.conflictCount > 0 || plan.skippedCount > 0) && (
               <button
                 type="button"
+                role="tab"
+                aria-selected={filter === 'conflicts'}
                 onClick={() => onChangeFilter('conflicts')}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                   filter === 'conflicts'
-                    ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/40'
-                    : 'bg-stone-900 text-stone-400 hover:text-stone-200'
+                    ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/35'
+                    : 'text-stone-400 hover:text-stone-200'
                 }`}
               >
-                Conflicts ({plan.conflictCount + plan.skippedCount})
-              </button>
-            )}
-            {plan.pinnedCount > 0 && (
-              <button
-                type="button"
-                onClick={() => onChangeFilter('pinned')}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-                  filter === 'pinned'
-                    ? 'theme-accent-2-pill'
-                    : 'bg-stone-900 text-stone-400 hover:text-stone-200'
-                }`}
-              >
-                <Pin className="h-3 w-3" />
-                Pinned ({plan.pinnedCount})
+                <span>Conflicts</span>
+                <span className="tabular-nums opacity-80">
+                  {plan.conflictCount + plan.skippedCount}
+                </span>
               </button>
             )}
             <button
               type="button"
+              role="tab"
+              aria-selected={filter === 'unchanged'}
               onClick={() => onChangeFilter('unchanged')}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                 filter === 'unchanged'
-                  ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40'
-                  : 'bg-stone-900 text-stone-400 hover:text-stone-200'
+                  ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/35'
+                  : 'text-stone-400 hover:text-stone-200'
               }`}
             >
-              Organized ({plan.unchangedCount})
+              <span>Organized</span>
+              <span className="tabular-nums opacity-80">{plan.unchangedCount}</span>
             </button>
           </div>
 
@@ -271,7 +283,7 @@ export function OrganizeOptionsStrip({
                     onClick={onRefresh}
                     aria-label="Refresh preview"
                     title="Refresh preview"
-                    className="inline-flex shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-950 p-2 text-stone-300 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50 sm:p-1.5"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-950 text-stone-300 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50 sm:h-7 sm:w-7"
                   >
                     <RefreshCw
                       className={`h-3.5 w-3.5 ${refreshing || loading ? 'animate-spin' : ''}`}
@@ -328,48 +340,6 @@ export function OrganizeOptionsStrip({
             </div>
           )}
         </div>
-      )}
-
-      {showMatchedInfo && (
-        <Modal
-          onClose={() => setShowMatchedInfo(false)}
-          ariaLabelledBy="matched-books-info-title"
-          panelClassName="theme-modal-shadow max-w-md rounded-2xl border border-stone-800 bg-stone-900 text-stone-100"
-        >
-          <div className="flex items-center justify-between border-b border-stone-800 px-4 py-3 sm:px-5">
-            <div className="flex items-center gap-2">
-              <Info className="h-4 w-4 shrink-0 text-amber-400" />
-              <h2 id="matched-books-info-title" className="text-sm font-semibold text-stone-100">
-                Why Organize Matched Books?
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowMatchedInfo(false)}
-              aria-label="Close"
-              className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="overflow-y-auto px-4 py-3.5 text-xs leading-relaxed text-stone-300 sm:px-5">
-            <p>
-              Matched books have verified metadata (author, title, series, and sequence) from a
-              metadata provider. Filtering to{' '}
-              <span className="font-medium text-amber-200">Matched</span> lets you organize those
-              books first while leaving unmatched books untouched.
-            </p>
-          </div>
-          <div className="flex justify-end border-t border-stone-800 px-4 py-2.5 sm:px-5">
-            <button
-              type="button"
-              onClick={() => setShowMatchedInfo(false)}
-              className="rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-medium text-amber-200 ring-1 ring-amber-500/40 transition hover:bg-amber-500/30"
-            >
-              Got it
-            </button>
-          </div>
-        </Modal>
       )}
     </div>
   );

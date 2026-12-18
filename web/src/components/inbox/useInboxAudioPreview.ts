@@ -69,7 +69,8 @@ export function useInboxAudioPreview({
           setPreviewLoading(true);
         });
         audio.addEventListener('timeupdate', () => {
-          setPreviewTimeSec(audio?.currentTime ?? 0);
+          const nextSec = Math.floor(audio?.currentTime ?? 0);
+          setPreviewTimeSec((prev) => (prev === nextSec ? prev : nextSec));
         });
         audio.addEventListener('ended', () => {
           setPreviewPlaying(false);

@@ -635,7 +635,6 @@ export function WorkspaceRoutes({
             themeStyle={player.themeStyle}
             appearanceSyncMode={player.appearanceSyncMode}
             remotePreferencesSnapshot={player.remotePreferencesSnapshot}
-            appIcon={player.appIcon}
             onUpdatePreferences={player.updatePreferences}
             onSetAppearanceSyncMode={player.setAppearanceSyncMode}
           />

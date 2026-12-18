@@ -68,7 +68,7 @@ class VisualThemeTest {
 
     @Test
     fun resolvesMidToneAndAdditionalLightThemes() {
-        assertEquals(78, VisualThemes.ALL.size)
+        assertEquals(117, VisualThemes.ALL.size)
 
         val slateDusk = VisualThemes.resolve("slate-dusk", null)
         assertEquals("slate-dusk", slateDusk.id)
@@ -126,6 +126,22 @@ class VisualThemeTest {
             "high-contrast-dark",
             "cupertino-dark",
             "space-black",
+            "art-deco",
+            "thinkpad",
+            "analog-synth",
+            "nothing-glyph",
+            "night-vision",
+            "fireside",
+            "aurora",
+            "rainy-cafe",
+            "commodore",
+            "teletext",
+            "flexoki-dark",
+            "pewter",
+            "basalt",
+            "mocha-suede",
+            "space-gray",
+            "midnight-aluminum",
         )
         for (id in darkDeveloperIds) {
             val resolved = VisualThemes.resolve(id, null)
@@ -149,6 +165,29 @@ class VisualThemeTest {
             "mac-aqua",
             "ipod-classic",
             "mac-classic",
+            "paperback",
+            "bauhaus",
+            "braun",
+            "win95",
+            "tokyo-night-day",
+            "fog",
+            "concrete",
+            "oat-milk",
+            "caramel-latte",
+            "kraft-paper",
+            "sepia",
+            "mushroom",
+            "chai-cream",
+            "biscuit",
+            "adobe-clay",
+            "safari-khaki",
+            "raw-linen",
+            "toffee",
+            "almond-milk",
+            "starlight",
+            "natural-titanium",
+            "desert-titanium",
+            "bondi-blue",
         )
         for (id in lightDeveloperIds) {
             val resolved = VisualThemes.resolve(id, null)
@@ -252,7 +291,7 @@ class VisualThemeTest {
 
     @Test
     fun resolvesDuotoneAndDerivedSecondaryAccentsAndMaterialScheme() {
-        assertEquals(26, VisualThemes.DUOTONE_SECONDARY_ACCENTS.size)
+        assertEquals(65, VisualThemes.DUOTONE_SECONDARY_ACCENTS.size)
         assertEquals(Color(0xFF0E7490), VisualThemes.Vaporwave.accentSecondary)
         assertEquals(Color(0xFF9A6B16), VisualThemes.Manuscript.accentSecondary)
         assertEquals(Color(0xFF0284C7), VisualThemes.TeenageOp1.accentSecondary)
@@ -341,5 +380,11 @@ class VisualThemeTest {
 
         val invalid = VisualThemes.parseStyleJson("""{"chromeStyle":"neon"}""")
         assertEquals("glass", invalid.chromeStyle)
+
+        val hiddenNav = VisualThemes.parseStyleJson(
+            """{"bottomChromeStyle":"classic","classicBottomBackdrop":"hidden","classicPlayerBackdrop":"hidden"}""",
+        )
+        assertEquals("hidden", hiddenNav.classicBottomBackdrop)
+        assertEquals("translucent", hiddenNav.classicPlayerBackdrop)
     }
 }

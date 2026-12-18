@@ -43,7 +43,6 @@ function makeBook(overrides: Partial<BookSummary> = {}): BookSummary {
     durationSec: 36000,
     sizeBytes: 0,
     isSingleFile: true,
-    organizePathPinned: false,
     isOrganized: null,
     fileMetadataSynced: null,
     fileMetadataDiffCount: null,

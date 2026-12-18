@@ -177,4 +177,132 @@ describe('ServerBatchJobToastCard', () => {
     );
     expect(queryByRole('button', { name: 'Retry' })).toBeNull();
   });
+
+  it('combines pause/resume and cancel into a compact icon-only pill for pausable jobs', () => {
+    const pausedIds: string[] = [];
+    const resumedIds: string[] = [];
+    const cancelledIds: string[] = [];
+    let toggleCount = 0;
+
+    const runningJob: BatchJob = {
+      jobId: 'job-convert-pill',
+      kind: 'convert',
+      status: 'running',
+      totalBooks: 18,
+      completedBooks: 9,
+      succeededCount: 9,
+      skippedCount: 0,
+      failedCount: 0,
+      percent: 51,
+      currentBookId: 'book-10',
+      currentBookTitle: 'Nemesis Games',
+      error: null,
+      startedAt: '2026-12-18T15:57:00.000Z',
+      finishedAt: null,
+      results: [],
+      canPause: true,
+      canResume: true,
+    };
+
+    const { getByRole, queryByRole, rerender } = render(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={runningJob}
+          nowMs={Date.parse('2026-12-18T16:00:00.000Z')}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {
+            toggleCount += 1;
+          }}
+          onPauseJob={(id) => pausedIds.push(id)}
+          onResumeJob={(id) => resumedIds.push(id)}
+          onCancelJob={(id) => cancelledIds.push(id)}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const group = getByRole('group', { name: 'Merge / Convert Audio controls' });
+    expect(group.textContent).toBe('');
+
+    const pauseBtn = getByRole('button', { name: 'Pause Merge / Convert Audio' });
+    const cancelBtn = getByRole('button', { name: 'Cancel Merge / Convert Audio' });
+    fireEvent.click(pauseBtn);
+    fireEvent.click(cancelBtn);
+    expect(pausedIds).toEqual(['job-convert-pill']);
+    expect(cancelledIds).toEqual(['job-convert-pill']);
+    expect(toggleCount).toBe(0);
+
+    // Pausing keeps the joined pill mounted with Pause disabled to avoid layout shift
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{ ...runningJob, status: 'pausing' }}
+          nowMs={Date.parse('2026-12-18T16:00:00.000Z')}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {
+            toggleCount += 1;
+          }}
+          onPauseJob={(id) => pausedIds.push(id)}
+          onResumeJob={(id) => resumedIds.push(id)}
+          onCancelJob={(id) => cancelledIds.push(id)}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    const pausingBtn = getByRole('button', {
+      name: 'Pausing Merge / Convert Audio',
+    }) as HTMLButtonElement;
+    expect(pausingBtn.disabled).toBe(true);
+    expect(getByRole('group', { name: 'Merge / Convert Audio controls' }).textContent).toBe('');
+
+    // Paused swaps Pause for Resume inside the same joined icon pill
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{ ...runningJob, status: 'paused' }}
+          nowMs={Date.parse('2026-12-18T16:00:00.000Z')}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {
+            toggleCount += 1;
+          }}
+          onPauseJob={(id) => pausedIds.push(id)}
+          onResumeJob={(id) => resumedIds.push(id)}
+          onCancelJob={(id) => cancelledIds.push(id)}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    const resumeBtn = getByRole('button', { name: 'Resume Merge / Convert Audio' });
+    fireEvent.click(resumeBtn);
+    expect(resumedIds).toEqual(['job-convert-pill']);
+    expect(getByRole('group', { name: 'Merge / Convert Audio controls' }).textContent).toBe('');
+
+    // Non-pausable running jobs keep the standalone labeled Cancel button
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{ ...runningJob, canPause: false }}
+          nowMs={Date.parse('2026-12-18T16:00:00.000Z')}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {
+            toggleCount += 1;
+          }}
+          onPauseJob={(id) => pausedIds.push(id)}
+          onResumeJob={(id) => resumedIds.push(id)}
+          onCancelJob={(id) => cancelledIds.push(id)}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    expect(queryByRole('group', { name: 'Merge / Convert Audio controls' })).toBeNull();
+    expect(getByRole('button', { name: 'Cancel' }).textContent).toBe('Cancel');
+  });
 });

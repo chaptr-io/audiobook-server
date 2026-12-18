@@ -1,10 +1,55 @@
 import { Lock, Undo2, Unlock, X } from 'lucide-react';
-import { type MouseEvent as ReactMouseEvent, useState } from 'react';
+import {
+  memo,
+  type MouseEvent as ReactMouseEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { type BookTimeline, findChapterAtOverallTime } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
 import { usePlayerScrubber } from './usePlayerScrubber';
+
+const DesktopChapterTicks = memo(function DesktopChapterTicks({
+  timeline,
+  overallDuration,
+  mode,
+}: {
+  timeline: BookTimeline;
+  overallDuration: number;
+  mode: 'book' | 'chapter';
+}) {
+  const ticks = useMemo(() => {
+    if (mode !== 'book' || overallDuration <= 0 || timeline.chapters.length <= 1) {
+      return [];
+    }
+    return timeline.chapters
+      .filter((ch) => ch.bookStartSec > 0 && ch.bookStartSec < overallDuration)
+      .map((ch) => ({
+        id: ch.id,
+        pct: Math.min(100, Math.max(0, (ch.bookStartSec / overallDuration) * 100)),
+      }));
+  }, [mode, overallDuration, timeline.chapters]);
+
+  if (ticks.length === 0) return null;
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 top-full -mt-0.5 h-1.5 overflow-hidden"
+    >
+      {ticks.map((tick) => (
+        <span
+          key={tick.id}
+          style={{ left: `${tick.pct}%` }}
+          className="absolute top-0 h-1.5 w-px bg-stone-600/70"
+        />
+      ))}
+    </div>
+  );
+});
 
 export interface DesktopPlayerScrubberProps {
   bookId: string;
@@ -38,27 +83,63 @@ export function DesktopPlayerScrubber({
     dismiss: dismissUndoSeek,
   } = useUndoSeek(bookId);
 
+  const hoverRectRef = useRef<DOMRect | null>(null);
+  const hoverRafRef = useRef<number | null>(null);
+  const pendingHoverClientXRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverRafRef.current !== null) {
+        window.cancelAnimationFrame(hoverRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleScrubberMouseEnter = (e: ReactMouseEvent<HTMLDivElement>) => {
+    hoverRectRef.current = e.currentTarget.getBoundingClientRect();
+  };
+
   const handleScrubberMouseMove = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (scrubber.max <= 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-    const displaySec = ratio * scrubber.max;
-    const overallSec = scrubber.toTargetOverallSec(displaySec);
-    const hoveredCh = findChapterAtOverallTime(timeline, overallSec);
-    setHoverPreview({
-      pct: ratio * 100,
-      displaySec,
-      chapterTitle: scrubber.mode === 'book' ? (hoveredCh?.title ?? null) : null,
+    if (!hoverRectRef.current) {
+      hoverRectRef.current = e.currentTarget.getBoundingClientRect();
+    }
+    pendingHoverClientXRef.current = e.clientX;
+    if (hoverRafRef.current !== null) return;
+    hoverRafRef.current = window.requestAnimationFrame(() => {
+      hoverRafRef.current = null;
+      const clientX = pendingHoverClientXRef.current;
+      const rect = hoverRectRef.current;
+      if (clientX === null || !rect || rect.width <= 0 || scrubber.max <= 0) return;
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      const displaySec = ratio * scrubber.max;
+      const overallSec = scrubber.toTargetOverallSec(displaySec);
+      const hoveredCh = findChapterAtOverallTime(timeline, overallSec);
+      setHoverPreview({
+        pct: ratio * 100,
+        displaySec,
+        chapterTitle: scrubber.mode === 'book' ? (hoveredCh?.title ?? null) : null,
+      });
     });
+  };
+
+  const handleScrubberMouseLeave = () => {
+    hoverRectRef.current = null;
+    pendingHoverClientXRef.current = null;
+    if (hoverRafRef.current !== null) {
+      window.cancelAnimationFrame(hoverRafRef.current);
+      hoverRafRef.current = null;
+    }
+    setHoverPreview(null);
   };
 
   return (
     <div className="mx-auto max-w-7xl px-3.5 pb-2.5 pt-0.5 sm:px-6">
       <div
         className="relative flex items-center py-1"
+        onMouseEnter={handleScrubberMouseEnter}
         onMouseMove={handleScrubberMouseMove}
-        onMouseLeave={() => setHoverPreview(null)}
+        onMouseLeave={handleScrubberMouseLeave}
       >
         {/* Hover timestamp + chapter tooltip (desktop) */}
         {hoverPreview && (
@@ -82,20 +163,11 @@ export function DesktopPlayerScrubber({
         {/* Chapter boundary tick marks (book mode) */}
         <div className="flex w-full items-center gap-2">
           <div className="relative min-w-0 flex-1">
-            {scrubber.chapterTicks.length > 0 && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-full -mt-0.5 h-1.5 overflow-hidden"
-              >
-                {scrubber.chapterTicks.map((tick) => (
-                  <span
-                    key={tick.id}
-                    style={{ left: `${tick.pct}%` }}
-                    className="absolute top-0 h-1.5 w-px bg-stone-600/70"
-                  />
-                ))}
-              </div>
-            )}
+            <DesktopChapterTicks
+              timeline={timeline}
+              overallDuration={scrubber.overallDuration}
+              mode={scrubber.mode}
+            />
 
             <ThumbOnlyScrubber
               id="player-scrubber"

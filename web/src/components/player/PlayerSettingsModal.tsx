@@ -23,7 +23,7 @@ export function PlayerSettingsModal({
       onClose={onClose}
       ariaLabel="Player Settings"
       backdropClassName="!p-0 bg-stone-950 md:!p-4 md:bg-transparent"
-      panelClassName="h-full bg-stone-950 pt-[var(--safe-inset-top)] pb-[calc(var(--safe-inset-bottom)+var(--native-bottom-chrome-height,0px))] md:h-auto md:max-w-md md:rounded-2xl md:border md:border-stone-800 md:pt-0 md:pb-0 md:[box-shadow:var(--theme-modal-shadow)]"
+      panelClassName="h-full bg-stone-950 pt-[var(--safe-inset-top)] pb-[calc(var(--safe-inset-bottom)+var(--native-bottom-chrome-height,0px))] md:h-[42rem] md:max-w-md md:rounded-2xl md:border md:border-stone-800 md:pt-0 md:pb-0 md:[box-shadow:var(--theme-modal-shadow)]"
     >
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">
         <div>
@@ -44,9 +44,15 @@ export function PlayerSettingsModal({
       </div>
 
       <div className="shrink-0 border-b border-stone-800 px-5 py-2.5">
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-stone-900 p-1 text-xs font-medium">
+        <div
+          role="tablist"
+          aria-label="Player settings sections"
+          className="grid grid-cols-3 gap-1 rounded-xl bg-stone-900 p-1 text-xs font-medium"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'playback'}
             onClick={() => setActiveTab('playback')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
               activeTab === 'playback'
@@ -59,6 +65,8 @@ export function PlayerSettingsModal({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'audio'}
             onClick={() => setActiveTab('audio')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
               activeTab === 'audio'
@@ -71,6 +79,8 @@ export function PlayerSettingsModal({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'sleep-timer'}
             onClick={() => setActiveTab('sleep-timer')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
               activeTab === 'sleep-timer'
@@ -84,7 +94,7 @@ export function PlayerSettingsModal({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-5 md:max-h-[68dvh] md:flex-none">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-5">
         {activeTab === 'playback' ? (
           <ConnectedPlaybackSettingsSection compact />
         ) : activeTab === 'audio' ? (

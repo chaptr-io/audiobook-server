@@ -43,6 +43,7 @@ import type {
   AudibleBookMatch,
   AudibleRegion,
   BatchJob,
+  CustomSearchLink,
   FilesystemBrowseResponse,
   InboxConfigResponse,
   InboxRoutingRule,
@@ -714,6 +715,27 @@ export function InboxPage({
     }
   };
 
+  const handleToggleItemPreviewStable = useCallback(
+    (target: InboxStagedItem) => {
+      void handleToggleItemPreview(target);
+    },
+    [handleToggleItemPreview]
+  );
+
+  const handleOpenDeleteSingle = useCallback(
+    (target: InboxStagedItem) => {
+      openDeleteModal([target]);
+    },
+    [openDeleteModal]
+  );
+
+  const handleCustomSearchLinksChange = useCallback(
+    (links: CustomSearchLink[]) => {
+      updatePreferences({ customSearchLinks: links });
+    },
+    [updatePreferences]
+  );
+
   return (
     <div className="space-y-4">
       {/* Sticky Header & Controls */}
@@ -1008,19 +1030,19 @@ export function InboxPage({
             previewItemId={previewItemId}
             previewPlaying={previewPlaying}
             previewLoading={previewLoading}
-            previewTimeSec={previewTimeSec}
+            previewTimeSec={item.id === previewItemId ? previewTimeSec : 0}
             previewError={previewError}
             disableDelete={deleting || importing || isScanning || Boolean(activeImportJob)}
             onUpdateItemAndPreview={updateItemAndPreview}
             onUpdateItemsAndPreview={updateItemsAndPreview}
             onSeriesEditSessionChange={setSeriesEditSession}
             onToggleTracksExpanded={toggleTracksExpanded}
-            onToggleItemPreview={(target) => void handleToggleItemPreview(target)}
+            onToggleItemPreview={handleToggleItemPreviewStable}
             onOpenAudibleSearchModal={openAudibleSearchModal}
-            onOpenDeleteModal={(target) => openDeleteModal([target])}
+            onOpenDeleteModal={handleOpenDeleteSingle}
             onOpenCoverLightbox={setCoverLightbox}
             onLinksRegionChange={handleLinksRegionChange}
-            onCustomSearchLinksChange={(links) => updatePreferences({ customSearchLinks: links })}
+            onCustomSearchLinksChange={handleCustomSearchLinksChange}
           />
         ))}
       </div>

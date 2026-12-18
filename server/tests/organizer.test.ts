@@ -724,16 +724,11 @@ describe('File System Organizer', () => {
     expect(okScan.status).toBe(200);
   });
 
-  it('resolves batch conflicts with manual folder overrides, pins paths for future runs, and supports unpinning and manual re-moves', async () => {
+  it('resolves batch conflicts with manual folder overrides and supports manual re-moves', async () => {
     ctx = createTestContext();
     const admin = await registerUser(ctx.app, 'admin');
-    const regular = await registerUser(ctx.app, 'listener');
     const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
     const jsonHeaders = { ...authHeaders, 'Content-Type': 'application/json' };
-    const userJsonHeaders = {
-      Authorization: `Bearer ${regular.body.accessToken}`,
-      'Content-Type': 'application/json',
-    };
 
     // Two distinct editions of Shadow Slave #1 -> schema collides both at Guiltythree/Shadow Slave/Shadow Slave 01
     await createMp3Fixture(
@@ -784,13 +779,11 @@ describe('File System Organizer', () => {
       (await (
         await ctx.app.request(`/api/books?libraryId=${libId}`, { headers: authHeaders })
       ).json()) as {
-        items: Array<{ id: string; title: string; organizePathPinned: boolean }>;
+        items: Array<{ id: string; title: string }>;
       }
     ).items;
     const pfmBook = allBooks.find((b) => b.title === 'Shadow Slave Volume 01')!;
     const audBook = allBooks.find((b) => b.title === 'Shadow Slave, Book One')!;
-    expect(pfmBook.organizePathPinned).toBe(false);
-    expect(audBook.organizePathPinned).toBe(false);
 
     // Initial preview: both conflict on the schema target
     const initialPreview = (await (
@@ -799,20 +792,17 @@ describe('File System Organizer', () => {
         headers: jsonHeaders,
         body: JSON.stringify({ scope: 'library', libraryId: libId }),
       })
-    ).json()) as { conflictCount: number; willMoveCount: number; pinnedCount: number };
+    ).json()) as { conflictCount: number; willMoveCount: number };
     expect(initialPreview.conflictCount).toBe(2);
     expect(initialPreview.willMoveCount).toBe(0);
-    expect(initialPreview.pinnedCount).toBe(0);
 
-    // Override both manually with pinPath: true -> conflict clears and {folder_name} updates track filenames
+    // Override both manually -> conflict clears and {folder_name} updates track filenames
     const bookOverrides = {
       [pfmBook.id]: {
         targetRelativePath: 'Guiltythree/Shadow Slave/Shadow Slave 01 (PocketFM)',
-        pinPath: true,
       },
       [audBook.id]: {
         targetRelativePath: 'Guiltythree/Shadow Slave/Shadow Slave 01 (Audible)',
-        pinPath: true,
       },
     };
 
@@ -831,7 +821,6 @@ describe('File System Organizer', () => {
         targetRelativePath: string;
         schemaTargetRelativePath: string;
         hasManualOverride: boolean;
-        pinPathAfterMove: boolean;
         tracks: Array<{ targetFilename: string }>;
       }>;
     };
@@ -841,7 +830,6 @@ describe('File System Organizer', () => {
     const pfmPlan = resolvedPreview.items.find((i) => i.bookId === pfmBook.id)!;
     expect(pfmPlan.status).toBe('move');
     expect(pfmPlan.hasManualOverride).toBe(true);
-    expect(pfmPlan.pinPathAfterMove).toBe(true);
     expect(pfmPlan.schemaTargetRelativePath).toBe('Guiltythree/Shadow Slave/Shadow Slave 01');
     expect(pfmPlan.tracks[0]!.targetFilename).toBe('Shadow Slave 01 (PocketFM).mp3');
 
@@ -880,25 +868,7 @@ describe('File System Organizer', () => {
       )
     ).toBe(true);
 
-    // Future organize preview skips both pinned books cleanly (0 moves, 0 conflicts, 2 pinned)
-    const afterPreview = (await (
-      await ctx.app.request('/api/organize/preview', {
-        method: 'POST',
-        headers: jsonHeaders,
-        body: JSON.stringify({ scope: 'library', libraryId: libId }),
-      })
-    ).json()) as {
-      willMoveCount: number;
-      conflictCount: number;
-      pinnedCount: number;
-      items: Array<{ bookId: string; status: string; isPathPinned: boolean }>;
-    };
-    expect(afterPreview.willMoveCount).toBe(0);
-    expect(afterPreview.conflictCount).toBe(0);
-    expect(afterPreview.pinnedCount).toBe(2);
-    expect(afterPreview.items.every((i) => i.status === 'pinned' && i.isPathPinned)).toBe(true);
-
-    // Incremental scan reports zero changes and preserves organizePathPinned
+    // Incremental scan reports zero changes
     const scan2 = (await (
       await ctx.app.request(`/api/libraries/${libId}/scan`, {
         method: 'POST',
@@ -911,51 +881,11 @@ describe('File System Organizer', () => {
 
     const detailAfter = (await (
       await ctx.app.request(`/api/books/${pfmBook.id}`, { headers: authHeaders })
-    ).json()) as { organizePathPinned: boolean; relativePath: string };
-    expect(detailAfter.organizePathPinned).toBe(true);
+    ).json()) as { relativePath: string };
     expect(detailAfter.relativePath).toBe('Guiltythree/Shadow Slave/Shadow Slave 01 (PocketFM)');
 
-    // Pin endpoint enforces admin auth & 404
-    const deniedPin = await ctx.app.request(`/api/organize/books/${pfmBook.id}/pin`, {
-      method: 'PATCH',
-      headers: userJsonHeaders,
-      body: JSON.stringify({ pinned: false }),
-    });
-    expect(deniedPin.status).toBe(403);
-
-    const missingPin = await ctx.app.request(
-      '/api/organize/books/00000000-0000-4000-8000-000000000000/pin',
-      {
-        method: 'PATCH',
-        headers: jsonHeaders,
-        body: JSON.stringify({ pinned: false }),
-      }
-    );
-    expect(missingPin.status).toBe(404);
-
-    // Unpin one book -> it immediately returns to normal schema evaluation (moves to Shadow Slave 01)
-    const unpinRes = await ctx.app.request(`/api/organize/books/${audBook.id}/pin`, {
-      method: 'PATCH',
-      headers: jsonHeaders,
-      body: JSON.stringify({ pinned: false }),
-    });
-    expect(unpinRes.status).toBe(200);
-    const unpinBody = (await unpinRes.json()) as { organizePathPinned: boolean };
-    expect(unpinBody.organizePathPinned).toBe(false);
-
-    const afterUnpinPreview = (await (
-      await ctx.app.request('/api/organize/preview', {
-        method: 'POST',
-        headers: jsonHeaders,
-        body: JSON.stringify({ scope: 'library', libraryId: libId }),
-      })
-    ).json()) as { willMoveCount: number; pinnedCount: number; conflictCount: number };
-    expect(afterUnpinPreview.pinnedCount).toBe(1);
-    expect(afterUnpinPreview.willMoveCount).toBe(1);
-    expect(afterUnpinPreview.conflictCount).toBe(0);
-
-    // Manual override on an already-pinned book still moves it and can unpin via pinPath: false
-    const movePinnedRes = await ctx.app.request('/api/organize/execute', {
+    // Another manual override moves the book cleanly
+    const moveAgainRes = await ctx.app.request('/api/organize/execute', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({
@@ -964,20 +894,18 @@ describe('File System Organizer', () => {
         bookOverrides: {
           [pfmBook.id]: {
             targetRelativePath: 'CustomShelf/Shadow Slave PocketFM',
-            pinPath: false,
           },
         },
       }),
     });
-    expect(movePinnedRes.status).toBe(202);
-    const movePinnedJob = await ctx.deps.batchJobs.waitForJob(
-      ((await movePinnedRes.json()) as { jobId: string }).jobId
+    expect(moveAgainRes.status).toBe(202);
+    const moveAgainJob = await ctx.deps.batchJobs.waitForJob(
+      ((await moveAgainRes.json()) as { jobId: string }).jobId
     );
-    expect(movePinnedJob?.succeededCount).toBe(1);
+    expect(moveAgainJob?.succeededCount).toBe(1);
 
     const pfmAfterMove = ctx.deps.db.select().from(books).where(eq(books.id, pfmBook.id)).get()!;
     expect(pfmAfterMove.relativePath).toBe('CustomShelf/Shadow Slave PocketFM');
-    expect(pfmAfterMove.organizePathPinned).toBe(false);
   });
 
   it('supports manual individual audio filename overrides, validates unsafe inputs, and guards against disk collisions', async () => {
@@ -1114,7 +1042,6 @@ describe('File System Organizer', () => {
             trackFilenames: {
               [track1.id]: 'Prologue Custom.mp3',
             },
-            pinPath: true,
           },
         },
       }),
@@ -1134,12 +1061,9 @@ describe('File System Organizer', () => {
     const updatedTrack1 = ctx.deps.db.select().from(tracks).where(eq(tracks.id, track1.id)).get()!;
     expect(updatedTrack1.filename).toBe('Prologue Custom.mp3');
     expect(updatedTrack1.relativePath).toBe('Author M/Multi Book/Prologue Custom.mp3');
-
-    const updatedBook = ctx.deps.db.select().from(books).where(eq(books.id, bookId)).get()!;
-    expect(updatedBook.organizePathPinned).toBe(true);
   });
 
-  it('reports accurate isOrganized status and supports GET /api/books?organized=true|false filtering (treating pinned books as organized)', async () => {
+  it('reports accurate isOrganized status and supports GET /api/books?organized=true|false filtering', async () => {
     ctx = createTestContext();
     const admin = await registerUser(ctx.app, 'admin');
     const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
@@ -1153,9 +1077,9 @@ describe('File System Organizer', () => {
     const wrongTrackPath = join(ctx.audiobooksDir, 'Author Two', 'Track Mismatch', 'raw_audio.mp3');
     await createMp3Fixture(wrongTrackPath, { title: 'Track Mismatch', artist: 'Author Two' });
 
-    // Book 3: messy folder path, will be pinned
-    const pinnedPath = join(ctx.audiobooksDir, 'misc_inbox', 'custom_place', 'audio.mp3');
-    await createMp3Fixture(pinnedPath, { title: 'Pinned Book', artist: 'Author Three' });
+    // Book 3: messy folder path
+    const messyPath = join(ctx.audiobooksDir, 'misc_inbox', 'custom_place', 'audio.mp3');
+    await createMp3Fixture(messyPath, { title: 'Messy Book', artist: 'Author Three' });
 
     const libsRes = await ctx.app.request('/api/libraries', { headers: authHeaders });
     const libId = ((await libsRes.json()) as { items: Array<{ id: string }> }).items[0]!.id;
@@ -1175,35 +1099,27 @@ describe('File System Organizer', () => {
     const byTitle = new Map(listAll.items.map((b) => [b.title, b]));
     const cleanBook = byTitle.get('Clean Book')!;
     const trackMismatchBook = byTitle.get('Track Mismatch')!;
-    const pinnedBook = byTitle.get('Pinned Book')!;
+    const messyBook = byTitle.get('Messy Book')!;
 
     expect(cleanBook.isOrganized).toBe(true);
     expect(trackMismatchBook.isOrganized).toBe(false);
-    expect(pinnedBook.isOrganized).toBe(false);
+    expect(messyBook.isOrganized).toBe(false);
 
-    // Pin Book 3 -> should now be considered organized
-    const pinRes = await ctx.app.request(`/api/organize/books/${pinnedBook.id}/pin`, {
-      method: 'PATCH',
-      headers: jsonHeaders,
-      body: JSON.stringify({ pinned: true }),
-    });
-    expect(pinRes.status).toBe(200);
-
-    // Verify GET /api/books?organized=true returns Clean Book + Pinned Book
+    // Verify GET /api/books?organized=true returns Clean Book
     const orgTrueRes = (await (
       await ctx.app.request('/api/books?organized=true', { headers: authHeaders })
     ).json()) as { total: number; items: Array<{ title: string; isOrganized: boolean | null }> };
-    expect(orgTrueRes.total).toBe(2);
-    expect(orgTrueRes.items.map((b) => b.title).sort()).toEqual(['Clean Book', 'Pinned Book']);
+    expect(orgTrueRes.total).toBe(1);
+    expect(orgTrueRes.items.map((b) => b.title)).toEqual(['Clean Book']);
     expect(orgTrueRes.items.every((b) => b.isOrganized === true)).toBe(true);
 
-    // Verify GET /api/books?organized=false returns only Track Mismatch
+    // Verify GET /api/books?organized=false returns Track Mismatch + Messy Book
     const orgFalseRes = (await (
       await ctx.app.request('/api/books?organized=false', { headers: authHeaders })
     ).json()) as { total: number; items: Array<{ title: string; isOrganized: boolean | null }> };
-    expect(orgFalseRes.total).toBe(1);
-    expect(orgFalseRes.items[0]!.title).toBe('Track Mismatch');
-    expect(orgFalseRes.items[0]!.isOrganized).toBe(false);
+    expect(orgFalseRes.total).toBe(2);
+    expect(orgFalseRes.items.map((b) => b.title).sort()).toEqual(['Messy Book', 'Track Mismatch']);
+    expect(orgFalseRes.items.every((b) => b.isOrganized === false)).toBe(true);
 
     // Disable renameAudioFiles -> Track Mismatch now conforms since its folder matches
     const disableRename = await ctx.app.request(`/api/libraries/${libId}`, {
@@ -1216,9 +1132,10 @@ describe('File System Organizer', () => {
     const afterDisableRename = (await (
       await ctx.app.request('/api/books?organized=false', { headers: authHeaders })
     ).json()) as { total: number; items: Array<{ title: string }> };
-    expect(afterDisableRename.total).toBe(0);
+    expect(afterDisableRename.total).toBe(1);
+    expect(afterDisableRename.items[0]!.title).toBe('Messy Book');
 
-    // Change standaloneFolderTemplate -> Clean Book & Track Mismatch become unorganized, Pinned stays organized
+    // Change standaloneFolderTemplate -> all books become unorganized
     const changeTemplate = await ctx.app.request(`/api/libraries/${libId}`, {
       method: 'PATCH',
       headers: jsonHeaders,
@@ -1231,8 +1148,7 @@ describe('File System Organizer', () => {
     const afterTemplateChange = (await (
       await ctx.app.request('/api/books?organized=true', { headers: authHeaders })
     ).json()) as { total: number; items: Array<{ title: string }> };
-    expect(afterTemplateChange.total).toBe(1);
-    expect(afterTemplateChange.items[0]!.title).toBe('Pinned Book');
+    expect(afterTemplateChange.total).toBe(0);
   });
 
   it('returns accurate isOrganized on book/batch mutations and broadcasts library_updated on library organization updates', async () => {
@@ -1714,7 +1630,7 @@ describe('File System Organizer', () => {
     expect(rescanBody.booksMissing).toBe(0);
   });
 
-  it('moves an entire series across libraries with combined destination series padding & multi-author grouping, and unpins pinned books', async () => {
+  it('moves an entire series across libraries with combined destination series padding & multi-author grouping', async () => {
     ctx = createTestContext();
     const admin = await registerUser(ctx.app, 'admin');
     const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
@@ -1814,14 +1730,6 @@ describe('File System Organizer', () => {
       .items;
     const book2 = srcBooks.find((b) => b.title === 'Reckoning')!;
 
-    // Pin Book 2 in source library — moving across libraries must NOT skip it as pinned
-    const pinRes = await ctx.app.request(`/api/organize/books/${book2.id}/pin`, {
-      method: 'PATCH',
-      headers: jsonHeaders,
-      body: JSON.stringify({ pinned: true }),
-    });
-    expect(pinRes.status).toBe(200);
-
     const previewRes = await ctx.app.request('/api/organize/preview', {
       method: 'POST',
       headers: jsonHeaders,
@@ -1835,17 +1743,14 @@ describe('File System Organizer', () => {
     expect(previewRes.status).toBe(200);
     const preview = (await previewRes.json()) as {
       willMoveCount: number;
-      pinnedCount: number;
       items: Array<{
         bookId: string;
         title: string;
         status: string;
         targetRelativePath: string;
-        pinPathAfterMove: boolean;
       }>;
     };
     expect(preview.willMoveCount).toBe(2);
-    expect(preview.pinnedCount).toBe(0);
 
     const item1 = preview.items.find((i) => i.title === 'Awakening')!;
     const item2 = preview.items.find((i) => i.title === 'Reckoning')!;
@@ -1855,7 +1760,6 @@ describe('File System Organizer', () => {
     expect(item2.targetRelativePath).toBe(
       'Canonical Author/Shared Saga/Shared Saga 02 - Reckoning'
     );
-    expect(item2.pinPathAfterMove).toBe(false);
 
     const execRes = await ctx.app.request('/api/organize/execute', {
       method: 'POST',
@@ -1889,7 +1793,6 @@ describe('File System Organizer', () => {
 
     const dbBook2 = ctx.deps.db.select().from(books).where(eq(books.id, book2.id)).get()!;
     expect(dbBook2.libraryId).toBe(destLibId);
-    expect(dbBook2.organizePathPinned).toBe(false);
   });
 
   it('detects destination conflicts and locks both source and destination libraries during cross-library moves', async () => {

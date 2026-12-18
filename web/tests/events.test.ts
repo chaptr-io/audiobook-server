@@ -231,4 +231,58 @@ describe('subscribeServerEvents watchdog & recovery', () => {
       unsubscribe();
     }
   });
+
+  it('keeps SSE open across brief tab hides within hiddenCloseGraceMs and reconnects after prolonged hide', async () => {
+    const { doc } = installDomGlobals();
+    let reconnectCount = 0;
+
+    const unsubscribe = subscribeServerEvents(
+      {
+        onReconnect: () => {
+          reconnectCount += 1;
+        },
+      },
+      {
+        heartbeatTimeoutMs: 5000,
+        connectTimeoutMs: 1000,
+        initialBackoffMs: 10,
+        hiddenCloseGraceMs: 60,
+        ensureFreshSession: async () => 'ok',
+        eventSourceFactory: (url, init) => new FakeEventSource(url, init) as unknown as EventSource,
+      }
+    );
+
+    try {
+      await waitFor(() => FakeEventSource.instances.length === 1);
+      const first = FakeEventSource.instances[0]!;
+      first.emitEvent('connected', { sessionId: 's1', serverTime: new Date().toISOString() });
+
+      // Brief hide (< 60ms): should NOT close or trigger onReconnect
+      doc.visibilityState = 'hidden';
+      doc.dispatchEvent(new Event('visibilitychange'));
+      await sleep(15);
+      doc.visibilityState = 'visible';
+      doc.dispatchEvent(new Event('visibilitychange'));
+      await sleep(70);
+      expect(first.closed).toBe(false);
+      expect(FakeEventSource.instances.length).toBe(1);
+      expect(reconnectCount).toBe(0);
+
+      // Prolonged hide (> 60ms): closes stream, then reconnects on visible
+      doc.visibilityState = 'hidden';
+      doc.dispatchEvent(new Event('visibilitychange'));
+      await waitFor(() => first.closed, 500);
+
+      doc.visibilityState = 'visible';
+      doc.dispatchEvent(new Event('visibilitychange'));
+      await waitFor(() => FakeEventSource.instances.length === 2, 500);
+      FakeEventSource.instances[1]!.emitEvent('connected', {
+        sessionId: 's2',
+        serverTime: new Date().toISOString(),
+      });
+      expect(reconnectCount).toBe(1);
+    } finally {
+      unsubscribe();
+    }
+  });
 });

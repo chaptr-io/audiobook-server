@@ -12,6 +12,7 @@ import {
   isEmptyDir,
   isStrictlyDescendantCaseInsensitive,
   isStrictlyInsideRoot,
+  normalizeRelPosix,
   pathsOverlapCaseInsensitive,
   resolveCoverPath,
 } from '../../lib/path-safety';
@@ -133,7 +134,6 @@ function updateBookAndTracksInDb(
     newFilename: string;
     absPath: string;
   }>,
-  organizePathPinned?: boolean,
   targetLocation?: {
     libraryId: string;
     folderId: string | null;
@@ -172,7 +172,6 @@ function updateBookAndTracksInDb(
         relativePath: targetBookRelPath,
         ...(targetLocation?.libraryChanged ? { libraryId: targetLocation.libraryId } : {}),
         ...(targetLocation?.folderChanged ? { folderId: targetLocation.folderId } : {}),
-        ...(organizePathPinned !== undefined ? { organizePathPinned } : {}),
         ...(!targetLocation?.libraryChanged ? { organizedAt: nowIso } : {}),
         updatedAt: nowIso,
       })
@@ -426,7 +425,6 @@ export async function executeSingleBookMove(deps: {
   item: OrganizeBookPlanItem;
   cleanEmptyFolders: boolean;
   srcHasNestedOtherBooks: boolean;
-  organizePathPinned?: boolean;
   signal?: AbortSignal;
   moveOptions?: MovePathSafeOptions;
   overrideSource?: {
@@ -443,7 +441,6 @@ export async function executeSingleBookMove(deps: {
     item,
     cleanEmptyFolders,
     srcHasNestedOtherBooks,
-    organizePathPinned,
     signal,
     moveOptions,
     overrideSource,
@@ -583,7 +580,6 @@ export async function executeSingleBookMove(deps: {
           absPath: dstTrackAbs,
         },
       ],
-      organizePathPinned,
       targetLocation
     );
 
@@ -681,7 +677,6 @@ export async function executeSingleBookMove(deps: {
           absPath: resolve(dstFolderRoot, t.targetRelativePath),
         };
       }),
-      organizePathPinned,
       targetLocation
     );
 
@@ -857,7 +852,6 @@ export async function executeSingleBookMove(deps: {
         absPath: resolve(dstFolderRoot, t.targetRelativePath),
       };
     }),
-    organizePathPinned,
     targetLocation
   );
 
@@ -963,14 +957,88 @@ export async function executeOrganizePlan(params: {
     inDegree.set(item.bookId, 0);
   }
 
-  for (const a of movableItems) {
-    for (const b of movableItems) {
-      if (a.bookId === b.bookId) continue;
-      if (a.targetFolderId !== b.folderId || a.targetFolderFullPath !== b.folderFullPath) continue;
-      if (pathsOverlapCaseInsensitive(a.targetRelativePath, b.currentRelativePath)) {
-        dependents.get(b.bookId)!.add(a.bookId);
-        inDegree.set(a.bookId, (inDegree.get(a.bookId) ?? 0) + 1);
+  interface IndexedSourceItem {
+    item: OrganizeBookPlanItem;
+    currentLower: string;
+  }
+  const sourceByFolderKey = new Map<string, IndexedSourceItem[]>();
+  const sourceByFolderAndLower = new Map<string, Map<string, IndexedSourceItem[]>>();
+  for (const b of movableItems) {
+    const key = `${b.folderId ?? ''}::${b.folderFullPath}`;
+    const currentLower = normalizeRelPosix(b.currentRelativePath).toLowerCase();
+    const entry: IndexedSourceItem = { item: b, currentLower };
+    const list = sourceByFolderKey.get(key) ?? [];
+    list.push(entry);
+    sourceByFolderKey.set(key, list);
+
+    let lowerMap = sourceByFolderAndLower.get(key);
+    if (!lowerMap) {
+      lowerMap = new Map();
+      sourceByFolderAndLower.set(key, lowerMap);
+    }
+    const bucket = lowerMap.get(currentLower) ?? [];
+    bucket.push(entry);
+    lowerMap.set(currentLower, bucket);
+  }
+  for (const list of sourceByFolderKey.values()) {
+    list.sort((x, y) =>
+      x.currentLower < y.currentLower ? -1 : x.currentLower > y.currentLower ? 1 : 0
+    );
+  }
+
+  const lowerBoundSource = (list: readonly IndexedSourceItem[], target: string): number => {
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (list[mid]!.currentLower < target) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
       }
+    }
+    return lo;
+  };
+
+  for (const a of movableItems) {
+    const dstKey = `${a.targetFolderId ?? ''}::${a.targetFolderFullPath}`;
+    const srcList = sourceByFolderKey.get(dstKey);
+    const lowerMap = sourceByFolderAndLower.get(dstKey);
+    if (!srcList || !lowerMap) continue;
+
+    const targetLower = normalizeRelPosix(a.targetRelativePath).toLowerCase();
+    const matchedIds = new Set<string>();
+    const addMatch = (b: OrganizeBookPlanItem) => {
+      if (b.bookId === a.bookId || matchedIds.has(b.bookId)) return;
+      matchedIds.add(b.bookId);
+      dependents.get(b.bookId)!.add(a.bookId);
+      inDegree.set(a.bookId, (inDegree.get(a.bookId) ?? 0) + 1);
+    };
+
+    // Exact match
+    for (const entry of lowerMap.get(targetLower) ?? []) {
+      addMatch(entry.item);
+    }
+    // Ancestors of targetLower
+    if (targetLower !== '') {
+      for (const entry of lowerMap.get('') ?? []) {
+        addMatch(entry.item);
+      }
+      let slashIdx = targetLower.indexOf('/');
+      while (slashIdx !== -1) {
+        for (const entry of lowerMap.get(targetLower.slice(0, slashIdx)) ?? []) {
+          addMatch(entry.item);
+        }
+        slashIdx = targetLower.indexOf('/', slashIdx + 1);
+      }
+    }
+    // Descendants of targetLower
+    const descPrefix = targetLower ? `${targetLower}/` : '';
+    const startIdx = descPrefix ? lowerBoundSource(srcList, descPrefix) : 0;
+    for (let idx = startIdx; idx < srcList.length; idx++) {
+      const entry = srcList[idx]!;
+      if (descPrefix && !entry.currentLower.startsWith(descPrefix)) break;
+      addMatch(entry.item);
     }
   }
 
@@ -1009,7 +1077,6 @@ export async function executeOrganizePlan(params: {
         cleanEmptyFolders: internalPlan.cleanEmptyFoldersByBookId.get(item.bookId) ?? true,
         srcHasNestedOtherBooks:
           internalPlan.srcHasNestedOtherBooksByBookId.get(item.bookId) ?? false,
-        organizePathPinned: internalPlan.pinPathByBookId.get(item.bookId),
         signal,
         moveOptions: onBookProgress
           ? {

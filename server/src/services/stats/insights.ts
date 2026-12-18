@@ -150,7 +150,7 @@ export function buildStatsInsights(
 
     if (row.session.bookId) {
       rangeBookSec.set(row.session.bookId, (rangeBookSec.get(row.session.bookId) ?? 0) + sec);
-      if (row.bookGenresJson) {
+      if (row.bookGenresJson && !bookGenresById.has(row.session.bookId)) {
         bookGenresById.set(row.session.bookId, safeParseStringArray(row.bookGenresJson));
       }
     }

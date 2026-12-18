@@ -1,11 +1,10 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Context } from 'hono';
-import { books, bookVersions, tracks } from '../db/schema';
+import { books, bookVersions, libraryFolders, tracks } from '../db/schema';
 import { canAccessBook, canUserDownload } from '../lib/permissions';
 import { serveAudioFile } from '../lib/range';
 import { createAuthMiddleware } from '../middleware/auth';
-import { getTrackRootDir } from '../services/libraries';
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
 
@@ -90,6 +89,7 @@ export function createStreamRoutes(deps: AppDependencies) {
       .select({
         track: tracks,
         versionTrashedAt: bookVersions.trashedAt,
+        folderFullPath: libraryFolders.fullPath,
         book: {
           libraryId: books.libraryId,
           explicit: books.explicit,
@@ -101,6 +101,10 @@ export function createStreamRoutes(deps: AppDependencies) {
       .from(tracks)
       .innerJoin(books, eq(tracks.bookId, books.id))
       .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
+      .leftJoin(
+        libraryFolders,
+        sql`${libraryFolders.id} = COALESCE(${tracks.folderId}, ${books.folderId})`
+      )
       .where(eq(tracks.id, id))
       .get();
 
@@ -124,7 +128,7 @@ export function createStreamRoutes(deps: AppDependencies) {
     }
 
     const track = row.track;
-    const trackRootDir = getTrackRootDir(deps.db, deps.config, track);
+    const trackRootDir = row.folderFullPath || deps.config.AUDIOBOOKS_DIR;
     const filePath = resolveTrackPath(trackRootDir, track.relativePath);
     if (!filePath) {
       return c.json({ error: 'Invalid track path' }, 404);

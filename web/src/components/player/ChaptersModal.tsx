@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { formatChapterDuration, type TimelineChapter } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import { Modal } from '../ui/Modal';
-import { type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
+import { PLAYER_MODAL_PANEL_CLASS, type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
 
 const VIRTUALIZE_THRESHOLD = 80;
 const VIRTUAL_ROW_HEIGHT = 48;
@@ -14,25 +14,45 @@ interface ChaptersModalProps {
   chapterSource: 'chapter' | 'track' | 'none';
   activeChapterId: string | null;
   isPlaying: boolean;
+  embedded?: boolean;
   onSelectChapter: (chapter: TimelineChapter) => void;
   onSwitchTab?: (tab: PlayerModalTab) => void;
   onClose: () => void;
 }
 
-export function ChaptersModal({
+export const ChaptersModal = memo(function ChaptersModal({
   bookTitle,
   chapters,
   chapterSource,
   activeChapterId,
+  embedded = false,
   onSelectChapter,
   onSwitchTab,
   onClose,
 }: ChaptersModalProps) {
   const activeRowRef = useRef<HTMLButtonElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
   const shouldVirtualize = chapters.length > VIRTUALIZE_THRESHOLD;
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(500);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleVirtualScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const nextScrollTop = e.currentTarget.scrollTop;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      setScrollTop(nextScrollTop);
+    });
+  }, []);
 
   useEffect(() => {
     if (!shouldVirtualize) return;
@@ -92,12 +112,8 @@ export function ChaptersModal({
 
   const heading = chapterSource === 'track' ? 'Tracks' : 'Chapters';
 
-  return (
-    <Modal
-      onClose={onClose}
-      ariaLabel={heading}
-      panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-    >
+  const content = (
+    <>
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-4 py-3">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-stone-100">
@@ -118,7 +134,7 @@ export function ChaptersModal({
 
       <div
         ref={scrollContainerRef}
-        onScroll={shouldVirtualize ? (e) => setScrollTop(e.currentTarget.scrollTop) : undefined}
+        onScroll={shouldVirtualize ? handleVirtualScroll : undefined}
         className="min-h-0 flex-1 overflow-y-auto p-3"
       >
         {chapters.length === 0 ? (
@@ -186,6 +202,14 @@ export function ChaptersModal({
           Close
         </button>
       </div>
+    </>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <Modal onClose={onClose} ariaLabel={heading} panelClassName={PLAYER_MODAL_PANEL_CLASS}>
+      {content}
     </Modal>
   );
-}
+});

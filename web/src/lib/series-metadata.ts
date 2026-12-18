@@ -11,7 +11,22 @@ export type SeriesBookLike = Pick<
   publishedDate?: string | null;
   sizeBytes?: number | null;
   fileMetadataSynced?: boolean | null;
+  audioCodec?: string | null;
 };
+
+export interface SeriesAudioCodecGroup<T extends SeriesBookLike = SeriesBookLike> {
+  codec: string;
+  label: string;
+  books: T[];
+}
+
+export interface SeriesAudioCodecSummary<T extends SeriesBookLike = SeriesBookLike> {
+  hasCodecData: boolean;
+  allOpus: boolean;
+  uniformCodec: string | null;
+  groups: SeriesAudioCodecGroup<T>[];
+  nonOpusBooks: T[];
+}
 
 export interface SeriesBookStatusSummary<T extends SeriesBookLike = SeriesBookLike> {
   totalCount: number;
@@ -24,6 +39,26 @@ export interface SeriesBookStatusSummary<T extends SeriesBookLike = SeriesBookLi
   genres: string[];
   publishedRange: string | null;
   totalSizeBytes: number;
+  audioCodecSummary: SeriesAudioCodecSummary<T>;
+}
+
+const KNOWN_CODEC_LABELS: Record<string, string> = {
+  opus: 'Opus',
+  aac: 'AAC',
+  mp3: 'MP3',
+  flac: 'FLAC',
+  vorbis: 'Vorbis',
+  alac: 'ALAC',
+  wma: 'WMA',
+  wav: 'WAV',
+  pcm: 'PCM',
+  unknown: 'Unknown',
+};
+
+export function formatAudioCodecLabel(codec: string): string {
+  const normalized = codec.trim().toLowerCase();
+  if (!normalized) return 'Unknown';
+  return KNOWN_CODEC_LABELS[normalized] ?? normalized.toUpperCase();
 }
 
 function extractPublishedYear(
@@ -57,6 +92,9 @@ export function summarizeSeriesBookStatus<T extends SeriesBookLike>(
 
   const narratorMap = new Map<string, { id: string; name: string }>();
   const genreSet = new Set<string>();
+  const codecBuckets = new Map<string, T[]>();
+  const nonOpusBooks: T[] = [];
+  let knownCodecCount = 0;
   let minYear: number | null = null;
   let maxYear: number | null = null;
   let totalSizeBytes = 0;
@@ -102,12 +140,53 @@ export function summarizeSeriesBookStatus<T extends SeriesBookLike>(
     ) {
       totalSizeBytes += book.sizeBytes;
     }
+    const normalizedCodec = book.audioCodec?.trim().toLowerCase() || '';
+    if (normalizedCodec) {
+      knownCodecCount++;
+    }
+    const bucketKey = normalizedCodec || 'unknown';
+    const bucket = codecBuckets.get(bucketKey);
+    if (bucket) {
+      bucket.push(book);
+    } else {
+      codecBuckets.set(bucketKey, [book]);
+    }
+    if (normalizedCodec !== 'opus') {
+      nonOpusBooks.push(book);
+    }
   }
 
   const publishedRange =
     minYear === null ? null : minYear === maxYear ? String(minYear) : `${minYear} – ${maxYear}`;
 
   const genres = Array.from(genreSet).sort((a, b) => a.localeCompare(b));
+
+  const hasCodecData = knownCodecCount > 0;
+  const groups: SeriesAudioCodecGroup<T>[] = hasCodecData
+    ? Array.from(codecBuckets.entries())
+        .map(([codec, groupBooks]) => ({
+          codec,
+          label: formatAudioCodecLabel(codec),
+          books: groupBooks,
+        }))
+        .sort((a, b) => {
+          if (a.codec === 'opus') return -1;
+          if (b.codec === 'opus') return 1;
+          if (a.codec === 'unknown') return 1;
+          if (b.codec === 'unknown') return -1;
+          if (b.books.length !== a.books.length) return b.books.length - a.books.length;
+          return a.label.localeCompare(b.label);
+        })
+    : [];
+  const uniformGroup =
+    hasCodecData && groups.length === 1 && groups[0]!.codec !== 'unknown' ? groups[0]! : null;
+  const audioCodecSummary: SeriesAudioCodecSummary<T> = {
+    hasCodecData,
+    allOpus: uniformGroup?.codec === 'opus',
+    uniformCodec: uniformGroup ? uniformGroup.label : null,
+    groups,
+    nonOpusBooks: hasCodecData ? nonOpusBooks : [],
+  };
 
   return {
     totalCount: books.length,
@@ -120,6 +199,7 @@ export function summarizeSeriesBookStatus<T extends SeriesBookLike>(
     genres,
     publishedRange,
     totalSizeBytes,
+    audioCodecSummary,
   };
 }
 

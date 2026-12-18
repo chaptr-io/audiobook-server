@@ -352,20 +352,26 @@ export function AuthorDetailPage({
     }
   }, [cacheKey, detail, authorId]);
 
-  const ambientCoverSrc = useMemo(() => {
+  const ambientCover = useMemo(() => {
     if (detail?.imageUrl) {
-      return detail.updatedAt
-        ? `${detail.imageUrl}${detail.imageUrl.includes('?') ? '&' : '?'}v=${encodeURIComponent(detail.updatedAt)}`
-        : detail.imageUrl;
+      return {
+        src: detail.updatedAt
+          ? `${detail.imageUrl}${detail.imageUrl.includes('?') ? '&' : '?'}v=${encodeURIComponent(detail.updatedAt)}`
+          : detail.imageUrl,
+        palette: null,
+      };
     }
     const firstBook = hydratedBooks.find((b) => Boolean(b.coverUrl)) ?? null;
-    if (!firstBook?.coverUrl) return null;
-    return buildCoverUrl(firstBook.coverUrl, {
-      version: coverVersions[firstBook.id] ?? 0,
-      size: 'thumb',
-    });
+    if (!firstBook?.coverUrl) return { src: null, palette: null };
+    return {
+      src: buildCoverUrl(firstBook.coverUrl, {
+        version: coverVersions[firstBook.id] ?? 0,
+        size: 'thumb',
+      }),
+      palette: firstBook.coverPalette ?? null,
+    };
   }, [detail?.imageUrl, detail?.updatedAt, hydratedBooks, coverVersions]);
-  usePageAmbientCover(ambientCoverSrc);
+  usePageAmbientCover(ambientCover.src, ambientCover.palette);
   useHeaderBackAction({ to: paths.authors, label: 'Back to Authors' });
 
   if (loading && !detail) {
@@ -573,7 +579,7 @@ export function AuthorDetailPage({
                 type="button"
                 disabled={uploadingImage || !imageUrlInput.trim()}
                 onClick={handleFetchImageUrl}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-stone-800 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
               >
                 {uploadingImage ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

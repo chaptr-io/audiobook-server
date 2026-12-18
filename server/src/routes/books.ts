@@ -27,6 +27,7 @@ import {
   type Progress,
   progress,
   tracks,
+  userHardcoverBooks,
 } from '../db/schema';
 import { computeWeakEtag, isNotModified } from '../lib/etag';
 import { evaluateBookFileMetadataStatus } from '../lib/file-metadata-sync';
@@ -53,9 +54,9 @@ import {
   computeOverallPositionForTrack,
   listBookVersions,
   mapOverallPositionToVersion,
+  pickBookVersion,
   promoteVersionToPrimary,
   purgeBookVersion,
-  resolveBookVersion,
   restoreBookVersion,
   trashBookVersion,
 } from '../services/book-versions';
@@ -316,8 +317,21 @@ export function createBookRoutes(deps: AppDependencies) {
             .get()
         : null;
 
+    const hardcoverSettings = deps.hardcoverSync?.getSettings(auth.userId);
+    const hardcoverEnabled = Boolean(hardcoverSettings?.enabled && hardcoverSettings?.hasToken);
+    const hardcoverStamp = hardcoverEnabled
+      ? deps.db
+          .select({
+            count: sql<number>`count(*)`,
+            maxUpdatedAt: sql<string>`coalesce(max(${userHardcoverBooks.updatedAt}), '')`,
+          })
+          .from(userHardcoverBooks)
+          .where(eq(userHardcoverBooks.userId, auth.userId))
+          .get()
+      : null;
+
     const etag = computeWeakEtag([
-      'books-v1',
+      'books-v3',
       auth.userId,
       getAccessScopeEtagKey(auth),
       query.libraryId,
@@ -346,6 +360,9 @@ export function createBookRoutes(deps: AppDependencies) {
       progressStamp?.maxUpdatedAt ?? '',
       libStamp?.count ?? 0,
       libStamp?.maxUpdatedAt ?? '',
+      hardcoverEnabled,
+      hardcoverStamp?.count ?? 0,
+      hardcoverStamp?.maxUpdatedAt ?? '',
     ]);
     c.header('ETag', etag);
     c.header('Cache-Control', 'private, no-cache');
@@ -610,14 +627,17 @@ export function createBookRoutes(deps: AppDependencies) {
       deps.db,
       paged.map((b) => progressByBook.get(b.id))
     );
+    const hardcoverMap = hardcoverEnabled
+      ? (deps.hardcoverSync?.getBookMappingsForBooks(auth.userId, pagedIds) ?? new Map())
+      : null;
 
     return c.json(
       {
         total,
         limit: query.limit,
         offset: query.offset,
-        items: paged.map((b) =>
-          serializeBookSummary(
+        items: paged.map((b) => ({
+          ...serializeBookSummary(
             b,
             progressByBook.get(b.id),
             relMap.get(b.id),
@@ -627,8 +647,12 @@ export function createBookRoutes(deps: AppDependencies) {
               ...(omitDescription ? { omitDescription: true } : {}),
               trackOffsetSec: trackOffsets.get(b.id) ?? 0,
             }
-          )
-        ),
+          ),
+          hardcover: {
+            enabled: hardcoverEnabled,
+            mapping: hardcoverMap?.get(b.id) ?? null,
+          },
+        })),
       },
       200
     );
@@ -875,7 +899,7 @@ export function createBookRoutes(deps: AppDependencies) {
       : listBookVersions(deps.db, book.id, { includeTrashed: isAdmin });
     const activeVersion = allowTrashedTracks
       ? null
-      : resolveBookVersion(deps.db, book.id, {
+      : pickBookVersion(allVersions, {
           requestedVersionId,
           userPreferredVersionId: userProgress?.preferredVersionId ?? null,
         });
@@ -944,7 +968,7 @@ export function createBookRoutes(deps: AppDependencies) {
       .all();
 
     const relMap = loadBookRelationsMap(deps.db, [book.id]);
-    const orgStatusMap = evaluateBooksOrganizationStatus(deps.db, [book], relMap);
+    const orgStatusMap = isAdmin ? evaluateBooksOrganizationStatus(deps.db, [book], relMap) : null;
     const bookRootDir = getBookRootDir(deps.db, deps.config, book);
     const baseAudiobooksDir = bookRootDir === '/' ? '/' : bookRootDir.replace(/\/+$/, '');
     const cleanedBookRelPath = book.relativePath.replace(/^\/+/, '');
@@ -968,13 +992,19 @@ export function createBookRoutes(deps: AppDependencies) {
       }
     }
 
+    const hardcoverSettings = deps.hardcoverSync?.getSettings(auth.userId);
+    const hardcoverEnabled = Boolean(hardcoverSettings?.enabled && hardcoverSettings?.hasToken);
+    const hardcoverMapping = hardcoverEnabled
+      ? (deps.hardcoverSync?.getBookMapping(auth.userId, book.id) ?? null)
+      : null;
+
     return c.json(
       {
         ...serializeBookSummary(
           book,
           effectiveProgress,
           relMap.get(book.id),
-          orgStatusMap.get(book.id) ?? null,
+          orgStatusMap?.get(book.id) ?? null,
           undefined,
           { trackOffsetSec: detailTrackOffsetSec }
         ),
@@ -985,6 +1015,10 @@ export function createBookRoutes(deps: AppDependencies) {
         relativePath: book.relativePath,
         fullPath: bookFullPath,
         pathKind,
+        hardcover: {
+          enabled: hardcoverEnabled,
+          mapping: hardcoverMapping,
+        },
         tracks: bookTracks.map((t) => ({
           id: t.id,
           bookId: t.bookId,

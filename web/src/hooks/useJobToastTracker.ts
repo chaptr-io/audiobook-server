@@ -1,6 +1,7 @@
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DownloadEntry } from '../context/DownloadsContext';
 import { ApiError, api } from '../lib/api';
+import { clearDetailCache } from '../lib/detail-cache';
 import { buildDownloadToastSummary, syncTrackedDownloadIds } from '../lib/download-toast';
 import { requestServerEventsReconnect } from '../lib/events';
 import {
@@ -10,6 +11,7 @@ import {
   savePersistedToastState,
 } from '../lib/toast-persistence';
 import {
+  detectBatchJobSyncTransitions,
   isBatchJobPaused,
   isBatchJobRunning,
   isEmbedRunning,
@@ -131,6 +133,7 @@ export function useJobToastTracker({
   );
 
   const batchJobsRef = useRef<BatchJob[]>(batchJobs);
+  const embedJobsRef = useRef<Record<string, EmbedJob>>(embedJobs);
   const dismissedBatchJobIdsRef = useRef<string[]>(dismissedBatchJobIds);
   const scanningLibraryIdsRef = useRef<Set<string>>(scanningLibraryIds);
   const scanProgressListRef = useRef<ScanProgress[]>(scanProgressList);
@@ -140,27 +143,14 @@ export function useJobToastTracker({
   const scanPollInFlightRef = useRef(false);
   const missingServerBatchJobPollsRef = useRef<Map<string, number>>(new Map());
   batchJobsRef.current = batchJobs;
+  embedJobsRef.current = embedJobs;
   dismissedBatchJobIdsRef.current = dismissedBatchJobIds;
   scanningLibraryIdsRef.current = scanningLibraryIds;
   scanProgressListRef.current = scanProgressList;
 
   const upsertBatchJob = useCallback(
     (incoming: BatchJob) => {
-      const isActive = (status: BatchJob['status']) =>
-        status === 'running' || status === 'cancelling' || status === 'pausing';
-      const prevJob = batchJobsRef.current.find((j) => j.jobId === incoming.jobId);
-      const transitionedToDone =
-        prevJob !== undefined &&
-        isActive(prevJob.status) &&
-        !isActive(incoming.status) &&
-        incoming.status !== 'paused' &&
-        incoming.succeededCount > 0;
-      const inboxJobFinished =
-        (incoming.kind === 'import' || incoming.kind === 'inbox_scan') &&
-        prevJob !== undefined &&
-        isActive(prevJob.status) &&
-        !isActive(incoming.status) &&
-        incoming.status !== 'paused';
+      const transitions = detectBatchJobSyncTransitions(batchJobsRef.current, [incoming]);
 
       setBatchJobs((prev) => {
         const existing = prev.find((j) => j.jobId === incoming.jobId);
@@ -174,7 +164,7 @@ export function useJobToastTracker({
         return prev.map((j) => (j.jobId === incoming.jobId ? merged : j));
       });
 
-      if (isActive(incoming.status)) {
+      if (isBatchJobRunning(incoming.status)) {
         if (isServerBackedBatchJob(incoming.kind, incoming.jobId) && !liveConnectedRef.current) {
           requestServerEventsReconnect();
         }
@@ -193,7 +183,7 @@ export function useJobToastTracker({
           return next;
         });
       }
-      if (incoming.status !== 'paused') {
+      if (!isBatchJobPaused(incoming.status)) {
         setResumingBatchJobIds((prev) => {
           if (!prev.has(incoming.jobId)) return prev;
           const next = new Set(prev);
@@ -202,12 +192,13 @@ export function useJobToastTracker({
         });
       }
 
-      if (transitionedToDone && incoming.kind !== 'backup') {
+      if (transitions.shouldRefreshLibrary) {
+        clearDetailCache();
         void loadLibrariesRef.current();
         void loadAllRef.current();
         bumpRefreshKey();
       }
-      if (inboxJobFinished) {
+      if (transitions.inboxJobFinished) {
         refreshInboxCountRef.current({ force: true });
       }
     },
@@ -257,11 +248,14 @@ export function useJobToastTracker({
             missingServerBatchJobPollsRef.current.delete(job.jobId);
           }
 
+          const transitions = detectBatchJobSyncTransitions(batchJobsRef.current, res.items);
+
           setBatchJobs((prev) => {
             const byId = new Map<string, BatchJob>();
             for (const existing of prev) {
               const isFinishedServerJob =
                 !isBatchJobRunning(existing.status) &&
+                !isBatchJobPaused(existing.status) &&
                 isServerBackedBatchJob(existing.kind, existing.jobId);
               if (isFinishedServerJob && dismissedSet.has(existing.jobId)) {
                 continue;
@@ -270,8 +264,9 @@ export function useJobToastTracker({
             }
 
             for (const incoming of res.items) {
-              const incomingRunning = isBatchJobRunning(incoming.status);
-              if (!incomingRunning && dismissedSet.has(incoming.jobId)) {
+              const incomingActiveOrPaused =
+                isBatchJobRunning(incoming.status) || isBatchJobPaused(incoming.status);
+              if (!incomingActiveOrPaused && dismissedSet.has(incoming.jobId)) {
                 continue;
               }
               const existing = byId.get(incoming.jobId);
@@ -286,6 +281,48 @@ export function useJobToastTracker({
             );
             return capBatchJobs(merged);
           });
+
+          if (transitions.inactiveJobIds.length > 0) {
+            setCancellingBatchJobIds((prev) => {
+              if (prev.size === 0) return prev;
+              let changed = false;
+              const next = new Set(prev);
+              for (const id of transitions.inactiveJobIds) {
+                if (next.delete(id)) changed = true;
+              }
+              return changed ? next : prev;
+            });
+            setPausingBatchJobIds((prev) => {
+              if (prev.size === 0) return prev;
+              let changed = false;
+              const next = new Set(prev);
+              for (const id of transitions.inactiveJobIds) {
+                if (next.delete(id)) changed = true;
+              }
+              return changed ? next : prev;
+            });
+          }
+          if (transitions.nonPausedJobIds.length > 0) {
+            setResumingBatchJobIds((prev) => {
+              if (prev.size === 0) return prev;
+              let changed = false;
+              const next = new Set(prev);
+              for (const id of transitions.nonPausedJobIds) {
+                if (next.delete(id)) changed = true;
+              }
+              return changed ? next : prev;
+            });
+          }
+
+          if (transitions.shouldRefreshLibrary) {
+            clearDetailCache();
+            void loadLibrariesRef.current();
+            void loadAllRef.current();
+            bumpRefreshKey();
+          }
+          if (transitions.inboxJobFinished) {
+            refreshInboxCountRef.current({ force: true });
+          }
 
           const now = Date.now();
           for (const tracked of activeTracked) {
@@ -315,7 +352,15 @@ export function useJobToastTracker({
           batchPollInFlightRef.current = false;
         });
     },
-    [recordDismissedBatchJobIds, upsertBatchJob, userId]
+    [
+      bumpRefreshKey,
+      loadAllRef,
+      loadLibrariesRef,
+      recordDismissedBatchJobIds,
+      refreshInboxCountRef,
+      upsertBatchJob,
+      userId,
+    ]
   );
 
   const refreshRunningBatchJobs = useCallback(() => {
@@ -396,6 +441,7 @@ export function useJobToastTracker({
         });
 
         if (updates.some((u) => u.patch.phase === 'completed')) {
+          clearDetailCache();
           void loadLibrariesRef.current();
           void loadAllRef.current();
           bumpRefreshKey();
@@ -412,33 +458,49 @@ export function useJobToastTracker({
   const lastEmbedProgressSseAtRef = useRef<number>(0);
   const embedRefreshInFlightRef = useRef<boolean>(false);
 
-  const upsertEmbedJob = useCallback((incoming: EmbedJob) => {
-    lastEmbedProgressSseAtRef.current = Date.now();
-    setEmbedJobs((prev) => {
-      const existing = prev[incoming.bookId];
-      if (existing && existing.jobId === incoming.jobId) {
-        if (existing.status !== 'running' && incoming.status === 'running') {
-          return prev;
+  const upsertEmbedJob = useCallback(
+    (incoming: EmbedJob) => {
+      lastEmbedProgressSseAtRef.current = Date.now();
+      const prevEmbed = embedJobsRef.current[incoming.bookId];
+      const transitionedToCompleted =
+        prevEmbed !== undefined &&
+        prevEmbed.jobId === incoming.jobId &&
+        prevEmbed.status === 'running' &&
+        incoming.status === 'completed';
+
+      setEmbedJobs((prev) => {
+        const existing = prev[incoming.bookId];
+        if (existing && existing.jobId === incoming.jobId) {
+          if (existing.status !== 'running' && incoming.status === 'running') {
+            return prev;
+          }
+          if (
+            existing.status === 'running' &&
+            incoming.status === 'running' &&
+            incoming.percent < existing.percent
+          ) {
+            return prev;
+          }
         }
-        if (
-          existing.status === 'running' &&
-          incoming.status === 'running' &&
-          incoming.percent < existing.percent
-        ) {
-          return prev;
-        }
-      }
-      return { ...prev, [incoming.bookId]: incoming };
-    });
-    if (incoming.status !== 'running') {
-      setCancellingEmbedBookIds((prev) => {
-        if (!prev.has(incoming.bookId)) return prev;
-        const next = new Set(prev);
-        next.delete(incoming.bookId);
-        return next;
+        return { ...prev, [incoming.bookId]: incoming };
       });
-    }
-  }, []);
+      if (incoming.status !== 'running') {
+        setCancellingEmbedBookIds((prev) => {
+          if (!prev.has(incoming.bookId)) return prev;
+          const next = new Set(prev);
+          next.delete(incoming.bookId);
+          return next;
+        });
+      }
+      if (transitionedToCompleted) {
+        clearDetailCache();
+        void loadLibrariesRef.current();
+        void loadAllRef.current();
+        bumpRefreshKey();
+      }
+    },
+    [bumpRefreshKey, loadAllRef, loadLibrariesRef]
+  );
 
   const dismissEmbedJob = useCallback((jobId: string) => {
     setDismissedEmbedJobIds((prev) => {
@@ -565,7 +627,7 @@ export function useJobToastTracker({
   // so live 200ms progress ticks never trigger synchronous JSON.stringify + localStorage writes.
   const persistedToastSignature = useMemo(() => {
     const finishedBatchSig = batchJobs
-      .filter((j) => !isBatchJobRunning(j.status))
+      .filter((j) => !isBatchJobRunning(j.status) && !isBatchJobPaused(j.status))
       .map(
         (j) =>
           `${j.jobId}:${j.status}:${j.completedBooks}:${j.succeededCount}:${j.failedCount}:${j.results?.length ?? 0}`
@@ -683,7 +745,9 @@ export function useJobToastTracker({
   }, [uploadToastSummary]);
 
   const handleDismissAllToasts = useCallback(() => {
-    const finishedBatchJobs = batchJobsRef.current.filter((j) => !isBatchJobRunning(j.status));
+    const finishedBatchJobs = batchJobsRef.current.filter(
+      (j) => !isBatchJobRunning(j.status) && !isBatchJobPaused(j.status)
+    );
     const finishedBatchJobIds = finishedBatchJobs.map((j) => j.jobId);
     const finishedServerJobIds = finishedBatchJobs
       .filter((j) => isServerBackedBatchJob(j.kind, j.jobId))
@@ -691,7 +755,9 @@ export function useJobToastTracker({
     if (finishedBatchJobIds.length > 0) {
       recordDismissedBatchJobIds(finishedBatchJobIds);
     }
-    setBatchJobs((prev) => prev.filter((j) => isBatchJobRunning(j.status)));
+    setBatchJobs((prev) =>
+      prev.filter((j) => isBatchJobRunning(j.status) || isBatchJobPaused(j.status))
+    );
     if (finishedServerJobIds.length > 0) {
       void api.dismissFinishedBatchJobs(finishedServerJobIds).catch(() => {
         // Offline or transient error: local dismissal still persists
@@ -1012,7 +1078,10 @@ export function useJobToastTracker({
       const dismissedSet = new Set(jobIds);
       recordDismissedBatchJobIds(jobIds);
       setBatchJobs((prev) =>
-        prev.filter((j) => isBatchJobRunning(j.status) || !dismissedSet.has(j.jobId))
+        prev.filter(
+          (j) =>
+            isBatchJobRunning(j.status) || isBatchJobPaused(j.status) || !dismissedSet.has(j.jobId)
+        )
       );
     },
     [recordDismissedBatchJobIds]

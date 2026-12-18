@@ -5,6 +5,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import { type Book, books, type Track, tracks } from '../db/schema';
+import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import {
   createAbortError,
@@ -390,11 +391,13 @@ export async function importFileMetadataForBook(params: {
 
       invalidateCoverThumbnail(config.coversDir, book.id);
       const cachedMeta = inspectImageFile(cachedCoverPath);
+      const coverPaletteJson = await extractCoverPaletteJsonFromFile(cachedCoverPath);
       db.update(books)
         .set({
           coverPath: coverFilename,
           coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
           coverHash: toCoverHashToken(cachedMeta?.sha256),
+          coverPaletteJson,
           updatedAt: new Date().toISOString(),
         })
         .where(eq(books.id, book.id))

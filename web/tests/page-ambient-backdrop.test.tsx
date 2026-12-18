@@ -27,6 +27,32 @@ describe('PageAmbientBackdropView', () => {
     // Vertical scaling via scaleY keeps horizontal full-bleed intact when size < 100%.
     expect(html).toContain('transform:translateY(40px) scaleY(0.75)');
     expect(html).not.toContain('scale(0.75)');
+
+    // Uses a theme-bg bottom fade overlay without forcing a GPU-tiled layer, opacity transition,
+    // or CSS mask-image (prevents Chromium/WebView partial-damage tile tearing during nav clicks).
+    expect(html).toContain('data-testid="page-ambient-fade"');
+    expect(html).toContain('var(--theme-bg-rgb, 12 10 9)');
+    expect(html).not.toContain('mask-image');
+    expect(html).not.toContain('translateZ(0)');
+    expect(html).not.toContain('backface-visibility:hidden');
+    expect(html).not.toContain('transition-[background,opacity]');
+    expect(html).not.toContain('transition-opacity');
+  });
+
+  it('omits wash transform at default size and position to avoid nested composited layers', () => {
+    const html = renderToStaticMarkup(
+      <PageAmbientBackdropView
+        coverSrc="/api/books/1/cover"
+        enabled={true}
+        intensity={100}
+        size={100}
+        position={0}
+      />
+    );
+
+    expect(html).toContain('data-testid="page-ambient-washes"');
+    expect(html).not.toContain('translateY(');
+    expect(html).not.toContain('scaleY(');
   });
 
   it('omits the ambient backdrop washes when disabled and renders no top header scroll scrim', () => {
@@ -36,6 +62,28 @@ describe('PageAmbientBackdropView', () => {
 
     expect(html).not.toContain('data-testid="page-ambient-backdrop"');
     expect(html).not.toContain('data-testid="page-header-scroll-scrim"');
+  });
+
+  it('renders precomputed palettes synchronously on first render with data-active="true"', () => {
+    const html = renderToStaticMarkup(
+      <PageAmbientBackdropView
+        coverSrc="/api/books/1/cover?v=abc"
+        precomputedPalette={{
+          primary: [42, 110, 160],
+          secondary: [30, 75, 115],
+          accent: [64, 132, 185],
+          glow: [85, 155, 210],
+        }}
+        enabled={true}
+        intensity={100}
+      />
+    );
+
+    expect(html).toContain('data-active="true"');
+    expect(html).toContain('rgba(42, 110, 160, 0.56)');
+    expect(html).toContain('rgba(30, 75, 115, 0.46)');
+    expect(html).toContain('rgba(64, 132, 185, 0.34)');
+    expect(html).not.toContain('transition-opacity');
   });
 });
 

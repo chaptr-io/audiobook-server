@@ -62,7 +62,6 @@ internal fun PlayerSheetPanelHost(
                     currentRate = playerState.playbackRate,
                     defaultRate = playerState.defaultPlaybackRate,
                     onSetRate = controls.onSetPlaybackRate,
-                    onSetDefaultRate = controls.onSetDefaultPlaybackRate,
                     onDismiss = { onPanelChange(null) },
                 )
             }
@@ -188,13 +187,9 @@ internal fun PlayerSheetPanelHost(
                 defaultEqPreset = playerState.defaultEqPreset,
                 defaultEqBands = playerState.defaultEqBands,
                 onSetAudioLeveling = controls.onSetAudioLeveling,
-                onSetDefaultAutoNormalize = controls.onSetDefaultAutoNormalize,
                 onSetDrcEnabled = controls.onSetDrcEnabled,
-                onSetDefaultDrcEnabled = controls.onSetDefaultDrcEnabled,
                 onSetBoostDb = controls.onSetVolumeBoostDb,
-                onSetDefaultBoostDb = controls.onSetDefaultVolumeBoostDb,
                 onSetAudioEq = controls.onSetAudioEq,
-                onSetDefaultAudioEq = controls.onSetDefaultAudioEq,
                 onDismiss = { onPanelChange(null) },
             )
         }

@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { shouldFocusGlobalSearchFromKeyEvent } from '../src/components/layout/GlobalSearchBar';
 import {
+  clearCoverPaletteCache,
+  type CoverAmbientPalette,
   DEFAULT_FALLBACK_COVER_PALETTE,
   extractCoverPaletteFromRgba,
+  getCachedCoverPalette,
+  primeCoverPaletteCache,
   toRgbaCss,
 } from '../src/lib/cover-palette';
 
@@ -70,6 +74,22 @@ describe('extractCoverPaletteFromRgba', () => {
     const palette = extractCoverPaletteFromRgba(fillSolidRgba(128, 128, 128, 255, 24));
     expect(palette.primary[0]).toBeGreaterThan(0);
     expect(palette.glow[0]).toBeGreaterThanOrEqual(palette.primary[0]);
+  });
+
+  test('primeCoverPaletteCache seeds synchronous lookups and clears cleanly', () => {
+    clearCoverPaletteCache();
+    const sample: CoverAmbientPalette = {
+      primary: [40, 120, 160],
+      secondary: [30, 80, 110],
+      accent: [60, 140, 180],
+      glow: [80, 165, 205],
+    };
+    const key = '/api/books/abc/cover?size=thumb&v=123';
+    expect(getCachedCoverPalette(key)).toBeNull();
+    primeCoverPaletteCache(key, sample);
+    expect(getCachedCoverPalette(key)).toEqual(sample);
+    clearCoverPaletteCache();
+    expect(getCachedCoverPalette(key)).toBeNull();
   });
 });
 

@@ -1,10 +1,11 @@
 import { mkdirSync } from 'node:fs';
-import { inArray, isNotNull } from 'drizzle-orm';
+import { and, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { createApp } from './app';
 import { createConfig } from './config';
 import { createDatabase, runMigrations } from './db';
 import { books } from './db/schema';
 import { DEFAULT_ANDROID_APK_MOUNT_DIR } from './lib/android-apk';
+import { warmCoverPalettes } from './lib/cover-palette';
 import { warmCoverThumbnails } from './lib/cover-thumbs';
 import { AndroidApkWatcher } from './services/android-apk-watcher';
 import { applyPendingRestoreIfPresent } from './services/backup';
@@ -126,7 +127,7 @@ const server = Bun.serve({
   },
 });
 
-console.log(`Audiobook Server API listening on http://0.0.0.0:${server.port}`);
+console.log(`Powerful Audiobook Server API listening on http://0.0.0.0:${server.port}`);
 if (config.ENABLE_API_DOCS) {
   console.log(`OpenAPI docs available at http://localhost:${server.port}/api/docs`);
 }
@@ -139,22 +140,46 @@ const thumbWarmTimer = setTimeout(() => {
       .where(isNotNull(books.coverPath))
       .all()
       .filter((row): row is { id: string; coverPath: string } => Boolean(row.coverPath));
-    if (rows.length === 0) return;
-    void warmCoverThumbnails(
-      config.coversDir,
-      rows.map((row) => ({ bookId: row.id, coverPath: row.coverPath })),
-      { signal: thumbWarmController.signal }
-    )
-      .then((res) => {
-        if (res.generated > 0) {
-          console.log(`Pre-warmed ${res.generated} cover thumbnail(s).`);
-        }
-      })
-      .catch((err) => {
-        console.error('Startup cover thumbnail pre-warming failed:', err);
-      });
+    if (rows.length > 0) {
+      void warmCoverThumbnails(
+        config.coversDir,
+        rows.map((row) => ({ bookId: row.id, coverPath: row.coverPath })),
+        { signal: thumbWarmController.signal }
+      )
+        .then((res) => {
+          if (res.generated > 0) {
+            console.log(`Pre-warmed ${res.generated} cover thumbnail(s).`);
+          }
+        })
+        .catch((err) => {
+          console.error('Startup cover thumbnail pre-warming failed:', err);
+        });
+    }
+
+    const unpalettedRows = conn.db
+      .select({ id: books.id, coverPath: books.coverPath })
+      .from(books)
+      .where(and(isNotNull(books.coverPath), isNull(books.coverPaletteJson)))
+      .all()
+      .filter((row): row is { id: string; coverPath: string } => Boolean(row.coverPath));
+    if (unpalettedRows.length > 0) {
+      void warmCoverPalettes(
+        conn.db,
+        config.coversDir,
+        unpalettedRows.map((row) => ({ bookId: row.id, coverPath: row.coverPath })),
+        { signal: thumbWarmController.signal }
+      )
+        .then((res) => {
+          if (res.generated > 0) {
+            console.log(`Backfilled ${res.generated} book cover palette(s).`);
+          }
+        })
+        .catch((err) => {
+          console.error('Startup cover palette backfill failed:', err);
+        });
+    }
   } catch (err) {
-    console.error('Failed to start cover thumbnail pre-warming:', err);
+    console.error('Failed to start cover thumbnail/palette pre-warming:', err);
   }
 }, 1500);
 

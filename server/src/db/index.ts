@@ -61,6 +61,20 @@ export function runMigrations(
         ?.foreign_keys === 1
     : false;
 
+  const readAppliedMigrationCount = (): number => {
+    if (!sqlite) return -1;
+    try {
+      const row = sqlite.query('SELECT COUNT(*) AS count FROM "__drizzle_migrations";').get() as {
+        count?: number;
+      } | null;
+      return typeof row?.count === 'number' ? row.count : 0;
+    } catch {
+      return 0;
+    }
+  };
+
+  const beforeMigrationCount = readAppliedMigrationCount();
+
   if (sqlite && fkPreviouslyOn) {
     // SQLite ignores PRAGMA foreign_keys = OFF inside a transaction, and Drizzle wraps each migration
     // in a transaction. Disable foreign keys outside migrate() so table-rebuild migrations cannot
@@ -77,11 +91,14 @@ export function runMigrations(
   }
 
   if (sqlite) {
-    const violations = sqlite.query('PRAGMA foreign_key_check;').all();
-    if (violations.length > 0) {
-      throw new Error(
-        `Database foreign key integrity check failed after migrations (${violations.length} violation(s))`
-      );
+    const afterMigrationCount = readAppliedMigrationCount();
+    if (afterMigrationCount !== beforeMigrationCount) {
+      const violations = sqlite.query('PRAGMA foreign_key_check;').all();
+      if (violations.length > 0) {
+        throw new Error(
+          `Database foreign key integrity check failed after migrations (${violations.length} violation(s))`
+        );
+      }
     }
     sqlite.exec(`
       CREATE INDEX IF NOT EXISTS idx_books_library_missing_trashed ON books (library_id, missing_at, trashed_at);

@@ -161,7 +161,8 @@ export function startBatchRefreshRatings(
         };
       },
       'book_updated',
-      signal
+      signal,
+      { notifyPerItem: true }
     )
   );
 }

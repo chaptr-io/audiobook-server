@@ -26,15 +26,26 @@ interface QueueWaiter {
 export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
   const maxConcurrent = Math.max(1, Math.floor(limit));
   let active = 0;
-  const queue: QueueWaiter[] = [];
+  let queue: QueueWaiter[] = [];
+  let head = 0;
+
+  const compactIfNeeded = () => {
+    if (head === queue.length) {
+      queue = [];
+      head = 0;
+    } else if (head >= 64 && head * 2 >= queue.length) {
+      queue = queue.slice(head);
+      head = 0;
+    }
+  };
 
   const enqueue = (waiter: QueueWaiter) => {
-    if (queue.length === 0 || queue[queue.length - 1]!.priority <= waiter.priority) {
+    if (head === queue.length || queue[queue.length - 1]!.priority <= waiter.priority) {
       queue.push(waiter);
       return;
     }
     let insertAt = queue.length;
-    while (insertAt > 0 && queue[insertAt - 1]!.priority > waiter.priority) {
+    while (insertAt > head && queue[insertAt - 1]!.priority > waiter.priority) {
       insertAt--;
     }
     queue.splice(insertAt, 0, waiter);
@@ -54,9 +65,10 @@ export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
 
       if (signal) {
         const onAbort = () => {
-          const idx = queue.indexOf(waiter);
+          const idx = queue.indexOf(waiter, head);
           if (idx !== -1) {
             queue.splice(idx, 1);
+            compactIfNeeded();
             reject(createLimiterAbortError());
           }
         };
@@ -69,8 +81,9 @@ export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
   };
 
   const release = () => {
-    while (queue.length > 0) {
-      const next = queue.shift()!;
+    while (head < queue.length) {
+      const next = queue[head++]!;
+      compactIfNeeded();
       if (next.signal && next.onAbort) {
         next.signal.removeEventListener('abort', next.onAbort);
       }

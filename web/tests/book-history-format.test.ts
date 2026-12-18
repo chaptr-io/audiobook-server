@@ -32,7 +32,7 @@ describe('book-history-format', () => {
     expect(getHistorySourceBadge({ action: 'edit', source: 'manual', scanRunId: null })).toBeNull();
   });
 
-  it('formats coverHash, missingAt, durationSec, trackCount, matchedSource, and organizePathPinned cleanly', () => {
+  it('formats coverHash, missingAt, durationSec, trackCount, and matchedSource cleanly', () => {
     expect(
       formatHistoryChangeDisplay({
         field: 'coverHash',
@@ -71,15 +71,6 @@ describe('book-history-format', () => {
       expect(missingDisplay.before).toBe('Available');
       expect(missingDisplay.after).toContain('Missing');
     }
-
-    expect(
-      formatHistoryChangeDisplay({
-        field: 'organizePathPinned',
-        before: false,
-        after: true,
-        revertible: true,
-      })
-    ).toEqual({ kind: 'diff', before: 'Unpinned', after: 'Pinned' });
 
     expect(formatHistoryFieldValue('durationSec', 3660)).toBe('1h 1m');
     expect(formatHistoryFieldValue('trackCount', 1)).toBe('1 track');

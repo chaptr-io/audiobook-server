@@ -94,7 +94,8 @@ export interface BatchJobHost {
       options: TOptions
     ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
     completionReason: 'book_updated' | 'scan',
-    signal: AbortSignal
+    signal: AbortSignal,
+    options?: { notifyPerItem?: boolean }
   ): Promise<BatchJobState>;
   runSequentialSeriesJob<TOptions>(
     jobId: string,

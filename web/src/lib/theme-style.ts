@@ -162,7 +162,7 @@ export interface ThemeStyleSettings {
   classicStickyHeaderShadow: boolean;
   classicPlayerBackdrop: BarBackdropMode;
   playerShadow: boolean;
-  classicBottomBackdrop: BarBackdropMode;
+  classicBottomBackdrop: HeaderBackdropMode;
   navMenuBorder: boolean;
   headerGlassOpacity: number;
   headerGlassBlur: number;
@@ -443,9 +443,17 @@ export const DEFAULT_CLASSIC_SOLID_CHROME_STYLE: ChromeStyleSettings = {
   classicBottomBackdrop: 'solid',
 };
 
-export type ChromeStyleDefaultsPreset = 'glass' | 'classic' | 'classic-solid';
+export const DEFAULT_CLASSIC_HIDDEN_CHROME_STYLE: ChromeStyleSettings = {
+  ...DEFAULT_CLASSIC_CHROME_STYLE,
+  classicTopHeaderBackdrop: 'hidden',
+  classicStickyHeaderBackdrop: 'hidden',
+  classicBottomBackdrop: 'hidden',
+};
+
+export type ChromeStyleDefaultsPreset = 'glass' | 'classic' | 'classic-solid' | 'classic-hidden';
 
 export function getChromeStyleDefaults(preset: ChromeStyleDefaultsPreset): ChromeStyleSettings {
+  if (preset === 'classic-hidden') return DEFAULT_CLASSIC_HIDDEN_CHROME_STYLE;
   if (preset === 'classic-solid') return DEFAULT_CLASSIC_SOLID_CHROME_STYLE;
   if (preset === 'classic') return DEFAULT_CLASSIC_CHROME_STYLE;
   return DEFAULT_GLASS_CHROME_STYLE;
@@ -631,7 +639,7 @@ export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | 
   if (typeof obj.playerShadow === 'boolean') {
     out.playerShadow = obj.playerShadow;
   }
-  if (isValidBarBackdropMode(obj.classicBottomBackdrop)) {
+  if (isValidHeaderBackdropMode(obj.classicBottomBackdrop)) {
     out.classicBottomBackdrop = obj.classicBottomBackdrop;
   }
   if (typeof obj.navMenuBorder === 'boolean') {

@@ -729,15 +729,18 @@ export function NarratorDetailView({
     : null;
   const [detail, setDetail] = useState<NarratorDetail | null>(initialCachedNarrator);
 
-  const ambientCoverSrc = useMemo(() => {
+  const ambientCover = useMemo(() => {
     const firstWithCover = detail?.books.find((b) => Boolean(b.coverUrl)) ?? null;
-    if (!firstWithCover?.coverUrl) return null;
-    return buildCoverUrl(firstWithCover.coverUrl, {
-      version: coverVersions[firstWithCover.id] ?? 0,
-      size: 'thumb',
-    });
+    if (!firstWithCover?.coverUrl) return { src: null, palette: null };
+    return {
+      src: buildCoverUrl(firstWithCover.coverUrl, {
+        version: coverVersions[firstWithCover.id] ?? 0,
+        size: 'thumb',
+      }),
+      palette: firstWithCover.coverPalette ?? null,
+    };
   }, [detail?.books, coverVersions]);
-  usePageAmbientCover(ambientCoverSrc);
+  usePageAmbientCover(ambientCover.src, ambientCover.palette);
   useHeaderBackAction({ to: libraryPaths(libraryId).narrators, label: 'Back to Narrators' });
   const [loading, setLoading] = useState(!initialCachedNarrator);
   const [editing, setEditing] = useState(false);

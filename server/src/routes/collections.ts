@@ -9,6 +9,7 @@ import {
   tracks,
   users,
 } from '../db/schema';
+import { type CoverAmbientPalette, parseCoverPaletteJson } from '../lib/cover-palette';
 import { generateId } from '../lib/crypto';
 import { canAccessBook } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
@@ -56,6 +57,7 @@ export interface SerializedShelfBook {
   trackCount: number;
   hasCover: boolean;
   coverUrl: string | null;
+  coverPalette: CoverAmbientPalette | null;
   sortOrder: number;
   addedAt: string;
   progress: {
@@ -124,6 +126,7 @@ export function serializeShelfBooks(
       trackCount: trackCountMap.get(b.id) ?? 0,
       hasCover,
       coverUrl: hasCover ? `/api/books/${b.id}/cover` : null,
+      coverPalette: hasCover ? parseCoverPaletteJson(b.coverPaletteJson) : null,
       sortOrder: entry.sortOrder,
       addedAt: entry.addedAt,
       progress: p

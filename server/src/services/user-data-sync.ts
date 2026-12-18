@@ -1114,7 +1114,6 @@ export function importUserData(
                 sleepTimerWarningToneDuckPercent: nextRow.sleepTimerWarningToneDuckPercent,
                 sleepTimerFadeOutEnabled: nextRow.sleepTimerFadeOutEnabled,
                 sleepTimerFadeOutSec: nextRow.sleepTimerFadeOutSec,
-                appIcon: nextRow.appIcon,
                 headsetRewindToneEnabled: nextRow.headsetRewindToneEnabled,
                 headsetRewindTonePreset: nextRow.headsetRewindTonePreset,
                 headsetRewindToneLoudness: nextRow.headsetRewindToneLoudness,

@@ -1,8 +1,10 @@
 import { History } from 'lucide-react';
+import { useState } from 'react';
 import { formatClock } from '../../lib/format';
 import type { PlaybackPositionHistoryEntry, PlaybackPositionHistoryReason } from '../../types/api';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { Modal } from '../ui/Modal';
-import { type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
+import { PLAYER_MODAL_PANEL_CLASS, type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
 
 interface PlaybackHistoryModalProps {
   isOpen: boolean;
@@ -10,6 +12,7 @@ interface PlaybackHistoryModalProps {
   entries: PlaybackPositionHistoryEntry[];
   showChaptersTab?: boolean;
   chapterLabel?: string;
+  embedded?: boolean;
   onSwitchTab?: (tab: PlayerModalTab) => void;
   onClose: () => void;
   onJump: (entry: PlaybackPositionHistoryEntry) => Promise<void> | void;
@@ -64,19 +67,18 @@ export function PlaybackHistoryModal({
   entries,
   showChaptersTab = true,
   chapterLabel = 'Chapters',
+  embedded = false,
   onSwitchTab,
   onClose,
   onJump,
   onClear,
 }: PlaybackHistoryModalProps) {
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+
   if (!isOpen) return null;
 
-  return (
-    <Modal
-      onClose={onClose}
-      ariaLabel="Playback position history"
-      panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-    >
+  const content = (
+    <>
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -85,13 +87,13 @@ export function PlaybackHistoryModal({
               Playback Position History
             </h2>
           </div>
-          <p className="truncate text-xs text-stone-400">{bookTitle}</p>
+          <p className="mt-0.5 truncate text-xs text-stone-400">{bookTitle}</p>
         </div>
         <div className="flex items-center gap-1">
           {entries.length > 0 && (
             <button
               type="button"
-              onClick={() => void onClear()}
+              onClick={() => setShowClearConfirm(true)}
               className="rounded-lg px-2 py-1 text-xs font-medium text-red-400 transition hover:bg-red-500/10 hover:text-red-300"
               title="Clear playback history"
             >
@@ -164,6 +166,39 @@ export function PlaybackHistoryModal({
           Close
         </button>
       </div>
+
+      {showClearConfirm && (
+        <ConfirmModal
+          title="Clear Playback History?"
+          message={
+            <span>
+              Clear all recorded playback positions for{' '}
+              <strong className="font-semibold text-stone-100">{bookTitle}</strong>? This cannot be
+              undone.
+            </span>
+          }
+          confirmLabel="Clear History"
+          confirmingLabel="Clearing…"
+          tone="danger"
+          onConfirm={async () => {
+            await onClear();
+            setShowClearConfirm(false);
+          }}
+          onClose={() => setShowClearConfirm(false)}
+        />
+      )}
+    </>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <Modal
+      onClose={onClose}
+      ariaLabel="Playback position history"
+      panelClassName={PLAYER_MODAL_PANEL_CLASS}
+    >
+      {content}
     </Modal>
   );
 }

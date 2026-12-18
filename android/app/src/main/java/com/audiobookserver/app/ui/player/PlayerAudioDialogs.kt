@@ -120,7 +120,6 @@ internal fun OfflineSpeedDialog(
     currentRate: Float,
     defaultRate: Float,
     onSetRate: (Double) -> Unit,
-    onSetDefaultRate: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
@@ -215,19 +214,13 @@ internal fun OfflineSpeedDialog(
                 if (hasBookOverride) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.Start,
                     ) {
                         TextButton(
                             onClick = { onSetRate(defaultRate.toDouble()) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         ) {
                             Text("Reset to default", color = theme.textSecondary)
-                        }
-                        TextButton(
-                            onClick = { onSetDefaultRate(currentRate) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        ) {
-                            Text("Set as default", color = theme.accent)
                         }
                     }
                 }
@@ -256,13 +249,9 @@ internal fun OfflineVolumeBoostDialog(
     defaultEqPreset: String,
     defaultEqBands: List<Float>,
     onSetAudioLeveling: (Boolean) -> Unit,
-    onSetDefaultAutoNormalize: (Boolean) -> Unit,
     onSetDrcEnabled: (Boolean) -> Unit,
-    onSetDefaultDrcEnabled: (Boolean) -> Unit,
     onSetBoostDb: (Int) -> Unit,
-    onSetDefaultBoostDb: (Int) -> Unit,
     onSetAudioEq: (String, String) -> Unit,
-    onSetDefaultAudioEq: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
@@ -459,25 +448,14 @@ internal fun OfflineVolumeBoostDialog(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(
-                                    onClick = {
-                                        onSetAudioLeveling(defaultAutoNormalizeEnabled)
-                                        onSetDrcEnabled(defaultDrcEnabled)
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                ) {
-                                    Text("Reset", style = MaterialTheme.typography.labelMedium, color = theme.textSecondary)
-                                }
-                                TextButton(
-                                    onClick = {
-                                        onSetDefaultAutoNormalize(autoNormalizeEnabled)
-                                        onSetDefaultDrcEnabled(drcEnabled)
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                ) {
-                                    Text("Set as default", style = MaterialTheme.typography.labelMedium, color = theme.accent)
-                                }
+                            TextButton(
+                                onClick = {
+                                    onSetAudioLeveling(defaultAutoNormalizeEnabled)
+                                    onSetDrcEnabled(defaultDrcEnabled)
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text("Reset", style = MaterialTheme.typography.labelMedium, color = theme.textSecondary)
                             }
                         }
                     }
@@ -517,19 +495,11 @@ internal fun OfflineVolumeBoostDialog(
                         }
                     }
                     if (hasBoostOverride) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            TextButton(
-                                onClick = { onSetBoostDb(defaultBoostDb) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            ) {
-                                Text("Reset", style = MaterialTheme.typography.labelMedium, color = theme.textSecondary)
-                            }
-                            TextButton(
-                                onClick = { onSetDefaultBoostDb(currentBoostDb) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            ) {
-                                Text("Set default", style = MaterialTheme.typography.labelMedium, color = theme.accent)
-                            }
+                        TextButton(
+                            onClick = { onSetBoostDb(defaultBoostDb) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        ) {
+                            Text("Reset", style = MaterialTheme.typography.labelMedium, color = theme.textSecondary)
                         }
                     }
                 }
@@ -591,27 +561,15 @@ internal fun OfflineVolumeBoostDialog(
                         }
                     }
                     if (hasBookEqOverride) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            TextButton(
-                                onClick = { onSetAudioEq(defaultEqPreset, encodeBands(resolvedDefaultBands)) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            ) {
-                                Text(
-                                    text = "Reset",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = theme.textSecondary,
-                                )
-                            }
-                            TextButton(
-                                onClick = { onSetDefaultAudioEq(currentEqPreset, encodeBands(currentEqBands)) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            ) {
-                                Text(
-                                    text = "Set default",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = theme.accent,
-                                )
-                            }
+                        TextButton(
+                            onClick = { onSetAudioEq(defaultEqPreset, encodeBands(resolvedDefaultBands)) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = "Reset",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = theme.textSecondary,
+                            )
                         }
                     }
                 }

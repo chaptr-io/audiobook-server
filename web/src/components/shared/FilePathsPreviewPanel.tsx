@@ -115,7 +115,7 @@ export function FilePathsPreviewPanel({
               <button
                 type="button"
                 onClick={onToggleTracksExpanded}
-                className="ml-1.5 inline-block rounded bg-stone-800 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300 hover:bg-stone-700"
+                className="ml-1.5 inline-block rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300 transition hover:bg-amber-500/20"
               >
                 +{sourceExtraCount} more
               </button>
@@ -153,7 +153,7 @@ export function FilePathsPreviewPanel({
                 <button
                   type="button"
                   onClick={onToggleTracksExpanded}
-                  className="ml-1.5 inline-block rounded bg-stone-800 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300 hover:bg-stone-700"
+                  className="ml-1.5 inline-block rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300 transition hover:bg-amber-500/20"
                 >
                   +{destExtraCount} more
                 </button>

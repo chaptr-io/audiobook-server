@@ -29,7 +29,6 @@ function makeBookDetail(overrides: Partial<BookDetail> = {}): BookDetail {
     durationSec: 3600,
     sizeBytes: 1024,
     isSingleFile: true,
-    organizePathPinned: false,
     isOrganized: true,
     fileMetadataSynced: true,
     fileMetadataDiffCount: 0,
