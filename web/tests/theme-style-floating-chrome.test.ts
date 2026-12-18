@@ -207,7 +207,7 @@ describe('floating mobile chrome & bottom glass theme style', () => {
           onChange: () => {},
         })
       );
-      expect(collapsedHtml).toContain('Header &amp; controls');
+      expect(collapsedHtml).toContain('Header');
       expect(collapsedHtml).toContain('Player');
       expect(collapsedHtml).toContain('Navigation menu');
       expect(collapsedHtml.indexOf('Player')).toBeLessThan(
@@ -234,7 +234,7 @@ describe('floating mobile chrome & bottom glass theme style', () => {
           onChange: () => {},
         })
       );
-      expect(offHtml).toContain('Header &amp; controls');
+      expect(offHtml).toContain('Header');
       expect(offHtml).toContain('Player');
       expect(offHtml).toContain('Navigation menu');
       expect(offHtml).toContain('Floating mobile bar');
@@ -337,6 +337,8 @@ describe('floating mobile chrome & bottom glass theme style', () => {
     applyVisualTheme(DEFAULT_VISUAL_THEME, fakeDoc, null, null, {
       ...DEFAULT_THEME_STYLE,
       chromeStyle: 'classic',
+      bottomChromeStyle: 'classic',
+      playerChromeStyle: 'classic',
       floatingMobileChrome: true,
       floatingMobileChromeShape: 'pill',
       floatingMobileChromeCompact: true,

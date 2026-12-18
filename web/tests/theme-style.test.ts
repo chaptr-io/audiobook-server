@@ -61,6 +61,7 @@ describe('theme surface & elevation style helpers', () => {
       classicPlayerBackdrop: 'translucent',
       playerShadow: true,
       classicBottomBackdrop: 'translucent',
+      navMenuBorder: true,
       headerGlassOpacity: 18,
       headerGlassBlur: 16,
       headerGlassBorder: 26,

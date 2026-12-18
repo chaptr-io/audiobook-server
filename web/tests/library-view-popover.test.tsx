@@ -237,6 +237,8 @@ describe('LibraryFilterPopover (unified View popover)', () => {
       );
 
       fireEvent.click(getByRole('button', { name: 'Filter library' }));
+      expect(document.documentElement.style.overflow).toBe('');
+      fireEvent.click(getByRole('button', { name: /Tag/i }));
       expect(document.documentElement.style.overflow).toBe('hidden');
     } finally {
       window.matchMedia = origMatchMedia;
