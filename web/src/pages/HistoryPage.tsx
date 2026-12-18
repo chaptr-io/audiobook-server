@@ -34,7 +34,7 @@ import { ClearableInput } from '../components/ui/ClearableInput';
 import { Modal } from '../components/ui/Modal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { Select } from '../components/ui/Select';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { usePlayerState } from '../context/PlayerContext';
 import { api } from '../lib/api';
 import type {
@@ -258,7 +258,7 @@ export function HistoryPage() {
 
   return (
     <div className="space-y-4">
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={<h1 className="truncate text-lg font-bold text-stone-100">History</h1>}
         controls={
@@ -268,7 +268,7 @@ export function HistoryPage() {
                 type="button"
                 onClick={() => void fetchPage(0, false)}
                 disabled={loading}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-900/70 px-3 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:opacity-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/70 px-3 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 Refresh
@@ -276,7 +276,7 @@ export function HistoryPage() {
               <button
                 type="button"
                 onClick={() => setShowPruneModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-900/70 px-3 py-1.5 text-xs font-medium text-stone-300 hover:bg-stone-800 hover:text-red-300"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/70 px-3 text-xs font-medium text-stone-300 hover:bg-stone-800 hover:text-red-300"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Prune

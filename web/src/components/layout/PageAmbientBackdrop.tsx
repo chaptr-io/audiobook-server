@@ -22,7 +22,7 @@ function clampAlpha(value: number): number {
 
 /**
  * Pure presentation component for the top-of-page ambient cover-color gradient.
- * Sits at the top of the root shell (bleeding behind AppHeader & StickyToolbar) and
+ * Sits at the top of the root shell (bleeding behind AppHeader & PageHeader) and
  * fades smoothly into the page background as you scroll.
  */
 export function PageAmbientBackdropView({
@@ -152,19 +152,6 @@ export function PageAmbientBackdropView({
           </div>
         </div>
       )}
-
-      {/* Tight borderless vertical fade behind the floating top header as you scroll */}
-      <div
-        aria-hidden="true"
-        data-testid="page-header-scroll-scrim"
-        className="page-header-scroll-scrim pointer-events-none fixed inset-x-0 top-0 z-[24] select-none"
-        style={{
-          height: 'calc(var(--app-sticky-top, 65px) + 20px)',
-          opacity: 'var(--page-scrim-scroll-progress, 0)',
-          background:
-            'linear-gradient(to bottom, color-mix(in oklab, var(--theme-bg) 92%, transparent) 0%, color-mix(in oklab, var(--theme-bg) 62%, transparent) 42%, color-mix(in oklab, var(--theme-bg) 18%, transparent) 74%, transparent 100%)',
-        }}
-      />
     </>
   );
 }

@@ -8,12 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import {
-  computePageHeaderScrimProgress,
-  createStickyControlsScrollState,
-  STICKY_HEADER_SCROLL_FADE_PX,
-  updateStickyControlsScroll,
-} from '../lib/sticky-header-scroll';
+import { STICKY_HEADER_SCROLL_FADE_PX } from '../lib/sticky-header-scroll';
 
 interface PageAmbientContextValue {
   coverSrc: string | null;
@@ -58,25 +53,12 @@ export function PageAmbientProvider({
       return;
     }
     const root = document.documentElement;
-    const controlsScrollState = createStickyControlsScrollState(window.scrollY);
     let rafId: number | null = null;
     const apply = () => {
       rafId = null;
       const scrollY = window.scrollY;
       const progress = Math.max(0, Math.min(1, scrollY / STICKY_HEADER_SCROLL_FADE_PX));
       root.style.setProperty('--ambient-scroll-progress', progress.toFixed(3));
-      root.style.setProperty(
-        '--page-scrim-scroll-progress',
-        computePageHeaderScrimProgress(scrollY).toFixed(3)
-      );
-
-      const { visibility, hidden } = updateStickyControlsScroll(controlsScrollState, {
-        scrollY,
-        innerHeight: window.innerHeight,
-        scrollHeight: root.scrollHeight,
-      });
-      root.style.setProperty('--sticky-controls-visibility', visibility.toFixed(3));
-      root.dataset.stickyControlsHidden = hidden ? 'true' : 'false';
     };
     const onScroll = () => {
       if (rafId === null) {
@@ -92,9 +74,6 @@ export function PageAmbientProvider({
         window.cancelAnimationFrame(rafId);
       }
       root.style.removeProperty('--ambient-scroll-progress');
-      root.style.removeProperty('--page-scrim-scroll-progress');
-      root.style.removeProperty('--sticky-controls-visibility');
-      delete root.dataset.stickyControlsHidden;
     };
   }, []);
 

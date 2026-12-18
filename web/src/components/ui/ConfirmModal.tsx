@@ -70,7 +70,6 @@ export function ConfirmModal({
     <Modal
       onClose={onClose}
       disableClose={isBusy}
-      elevated
       ariaLabelledBy={titleId}
       backdropClassName="animate-backdrop-in"
       panelClassName="animate-modal-in max-w-sm rounded-2xl border border-stone-800 bg-stone-900 theme-modal-shadow"

@@ -22,7 +22,7 @@ import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Select } from '../components/ui/Select';
 import { SortDropdown } from '../components/ui/SortDropdown';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import {
   type DownloadEntry,
   useDownloadProgressMap,
@@ -602,14 +602,14 @@ export function DownloadsPage() {
 
   return (
     <div className="space-y-4">
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={<h1 className="truncate text-lg font-bold text-stone-100">Downloads</h1>}
         controls={
           (!isOnline || pendingSyncCount > 0) && (
             <>
               {!isOnline && (
-                <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300">
+                <span className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 text-xs font-medium text-amber-300">
                   <CloudOff className="h-3.5 w-3.5" />
                   Offline Mode
                 </span>
@@ -619,7 +619,7 @@ export function DownloadsPage() {
                   type="button"
                   disabled={!isOnline || syncing}
                   onClick={() => void syncNow()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/15 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
                   <span>

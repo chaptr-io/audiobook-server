@@ -1,0 +1,241 @@
+import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { authors, books } from '../db/schema';
+import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
+import { inspectImageBytes, inspectImageFile } from '../lib/image-info';
+import { resolveCoverPath } from '../lib/path-safety';
+import { toCoverHashToken } from '../lib/serializers';
+import type { AppDependencies } from '../types';
+
+export const SYNC_MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MiB
+
+export interface SyncAssetFileInfo {
+  fullPath: string;
+  hash: string;
+  mime: string;
+  mtimeMs: number;
+}
+
+export function inspectLocalBookCover(
+  coversDir: string,
+  coverPath: string | null | undefined,
+  knownHash: string | null | undefined,
+  knownMime: string | null | undefined
+): SyncAssetFileInfo | null {
+  const fullPath = resolveCoverPath(coversDir, coverPath);
+  if (!fullPath || !existsSync(fullPath)) return null;
+
+  let mtimeMs = 0;
+  try {
+    const st = statSync(fullPath);
+    if (!st.isFile() || st.size <= 0) return null;
+    mtimeMs = Math.round(st.mtimeMs);
+  } catch {
+    return null;
+  }
+
+  let hash = knownHash ?? null;
+  let mime = knownMime ?? null;
+  if (!hash || !mime) {
+    const meta = inspectImageFile(fullPath);
+    if (!meta) return null;
+    hash = hash ?? toCoverHashToken(meta.sha256);
+    mime = mime ?? meta.mimeType ?? 'image/jpeg';
+  }
+  if (!hash) return null;
+
+  return {
+    fullPath,
+    hash,
+    mime: mime || 'image/jpeg',
+    mtimeMs,
+  };
+}
+
+export function inspectLocalAuthorImage(
+  coversDir: string,
+  imagePath: string | null | undefined
+): SyncAssetFileInfo | null {
+  const fullPath = resolveCoverPath(coversDir, imagePath);
+  if (!fullPath || !existsSync(fullPath)) return null;
+
+  let mtimeMs = 0;
+  try {
+    const st = statSync(fullPath);
+    if (!st.isFile() || st.size <= 0) return null;
+    mtimeMs = Math.round(st.mtimeMs);
+  } catch {
+    return null;
+  }
+
+  const meta = inspectImageFile(fullPath);
+  if (!meta) return null;
+  const hash = toCoverHashToken(meta.sha256);
+  if (!hash) return null;
+
+  return {
+    fullPath,
+    hash,
+    mime: meta.mimeType ?? 'image/jpeg',
+    mtimeMs,
+  };
+}
+
+export function readSyncBookCoverBytes(
+  deps: AppDependencies,
+  bookId: string
+): { bytes: Uint8Array; mime: string; mtimeMs: number; hash: string } | null {
+  const row = deps.db
+    .select({
+      coverPath: books.coverPath,
+      coverMime: books.coverMime,
+      coverHash: books.coverHash,
+    })
+    .from(books)
+    .where(eq(books.id, bookId))
+    .get();
+  if (!row?.coverPath) return null;
+
+  const info = inspectLocalBookCover(
+    deps.config.coversDir,
+    row.coverPath,
+    row.coverHash,
+    row.coverMime
+  );
+  if (!info) return null;
+
+  try {
+    const buf = readFileSync(info.fullPath);
+    if (buf.byteLength === 0 || buf.byteLength > SYNC_MAX_IMAGE_BYTES) return null;
+    return {
+      bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+      mime: info.mime,
+      mtimeMs: info.mtimeMs,
+      hash: info.hash,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function readSyncAuthorImageBytes(
+  deps: AppDependencies,
+  authorId: string
+): { bytes: Uint8Array; mime: string; mtimeMs: number; hash: string } | null {
+  const row = deps.db
+    .select({ imagePath: authors.imagePath })
+    .from(authors)
+    .where(eq(authors.id, authorId))
+    .get();
+  if (!row?.imagePath) return null;
+
+  const info = inspectLocalAuthorImage(deps.config.coversDir, row.imagePath);
+  if (!info) return null;
+
+  try {
+    const buf = readFileSync(info.fullPath);
+    if (buf.byteLength === 0 || buf.byteLength > SYNC_MAX_IMAGE_BYTES) return null;
+    return {
+      bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+      mime: info.mime,
+      mtimeMs: info.mtimeMs,
+      hash: info.hash,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeSyncBookCoverBytes(
+  deps: AppDependencies,
+  bookId: string,
+  bytes: Uint8Array,
+  options?: { mtimeMs?: number | null; mime?: string | null }
+): { coverHash: string; coverMime: string } | null {
+  if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_IMAGE_BYTES) {
+    return null;
+  }
+  const existing = deps.db.select({ id: books.id }).from(books).where(eq(books.id, bookId)).get();
+  if (!existing) return null;
+
+  const meta = inspectImageBytes(bytes);
+  const coverHash = toCoverHashToken(meta.sha256);
+  if (!coverHash) return null;
+  const coverMime = meta.mimeType ?? options?.mime ?? 'image/jpeg';
+
+  const relPath = `${bookId}.jpg`;
+  const fullPath = resolveCoverPath(deps.config.coversDir, relPath);
+  if (!fullPath) return null;
+
+  mkdirSync(dirname(fullPath), { recursive: true });
+  writeFileSync(fullPath, bytes);
+  if (options?.mtimeMs && Number.isFinite(options.mtimeMs) && options.mtimeMs > 0) {
+    try {
+      const mtimeDate = new Date(options.mtimeMs);
+      utimesSync(fullPath, mtimeDate, mtimeDate);
+    } catch {
+      // Best-effort mtime preservation
+    }
+  }
+
+  deps.db
+    .update(books)
+    .set({
+      coverPath: relPath,
+      coverMime,
+      coverHash,
+    })
+    .where(eq(books.id, bookId))
+    .run();
+
+  invalidateCoverThumbnail(deps.config.coversDir, bookId);
+  return { coverHash, coverMime };
+}
+
+export function writeSyncAuthorImageBytes(
+  deps: AppDependencies,
+  authorId: string,
+  bytes: Uint8Array,
+  options?: { mtimeMs?: number | null }
+): { imageHash: string } | null {
+  if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_IMAGE_BYTES) {
+    return null;
+  }
+  const existing = deps.db
+    .select({ id: authors.id })
+    .from(authors)
+    .where(eq(authors.id, authorId))
+    .get();
+  if (!existing) return null;
+
+  const meta = inspectImageBytes(bytes);
+  const imageHash = toCoverHashToken(meta.sha256);
+  if (!imageHash) return null;
+
+  const relPath = `authors/${authorId}.jpg`;
+  const fullPath = resolveCoverPath(deps.config.coversDir, relPath);
+  if (!fullPath) return null;
+
+  mkdirSync(dirname(fullPath), { recursive: true });
+  writeFileSync(fullPath, bytes);
+  if (options?.mtimeMs && Number.isFinite(options.mtimeMs) && options.mtimeMs > 0) {
+    try {
+      const mtimeDate = new Date(options.mtimeMs);
+      utimesSync(fullPath, mtimeDate, mtimeDate);
+    } catch {
+      // Best-effort mtime preservation
+    }
+  }
+
+  deps.db
+    .update(authors)
+    .set({
+      imagePath: relPath,
+    })
+    .where(eq(authors.id, authorId))
+    .run();
+
+  invalidateCoverThumbnail(deps.config.coversDir, `author-${authorId}`);
+  return { imageHash };
+}

@@ -47,7 +47,7 @@ export const userDataSyncApi = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
       },
-      { timeoutMs: 90_000 }
+      { timeoutMs: 300_000 }
     );
   },
 
@@ -83,7 +83,7 @@ export const userDataSyncApi = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input ?? {}),
       },
-      { timeoutMs: 90_000 }
+      { timeoutMs: 300_000 }
     );
   },
 

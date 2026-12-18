@@ -284,6 +284,7 @@ export function SeriesDetailView({
   cancellingQuickMatchSeriesIds,
   onQuickMatchSeries,
   onCancelQuickMatchSeries,
+  onManualMatchSeries,
   onEmbedSeries,
   onOrganizeSeries,
   onConvertSeries,
@@ -301,6 +302,7 @@ export function SeriesDetailView({
   cancellingQuickMatchSeriesIds?: Set<string>;
   onQuickMatchSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
   onCancelQuickMatchSeries?: (seriesId: string) => void;
+  onManualMatchSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
   onEmbedSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
   onOrganizeSeries?: (seriesId: string, seriesName: string) => void;
   onConvertSeries?: (seriesId: string, seriesName: string) => void;
@@ -705,6 +707,7 @@ export function SeriesDetailView({
         isCancellingQuickMatch={isCancellingQuickMatch}
         onQuickMatchSeries={onQuickMatchSeries}
         onCancelQuickMatchSeries={onCancelQuickMatchSeries}
+        onManualMatchSeries={onManualMatchSeries}
         onEmbedSeries={onEmbedSeries}
         onOrganizeSeries={onOrganizeSeries}
         onConvertSeries={onConvertSeries}

@@ -23,8 +23,9 @@ import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import type { LibrarySort, SortDirection } from '../../lib/sort';
 import type { BatchJob } from '../../types/api';
 import { type SelectionBatchActions, SelectionManageMenu } from '../batch/SelectionManageMenu';
+import { BrowseSummaryBar } from '../ui/BrowseSummaryBar';
 import type { SortDropdownOption } from '../ui/SortDropdown';
-import { StickyToolbar } from '../ui/StickyToolbar';
+import { PageHeader } from '../ui/PageHeader';
 import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
 import { type CheckAudibleScope, CheckAudibleScopeModal } from './CheckAudibleScopeModal';
 import {
@@ -292,7 +293,7 @@ export function LibraryToolbar({
 
   return (
     <>
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={
           <>
@@ -717,34 +718,42 @@ export function LibraryToolbar({
         }
       />
 
-      {/* Library count / duration summary at top of body */}
+      {/* Library count / duration & sort summary at top of body */}
       {selectedIssue !== 'recent_upcoming' && (
-        <p className="text-xs font-medium text-stone-400">
-          {isShowingMissingBooks ? (
-            <>
-              {groupSeries && groupedMissingSeriesCount !== undefined
-                ? `${groupedMissingSeriesCount} Series · `
-                : ''}
-              {filteredMissingCount !== activeMissingPoolCount
-                ? `${filteredMissingCount} of ${activeMissingPoolCount} Missing Books`
-                : `${activeMissingPoolCount} ${activeMissingPoolCount === 1 ? 'Missing Book' : 'Missing Books'}`}
-            </>
-          ) : (
-            <>
-              {formatLibraryHeaderCount({
-                groupSeries,
-                displayEntries,
-                filteredBookCount,
-                totalBookCount,
-                isFiltered,
-              })}
-              {totalVisibleDurationSec > 0 && ` · ${formatDuration(totalVisibleDurationSec)}`}
-              {sort === 'size' &&
-                totalVisibleSizeBytes > 0 &&
-                ` · ${formatBytes(totalVisibleSizeBytes)}`}
-            </>
-          )}
-        </p>
+        <BrowseSummaryBar
+          summary={
+            isShowingMissingBooks ? (
+              <>
+                {groupSeries && groupedMissingSeriesCount !== undefined
+                  ? `${groupedMissingSeriesCount} Series · `
+                  : ''}
+                {filteredMissingCount !== activeMissingPoolCount
+                  ? `${filteredMissingCount} of ${activeMissingPoolCount} Missing Books`
+                  : `${activeMissingPoolCount} ${activeMissingPoolCount === 1 ? 'Missing Book' : 'Missing Books'}`}
+              </>
+            ) : (
+              <>
+                {formatLibraryHeaderCount({
+                  groupSeries,
+                  displayEntries,
+                  filteredBookCount,
+                  totalBookCount,
+                  isFiltered,
+                })}
+                {totalVisibleDurationSec > 0 && ` · ${formatDuration(totalVisibleDurationSec)}`}
+                {sort === 'size' &&
+                  totalVisibleSizeBytes > 0 &&
+                  ` · ${formatBytes(totalVisibleSizeBytes)}`}
+              </>
+            )
+          }
+          sort={{
+            options: sortOptions,
+            value: sort,
+            direction: sortDir,
+            onToggleDirection: () => onSortChange(sort, sortDir === 'asc' ? 'desc' : 'asc'),
+          }}
+        />
       )}
 
       {/* Active secondary filter chips */}

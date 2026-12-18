@@ -27,6 +27,24 @@ export const batchApi = {
         body: JSON.stringify({ bookIds, fields, writeSidecar }),
       }
     ),
+  batchManualMatch: (
+    bookIds: string[],
+    options: {
+      action: 'mark' | 'clear';
+      includeProviderMatched?: boolean;
+      writeSidecar?: boolean;
+    }
+  ) =>
+    apiRequest<{
+      updatedCount: number;
+      skippedCount: number;
+      sidecarsWritten: number;
+      items: BookSummary[];
+    }>('/api/books/batch/manual-match', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookIds, ...options }),
+    }),
   batchDelete: (bookIds: string[], options?: { mode?: BatchDeleteMode; deleteFiles?: boolean }) =>
     apiRequest<BatchDeleteResult>('/api/books/batch/delete', {
       method: 'POST',
@@ -142,11 +160,37 @@ export const batchApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  listBatchJobs: () => apiRequest<{ items: BatchJob[] }>('/api/books/batch/jobs'),
+  listBatchJobs: () =>
+    apiRequest<{ items: BatchJob[]; dismissedJobIds?: string[] }>('/api/books/batch/jobs'),
   getBatchJob: (jobId: string) => apiRequest<BatchJob>(`/api/books/batch/jobs/${jobId}`),
   cancelBatchJob: (jobId: string) =>
     apiRequest<BatchJob>(`/api/books/batch/jobs/${jobId}/cancel`, {
       method: 'POST',
+    }),
+  pauseBatchJob: (jobId: string) =>
+    apiRequest<BatchJob>(`/api/books/batch/jobs/${encodeURIComponent(jobId)}/pause`, {
+      method: 'POST',
+    }),
+  resumeBatchJob: (jobId: string) =>
+    apiRequest<BatchJob>(`/api/books/batch/jobs/${encodeURIComponent(jobId)}/resume`, {
+      method: 'POST',
+    }),
+  retryBatchJob: (jobId: string) =>
+    apiRequest<BatchJob>(`/api/books/batch/jobs/${encodeURIComponent(jobId)}/retry`, {
+      method: 'POST',
+    }),
+  dismissBatchJob: (jobId: string) =>
+    apiRequest<{ dismissed: true; jobId: string }>(
+      `/api/books/batch/jobs/${encodeURIComponent(jobId)}/dismiss`,
+      {
+        method: 'POST',
+      }
+    ),
+  dismissFinishedBatchJobs: (jobIds?: string[]) =>
+    apiRequest<{ dismissedJobIds: string[] }>('/api/books/batch/jobs/dismiss-finished', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(jobIds ? { jobIds } : {}),
     }),
   downloadBatchZip: async (bookIds: string[]): Promise<void> => {
     await ensureFreshSession();

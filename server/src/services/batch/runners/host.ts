@@ -9,6 +9,8 @@ import type { MetadataEmbedder } from '../../embedder';
 import type { BatchConvertTelemetry, BatchJobKind, BatchJobState, EventBus } from '../../events';
 import type { scanInbox } from '../../inbox';
 import type { LibraryScanner } from '../../scanner';
+import type { BatchJobPauseState } from '../pause-state';
+import type { JobConflictSpec } from '../types';
 
 export type InboxScanResult = Awaited<ReturnType<typeof scanInbox>>;
 
@@ -48,16 +50,24 @@ export interface BatchJobHost {
   cloneJob(job: BatchJobState): BatchJobState;
   getActiveJobs(): BatchJobState[];
   hasActiveJobKind(kinds: readonly BatchJobKind[]): BatchJobState | null;
+  hasRunningJobKind(kinds: readonly BatchJobKind[]): BatchJobState | null;
   cleanupActiveJob(jobId: string): void;
   applyBookTelemetry(job: BatchJobState, update: BookTelemetryUpdate): void;
   clearJobTelemetry(job: BatchJobState): void;
+  isPauseRequested(jobId: string): boolean;
+  pauseJobAtBoundary(jobId: string, pauseState: BatchJobPauseState): BatchJobState;
   launchJob(
     kind: BatchJobKind,
     totalBooks: number,
     runner: (jobId: string, signal: AbortSignal) => Promise<BatchJobState>,
     enqueue?: (ids: string[], options: unknown) => number,
     ownerUserId?: string | null,
-    initialCurrent?: { bookId: string | null; bookTitle: string | null }
+    initialCurrent?: { bookId: string | null; bookTitle: string | null },
+    conflictSpec?: JobConflictSpec,
+    options?: {
+      existingJobId?: string;
+      getPauseState?: () => BatchJobPauseState;
+    }
   ): BatchJobState;
   launchQueueableJob<TOptions>(
     kind: BatchJobKind,
@@ -67,7 +77,12 @@ export interface BatchJobHost {
       jobId: string,
       queue: BatchQueueItem<TOptions>[],
       signal: AbortSignal
-    ) => Promise<BatchJobState>
+    ) => Promise<BatchJobState>,
+    conflictSpec?: JobConflictSpec,
+    resumeOptions?: {
+      existingJobId?: string;
+      queue?: BatchQueueItem<TOptions>[];
+    }
   ): BatchJobState;
   runSequentialJob<TOptions>(
     jobId: string,

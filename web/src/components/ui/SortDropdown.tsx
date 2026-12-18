@@ -69,7 +69,7 @@ export function SortDropdown<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center justify-between gap-1 rounded-xl border px-2 py-1.5 text-xs font-medium transition sm:gap-2 sm:px-3 ${buttonClassName} ${
+        className={`inline-flex h-9 items-center justify-between gap-1 rounded-xl border px-2.5 text-xs font-medium transition sm:gap-2 sm:px-3 ${buttonClassName} ${
           open
             ? 'border-amber-500/60 bg-stone-900 text-stone-100 ring-2 ring-amber-500/15'
             : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800/80'

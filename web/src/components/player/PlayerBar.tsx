@@ -393,6 +393,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     <div
       ref={barRef}
       data-mobile-player-bar={useMobileDockPortal ? 'true' : undefined}
+      data-player-glass-bar={useMobileDockPortal ? undefined : 'true'}
       className={
         useMobileDockPortal
           ? 'w-full'
@@ -400,18 +401,18 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
       }
       style={
         useMobileDockPortal
-          ? { viewTransitionName: 'app-player-bar', willChange: 'transform, opacity' }
+          ? undefined
           : {
               bottom: isDesktop ? 0 : 'var(--app-bottom-nav-height, 0px)',
               paddingBottom: isDesktop ? 'var(--safe-inset-bottom)' : '0px',
-              viewTransitionName: 'app-player-bar',
-              willChange: isDesktop ? undefined : 'transform, opacity',
+              viewTransitionName: isDesktop ? 'app-player-bar' : undefined,
             }
       }
     >
       {player.playbackError && (
         <div
           role="alert"
+          data-mobile-player-banner="true"
           className="border-b border-rose-500/30 bg-rose-950/85 px-3.5 py-1.5 text-xs text-rose-100 sm:px-6"
         >
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
@@ -436,6 +437,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
         player.bookmarkReturnPosition.bookId === player.book.id && (
           <div
             role="status"
+            data-mobile-player-banner="true"
             className="border-b border-amber-500/25 bg-amber-950/60 px-3 py-1.5 text-xs text-amber-100 sm:px-6"
           >
             <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">

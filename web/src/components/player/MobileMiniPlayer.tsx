@@ -63,9 +63,10 @@ export function MobileMiniPlayer({
           e.stopPropagation();
         }
       }}
-      className="md:hidden"
+      data-mobile-mini-player-surface="true"
+      className="relative md:hidden"
     >
-      <div className="h-[2.5px] w-full bg-stone-500/20">
+      <div data-mobile-mini-player-progress="true" className="h-[2.5px] w-full bg-stone-500/20">
         <div
           className={`h-full bg-amber-500 ${mobileExpanded ? '' : 'transition-[width] duration-150'}`}
           style={{ width: `${Math.min(100, Math.max(0, scrubber.percent))}%` }}
@@ -76,10 +77,12 @@ export function MobileMiniPlayer({
           type="button"
           onClick={onExpand}
           aria-label="Expand player"
+          data-mobile-mini-player-expand="true"
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2 pl-3 pr-2 text-left"
         >
           <div
             ref={miniCoverRef}
+            data-mobile-mini-player-cover="true"
             className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900"
           >
             <BookCover
@@ -121,7 +124,11 @@ export function MobileMiniPlayer({
           </div>
         </button>
 
-        <div data-ambient-chrome="true" className="flex shrink-0 items-center gap-1.5 py-2 pr-3">
+        <div
+          data-ambient-chrome="true"
+          data-mobile-mini-player-controls="true"
+          className="flex shrink-0 items-center gap-1.5 py-2 pr-3"
+        >
           <button
             type="button"
             {...rewindLongPress}

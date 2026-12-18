@@ -12,6 +12,7 @@ export const INBOX_UPLOAD_MAX_BODY_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const BOOK_COVER_PATH_RE = /^\/api\/books\/[^/]+\/cover$/;
 const AUTHOR_IMAGE_PATH_RE = /^\/api\/authors\/[^/]+\/image$/;
+const USER_DATA_ASSET_PATH_RE = /^\/api\/user-data\/assets\/(?:book-cover|author-image)\/[^/]+$/;
 
 export interface BodyLimitRule {
   maxBytes: number;
@@ -31,6 +32,9 @@ export function resolveRouteBodyLimit(method: string, path: string): BodyLimitRu
   }
   if (method === 'POST' && path === '/api/user-data/import') {
     return { maxBytes: USER_DATA_IMPORT_MAX_BODY_BYTES, streamingPassthrough: false };
+  }
+  if (method === 'POST' && USER_DATA_ASSET_PATH_RE.test(path)) {
+    return { maxBytes: IMAGE_UPLOAD_MAX_BODY_BYTES, streamingPassthrough: false };
   }
   if (method === 'PUT' && (BOOK_COVER_PATH_RE.test(path) || AUTHOR_IMAGE_PATH_RE.test(path))) {
     return { maxBytes: IMAGE_UPLOAD_MAX_BODY_BYTES, streamingPassthrough: false };

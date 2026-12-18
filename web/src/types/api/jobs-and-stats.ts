@@ -59,6 +59,7 @@ export interface ScanProgress {
   libraryId: string | null;
   libraryName: string | null;
   phase: ScanPhase;
+  force?: boolean;
   processedBooks: number;
   totalBooks: number;
   booksAdded: number;
@@ -432,7 +433,16 @@ export interface BatchJob {
   jobId: string;
   kind: BatchJobKind;
   ownerUserId?: string | null;
-  status: 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
+  status:
+    | 'queued'
+    | 'running'
+    | 'pausing'
+    | 'paused'
+    | 'cancelling'
+    | 'completed'
+    | 'cancelled'
+    | 'failed';
+  queuePosition?: number | null;
   totalBooks: number;
   completedBooks: number;
   succeededCount: number;
@@ -451,6 +461,9 @@ export interface BatchJob {
   finishedAt: string | null;
   results: BatchJobItemResult[];
   error: string | null;
+  canRetry?: boolean;
+  canPause?: boolean;
+  canResume?: boolean;
 }
 
 export type BatchListMode = 'replace' | 'add' | 'remove';

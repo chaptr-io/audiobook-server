@@ -10,6 +10,7 @@ import {
   savePersistedToastState,
 } from '../lib/toast-persistence';
 import {
+  isBatchJobPaused,
   isBatchJobRunning,
   isEmbedRunning,
   isScanRunning,
@@ -54,7 +55,16 @@ interface UseJobToastTrackerOptions {
   refreshInboxCountRef: MutableRefObject<(options?: { force?: boolean }) => void>;
   bumpRefreshKey: () => void;
   onInboxCountChanged: (nextCount?: number) => void;
+  onReleasePlayerForBookIds?: (bookIds: string[]) => Promise<void>;
 }
+
+const FILE_MUTATING_BATCH_KINDS = new Set<BatchJob['kind']>([
+  'convert',
+  'embed',
+  'batch_delete',
+  'recycle_restore',
+  'recycle_delete',
+]);
 
 const MAX_TRACKED_BATCH_JOBS = 20;
 
@@ -63,7 +73,7 @@ function capBatchJobs(jobs: BatchJob[]): BatchJob[] {
   const running: BatchJob[] = [];
   const finished: BatchJob[] = [];
   for (const job of jobs) {
-    if (isBatchJobRunning(job.status)) {
+    if (isBatchJobRunning(job.status) || isBatchJobPaused(job.status)) {
       running.push(job);
     } else {
       finished.push(job);
@@ -86,6 +96,7 @@ export function useJobToastTracker({
   refreshInboxCountRef,
   bumpRefreshKey,
   onInboxCountChanged,
+  onReleasePlayerForBookIds,
 }: UseJobToastTrackerOptions) {
   const initialPersistedRef = useRef<PersistedToastState | null>(null);
   if (initialPersistedRef.current === null) {
@@ -102,16 +113,25 @@ export function useJobToastTracker({
   );
   const [dismissedEmbedJobIds, setDismissedEmbedJobIds] = useState<Set<string>>(() => new Set());
   const [batchJobs, setBatchJobs] = useState<BatchJob[]>(() => initialPersisted.batchJobs);
+  const [dismissedBatchJobIds, setDismissedBatchJobIds] = useState<string[]>(
+    () => initialPersisted.dismissedBatchJobIds ?? []
+  );
   const [cancellingBatchJobIds, setCancellingBatchJobIds] = useState<Set<string>>(() => new Set());
+  const [pausingBatchJobIds, setPausingBatchJobIds] = useState<Set<string>>(() => new Set());
+  const [resumingBatchJobIds, setResumingBatchJobIds] = useState<Set<string>>(() => new Set());
+  const [retryingBatchJobIds, setRetryingBatchJobIds] = useState<Set<string>>(() => new Set());
   const [scanProgressList, setScanProgressList] = useState<ScanProgress[]>(
     () => initialPersisted.scans
   );
   const [cancellingScanRunIds, setCancellingScanRunIds] = useState<Set<string>>(() => new Set());
+  const [retryingScanRunIds, setRetryingScanRunIds] = useState<Set<string>>(() => new Set());
+  const [retryingEmbedJobIds, setRetryingEmbedJobIds] = useState<Set<string>>(() => new Set());
   const [directCancellingLibraryIds, setDirectCancellingLibraryIds] = useState<Set<string>>(
     () => new Set()
   );
 
   const batchJobsRef = useRef<BatchJob[]>(batchJobs);
+  const dismissedBatchJobIdsRef = useRef<string[]>(dismissedBatchJobIds);
   const scanningLibraryIdsRef = useRef<Set<string>>(scanningLibraryIds);
   const scanProgressListRef = useRef<ScanProgress[]>(scanProgressList);
   const lastBatchProgressSseAtRef = useRef(0);
@@ -120,24 +140,27 @@ export function useJobToastTracker({
   const scanPollInFlightRef = useRef(false);
   const missingServerBatchJobPollsRef = useRef<Map<string, number>>(new Map());
   batchJobsRef.current = batchJobs;
+  dismissedBatchJobIdsRef.current = dismissedBatchJobIds;
   scanningLibraryIdsRef.current = scanningLibraryIds;
   scanProgressListRef.current = scanProgressList;
 
   const upsertBatchJob = useCallback(
     (incoming: BatchJob) => {
       const isActive = (status: BatchJob['status']) =>
-        status === 'running' || status === 'cancelling';
+        status === 'running' || status === 'cancelling' || status === 'pausing';
       const prevJob = batchJobsRef.current.find((j) => j.jobId === incoming.jobId);
       const transitionedToDone =
         prevJob !== undefined &&
         isActive(prevJob.status) &&
         !isActive(incoming.status) &&
+        incoming.status !== 'paused' &&
         incoming.succeededCount > 0;
       const inboxJobFinished =
         (incoming.kind === 'import' || incoming.kind === 'inbox_scan') &&
         prevJob !== undefined &&
         isActive(prevJob.status) &&
-        !isActive(incoming.status);
+        !isActive(incoming.status) &&
+        incoming.status !== 'paused';
 
       setBatchJobs((prev) => {
         const existing = prev.find((j) => j.jobId === incoming.jobId);
@@ -163,6 +186,20 @@ export function useJobToastTracker({
           next.delete(incoming.jobId);
           return next;
         });
+        setPausingBatchJobIds((prev) => {
+          if (!prev.has(incoming.jobId)) return prev;
+          const next = new Set(prev);
+          next.delete(incoming.jobId);
+          return next;
+        });
+      }
+      if (incoming.status !== 'paused') {
+        setResumingBatchJobIds((prev) => {
+          if (!prev.has(incoming.jobId)) return prev;
+          const next = new Set(prev);
+          next.delete(incoming.jobId);
+          return next;
+        });
       }
 
       if (transitionedToDone && incoming.kind !== 'backup') {
@@ -177,58 +214,113 @@ export function useJobToastTracker({
     [bumpRefreshKey, liveConnectedRef, loadAllRef, loadLibrariesRef, refreshInboxCountRef]
   );
 
-  const refreshRunningBatchJobs = useCallback(() => {
-    const activeTracked = batchJobsRef.current.filter(
-      (j) => isBatchJobRunning(j.status) && isServerBackedBatchJob(j.kind, j.jobId)
-    );
-    if (activeTracked.length === 0) return;
-    if (batchPollInFlightRef.current) return;
-    batchPollInFlightRef.current = true;
+  const recordDismissedBatchJobIds = useCallback((jobIds: string[]) => {
+    if (jobIds.length === 0) return;
+    setDismissedBatchJobIds((prev) => {
+      const existing = new Set(prev);
+      let changed = false;
+      const next = [...prev];
+      for (const id of jobIds) {
+        if (id && !existing.has(id)) {
+          existing.add(id);
+          next.push(id);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      return next.slice(-100);
+    });
+  }, []);
 
-    const trackedIds = new Set(batchJobsRef.current.map((j) => j.jobId));
-    void api
-      .listBatchJobs()
-      .then((res) => {
-        const returnedIds = new Set<string>();
-        for (const job of res.items) {
-          returnedIds.add(job.jobId);
-          missingServerBatchJobPollsRef.current.delete(job.jobId);
-          if (
-            trackedIds.has(job.jobId) ||
-            job.status === 'running' ||
-            job.status === 'cancelling'
-          ) {
-            upsertBatchJob(job);
+  const syncServerBatchJobs = useCallback(
+    (options?: { onlyIfActiveTracked?: boolean }) => {
+      if (!userId) return;
+      const activeTracked = batchJobsRef.current.filter(
+        (j) => isBatchJobRunning(j.status) && isServerBackedBatchJob(j.kind, j.jobId)
+      );
+      if (options?.onlyIfActiveTracked && activeTracked.length === 0) return;
+      if (batchPollInFlightRef.current) return;
+      batchPollInFlightRef.current = true;
+
+      void api
+        .listBatchJobs()
+        .then((res) => {
+          const serverDismissedIds = res.dismissedJobIds ?? [];
+          if (serverDismissedIds.length > 0) {
+            recordDismissedBatchJobIds(serverDismissedIds);
           }
-        }
-        const now = Date.now();
-        for (const tracked of activeTracked) {
-          if (returnedIds.has(tracked.jobId)) continue;
-          const startedMs = Date.parse(tracked.startedAt);
-          if (!Number.isFinite(startedMs) || now - startedMs < 5_000) continue;
-          const misses = (missingServerBatchJobPollsRef.current.get(tracked.jobId) ?? 0) + 1;
-          if (misses < 2) {
-            missingServerBatchJobPollsRef.current.set(tracked.jobId, misses);
-            continue;
+          const dismissedSet = new Set([...dismissedBatchJobIdsRef.current, ...serverDismissedIds]);
+
+          const returnedIds = new Set<string>();
+          for (const job of res.items) {
+            returnedIds.add(job.jobId);
+            missingServerBatchJobPollsRef.current.delete(job.jobId);
           }
-          missingServerBatchJobPollsRef.current.delete(tracked.jobId);
-          upsertBatchJob({
-            ...tracked,
-            status: 'failed',
-            currentBookId: null,
-            currentBookTitle: null,
-            finishedAt: new Date().toISOString(),
-            error: 'Server restarted or lost track of this job before it finished',
+
+          setBatchJobs((prev) => {
+            const byId = new Map<string, BatchJob>();
+            for (const existing of prev) {
+              const isFinishedServerJob =
+                !isBatchJobRunning(existing.status) &&
+                isServerBackedBatchJob(existing.kind, existing.jobId);
+              if (isFinishedServerJob && dismissedSet.has(existing.jobId)) {
+                continue;
+              }
+              byId.set(existing.jobId, existing);
+            }
+
+            for (const incoming of res.items) {
+              const incomingRunning = isBatchJobRunning(incoming.status);
+              if (!incomingRunning && dismissedSet.has(incoming.jobId)) {
+                continue;
+              }
+              const existing = byId.get(incoming.jobId);
+              byId.set(
+                incoming.jobId,
+                existing ? mergeBatchJobUpdate(existing, incoming) : incoming
+              );
+            }
+
+            const merged = Array.from(byId.values()).sort((a, b) =>
+              b.startedAt.localeCompare(a.startedAt)
+            );
+            return capBatchJobs(merged);
           });
-        }
-      })
-      .catch(() => {
-        // ignore
-      })
-      .finally(() => {
-        batchPollInFlightRef.current = false;
-      });
-  }, [upsertBatchJob]);
+
+          const now = Date.now();
+          for (const tracked of activeTracked) {
+            if (returnedIds.has(tracked.jobId)) continue;
+            const startedMs = Date.parse(tracked.startedAt);
+            if (!Number.isFinite(startedMs) || now - startedMs < 5_000) continue;
+            const misses = (missingServerBatchJobPollsRef.current.get(tracked.jobId) ?? 0) + 1;
+            if (misses < 2) {
+              missingServerBatchJobPollsRef.current.set(tracked.jobId, misses);
+              continue;
+            }
+            missingServerBatchJobPollsRef.current.delete(tracked.jobId);
+            upsertBatchJob({
+              ...tracked,
+              status: 'failed',
+              currentBookId: null,
+              currentBookTitle: null,
+              finishedAt: new Date().toISOString(),
+              error: 'Server restarted or lost track of this job before it finished',
+            });
+          }
+        })
+        .catch(() => {
+          // ignore
+        })
+        .finally(() => {
+          batchPollInFlightRef.current = false;
+        });
+    },
+    [recordDismissedBatchJobIds, upsertBatchJob, userId]
+  );
+
+  const refreshRunningBatchJobs = useCallback(() => {
+    syncServerBatchJobs({ onlyIfActiveTracked: true });
+  }, [syncServerBatchJobs]);
 
   const refreshRunningScans = useCallback(() => {
     if (!isAdmin) return;
@@ -459,6 +551,7 @@ export function useJobToastTracker({
     skipNextPersistSaveRef.current = true;
     const persisted = loadPersistedToastState(userId);
     setBatchJobs(persisted.batchJobs);
+    setDismissedBatchJobIds(persisted.dismissedBatchJobIds ?? []);
     setScanProgressList(persisted.scans);
     setEmbedJobs(embedListToMap(persisted.embeds));
     setDismissedEmbedJobIds(new Set());
@@ -496,9 +589,10 @@ export function useJobToastTracker({
       uploadToastSummary && !uploadToastSummary.isRunning
         ? `${uploadToastSummary.isCancelled ? 'c' : 'd'}:${uploadToastSummary.totalCount}:${uploadToastSummary.completedCount}:${uploadToastSummary.failedCount}:${uploadToastSummary.cancelledCount}`
         : '';
-    return `${finishedBatchSig}#${finishedScanSig}#${finishedEmbedSig}#${trackedDownloadIds.join(',')}#${downloadSig}#${uploadSig}`;
+    return `${finishedBatchSig}#${dismissedBatchJobIds.join(',')}#${finishedScanSig}#${finishedEmbedSig}#${trackedDownloadIds.join(',')}#${downloadSig}#${uploadSig}`;
   }, [
     batchJobs,
+    dismissedBatchJobIds,
     downloadToastSummary,
     scanProgressList,
     trackedDownloadIds,
@@ -508,6 +602,7 @@ export function useJobToastTracker({
 
   const latestPersistInputsRef = useRef({
     batchJobs,
+    dismissedBatchJobIds,
     scans: scanProgressList,
     embeds: visibleStandaloneEmbeds,
     trackedDownloadIds,
@@ -516,6 +611,7 @@ export function useJobToastTracker({
   });
   latestPersistInputsRef.current = {
     batchJobs,
+    dismissedBatchJobIds,
     scans: scanProgressList,
     embeds: visibleStandaloneEmbeds,
     trackedDownloadIds,
@@ -587,7 +683,20 @@ export function useJobToastTracker({
   }, [uploadToastSummary]);
 
   const handleDismissAllToasts = useCallback(() => {
+    const finishedBatchJobs = batchJobsRef.current.filter((j) => !isBatchJobRunning(j.status));
+    const finishedBatchJobIds = finishedBatchJobs.map((j) => j.jobId);
+    const finishedServerJobIds = finishedBatchJobs
+      .filter((j) => isServerBackedBatchJob(j.kind, j.jobId))
+      .map((j) => j.jobId);
+    if (finishedBatchJobIds.length > 0) {
+      recordDismissedBatchJobIds(finishedBatchJobIds);
+    }
     setBatchJobs((prev) => prev.filter((j) => isBatchJobRunning(j.status)));
+    if (finishedServerJobIds.length > 0) {
+      void api.dismissFinishedBatchJobs(finishedServerJobIds).catch(() => {
+        // Offline or transient error: local dismissal still persists
+      });
+    }
     setScanProgressList((prev) => prev.filter((s) => isScanRunning(s.phase)));
     if (!downloadToastSummary?.isRunning) {
       setTrackedDownloadIds([]);
@@ -611,7 +720,12 @@ export function useJobToastTracker({
         return changed ? next : prev;
       });
     }
-  }, [downloadToastSummary?.isRunning, handleDismissInboxUpload, visibleStandaloneEmbeds]);
+  }, [
+    downloadToastSummary?.isRunning,
+    handleDismissInboxUpload,
+    recordDismissedBatchJobIds,
+    visibleStandaloneEmbeds,
+  ]);
 
   const activeScanProgress = useMemo(() => {
     if (scanProgressList.length === 0) return null;
@@ -717,9 +831,192 @@ export function useJobToastTracker({
     [bumpRefreshKey, loadAllRef, upsertBatchJob]
   );
 
-  const handleDismissBatchJob = useCallback((jobId: string) => {
-    setBatchJobs((prev) => prev.filter((j) => j.jobId !== jobId));
+  const handleDismissBatchJob = useCallback(
+    (jobId: string) => {
+      const target = batchJobsRef.current.find((j) => j.jobId === jobId);
+      recordDismissedBatchJobIds([jobId]);
+      setBatchJobs((prev) => prev.filter((j) => j.jobId !== jobId));
+      if (!target || isServerBackedBatchJob(target.kind, target.jobId)) {
+        void api.dismissBatchJob(jobId).catch(() => {
+          // Offline or transient error: local dismissal still persists
+        });
+      }
+    },
+    [recordDismissedBatchJobIds]
+  );
+
+  const handleRetryBatchJob = useCallback(
+    async (jobId: string) => {
+      setRetryingBatchJobIds((prev) => {
+        if (prev.has(jobId)) return prev;
+        const next = new Set(prev);
+        next.add(jobId);
+        return next;
+      });
+      try {
+        const target = batchJobsRef.current.find((j) => j.jobId === jobId);
+        if (target && FILE_MUTATING_BATCH_KINDS.has(target.kind) && onReleasePlayerForBookIds) {
+          const affectedBookIds = Array.from(
+            new Set(
+              [
+                ...(target.currentBookId ? [target.currentBookId] : []),
+                ...target.results.map((r) => r.bookId),
+              ].filter(Boolean)
+            )
+          );
+          if (affectedBookIds.length > 0) {
+            await onReleasePlayerForBookIds(affectedBookIds);
+          }
+        }
+        const nextJob = await api.retryBatchJob(jobId);
+        recordDismissedBatchJobIds([jobId]);
+        setBatchJobs((prev) => prev.filter((j) => j.jobId !== jobId));
+        upsertBatchJob(nextJob);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          void api
+            .getBatchJob(jobId)
+            .then((latest) => upsertBatchJob(latest))
+            .catch(() => {});
+        }
+      } finally {
+        setRetryingBatchJobIds((prev) => {
+          if (!prev.has(jobId)) return prev;
+          const next = new Set(prev);
+          next.delete(jobId);
+          return next;
+        });
+      }
+    },
+    [onReleasePlayerForBookIds, recordDismissedBatchJobIds, upsertBatchJob]
+  );
+
+  const handlePauseBatchJob = useCallback(
+    async (jobId: string) => {
+      setPausingBatchJobIds((prev) => {
+        if (prev.has(jobId)) return prev;
+        const next = new Set(prev);
+        next.add(jobId);
+        return next;
+      });
+      try {
+        const updated = await api.pauseBatchJob(jobId);
+        upsertBatchJob(updated);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          void api
+            .getBatchJob(jobId)
+            .then((latest) => upsertBatchJob(latest))
+            .catch(() => {});
+        }
+      } finally {
+        setPausingBatchJobIds((prev) => {
+          if (!prev.has(jobId)) return prev;
+          const next = new Set(prev);
+          next.delete(jobId);
+          return next;
+        });
+      }
+    },
+    [upsertBatchJob]
+  );
+
+  const handleResumeBatchJob = useCallback(
+    async (jobId: string) => {
+      setResumingBatchJobIds((prev) => {
+        if (prev.has(jobId)) return prev;
+        const next = new Set(prev);
+        next.add(jobId);
+        return next;
+      });
+      try {
+        const updated = await api.resumeBatchJob(jobId);
+        upsertBatchJob(updated);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          void api
+            .getBatchJob(jobId)
+            .then((latest) => upsertBatchJob(latest))
+            .catch(() => {});
+        }
+      } finally {
+        setResumingBatchJobIds((prev) => {
+          if (!prev.has(jobId)) return prev;
+          const next = new Set(prev);
+          next.delete(jobId);
+          return next;
+        });
+      }
+    },
+    [upsertBatchJob]
+  );
+
+  const handleRetryScan = useCallback(async (scan: ScanProgress) => {
+    setRetryingScanRunIds((prev) => {
+      if (prev.has(scan.runId)) return prev;
+      const next = new Set(prev);
+      next.add(scan.runId);
+      return next;
+    });
+    try {
+      await api.triggerScan(Boolean(scan.force), scan.libraryId ?? undefined, true);
+      setScanProgressList((prev) => prev.filter((s) => s.runId !== scan.runId));
+    } catch {
+      // Ignore transient errors; user can retry again
+    } finally {
+      setRetryingScanRunIds((prev) => {
+        if (!prev.has(scan.runId)) return prev;
+        const next = new Set(prev);
+        next.delete(scan.runId);
+        return next;
+      });
+    }
   }, []);
+
+  const handleRetryEmbed = useCallback(
+    async (embed: EmbedJob) => {
+      setRetryingEmbedJobIds((prev) => {
+        if (prev.has(embed.jobId)) return prev;
+        const next = new Set(prev);
+        next.add(embed.jobId);
+        return next;
+      });
+      try {
+        if (onReleasePlayerForBookIds) {
+          await onReleasePlayerForBookIds([embed.bookId]);
+        }
+        const nextEmbed = await api.startEmbed(embed.bookId);
+        setDismissedEmbedJobIds((prev) => {
+          const next = new Set(prev);
+          next.add(embed.jobId);
+          return next;
+        });
+        upsertEmbedJob(nextEmbed);
+      } catch {
+        // Ignore transient errors; user can retry again
+      } finally {
+        setRetryingEmbedJobIds((prev) => {
+          if (!prev.has(embed.jobId)) return prev;
+          const next = new Set(prev);
+          next.delete(embed.jobId);
+          return next;
+        });
+      }
+    },
+    [onReleasePlayerForBookIds, upsertEmbedJob]
+  );
+
+  const handleBatchJobsDismissedEvent = useCallback(
+    (jobIds: string[]) => {
+      if (jobIds.length === 0) return;
+      const dismissedSet = new Set(jobIds);
+      recordDismissedBatchJobIds(jobIds);
+      setBatchJobs((prev) =>
+        prev.filter((j) => isBatchJobRunning(j.status) || !dismissedSet.has(j.jobId))
+      );
+    },
+    [recordDismissedBatchJobIds]
+  );
 
   const handleDismissScan = useCallback((runId: string) => {
     setScanProgressList((prev) => prev.filter((s) => s.runId !== runId));
@@ -870,31 +1167,11 @@ export function useJobToastTracker({
     return () => window.clearInterval(id);
   }, [isAdmin, liveConnectedRef, refreshRunningScans, runningScanRunIdsKey]);
 
-  // Hydrate any in-progress batch jobs for admins on load
+  // Hydrate active and recent non-dismissed finished batch jobs on load / account switch
   useEffect(() => {
-    if (!isAdmin) return;
-    let active = true;
-    api
-      .listBatchJobs()
-      .then((res) => {
-        if (!active) return;
-        const running = res.items.filter(
-          (j) => j.status === 'running' || j.status === 'cancelling'
-        );
-        if (running.length > 0) {
-          setBatchJobs((prev) => {
-            const existingIds = new Set(prev.map((j) => j.jobId));
-            return capBatchJobs([...running.filter((j) => !existingIds.has(j.jobId)), ...prev]);
-          });
-        }
-      })
-      .catch(() => {
-        // ignore
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin]);
+    if (!userId) return;
+    syncServerBatchJobs();
+  }, [syncServerBatchJobs, userId]);
 
   return {
     scanningLibraryIds,
@@ -904,10 +1181,15 @@ export function useJobToastTracker({
     cancellingEmbedBookIds,
     batchJobs,
     cancellingBatchJobIds,
+    pausingBatchJobIds,
+    resumingBatchJobIds,
+    retryingBatchJobIds,
     scanProgressList,
     scanProgressListRef,
     setScanProgressList,
     cancellingScanRunIds,
+    retryingScanRunIds,
+    retryingEmbedJobIds,
     setCancellingScanRunIds,
     setDirectCancellingLibraryIds,
     visibleStandaloneEmbeds,
@@ -917,6 +1199,7 @@ export function useJobToastTracker({
     quickScanning,
     cancellingLibraryIds,
     upsertBatchJob,
+    syncServerBatchJobs,
     refreshRunningBatchJobs,
     refreshRunningScans,
     upsertEmbedJob,
@@ -929,11 +1212,17 @@ export function useJobToastTracker({
     handleLoadScanItems,
     handleCancelEmbed,
     handleCancelBatchJob,
+    handlePauseBatchJob,
+    handleResumeBatchJob,
+    handleRetryBatchJob,
     handleDismissBatchJob,
+    handleRetryScan,
+    handleRetryEmbed,
     handleDismissScan,
     handleDismissDownloads,
     handleScanCompleted,
     handleScanProgressEvent,
     handleBatchProgressEvent,
+    handleBatchJobsDismissedEvent,
   };
 }

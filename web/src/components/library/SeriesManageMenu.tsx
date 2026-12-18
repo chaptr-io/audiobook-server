@@ -1,6 +1,7 @@
 import {
   ArrowRightLeft,
   Check,
+  CheckCircle2,
   ChevronDown,
   Copy,
   EyeOff,
@@ -50,6 +51,7 @@ export interface SeriesManageMenuProps {
   isCancellingQuickMatch: boolean;
   onQuickMatch?: () => void;
   onCancelQuickMatch?: () => void;
+  onManualMatch?: () => void;
   checkingAudible?: boolean;
   audibleChecked?: boolean;
   isOnline?: boolean;
@@ -96,6 +98,7 @@ export function SeriesManageMenu({
   isCancellingQuickMatch,
   onQuickMatch,
   onCancelQuickMatch,
+  onManualMatch,
   checkingAudible = false,
   audibleChecked = false,
   isOnline = true,
@@ -185,9 +188,7 @@ export function SeriesManageMenu({
           title="Manage series (Edit, Quick Match, Embed, Organize, Folder)"
           onClick={() => setOpen((v) => !v)}
           className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border text-xs font-medium transition ${
-            iconOnlyOnMobile
-              ? 'h-[30px] w-[30px] sm:h-auto sm:w-auto sm:px-3 sm:py-1.5'
-              : 'h-[30px] px-2.5 sm:h-auto sm:px-3 sm:py-1.5'
+            iconOnlyOnMobile ? 'h-9 w-9 sm:w-auto sm:px-3' : 'h-9 px-3'
           } ${
             isHighlighted
               ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
@@ -195,9 +196,9 @@ export function SeriesManageMenu({
           }`}
         >
           {isQuickMatching || checkingAudible || isDownloading ? (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-400" />
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400 sm:h-3.5 sm:w-3.5" />
           ) : (
-            <Settings2 className="h-3.5 w-3.5 shrink-0" />
+            <Settings2 className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
           )}
           <span className={iconOnlyOnMobile ? 'hidden sm:inline' : undefined}>
             {isQuickMatching
@@ -341,6 +342,34 @@ export function SeriesManageMenu({
                   </span>
                   <span className="block truncate text-[11px] text-stone-400">
                     Quick match all {bookCount} {bookCount === 1 ? 'book' : 'books'} with Audible
+                  </span>
+                </span>
+              </button>
+            )}
+
+            {onManualMatch && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onManualMatch();
+                }}
+                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/25"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                    Manual Match…
+                  </span>
+                  <span className="block truncate text-[11px] text-stone-400">
+                    Mark verified or clear match for {bookCount}{' '}
+                    {bookCount === 1 ? 'book' : 'books'}
                   </span>
                 </span>
               </button>

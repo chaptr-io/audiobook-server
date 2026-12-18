@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react';
 import { lazy, Suspense, useEffect } from 'react';
 import { createMemoizedLoader } from '../../lib/route-preload';
 import type { BatchJob, BookSummary, LibrarySummary, User } from '../../types/api';
+import type { BatchManualMatchResult } from '../batch/BatchManualMatchModal';
 
 const AddAccountModal = lazy(() =>
   import('../auth/AddAccountModal').then((m) => ({ default: m.AddAccountModal }))
@@ -17,8 +18,11 @@ const SignOutConfirmModal = lazy(() =>
 const BatchDeleteModal = lazy(() =>
   import('../batch/BatchDeleteModal').then((m) => ({ default: m.BatchDeleteModal }))
 );
+const loadProgressActionConfirmModal = createMemoizedLoader(
+  () => import('../batch/ProgressActionConfirmModal')
+);
 const ProgressActionConfirmModal = lazy(() =>
-  import('../batch/ProgressActionConfirmModal').then((m) => ({
+  loadProgressActionConfirmModal().then((m) => ({
     default: m.ProgressActionConfirmModal,
   }))
 );
@@ -32,6 +36,9 @@ const loadBatchImportFileMetadataModal = createMemoizedLoader(
 );
 const loadBatchQuickMatchModal = createMemoizedLoader(
   () => import('../batch/BatchQuickMatchModal')
+);
+const loadBatchManualMatchModal = createMemoizedLoader(
+  () => import('../batch/BatchManualMatchModal')
 );
 
 const BatchEditModal = lazy(() =>
@@ -49,6 +56,9 @@ const BatchImportFileMetadataModal = lazy(() =>
 );
 const BatchQuickMatchModal = lazy(() =>
   loadBatchQuickMatchModal().then((m) => ({ default: m.BatchQuickMatchModal }))
+);
+const BatchManualMatchModal = lazy(() =>
+  loadBatchManualMatchModal().then((m) => ({ default: m.BatchManualMatchModal }))
 );
 
 function ModalLoadingFallback() {
@@ -70,6 +80,10 @@ export type QuickMatchTarget =
   | { mode: 'selection' }
   | { mode: 'series'; seriesId: string; seriesName: string; books: BookSummary[] }
   | { mode: 'book'; book: BookSummary };
+
+export type ManualMatchTarget =
+  | { mode: 'selection' }
+  | { mode: 'series'; seriesId: string; seriesName: string; books: BookSummary[] };
 
 export type ImportFileMetadataTarget =
   | { mode: 'selection' }
@@ -112,6 +126,10 @@ export interface WorkspaceModalsProps {
   quickMatchTarget: QuickMatchTarget | null;
   onCloseQuickMatch: () => void;
   onQuickMatchStarted: (job: BatchJob) => void;
+
+  manualMatchTarget: ManualMatchTarget | null;
+  onCloseManualMatch: () => void;
+  onManualMatchSaved: (result: BatchManualMatchResult) => void;
 
   importFileMetadataTarget: ImportFileMetadataTarget | null;
   onCloseImportFileMetadata: () => void;
@@ -157,6 +175,9 @@ export function WorkspaceModals({
   quickMatchTarget,
   onCloseQuickMatch,
   onQuickMatchStarted,
+  manualMatchTarget,
+  onCloseManualMatch,
+  onManualMatchSaved,
   importFileMetadataTarget,
   onCloseImportFileMetadata,
   onImportFileMetadataStarted,
@@ -182,8 +203,10 @@ export function WorkspaceModals({
 
   useEffect(() => {
     if (!hasSelection) return;
+    void loadProgressActionConfirmModal().catch(() => {});
     void loadBatchEditModal().catch(() => {});
     void loadBatchQuickMatchModal().catch(() => {});
+    void loadBatchManualMatchModal().catch(() => {});
     void loadBatchImportFileMetadataModal().catch(() => {});
   }, [hasSelection]);
 
@@ -266,6 +289,20 @@ export function WorkspaceModals({
               }
               onClose={onCloseQuickMatch}
               onStarted={onQuickMatchStarted}
+            />
+          )}
+
+        {manualMatchTarget &&
+          (manualMatchTarget.mode === 'series'
+            ? manualMatchTarget.books.length > 0
+            : selectedBooks.length > 0) && (
+            <BatchManualMatchModal
+              books={manualMatchTarget.mode === 'series' ? manualMatchTarget.books : selectedBooks}
+              scopeLabel={
+                manualMatchTarget.mode === 'series' ? manualMatchTarget.seriesName : undefined
+              }
+              onClose={onCloseManualMatch}
+              onSaved={onManualMatchSaved}
             />
           )}
 

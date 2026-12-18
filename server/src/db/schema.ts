@@ -981,6 +981,55 @@ export const userRemoteSyncSettings = sqliteTable(
   (table) => [index('idx_user_remote_sync_due').on(table.autoSyncEnabled, table.nextSyncAt)]
 );
 
+export const batchJobs = sqliteTable(
+  'batch_jobs',
+  {
+    jobId: text('job_id').primaryKey(),
+    kind: text('kind').notNull(),
+    ownerUserId: text('owner_user_id').references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status', {
+      enum: [
+        'queued',
+        'running',
+        'pausing',
+        'paused',
+        'cancelling',
+        'completed',
+        'cancelled',
+        'failed',
+      ],
+    }).notNull(),
+    startedAt: text('started_at').notNull(),
+    finishedAt: text('finished_at'),
+    stateJson: text('state_json').notNull(),
+    retryPayloadJson: text('retry_payload_json'),
+    pauseStateJson: text('pause_state_json'),
+  },
+  (table) => [index('idx_batch_jobs_started_at').on(table.startedAt)]
+);
+
+export const userDismissedBatchJobs = sqliteTable(
+  'user_dismissed_batch_jobs',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    jobId: text('job_id')
+      .notNull()
+      .references(() => batchJobs.jobId, { onDelete: 'cascade' }),
+    dismissedAt: text('dismissed_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.jobId] }),
+    index('idx_user_dismissed_batch_jobs_user_id').on(table.userId),
+  ]
+);
+
+export type BatchJobRow = typeof batchJobs.$inferSelect;
+export type NewBatchJobRow = typeof batchJobs.$inferInsert;
+export type UserDismissedBatchJobRow = typeof userDismissedBatchJobs.$inferSelect;
+export type NewUserDismissedBatchJobRow = typeof userDismissedBatchJobs.$inferInsert;
+
 export type UserRemoteSyncSettingsRow = typeof userRemoteSyncSettings.$inferSelect;
 export type NewUserRemoteSyncSettingsRow = typeof userRemoteSyncSettings.$inferInsert;
 

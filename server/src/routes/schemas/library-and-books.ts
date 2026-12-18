@@ -671,6 +671,8 @@ export const BatchJobKindSchema = z.enum([
   'quick_match',
   'rescan',
   'match_authors',
+  'merge_authors',
+  'merge_narrators',
   'check_series_audible',
   'check_authors_audible',
   'import_file_metadata',
@@ -787,7 +789,17 @@ export const BatchJobSchema = z
   .object({
     jobId: z.string().uuid(),
     kind: BatchJobKindSchema,
-    status: z.enum(['running', 'cancelling', 'completed', 'cancelled', 'failed']),
+    status: z.enum([
+      'queued',
+      'running',
+      'pausing',
+      'paused',
+      'cancelling',
+      'completed',
+      'cancelled',
+      'failed',
+    ]),
+    queuePosition: z.number().int().positive().nullable().optional(),
     totalBooks: z.number().int().nonnegative(),
     completedBooks: z.number().int().nonnegative(),
     succeededCount: z.number().int().nonnegative(),
@@ -806,6 +818,9 @@ export const BatchJobSchema = z
     finishedAt: z.string().datetime().nullable(),
     results: z.array(BatchJobItemResultSchema),
     error: z.string().nullable(),
+    canRetry: z.boolean().optional(),
+    canPause: z.boolean().optional(),
+    canResume: z.boolean().optional(),
   })
   .openapi('BatchJob');
 

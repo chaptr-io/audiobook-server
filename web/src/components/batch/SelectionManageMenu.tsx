@@ -40,6 +40,7 @@ export interface SelectionBatchActions {
   onOpenBatchEdit: () => void;
   onOpenBatchDelete: () => void;
   onOpenQuickMatch: () => void;
+  onOpenManualMatch?: () => void;
   onRefreshRatings?: () => void;
   refreshRatingsTitle?: string;
   onOpenOrganize: () => void;
@@ -81,6 +82,7 @@ export function SelectionManageMenu({
     onOpenBatchEdit,
     onOpenBatchDelete,
     onOpenQuickMatch,
+    onOpenManualMatch,
     onRefreshRatings,
     refreshRatingsTitle,
     onOpenOrganize,
@@ -135,10 +137,10 @@ export function SelectionManageMenu({
   const triggerSizeClass =
     size === 'sm'
       ? collapseOnMobile
-        ? 'px-2 py-1.5 sm:px-3'
-        : 'px-2.5 py-1.5 sm:px-3'
+        ? 'h-9 px-2.5 sm:px-3'
+        : 'h-9 px-2.5 sm:px-3'
       : 'h-10 px-3.5';
-  const iconSizeClass = size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4';
+  const iconSizeClass = size === 'sm' ? 'h-4 w-4 sm:h-3.5 sm:w-3.5' : 'h-4 w-4';
 
   const runAction = (fn: () => void) => {
     setOpen(false);
@@ -146,7 +148,7 @@ export function SelectionManageMenu({
   };
 
   return (
-    <div ref={containerRef} data-sticky-pin="true" className="relative shrink-0">
+    <div ref={containerRef} className="relative shrink-0">
       <button
         ref={triggerRef}
         type="button"
@@ -366,6 +368,19 @@ export function SelectionManageMenu({
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                 <span>Quick Match</span>
               </button>
+
+              {onOpenManualMatch && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={busy}
+                  onClick={() => runAction(onOpenManualMatch)}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span>Manual Match…</span>
+                </button>
+              )}
 
               {onRefreshRatings && (
                 <button

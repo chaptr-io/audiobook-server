@@ -15,7 +15,7 @@ import { BookCard } from '../components/library/BookCard';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
 import { SeriesCard } from '../components/library/SeriesCard';
 import { CardSizeStepper } from '../components/ui/CardSizeStepper';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import {
   CARD_SIZE_STEPS,
   COMPACT_CARD_SIZE_THRESHOLD,
@@ -248,7 +248,7 @@ export function SearchResultsPage({
 
   return (
     <section className="space-y-6 pb-8">
-      <StickyToolbar
+      <PageHeader
         singleRow
         controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
         left={<h1 className="truncate text-lg font-bold text-stone-100">Search</h1>}
@@ -267,7 +267,7 @@ export function SearchResultsPage({
             {canSearchAllLibraries && (
               <label
                 htmlFor="search-results-all-libraries"
-                className={`inline-flex shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1 text-xs font-medium transition ${
+                className={`inline-flex h-9 shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium transition ${
                   searchAllLibraries
                     ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
                     : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'

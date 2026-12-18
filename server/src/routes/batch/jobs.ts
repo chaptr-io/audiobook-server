@@ -16,8 +16,13 @@ import {
   batchRescanRoute,
   batchSyncSidecarsRoute,
   cancelBatchJobRoute,
+  dismissBatchJobRoute,
+  dismissFinishedBatchJobsRoute,
   getBatchJobRoute,
   listBatchJobsRoute,
+  pauseBatchJobRoute,
+  resumeBatchJobRoute,
+  retryBatchJobRoute,
 } from './schemas';
 
 export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
@@ -451,10 +456,55 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
   router.openapi(listBatchJobsRoute, (c) => {
     const auth = c.get('auth');
     const all = deps.batchJobs.listJobs({ maxResults: 25 });
-    const visible = all.filter((j) =>
-      j.ownerUserId ? j.ownerUserId === auth.userId : auth.role === 'admin'
+    const dismissedJobIds = deps.batchJobs.getDismissedJobIds(auth.userId);
+    const dismissedSet = new Set(dismissedJobIds);
+    const visible = all.filter((j) => {
+      const allowed = j.ownerUserId ? j.ownerUserId === auth.userId : auth.role === 'admin';
+      if (!allowed) return false;
+      const isVisibleAlways =
+        j.status === 'queued' ||
+        j.status === 'running' ||
+        j.status === 'pausing' ||
+        j.status === 'paused' ||
+        j.status === 'cancelling';
+      if (!isVisibleAlways && dismissedSet.has(j.jobId)) return false;
+      return true;
+    });
+    return c.json({ items: visible, dismissedJobIds }, 200);
+  });
+
+  router.openapi(dismissFinishedBatchJobsRoute, (c) => {
+    const auth = c.get('auth');
+    const body = c.req.valid('json');
+    const dismissedJobIds = deps.batchJobs.dismissFinishedJobs(
+      auth.userId,
+      auth.role === 'admin',
+      body?.jobIds
     );
-    return c.json({ items: visible }, 200);
+    if (dismissedJobIds.length > 0) {
+      deps.events.emitBatchJobsDismissed(auth.userId, auth.sessionId, dismissedJobIds);
+    }
+    return c.json({ dismissedJobIds }, 200);
+  });
+
+  router.openapi(dismissBatchJobRoute, (c) => {
+    const auth = c.get('auth');
+    const { jobId } = c.req.valid('param');
+    const existing = deps.batchJobs.getJob(jobId);
+    if (existing) {
+      const allowed = existing.ownerUserId
+        ? existing.ownerUserId === auth.userId
+        : auth.role === 'admin';
+      if (!allowed) {
+        return c.json({ error: 'Forbidden' }, 403);
+      }
+    }
+    const outcome = deps.batchJobs.dismissJob(auth.userId, jobId);
+    if (outcome === 'running') {
+      return c.json({ error: 'Cannot dismiss a running batch job' }, 409);
+    }
+    deps.events.emitBatchJobsDismissed(auth.userId, auth.sessionId, [jobId]);
+    return c.json({ dismissed: true as const, jobId }, 200);
   });
 
   router.openapi(getBatchJobRoute, (c) => {
@@ -507,5 +557,115 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       return c.json(result.job, 202);
     }
     return c.json(result.job, 200);
+  });
+
+  router.openapi(pauseBatchJobRoute, async (c) => {
+    const auth = c.get('auth');
+    const { jobId } = c.req.valid('param');
+    const existing = deps.batchJobs.getJob(jobId);
+    if (!existing) {
+      if (auth.role !== 'admin') {
+        return c.json({ error: 'Admin access required' }, 403);
+      }
+      return c.json({ error: 'Batch job not found' }, 404);
+    }
+    const allowed = existing.ownerUserId
+      ? existing.ownerUserId === auth.userId
+      : auth.role === 'admin';
+    if (!allowed) {
+      return c.json({ error: 'Forbidden' }, 403);
+    }
+
+    const result = await deps.batchJobs.pauseJob(jobId);
+    if (result.outcome === 'not_found') {
+      return c.json({ error: 'Batch job not found' }, 404);
+    }
+    if (result.outcome === 'not_pausable') {
+      return c.json({ error: 'This batch job does not support pausing', job: result.job }, 409);
+    }
+    if (result.outcome === 'not_running') {
+      return c.json(
+        { error: 'Batch job is not currently running or queued', job: result.job },
+        409
+      );
+    }
+    if (result.outcome === 'pausing') {
+      return c.json(result.job, 202);
+    }
+    return c.json(result.job, 200);
+  });
+
+  router.openapi(resumeBatchJobRoute, (c) => {
+    const auth = c.get('auth');
+    const { jobId } = c.req.valid('param');
+    const existing = deps.batchJobs.getJob(jobId);
+    if (!existing) {
+      if (auth.role !== 'admin') {
+        return c.json({ error: 'Admin access required' }, 403);
+      }
+      return c.json({ error: 'Batch job not found' }, 404);
+    }
+    const allowed = existing.ownerUserId
+      ? existing.ownerUserId === auth.userId
+      : auth.role === 'admin';
+    if (!allowed) {
+      return c.json({ error: 'Forbidden' }, 403);
+    }
+
+    const result = deps.batchJobs.resumeJob(jobId, {
+      actorUserId: auth.userId,
+      actorUsername: auth.username,
+      hardcoverSync: deps.hardcoverSync,
+    });
+    if (result.outcome === 'not_found') {
+      return c.json({ error: 'Batch job not found' }, 404);
+    }
+    if (result.outcome === 'not_paused') {
+      return c.json({ error: 'Batch job is not currently paused', job: result.job }, 409);
+    }
+    if (result.outcome === 'failed') {
+      return c.json(
+        { error: result.job.error ?? 'Unable to resume batch job', job: result.job },
+        409
+      );
+    }
+    return c.json(result.job, 200);
+  });
+
+  router.openapi(retryBatchJobRoute, (c) => {
+    const auth = c.get('auth');
+    const { jobId } = c.req.valid('param');
+    const existing = deps.batchJobs.getJob(jobId);
+    if (!existing) {
+      if (auth.role !== 'admin') {
+        return c.json({ error: 'Admin access required' }, 403);
+      }
+      return c.json({ error: 'Batch job not found' }, 404);
+    }
+    const allowed = existing.ownerUserId
+      ? existing.ownerUserId === auth.userId
+      : auth.role === 'admin';
+    if (!allowed) {
+      return c.json({ error: 'Forbidden' }, 403);
+    }
+
+    const result = deps.batchJobs.retryJob(jobId, {
+      actorUserId: auth.userId,
+      actorUsername: auth.username,
+      hardcoverSync: deps.hardcoverSync,
+    });
+    if (result.outcome === 'not_found') {
+      return c.json({ error: 'Batch job not found' }, 404);
+    }
+    if (result.outcome === 'not_retryable') {
+      return c.json({ error: result.reason, job: result.job }, 409);
+    }
+
+    // Auto-dismiss the old failed/cancelled job card for the requesting user (synced across devices)
+    const dismissOutcome = deps.batchJobs.dismissJob(auth.userId, jobId);
+    if (dismissOutcome === 'dismissed') {
+      deps.events.emitBatchJobsDismissed(auth.userId, auth.sessionId, [jobId]);
+    }
+    return c.json(result.job, 202);
   });
 }

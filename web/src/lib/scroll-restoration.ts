@@ -6,6 +6,16 @@ export type ScrollAction =
   | { type: 'hash'; id: string }
   | { type: 'restore'; top: number };
 
+const PERSISTENT_SCROLL_PATHNAMES = new Set(['/themes']);
+
+export function shouldRememberPathnameScroll(pathname: string): boolean {
+  return PERSISTENT_SCROLL_PATHNAMES.has(pathname);
+}
+
+export function pathnameScrollKey(pathname: string): string {
+  return `path:${pathname}`;
+}
+
 export function decodeHashTargetId(hash: string): string | null {
   if (!hash || hash.length <= 1) {
     return null;
@@ -31,22 +41,39 @@ export function resolveScrollAction(input: {
   nextPathname: string;
   navigationType: ScrollNavigationType;
   savedY: number | undefined;
+  savedPathnameY?: number;
   hash: string;
 }): ScrollAction {
-  const { prevPathname, nextPathname, navigationType, savedY, hash } = input;
+  const { prevPathname, nextPathname, navigationType, savedY, savedPathnameY, hash } = input;
 
   if (prevPathname === null || prevPathname === nextPathname) {
     return { type: 'noop' };
   }
 
   if (navigationType === 'POP') {
-    const top = typeof savedY === 'number' && Number.isFinite(savedY) && savedY > 0 ? savedY : 0;
+    const candidate =
+      savedY !== undefined
+        ? savedY
+        : shouldRememberPathnameScroll(nextPathname)
+          ? savedPathnameY
+          : undefined;
+    const top =
+      typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 0 ? candidate : 0;
     return { type: 'restore', top };
   }
 
   const hashId = decodeHashTargetId(hash);
   if (hashId) {
     return { type: 'hash', id: hashId };
+  }
+
+  if (
+    shouldRememberPathnameScroll(nextPathname) &&
+    typeof savedPathnameY === 'number' &&
+    Number.isFinite(savedPathnameY) &&
+    savedPathnameY > 0
+  ) {
+    return { type: 'restore', top: savedPathnameY };
   }
 
   return { type: 'top' };

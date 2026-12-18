@@ -47,7 +47,7 @@ import { type SelectionBatchActions, SelectionManageMenu } from '../batch/Select
 import { RatingBadge } from '../shared/RatingBadge';
 import { ClearableInput } from '../ui/ClearableInput';
 import { LazyRichTextEditor } from '../ui/LazyRichTextEditor';
-import { StickyToolbar } from '../ui/StickyToolbar';
+import { PageHeader } from '../ui/PageHeader';
 import { SeriesExternalLinksMenu } from './BookExternalLinksMenu';
 import { CollapsibleStatusBookList } from './SeriesBooksSection';
 import { SeriesManageMenu } from './SeriesManageMenu';
@@ -88,6 +88,7 @@ export interface SeriesMetadataHeaderProps {
   isCancellingQuickMatch: boolean;
   onQuickMatchSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
   onCancelQuickMatchSeries?: (seriesId: string) => void;
+  onManualMatchSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
   onEmbedSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
   onOrganizeSeries?: (seriesId: string, seriesName: string) => void;
   onConvertSeries?: (seriesId: string, seriesName: string) => void;
@@ -149,6 +150,7 @@ export function SeriesMetadataHeader({
   isCancellingQuickMatch,
   onQuickMatchSeries,
   onCancelQuickMatchSeries,
+  onManualMatchSeries,
   onEmbedSeries,
   onOrganizeSeries,
   onConvertSeries,
@@ -267,7 +269,7 @@ export function SeriesMetadataHeader({
 
   return (
     <>
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={
           <h1 className="line-clamp-2 min-w-0 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1">
@@ -320,6 +322,11 @@ export function SeriesMetadataHeader({
                 onCancelQuickMatch={
                   isAdmin && onCancelQuickMatchSeries
                     ? () => onCancelQuickMatchSeries(detail.id)
+                    : undefined
+                }
+                onManualMatch={
+                  isAdmin && onManualMatchSeries && detail.books.length > 0
+                    ? () => onManualMatchSeries(detail.id, detail.name, detail.books)
                     : undefined
                 }
                 checkingAudible={isAdmin ? checkingAudible : false}

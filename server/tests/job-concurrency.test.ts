@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { BackupAlreadyRunningError } from '../src/services/backup';
-import { BatchJobConflictError } from '../src/services/batch/types';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { setInboxConfig } from '../src/lib/app-settings';
 import type { BatchJobKind, BatchJobState } from '../src/services/events';
-import { InboxValidationError } from '../src/services/inbox';
 import { createTestContext, type TestContext } from './helpers/test-app';
 
 const contexts: TestContext[] = [];
@@ -82,64 +82,76 @@ describe('BatchJobManager concurrency & conflict guards', () => {
     expect(returned.jobId).toBe(active.jobId);
   });
 
-  it('rejects duplicate concurrent batch_delete, recycle_restore, recycle_delete, inbox_delete, and prune_missing jobs', () => {
+  it('queues duplicate concurrent batch_delete, recycle_restore, recycle_delete, inbox_delete, and prune_missing jobs', () => {
     const ctx = makeCtx();
 
     injectActiveJob(ctx, { kind: 'batch_delete' });
-    expect(() => ctx.deps.batchJobs.startBatchDeleteJob(['b1'], { mode: 'db_only' })).toThrow(
-      BatchJobConflictError
-    );
+    const queuedDelete = ctx.deps.batchJobs.startBatchDeleteJob(['b1'], { mode: 'db_only' });
+    expect(queuedDelete.status).toBe('queued');
+    expect(queuedDelete.queuePosition).toBeGreaterThanOrEqual(1);
 
     injectActiveJob(ctx, { kind: 'recycle_restore' });
-    expect(() => ctx.deps.batchJobs.startRecycleRestoreJob(['b1'])).toThrow(BatchJobConflictError);
-    expect(() => ctx.deps.batchJobs.startRecycleDeleteJob({ bookIds: ['b1'] })).toThrow(
-      BatchJobConflictError
-    );
+    const queuedRestore = ctx.deps.batchJobs.startRecycleRestoreJob(['b1']);
+    expect(queuedRestore.status).toBe('queued');
+    const queuedRecycleDelete = ctx.deps.batchJobs.startRecycleDeleteJob({ bookIds: ['b1'] });
+    expect(queuedRecycleDelete.status).toBe('queued');
 
     injectActiveJob(ctx, { kind: 'inbox_delete' });
-    expect(() =>
-      ctx.deps.batchJobs.startInboxDeleteJob(
-        [{ sourceRelativePath: 'foo', sourceKind: 'folder', title: 'Foo' }],
-        { mode: 'permanent' }
-      )
-    ).toThrow(BatchJobConflictError);
+    const queuedInboxDelete = ctx.deps.batchJobs.startInboxDeleteJob(
+      [{ sourceRelativePath: 'foo', sourceKind: 'folder', title: 'Foo' }],
+      { mode: 'permanent' }
+    );
+    expect(queuedInboxDelete.status).toBe('queued');
 
     injectActiveJob(ctx, { kind: 'prune_missing' });
-    expect(() => ctx.deps.batchJobs.startPruneMissingJob()).toThrow(BatchJobConflictError);
+    const queuedPrune = ctx.deps.batchJobs.startPruneMissingJob();
+    expect(queuedPrune.status).toBe('queued');
   });
 
-  it('blocks backup while backup_restore is active', () => {
+  it('queues backup while backup_restore is active', () => {
     const ctx = makeCtx();
     injectActiveJob(ctx, { kind: 'backup_restore' });
 
-    expect(() =>
-      ctx.deps.batchJobs.startBackupJob({
-        trigger: 'manual',
-        includeCovers: false,
-        keepCount: 5,
-      })
-    ).toThrow(BackupAlreadyRunningError);
+    const queuedBackup = ctx.deps.batchJobs.startBackupJob({
+      trigger: 'manual',
+      includeCovers: false,
+      keepCount: 5,
+    });
+    expect(queuedBackup.status).toBe('queued');
+    expect(queuedBackup.stage).toBe('Waiting for Restore Backup');
   });
 
-  it('enforces mutual exclusion across inbox_scan, import, and inbox_delete', () => {
+  it('queues inbox_scan and import behind an active inbox_delete job', () => {
     const ctx = makeCtx();
+    const inboxDir = join(ctx.audiobooksDir, '..', 'inbox');
+    mkdirSync(inboxDir, { recursive: true });
+    setInboxConfig(ctx.deps.db, ctx.config, { inboxPath: inboxDir });
+
     injectActiveJob(ctx, { kind: 'inbox_delete' });
 
-    expect(() => ctx.deps.batchJobs.startInboxScanJob()).toThrow(InboxValidationError);
-    expect(() =>
-      ctx.deps.batchJobs.startInboxImportJob([], {
-        inboxPath: '/tmp/inbox',
-        writeSidecar: false,
-      })
-    ).toThrow(InboxValidationError);
+    const queuedScan = ctx.deps.batchJobs.startInboxScanJob();
+    expect(queuedScan.status).toBe('queued');
+    expect(queuedScan.stage).toBe('Waiting for Delete Inbox Items');
+
+    const queuedImport = ctx.deps.batchJobs.startInboxImportJob([], {
+      inboxPath: inboxDir,
+      writeSidecar: false,
+    });
+    expect(queuedImport.status).toBe('queued');
   });
 
-  it('blocks file-mutating batch jobs (embed, rescan, sync_sidecars) while batch_delete is running', () => {
+  it('queues file-mutating batch jobs (embed, rescan, sync_sidecars) while batch_delete is running', () => {
     const ctx = makeCtx();
     injectActiveJob(ctx, { kind: 'batch_delete' });
 
-    expect(() => ctx.deps.batchJobs.startBatchEmbed(['b1'])).toThrow(BatchJobConflictError);
-    expect(() => ctx.deps.batchJobs.startBatchRescan(['b1'])).toThrow(BatchJobConflictError);
-    expect(() => ctx.deps.batchJobs.startBatchSyncSidecars(['b1'])).toThrow(BatchJobConflictError);
+    const queuedEmbed = ctx.deps.batchJobs.startBatchEmbed(['b1']);
+    expect(queuedEmbed.status).toBe('queued');
+    expect(queuedEmbed.stage).toBe('Waiting for Delete Audiobooks');
+
+    const queuedRescan = ctx.deps.batchJobs.startBatchRescan(['b1']);
+    expect(queuedRescan.status).toBe('queued');
+
+    const queuedSync = ctx.deps.batchJobs.startBatchSyncSidecars(['b1']);
+    expect(queuedSync.status).toBe('queued');
   });
 });

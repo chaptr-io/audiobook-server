@@ -9,6 +9,9 @@ import { recordActivity } from './activity-log';
 import {
   exportUserData,
   importUserData,
+  LEGACY_USER_DATA_SYNC_CATEGORIES,
+  type NeededAuthorImageTransfer,
+  type NeededBookCoverTransfer,
   USER_DATA_SYNC_CATEGORIES,
   UserDataExportV1Schema,
   type UserDataImportResult,
@@ -16,6 +19,13 @@ import {
   UserDataSyncCategorySchema,
   type UserDataSyncMode,
 } from './user-data-sync';
+import {
+  readSyncAuthorImageBytes,
+  readSyncBookCoverBytes,
+  SYNC_MAX_IMAGE_BYTES,
+  writeSyncAuthorImageBytes,
+  writeSyncBookCoverBytes,
+} from './user-data-sync-assets';
 
 export type UserDataRemoteDirection = 'bidirectional' | 'push' | 'pull';
 export const UserDataRemoteDirectionSchema = z.enum(['bidirectional', 'push', 'pull']);
@@ -200,6 +210,156 @@ export interface ExecuteRemoteSyncOutput {
   result: UserDataImportResult;
 }
 
+const ASSET_TRANSFER_CONCURRENCY = 4;
+
+async function runWithConcurrency<T>(
+  items: ReadonlyArray<T>,
+  limit: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  let nextIdx = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIdx < items.length) {
+      const idx = nextIdx++;
+      const item = items[idx];
+      if (item !== undefined) {
+        await worker(item);
+      }
+    }
+  });
+  await Promise.all(runners);
+}
+
+async function readBinarySafe(res: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const contentLength = Number.parseInt(res.headers.get('content-length') ?? '', 10);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) return null;
+  try {
+    if (res.body) {
+      return await readStreamWithLimit(res.body, maxBytes);
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return buf.byteLength <= maxBytes ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
+async function pullRemoteAssets(
+  deps: AppDependencies,
+  fetchImpl: NonNullable<AppDependencies['fetchFn']>,
+  baseUrl: string,
+  accessToken: string,
+  neededBookCovers: ReadonlyArray<NeededBookCoverTransfer>,
+  neededAuthorImages: ReadonlyArray<NeededAuthorImageTransfer>,
+  signal?: AbortSignal
+): Promise<void> {
+  await runWithConcurrency(neededBookCovers, ASSET_TRANSFER_CONCURRENCY, async (item) => {
+    try {
+      const res = await fetchImpl(
+        `${baseUrl}/api/user-data/assets/book-cover/${encodeURIComponent(item.sourceBookKey)}`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          redirect: 'error',
+          signal: combineAbortSignals(signal, 30_000),
+        }
+      );
+      if (!res.ok || (res.status >= 300 && res.status < 400)) return;
+      const bytes = await readBinarySafe(res, SYNC_MAX_IMAGE_BYTES);
+      if (!bytes || bytes.byteLength === 0) return;
+      const headerMtime = Number(res.headers.get('x-asset-mtime-ms') ?? '');
+      const mtimeMs =
+        Number.isFinite(headerMtime) && headerMtime > 0 ? headerMtime : item.expectedMtimeMs;
+      writeSyncBookCoverBytes(deps, item.targetBookId, bytes, {
+        mtimeMs,
+        mime: res.headers.get('content-type') ?? item.expectedMime,
+      });
+    } catch {
+      // Best-effort per-asset transfer; do not abort entire sync
+    }
+  });
+
+  await runWithConcurrency(neededAuthorImages, ASSET_TRANSFER_CONCURRENCY, async (item) => {
+    try {
+      const res = await fetchImpl(
+        `${baseUrl}/api/user-data/assets/author-image/${encodeURIComponent(item.sourceAuthorId)}`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          redirect: 'error',
+          signal: combineAbortSignals(signal, 30_000),
+        }
+      );
+      if (!res.ok || (res.status >= 300 && res.status < 400)) return;
+      const bytes = await readBinarySafe(res, SYNC_MAX_IMAGE_BYTES);
+      if (!bytes || bytes.byteLength === 0) return;
+      const headerMtime = Number(res.headers.get('x-asset-mtime-ms') ?? '');
+      const mtimeMs =
+        Number.isFinite(headerMtime) && headerMtime > 0 ? headerMtime : item.expectedMtimeMs;
+      writeSyncAuthorImageBytes(deps, item.targetAuthorId, bytes, { mtimeMs });
+    } catch {
+      // Best-effort per-asset transfer
+    }
+  });
+}
+
+async function pushLocalAssets(
+  deps: AppDependencies,
+  fetchImpl: NonNullable<AppDependencies['fetchFn']>,
+  baseUrl: string,
+  accessToken: string,
+  neededBookCovers: ReadonlyArray<NeededBookCoverTransfer>,
+  neededAuthorImages: ReadonlyArray<NeededAuthorImageTransfer>,
+  signal?: AbortSignal
+): Promise<void> {
+  await runWithConcurrency(neededBookCovers, ASSET_TRANSFER_CONCURRENCY, async (item) => {
+    const asset = readSyncBookCoverBytes(deps, item.sourceBookKey);
+    if (!asset) return;
+    try {
+      await fetchImpl(
+        `${baseUrl}/api/user-data/assets/book-cover/${encodeURIComponent(item.targetBookId)}`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': asset.mime,
+            'X-Asset-Mtime-Ms': String(asset.mtimeMs),
+          },
+          body: new Uint8Array(asset.bytes),
+          redirect: 'error',
+          signal: combineAbortSignals(signal, 30_000),
+        }
+      );
+    } catch {
+      // Best-effort per-asset transfer
+    }
+  });
+
+  await runWithConcurrency(neededAuthorImages, ASSET_TRANSFER_CONCURRENCY, async (item) => {
+    const asset = readSyncAuthorImageBytes(deps, item.sourceAuthorId);
+    if (!asset) return;
+    try {
+      await fetchImpl(
+        `${baseUrl}/api/user-data/assets/author-image/${encodeURIComponent(item.targetAuthorId)}`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': asset.mime,
+            'X-Asset-Mtime-Ms': String(asset.mtimeMs),
+          },
+          body: new Uint8Array(asset.bytes),
+          redirect: 'error',
+          signal: combineAbortSignals(signal, 30_000),
+        }
+      );
+    } catch {
+      // Best-effort per-asset transfer
+    }
+  });
+}
+
 export async function executeRemoteSyncWithToken(
   deps: AppDependencies,
   userId: string,
@@ -211,6 +371,7 @@ export async function executeRemoteSyncWithToken(
 
   let pullResult: UserDataImportResult | undefined;
   let pushResult: UserDataImportResult | undefined;
+  let remoteSupportedCategories: Set<string> | null = null;
 
   if (direction === 'pull' || direction === 'bidirectional') {
     const qs = new URLSearchParams({ categories: categories.join(',') });
@@ -252,6 +413,12 @@ export async function executeRemoteSyncWithToken(
       );
     }
 
+    remoteSupportedCategories = new Set(
+      parsedSnapshot.data.supportedCategories && parsedSnapshot.data.supportedCategories.length > 0
+        ? parsedSnapshot.data.supportedCategories
+        : LEGACY_USER_DATA_SYNC_CATEGORIES
+    );
+
     pullResult = importUserData(deps, userId, parsedSnapshot.data, {
       mode,
       categories,
@@ -261,36 +428,80 @@ export async function executeRemoteSyncWithToken(
       actorUsername: params.actorUsername,
       sourceLabel: `${baseUrl} (@${remoteUsername})`,
     });
+
+    if (
+      !dryRun &&
+      ((pullResult.neededBookCovers?.length ?? 0) > 0 ||
+        (pullResult.neededAuthorImages?.length ?? 0) > 0)
+    ) {
+      await pullRemoteAssets(
+        deps,
+        fetchImpl,
+        baseUrl,
+        accessToken,
+        pullResult.neededBookCovers ?? [],
+        pullResult.neededAuthorImages ?? [],
+        params.signal
+      );
+    }
   }
 
   if (direction === 'push' || direction === 'bidirectional') {
-    const localSnapshot = exportUserData(deps, userId, { categories });
-    let importRes: Response;
-    try {
-      importRes = await fetchImpl(`${baseUrl}/api/user-data/import`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          snapshot: localSnapshot,
-          mode,
-          categories,
-          dryRun,
-        }),
-        redirect: 'error',
-        signal: combineAbortSignals(params.signal, 60_000),
-      });
-    } catch (err) {
-      throw new RemoteSyncError(
-        formatRemoteSyncFetchError(err, 'Failed to push data to remote server'),
-        502
-      );
+    const legacySet = new Set<string>(LEGACY_USER_DATA_SYNC_CATEGORIES);
+    const pushCategories = remoteSupportedCategories
+      ? categories.filter((c) => remoteSupportedCategories!.has(c))
+      : categories;
+    const effectivePushCategories =
+      pushCategories.length > 0 ? pushCategories : [...LEGACY_USER_DATA_SYNC_CATEGORIES];
+
+    const sendPush = async (
+      catsToSend: UserDataSyncCategory[]
+    ): Promise<{ res: Response; json: unknown }> => {
+      const localSnapshot = exportUserData(deps, userId, { categories: catsToSend });
+      let importRes: Response;
+      try {
+        importRes = await fetchImpl(`${baseUrl}/api/user-data/import`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            snapshot: localSnapshot,
+            mode,
+            categories: catsToSend,
+            dryRun,
+          }),
+          redirect: 'error',
+          signal: combineAbortSignals(params.signal, 60_000),
+        });
+      } catch (err) {
+        throw new RemoteSyncError(
+          formatRemoteSyncFetchError(err, 'Failed to push data to remote server'),
+          502
+        );
+      }
+
+      assertNotRedirect(importRes, 'Failed to push data to remote server');
+      const importJson = await readJsonSafe(importRes, REMOTE_SYNC_MAX_AUTH_BYTES);
+      return { res: importRes, json: importJson };
+    };
+
+    let { res: importRes, json: importJson } = await sendPush(effectivePushCategories);
+
+    // Graceful fallback when one-way pushing new categories to an older remote server
+    const hasExtendedCategory = effectivePushCategories.some((c) => !legacySet.has(c));
+    if (importRes.status === 400 && !remoteSupportedCategories && hasExtendedCategory) {
+      const legacySubset = effectivePushCategories.filter((c) => legacySet.has(c));
+      if (legacySubset.length === 0) {
+        throw new RemoteSyncError(
+          'Remote server is running an older version that does not support the selected sync categories yet. Update the remote server first.',
+          502
+        );
+      }
+      ({ res: importRes, json: importJson } = await sendPush(legacySubset));
     }
 
-    assertNotRedirect(importRes, 'Failed to push data to remote server');
-    const importJson = await readJsonSafe(importRes, REMOTE_SYNC_MAX_AUTH_BYTES);
     if (!importRes.ok) {
       const msg = extractRemoteError(
         importJson,
@@ -302,6 +513,22 @@ export async function executeRemoteSyncWithToken(
     }
 
     pushResult = importJson as UserDataImportResult;
+
+    if (
+      !dryRun &&
+      ((pushResult.neededBookCovers?.length ?? 0) > 0 ||
+        (pushResult.neededAuthorImages?.length ?? 0) > 0)
+    ) {
+      await pushLocalAssets(
+        deps,
+        fetchImpl,
+        baseUrl,
+        accessToken,
+        pushResult.neededBookCovers ?? [],
+        pushResult.neededAuthorImages ?? [],
+        params.signal
+      );
+    }
   }
 
   const primaryResult = pullResult ?? pushResult!;

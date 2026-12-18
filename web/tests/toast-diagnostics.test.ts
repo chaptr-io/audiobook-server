@@ -66,14 +66,11 @@ describe('ToastDiagnosticsPrimitives helpers', () => {
     expect(prevYearFormatted!.full).toBe(`Started ${prevYearDate.toLocaleString()}`);
   });
 
-  it('omits nested backdrop-blur and popover shadow in tray mode', () => {
-    const floatingClass = getToastCardClassName('floating');
-    const trayClass = getToastCardClassName('tray');
+  it('omits nested backdrop-blur and popover shadow on tray toast cards', () => {
+    const cardClass = getToastCardClassName();
 
-    expect(floatingClass).toContain('backdrop-blur-xl');
-    expect(floatingClass).toContain('theme-popover-shadow');
-    expect(trayClass).not.toContain('backdrop-blur-xl');
-    expect(trayClass).not.toContain('theme-popover-shadow');
+    expect(cardClass).not.toContain('backdrop-blur-xl');
+    expect(cardClass).not.toContain('theme-popover-shadow');
   });
 
   it('computes convert encoding ETA from remaining audio duration and speed multiplier', () => {

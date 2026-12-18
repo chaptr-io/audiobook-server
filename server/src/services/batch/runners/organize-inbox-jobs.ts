@@ -19,11 +19,7 @@ import {
 } from '../../inbox';
 import { recordInboxHistory } from '../../inbox-history';
 import { getBookRootDir, getTrackRootDir } from '../../libraries';
-import {
-  executeOrganizePlan,
-  type InternalOrganizePlan,
-  OrganizeValidationError,
-} from '../../organizer';
+import { executeOrganizePlan, type InternalOrganizePlan } from '../../organizer';
 import { type BatchJobHost, type InboxScanResult, MAX_RETAINED_INBOX_SCANS } from './host';
 
 export function pruneInboxScanResultsFromCache(
@@ -73,118 +69,111 @@ export function startBatchOrganize(
   );
   const lockIds = libraryIdsToLock.length > 0 ? libraryIdsToLock : internalPlan.affectedLibraryIds;
 
-  for (const libId of lockIds) {
-    if (host.scanner.isRunning(libId)) {
-      throw new OrganizeValidationError(
-        'Cannot organize files while a scan is running for this library',
-        409
-      );
-    }
-    if (host.organizingLibraryIds.has(libId)) {
-      throw new OrganizeValidationError(
-        'A file organization job is already running for this library',
-        409
-      );
-    }
-  }
-
-  for (const libId of lockIds) {
-    host.organizingLibraryIds.add(libId);
-  }
-
   const total = targetMovable.length;
   const jobKind: BatchJobKind = targetMovable.some((it) => it.libraryChanged)
     ? 'move_library'
     : 'organize';
 
-  return host.launchJob(jobKind, total, async (jobId, signal) => {
-    try {
-      if (total === 0) {
+  return host.launchJob(
+    jobKind,
+    total,
+    async (jobId, signal) => {
+      try {
+        if (total === 0) {
+          const done = host.getJobRef(jobId)!;
+          done.status = 'completed';
+          done.percent = 100;
+          done.finishedAt = new Date().toISOString();
+          host.events.emitBatchProgress(done);
+          return host.cloneJob(done);
+        }
+
+        const outcome = await executeOrganizePlan({
+          db: host.db,
+          sqlite: host.sqlite,
+          embedder: host.embedder,
+          coversDir: host.config.coversDir,
+          internalPlan,
+          selectedBookIds: selectedSet,
+          signal,
+          onStartBook: (bookId, title) => {
+            const current = host.getJobRef(jobId)!;
+            current.currentBookId = bookId;
+            current.currentBookTitle = title;
+            current.percent = Math.round((current.completedBooks / Math.max(1, total)) * 100);
+            host.events.emitBatchProgress(current);
+          },
+          onBookProgress: (bookId, update) => {
+            const current = host.getJobRef(jobId);
+            if (!current || current.currentBookId !== bookId) return;
+            host.applyBookTelemetry(current, update);
+          },
+          onFinishBook: (itemResult) => {
+            const next = host.getJobRef(jobId)!;
+            host.clearJobTelemetry(next);
+            next.results.push(itemResult);
+            next.completedBooks = next.results.length;
+            if (itemResult.status === 'succeeded') next.succeededCount++;
+            else if (itemResult.status === 'skipped') next.skippedCount++;
+            else next.failedCount++;
+            next.percent = Math.round((next.completedBooks / Math.max(1, total)) * 100);
+            host.events.emitBatchProgress(next);
+          },
+        });
+
         const done = host.getJobRef(jobId)!;
-        done.status = 'completed';
-        done.percent = 100;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
         done.finishedAt = new Date().toISOString();
+        if (outcome.cancelled) {
+          done.status = 'cancelled';
+          done.percent = Math.round((done.completedBooks / Math.max(1, total)) * 100);
+        } else {
+          done.status = 'completed';
+          done.percent = 100;
+        }
         host.events.emitBatchProgress(done);
+
+        if (outcome.succeededCount > 0) {
+          const singleBookId =
+            done.results.length === 1 && done.results[0]?.status === 'succeeded'
+              ? done.results[0].bookId
+              : undefined;
+          const singleLibraryId =
+            outcome.modifiedLibraryIds.size === 1
+              ? Array.from(outcome.modifiedLibraryIds)[0]
+              : undefined;
+          host.events.emitLibraryUpdated('book_updated', singleBookId, singleLibraryId);
+        }
+
         return host.cloneJob(done);
+      } catch (err) {
+        const failed = host.getJobRef(jobId)!;
+        failed.status = 'failed';
+        failed.currentBookId = null;
+        failed.currentBookTitle = null;
+        host.clearJobTelemetry(failed);
+        failed.error = err instanceof Error ? err.message : String(err);
+        failed.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(failed);
+        return host.cloneJob(failed);
+      } finally {
+        for (const libId of lockIds) {
+          host.organizingLibraryIds.delete(libId);
+        }
+        host.cleanupActiveJob(jobId);
       }
-
-      const outcome = await executeOrganizePlan({
-        db: host.db,
-        sqlite: host.sqlite,
-        embedder: host.embedder,
-        coversDir: host.config.coversDir,
-        internalPlan,
-        selectedBookIds: selectedSet,
-        signal,
-        onStartBook: (bookId, title) => {
-          const current = host.getJobRef(jobId)!;
-          current.currentBookId = bookId;
-          current.currentBookTitle = title;
-          current.percent = Math.round((current.completedBooks / Math.max(1, total)) * 100);
-          host.events.emitBatchProgress(current);
-        },
-        onBookProgress: (bookId, update) => {
-          const current = host.getJobRef(jobId);
-          if (!current || current.currentBookId !== bookId) return;
-          host.applyBookTelemetry(current, update);
-        },
-        onFinishBook: (itemResult) => {
-          const next = host.getJobRef(jobId)!;
-          host.clearJobTelemetry(next);
-          next.results.push(itemResult);
-          next.completedBooks = next.results.length;
-          if (itemResult.status === 'succeeded') next.succeededCount++;
-          else if (itemResult.status === 'skipped') next.skippedCount++;
-          else next.failedCount++;
-          next.percent = Math.round((next.completedBooks / Math.max(1, total)) * 100);
-          host.events.emitBatchProgress(next);
-        },
-      });
-
-      const done = host.getJobRef(jobId)!;
-      done.currentBookId = null;
-      done.currentBookTitle = null;
-      host.clearJobTelemetry(done);
-      done.finishedAt = new Date().toISOString();
-      if (outcome.cancelled) {
-        done.status = 'cancelled';
-        done.percent = Math.round((done.completedBooks / Math.max(1, total)) * 100);
-      } else {
-        done.status = 'completed';
-        done.percent = 100;
-      }
-      host.events.emitBatchProgress(done);
-
-      if (outcome.succeededCount > 0) {
-        const singleBookId =
-          done.results.length === 1 && done.results[0]?.status === 'succeeded'
-            ? done.results[0].bookId
-            : undefined;
-        const singleLibraryId =
-          outcome.modifiedLibraryIds.size === 1
-            ? Array.from(outcome.modifiedLibraryIds)[0]
-            : undefined;
-        host.events.emitLibraryUpdated('book_updated', singleBookId, singleLibraryId);
-      }
-
-      return host.cloneJob(done);
-    } catch (err) {
-      const failed = host.getJobRef(jobId)!;
-      failed.status = 'failed';
-      failed.currentBookId = null;
-      failed.currentBookTitle = null;
-      host.clearJobTelemetry(failed);
-      failed.error = err instanceof Error ? err.message : String(err);
-      failed.finishedAt = new Date().toISOString();
-      host.events.emitBatchProgress(failed);
-      return host.cloneJob(failed);
-    } finally {
-      for (const libId of lockIds) {
-        host.organizingLibraryIds.delete(libId);
-      }
-      host.cleanupActiveJob(jobId);
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      conflictingKinds: ['organize', 'move_library', 'convert', 'batch_delete'],
+      libraryIds: lockIds,
+      lockOrganizingLibraryIds: lockIds,
     }
-  });
+  );
 }
 
 export function startInboxImportJob(
@@ -198,36 +187,9 @@ export function startInboxImportJob(
     triggeredByUsername?: string | null;
   }
 ): BatchJobState {
-  const activeInboxJob = host.hasActiveJobKind(['import', 'inbox_scan', 'inbox_delete']);
-  if (activeInboxJob) {
-    throw new InboxValidationError(
-      'Cannot start an inbox import while another inbox operation is already running',
-      409
-    );
-  }
-
   const lockIds = Array.from(
     new Set(items.map((it) => it.targetLibraryId).filter((id): id is string => Boolean(id)))
   );
-
-  for (const libId of lockIds) {
-    if (host.scanner.isRunning(libId)) {
-      throw new InboxValidationError(
-        'Cannot import into a library while a scan is running for that library',
-        409
-      );
-    }
-    if (host.organizingLibraryIds.has(libId)) {
-      throw new InboxValidationError(
-        'Cannot import into a library while file organization is running for that library',
-        409
-      );
-    }
-  }
-
-  for (const libId of lockIds) {
-    host.organizingLibraryIds.add(libId);
-  }
 
   const total = items.length;
   const firstItem = items[0];
@@ -578,7 +540,12 @@ export function startInboxImportJob(
     },
     undefined,
     null,
-    firstItem ? { bookId: firstItem.id, bookTitle: firstItem.title } : undefined
+    firstItem ? { bookId: firstItem.id, bookTitle: firstItem.title } : undefined,
+    {
+      conflictingKinds: ['import', 'inbox_scan', 'inbox_delete'],
+      libraryIds: lockIds,
+      lockOrganizingLibraryIds: lockIds,
+    }
   );
 }
 
@@ -591,14 +558,9 @@ export function startInboxScanJob(
     hardcoverToken?: string;
   } = {}
 ): BatchJobState {
-  const activeInboxJob = host.hasActiveJobKind(['inbox_scan', 'import', 'inbox_delete']);
-  if (activeInboxJob) {
-    throw new InboxValidationError(
-      activeInboxJob.kind === 'inbox_scan'
-        ? 'An inbox scan is already running'
-        : 'Cannot scan inbox while an inbox import or delete is running',
-      409
-    );
+  const existingScan = host.hasActiveJobKind(['inbox_scan']);
+  if (existingScan) {
+    return existingScan;
   }
 
   const inboxConfig = getInboxConfig(host.db, host.config);
@@ -607,84 +569,94 @@ export function startInboxScanJob(
     throw new InboxValidationError(validation.error ?? 'Inbox path is not configured', 400);
   }
 
-  return host.launchJob('inbox_scan', 0, async (jobId, signal) => {
-    try {
-      const result = await scanInbox(
-        { config: host.config, db: host.db, fetchFn: host.getFetchFn() },
-        {
-          region: options.region,
-          autoQuickMatch: options.autoQuickMatch,
-          force: options.force,
-          hardcoverToken: options.hardcoverToken,
-          signal,
-          onProgress: (update) => {
-            const current = host.getJobRef(jobId);
-            if (!current) return;
-            const stageChanged = current.stage !== update.stage;
-            current.stage = update.stage;
-            current.totalBooks = update.totalBooks;
-            current.completedBooks = update.completedBooks;
-            if (update.currentTitle !== undefined) {
-              current.currentBookTitle = update.currentTitle;
-            }
-            current.percent = Math.max(current.percent, Math.min(99, update.percent));
+  return host.launchJob(
+    'inbox_scan',
+    0,
+    async (jobId, signal) => {
+      try {
+        const result = await scanInbox(
+          { config: host.config, db: host.db, fetchFn: host.getFetchFn() },
+          {
+            region: options.region,
+            autoQuickMatch: options.autoQuickMatch,
+            force: options.force,
+            hardcoverToken: options.hardcoverToken,
+            signal,
+            onProgress: (update) => {
+              const current = host.getJobRef(jobId);
+              if (!current) return;
+              const stageChanged = current.stage !== update.stage;
+              current.stage = update.stage;
+              current.totalBooks = update.totalBooks;
+              current.completedBooks = update.completedBooks;
+              if (update.currentTitle !== undefined) {
+                current.currentBookTitle = update.currentTitle;
+              }
+              current.percent = Math.max(current.percent, Math.min(99, update.percent));
 
-            const now = Date.now();
-            const lastEmit = host.lastTelemetryEmitMs.get(jobId) ?? 0;
-            const phaseFinished =
-              update.totalBooks > 0 && update.completedBooks >= update.totalBooks;
-            if (stageChanged || phaseFinished || now - lastEmit >= 150) {
-              host.lastTelemetryEmitMs.set(jobId, now);
-              host.events.emitBatchProgress(current);
-            }
-          },
+              const now = Date.now();
+              const lastEmit = host.lastTelemetryEmitMs.get(jobId) ?? 0;
+              const phaseFinished =
+                update.totalBooks > 0 && update.completedBooks >= update.totalBooks;
+              if (stageChanged || phaseFinished || now - lastEmit >= 150) {
+                host.lastTelemetryEmitMs.set(jobId, now);
+                host.events.emitBatchProgress(current);
+              }
+            },
+          }
+        );
+
+        host.inboxScanResults.set(jobId, result);
+        host.setLatestInboxScanJobId(jobId);
+        while (host.inboxScanResults.size > MAX_RETAINED_INBOX_SCANS) {
+          const oldestKey = host.inboxScanResults.keys().next().value;
+          if (!oldestKey || oldestKey === jobId) break;
+          host.inboxScanResults.delete(oldestKey);
         }
-      );
 
-      host.inboxScanResults.set(jobId, result);
-      host.setLatestInboxScanJobId(jobId);
-      while (host.inboxScanResults.size > MAX_RETAINED_INBOX_SCANS) {
-        const oldestKey = host.inboxScanResults.keys().next().value;
-        if (!oldestKey || oldestKey === jobId) break;
-        host.inboxScanResults.delete(oldestKey);
+        const done = host.getJobRef(jobId)!;
+        done.status = 'completed';
+        done.totalBooks = result.items.length;
+        done.completedBooks = result.items.length;
+        done.succeededCount = result.items.length;
+        done.skippedCount = 0;
+        done.failedCount = 0;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.percent = 100;
+        done.results = result.items.map((item) => ({
+          bookId: item.id,
+          title: item.title,
+          status: 'succeeded',
+          message: item.authors.length > 0 ? item.authors.join(', ') : undefined,
+        }));
+        done.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(done);
+        return host.cloneJob(done);
+      } catch (err) {
+        const current = host.getJobRef(jobId)!;
+        current.currentBookId = null;
+        current.currentBookTitle = null;
+        host.clearJobTelemetry(current);
+        current.finishedAt = new Date().toISOString();
+        if (isAbortError(err) || signal.aborted) {
+          current.status = 'cancelled';
+        } else {
+          current.status = 'failed';
+          current.error = err instanceof Error ? err.message : String(err);
+        }
+        host.events.emitBatchProgress(current);
+        return host.cloneJob(current);
+      } finally {
+        host.cleanupActiveJob(jobId);
       }
-
-      const done = host.getJobRef(jobId)!;
-      done.status = 'completed';
-      done.totalBooks = result.items.length;
-      done.completedBooks = result.items.length;
-      done.succeededCount = result.items.length;
-      done.skippedCount = 0;
-      done.failedCount = 0;
-      done.currentBookId = null;
-      done.currentBookTitle = null;
-      host.clearJobTelemetry(done);
-      done.percent = 100;
-      done.results = result.items.map((item) => ({
-        bookId: item.id,
-        title: item.title,
-        status: 'succeeded',
-        message: item.authors.length > 0 ? item.authors.join(', ') : undefined,
-      }));
-      done.finishedAt = new Date().toISOString();
-      host.events.emitBatchProgress(done);
-      return host.cloneJob(done);
-    } catch (err) {
-      const current = host.getJobRef(jobId)!;
-      current.currentBookId = null;
-      current.currentBookTitle = null;
-      host.clearJobTelemetry(current);
-      current.finishedAt = new Date().toISOString();
-      if (isAbortError(err) || signal.aborted) {
-        current.status = 'cancelled';
-      } else {
-        current.status = 'failed';
-        current.error = err instanceof Error ? err.message : String(err);
-      }
-      host.events.emitBatchProgress(current);
-      return host.cloneJob(current);
-    } finally {
-      host.cleanupActiveJob(jobId);
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      conflictingKinds: ['inbox_scan', 'import', 'inbox_delete'],
     }
-  });
+  );
 }

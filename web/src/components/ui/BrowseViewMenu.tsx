@@ -93,12 +93,18 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
     } else {
       sort.onChange(option.value, option.defaultDirection);
     }
+    setOpen(false);
+  };
+
+  const handleToggleSortDirection = () => {
+    sort.onChange(sort.value, sort.direction === 'asc' ? 'desc' : 'asc');
+    setOpen(false);
   };
 
   return (
     <div ref={containerRef} className="relative shrink-0">
       <div
-        className={`inline-flex items-center overflow-hidden rounded-xl border text-xs font-medium transition ${
+        className={`inline-flex h-9 items-center overflow-hidden rounded-xl border text-xs font-medium transition ${
           open
             ? 'border-amber-500/60 bg-stone-900 text-stone-100 ring-2 ring-amber-500/15'
             : activeFilterOption
@@ -115,14 +121,14 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
           aria-label={activeFilterOption ? `${label}: ${activeFilterOption.label}` : ariaLabel}
           title={activeFilterOption ? `${label}: ${activeFilterOption.label}` : ariaLabel}
           onClick={() => setOpen((v) => !v)}
-          className={`inline-flex items-center gap-1.5 transition ${
+          className={`inline-flex h-full items-center justify-center gap-1.5 transition ${
             activeFilterOption
-              ? 'px-2 py-2 hover:bg-amber-500/10 sm:py-1.5 sm:pl-3 sm:pr-2'
-              : 'px-2 py-2 sm:px-3 sm:py-1.5'
+              ? 'px-2.5 hover:bg-amber-500/10 sm:pl-3 sm:pr-2'
+              : 'w-9 sm:w-auto sm:px-3'
           }`}
         >
           <SlidersHorizontal
-            className={`h-3.5 w-3.5 shrink-0 ${
+            className={`h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5 ${
               activeFilterOption || open ? 'text-amber-400' : 'text-stone-400'
             }`}
           />
@@ -180,11 +186,32 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
           />
 
           <div role="separator" className="my-1 border-t border-stone-800/90" />
-          <div
-            role="presentation"
-            className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500"
-          >
-            Sort
+          <div className="flex items-center justify-between px-3 pb-1 pt-1">
+            <span
+              role="presentation"
+              className="text-[10px] font-semibold uppercase tracking-wider text-stone-500"
+            >
+              Sort
+            </span>
+            <button
+              type="button"
+              onClick={handleToggleSortDirection}
+              aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+              title={`Switch to ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-amber-400 transition hover:bg-stone-800 hover:text-amber-300"
+            >
+              {sort.direction === 'asc' ? (
+                <>
+                  <ArrowUp className="h-3 w-3 shrink-0" />
+                  <span>Asc</span>
+                </>
+              ) : (
+                <>
+                  <ArrowDown className="h-3 w-3 shrink-0" />
+                  <span>Desc</span>
+                </>
+              )}
+            </button>
           </div>
           <div role="listbox" aria-label="Sort order">
             {sort.options.map((opt) => {

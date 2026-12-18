@@ -7,7 +7,7 @@ package com.audiobookserver.app.ui
  * shifts when:
  * - the focused input is already comfortably visible above the keyboard, or
  * - the focused input lives inside a `position: fixed` or `position: sticky` container
- *   (e.g. AppHeader, StickyToolbar, top-layer popovers, or modals), where scrolling `window`
+ *   (e.g. AppHeader, PageHeader, top-layer popovers, or modals), where scrolling `window`
  *   only shifts the page body behind the chrome.
  */
 internal fun buildScrollFocusedWebInputJs(): String =

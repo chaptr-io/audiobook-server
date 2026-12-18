@@ -258,5 +258,29 @@ class NativeBottomChromeMetricsTest {
         assertEquals(0f, classic.sheenTopAlpha, 0.001f)
         assertEquals(0f, classic.buttonFillColor.alpha, 0.001f)
         assertEquals(8, classic.buttonCornerRadiusDp)
+
+        val mixedTheme = VisualThemes.resolve(
+            "warm-stone",
+            null,
+            """{"playerChromeStyle":"solid","bottomChromeStyle":"classic"}""",
+        )
+        val solidPlayer = resolveNativeChromeGlassTokens(mixedTheme, NativeChromeSurface.PLAYER)
+        val classicNav = resolveNativeChromeGlassTokens(mixedTheme, NativeChromeSurface.NAVIGATION)
+        assertFalse(solidPlayer.isGlass)
+        assertEquals(1f, solidPlayer.barSurfaceColor.alpha, 0.001f)
+        assertEquals(1f, solidPlayer.topBorderColor.alpha, 0.001f)
+        assertFalse(classicNav.isGlass)
+        assertEquals(NATIVE_CHROME_GLASS_ALPHA, classicNav.barSurfaceColor.alpha, 0.001f)
+
+        val mixedGlassTheme = VisualThemes.resolve(
+            "warm-stone",
+            null,
+            """{"playerChromeStyle":"solid","bottomChromeStyle":"glass"}""",
+        )
+        val solidPlayer2 = resolveNativeChromeGlassTokens(mixedGlassTheme, NativeChromeSurface.PLAYER)
+        val glassNav = resolveNativeChromeGlassTokens(mixedGlassTheme, NativeChromeSurface.NAVIGATION)
+        assertFalse(solidPlayer2.isGlass)
+        assertEquals(1f, solidPlayer2.barSurfaceColor.alpha, 0.001f)
+        assertTrue(glassNav.isGlass)
     }
 }

@@ -38,7 +38,7 @@ describe('Modal', () => {
 
   it('uses sheet backdrop classes when configured', () => {
     render(
-      <Modal onClose={mock(() => {})} elevated variant="sheet" ariaLabel="Sheet dialog">
+      <Modal onClose={mock(() => {})} variant="sheet" ariaLabel="Sheet dialog">
         <div>Sheet body</div>
       </Modal>
     );

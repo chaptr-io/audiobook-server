@@ -193,7 +193,6 @@ export function BatchImportFileMetadataModal({
         <Modal
           onClose={() => setConfirming(false)}
           disableClose={starting}
-          elevated
           ariaLabelledBy="confirm-import-file-metadata-title"
           panelClassName="max-w-sm rounded-2xl border border-amber-500/35 bg-stone-950 shadow-2xl"
         >

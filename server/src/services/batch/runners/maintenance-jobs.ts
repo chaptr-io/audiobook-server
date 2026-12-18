@@ -95,112 +95,112 @@ export function startBackupJob(
   host: BatchJobHost,
   options: Omit<CreateBackupOptions, 'signal' | 'onProgress'>
 ): BatchJobState {
-  for (const activeJob of host.getActiveJobs()) {
-    if (activeJob.kind === 'backup' || activeJob.kind === 'backup_restore') {
-      throw new BackupAlreadyRunningError(
-        activeJob.kind === 'backup_restore'
-          ? 'Cannot start a backup while a restore is in progress'
-          : 'A backup is already running'
-      );
-    }
-  }
+  return host.launchJob(
+    'backup',
+    1,
+    async (jobId, signal) => {
+      try {
+        const result = await createBackup(
+          { config: host.config, sqlite: host.sqlite, db: host.db },
+          {
+            ...options,
+            signal,
+            onProgress: (update) => {
+              const current = host.getJobRef(jobId);
+              if (!current) return;
+              const stageChanged = current.stage !== update.stage;
+              current.stage = update.stage;
+              if (update.currentFile !== undefined) {
+                current.currentFile = update.currentFile;
+              }
+              if (update.transferredBytes !== undefined) {
+                current.transferredBytes = update.transferredBytes;
+              }
+              if (update.totalBytes !== undefined) {
+                current.totalBytes = update.totalBytes;
+              }
+              if (update.transferBytesPerSec !== undefined) {
+                current.transferBytesPerSec = update.transferBytesPerSec;
+              }
+              current.percent = Math.max(current.percent, Math.min(99, update.percent));
 
-  return host.launchJob('backup', 1, async (jobId, signal) => {
-    try {
-      const result = await createBackup(
-        { config: host.config, sqlite: host.sqlite, db: host.db },
-        {
-          ...options,
-          signal,
-          onProgress: (update) => {
-            const current = host.getJobRef(jobId);
-            if (!current) return;
-            const stageChanged = current.stage !== update.stage;
-            current.stage = update.stage;
-            if (update.currentFile !== undefined) {
-              current.currentFile = update.currentFile;
-            }
-            if (update.transferredBytes !== undefined) {
-              current.transferredBytes = update.transferredBytes;
-            }
-            if (update.totalBytes !== undefined) {
-              current.totalBytes = update.totalBytes;
-            }
-            if (update.transferBytesPerSec !== undefined) {
-              current.transferBytesPerSec = update.transferBytesPerSec;
-            }
-            current.percent = Math.max(current.percent, Math.min(99, update.percent));
+              const now = Date.now();
+              const lastEmit = host.lastTelemetryEmitMs.get(jobId) ?? 0;
+              if (stageChanged || now - lastEmit >= 150) {
+                host.lastTelemetryEmitMs.set(jobId, now);
+                host.events.emitBatchProgress(current);
+              }
+            },
+          }
+        );
 
-            const now = Date.now();
-            const lastEmit = host.lastTelemetryEmitMs.get(jobId) ?? 0;
-            if (stageChanged || now - lastEmit >= 150) {
-              host.lastTelemetryEmitMs.set(jobId, now);
-              host.events.emitBatchProgress(current);
-            }
-          },
+        host.backupResults.set(jobId, result);
+        while (host.backupResults.size > MAX_RETAINED_INBOX_SCANS) {
+          const oldestKey = host.backupResults.keys().next().value;
+          if (!oldestKey || oldestKey === jobId) break;
+          host.backupResults.delete(oldestKey);
         }
-      );
 
-      host.backupResults.set(jobId, result);
-      while (host.backupResults.size > MAX_RETAINED_INBOX_SCANS) {
-        const oldestKey = host.backupResults.keys().next().value;
-        if (!oldestKey || oldestKey === jobId) break;
-        host.backupResults.delete(oldestKey);
-      }
+        const sizeMb = (result.backup.sizeBytes / (1024 * 1024)).toFixed(2);
+        const detailParts = [`${sizeMb} MB`];
+        if (result.backup.includeCovers && result.backup.manifest) {
+          const count = result.backup.manifest.coverCount;
+          detailParts.push(`${count} ${count === 1 ? 'cover' : 'covers'}`);
+        } else if (result.backup.includeCovers === false) {
+          detailParts.push('DB only');
+        }
+        if (result.prunedCount > 0) {
+          detailParts.push(`pruned ${result.prunedCount} old`);
+        }
 
-      const sizeMb = (result.backup.sizeBytes / (1024 * 1024)).toFixed(2);
-      const detailParts = [`${sizeMb} MB`];
-      if (result.backup.includeCovers && result.backup.manifest) {
-        const count = result.backup.manifest.coverCount;
-        detailParts.push(`${count} ${count === 1 ? 'cover' : 'covers'}`);
-      } else if (result.backup.includeCovers === false) {
-        detailParts.push('DB only');
+        const done = host.getJobRef(jobId)!;
+        done.status = 'completed';
+        done.totalBooks = 1;
+        done.completedBooks = 1;
+        done.succeededCount = 1;
+        done.skippedCount = 0;
+        done.failedCount = 0;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.percent = 100;
+        done.results = [
+          {
+            bookId: result.backup.filename,
+            title: result.backup.filename,
+            status: 'succeeded',
+            message: detailParts.join(' • '),
+          },
+        ];
+        done.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(done);
+        return host.cloneJob(done);
+      } catch (err) {
+        const current = host.getJobRef(jobId)!;
+        current.currentBookId = null;
+        current.currentBookTitle = null;
+        host.clearJobTelemetry(current);
+        current.finishedAt = new Date().toISOString();
+        if (isAbortError(err) || signal.aborted) {
+          current.status = 'cancelled';
+        } else {
+          current.status = 'failed';
+          current.failedCount = 1;
+          current.error = err instanceof Error ? err.message : String(err);
+        }
+        host.events.emitBatchProgress(current);
+        return host.cloneJob(current);
+      } finally {
+        host.cleanupActiveJob(jobId);
       }
-      if (result.prunedCount > 0) {
-        detailParts.push(`pruned ${result.prunedCount} old`);
-      }
-
-      const done = host.getJobRef(jobId)!;
-      done.status = 'completed';
-      done.totalBooks = 1;
-      done.completedBooks = 1;
-      done.succeededCount = 1;
-      done.skippedCount = 0;
-      done.failedCount = 0;
-      done.currentBookId = null;
-      done.currentBookTitle = null;
-      host.clearJobTelemetry(done);
-      done.percent = 100;
-      done.results = [
-        {
-          bookId: result.backup.filename,
-          title: result.backup.filename,
-          status: 'succeeded',
-          message: detailParts.join(' • '),
-        },
-      ];
-      done.finishedAt = new Date().toISOString();
-      host.events.emitBatchProgress(done);
-      return host.cloneJob(done);
-    } catch (err) {
-      const current = host.getJobRef(jobId)!;
-      current.currentBookId = null;
-      current.currentBookTitle = null;
-      host.clearJobTelemetry(current);
-      current.finishedAt = new Date().toISOString();
-      if (isAbortError(err) || signal.aborted) {
-        current.status = 'cancelled';
-      } else {
-        current.status = 'failed';
-        current.failedCount = 1;
-        current.error = err instanceof Error ? err.message : String(err);
-      }
-      host.events.emitBatchProgress(current);
-      return host.cloneJob(current);
-    } finally {
-      host.cleanupActiveJob(jobId);
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      conflictingKinds: ['backup', 'backup_restore'],
     }
-  });
+  );
 }
 
 export function startBackupRestoreJob(
@@ -213,8 +213,8 @@ export function startBackupRestoreJob(
   }
 ): BatchJobState {
   for (const activeJob of host.getActiveJobs()) {
-    if (activeJob.kind === 'backup' || activeJob.kind === 'backup_restore') {
-      throw new BackupAlreadyRunningError('A backup or restore is already running');
+    if (activeJob.kind === 'backup_restore') {
+      throw new BackupAlreadyRunningError('A backup restore is already running');
     }
   }
 
@@ -320,6 +320,9 @@ export function startBackupRestoreJob(
     },
     undefined,
     null,
-    { bookId: label, bookTitle: label }
+    { bookId: label, bookTitle: label },
+    {
+      conflictingKinds: ['backup', 'backup_restore'],
+    }
   );
 }

@@ -21,6 +21,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
     '/authors/batch/match',
     '/authors/batch/check-audible',
     '/authors/merge',
+    '/authors/merge/batch',
     '/authors/normalize-roles',
     '/authors/:id',
     '/authors/:id/audible-missing',
@@ -28,6 +29,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
     '/authors/:id/audnexus/apply',
     '/narrators',
     '/narrators/merge',
+    '/narrators/merge/batch',
     '/narrators/:id',
     '/missing-books/unmonitored',
     '/missing-books/unmonitored/:key',
@@ -56,8 +58,10 @@ export function createBrowseRoutes(deps: AppDependencies) {
   router.use('/authors/batch/match', requireAdmin);
   router.use('/authors/batch/check-audible', requireAdmin);
   router.use('/authors/merge', requireAdmin);
+  router.use('/authors/merge/batch', requireAdmin);
   router.use('/authors/normalize-roles', requireAdmin);
   router.use('/narrators/merge', requireAdmin);
+  router.use('/narrators/merge/batch', requireAdmin);
   router.use('/authors/:id/audnexus/apply', requireAdmin);
   router.use('/authors/:id/image', async (c, next) => {
     if (c.req.method === 'PUT' || c.req.method === 'DELETE') {

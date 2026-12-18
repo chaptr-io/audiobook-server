@@ -14,6 +14,7 @@ export function createBatchRoutes(deps: AppDependencies) {
 
   // Admin-only routes
   router.use('/metadata', requireAdmin);
+  router.use('/manual-match', requireAdmin);
   router.use('/delete', requireAdmin);
   router.use('/delete/*', requireAdmin);
   router.use('/embed', requireAdmin);

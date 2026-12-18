@@ -29,7 +29,7 @@ import {
 import { HardcoverSettingsTab } from '../components/settings/HardcoverSettingsTab';
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import type { AppearanceSyncMode } from '../context/player/preferences';
@@ -312,7 +312,7 @@ export function SettingsPage({
 
   return (
     <div className="space-y-5">
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={
           <>

@@ -31,6 +31,7 @@ describe('ThemesPage', () => {
     expect(html).toContain('Appearance Sync');
     expect(html).toContain('This device only');
     expect(html).toContain('Surface &amp; Style');
+    expect(html).toContain('Chrome Style');
     expect(html).toContain('Color Theme');
     expect(html).toContain(
       'Cozy charcoal stone with warm amber accents. Theme and style are saved locally on this device; favorites and custom themes sync across your account.'

@@ -25,7 +25,6 @@ import {
   restoreRecycledBooks,
 } from '../../recycle-bin';
 import { cleanupOrphanedEntities } from '../../relations';
-import { BatchJobConflictError } from '../types';
 import type { BatchJobHost } from './host';
 
 export interface BatchDeleteJobOptions {
@@ -39,235 +38,229 @@ export function startBatchDeleteJob(
   bookIds: string[],
   options: BatchDeleteJobOptions
 ): BatchJobState {
-  const conflicting = host.hasActiveJobKind(['batch_delete', 'organize', 'move_library']);
-  if (conflicting) {
-    throw new BatchJobConflictError(
-      conflicting.kind === 'batch_delete'
-        ? 'A batch delete job is already running'
-        : 'Cannot delete books while file organization is running'
-    );
-  }
-
   const uniqueIds = Array.from(new Set(bookIds));
-  if (uniqueIds.length > 0) {
-    const affectedLibs = Array.from(
-      new Set(
-        host.db
-          .select({ libraryId: books.libraryId })
-          .from(books)
-          .where(inArray(books.id, uniqueIds))
-          .all()
-          .map((row) => row.libraryId)
-          .filter((id): id is string => Boolean(id))
-      )
-    );
-    for (const libId of affectedLibs) {
-      if (host.scanner.isRunning(libId)) {
-        throw new BatchJobConflictError(
-          'Cannot delete books while a scan is running for this library'
-        );
-      }
-      if (host.organizingLibraryIds.has(libId)) {
-        throw new BatchJobConflictError(
-          'Cannot delete books while file organization or import is running for this library'
-        );
-      }
-    }
-  }
+  const affectedLibs =
+    uniqueIds.length > 0
+      ? Array.from(
+          new Set(
+            host.db
+              .select({ libraryId: books.libraryId })
+              .from(books)
+              .where(inArray(books.id, uniqueIds))
+              .all()
+              .map((row) => row.libraryId)
+              .filter((id): id is string => Boolean(id))
+          )
+        )
+      : [];
   const mode = options.mode;
 
-  return host.launchJob('batch_delete', uniqueIds.length, async (jobId, signal) => {
-    try {
-      const targetBooks =
-        uniqueIds.length > 0
-          ? host.db.select().from(books).where(inArray(books.id, uniqueIds)).all()
-          : [];
+  return host.launchJob(
+    'batch_delete',
+    uniqueIds.length,
+    async (jobId, signal) => {
+      try {
+        const targetBooks =
+          uniqueIds.length > 0
+            ? host.db.select().from(books).where(inArray(books.id, uniqueIds)).all()
+            : [];
 
-      const job = host.getJobRef(jobId)!;
-      job.totalBooks = targetBooks.length;
-      host.events.emitBatchProgress(job);
-
-      if (targetBooks.length === 0) {
-        job.status = 'completed';
-        job.percent = 100;
-        job.finishedAt = new Date().toISOString();
+        const job = host.getJobRef(jobId)!;
+        job.totalBooks = targetBooks.length;
         host.events.emitBatchProgress(job);
-        return host.cloneJob(job);
-      }
 
-      const selectedSet = new Set(targetBooks.map((b) => b.id));
-      const allBooksInDb = mode === 'delete_files' ? host.db.select().from(books).all() : [];
-      const nonSelectedBooks = allBooksInDb.filter((b) => !selectedSet.has(b.id));
-
-      let cancelled = false;
-      for (let i = 0; i < targetBooks.length; i++) {
-        if (signal.aborted) {
-          cancelled = true;
-          break;
+        if (targetBooks.length === 0) {
+          job.status = 'completed';
+          job.percent = 100;
+          job.finishedAt = new Date().toISOString();
+          host.events.emitBatchProgress(job);
+          return host.cloneJob(job);
         }
-        const book = targetBooks[i]!;
-        const current = host.getJobRef(jobId)!;
-        current.currentBookId = book.id;
-        current.currentBookTitle = book.title;
-        host.applyBookTelemetry(current, {
-          stage:
-            mode === 'recycle_bin'
-              ? 'Moving to Recycle Bin'
-              : mode === 'delete_files'
-                ? 'Deleting files from disk'
-                : 'Removing from database',
-          bookFraction: 0.25,
-        });
 
-        let itemResult: BatchJobItemResult;
-        try {
-          if (mode === 'recycle_bin') {
-            const res = moveBooksToRecycleBin(
-              {
-                db: host.db,
-                sqlite: host.sqlite,
-                config: host.config,
-                events: host.events,
-              },
-              [book.id],
-              options.actorUserId ?? null,
-              options.actorUsername ?? null
-            );
-            itemResult = {
-              bookId: book.id,
-              title: book.title,
-              status: res.trashedCount > 0 ? 'succeeded' : 'skipped',
-              message: res.warnings[0] ?? 'Moved to Recycle Bin',
-            };
-          } else {
-            const warnings: string[] = [];
-            if (mode === 'delete_files') {
-              const rootDir = resolve(getBookRootDir(host.db, host.config, book));
-              const absBookPath = resolvePathInsideRoot(rootDir, book.relativePath, {
-                strict: true,
-              });
-              if (!absBookPath) {
-                warnings.push('Skipped deleting files: unsafe path');
-              } else {
-                const isStandaloneFile =
-                  AUDIO_EXTENSIONS.has(extname(book.relativePath).toLowerCase()) &&
-                  isStandaloneFileBook(book.relativePath, { absBookPath });
-                if (isStandaloneFile) {
-                  if (existsSync(absBookPath)) rmSync(absBookPath, { force: true });
-                  const sidecarMeta = resolveSidecarMetadataPath(rootDir, book.relativePath);
-                  if (sidecarMeta && existsSync(sidecarMeta)) rmSync(sidecarMeta, { force: true });
-                  for (const ext of ['.jpg', '.png', '.webp'] as const) {
-                    const sidecarCover = resolveSidecarCoverPath(rootDir, book.relativePath, ext);
-                    if (sidecarCover && existsSync(sidecarCover)) {
-                      rmSync(sidecarCover, { force: true });
-                    }
-                  }
+        const selectedSet = new Set(targetBooks.map((b) => b.id));
+        const allBooksInDb = mode === 'delete_files' ? host.db.select().from(books).all() : [];
+        const nonSelectedBooks = allBooksInDb.filter((b) => !selectedSet.has(b.id));
+
+        let cancelled = false;
+        for (let i = 0; i < targetBooks.length; i++) {
+          if (signal.aborted) {
+            cancelled = true;
+            break;
+          }
+          const book = targetBooks[i]!;
+          const current = host.getJobRef(jobId)!;
+          current.currentBookId = book.id;
+          current.currentBookTitle = book.title;
+          host.applyBookTelemetry(current, {
+            stage:
+              mode === 'recycle_bin'
+                ? 'Moving to Recycle Bin'
+                : mode === 'delete_files'
+                  ? 'Deleting files from disk'
+                  : 'Removing from database',
+            bookFraction: 0.25,
+          });
+
+          let itemResult: BatchJobItemResult;
+          try {
+            if (mode === 'recycle_bin') {
+              const res = moveBooksToRecycleBin(
+                {
+                  db: host.db,
+                  sqlite: host.sqlite,
+                  config: host.config,
+                  events: host.events,
+                },
+                [book.id],
+                options.actorUserId ?? null,
+                options.actorUsername ?? null
+              );
+              itemResult = {
+                bookId: book.id,
+                title: book.title,
+                status: res.trashedCount > 0 ? 'succeeded' : 'skipped',
+                message: res.warnings[0] ?? 'Moved to Recycle Bin',
+              };
+            } else {
+              const warnings: string[] = [];
+              if (mode === 'delete_files') {
+                const rootDir = resolve(getBookRootDir(host.db, host.config, book));
+                const absBookPath = resolvePathInsideRoot(rootDir, book.relativePath, {
+                  strict: true,
+                });
+                if (!absBookPath) {
+                  warnings.push('Skipped deleting files: unsafe path');
                 } else {
-                  const hasNestedOtherBook = nonSelectedBooks.some((other) => {
-                    const otherRoot = resolve(getBookRootDir(host.db, host.config, other));
-                    const otherAbs = resolve(otherRoot, other.relativePath);
-                    return isInsideRoot(absBookPath, otherAbs);
-                  });
-                  if (hasNestedOtherBook) {
-                    const bookTracks = host.db
-                      .select()
-                      .from(tracks)
-                      .where(eq(tracks.bookId, book.id))
-                      .all();
-                    for (const t of bookTracks) {
-                      const trackRoot = resolve(getTrackRootDir(host.db, host.config, t));
-                      const trackAbs = resolve(trackRoot, t.relativePath);
-                      if (
-                        isStrictlyInsideRoot(trackRoot, trackAbs) &&
-                        existsSync(trackAbs) &&
-                        statSync(trackAbs).isFile()
-                      ) {
-                        rmSync(trackAbs, { force: true });
+                  const isStandaloneFile =
+                    AUDIO_EXTENSIONS.has(extname(book.relativePath).toLowerCase()) &&
+                    isStandaloneFileBook(book.relativePath, { absBookPath });
+                  if (isStandaloneFile) {
+                    if (existsSync(absBookPath)) rmSync(absBookPath, { force: true });
+                    const sidecarMeta = resolveSidecarMetadataPath(rootDir, book.relativePath);
+                    if (sidecarMeta && existsSync(sidecarMeta))
+                      rmSync(sidecarMeta, { force: true });
+                    for (const ext of ['.jpg', '.png', '.webp'] as const) {
+                      const sidecarCover = resolveSidecarCoverPath(rootDir, book.relativePath, ext);
+                      if (sidecarCover && existsSync(sidecarCover)) {
+                        rmSync(sidecarCover, { force: true });
                       }
                     }
-                    warnings.push('Kept shared folder (deleted audio files only)');
-                  } else if (existsSync(absBookPath)) {
-                    rmSync(absBookPath, { recursive: true, force: true });
+                  } else {
+                    const hasNestedOtherBook = nonSelectedBooks.some((other) => {
+                      const otherRoot = resolve(getBookRootDir(host.db, host.config, other));
+                      const otherAbs = resolve(otherRoot, other.relativePath);
+                      return isInsideRoot(absBookPath, otherAbs);
+                    });
+                    if (hasNestedOtherBook) {
+                      const bookTracks = host.db
+                        .select()
+                        .from(tracks)
+                        .where(eq(tracks.bookId, book.id))
+                        .all();
+                      for (const t of bookTracks) {
+                        const trackRoot = resolve(getTrackRootDir(host.db, host.config, t));
+                        const trackAbs = resolve(trackRoot, t.relativePath);
+                        if (
+                          isStrictlyInsideRoot(trackRoot, trackAbs) &&
+                          existsSync(trackAbs) &&
+                          statSync(trackAbs).isFile()
+                        ) {
+                          rmSync(trackAbs, { force: true });
+                        }
+                      }
+                      warnings.push('Kept shared folder (deleted audio files only)');
+                    } else if (existsSync(absBookPath)) {
+                      rmSync(absBookPath, { recursive: true, force: true });
+                    }
                   }
                 }
               }
-            }
 
-            const tx = host.sqlite.transaction(() => {
-              archiveBooksUserData(host.db, [book.id]);
-              host.db.delete(books).where(eq(books.id, book.id)).run();
-              cleanupOrphanedEntities(host.db);
-            });
-            tx();
+              const tx = host.sqlite.transaction(() => {
+                archiveBooksUserData(host.db, [book.id]);
+                host.db.delete(books).where(eq(books.id, book.id)).run();
+                cleanupOrphanedEntities(host.db);
+              });
+              tx();
 
-            const bookCoverAbs = resolveCoverPath(host.config.coversDir, book.coverPath);
-            if (bookCoverAbs) {
-              try {
-                rmSync(bookCoverAbs, { force: true });
-              } catch {
-                // ignore
+              const bookCoverAbs = resolveCoverPath(host.config.coversDir, book.coverPath);
+              if (bookCoverAbs) {
+                try {
+                  rmSync(bookCoverAbs, { force: true });
+                } catch {
+                  // ignore
+                }
               }
-            }
-            invalidateCoverThumbnail(host.config.coversDir, book.id);
+              invalidateCoverThumbnail(host.config.coversDir, book.id);
 
+              itemResult = {
+                bookId: book.id,
+                title: book.title,
+                status: 'succeeded',
+                message:
+                  warnings[0] ??
+                  (mode === 'delete_files'
+                    ? 'Deleted from disk & database'
+                    : 'Removed from library'),
+              };
+            }
+          } catch (err) {
             itemResult = {
               bookId: book.id,
               title: book.title,
-              status: 'succeeded',
-              message:
-                warnings[0] ??
-                (mode === 'delete_files' ? 'Deleted from disk & database' : 'Removed from library'),
+              status: 'failed',
+              message: err instanceof Error ? err.message : String(err),
             };
           }
-        } catch (err) {
-          itemResult = {
-            bookId: book.id,
-            title: book.title,
-            status: 'failed',
-            message: err instanceof Error ? err.message : String(err),
-          };
+
+          const next = host.getJobRef(jobId)!;
+          host.clearJobTelemetry(next);
+          next.results.push(itemResult);
+          next.completedBooks = next.results.length;
+          if (itemResult.status === 'succeeded') next.succeededCount++;
+          else if (itemResult.status === 'skipped') next.skippedCount++;
+          else next.failedCount++;
+          next.percent = Math.round((next.completedBooks / Math.max(1, targetBooks.length)) * 100);
+          host.events.emitBatchProgress(next);
+
+          await Promise.resolve();
         }
 
-        const next = host.getJobRef(jobId)!;
-        host.clearJobTelemetry(next);
-        next.results.push(itemResult);
-        next.completedBooks = next.results.length;
-        if (itemResult.status === 'succeeded') next.succeededCount++;
-        else if (itemResult.status === 'skipped') next.skippedCount++;
-        else next.failedCount++;
-        next.percent = Math.round((next.completedBooks / Math.max(1, targetBooks.length)) * 100);
-        host.events.emitBatchProgress(next);
+        const done = host.getJobRef(jobId)!;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.finishedAt = new Date().toISOString();
+        done.status = cancelled ? 'cancelled' : 'completed';
+        if (!cancelled) done.percent = 100;
+        host.events.emitBatchProgress(done);
 
-        await Promise.resolve();
+        if (done.succeededCount > 0) {
+          host.events.emitLibraryUpdated('prune');
+        }
+        return host.cloneJob(done);
+      } catch (err) {
+        const failed = host.getJobRef(jobId)!;
+        failed.status = 'failed';
+        failed.currentBookId = null;
+        failed.currentBookTitle = null;
+        host.clearJobTelemetry(failed);
+        failed.error = err instanceof Error ? err.message : String(err);
+        failed.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(failed);
+        return host.cloneJob(failed);
+      } finally {
+        host.cleanupActiveJob(jobId);
       }
-
-      const done = host.getJobRef(jobId)!;
-      done.currentBookId = null;
-      done.currentBookTitle = null;
-      host.clearJobTelemetry(done);
-      done.finishedAt = new Date().toISOString();
-      done.status = cancelled ? 'cancelled' : 'completed';
-      if (!cancelled) done.percent = 100;
-      host.events.emitBatchProgress(done);
-
-      if (done.succeededCount > 0) {
-        host.events.emitLibraryUpdated('prune');
-      }
-      return host.cloneJob(done);
-    } catch (err) {
-      const failed = host.getJobRef(jobId)!;
-      failed.status = 'failed';
-      failed.currentBookId = null;
-      failed.currentBookTitle = null;
-      host.clearJobTelemetry(failed);
-      failed.error = err instanceof Error ? err.message : String(err);
-      failed.finishedAt = new Date().toISOString();
-      host.events.emitBatchProgress(failed);
-      return host.cloneJob(failed);
-    } finally {
-      host.cleanupActiveJob(jobId);
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      conflictingKinds: ['batch_delete', 'organize', 'move_library', 'convert'],
+      libraryIds: affectedLibs,
     }
-  });
+  );
 }
 
 export function startRecycleRestoreJob(
@@ -275,230 +268,243 @@ export function startRecycleRestoreJob(
   bookIds: string[],
   actor?: { userId?: string | null; username?: string | null } | null
 ): BatchJobState {
-  const conflicting = host.hasActiveJobKind(['recycle_restore', 'recycle_delete']);
-  if (conflicting) {
-    throw new BatchJobConflictError('A Recycle Bin operation is already running');
-  }
-  if (host.scanner.isRunning() || host.organizingLibraryIds.size > 0) {
-    throw new BatchJobConflictError(
-      'Cannot restore from Recycle Bin while a library scan or file organization is running'
-    );
-  }
-
   const uniqueIds = Array.from(new Set(bookIds));
 
-  return host.launchJob('recycle_restore', uniqueIds.length, async (jobId, signal) => {
-    try {
-      const listed = listRecycledBooks({ db: host.db });
-      const itemById = new Map(listed.items.map((item) => [item.id, item]));
-      let cancelled = false;
+  return host.launchJob(
+    'recycle_restore',
+    uniqueIds.length,
+    async (jobId, signal) => {
+      try {
+        const listed = listRecycledBooks({ db: host.db });
+        const itemById = new Map(listed.items.map((item) => [item.id, item]));
+        let cancelled = false;
 
-      for (const id of uniqueIds) {
-        if (signal.aborted) {
-          cancelled = true;
-          break;
-        }
-        const recycledItem = itemById.get(id);
-        const title = recycledItem
-          ? recycledItem.versionLabel
-            ? `${recycledItem.title} (${recycledItem.versionLabel})`
-            : recycledItem.title
-          : id;
-        const resolvedBookId =
-          recycledItem?.source === 'version' && recycledItem.bookId ? recycledItem.bookId : id;
-        const current = host.getJobRef(jobId)!;
-        current.currentBookId = resolvedBookId;
-        current.currentBookTitle = title;
-        host.applyBookTelemetry(current, {
-          stage: 'Restoring from Recycle Bin',
-          bookFraction: 0.35,
-        });
+        for (const id of uniqueIds) {
+          if (signal.aborted) {
+            cancelled = true;
+            break;
+          }
+          const recycledItem = itemById.get(id);
+          const title = recycledItem
+            ? recycledItem.versionLabel
+              ? `${recycledItem.title} (${recycledItem.versionLabel})`
+              : recycledItem.title
+            : id;
+          const resolvedBookId =
+            recycledItem?.source === 'version' && recycledItem.bookId ? recycledItem.bookId : id;
+          const current = host.getJobRef(jobId)!;
+          current.currentBookId = resolvedBookId;
+          current.currentBookTitle = title;
+          host.applyBookTelemetry(current, {
+            stage: 'Restoring from Recycle Bin',
+            bookFraction: 0.35,
+          });
 
-        let itemResult: BatchJobItemResult;
-        try {
-          const res = restoreRecycledBooks(
-            { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
-            [id],
-            actor
-          );
-          if (res.restoredCount > 0) {
-            itemResult = {
-              bookId: resolvedBookId,
-              title,
-              status: 'succeeded',
-              message: 'Restored',
-            };
-          } else if (res.conflicts.length > 0) {
+          let itemResult: BatchJobItemResult;
+          try {
+            const res = restoreRecycledBooks(
+              { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
+              [id],
+              actor
+            );
+            if (res.restoredCount > 0) {
+              itemResult = {
+                bookId: resolvedBookId,
+                title,
+                status: 'succeeded',
+                message: 'Restored',
+              };
+            } else if (res.conflicts.length > 0) {
+              itemResult = {
+                bookId: id,
+                title,
+                status: 'failed',
+                message: res.conflicts[0]!.reason,
+              };
+            } else {
+              itemResult = {
+                bookId: id,
+                title,
+                status: 'skipped',
+                message: res.warnings[0] ?? 'Not found in Recycle Bin',
+              };
+            }
+          } catch (err) {
             itemResult = {
               bookId: id,
               title,
               status: 'failed',
-              message: res.conflicts[0]!.reason,
-            };
-          } else {
-            itemResult = {
-              bookId: id,
-              title,
-              status: 'skipped',
-              message: res.warnings[0] ?? 'Not found in Recycle Bin',
+              message: err instanceof Error ? err.message : String(err),
             };
           }
-        } catch (err) {
-          itemResult = {
-            bookId: id,
-            title,
-            status: 'failed',
-            message: err instanceof Error ? err.message : String(err),
-          };
+
+          const next = host.getJobRef(jobId)!;
+          host.clearJobTelemetry(next);
+          next.results.push(itemResult);
+          next.completedBooks = next.results.length;
+          if (itemResult.status === 'succeeded') next.succeededCount++;
+          else if (itemResult.status === 'skipped') next.skippedCount++;
+          else next.failedCount++;
+          next.percent = Math.round((next.completedBooks / Math.max(1, uniqueIds.length)) * 100);
+          host.events.emitBatchProgress(next);
+          await Promise.resolve();
         }
 
-        const next = host.getJobRef(jobId)!;
-        host.clearJobTelemetry(next);
-        next.results.push(itemResult);
-        next.completedBooks = next.results.length;
-        if (itemResult.status === 'succeeded') next.succeededCount++;
-        else if (itemResult.status === 'skipped') next.skippedCount++;
-        else next.failedCount++;
-        next.percent = Math.round((next.completedBooks / Math.max(1, uniqueIds.length)) * 100);
-        host.events.emitBatchProgress(next);
-        await Promise.resolve();
+        const done = host.getJobRef(jobId)!;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.finishedAt = new Date().toISOString();
+        done.status = cancelled ? 'cancelled' : 'completed';
+        if (!cancelled) done.percent = 100;
+        host.events.emitBatchProgress(done);
+        return host.cloneJob(done);
+      } catch (err) {
+        const failed = host.getJobRef(jobId)!;
+        failed.status = 'failed';
+        failed.currentBookId = null;
+        failed.currentBookTitle = null;
+        host.clearJobTelemetry(failed);
+        failed.error = err instanceof Error ? err.message : String(err);
+        failed.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(failed);
+        return host.cloneJob(failed);
+      } finally {
+        host.cleanupActiveJob(jobId);
       }
-
-      const done = host.getJobRef(jobId)!;
-      done.currentBookId = null;
-      done.currentBookTitle = null;
-      host.clearJobTelemetry(done);
-      done.finishedAt = new Date().toISOString();
-      done.status = cancelled ? 'cancelled' : 'completed';
-      if (!cancelled) done.percent = 100;
-      host.events.emitBatchProgress(done);
-      return host.cloneJob(done);
-    } catch (err) {
-      const failed = host.getJobRef(jobId)!;
-      failed.status = 'failed';
-      failed.currentBookId = null;
-      failed.currentBookTitle = null;
-      host.clearJobTelemetry(failed);
-      failed.error = err instanceof Error ? err.message : String(err);
-      failed.finishedAt = new Date().toISOString();
-      host.events.emitBatchProgress(failed);
-      return host.cloneJob(failed);
-    } finally {
-      host.cleanupActiveJob(jobId);
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      conflictingKinds: ['recycle_restore', 'recycle_delete'],
+      requiresNoAnyScan: true,
+      requiresNoAnyOrganize: true,
     }
-  });
+  );
 }
 
 export function startRecycleDeleteJob(
   host: BatchJobHost,
   options: { bookIds?: string[]; libraryId?: string; source?: RecycleBinSource }
 ): BatchJobState {
-  const conflicting = host.hasActiveJobKind(['recycle_restore', 'recycle_delete']);
-  if (conflicting) {
-    throw new BatchJobConflictError('A Recycle Bin operation is already running');
-  }
+  const initialCount =
+    options.bookIds && options.bookIds.length > 0 ? new Set(options.bookIds).size : 0;
 
-  const listed = listRecycledBooks(
-    { db: host.db },
-    { libraryId: options.libraryId, source: options.source }
-  );
-  const titleById = new Map(
-    listed.items.map((item) => [
-      item.id,
-      item.versionLabel ? `${item.title} (${item.versionLabel})` : item.title,
-    ])
-  );
-  const targetIds =
-    options.bookIds && options.bookIds.length > 0
-      ? Array.from(new Set(options.bookIds))
-      : listed.items.map((item) => item.id);
-
-  return host.launchJob('recycle_delete', targetIds.length, async (jobId, signal) => {
-    try {
-      if (targetIds.length === 0) {
-        emptyRecycleBin(
-          { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
+  return host.launchJob(
+    'recycle_delete',
+    initialCount,
+    async (jobId, signal) => {
+      try {
+        const listed = listRecycledBooks(
+          { db: host.db },
           { libraryId: options.libraryId, source: options.source }
         );
+        const titleById = new Map(
+          listed.items.map((item) => [
+            item.id,
+            item.versionLabel ? `${item.title} (${item.versionLabel})` : item.title,
+          ])
+        );
+        const targetIds =
+          options.bookIds && options.bookIds.length > 0
+            ? Array.from(new Set(options.bookIds))
+            : listed.items.map((item) => item.id);
+        const jobRef = host.getJobRef(jobId)!;
+        jobRef.totalBooks = targetIds.length;
+        host.events.emitBatchProgress(jobRef);
+
+        if (targetIds.length === 0) {
+          emptyRecycleBin(
+            { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
+            { libraryId: options.libraryId, source: options.source }
+          );
+          const done = host.getJobRef(jobId)!;
+          done.status = 'completed';
+          done.percent = 100;
+          done.finishedAt = new Date().toISOString();
+          host.events.emitBatchProgress(done);
+          return host.cloneJob(done);
+        }
+
+        let cancelled = false;
+        for (const id of targetIds) {
+          if (signal.aborted) {
+            cancelled = true;
+            break;
+          }
+          const title = titleById.get(id) ?? id;
+          const current = host.getJobRef(jobId)!;
+          current.currentBookId = id;
+          current.currentBookTitle = title;
+          host.applyBookTelemetry(current, {
+            stage: 'Permanently deleting from Recycle Bin',
+            bookFraction: 0.35,
+          });
+
+          let itemResult: BatchJobItemResult;
+          try {
+            const res = permanentlyDeleteRecycledBooks(
+              { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
+              [id]
+            );
+            itemResult = {
+              bookId: id,
+              title,
+              status: res.deletedCount > 0 ? 'succeeded' : 'skipped',
+              message: res.warnings[0] ?? 'Permanently deleted',
+            };
+          } catch (err) {
+            itemResult = {
+              bookId: id,
+              title,
+              status: 'failed',
+              message: err instanceof Error ? err.message : String(err),
+            };
+          }
+
+          const next = host.getJobRef(jobId)!;
+          host.clearJobTelemetry(next);
+          next.results.push(itemResult);
+          next.completedBooks = next.results.length;
+          if (itemResult.status === 'succeeded') next.succeededCount++;
+          else if (itemResult.status === 'skipped') next.skippedCount++;
+          else next.failedCount++;
+          next.percent = Math.round((next.completedBooks / Math.max(1, targetIds.length)) * 100);
+          host.events.emitBatchProgress(next);
+          await Promise.resolve();
+        }
+
         const done = host.getJobRef(jobId)!;
-        done.status = 'completed';
-        done.percent = 100;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
         done.finishedAt = new Date().toISOString();
+        done.status = cancelled ? 'cancelled' : 'completed';
+        if (!cancelled) done.percent = 100;
         host.events.emitBatchProgress(done);
         return host.cloneJob(done);
+      } catch (err) {
+        const failed = host.getJobRef(jobId)!;
+        failed.status = 'failed';
+        failed.currentBookId = null;
+        failed.currentBookTitle = null;
+        host.clearJobTelemetry(failed);
+        failed.error = err instanceof Error ? err.message : String(err);
+        failed.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(failed);
+        return host.cloneJob(failed);
+      } finally {
+        host.cleanupActiveJob(jobId);
       }
-
-      let cancelled = false;
-      for (const id of targetIds) {
-        if (signal.aborted) {
-          cancelled = true;
-          break;
-        }
-        const title = titleById.get(id) ?? id;
-        const current = host.getJobRef(jobId)!;
-        current.currentBookId = id;
-        current.currentBookTitle = title;
-        host.applyBookTelemetry(current, {
-          stage: 'Permanently deleting from Recycle Bin',
-          bookFraction: 0.35,
-        });
-
-        let itemResult: BatchJobItemResult;
-        try {
-          const res = permanentlyDeleteRecycledBooks(
-            { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
-            [id]
-          );
-          itemResult = {
-            bookId: id,
-            title,
-            status: res.deletedCount > 0 ? 'succeeded' : 'skipped',
-            message: res.warnings[0] ?? 'Permanently deleted',
-          };
-        } catch (err) {
-          itemResult = {
-            bookId: id,
-            title,
-            status: 'failed',
-            message: err instanceof Error ? err.message : String(err),
-          };
-        }
-
-        const next = host.getJobRef(jobId)!;
-        host.clearJobTelemetry(next);
-        next.results.push(itemResult);
-        next.completedBooks = next.results.length;
-        if (itemResult.status === 'succeeded') next.succeededCount++;
-        else if (itemResult.status === 'skipped') next.skippedCount++;
-        else next.failedCount++;
-        next.percent = Math.round((next.completedBooks / Math.max(1, targetIds.length)) * 100);
-        host.events.emitBatchProgress(next);
-        await Promise.resolve();
-      }
-
-      const done = host.getJobRef(jobId)!;
-      done.currentBookId = null;
-      done.currentBookTitle = null;
-      host.clearJobTelemetry(done);
-      done.finishedAt = new Date().toISOString();
-      done.status = cancelled ? 'cancelled' : 'completed';
-      if (!cancelled) done.percent = 100;
-      host.events.emitBatchProgress(done);
-      return host.cloneJob(done);
-    } catch (err) {
-      const failed = host.getJobRef(jobId)!;
-      failed.status = 'failed';
-      failed.currentBookId = null;
-      failed.currentBookTitle = null;
-      host.clearJobTelemetry(failed);
-      failed.error = err instanceof Error ? err.message : String(err);
-      failed.finishedAt = new Date().toISOString();
-      host.events.emitBatchProgress(failed);
-      return host.cloneJob(failed);
-    } finally {
-      host.cleanupActiveJob(jobId);
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      conflictingKinds: ['recycle_restore', 'recycle_delete'],
     }
-  });
+  );
 }
 
 export function startInboxDeleteJob(
@@ -510,15 +516,6 @@ export function startInboxDeleteJob(
     onDeletedPaths?: (paths: string[]) => void;
   }
 ): BatchJobState {
-  const conflicting = host.hasActiveJobKind(['inbox_delete', 'inbox_scan', 'import']);
-  if (conflicting) {
-    throw new BatchJobConflictError(
-      conflicting.kind === 'inbox_delete'
-        ? 'An inbox delete job is already running'
-        : 'Cannot delete inbox items while an inbox scan or import is running'
-    );
-  }
-
   const seen = new Set<string>();
   const uniqueItems: InboxDeleteItemInput[] = [];
   for (const item of items) {
@@ -527,176 +524,187 @@ export function startInboxDeleteJob(
     uniqueItems.push(item);
   }
 
-  return host.launchJob('inbox_delete', uniqueItems.length, async (jobId, signal) => {
-    try {
-      const deletedPaths: string[] = [];
-      let cancelled = false;
+  return host.launchJob(
+    'inbox_delete',
+    uniqueItems.length,
+    async (jobId, signal) => {
+      try {
+        const deletedPaths: string[] = [];
+        let cancelled = false;
 
-      for (const item of uniqueItems) {
-        if (signal.aborted) {
-          cancelled = true;
-          break;
-        }
-        const relPath = item.sourceRelativePath;
-        const label = item.title || relPath;
-        const current = host.getJobRef(jobId)!;
-        current.currentBookId = relPath;
-        current.currentBookTitle = label;
-        host.applyBookTelemetry(current, {
-          stage:
-            options.mode === 'recycle_bin'
-              ? 'Moving inbox item to Recycle Bin'
-              : 'Deleting inbox item from disk',
-          currentFile: relPath,
-          bookFraction: 0.35,
-        });
-
-        let itemResult: BatchJobItemResult;
-        try {
-          const res = deleteInboxItems({ config: host.config, db: host.db }, [item], {
-            mode: options.mode,
-            actorUserId: options.actorUserId ?? null,
+        for (const item of uniqueItems) {
+          if (signal.aborted) {
+            cancelled = true;
+            break;
+          }
+          const relPath = item.sourceRelativePath;
+          const label = item.title || relPath;
+          const current = host.getJobRef(jobId)!;
+          current.currentBookId = relPath;
+          current.currentBookTitle = label;
+          host.applyBookTelemetry(current, {
+            stage:
+              options.mode === 'recycle_bin'
+                ? 'Moving inbox item to Recycle Bin'
+                : 'Deleting inbox item from disk',
+            currentFile: relPath,
+            bookFraction: 0.35,
           });
-          if (res.deletedPaths.length > 0) {
-            deletedPaths.push(...res.deletedPaths);
+
+          let itemResult: BatchJobItemResult;
+          try {
+            const res = deleteInboxItems({ config: host.config, db: host.db }, [item], {
+              mode: options.mode,
+              actorUserId: options.actorUserId ?? null,
+            });
+            if (res.deletedPaths.length > 0) {
+              deletedPaths.push(...res.deletedPaths);
+              itemResult = {
+                bookId: relPath,
+                title: label,
+                status: 'succeeded',
+                message:
+                  options.mode === 'recycle_bin' ? 'Moved to Recycle Bin' : 'Deleted from inbox',
+              };
+            } else {
+              itemResult = {
+                bookId: relPath,
+                title: label,
+                status: 'skipped',
+                message: 'Item not found in inbox',
+              };
+            }
+          } catch (err) {
             itemResult = {
               bookId: relPath,
               title: label,
-              status: 'succeeded',
-              message:
-                options.mode === 'recycle_bin' ? 'Moved to Recycle Bin' : 'Deleted from inbox',
-            };
-          } else {
-            itemResult = {
-              bookId: relPath,
-              title: label,
-              status: 'skipped',
-              message: 'Item not found in inbox',
+              status: 'failed',
+              message: err instanceof Error ? err.message : String(err),
             };
           }
-        } catch (err) {
-          itemResult = {
-            bookId: relPath,
-            title: label,
-            status: 'failed',
-            message: err instanceof Error ? err.message : String(err),
-          };
+
+          const next = host.getJobRef(jobId)!;
+          host.clearJobTelemetry(next);
+          next.results.push(itemResult);
+          next.completedBooks = next.results.length;
+          if (itemResult.status === 'succeeded') next.succeededCount++;
+          else if (itemResult.status === 'skipped') next.skippedCount++;
+          else next.failedCount++;
+          next.percent = Math.round((next.completedBooks / Math.max(1, uniqueItems.length)) * 100);
+          host.events.emitBatchProgress(next);
+          await Promise.resolve();
         }
 
-        const next = host.getJobRef(jobId)!;
-        host.clearJobTelemetry(next);
-        next.results.push(itemResult);
-        next.completedBooks = next.results.length;
-        if (itemResult.status === 'succeeded') next.succeededCount++;
-        else if (itemResult.status === 'skipped') next.skippedCount++;
-        else next.failedCount++;
-        next.percent = Math.round((next.completedBooks / Math.max(1, uniqueItems.length)) * 100);
-        host.events.emitBatchProgress(next);
-        await Promise.resolve();
-      }
+        if (deletedPaths.length > 0) {
+          options.onDeletedPaths?.(deletedPaths);
+        }
 
-      if (deletedPaths.length > 0) {
-        options.onDeletedPaths?.(deletedPaths);
+        const done = host.getJobRef(jobId)!;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.finishedAt = new Date().toISOString();
+        done.status = cancelled ? 'cancelled' : 'completed';
+        if (!cancelled) done.percent = 100;
+        host.events.emitBatchProgress(done);
+        return host.cloneJob(done);
+      } catch (err) {
+        const failed = host.getJobRef(jobId)!;
+        failed.status = 'failed';
+        failed.currentBookId = null;
+        failed.currentBookTitle = null;
+        host.clearJobTelemetry(failed);
+        failed.error = err instanceof Error ? err.message : String(err);
+        failed.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(failed);
+        return host.cloneJob(failed);
+      } finally {
+        host.cleanupActiveJob(jobId);
       }
-
-      const done = host.getJobRef(jobId)!;
-      done.currentBookId = null;
-      done.currentBookTitle = null;
-      host.clearJobTelemetry(done);
-      done.finishedAt = new Date().toISOString();
-      done.status = cancelled ? 'cancelled' : 'completed';
-      if (!cancelled) done.percent = 100;
-      host.events.emitBatchProgress(done);
-      return host.cloneJob(done);
-    } catch (err) {
-      const failed = host.getJobRef(jobId)!;
-      failed.status = 'failed';
-      failed.currentBookId = null;
-      failed.currentBookTitle = null;
-      host.clearJobTelemetry(failed);
-      failed.error = err instanceof Error ? err.message : String(err);
-      failed.finishedAt = new Date().toISOString();
-      host.events.emitBatchProgress(failed);
-      return host.cloneJob(failed);
-    } finally {
-      host.cleanupActiveJob(jobId);
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      conflictingKinds: ['inbox_delete', 'inbox_scan', 'import'],
     }
-  });
+  );
 }
 
 export function startPruneMissingJob(host: BatchJobHost, libraryId?: string): BatchJobState {
-  if (host.hasActiveJobKind(['prune_missing'])) {
-    throw new BatchJobConflictError('A missing-files prune job is already running');
-  }
-  if (host.scanner.isRunning(libraryId)) {
-    throw new BatchJobConflictError('Cannot prune missing files while a library scan is running');
-  }
-  if (libraryId ? host.organizingLibraryIds.has(libraryId) : host.organizingLibraryIds.size > 0) {
-    throw new BatchJobConflictError(
-      'Cannot prune missing files while file organization or import is running'
-    );
-  }
-
-  const missingBooks = host.db
-    .select({ id: books.id, title: books.title })
+  const initialMissingCount = host.db
+    .select({ id: books.id })
     .from(books)
     .where(
       libraryId
         ? and(eq(books.libraryId, libraryId), isNotNull(books.missingAt), isNull(books.trashedAt))
         : and(isNotNull(books.missingAt), isNull(books.trashedAt))
     )
-    .all();
+    .all().length;
 
-  return host.launchJob('prune_missing', Math.max(1, missingBooks.length), async (jobId) => {
-    try {
-      const current = host.getJobRef(jobId)!;
-      current.stage = 'Purging missing books and orphaned tracks';
-      current.percent = 25;
-      host.events.emitBatchProgress(current);
+  return host.launchJob(
+    'prune_missing',
+    Math.max(1, initialMissingCount),
+    async (jobId) => {
+      try {
+        const current = host.getJobRef(jobId)!;
+        current.stage = 'Purging missing books and orphaned tracks';
+        current.percent = 25;
+        host.events.emitBatchProgress(current);
 
-      const res = host.scanner.pruneMissing(libraryId);
-      const totalRemoved = res.booksPruned + res.tracksPruned;
-      if (totalRemoved > 0) {
-        host.events.emitLibraryUpdated('prune', undefined, libraryId);
+        const res = host.scanner.pruneMissing(libraryId);
+        const totalRemoved = res.booksPruned + res.tracksPruned;
+        if (totalRemoved > 0) {
+          host.events.emitLibraryUpdated('prune', undefined, libraryId);
+        }
+
+        const done = host.getJobRef(jobId)!;
+        done.status = 'completed';
+        done.totalBooks = Math.max(1, res.booksPruned);
+        done.completedBooks = res.booksPruned;
+        done.succeededCount = res.booksPruned;
+        done.skippedCount = 0;
+        done.failedCount = 0;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.percent = 100;
+        done.results = [
+          {
+            bookId: libraryId ?? 'all',
+            title:
+              res.booksPruned > 0 || res.tracksPruned > 0
+                ? `Purged ${res.booksPruned} missing ${res.booksPruned === 1 ? 'book' : 'books'}${res.tracksPruned > 0 ? ` and ${res.tracksPruned} orphaned ${res.tracksPruned === 1 ? 'track' : 'tracks'}` : ''}`
+                : 'No missing items to purge',
+            status: 'succeeded',
+          },
+        ];
+        done.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(done);
+        return host.cloneJob(done);
+      } catch (err) {
+        const failed = host.getJobRef(jobId)!;
+        failed.status = 'failed';
+        failed.currentBookId = null;
+        failed.currentBookTitle = null;
+        host.clearJobTelemetry(failed);
+        failed.failedCount = 1;
+        failed.error = err instanceof Error ? err.message : String(err);
+        failed.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(failed);
+        return host.cloneJob(failed);
+      } finally {
+        host.cleanupActiveJob(jobId);
       }
-
-      const done = host.getJobRef(jobId)!;
-      done.status = 'completed';
-      done.totalBooks = Math.max(1, res.booksPruned);
-      done.completedBooks = res.booksPruned;
-      done.succeededCount = res.booksPruned;
-      done.skippedCount = 0;
-      done.failedCount = 0;
-      done.currentBookId = null;
-      done.currentBookTitle = null;
-      host.clearJobTelemetry(done);
-      done.percent = 100;
-      done.results = [
-        {
-          bookId: libraryId ?? 'all',
-          title:
-            res.booksPruned > 0 || res.tracksPruned > 0
-              ? `Purged ${res.booksPruned} missing ${res.booksPruned === 1 ? 'book' : 'books'}${res.tracksPruned > 0 ? ` and ${res.tracksPruned} orphaned ${res.tracksPruned === 1 ? 'track' : 'tracks'}` : ''}`
-              : 'No missing items to purge',
-          status: 'succeeded',
-        },
-      ];
-      done.finishedAt = new Date().toISOString();
-      host.events.emitBatchProgress(done);
-      return host.cloneJob(done);
-    } catch (err) {
-      const failed = host.getJobRef(jobId)!;
-      failed.status = 'failed';
-      failed.currentBookId = null;
-      failed.currentBookTitle = null;
-      host.clearJobTelemetry(failed);
-      failed.failedCount = 1;
-      failed.error = err instanceof Error ? err.message : String(err);
-      failed.finishedAt = new Date().toISOString();
-      host.events.emitBatchProgress(failed);
-      return host.cloneJob(failed);
-    } finally {
-      host.cleanupActiveJob(jobId);
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      conflictingKinds: ['prune_missing'],
+      ...(libraryId
+        ? { libraryIds: [libraryId] }
+        : { requiresNoAnyScan: true, requiresNoAnyOrganize: true }),
     }
-  });
+  );
 }

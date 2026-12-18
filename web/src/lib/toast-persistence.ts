@@ -10,11 +10,9 @@ import {
 } from './upload-toast';
 
 export const PERSISTED_TOASTS_KEY_PREFIX = 'audiobook_persisted_toasts_v1:';
-export const TOASTS_DOCKED_KEY_PREFIX = 'audiobook_toasts_docked_v1:';
-export const TOASTS_DOCKED_IDS_KEY_PREFIX = 'audiobook_toasts_docked_ids_v1:';
-export const TOASTS_FLOATING_IDS_KEY_PREFIX = 'audiobook_toasts_floating_ids_v1:';
 const PERSISTED_TOASTS_VERSION = 1 as const;
 const MAX_PERSISTED_BATCH_JOBS = 20;
+const MAX_PERSISTED_DISMISSED_BATCH_JOB_IDS = 100;
 const MAX_PERSISTED_SCANS = 10;
 const MAX_PERSISTED_EMBEDS = 20;
 const MAX_PERSISTED_SCAN_CHANGED_BOOKS = 50;
@@ -35,6 +33,7 @@ export interface PersistedDownloadToastState {
 export interface PersistedToastState {
   version: typeof PERSISTED_TOASTS_VERSION;
   batchJobs: BatchJob[];
+  dismissedBatchJobIds?: string[];
   scans: ScanProgress[];
   embeds: EmbedJob[];
   downloads: PersistedDownloadToastState | null;
@@ -45,6 +44,7 @@ export function createEmptyPersistedToastState(): PersistedToastState {
   return {
     version: PERSISTED_TOASTS_VERSION,
     batchJobs: [],
+    dismissedBatchJobIds: [],
     scans: [],
     embeds: [],
     downloads: null,
@@ -54,56 +54,6 @@ export function createEmptyPersistedToastState(): PersistedToastState {
 
 export function getPersistedToastsStorageKey(userId: string): string {
   return `${PERSISTED_TOASTS_KEY_PREFIX}${userId}`;
-}
-
-export function getToastsDockedStorageKey(userId: string): string {
-  return `${TOASTS_DOCKED_KEY_PREFIX}${userId}`;
-}
-
-export function getToastsDockedIdsStorageKey(userId: string): string {
-  return `${TOASTS_DOCKED_IDS_KEY_PREFIX}${userId}`;
-}
-
-export function getToastsFloatingIdsStorageKey(userId: string): string {
-  return `${TOASTS_FLOATING_IDS_KEY_PREFIX}${userId}`;
-}
-
-export function loadFloatingToastIds(
-  userId: string | null | undefined,
-  storage: ToastStorageLike | null = getDefaultStorage()
-): Set<string> {
-  if (!userId || !storage) return new Set();
-  try {
-    const raw = storage.getItem(getToastsFloatingIdsStorageKey(userId));
-    if (!raw) return new Set();
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(
-      parsed.filter((item): item is string => typeof item === 'string' && item.length > 0)
-    );
-  } catch {
-    return new Set();
-  }
-}
-
-export function saveFloatingToastIds(
-  userId: string | null | undefined,
-  floatingIds: ReadonlySet<string>,
-  storage: ToastStorageLike | null = getDefaultStorage()
-): void {
-  if (!userId || !storage) return;
-  const key = getToastsFloatingIdsStorageKey(userId);
-  try {
-    if (floatingIds.size > 0) {
-      storage.setItem(key, JSON.stringify(Array.from(floatingIds)));
-    } else {
-      storage.removeItem(key);
-    }
-    storage.removeItem(getToastsDockedStorageKey(userId));
-    storage.removeItem(getToastsDockedIdsStorageKey(userId));
-  } catch {
-    // ignore storage errors
-  }
 }
 
 function getDefaultStorage(): ToastStorageLike | null {
@@ -143,6 +93,7 @@ function sanitizeUploadEntryForPersistence(entry: InboxUploadFileEntry): InboxUp
 export function isPersistedToastStateEmpty(state: PersistedToastState): boolean {
   return (
     state.batchJobs.length === 0 &&
+    (state.dismissedBatchJobIds?.length ?? 0) === 0 &&
     state.scans.length === 0 &&
     state.embeds.length === 0 &&
     state.downloads === null &&
@@ -152,6 +103,7 @@ export function isPersistedToastStateEmpty(state: PersistedToastState): boolean 
 
 export function extractPersistedToastState(params: {
   batchJobs: BatchJob[];
+  dismissedBatchJobIds?: string[];
   scans: ScanProgress[];
   embeds: EmbedJob[];
   trackedDownloadIds: string[];
@@ -161,6 +113,10 @@ export function extractPersistedToastState(params: {
   const batchJobs = params.batchJobs
     .filter((job) => !isBatchJobRunning(job.status))
     .slice(0, MAX_PERSISTED_BATCH_JOBS);
+
+  const dismissedBatchJobIds = Array.from(
+    new Set((params.dismissedBatchJobIds ?? []).filter((id) => id.length > 0))
+  ).slice(-MAX_PERSISTED_DISMISSED_BATCH_JOB_IDS);
 
   const scans = params.scans
     .filter((scan) => !isScanRunning(scan.phase))
@@ -215,6 +171,7 @@ export function extractPersistedToastState(params: {
   return {
     version: PERSISTED_TOASTS_VERSION,
     batchJobs,
+    ...(dismissedBatchJobIds.length > 0 ? { dismissedBatchJobIds } : {}),
     scans,
     embeds,
     downloads,
@@ -305,6 +262,16 @@ export function loadPersistedToastState(
     ? parsed.batchJobs.filter(isValidFinishedBatchJob).slice(0, MAX_PERSISTED_BATCH_JOBS)
     : [];
 
+  const dismissedBatchJobIds = Array.isArray(parsed.dismissedBatchJobIds)
+    ? Array.from(
+        new Set(
+          parsed.dismissedBatchJobIds.filter(
+            (id): id is string => typeof id === 'string' && id.length > 0
+          )
+        )
+      ).slice(-MAX_PERSISTED_DISMISSED_BATCH_JOB_IDS)
+    : [];
+
   const scans = Array.isArray(parsed.scans)
     ? parsed.scans.filter(isValidFinishedScan).slice(0, MAX_PERSISTED_SCANS)
     : [];
@@ -356,6 +323,7 @@ export function loadPersistedToastState(
   return {
     version: PERSISTED_TOASTS_VERSION,
     batchJobs,
+    dismissedBatchJobIds,
     scans,
     embeds,
     downloads,

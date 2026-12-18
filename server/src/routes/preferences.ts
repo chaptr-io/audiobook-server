@@ -9,7 +9,11 @@ import {
   BorderStylePresetSchema,
   BuiltinVisualThemeSchema,
   ChameleonModeSchema,
+  BarBackdropModeSchema,
   ChromeStylePresetSchema,
+  HeaderBackdropModeSchema,
+  SectionChromeStyleSchema,
+  FloatingMobileChromeShapeSchema,
   CustomSearchLinkSchema,
   EqBandsSchema,
   EqPresetSchema,
@@ -61,12 +65,51 @@ const DEFAULT_THEME_STYLE: ThemeStyle = {
   pageAmbientSize: 100,
   pageAmbientPosition: 0,
   chromeStyle: 'glass',
+  headerChromeStyle: 'glass',
+  playerChromeStyle: 'glass',
+  bottomChromeStyle: 'glass',
+  classicTopHeaderBackdrop: 'translucent',
+  classicTopHeaderBorder: true,
+  classicStickyHeaderBackdrop: 'translucent',
+  classicStickyHeaderBorder: true,
+  classicStickyHeaderShadow: true,
+  classicPlayerBackdrop: 'translucent',
+  playerShadow: true,
+  classicBottomBackdrop: 'translucent',
+  classicDesktopNavBackdrop: 'hidden',
+  classicDesktopNavBorder: true,
+  classicDesktopNavShadow: false,
   headerGlassOpacity: 18,
   headerGlassBlur: 16,
   headerGlassBorder: 26,
   headerGlassSheen: 100,
   headerGlassSaturation: 180,
+  headerGlassFrost: 0,
+  headerGlassNoise: 0,
+  headerGlassBrightness: 100,
+  headerGlassContrast: 100,
   headerGlassPill: true,
+  bottomGlassOpacity: 52,
+  bottomGlassBlur: 22,
+  bottomGlassBorder: 32,
+  bottomGlassSheen: 100,
+  bottomGlassSaturation: 180,
+  bottomGlassFrost: 0,
+  bottomGlassNoise: 0,
+  bottomGlassBrightness: 100,
+  bottomGlassContrast: 100,
+  playerGlassOpacity: 52,
+  playerGlassBlur: 22,
+  playerGlassBorder: 32,
+  playerGlassSheen: 100,
+  playerGlassSaturation: 180,
+  playerGlassFrost: 0,
+  playerGlassNoise: 0,
+  playerGlassBrightness: 100,
+  playerGlassContrast: 100,
+  floatingMobileChrome: false,
+  floatingMobileChromeShape: 'pill',
+  floatingMobileChromeCompact: false,
   surfaceEffect: 'auto',
   surfaceEffectStrength: 100,
   chameleonMode: 'off',
@@ -351,11 +394,87 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   if (chromeStyle.success) {
     out.chromeStyle = chromeStyle.data;
   }
+  const headerChromeStyle = SectionChromeStyleSchema.safeParse(obj.headerChromeStyle);
+  if (headerChromeStyle.success) {
+    if (headerChromeStyle.data === 'solid') {
+      out.headerChromeStyle = 'classic';
+      out.classicTopHeaderBackdrop = 'solid';
+      out.classicStickyHeaderBackdrop = 'solid';
+    } else {
+      out.headerChromeStyle = headerChromeStyle.data;
+    }
+  } else if (out.chromeStyle === 'classic') {
+    out.headerChromeStyle = 'classic';
+  }
+  const playerChromeStyle = SectionChromeStyleSchema.safeParse(obj.playerChromeStyle);
+  if (playerChromeStyle.success) {
+    if (playerChromeStyle.data === 'solid') {
+      out.playerChromeStyle = 'classic';
+      out.classicPlayerBackdrop = 'solid';
+    } else {
+      out.playerChromeStyle = playerChromeStyle.data;
+    }
+  } else if (out.chromeStyle === 'classic') {
+    out.playerChromeStyle = 'classic';
+  }
+  const bottomChromeStyle = SectionChromeStyleSchema.safeParse(obj.bottomChromeStyle);
+  if (bottomChromeStyle.success) {
+    if (bottomChromeStyle.data === 'solid') {
+      out.bottomChromeStyle = 'classic';
+      out.classicBottomBackdrop = 'solid';
+    } else {
+      out.bottomChromeStyle = bottomChromeStyle.data;
+    }
+  } else if (out.chromeStyle === 'classic') {
+    out.bottomChromeStyle = 'classic';
+  }
+  const classicTopHeaderBackdrop = HeaderBackdropModeSchema.safeParse(obj.classicTopHeaderBackdrop);
+  if (classicTopHeaderBackdrop.success) {
+    out.classicTopHeaderBackdrop = classicTopHeaderBackdrop.data;
+  }
+  if (typeof obj.classicTopHeaderBorder === 'boolean') {
+    out.classicTopHeaderBorder = obj.classicTopHeaderBorder;
+  }
+  const classicStickyHeaderBackdrop = HeaderBackdropModeSchema.safeParse(
+    obj.classicStickyHeaderBackdrop
+  );
+  if (classicStickyHeaderBackdrop.success) {
+    out.classicStickyHeaderBackdrop = classicStickyHeaderBackdrop.data;
+  }
+  if (typeof obj.classicStickyHeaderBorder === 'boolean') {
+    out.classicStickyHeaderBorder = obj.classicStickyHeaderBorder;
+  }
+  if (typeof obj.classicStickyHeaderShadow === 'boolean') {
+    out.classicStickyHeaderShadow = obj.classicStickyHeaderShadow;
+  }
+  const classicPlayerBackdrop = BarBackdropModeSchema.safeParse(obj.classicPlayerBackdrop);
+  if (classicPlayerBackdrop.success) {
+    out.classicPlayerBackdrop = classicPlayerBackdrop.data;
+  }
+  if (typeof obj.playerShadow === 'boolean') {
+    out.playerShadow = obj.playerShadow;
+  }
+  const classicBottomBackdrop = BarBackdropModeSchema.safeParse(obj.classicBottomBackdrop);
+  if (classicBottomBackdrop.success) {
+    out.classicBottomBackdrop = classicBottomBackdrop.data;
+  }
+  const classicDesktopNavBackdrop = HeaderBackdropModeSchema.safeParse(
+    obj.classicDesktopNavBackdrop
+  );
+  if (classicDesktopNavBackdrop.success) {
+    out.classicDesktopNavBackdrop = classicDesktopNavBackdrop.data;
+  }
+  if (typeof obj.classicDesktopNavBorder === 'boolean') {
+    out.classicDesktopNavBorder = obj.classicDesktopNavBorder;
+  }
+  if (typeof obj.classicDesktopNavShadow === 'boolean') {
+    out.classicDesktopNavShadow = obj.classicDesktopNavShadow;
+  }
   if (typeof obj.headerGlassOpacity === 'number' && Number.isFinite(obj.headerGlassOpacity)) {
     out.headerGlassOpacity = Math.max(0, Math.min(100, Math.round(obj.headerGlassOpacity)));
   }
   if (typeof obj.headerGlassBlur === 'number' && Number.isFinite(obj.headerGlassBlur)) {
-    out.headerGlassBlur = Math.max(0, Math.min(32, Math.round(obj.headerGlassBlur)));
+    out.headerGlassBlur = Math.max(0, Math.min(56, Math.round(obj.headerGlassBlur)));
   }
   if (typeof obj.headerGlassBorder === 'number' && Number.isFinite(obj.headerGlassBorder)) {
     out.headerGlassBorder = Math.max(0, Math.min(100, Math.round(obj.headerGlassBorder)));
@@ -364,10 +483,106 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
     out.headerGlassSheen = Math.max(0, Math.min(150, Math.round(obj.headerGlassSheen)));
   }
   if (typeof obj.headerGlassSaturation === 'number' && Number.isFinite(obj.headerGlassSaturation)) {
-    out.headerGlassSaturation = Math.max(100, Math.min(240, Math.round(obj.headerGlassSaturation)));
+    out.headerGlassSaturation = Math.max(40, Math.min(240, Math.round(obj.headerGlassSaturation)));
+  }
+  if (typeof obj.headerGlassFrost === 'number' && Number.isFinite(obj.headerGlassFrost)) {
+    out.headerGlassFrost = Math.max(0, Math.min(100, Math.round(obj.headerGlassFrost)));
+  }
+  if (typeof obj.headerGlassNoise === 'number' && Number.isFinite(obj.headerGlassNoise)) {
+    out.headerGlassNoise = Math.max(0, Math.min(100, Math.round(obj.headerGlassNoise)));
+  }
+  if (typeof obj.headerGlassBrightness === 'number' && Number.isFinite(obj.headerGlassBrightness)) {
+    out.headerGlassBrightness = Math.max(70, Math.min(130, Math.round(obj.headerGlassBrightness)));
+  }
+  if (typeof obj.headerGlassContrast === 'number' && Number.isFinite(obj.headerGlassContrast)) {
+    out.headerGlassContrast = Math.max(60, Math.min(120, Math.round(obj.headerGlassContrast)));
   }
   if (typeof obj.headerGlassPill === 'boolean') {
     out.headerGlassPill = obj.headerGlassPill;
+  }
+  if (typeof obj.bottomGlassOpacity === 'number' && Number.isFinite(obj.bottomGlassOpacity)) {
+    out.bottomGlassOpacity = Math.max(0, Math.min(100, Math.round(obj.bottomGlassOpacity)));
+  }
+  if (typeof obj.bottomGlassBlur === 'number' && Number.isFinite(obj.bottomGlassBlur)) {
+    out.bottomGlassBlur = Math.max(0, Math.min(56, Math.round(obj.bottomGlassBlur)));
+  }
+  if (typeof obj.bottomGlassBorder === 'number' && Number.isFinite(obj.bottomGlassBorder)) {
+    out.bottomGlassBorder = Math.max(0, Math.min(100, Math.round(obj.bottomGlassBorder)));
+  }
+  if (typeof obj.bottomGlassSheen === 'number' && Number.isFinite(obj.bottomGlassSheen)) {
+    out.bottomGlassSheen = Math.max(0, Math.min(150, Math.round(obj.bottomGlassSheen)));
+  }
+  if (typeof obj.bottomGlassSaturation === 'number' && Number.isFinite(obj.bottomGlassSaturation)) {
+    out.bottomGlassSaturation = Math.max(40, Math.min(240, Math.round(obj.bottomGlassSaturation)));
+  }
+  if (typeof obj.bottomGlassFrost === 'number' && Number.isFinite(obj.bottomGlassFrost)) {
+    out.bottomGlassFrost = Math.max(0, Math.min(100, Math.round(obj.bottomGlassFrost)));
+  }
+  if (typeof obj.bottomGlassNoise === 'number' && Number.isFinite(obj.bottomGlassNoise)) {
+    out.bottomGlassNoise = Math.max(0, Math.min(100, Math.round(obj.bottomGlassNoise)));
+  }
+  if (typeof obj.bottomGlassBrightness === 'number' && Number.isFinite(obj.bottomGlassBrightness)) {
+    out.bottomGlassBrightness = Math.max(70, Math.min(130, Math.round(obj.bottomGlassBrightness)));
+  }
+  if (typeof obj.bottomGlassContrast === 'number' && Number.isFinite(obj.bottomGlassContrast)) {
+    out.bottomGlassContrast = Math.max(60, Math.min(120, Math.round(obj.bottomGlassContrast)));
+  }
+  if (typeof obj.playerGlassOpacity === 'number' && Number.isFinite(obj.playerGlassOpacity)) {
+    out.playerGlassOpacity = Math.max(0, Math.min(100, Math.round(obj.playerGlassOpacity)));
+  } else if (out.bottomGlassOpacity !== undefined) {
+    out.playerGlassOpacity = out.bottomGlassOpacity;
+  }
+  if (typeof obj.playerGlassBlur === 'number' && Number.isFinite(obj.playerGlassBlur)) {
+    out.playerGlassBlur = Math.max(0, Math.min(56, Math.round(obj.playerGlassBlur)));
+  } else if (out.bottomGlassBlur !== undefined) {
+    out.playerGlassBlur = out.bottomGlassBlur;
+  }
+  if (typeof obj.playerGlassBorder === 'number' && Number.isFinite(obj.playerGlassBorder)) {
+    out.playerGlassBorder = Math.max(0, Math.min(100, Math.round(obj.playerGlassBorder)));
+  } else if (out.bottomGlassBorder !== undefined) {
+    out.playerGlassBorder = out.bottomGlassBorder;
+  }
+  if (typeof obj.playerGlassSheen === 'number' && Number.isFinite(obj.playerGlassSheen)) {
+    out.playerGlassSheen = Math.max(0, Math.min(150, Math.round(obj.playerGlassSheen)));
+  } else if (out.bottomGlassSheen !== undefined) {
+    out.playerGlassSheen = out.bottomGlassSheen;
+  }
+  if (typeof obj.playerGlassSaturation === 'number' && Number.isFinite(obj.playerGlassSaturation)) {
+    out.playerGlassSaturation = Math.max(40, Math.min(240, Math.round(obj.playerGlassSaturation)));
+  } else if (out.bottomGlassSaturation !== undefined) {
+    out.playerGlassSaturation = out.bottomGlassSaturation;
+  }
+  if (typeof obj.playerGlassFrost === 'number' && Number.isFinite(obj.playerGlassFrost)) {
+    out.playerGlassFrost = Math.max(0, Math.min(100, Math.round(obj.playerGlassFrost)));
+  } else if (out.bottomGlassFrost !== undefined) {
+    out.playerGlassFrost = out.bottomGlassFrost;
+  }
+  if (typeof obj.playerGlassNoise === 'number' && Number.isFinite(obj.playerGlassNoise)) {
+    out.playerGlassNoise = Math.max(0, Math.min(100, Math.round(obj.playerGlassNoise)));
+  } else if (out.bottomGlassNoise !== undefined) {
+    out.playerGlassNoise = out.bottomGlassNoise;
+  }
+  if (typeof obj.playerGlassBrightness === 'number' && Number.isFinite(obj.playerGlassBrightness)) {
+    out.playerGlassBrightness = Math.max(70, Math.min(130, Math.round(obj.playerGlassBrightness)));
+  } else if (out.bottomGlassBrightness !== undefined) {
+    out.playerGlassBrightness = out.bottomGlassBrightness;
+  }
+  if (typeof obj.playerGlassContrast === 'number' && Number.isFinite(obj.playerGlassContrast)) {
+    out.playerGlassContrast = Math.max(60, Math.min(120, Math.round(obj.playerGlassContrast)));
+  } else if (out.bottomGlassContrast !== undefined) {
+    out.playerGlassContrast = out.bottomGlassContrast;
+  }
+  if (typeof obj.floatingMobileChrome === 'boolean') {
+    out.floatingMobileChrome = obj.floatingMobileChrome;
+  }
+  const floatingMobileChromeShape = FloatingMobileChromeShapeSchema.safeParse(
+    obj.floatingMobileChromeShape
+  );
+  if (floatingMobileChromeShape.success) {
+    out.floatingMobileChromeShape = floatingMobileChromeShape.data;
+  }
+  if (typeof obj.floatingMobileChromeCompact === 'boolean') {
+    out.floatingMobileChromeCompact = obj.floatingMobileChromeCompact;
   }
   const surfaceEffect = SurfaceEffectPresetSchema.safeParse(obj.surfaceEffect);
   if (surfaceEffect.success) {

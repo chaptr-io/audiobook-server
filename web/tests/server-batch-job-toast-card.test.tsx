@@ -83,4 +83,98 @@ describe('ServerBatchJobToastCard', () => {
     expect(succeededRows.length).toBeLessThan(30);
     expect(getByText('Book 420')).toBeTruthy();
   });
+
+  it('shows Retry button for failed, cancelled, and partially failed retryable jobs', () => {
+    const retriedIds: string[] = [];
+    const baseJob: BatchJob = {
+      jobId: 'job-convert-1',
+      kind: 'convert',
+      status: 'failed',
+      totalBooks: 1,
+      completedBooks: 0,
+      succeededCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      percent: 0,
+      currentBookId: null,
+      currentBookTitle: null,
+      error: 'Interrupted by server restart',
+      startedAt: '2026-12-17T06:31:00.000Z',
+      finishedAt: '2026-12-17T06:32:00.000Z',
+      results: [],
+      canRetry: true,
+    };
+
+    const { getByRole, queryByRole, rerender } = render(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={baseJob}
+          nowMs={0}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onRetryJob={(id) => retriedIds.push(id)}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const retryBtn = getByRole('button', { name: 'Retry' });
+    fireEvent.click(retryBtn);
+    expect(retriedIds).toEqual(['job-convert-1']);
+
+    // Completed with partial failures should also show Retry
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{ ...baseJob, status: 'completed', failedCount: 1, error: null }}
+          nowMs={0}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onRetryJob={(id) => retriedIds.push(id)}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    expect(getByRole('button', { name: 'Retry' })).toBeTruthy();
+
+    // Disables and updates label while retrying
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{ ...baseJob, status: 'cancelled' }}
+          nowMs={0}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          isRetrying={true}
+          onToggleExpand={() => {}}
+          onRetryJob={(id) => retriedIds.push(id)}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    const retryingBtn = getByRole('button', { name: 'Retrying…' }) as HTMLButtonElement;
+    expect(retryingBtn.disabled).toBe(true);
+
+    // Hidden when canRetry is false or non-admin on global job
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{ ...baseJob, canRetry: false }}
+          nowMs={0}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onRetryJob={(id) => retriedIds.push(id)}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    expect(queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
 });

@@ -7,6 +7,23 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.41.1',
+    date: '2026-12-17',
+    title: 'Soft Tinted Liquid Glass Buttons',
+    changes: [
+      'Restyled primary/semantic CTA buttons (such as + New Collection) and main Play/Pause buttons with Apple-style soft translucent tinted Liquid Glass, high-contrast tinted ink, and crisp optical rim highlights.',
+    ],
+  },
+  {
+    version: '1.41.0',
+    date: '2026-12-17',
+    title: 'Retry Cancelled & Failed Tasks',
+    changes: [
+      'Added a Retry button for cancelled, failed, and partially failed background tasks (including tasks interrupted by a server restart), library scans, and metadata embeds.',
+      'Retrying multi-item batch jobs automatically skips already-succeeded items and dismisses the previous task notification.',
+    ],
+  },
+  {
     version: '1.40.0',
     date: '2026-12-17',
     title: 'All Libraries for Upcoming & Recently Added',

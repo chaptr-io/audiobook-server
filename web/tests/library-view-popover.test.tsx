@@ -74,10 +74,16 @@ describe('LibraryFilterPopover (unified View popover)', () => {
       onClearAll,
     };
 
-    const { getByRole, getByText, rerender } = render(<LibraryFilterPopover {...baseProps} />);
+    const { getByRole, getByText, queryByRole, rerender } = render(
+      <LibraryFilterPopover {...baseProps} />
+    );
 
-    // Open View popover
-    fireEvent.click(getByRole('button', { name: 'View, sort, and filter library' }));
+    const openPopover = () =>
+      fireEvent.click(getByRole('button', { name: 'View, sort, and filter library' }));
+
+    // Open View popover: Level 1 shows Layout, Sort, and Filter drill-downs (not inline categories)
+    openPopover();
+    expect(queryByRole('button', { name: /Author/ })).toBeNull();
 
     // Toggle Group Series icon button next to layout toggle
     const groupSeriesBtn = getByRole('button', { name: 'Group Series' });
@@ -89,16 +95,39 @@ describe('LibraryFilterPopover (unified View popover)', () => {
     fireEvent.click(getByRole('button', { name: /Sort.*Recently Added/ }));
     expect(getByRole('listbox', { name: 'Sort books' })).toBeTruthy();
 
-    // Reverse active sort direction desc -> asc
+    // Reverse active sort direction desc -> asc and close popover
     fireEvent.click(getByRole('option', { name: 'Recently Added' }));
     expect(onSortChange).toHaveBeenCalledWith('added', 'asc');
+    expect(queryByRole('listbox', { name: 'Sort books' })).toBeNull();
 
-    // Pick another sort field
+    // Re-open, drill into Sort, pick another sort field -> updates and closes popover
+    openPopover();
+    fireEvent.click(getByRole('button', { name: /Sort.*Recently Added/ }));
     fireEvent.click(getByRole('option', { name: 'Title' }));
     expect(onSortChange).toHaveBeenCalledWith('title', 'asc');
+    expect(queryByRole('listbox', { name: 'Sort books' })).toBeNull();
 
-    // Return to root and verify active filter clear button when filtered
+    // Re-open, drill into Sort, use Asc/Desc toggle in header -> reverses direction and closes
+    openPopover();
+    fireEvent.click(getByRole('button', { name: /Sort.*Recently Added/ }));
+    fireEvent.click(getByRole('button', { name: 'Sort ascending' }));
+    expect(onSortChange).toHaveBeenCalledWith('added', 'asc');
+    expect(queryByRole('listbox', { name: 'Sort books' })).toBeNull();
+
+    // Re-open, drill into Filter -> Author -> Back to Filter -> Back to Root
+    openPopover();
+    fireEvent.click(getByRole('button', { name: /Filter.*All Books/ }));
+    fireEvent.click(getByRole('button', { name: /Author/ }));
+    expect(getByText('Brandon Sanderson')).toBeTruthy();
+
     fireEvent.click(getByText('Back'));
+    expect(getByRole('button', { name: /Author/ })).toBeTruthy();
+    expect(getByRole('button', { name: 'All Books' })).toBeTruthy();
+
+    fireEvent.click(getByText('Back'));
+    expect(getByRole('button', { name: /Filter.*All Books/ })).toBeTruthy();
+
+    // Verify active filter clear button when filtered
     rerender(<LibraryFilterPopover {...baseProps} selectedAuthor="Brandon Sanderson" />);
 
     const clearBtn = getByRole('button', { name: 'Clear Author: Brandon Sanderson filter' });

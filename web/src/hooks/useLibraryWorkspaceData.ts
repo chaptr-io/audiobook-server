@@ -43,10 +43,11 @@ export interface WorkspaceExternalBridge {
   hasScanningLibraries: () => boolean;
   upsertEmbedJob: (job: EmbedJob) => void;
   refreshRunningEmbedJobs: () => void;
-  refreshRunningBatchJobs: () => void;
+  syncServerBatchJobs: () => void;
   refreshRunningScans: () => void;
   handleScanProgressEvent: (progress: ScanProgress) => void;
   handleBatchProgressEvent: (job: BatchJob) => void;
+  handleBatchJobsDismissedEvent: (jobIds: string[]) => void;
   refreshAndroidApk: (options?: { force?: boolean }) => void;
   applyAndroidApkUpdate: (info: AndroidApkInfo) => void;
   refreshWebVersion: (options?: { force?: boolean }) => void;
@@ -615,7 +616,7 @@ export function useLibraryWorkspaceData({
         clearDetailCache();
         void sseCallbacksRef.current.pullProgressDelta();
         bridgeRef.current.refreshRunningEmbedJobs();
-        bridgeRef.current.refreshRunningBatchJobs();
+        bridgeRef.current.syncServerBatchJobs();
         bridgeRef.current.refreshRunningScans();
         if (bridgeRef.current.hasScanningLibraries()) {
           void sseCallbacksRef.current.loadLibraries();
@@ -724,6 +725,9 @@ export function useLibraryWorkspaceData({
       },
       onBatchProgress: (job) => {
         bridgeRef.current.handleBatchProgressEvent(job);
+      },
+      onBatchJobsDismissed: (ev) => {
+        bridgeRef.current.handleBatchJobsDismissedEvent(ev.jobIds);
       },
       onAndroidApkUpdated: (info) => {
         bridgeRef.current.applyAndroidApkUpdate(info);

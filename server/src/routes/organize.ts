@@ -197,15 +197,6 @@ export function createOrganizeRoutes(deps: AppDependencies) {
 
   router.openapi(executeOrganizeRoute, async (c) => {
     const body = c.req.valid('json');
-    if (
-      (body.libraryId && deps.batchJobs.isOrganizingLibrary(body.libraryId)) ||
-      (body.targetLibraryId && deps.batchJobs.isOrganizingLibrary(body.targetLibraryId))
-    ) {
-      return c.json(
-        { error: 'An organize job is already running for one of the selected libraries' },
-        409
-      );
-    }
     try {
       const internalPlan = await planOrganization(
         { db: deps.db, config: deps.config, embedder: deps.embedder },

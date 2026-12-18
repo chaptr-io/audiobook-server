@@ -102,7 +102,7 @@ describe('Admin Backups & Restore API', () => {
       };
       expect(job1.kind).toBe('backup');
 
-      // Concurrent backup request while first is active should return 409 Conflict
+      // Concurrent backup request while first is active should queue cleanly (202)
       const concurrentRes = await ctx.app.request('/api/admin/backups', {
         method: 'POST',
         headers: {
@@ -111,7 +111,14 @@ describe('Admin Backups & Restore API', () => {
         },
         body: JSON.stringify({ includeCovers: false }),
       });
-      expect(concurrentRes.status).toBe(409);
+      expect(concurrentRes.status).toBe(202);
+      const queuedBackup = (await concurrentRes.json()) as {
+        jobId: string;
+        status: string;
+      };
+      expect(queuedBackup.status).toBe('queued');
+      // Cancel the queued backup so it doesn't run after job1 and alter backup count assertions below
+      await ctx.deps.batchJobs.cancelJob(queuedBackup.jobId);
 
       const done1 = await ctx.deps.batchJobs.waitForJob(job1.jobId);
       expect(done1?.status).toBe('completed');

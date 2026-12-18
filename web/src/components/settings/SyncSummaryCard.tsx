@@ -32,43 +32,115 @@ export function getSyncDirectionLabels(direction: UserDataRemoteDirection): Sync
 
 export const USER_DATA_SYNC_CATEGORY_OPTIONS: Array<{
   id: UserDataSyncCategory;
+  group: 'user' | 'catalog';
   label: string;
   description: string;
 }> = [
   {
     id: 'preferences',
+    group: 'user',
     label: 'Settings & Themes',
     description: 'Playback, audio/EQ, sleep timer, tones, themes, goals, search links, home layout',
   },
   {
     id: 'progress',
+    group: 'user',
     label: 'Book Progress & Listens',
-    description: 'Current positions, finished books, and per-book audio overrides',
+    description:
+      'Current positions, finished books, preferred version, and per-book audio overrides',
   },
   {
     id: 'listeningSessions',
+    group: 'user',
     label: 'Listening Sessions',
     description: 'Listening time history used for stats and streaks',
   },
   {
     id: 'bookmarks',
+    group: 'user',
     label: 'Bookmarks',
     description: 'Saved timestamps and labels inside books',
   },
   {
     id: 'playbackHistory',
+    group: 'user',
     label: 'Playback Position History',
     description: 'Seek and pause history points per book',
   },
   {
     id: 'collections',
+    group: 'user',
     label: 'Collections',
     description: 'Personal collections and their book order',
   },
   {
     id: 'notes',
+    group: 'user',
     label: 'Personal Notes',
     description: 'Your saved scratchpad notes',
+  },
+  {
+    id: 'archivedUserData',
+    group: 'user',
+    label: 'Archived Progress & Bookmarks',
+    description: 'Saved progress and bookmarks for deleted/replaced books so they auto-restore',
+  },
+  {
+    id: 'hardcoverMappings',
+    group: 'user',
+    label: 'Hardcover Mappings & Prefs',
+    description: 'Per-book Hardcover edition links and sync thresholds (API token is never synced)',
+  },
+  {
+    id: 'missingAndUpcoming',
+    group: 'catalog',
+    label: 'Missing & Upcoming Books',
+    description:
+      'Series & author Audible missing/upcoming caches, ignored series, and unmonitored releases',
+  },
+  {
+    id: 'ratings',
+    group: 'catalog',
+    label: 'Audible Ratings',
+    description: 'Book ratings, rating counts, and check timestamps',
+  },
+  {
+    id: 'loudness',
+    group: 'catalog',
+    label: 'Loudness Analysis',
+    description: 'EBU R128 loudness measurements (avoids re-running FFmpeg scans)',
+  },
+  {
+    id: 'bookMetadata',
+    group: 'catalog',
+    label: 'Book Metadata & Matches',
+    description:
+      'Curated titles, authors, narrators, series, descriptions, tags, ASIN/ISBN, and match status',
+  },
+  {
+    id: 'chapters',
+    group: 'catalog',
+    label: 'Book Chapters',
+    description: 'Custom and fetched chapter titles and timestamps (remapped to target tracks)',
+  },
+  {
+    id: 'bookCovers',
+    group: 'catalog',
+    label: 'Book Covers',
+    description: 'Hash-diffed cover image sync (transfers only changed covers during remote sync)',
+  },
+  {
+    id: 'authorSeriesProfiles',
+    group: 'catalog',
+    label: 'Author & Series Profiles',
+    description: 'Author bios, hash-diffed author portraits (remote sync), and series descriptions',
+  },
+  {
+    id: 'serverConfig',
+    group: 'catalog',
+    label: 'Server & Organizer Settings',
+    description:
+      'Auto-match rules, inbox preferences (excluding local paths), and library organizer templates',
   },
 ];
 

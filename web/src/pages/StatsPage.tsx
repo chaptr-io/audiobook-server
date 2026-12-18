@@ -22,7 +22,7 @@ import {
 } from '../components/stats/YearInReviewSection';
 import { type SegmentedTabItem, SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { Select } from '../components/ui/Select';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
@@ -341,7 +341,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
   return (
     <div className="space-y-5">
       {/* Shared Sticky Header & Controls */}
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={<h1 className="truncate text-lg font-bold text-stone-100">Stats</h1>}
         controls={
@@ -350,7 +350,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
               type="button"
               onClick={() => setGoalsModalOpen(true)}
               title="Configure daily and annual listening goals"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-700 hover:bg-stone-900"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950 px-3 text-xs font-medium text-stone-200 transition hover:border-stone-700 hover:bg-stone-900"
             >
               <Target className="theme-accent-2-text h-3.5 w-3.5" />
               <span>{goalsBadgeText}</span>
@@ -363,7 +363,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
                 onChange={(v) => updateParams({ libraryId: v || null })}
                 ariaLabel="Filter stats by library"
                 align="right"
-                triggerClassName="rounded-xl border-stone-800 px-3 font-medium"
+                triggerClassName="h-9 rounded-xl border-stone-800 px-3 font-medium"
                 options={[
                   { value: '', label: 'All Libraries' },
                   ...libraries.map((lib) => ({ value: lib.id, label: lib.name })),
@@ -376,9 +376,11 @@ export function StatsPage({ libraries }: StatsPageProps) {
               disabled={isRefreshing}
               onClick={handleRefresh}
               title="Refresh stats"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40"
+              className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40 sm:w-auto sm:px-3"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+              />
               <span className="hidden sm:inline">Refresh</span>
             </button>
           </>

@@ -165,8 +165,8 @@ export function BookManageMenu({
           className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border text-xs font-medium transition ${
             size === 'sm'
               ? iconOnlyOnMobile
-                ? 'h-[30px] w-[30px] sm:h-auto sm:w-auto sm:px-3 sm:py-1.5'
-                : 'h-[30px] px-2.5 sm:h-auto sm:px-3 sm:py-1.5'
+                ? 'h-9 w-9 sm:w-auto sm:px-3'
+                : 'h-9 px-3'
               : 'h-10 px-3.5'
           } ${
             isHighlighted
@@ -176,10 +176,12 @@ export function BookManageMenu({
         >
           {isQuickMatching || isEmbedding || isAnalyzingLoudness ? (
             <Loader2
-              className={`${size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 animate-spin text-amber-400`}
+              className={`${size === 'sm' ? 'h-4 w-4 sm:h-3.5 sm:w-3.5' : 'h-4 w-4'} shrink-0 animate-spin text-amber-400`}
             />
           ) : (
-            <Settings2 className={`${size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0`} />
+            <Settings2
+              className={`${size === 'sm' ? 'h-4 w-4 sm:h-3.5 sm:w-3.5' : 'h-4 w-4'} shrink-0`}
+            />
           )}
           <span className={iconOnlyOnMobile ? 'hidden sm:inline' : undefined}>
             {isQuickMatching

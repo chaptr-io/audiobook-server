@@ -823,38 +823,89 @@ export function BookMatchPanel({
           )}
 
           {suggestedQueries.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-stone-400">Suggestions:</span>
-              {suggestedQueries.map((suggestion) => {
-                const isActive =
-                  Boolean(searchInfo) &&
-                  (suggestion.asin
-                    ? searchInfo?.mode === 'asin' &&
-                      searchInfo.appliedTitle.toUpperCase() === suggestion.asin.toUpperCase()
-                    : searchInfo?.appliedTitle.trim().toLowerCase() ===
-                        suggestion.title.trim().toLowerCase() &&
-                      searchInfo.appliedAuthor.trim().toLowerCase() ===
-                        (suggestion.author ?? '').trim().toLowerCase());
-                return (
-                  <button
-                    key={`${suggestion.source}:${suggestion.asin ?? `${suggestion.title}::${suggestion.author ?? ''}`}`}
-                    type="button"
-                    disabled={searching}
-                    onClick={() => handleRunSuggestion(suggestion)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition disabled:opacity-50 ${
-                      isActive
-                        ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
-                        : 'border-stone-700/90 bg-stone-950/70 text-stone-300 hover:border-amber-500/50 hover:text-stone-100'
-                    }`}
-                    title={`Search ${providerLabel} with ${suggestion.sourceLabel.toLowerCase()}: ${suggestion.label}`}
-                  >
-                    <span className="rounded bg-stone-800/90 px-1 py-0.2 text-[10px] font-medium text-stone-400">
-                      {suggestion.sourceLabel}
-                    </span>
-                    <span className="max-w-[16rem] truncate">{suggestion.label}</span>
-                  </button>
-                );
-              })}
+            <div className="overflow-hidden rounded-lg border border-stone-800/90 bg-stone-950/70">
+              <div className="flex items-center justify-between border-b border-stone-800/70 px-3 py-1.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-400">
+                  <Sparkles className="h-3 w-3 shrink-0 text-amber-400/80" aria-hidden="true" />
+                  Suggestions
+                </span>
+                <span className="text-[10px] text-stone-500">Tap to search</span>
+              </div>
+              <div className="divide-y divide-stone-800/60">
+                {suggestedQueries.map((suggestion) => {
+                  const isActive =
+                    Boolean(searchInfo) &&
+                    (suggestion.asin
+                      ? searchInfo?.mode === 'asin' &&
+                        searchInfo.appliedTitle.toUpperCase() === suggestion.asin.toUpperCase()
+                      : searchInfo?.appliedTitle.trim().toLowerCase() ===
+                          suggestion.title.trim().toLowerCase() &&
+                        searchInfo.appliedAuthor.trim().toLowerCase() ===
+                          (suggestion.author ?? '').trim().toLowerCase());
+                  return (
+                    <button
+                      key={`${suggestion.source}:${suggestion.asin ?? `${suggestion.title}::${suggestion.author ?? ''}`}`}
+                      type="button"
+                      disabled={searching}
+                      onClick={() => handleRunSuggestion(suggestion)}
+                      className={`group flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] transition disabled:opacity-50 ${
+                        isActive
+                          ? 'bg-amber-500/15 text-amber-200'
+                          : 'text-stone-200 hover:bg-stone-900/80 hover:text-stone-100'
+                      }`}
+                      title={`Search ${providerLabel} with ${suggestion.sourceLabel.toLowerCase()}: ${suggestion.label}`}
+                    >
+                      <span
+                        className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium leading-none ${
+                          isActive
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-stone-800/90 text-stone-400'
+                        }`}
+                      >
+                        {suggestion.sourceLabel}
+                      </span>
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                        {suggestion.asin ? (
+                          <span className="truncate font-mono">{suggestion.label}</span>
+                        ) : (
+                          <>
+                            <span className="min-w-0 truncate">{suggestion.title}</span>
+                            {suggestion.author && (
+                              <>
+                                <span
+                                  className={
+                                    isActive
+                                      ? 'shrink-0 text-amber-400/50'
+                                      : 'shrink-0 text-stone-600'
+                                  }
+                                  aria-hidden="true"
+                                >
+                                  ·
+                                </span>
+                                <span
+                                  className={`max-w-[40%] shrink-0 truncate ${
+                                    isActive ? 'text-amber-300/80' : 'text-stone-400'
+                                  }`}
+                                >
+                                  {suggestion.author}
+                                </span>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </span>
+                      {isActive ? (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+                      ) : (
+                        <Search
+                          className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-amber-400"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 

@@ -63,6 +63,11 @@ export interface LibraryUpdatedPushEvent {
   timestamp: string;
 }
 
+export interface BatchJobsDismissedPushEvent {
+  originSessionId: string;
+  jobIds: string[];
+}
+
 export interface ServerEventHandlers {
   onProgress?: (event: ProgressPushEvent) => void;
   onBookmarksUpdated?: (event: BookmarksUpdatedPushEvent) => void;
@@ -73,6 +78,7 @@ export interface ServerEventHandlers {
   onScanBooks?: (event: ScanBooksEvent) => void;
   onEmbedProgress?: (job: EmbedJob) => void;
   onBatchProgress?: (job: BatchJob) => void;
+  onBatchJobsDismissed?: (event: BatchJobsDismissedPushEvent) => void;
   onAndroidApkUpdated?: (info: AndroidApkInfo) => void;
   onUserUpdated?: (payload: { isActive: boolean }) => void;
   onReconnect?: () => void;
@@ -304,6 +310,18 @@ export function subscribeServerEvents(
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as BatchJob;
         handlers.onBatchProgress?.(payload);
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('batch_jobs_dismissed', (ev) => {
+      if (!markAlive(es)) return;
+      try {
+        const payload = JSON.parse(
+          (ev as MessageEvent<string>).data
+        ) as BatchJobsDismissedPushEvent;
+        handlers.onBatchJobsDismissed?.(payload);
       } catch {
         // ignore
       }

@@ -12,9 +12,10 @@ import {
   MergeDuplicateAuthorsModal,
 } from '../components/library/MergeDuplicateAuthorsModal';
 import { NormalizeAuthorRolesModal } from '../components/library/NormalizeAuthorRolesModal';
+import { BrowseSummaryBar } from '../components/ui/BrowseSummaryBar';
 import { BrowseViewMenu } from '../components/ui/BrowseViewMenu';
 import type { SortDropdownOption } from '../components/ui/SortDropdown';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
 import { useDownloads } from '../context/DownloadsContext';
 import { ApiError, api } from '../lib/api';
@@ -323,7 +324,7 @@ export function AuthorsPage({
 
   return (
     <section className="space-y-4">
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={<h1 className="truncate text-lg font-bold text-stone-100">Authors</h1>}
         controls={
@@ -590,11 +591,19 @@ export function AuthorsPage({
         }
       />
 
-      <p className="text-xs font-medium text-stone-400">
-        {isFiltered
-          ? `${visibleAuthors.length} of ${authors.length}`
-          : `${authors.length} ${authors.length === 1 ? 'Author' : 'Authors'}`}
-      </p>
+      <BrowseSummaryBar
+        summary={
+          isFiltered
+            ? `${visibleAuthors.length} of ${authors.length}`
+            : `${authors.length} ${authors.length === 1 ? 'Author' : 'Authors'}`
+        }
+        sort={{
+          options: AUTHOR_SORT_OPTIONS,
+          value: sortField,
+          direction: sortDir,
+          onToggleDirection: () => setSortDir(sortDir === 'asc' ? 'desc' : 'asc'),
+        }}
+      />
 
       {manageError && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">

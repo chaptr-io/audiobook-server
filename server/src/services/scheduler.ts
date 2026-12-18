@@ -1,5 +1,7 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
+  authors,
+  bookAuthors,
   bookSeries,
   books,
   type ScheduledTaskRow,
@@ -26,6 +28,7 @@ import { purgeExpiredRecycledBooks } from './recycle-bin';
 export type ScheduledTaskType =
   | 'library_scan'
   | 'audible_series_check'
+  | 'audible_authors_check'
   | 'audible_series_and_ratings'
   | 'loudness_analysis'
   | 'refresh_ratings'
@@ -183,6 +186,17 @@ export class TaskScheduler {
           region: 'us',
           skipCheckedWithinDays: 7,
           skipRatingsCheckedWithinDays: 7,
+        },
+      },
+      {
+        name: 'Audible Authors Check',
+        taskType: 'audible_authors_check',
+        enabled: false,
+        config: { mode: 'weekly', daysOfWeek: [0], hour: 4, minute: 30 },
+        options: {
+          libraryId: null,
+          region: 'us',
+          skipCheckedWithinDays: 7,
         },
       },
       {
@@ -850,6 +864,31 @@ export class TaskScheduler {
         };
       }
 
+      case 'audible_authors_check': {
+        const authorIds = this.collectAuthorIdsForAudibleCheck(options);
+        if (authorIds.length === 0) {
+          return {
+            status: 'completed',
+            summary: 'No eligible authors to check',
+          };
+        }
+        const job = this.deps.batchJobs.startBatchCheckAuthorsAudible(authorIds, {
+          region: options.region ?? 'us',
+        });
+        const finalJob = await this.waitForBatchJob(job.jobId);
+        if (finalJob.status === 'failed') {
+          return {
+            status: 'failed',
+            summary: `Audible authors check failed (${finalJob.succeededCount} ok, ${finalJob.failedCount} failed)`,
+            error: 'Batch job failed',
+          };
+        }
+        return {
+          status: 'completed',
+          summary: `Checked ${finalJob.completedBooks}/${finalJob.totalBooks} authors (${finalJob.succeededCount} ok, ${finalJob.failedCount} failed, ${finalJob.skippedCount} skipped)`,
+        };
+      }
+
       case 'refresh_ratings': {
         const skipDays = Math.max(0, Math.floor(options.skipRatingsCheckedWithinDays ?? 0));
         const bookIds = this.collectBookIdsForRatingRefresh(options);
@@ -992,6 +1031,40 @@ export class TaskScheduler {
       .selectDistinct({ id: series.id, audibleCheckedAt: series.audibleCheckedAt })
       .from(series)
       .innerJoin(bookSeries, eq(bookSeries.seriesId, series.id))
+      .innerJoin(books, bookJoinCond)
+      .all();
+
+    if (cutoffMs === null) {
+      return rows.map((r) => r.id);
+    }
+
+    return rows
+      .filter((r) => {
+        if (!r.audibleCheckedAt) return true;
+        const checkedMs = Date.parse(r.audibleCheckedAt);
+        return !Number.isFinite(checkedMs) || checkedMs < cutoffMs;
+      })
+      .map((r) => r.id);
+  }
+
+  private collectAuthorIdsForAudibleCheck(options: ScheduledTaskOptions): string[] {
+    const libraryId = options.libraryId || null;
+    const skipDays = Math.max(0, Math.floor(options.skipCheckedWithinDays ?? 0));
+    const cutoffMs = skipDays > 0 ? Date.now() - skipDays * 24 * 60 * 60 * 1000 : null;
+
+    const bookJoinCond = libraryId
+      ? and(
+          eq(bookAuthors.bookId, books.id),
+          eq(books.libraryId, libraryId),
+          isNull(books.missingAt),
+          isNull(books.trashedAt)
+        )
+      : and(eq(bookAuthors.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt));
+
+    const rows = this.deps.db
+      .selectDistinct({ id: authors.id, audibleCheckedAt: authors.audibleCheckedAt })
+      .from(authors)
+      .innerJoin(bookAuthors, eq(bookAuthors.authorId, authors.id))
       .innerJoin(books, bookJoinCond)
       .all();
 

@@ -51,6 +51,11 @@ export function CheckAudibleScopeModal({
     }
   }, [open]);
 
+  const matchesSubjectSchedule = (taskType: ScheduledTask['taskType']) =>
+    subject === 'authors'
+      ? taskType === 'audible_authors_check'
+      : taskType === 'audible_series_check' || taskType === 'audible_series_and_ratings';
+
   useEffect(() => {
     if (!open || audibleSchedules !== undefined) return;
     let cancelled = false;
@@ -58,12 +63,7 @@ export function CheckAudibleScopeModal({
       .getSchedules()
       .then((res) => {
         if (cancelled) return;
-        setFetchedSchedules(
-          res.tasks.filter(
-            (t) =>
-              t.taskType === 'audible_series_check' || t.taskType === 'audible_series_and_ratings'
-          )
-        );
+        setFetchedSchedules(res.tasks.filter((t) => matchesSubjectSchedule(t.taskType)));
       })
       .catch(() => {
         if (!cancelled) setFetchedSchedules([]);
@@ -71,14 +71,14 @@ export function CheckAudibleScopeModal({
     return () => {
       cancelled = true;
     };
-  }, [open, audibleSchedules]);
+  }, [open, audibleSchedules, subject]);
 
   const schedules = useMemo(() => {
-    const list = (audibleSchedules ?? fetchedSchedules).filter(
-      (t) => t.taskType === 'audible_series_check' || t.taskType === 'audible_series_and_ratings'
+    const list = (audibleSchedules ?? fetchedSchedules).filter((t) =>
+      matchesSubjectSchedule(t.taskType)
     );
     return [...list].sort((a, b) => Number(b.enabled) - Number(a.enabled));
-  }, [audibleSchedules, fetchedSchedules]);
+  }, [audibleSchedules, fetchedSchedules, subject]);
 
   if (!open) return null;
 

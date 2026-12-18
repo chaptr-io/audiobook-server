@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export interface StickyToolbarProps {
+export interface PageHeaderProps {
   /** Whether the bar sticks below the app header (default true). */
   sticky?: boolean;
   /** Pull up to sit flush against the page container's top padding (default true). */
@@ -18,7 +18,7 @@ export interface StickyToolbarProps {
   className?: string;
 }
 
-export function StickyToolbar({
+export function PageHeader({
   sticky = true,
   flushTop = true,
   left,
@@ -27,7 +27,7 @@ export function StickyToolbar({
   singleRow = false,
   children,
   className = '',
-}: StickyToolbarProps) {
+}: PageHeaderProps) {
   const stickyClasses = sticky
     ? `sticky z-[25] -mx-4 ${flushTop ? '-mt-6 ' : ''}bg-transparent px-4 py-2 shadow-none sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8`
     : '';
@@ -73,14 +73,7 @@ export function StickyToolbar({
           )}
         </div>
       )}
-      {children &&
-        (sticky ? (
-          <div data-sticky-header-children="true" data-sticky-pin="true">
-            {children}
-          </div>
-        ) : (
-          children
-        ))}
+      {children && (sticky ? <div data-sticky-header-children="true">{children}</div> : children)}
     </div>
   );
 }

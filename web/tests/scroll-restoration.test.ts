@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import {
   decodeHashTargetId,
+  pathnameScrollKey,
   resolveScrollAction,
   ScrollPositionStore,
+  shouldRememberPathnameScroll,
 } from '../src/lib/scroll-restoration';
 
 function createMockStorage(initial: Record<string, string> = {}): Storage {
@@ -146,6 +148,44 @@ describe('resolveScrollAction', () => {
         hash: '',
       })
     ).toEqual({ type: 'restore', top: 0 });
+  });
+  it('restores saved pathname scroll position when returning to /themes via PUSH or REPLACE', () => {
+    expect(shouldRememberPathnameScroll('/themes')).toBe(true);
+    expect(shouldRememberPathnameScroll('/settings')).toBe(false);
+    expect(pathnameScrollKey('/themes')).toBe('path:/themes');
+
+    expect(
+      resolveScrollAction({
+        prevPathname: '/library/lib-1/books',
+        nextPathname: '/themes',
+        navigationType: 'PUSH',
+        savedY: undefined,
+        savedPathnameY: 640,
+        hash: '',
+      })
+    ).toEqual({ type: 'restore', top: 640 });
+
+    expect(
+      resolveScrollAction({
+        prevPathname: '/library/lib-1/books',
+        nextPathname: '/themes',
+        navigationType: 'PUSH',
+        savedY: undefined,
+        savedPathnameY: 0,
+        hash: '',
+      })
+    ).toEqual({ type: 'top' });
+
+    expect(
+      resolveScrollAction({
+        prevPathname: '/library/lib-1/books',
+        nextPathname: '/themes',
+        navigationType: 'PUSH',
+        savedY: undefined,
+        savedPathnameY: 640,
+        hash: '#presets',
+      })
+    ).toEqual({ type: 'hash', id: 'presets' });
   });
 });
 

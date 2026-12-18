@@ -58,7 +58,7 @@ describe('Manage button mobile icon-only collapse', () => {
       />
     );
 
-    expect(html).toContain('h-[30px] w-[30px] sm:h-auto sm:w-auto');
+    expect(html).toContain('h-9 w-9 sm:w-auto sm:px-3');
     expect(html).toContain('<span class="hidden sm:inline">Manage</span>');
     expect(html).toContain('hidden sm:inline');
   });
@@ -87,7 +87,7 @@ describe('Manage button mobile icon-only collapse', () => {
       />
     );
 
-    expect(html).toContain('h-[30px] w-[30px] sm:h-auto sm:w-auto');
+    expect(html).toContain('h-9 w-9 sm:w-auto sm:px-3');
     expect(html).toContain('<span class="hidden sm:inline">Manage</span>');
     expect(html).toContain('hidden sm:inline');
   });

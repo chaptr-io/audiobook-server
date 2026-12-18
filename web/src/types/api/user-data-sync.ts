@@ -5,7 +5,17 @@ export type UserDataSyncCategory =
   | 'bookmarks'
   | 'playbackHistory'
   | 'collections'
-  | 'notes';
+  | 'notes'
+  | 'archivedUserData'
+  | 'hardcoverMappings'
+  | 'missingAndUpcoming'
+  | 'ratings'
+  | 'loudness'
+  | 'bookMetadata'
+  | 'chapters'
+  | 'bookCovers'
+  | 'authorSeriesProfiles'
+  | 'serverConfig';
 
 export type UserDataSyncMode = 'merge' | 'overwrite';
 export type UserDataRemoteDirection = 'bidirectional' | 'pull' | 'push';
@@ -34,6 +44,7 @@ export interface UserDataExportSnapshot {
   format: 'audiobook-server-user-data';
   version: 1;
   exportedAt: string;
+  supportedCategories?: string[];
   source: {
     username: string;
   };
@@ -45,6 +56,16 @@ export interface UserDataExportSnapshot {
   playbackHistory?: unknown[];
   collections?: unknown[];
   notes?: { content: string; updatedAt: string } | null;
+  archivedUserData?: unknown;
+  hardcoverMappings?: unknown;
+  missingAndUpcoming?: unknown;
+  ratings?: unknown[];
+  loudness?: unknown[];
+  bookMetadata?: unknown[];
+  chapters?: unknown[];
+  bookCovers?: unknown[];
+  authorSeriesProfiles?: unknown;
+  serverConfig?: unknown;
 }
 
 export interface UserDataImportResult {

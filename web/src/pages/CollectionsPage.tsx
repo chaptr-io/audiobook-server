@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Modal } from '../components/ui/Modal';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { usePlayerState } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
@@ -114,14 +114,14 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
 
   return (
     <div className="space-y-6 pb-8">
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={<h1 className="truncate text-lg font-bold text-stone-100">Collections</h1>}
         controls={
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
           >
             <Plus className="h-3.5 w-3.5" />
             New Collection

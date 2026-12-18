@@ -3,6 +3,7 @@ import type { AudibleRegion } from './jobs-and-stats';
 export type ScheduledTaskType =
   | 'library_scan'
   | 'audible_series_check'
+  | 'audible_authors_check'
   | 'audible_series_and_ratings'
   | 'loudness_analysis'
   | 'refresh_ratings'

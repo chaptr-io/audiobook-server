@@ -13,7 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Select } from '../components/ui/Select';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePlayerActions, usePlayerState } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
@@ -572,7 +572,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
 
   return (
     <div className="space-y-5">
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={
           <div className="flex min-w-0 items-center gap-2.5">
@@ -587,12 +587,12 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
             type="button"
             onClick={handleStartConversion}
             disabled={submitting || selectedBookIds.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-sm font-semibold text-stone-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-semibold text-stone-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <ArrowRightLeft className="h-4 w-4" />
+              <ArrowRightLeft className="h-3.5 w-3.5" />
             )}
             <span>
               {selectedBookIds.length <= 1

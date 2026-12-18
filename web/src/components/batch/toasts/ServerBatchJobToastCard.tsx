@@ -6,6 +6,9 @@ import {
   ChevronUp,
   FileText,
   Info,
+  Pause,
+  Play,
+  RotateCw,
   Square,
   X,
 } from 'lucide-react';
@@ -18,6 +21,10 @@ import {
   getBatchJobItemHref,
   getBatchJobPrimaryTarget,
   getBatchJobResultHref,
+  isBatchJobExecuting,
+  isBatchJobPaused,
+  isBatchJobPausing,
+  isBatchJobQueued,
   isBatchJobRunning,
 } from '../../../lib/toast-stack';
 import type { BatchJob, EmbedJob } from '../../../types/api';
@@ -37,7 +44,6 @@ import {
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
   getToastCardClassName,
-  type ToastCardMode,
   ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
@@ -300,14 +306,19 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
 interface ServerBatchJobToastCardProps {
   job: BatchJob;
   nowMs: number;
-  mode?: ToastCardMode;
   isAdmin: boolean;
   isExpanded: boolean;
   isCancelling: boolean;
+  isPausing?: boolean;
+  isResuming?: boolean;
+  isRetrying?: boolean;
   libraryId?: string | null;
   embedsByBookId?: Record<string, EmbedJob>;
   onToggleExpand: () => void;
   onCancelJob?: (jobId: string) => void;
+  onPauseJob?: (jobId: string) => void;
+  onResumeJob?: (jobId: string) => void;
+  onRetryJob?: (jobId: string) => void;
   onDismiss: (jobId: string) => void;
   onNavigate?: () => void;
 }
@@ -315,14 +326,19 @@ interface ServerBatchJobToastCardProps {
 export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   job,
   nowMs,
-  mode = 'floating',
   isAdmin,
   isExpanded,
   isCancelling,
+  isPausing = false,
+  isResuming = false,
+  isRetrying = false,
   libraryId = null,
   embedsByBookId,
   onToggleExpand,
   onCancelJob,
+  onPauseJob,
+  onResumeJob,
+  onRetryJob,
   onDismiss,
   onNavigate,
 }: ServerBatchJobToastCardProps) {
@@ -367,9 +383,32 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
     };
   }, [job.results, selectedFilter]);
 
+  const isQueued = isBatchJobQueued(job.status);
+  const isPaused = isBatchJobPaused(job.status);
+  const isPausingStatus = isBatchJobPausing(job.status);
+  const isExecuting = isBatchJobExecuting(job.status);
   const isRunning = isBatchJobRunning(job.status);
   const isCancelled = job.status === 'cancelled';
-  const isDone = !isRunning;
+  const isDone = !isRunning && !isPaused;
+  const showPauseButton =
+    Boolean(job.canPause) &&
+    isRunning &&
+    !isPausingStatus &&
+    (isAdmin || Boolean(job.ownerUserId)) &&
+    Boolean(onPauseJob);
+  const showResumeButton =
+    isPaused &&
+    Boolean(job.canResume) &&
+    (isAdmin || Boolean(job.ownerUserId)) &&
+    Boolean(onResumeJob);
+  const showRetryButton =
+    isDone &&
+    Boolean(job.canRetry) &&
+    (job.status === 'failed' ||
+      job.status === 'cancelled' ||
+      (job.status === 'completed' && job.failedCount > 0)) &&
+    (isAdmin || Boolean(job.ownerUserId)) &&
+    Boolean(onRetryJob);
   const entityLabel = getBatchJobEntityLabel(job.kind);
   const currentItemHref = getBatchJobItemHref(job.kind, job.currentBookId, libraryId);
   const primaryTarget = getBatchJobPrimaryTarget(job, libraryId);
@@ -395,7 +434,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
 
   const jobStartedMs = Date.parse(job.startedAt);
   const jobElapsedMs =
-    isRunning && Number.isFinite(jobStartedMs) ? Math.max(0, nowMs - jobStartedMs) : 0;
+    isExecuting && Number.isFinite(jobStartedMs) ? Math.max(0, nowMs - jobStartedMs) : 0;
   const jobElapsedSec = Math.floor(jobElapsedMs / 1000);
   const matchedEmbedStartedMs = matchedBookEmbed ? Date.parse(matchedBookEmbed.startedAt) : NaN;
   const matchedEmbedElapsedSec =
@@ -408,7 +447,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   const matchedEmbedWaitingForStorage =
     matchedEmbedWaitingForFirstByte && matchedEmbedElapsedSec >= EMBED_STORAGE_WAIT_THRESHOLD_SEC;
   const isWaitingForInitialProgress =
-    isRunning &&
+    isExecuting &&
     !isCancelling &&
     (job.kind === 'inbox_scan'
       ? job.totalBooks === 0 && effectivePercent < 10
@@ -418,7 +457,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
           job.completedBooks === 0 &&
           (matchedBookEmbed ? matchedEmbedWaitingForFirstByte : (job.transferredBytes ?? 0) === 0));
   const showItemRate =
-    isRunning &&
+    isExecuting &&
     !isCancelling &&
     !matchedBookEmbed &&
     job.totalBooks > 1 &&
@@ -448,7 +487,26 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
         : jobLabel;
 
   let subtitleText: string;
-  if (isRunning && isCancelling) {
+  if (isQueued) {
+    const waitingLabel = job.stage ?? 'Waiting in queue';
+    const countPart =
+      job.totalBooks > 0
+        ? `${job.totalBooks} ${
+            job.kind === 'match_authors'
+              ? job.totalBooks === 1
+                ? 'author'
+                : 'authors'
+              : job.kind === 'inbox_scan'
+                ? job.totalBooks === 1
+                  ? 'audiobook'
+                  : 'audiobooks'
+                : job.totalBooks === 1
+                  ? 'book'
+                  : 'books'
+          }`
+        : null;
+    subtitleText = countPart ? `${waitingLabel} • ${countPart}` : waitingLabel;
+  } else if (isRunning && isCancelling) {
     subtitleText =
       job.kind === 'backup'
         ? 'Stopping backup…'
@@ -522,7 +580,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   const activeBytesPerSec = matchedBookEmbed
     ? matchedBookEmbed.transferBytesPerSec
     : job.transferBytesPerSec;
-  const liveEtaSec = isRunning
+  const liveEtaSec = isExecuting
     ? (computeByteEtaSec(activeBytesTransferred, activeBytesTotal, activeBytesPerSec) ??
       (job.kind === 'convert' ? computeConvertEtaSec(job.convertTelemetry) : null) ??
       computeItemEtaSec(job.completedBooks, job.totalBooks, jobElapsedMs))
@@ -532,15 +590,17 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
     ? getEmbedStageLabel(matchedBookEmbed.stage, {
         waitingForStorage: matchedEmbedWaitingForStorage,
       })
-    : isRunning
-      ? isCancelling
-        ? 'Stopping…'
-        : (job.stage ?? 'Running')
-      : isCancelled
-        ? 'Cancelled'
-        : job.status === 'failed'
-          ? 'Failed'
-          : 'Completed';
+    : isQueued
+      ? (job.stage ?? 'Queued')
+      : isRunning
+        ? isCancelling
+          ? 'Stopping…'
+          : (job.stage ?? 'Running')
+        : isCancelled
+          ? 'Cancelled'
+          : job.status === 'failed'
+            ? 'Failed'
+            : 'Completed';
   const itemUnitLabel = job.kind === 'match_authors' ? 'Authors' : 'Items';
   const showItemsMetric = job.totalBooks > 0;
   const showTransferMetric =
@@ -558,7 +618,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
           : null;
 
   return (
-    <div className={getToastCardClassName(mode)}>
+    <div className={getToastCardClassName()}>
       <div
         className={`p-2.5 ${canExpand ? 'cursor-pointer transition hover:bg-stone-800/30' : ''}`}
         onClick={
@@ -612,7 +672,12 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {isRunning && (
+            {isQueued && (
+              <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-amber-300">
+                {job.queuePosition ? `Queued #${job.queuePosition}` : 'Queued'}
+              </span>
+            )}
+            {isExecuting && (
               <span className="font-mono text-[11px] font-medium tabular-nums text-stone-300">
                 {matchedBookEmbed ||
                 job.totalBooks > 1 ||
@@ -641,7 +706,37 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                 )}
               </button>
             )}
-            {isRunning && (isAdmin || Boolean(job.ownerUserId)) && onCancelJob && (
+            {showPauseButton && onPauseJob && (
+              <button
+                type="button"
+                disabled={isPausing || isPausingStatus || isCancelling}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPauseJob(job.jobId);
+                }}
+                title={isPausing || isPausingStatus ? `Pausing ${jobLabel}…` : `Pause ${jobLabel}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-amber-500/15 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Pause className="h-2.5 w-2.5 fill-current" />
+                <span>{isPausing || isPausingStatus ? 'Pausing…' : 'Pause'}</span>
+              </button>
+            )}
+            {showResumeButton && onResumeJob && (
+              <button
+                type="button"
+                disabled={isResuming || isCancelling}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onResumeJob(job.jobId);
+                }}
+                title={isResuming ? `Resuming ${jobLabel}…` : `Resume ${jobLabel}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[11px] font-medium text-amber-200 transition hover:border-amber-400/60 hover:bg-amber-500/25 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Play className="h-2.5 w-2.5 fill-current" />
+                <span>{isResuming ? 'Resuming…' : 'Resume'}</span>
+              </button>
+            )}
+            {(isRunning || isPaused) && (isAdmin || Boolean(job.ownerUserId)) && onCancelJob && (
               <button
                 type="button"
                 disabled={isCancelling}
@@ -654,6 +749,27 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
               >
                 <Square className="h-2.5 w-2.5 fill-current" />
                 <span>{isCancelling ? 'Stopping…' : 'Cancel'}</span>
+              </button>
+            )}
+            {showRetryButton && onRetryJob && (
+              <button
+                type="button"
+                disabled={isRetrying}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRetryJob(job.jobId);
+                }}
+                title={
+                  isRetrying
+                    ? `Retrying ${jobLabel}…`
+                    : job.status === 'completed' && job.failedCount > 0
+                      ? `Retry failed items in ${jobLabel}`
+                      : `Retry ${jobLabel}`
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:bg-amber-500/15 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <RotateCw className={`h-3 w-3 ${isRetrying ? 'animate-spin' : ''}`} />
+                <span>{isRetrying ? 'Retrying…' : 'Retry'}</span>
               </button>
             )}
             {isDone && (
@@ -696,7 +812,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
             );
           })()}
 
-        {isRunning &&
+        {isExecuting &&
           !isCancelling &&
           !matchedBookEmbed &&
           (() => {

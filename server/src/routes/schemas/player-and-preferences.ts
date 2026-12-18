@@ -324,6 +324,13 @@ export const SurfaceEffectPresetSchema = z
 export const ChameleonModeSchema = z.enum(['off', 'accent', 'full']).openapi('ChameleonMode');
 
 export const ChromeStylePresetSchema = z.enum(['glass', 'classic']).openapi('ChromeStylePreset');
+export const FloatingMobileChromeShapeSchema = z
+  .enum(['pill', 'squircle'])
+  .openapi('FloatingMobileChromeShape');
+
+export const SectionChromeStyleSchema = z.enum(['glass', 'classic', 'solid']);
+export const HeaderBackdropModeSchema = z.enum(['translucent', 'solid', 'hidden']);
+export const BarBackdropModeSchema = z.enum(['translucent', 'solid']);
 
 export const ThemeStyleSchema = z
   .object({
@@ -339,12 +346,51 @@ export const ThemeStyleSchema = z
     pageAmbientSize: z.number().int().min(50).max(180).optional(),
     pageAmbientPosition: z.number().int().min(-100).max(100).optional(),
     chromeStyle: ChromeStylePresetSchema.optional(),
+    headerChromeStyle: SectionChromeStyleSchema.optional(),
+    playerChromeStyle: SectionChromeStyleSchema.optional(),
+    bottomChromeStyle: SectionChromeStyleSchema.optional(),
+    classicTopHeaderBackdrop: HeaderBackdropModeSchema.optional(),
+    classicTopHeaderBorder: z.boolean().optional(),
+    classicStickyHeaderBackdrop: HeaderBackdropModeSchema.optional(),
+    classicStickyHeaderBorder: z.boolean().optional(),
+    classicStickyHeaderShadow: z.boolean().optional(),
+    classicPlayerBackdrop: BarBackdropModeSchema.optional(),
+    playerShadow: z.boolean().optional(),
+    classicBottomBackdrop: BarBackdropModeSchema.optional(),
+    classicDesktopNavBackdrop: HeaderBackdropModeSchema.optional(),
+    classicDesktopNavBorder: z.boolean().optional(),
+    classicDesktopNavShadow: z.boolean().optional(),
     headerGlassOpacity: z.number().int().min(0).max(100).optional(),
-    headerGlassBlur: z.number().int().min(0).max(32).optional(),
+    headerGlassBlur: z.number().int().min(0).max(56).optional(),
     headerGlassBorder: z.number().int().min(0).max(100).optional(),
     headerGlassSheen: z.number().int().min(0).max(150).optional(),
-    headerGlassSaturation: z.number().int().min(100).max(240).optional(),
+    headerGlassSaturation: z.number().int().min(40).max(240).optional(),
+    headerGlassFrost: z.number().int().min(0).max(100).optional(),
+    headerGlassNoise: z.number().int().min(0).max(100).optional(),
+    headerGlassBrightness: z.number().int().min(70).max(130).optional(),
+    headerGlassContrast: z.number().int().min(60).max(120).optional(),
     headerGlassPill: z.boolean().optional(),
+    bottomGlassOpacity: z.number().int().min(0).max(100).optional(),
+    bottomGlassBlur: z.number().int().min(0).max(56).optional(),
+    bottomGlassBorder: z.number().int().min(0).max(100).optional(),
+    bottomGlassSheen: z.number().int().min(0).max(150).optional(),
+    bottomGlassSaturation: z.number().int().min(40).max(240).optional(),
+    bottomGlassFrost: z.number().int().min(0).max(100).optional(),
+    bottomGlassNoise: z.number().int().min(0).max(100).optional(),
+    bottomGlassBrightness: z.number().int().min(70).max(130).optional(),
+    bottomGlassContrast: z.number().int().min(60).max(120).optional(),
+    playerGlassOpacity: z.number().int().min(0).max(100).optional(),
+    playerGlassBlur: z.number().int().min(0).max(56).optional(),
+    playerGlassBorder: z.number().int().min(0).max(100).optional(),
+    playerGlassSheen: z.number().int().min(0).max(150).optional(),
+    playerGlassSaturation: z.number().int().min(40).max(240).optional(),
+    playerGlassFrost: z.number().int().min(0).max(100).optional(),
+    playerGlassNoise: z.number().int().min(0).max(100).optional(),
+    playerGlassBrightness: z.number().int().min(70).max(130).optional(),
+    playerGlassContrast: z.number().int().min(60).max(120).optional(),
+    floatingMobileChrome: z.boolean().optional(),
+    floatingMobileChromeShape: FloatingMobileChromeShapeSchema.optional(),
+    floatingMobileChromeCompact: z.boolean().optional(),
     surfaceEffect: SurfaceEffectPresetSchema.optional(),
     surfaceEffectStrength: z.number().int().min(0).max(150).optional(),
     chameleonMode: ChameleonModeSchema.optional(),

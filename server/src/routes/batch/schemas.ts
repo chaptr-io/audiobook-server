@@ -73,6 +73,15 @@ export const BatchEmbedBodySchema = z
 
 export const QuickMatchOverwriteFieldSchema = z.enum(QUICK_MATCH_OVERWRITE_FIELDS);
 
+export const BatchManualMatchBodySchema = z
+  .object({
+    bookIds: BatchBookIdsSchema,
+    action: z.enum(['mark', 'clear']),
+    includeProviderMatched: z.boolean().optional().default(false),
+    writeSidecar: z.boolean().optional().default(true),
+  })
+  .openapi('BatchManualMatchRequest');
+
 export const BatchQuickMatchBodySchema = z
   .object({
     bookIds: BatchBookIdsSchema,
@@ -161,6 +170,40 @@ export const batchProgressRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+export const batchManualMatchRoute = createRoute({
+  method: 'post',
+  path: '/manual-match',
+  tags: ['Batch Operations'],
+  summary: 'Mark multiple audiobooks as manually verified or clear their match status (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchManualMatchBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Updated match status for selected audiobooks',
+      content: {
+        'application/json': {
+          schema: z.object({
+            updatedCount: z.number().int().nonnegative(),
+            skippedCount: z.number().int().nonnegative(),
+            sidecarsWritten: z.number().int().nonnegative(),
+            items: z.array(BookSummarySchema),
+          }),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -506,7 +549,7 @@ export const listBatchJobsRoute = createRoute({
   method: 'get',
   path: '/jobs',
   tags: ['Batch Operations'],
-  summary: 'List active and recent batch jobs (admin only)',
+  summary: 'List active and recent batch jobs',
   security: [{ BearerAuth: [] }],
   responses: {
     200: {
@@ -515,6 +558,7 @@ export const listBatchJobsRoute = createRoute({
         'application/json': {
           schema: z.object({
             items: z.array(BatchJobSchema),
+            dismissedJobIds: z.array(z.string()),
           }),
         },
       },
@@ -595,5 +639,187 @@ export const cancelBatchJobRoute = createRoute({
         },
       },
     },
+  },
+});
+
+export const pauseBatchJobRoute = createRoute({
+  method: 'post',
+  path: '/jobs/{jobId}/pause',
+  tags: ['Batch Operations'],
+  summary: 'Pause a running or queued batch job at the next item boundary',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      jobId: z.string().uuid(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Batch job paused',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    202: {
+      description: 'Batch job pause requested and waiting for current item to finish',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Batch job not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Batch job cannot be paused',
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+            job: BatchJobSchema,
+          }),
+        },
+      },
+    },
+  },
+});
+
+export const resumeBatchJobRoute = createRoute({
+  method: 'post',
+  path: '/jobs/{jobId}/resume',
+  tags: ['Batch Operations'],
+  summary: 'Resume a paused batch job',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      jobId: z.string().uuid(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Batch job resumed (running or queued)',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Batch job not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Batch job cannot be resumed',
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+            job: BatchJobSchema,
+          }),
+        },
+      },
+    },
+  },
+});
+
+export const retryBatchJobRoute = createRoute({
+  method: 'post',
+  path: '/jobs/{jobId}/retry',
+  tags: ['Batch Operations'],
+  summary: 'Retry a cancelled, failed, or partially failed batch job',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      jobId: z.string().uuid(),
+    }),
+  },
+  responses: {
+    202: {
+      description: 'Retried batch job queued or started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Forbidden',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Batch job not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Batch job cannot be retried',
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+            job: BatchJobSchema.optional(),
+          }),
+        },
+      },
+    },
+  },
+});
+
+export const dismissBatchJobRoute = createRoute({
+  method: 'post',
+  path: '/jobs/{jobId}/dismiss',
+  tags: ['Batch Operations'],
+  summary: 'Dismiss a finished batch job for the current user (synced across devices)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      jobId: z.string().min(1),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Batch job dismissed',
+      content: {
+        'application/json': {
+          schema: z.object({
+            dismissed: z.literal(true),
+            jobId: z.string(),
+          }),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+    409: {
+      description: 'Cannot dismiss a running batch job',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const dismissFinishedBatchJobsRoute = createRoute({
+  method: 'post',
+  path: '/jobs/dismiss-finished',
+  tags: ['Batch Operations'],
+  summary: 'Dismiss finished batch jobs for the current user (synced across devices)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z
+            .object({
+              jobIds: z.array(z.string().min(1)).max(100).optional(),
+            })
+            .optional(),
+        },
+      },
+      required: false,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Finished batch jobs dismissed',
+      content: {
+        'application/json': {
+          schema: z.object({
+            dismissedJobIds: z.array(z.string()),
+          }),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
   },
 });

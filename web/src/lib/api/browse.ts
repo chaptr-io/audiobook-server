@@ -130,6 +130,12 @@ export const browseApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),
+  batchMergeAuthors: (merges: Array<{ targetAuthorId: string; sourceAuthorIds: string[] }>) =>
+    apiRequest<BatchJob>('/api/authors/merge/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ merges }),
+    }),
   normalizeAuthorRoles: (options?: { dryRun?: boolean; removeTranslators?: boolean }) =>
     apiRequest<{
       dryRun: boolean;
@@ -161,6 +167,12 @@ export const browseApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
+    }),
+  batchMergeNarrators: (merges: Array<{ targetNarratorId: string; sourceNarratorIds: string[] }>) =>
+    apiRequest<BatchJob>('/api/narrators/merge/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ merges }),
     }),
   updateAuthor: (id: string, data: { name?: string; bio?: string | null }) =>
     apiRequest<{

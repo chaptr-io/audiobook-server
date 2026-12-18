@@ -21,7 +21,6 @@ import {
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
   getToastCardClassName,
-  type ToastCardMode,
   ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
@@ -29,7 +28,6 @@ type DownloadItemFilter = 'all' | 'active' | 'downloaded' | 'failed';
 
 interface DownloadQueueToastCardProps {
   downloadSummary: DownloadToastSummary;
-  mode?: ToastCardMode;
   isExpanded: boolean;
   onToggleExpand: () => void;
   onCollapse: () => void;
@@ -42,7 +40,6 @@ interface DownloadQueueToastCardProps {
 
 export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
   downloadSummary: baseDownloadSummary,
-  mode = 'floating',
   isExpanded,
   onToggleExpand,
   onCollapse,
@@ -113,7 +110,7 @@ export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
       : 'Ready for offline playback';
 
   return (
-    <div className={getToastCardClassName(mode)}>
+    <div className={getToastCardClassName()}>
       <div
         className="cursor-pointer p-2.5 transition hover:bg-stone-800/30"
         onClick={(e) => {

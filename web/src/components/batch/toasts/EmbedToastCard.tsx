@@ -7,6 +7,7 @@ import {
   ChevronUp,
   FileAudio,
   Loader2,
+  RotateCw,
   Square,
   X,
 } from 'lucide-react';
@@ -26,19 +27,19 @@ import {
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
   getToastCardClassName,
-  type ToastCardMode,
   ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
 interface EmbedToastCardProps {
   embed: EmbedJob;
   nowMs: number;
-  mode?: ToastCardMode;
   isAdmin: boolean;
   isExpanded: boolean;
   isCancelling: boolean;
+  isRetrying?: boolean;
   onToggleExpand: () => void;
   onCancelEmbed?: (bookId: string) => void;
+  onRetryEmbed?: (embed: EmbedJob) => void;
   onDismissEmbed?: (jobId: string) => void;
   onNavigate?: () => void;
 }
@@ -46,12 +47,13 @@ interface EmbedToastCardProps {
 export const EmbedToastCard = memo(function EmbedToastCard({
   embed,
   nowMs,
-  mode = 'floating',
   isAdmin,
   isExpanded,
   isCancelling,
+  isRetrying = false,
   onToggleExpand,
   onCancelEmbed,
+  onRetryEmbed,
   onDismissEmbed,
   onNavigate,
 }: EmbedToastCardProps) {
@@ -89,7 +91,7 @@ export const EmbedToastCard = memo(function EmbedToastCard({
         }`;
 
   return (
-    <div className={getToastCardClassName(mode)}>
+    <div className={getToastCardClassName()}>
       <div
         className="cursor-pointer p-2.5 transition hover:bg-stone-800/30"
         onClick={(e) => {
@@ -162,6 +164,21 @@ export const EmbedToastCard = memo(function EmbedToastCard({
               >
                 <Square className="h-2.5 w-2.5 fill-current" />
                 <span>{isCancelling ? 'Stopping…' : 'Cancel'}</span>
+              </button>
+            )}
+            {(isCancelled || isFailed) && isAdmin && onRetryEmbed && (
+              <button
+                type="button"
+                disabled={isRetrying}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRetryEmbed(embed);
+                }}
+                title={isRetrying ? 'Retrying embed…' : 'Retry embed'}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:bg-amber-500/15 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <RotateCw className={`h-3 w-3 ${isRetrying ? 'animate-spin' : ''}`} />
+                <span>{isRetrying ? 'Retrying…' : 'Retry'}</span>
               </button>
             )}
             {!isRunning && onDismissEmbed && (

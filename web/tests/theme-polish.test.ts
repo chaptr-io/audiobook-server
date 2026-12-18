@@ -106,4 +106,43 @@ describe('light-mode CSS semantic tokens and theme regression guards', () => {
     expect(scanModal).not.toContain('slate-900');
     expect(scanModal).not.toContain('indigo-600');
   });
+
+  test('index.css places -webkit-backdrop-filter before standard backdrop-filter so LightningCSS keeps standard backdrop-filter in production builds', () => {
+    const css = readWebSrc('index.css');
+    expect(css).not.toMatch(/(?<!-)backdrop-filter:[^;]+;\s*-webkit-backdrop-filter:/);
+  });
+
+  test('index.css defines Prominent Tinted Glass CTA tokens for dark and light modes and excludes non-CTA roles', () => {
+    const css = readWebSrc('index.css');
+    const lightBlockMatch = css.match(/html\.light\s*\{([\s\S]*?)\n\}/);
+    expect(lightBlockMatch).not.toBeNull();
+    const lightBlock = lightBlockMatch![1]!;
+
+    for (const token of [
+      '--glass-cta-fill-alpha',
+      '--glass-cta-hover-alpha',
+      '--glass-cta-rim-top-alpha',
+      '--glass-cta-glow-alpha',
+    ]) {
+      expect(css).toContain(token);
+      expect(lightBlock).toContain(token);
+    }
+
+    expect(css).toContain('html:not([data-chrome-style="classic"]) :is(button, a).bg-amber-500');
+    expect(css).toContain('[role="switch"]');
+    expect(css).toContain('html[data-shadows="none"]:not([data-chrome-style="classic"])');
+  });
+
+  test('index.css does not override position on fixed/absolute glass surfaces like native-chrome-glass-backdrop', () => {
+    const css = readWebSrc('index.css');
+    const positionRelativeRules = css.matchAll(
+      /([^{}]+)\{[^}]*\bposition\s*:\s*relative\b[^}]*\}/g
+    );
+    for (const match of positionRelativeRules) {
+      const selector = match[1] ?? '';
+      expect(selector).not.toContain('.native-chrome-glass-backdrop');
+      expect(selector).not.toContain('.ambient-glass-bar');
+      expect(selector).not.toContain('.ambient-glass-popover');
+    }
+  });
 });

@@ -42,6 +42,16 @@ const CATEGORY_SHORT_LABELS: Record<string, string> = {
   playbackHistory: 'History',
   collections: 'Collections',
   notes: 'Notes',
+  archivedUserData: 'Archived',
+  hardcoverMappings: 'Hardcover',
+  missingAndUpcoming: 'Missing/Upcoming',
+  ratings: 'Ratings',
+  loudness: 'Loudness',
+  bookMetadata: 'Metadata',
+  chapters: 'Chapters',
+  bookCovers: 'Covers',
+  authorSeriesProfiles: 'Profiles',
+  serverConfig: 'Server Config',
 };
 
 interface SyncChangeItem {

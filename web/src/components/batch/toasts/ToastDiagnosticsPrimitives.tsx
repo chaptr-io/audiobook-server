@@ -3,12 +3,8 @@ import type { ReactNode } from 'react';
 import { formatClock } from '../../../lib/format';
 import type { BatchConvertTelemetry } from '../../../types/api';
 
-export type ToastCardMode = 'floating' | 'tray';
-
-export function getToastCardClassName(mode: ToastCardMode = 'floating'): string {
-  return mode === 'tray'
-    ? 'overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95'
-    : 'overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl';
+export function getToastCardClassName(): string {
+  return 'overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95';
 }
 
 export function formatDurationMs(ms: number): string {

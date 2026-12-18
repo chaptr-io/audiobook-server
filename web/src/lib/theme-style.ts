@@ -14,6 +14,178 @@ export type SurfaceEffectPreset =
 export type ResolvedSurfaceEffect = Exclude<SurfaceEffectPreset, 'auto'>;
 export type ChameleonMode = 'off' | 'accent' | 'full';
 export type ChromeStylePreset = 'glass' | 'classic';
+export type FloatingMobileChromeShape = 'pill' | 'squircle';
+export type GlassFinishPresetId = 'liquid' | 'frosted' | 'smoked' | 'clear';
+
+export interface GlassSlidersConfig {
+  opacity: number;
+  blur: number;
+  border: number;
+  sheen: number;
+  saturation: number;
+  frost: number;
+  noise: number;
+  brightness: number;
+  contrast: number;
+}
+
+export interface GlassFinishPreset {
+  id: GlassFinishPresetId;
+  label: string;
+  hint: string;
+  header: GlassSlidersConfig;
+  surface: GlassSlidersConfig;
+}
+
+export const GLASS_FINISH_PRESETS: ReadonlyArray<GlassFinishPreset> = [
+  {
+    id: 'liquid',
+    label: 'Liquid',
+    hint: 'Glossy, vivid Apple Liquid Glass with crisp specular sheen',
+    header: {
+      opacity: 18,
+      blur: 16,
+      border: 26,
+      sheen: 100,
+      saturation: 180,
+      frost: 0,
+      noise: 0,
+      brightness: 100,
+      contrast: 100,
+    },
+    surface: {
+      opacity: 52,
+      blur: 22,
+      border: 32,
+      sheen: 100,
+      saturation: 180,
+      frost: 0,
+      noise: 0,
+      brightness: 100,
+      contrast: 100,
+    },
+  },
+  {
+    id: 'frosted',
+    label: 'Frosted',
+    hint: 'Milky etched glass with heavy blur, micro-grain, and soft contrast',
+    header: {
+      opacity: 36,
+      blur: 36,
+      border: 34,
+      sheen: 45,
+      saturation: 80,
+      frost: 28,
+      noise: 45,
+      brightness: 110,
+      contrast: 85,
+    },
+    surface: {
+      opacity: 58,
+      blur: 42,
+      border: 38,
+      sheen: 45,
+      saturation: 80,
+      frost: 30,
+      noise: 50,
+      brightness: 110,
+      contrast: 85,
+    },
+  },
+  {
+    id: 'smoked',
+    label: 'Smoked',
+    hint: 'Darkened tinted glass with subdued highlights and soft grain',
+    header: {
+      opacity: 56,
+      blur: 28,
+      border: 22,
+      sheen: 35,
+      saturation: 90,
+      frost: 0,
+      noise: 20,
+      brightness: 80,
+      contrast: 95,
+    },
+    surface: {
+      opacity: 72,
+      blur: 32,
+      border: 26,
+      sheen: 35,
+      saturation: 90,
+      frost: 0,
+      noise: 25,
+      brightness: 80,
+      contrast: 95,
+    },
+  },
+  {
+    id: 'clear',
+    label: 'Clear',
+    hint: 'Minimal ultra-transparent glass with crisp edges',
+    header: {
+      opacity: 8,
+      blur: 10,
+      border: 36,
+      sheen: 120,
+      saturation: 140,
+      frost: 0,
+      noise: 0,
+      brightness: 100,
+      contrast: 100,
+    },
+    surface: {
+      opacity: 20,
+      blur: 12,
+      border: 38,
+      sheen: 120,
+      saturation: 140,
+      frost: 0,
+      noise: 0,
+      brightness: 100,
+      contrast: 100,
+    },
+  },
+];
+
+export function matchGlassFinishPreset(
+  values: GlassSlidersConfig,
+  scope: 'header' | 'surface'
+): GlassFinishPresetId | null {
+  for (const preset of GLASS_FINISH_PRESETS) {
+    const target = scope === 'header' ? preset.header : preset.surface;
+    if (
+      values.opacity === target.opacity &&
+      values.blur === target.blur &&
+      values.border === target.border &&
+      values.sheen === target.sheen &&
+      values.saturation === target.saturation &&
+      values.frost === target.frost &&
+      values.noise === target.noise &&
+      values.brightness === target.brightness &&
+      values.contrast === target.contrast
+    ) {
+      return preset.id;
+    }
+  }
+  return null;
+}
+
+export type SectionChromeStyle = 'glass' | 'classic';
+export type HeaderBackdropMode = 'translucent' | 'solid' | 'hidden';
+export type BarBackdropMode = 'translucent' | 'solid';
+
+function isValidSectionChromeStyle(value: unknown): value is SectionChromeStyle {
+  return value === 'glass' || value === 'classic';
+}
+
+function isValidHeaderBackdropMode(value: unknown): value is HeaderBackdropMode {
+  return value === 'translucent' || value === 'solid' || value === 'hidden';
+}
+
+function isValidBarBackdropMode(value: unknown): value is BarBackdropMode {
+  return value === 'translucent' || value === 'solid';
+}
 
 export interface ThemeStyleSettings {
   borders: BorderStylePreset;
@@ -28,12 +200,51 @@ export interface ThemeStyleSettings {
   pageAmbientSize: number;
   pageAmbientPosition: number;
   chromeStyle: ChromeStylePreset;
+  headerChromeStyle: SectionChromeStyle;
+  playerChromeStyle: SectionChromeStyle;
+  bottomChromeStyle: SectionChromeStyle;
+  classicTopHeaderBackdrop: HeaderBackdropMode;
+  classicTopHeaderBorder: boolean;
+  classicStickyHeaderBackdrop: HeaderBackdropMode;
+  classicStickyHeaderBorder: boolean;
+  classicStickyHeaderShadow: boolean;
+  classicPlayerBackdrop: BarBackdropMode;
+  playerShadow: boolean;
+  classicBottomBackdrop: BarBackdropMode;
+  classicDesktopNavBackdrop: HeaderBackdropMode;
+  classicDesktopNavBorder: boolean;
+  classicDesktopNavShadow: boolean;
   headerGlassOpacity: number;
   headerGlassBlur: number;
   headerGlassBorder: number;
   headerGlassSheen: number;
   headerGlassSaturation: number;
+  headerGlassFrost: number;
+  headerGlassNoise: number;
+  headerGlassBrightness: number;
+  headerGlassContrast: number;
   headerGlassPill: boolean;
+  bottomGlassOpacity: number;
+  bottomGlassBlur: number;
+  bottomGlassBorder: number;
+  bottomGlassSheen: number;
+  bottomGlassSaturation: number;
+  bottomGlassFrost: number;
+  bottomGlassNoise: number;
+  bottomGlassBrightness: number;
+  bottomGlassContrast: number;
+  playerGlassOpacity: number;
+  playerGlassBlur: number;
+  playerGlassBorder: number;
+  playerGlassSheen: number;
+  playerGlassSaturation: number;
+  playerGlassFrost: number;
+  playerGlassNoise: number;
+  playerGlassBrightness: number;
+  playerGlassContrast: number;
+  floatingMobileChrome: boolean;
+  floatingMobileChromeShape: FloatingMobileChromeShape;
+  floatingMobileChromeCompact: boolean;
   surfaceEffect: SurfaceEffectPreset;
   surfaceEffectStrength: number;
   chameleonMode: ChameleonMode;
@@ -61,12 +272,51 @@ export const DEFAULT_THEME_STYLE: ThemeStyleSettings = {
   pageAmbientSize: 100,
   pageAmbientPosition: 0,
   chromeStyle: 'glass',
+  headerChromeStyle: 'glass',
+  playerChromeStyle: 'glass',
+  bottomChromeStyle: 'glass',
+  classicTopHeaderBackdrop: 'translucent',
+  classicTopHeaderBorder: true,
+  classicStickyHeaderBackdrop: 'translucent',
+  classicStickyHeaderBorder: true,
+  classicStickyHeaderShadow: true,
+  classicPlayerBackdrop: 'translucent',
+  playerShadow: true,
+  classicBottomBackdrop: 'translucent',
+  classicDesktopNavBackdrop: 'hidden',
+  classicDesktopNavBorder: true,
+  classicDesktopNavShadow: false,
   headerGlassOpacity: 18,
   headerGlassBlur: 16,
   headerGlassBorder: 26,
   headerGlassSheen: 100,
   headerGlassSaturation: 180,
+  headerGlassFrost: 0,
+  headerGlassNoise: 0,
+  headerGlassBrightness: 100,
+  headerGlassContrast: 100,
   headerGlassPill: true,
+  bottomGlassOpacity: 52,
+  bottomGlassBlur: 22,
+  bottomGlassBorder: 32,
+  bottomGlassSheen: 100,
+  bottomGlassSaturation: 180,
+  bottomGlassFrost: 0,
+  bottomGlassNoise: 0,
+  bottomGlassBrightness: 100,
+  bottomGlassContrast: 100,
+  playerGlassOpacity: 52,
+  playerGlassBlur: 22,
+  playerGlassBorder: 32,
+  playerGlassSheen: 100,
+  playerGlassSaturation: 180,
+  playerGlassFrost: 0,
+  playerGlassNoise: 0,
+  playerGlassBrightness: 100,
+  playerGlassContrast: 100,
+  floatingMobileChrome: false,
+  floatingMobileChromeShape: 'pill',
+  floatingMobileChromeCompact: false,
   surfaceEffect: 'auto',
   surfaceEffectStrength: 100,
   chameleonMode: 'off',
@@ -124,6 +374,12 @@ export function isValidChameleonMode(value: unknown): value is ChameleonMode {
 
 export function isValidChromeStylePreset(value: unknown): value is ChromeStylePreset {
   return value === 'glass' || value === 'classic';
+}
+
+export function isValidFloatingMobileChromeShape(
+  value: unknown
+): value is FloatingMobileChromeShape {
+  return value === 'pill' || value === 'squircle';
 }
 
 export function normalizeShadowTint(value: unknown): ShadowTintMode | undefined {
@@ -187,11 +443,69 @@ export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | 
   if (isValidChromeStylePreset(obj.chromeStyle)) {
     out.chromeStyle = obj.chromeStyle;
   }
+  if (obj.headerChromeStyle === 'solid') {
+    out.headerChromeStyle = 'classic';
+    out.classicTopHeaderBackdrop = 'solid';
+    out.classicStickyHeaderBackdrop = 'solid';
+  } else if (isValidSectionChromeStyle(obj.headerChromeStyle)) {
+    out.headerChromeStyle = obj.headerChromeStyle;
+  } else if (out.chromeStyle === 'classic') {
+    out.headerChromeStyle = 'classic';
+  }
+  if (obj.playerChromeStyle === 'solid') {
+    out.playerChromeStyle = 'classic';
+    out.classicPlayerBackdrop = 'solid';
+  } else if (isValidSectionChromeStyle(obj.playerChromeStyle)) {
+    out.playerChromeStyle = obj.playerChromeStyle;
+  } else if (out.chromeStyle === 'classic') {
+    out.playerChromeStyle = 'classic';
+  }
+  if (obj.bottomChromeStyle === 'solid') {
+    out.bottomChromeStyle = 'classic';
+    out.classicBottomBackdrop = 'solid';
+  } else if (isValidSectionChromeStyle(obj.bottomChromeStyle)) {
+    out.bottomChromeStyle = obj.bottomChromeStyle;
+  } else if (out.chromeStyle === 'classic') {
+    out.bottomChromeStyle = 'classic';
+  }
+  if (isValidHeaderBackdropMode(obj.classicTopHeaderBackdrop)) {
+    out.classicTopHeaderBackdrop = obj.classicTopHeaderBackdrop;
+  }
+  if (typeof obj.classicTopHeaderBorder === 'boolean') {
+    out.classicTopHeaderBorder = obj.classicTopHeaderBorder;
+  }
+  if (isValidHeaderBackdropMode(obj.classicStickyHeaderBackdrop)) {
+    out.classicStickyHeaderBackdrop = obj.classicStickyHeaderBackdrop;
+  }
+  if (typeof obj.classicStickyHeaderBorder === 'boolean') {
+    out.classicStickyHeaderBorder = obj.classicStickyHeaderBorder;
+  }
+  if (typeof obj.classicStickyHeaderShadow === 'boolean') {
+    out.classicStickyHeaderShadow = obj.classicStickyHeaderShadow;
+  }
+  if (isValidBarBackdropMode(obj.classicPlayerBackdrop)) {
+    out.classicPlayerBackdrop = obj.classicPlayerBackdrop;
+  }
+  if (typeof obj.playerShadow === 'boolean') {
+    out.playerShadow = obj.playerShadow;
+  }
+  if (isValidBarBackdropMode(obj.classicBottomBackdrop)) {
+    out.classicBottomBackdrop = obj.classicBottomBackdrop;
+  }
+  if (isValidHeaderBackdropMode(obj.classicDesktopNavBackdrop)) {
+    out.classicDesktopNavBackdrop = obj.classicDesktopNavBackdrop;
+  }
+  if (typeof obj.classicDesktopNavBorder === 'boolean') {
+    out.classicDesktopNavBorder = obj.classicDesktopNavBorder;
+  }
+  if (typeof obj.classicDesktopNavShadow === 'boolean') {
+    out.classicDesktopNavShadow = obj.classicDesktopNavShadow;
+  }
   if (typeof obj.headerGlassOpacity === 'number' && Number.isFinite(obj.headerGlassOpacity)) {
     out.headerGlassOpacity = Math.max(0, Math.min(100, Math.round(obj.headerGlassOpacity)));
   }
   if (typeof obj.headerGlassBlur === 'number' && Number.isFinite(obj.headerGlassBlur)) {
-    out.headerGlassBlur = Math.max(0, Math.min(32, Math.round(obj.headerGlassBlur)));
+    out.headerGlassBlur = Math.max(0, Math.min(56, Math.round(obj.headerGlassBlur)));
   }
   if (typeof obj.headerGlassBorder === 'number' && Number.isFinite(obj.headerGlassBorder)) {
     out.headerGlassBorder = Math.max(0, Math.min(100, Math.round(obj.headerGlassBorder)));
@@ -200,10 +514,103 @@ export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | 
     out.headerGlassSheen = Math.max(0, Math.min(150, Math.round(obj.headerGlassSheen)));
   }
   if (typeof obj.headerGlassSaturation === 'number' && Number.isFinite(obj.headerGlassSaturation)) {
-    out.headerGlassSaturation = Math.max(100, Math.min(240, Math.round(obj.headerGlassSaturation)));
+    out.headerGlassSaturation = Math.max(40, Math.min(240, Math.round(obj.headerGlassSaturation)));
+  }
+  if (typeof obj.headerGlassFrost === 'number' && Number.isFinite(obj.headerGlassFrost)) {
+    out.headerGlassFrost = Math.max(0, Math.min(100, Math.round(obj.headerGlassFrost)));
+  }
+  if (typeof obj.headerGlassNoise === 'number' && Number.isFinite(obj.headerGlassNoise)) {
+    out.headerGlassNoise = Math.max(0, Math.min(100, Math.round(obj.headerGlassNoise)));
+  }
+  if (typeof obj.headerGlassBrightness === 'number' && Number.isFinite(obj.headerGlassBrightness)) {
+    out.headerGlassBrightness = Math.max(70, Math.min(130, Math.round(obj.headerGlassBrightness)));
+  }
+  if (typeof obj.headerGlassContrast === 'number' && Number.isFinite(obj.headerGlassContrast)) {
+    out.headerGlassContrast = Math.max(60, Math.min(120, Math.round(obj.headerGlassContrast)));
   }
   if (typeof obj.headerGlassPill === 'boolean') {
     out.headerGlassPill = obj.headerGlassPill;
+  }
+  if (typeof obj.bottomGlassOpacity === 'number' && Number.isFinite(obj.bottomGlassOpacity)) {
+    out.bottomGlassOpacity = Math.max(0, Math.min(100, Math.round(obj.bottomGlassOpacity)));
+  }
+  if (typeof obj.bottomGlassBlur === 'number' && Number.isFinite(obj.bottomGlassBlur)) {
+    out.bottomGlassBlur = Math.max(0, Math.min(56, Math.round(obj.bottomGlassBlur)));
+  }
+  if (typeof obj.bottomGlassBorder === 'number' && Number.isFinite(obj.bottomGlassBorder)) {
+    out.bottomGlassBorder = Math.max(0, Math.min(100, Math.round(obj.bottomGlassBorder)));
+  }
+  if (typeof obj.bottomGlassSheen === 'number' && Number.isFinite(obj.bottomGlassSheen)) {
+    out.bottomGlassSheen = Math.max(0, Math.min(150, Math.round(obj.bottomGlassSheen)));
+  }
+  if (typeof obj.bottomGlassSaturation === 'number' && Number.isFinite(obj.bottomGlassSaturation)) {
+    out.bottomGlassSaturation = Math.max(40, Math.min(240, Math.round(obj.bottomGlassSaturation)));
+  }
+  if (typeof obj.bottomGlassFrost === 'number' && Number.isFinite(obj.bottomGlassFrost)) {
+    out.bottomGlassFrost = Math.max(0, Math.min(100, Math.round(obj.bottomGlassFrost)));
+  }
+  if (typeof obj.bottomGlassNoise === 'number' && Number.isFinite(obj.bottomGlassNoise)) {
+    out.bottomGlassNoise = Math.max(0, Math.min(100, Math.round(obj.bottomGlassNoise)));
+  }
+  if (typeof obj.bottomGlassBrightness === 'number' && Number.isFinite(obj.bottomGlassBrightness)) {
+    out.bottomGlassBrightness = Math.max(70, Math.min(130, Math.round(obj.bottomGlassBrightness)));
+  }
+  if (typeof obj.bottomGlassContrast === 'number' && Number.isFinite(obj.bottomGlassContrast)) {
+    out.bottomGlassContrast = Math.max(60, Math.min(120, Math.round(obj.bottomGlassContrast)));
+  }
+  if (typeof obj.playerGlassOpacity === 'number' && Number.isFinite(obj.playerGlassOpacity)) {
+    out.playerGlassOpacity = Math.max(0, Math.min(100, Math.round(obj.playerGlassOpacity)));
+  } else if (out.bottomGlassOpacity !== undefined) {
+    out.playerGlassOpacity = out.bottomGlassOpacity;
+  }
+  if (typeof obj.playerGlassBlur === 'number' && Number.isFinite(obj.playerGlassBlur)) {
+    out.playerGlassBlur = Math.max(0, Math.min(56, Math.round(obj.playerGlassBlur)));
+  } else if (out.bottomGlassBlur !== undefined) {
+    out.playerGlassBlur = out.bottomGlassBlur;
+  }
+  if (typeof obj.playerGlassBorder === 'number' && Number.isFinite(obj.playerGlassBorder)) {
+    out.playerGlassBorder = Math.max(0, Math.min(100, Math.round(obj.playerGlassBorder)));
+  } else if (out.bottomGlassBorder !== undefined) {
+    out.playerGlassBorder = out.bottomGlassBorder;
+  }
+  if (typeof obj.playerGlassSheen === 'number' && Number.isFinite(obj.playerGlassSheen)) {
+    out.playerGlassSheen = Math.max(0, Math.min(150, Math.round(obj.playerGlassSheen)));
+  } else if (out.bottomGlassSheen !== undefined) {
+    out.playerGlassSheen = out.bottomGlassSheen;
+  }
+  if (typeof obj.playerGlassSaturation === 'number' && Number.isFinite(obj.playerGlassSaturation)) {
+    out.playerGlassSaturation = Math.max(40, Math.min(240, Math.round(obj.playerGlassSaturation)));
+  } else if (out.bottomGlassSaturation !== undefined) {
+    out.playerGlassSaturation = out.bottomGlassSaturation;
+  }
+  if (typeof obj.playerGlassFrost === 'number' && Number.isFinite(obj.playerGlassFrost)) {
+    out.playerGlassFrost = Math.max(0, Math.min(100, Math.round(obj.playerGlassFrost)));
+  } else if (out.bottomGlassFrost !== undefined) {
+    out.playerGlassFrost = out.bottomGlassFrost;
+  }
+  if (typeof obj.playerGlassNoise === 'number' && Number.isFinite(obj.playerGlassNoise)) {
+    out.playerGlassNoise = Math.max(0, Math.min(100, Math.round(obj.playerGlassNoise)));
+  } else if (out.bottomGlassNoise !== undefined) {
+    out.playerGlassNoise = out.bottomGlassNoise;
+  }
+  if (typeof obj.playerGlassBrightness === 'number' && Number.isFinite(obj.playerGlassBrightness)) {
+    out.playerGlassBrightness = Math.max(70, Math.min(130, Math.round(obj.playerGlassBrightness)));
+  } else if (out.bottomGlassBrightness !== undefined) {
+    out.playerGlassBrightness = out.bottomGlassBrightness;
+  }
+  if (typeof obj.playerGlassContrast === 'number' && Number.isFinite(obj.playerGlassContrast)) {
+    out.playerGlassContrast = Math.max(60, Math.min(120, Math.round(obj.playerGlassContrast)));
+  } else if (out.bottomGlassContrast !== undefined) {
+    out.playerGlassContrast = out.bottomGlassContrast;
+  }
+  if (typeof obj.floatingMobileChrome === 'boolean') {
+    out.floatingMobileChrome = obj.floatingMobileChrome;
+  }
+  if (isValidFloatingMobileChromeShape(obj.floatingMobileChromeShape)) {
+    out.floatingMobileChromeShape = obj.floatingMobileChromeShape;
+  }
+  if (typeof obj.floatingMobileChromeCompact === 'boolean') {
+    out.floatingMobileChromeCompact = obj.floatingMobileChromeCompact;
   }
   if (isValidSurfaceEffectPreset(obj.surfaceEffect)) {
     out.surfaceEffect = obj.surfaceEffect;
@@ -278,12 +685,51 @@ export function isDefaultThemeStyle(style: ThemeStyleSettings): boolean {
     style.pageAmbientSize === DEFAULT_THEME_STYLE.pageAmbientSize &&
     style.pageAmbientPosition === DEFAULT_THEME_STYLE.pageAmbientPosition &&
     style.chromeStyle === DEFAULT_THEME_STYLE.chromeStyle &&
+    style.headerChromeStyle === DEFAULT_THEME_STYLE.headerChromeStyle &&
+    style.playerChromeStyle === DEFAULT_THEME_STYLE.playerChromeStyle &&
+    style.bottomChromeStyle === DEFAULT_THEME_STYLE.bottomChromeStyle &&
+    style.classicTopHeaderBackdrop === DEFAULT_THEME_STYLE.classicTopHeaderBackdrop &&
+    style.classicTopHeaderBorder === DEFAULT_THEME_STYLE.classicTopHeaderBorder &&
+    style.classicStickyHeaderBackdrop === DEFAULT_THEME_STYLE.classicStickyHeaderBackdrop &&
+    style.classicStickyHeaderBorder === DEFAULT_THEME_STYLE.classicStickyHeaderBorder &&
+    style.classicStickyHeaderShadow === DEFAULT_THEME_STYLE.classicStickyHeaderShadow &&
+    style.classicPlayerBackdrop === DEFAULT_THEME_STYLE.classicPlayerBackdrop &&
+    style.playerShadow === DEFAULT_THEME_STYLE.playerShadow &&
+    style.classicBottomBackdrop === DEFAULT_THEME_STYLE.classicBottomBackdrop &&
+    style.classicDesktopNavBackdrop === DEFAULT_THEME_STYLE.classicDesktopNavBackdrop &&
+    style.classicDesktopNavBorder === DEFAULT_THEME_STYLE.classicDesktopNavBorder &&
+    style.classicDesktopNavShadow === DEFAULT_THEME_STYLE.classicDesktopNavShadow &&
     style.headerGlassOpacity === DEFAULT_THEME_STYLE.headerGlassOpacity &&
     style.headerGlassBlur === DEFAULT_THEME_STYLE.headerGlassBlur &&
     style.headerGlassBorder === DEFAULT_THEME_STYLE.headerGlassBorder &&
     style.headerGlassSheen === DEFAULT_THEME_STYLE.headerGlassSheen &&
     style.headerGlassSaturation === DEFAULT_THEME_STYLE.headerGlassSaturation &&
+    style.headerGlassFrost === DEFAULT_THEME_STYLE.headerGlassFrost &&
+    style.headerGlassNoise === DEFAULT_THEME_STYLE.headerGlassNoise &&
+    style.headerGlassBrightness === DEFAULT_THEME_STYLE.headerGlassBrightness &&
+    style.headerGlassContrast === DEFAULT_THEME_STYLE.headerGlassContrast &&
     style.headerGlassPill === DEFAULT_THEME_STYLE.headerGlassPill &&
+    style.bottomGlassOpacity === DEFAULT_THEME_STYLE.bottomGlassOpacity &&
+    style.bottomGlassBlur === DEFAULT_THEME_STYLE.bottomGlassBlur &&
+    style.bottomGlassBorder === DEFAULT_THEME_STYLE.bottomGlassBorder &&
+    style.bottomGlassSheen === DEFAULT_THEME_STYLE.bottomGlassSheen &&
+    style.bottomGlassSaturation === DEFAULT_THEME_STYLE.bottomGlassSaturation &&
+    style.bottomGlassFrost === DEFAULT_THEME_STYLE.bottomGlassFrost &&
+    style.bottomGlassNoise === DEFAULT_THEME_STYLE.bottomGlassNoise &&
+    style.bottomGlassBrightness === DEFAULT_THEME_STYLE.bottomGlassBrightness &&
+    style.bottomGlassContrast === DEFAULT_THEME_STYLE.bottomGlassContrast &&
+    style.playerGlassOpacity === DEFAULT_THEME_STYLE.playerGlassOpacity &&
+    style.playerGlassBlur === DEFAULT_THEME_STYLE.playerGlassBlur &&
+    style.playerGlassBorder === DEFAULT_THEME_STYLE.playerGlassBorder &&
+    style.playerGlassSheen === DEFAULT_THEME_STYLE.playerGlassSheen &&
+    style.playerGlassSaturation === DEFAULT_THEME_STYLE.playerGlassSaturation &&
+    style.playerGlassFrost === DEFAULT_THEME_STYLE.playerGlassFrost &&
+    style.playerGlassNoise === DEFAULT_THEME_STYLE.playerGlassNoise &&
+    style.playerGlassBrightness === DEFAULT_THEME_STYLE.playerGlassBrightness &&
+    style.playerGlassContrast === DEFAULT_THEME_STYLE.playerGlassContrast &&
+    style.floatingMobileChrome === DEFAULT_THEME_STYLE.floatingMobileChrome &&
+    style.floatingMobileChromeShape === DEFAULT_THEME_STYLE.floatingMobileChromeShape &&
+    style.floatingMobileChromeCompact === DEFAULT_THEME_STYLE.floatingMobileChromeCompact &&
     style.surfaceEffect === DEFAULT_THEME_STYLE.surfaceEffect &&
     style.surfaceEffectStrength === DEFAULT_THEME_STYLE.surfaceEffectStrength &&
     style.chameleonMode === DEFAULT_THEME_STYLE.chameleonMode &&
@@ -365,6 +811,28 @@ export const THEME_STYLE_CSS_VAR_KEYS = [
   '--header-glass-border',
   '--header-glass-sheen',
   '--header-glass-saturation',
+  '--header-glass-frost',
+  '--header-glass-noise',
+  '--header-glass-brightness-scale',
+  '--header-glass-contrast',
+  '--bottom-glass-opacity',
+  '--bottom-glass-blur',
+  '--bottom-glass-border',
+  '--bottom-glass-sheen',
+  '--bottom-glass-saturation',
+  '--bottom-glass-frost',
+  '--bottom-glass-noise',
+  '--bottom-glass-brightness-scale',
+  '--bottom-glass-contrast',
+  '--player-glass-opacity',
+  '--player-glass-blur',
+  '--player-glass-border',
+  '--player-glass-sheen',
+  '--player-glass-saturation',
+  '--player-glass-frost',
+  '--player-glass-noise',
+  '--player-glass-brightness-scale',
+  '--player-glass-contrast',
 ] as const;
 
 export function buildThemeStyleCssVars(
@@ -494,7 +962,7 @@ export function buildThemeStyleCssVars(
   }
   if (style.headerGlassBlur !== DEFAULT_THEME_STYLE.headerGlassBlur) {
     vars['--header-glass-blur'] =
-      `${Math.max(0, Math.min(32, Math.round(style.headerGlassBlur)))}px`;
+      `${Math.max(0, Math.min(56, Math.round(style.headerGlassBlur)))}px`;
   }
   if (style.headerGlassBorder !== DEFAULT_THEME_STYLE.headerGlassBorder) {
     vars['--header-glass-border'] =
@@ -506,7 +974,108 @@ export function buildThemeStyleCssVars(
   }
   if (style.headerGlassSaturation !== DEFAULT_THEME_STYLE.headerGlassSaturation) {
     vars['--header-glass-saturation'] =
-      `${Math.max(100, Math.min(240, Math.round(style.headerGlassSaturation)))}%`;
+      `${Math.max(40, Math.min(240, Math.round(style.headerGlassSaturation)))}%`;
+  }
+  if (style.headerGlassFrost !== DEFAULT_THEME_STYLE.headerGlassFrost) {
+    vars['--header-glass-frost'] =
+      `${Math.max(0, Math.min(100, Math.round(style.headerGlassFrost)))}%`;
+  }
+  if (style.headerGlassNoise !== DEFAULT_THEME_STYLE.headerGlassNoise) {
+    const scaled = Math.max(0, Math.min(1, style.headerGlassNoise / 100));
+    vars['--header-glass-noise'] = scaled.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  }
+  if (style.headerGlassBrightness !== DEFAULT_THEME_STYLE.headerGlassBrightness) {
+    const scaled = Math.max(0.7, Math.min(1.3, style.headerGlassBrightness / 100));
+    vars['--header-glass-brightness-scale'] = scaled
+      .toFixed(3)
+      .replace(/0+$/, '')
+      .replace(/\.$/, '');
+  }
+  if (style.headerGlassContrast !== DEFAULT_THEME_STYLE.headerGlassContrast) {
+    vars['--header-glass-contrast'] =
+      `${Math.max(60, Math.min(120, Math.round(style.headerGlassContrast)))}%`;
+  }
+
+  // 6. Bottom menu bar glass styling
+  if (style.bottomGlassOpacity !== DEFAULT_THEME_STYLE.bottomGlassOpacity) {
+    vars['--bottom-glass-opacity'] =
+      `${Math.max(0, Math.min(100, Math.round(style.bottomGlassOpacity)))}%`;
+  }
+  if (style.bottomGlassBlur !== DEFAULT_THEME_STYLE.bottomGlassBlur) {
+    vars['--bottom-glass-blur'] =
+      `${Math.max(0, Math.min(56, Math.round(style.bottomGlassBlur)))}px`;
+  }
+  if (style.bottomGlassBorder !== DEFAULT_THEME_STYLE.bottomGlassBorder) {
+    vars['--bottom-glass-border'] =
+      `${Math.max(0, Math.min(100, Math.round(style.bottomGlassBorder)))}%`;
+  }
+  if (style.bottomGlassSheen !== DEFAULT_THEME_STYLE.bottomGlassSheen) {
+    const scaled = Math.max(0, Math.min(1.5, style.bottomGlassSheen / 100));
+    vars['--bottom-glass-sheen'] = scaled.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  }
+  if (style.bottomGlassSaturation !== DEFAULT_THEME_STYLE.bottomGlassSaturation) {
+    vars['--bottom-glass-saturation'] =
+      `${Math.max(40, Math.min(240, Math.round(style.bottomGlassSaturation)))}%`;
+  }
+  if (style.bottomGlassFrost !== DEFAULT_THEME_STYLE.bottomGlassFrost) {
+    vars['--bottom-glass-frost'] =
+      `${Math.max(0, Math.min(100, Math.round(style.bottomGlassFrost)))}%`;
+  }
+  if (style.bottomGlassNoise !== DEFAULT_THEME_STYLE.bottomGlassNoise) {
+    const scaled = Math.max(0, Math.min(1, style.bottomGlassNoise / 100));
+    vars['--bottom-glass-noise'] = scaled.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  }
+  if (style.bottomGlassBrightness !== DEFAULT_THEME_STYLE.bottomGlassBrightness) {
+    const scaled = Math.max(0.7, Math.min(1.3, style.bottomGlassBrightness / 100));
+    vars['--bottom-glass-brightness-scale'] = scaled
+      .toFixed(3)
+      .replace(/0+$/, '')
+      .replace(/\.$/, '');
+  }
+  if (style.bottomGlassContrast !== DEFAULT_THEME_STYLE.bottomGlassContrast) {
+    vars['--bottom-glass-contrast'] =
+      `${Math.max(60, Math.min(120, Math.round(style.bottomGlassContrast)))}%`;
+  }
+
+  // 7. Player bar & mini-player glass styling
+  if (style.playerGlassOpacity !== DEFAULT_THEME_STYLE.playerGlassOpacity) {
+    vars['--player-glass-opacity'] =
+      `${Math.max(0, Math.min(100, Math.round(style.playerGlassOpacity)))}%`;
+  }
+  if (style.playerGlassBlur !== DEFAULT_THEME_STYLE.playerGlassBlur) {
+    vars['--player-glass-blur'] =
+      `${Math.max(0, Math.min(56, Math.round(style.playerGlassBlur)))}px`;
+  }
+  if (style.playerGlassBorder !== DEFAULT_THEME_STYLE.playerGlassBorder) {
+    vars['--player-glass-border'] =
+      `${Math.max(0, Math.min(100, Math.round(style.playerGlassBorder)))}%`;
+  }
+  if (style.playerGlassSheen !== DEFAULT_THEME_STYLE.playerGlassSheen) {
+    const scaled = Math.max(0, Math.min(1.5, style.playerGlassSheen / 100));
+    vars['--player-glass-sheen'] = scaled.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  }
+  if (style.playerGlassSaturation !== DEFAULT_THEME_STYLE.playerGlassSaturation) {
+    vars['--player-glass-saturation'] =
+      `${Math.max(40, Math.min(240, Math.round(style.playerGlassSaturation)))}%`;
+  }
+  if (style.playerGlassFrost !== DEFAULT_THEME_STYLE.playerGlassFrost) {
+    vars['--player-glass-frost'] =
+      `${Math.max(0, Math.min(100, Math.round(style.playerGlassFrost)))}%`;
+  }
+  if (style.playerGlassNoise !== DEFAULT_THEME_STYLE.playerGlassNoise) {
+    const scaled = Math.max(0, Math.min(1, style.playerGlassNoise / 100));
+    vars['--player-glass-noise'] = scaled.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  }
+  if (style.playerGlassBrightness !== DEFAULT_THEME_STYLE.playerGlassBrightness) {
+    const scaled = Math.max(0.7, Math.min(1.3, style.playerGlassBrightness / 100));
+    vars['--player-glass-brightness-scale'] = scaled
+      .toFixed(3)
+      .replace(/0+$/, '')
+      .replace(/\.$/, '');
+  }
+  if (style.playerGlassContrast !== DEFAULT_THEME_STYLE.playerGlassContrast) {
+    vars['--player-glass-contrast'] =
+      `${Math.max(60, Math.min(120, Math.round(style.playerGlassContrast)))}%`;
   }
 
   return vars;
@@ -566,15 +1135,46 @@ export function getThemeStyleSummaryParts(style: ThemeStyleSettings): string[] {
   }
   if (style.chromeStyle === 'classic') {
     parts.push('Classic chrome');
-  } else if (
-    style.headerGlassOpacity !== DEFAULT_THEME_STYLE.headerGlassOpacity ||
-    style.headerGlassBlur !== DEFAULT_THEME_STYLE.headerGlassBlur ||
-    style.headerGlassBorder !== DEFAULT_THEME_STYLE.headerGlassBorder ||
-    style.headerGlassSheen !== DEFAULT_THEME_STYLE.headerGlassSheen ||
-    style.headerGlassSaturation !== DEFAULT_THEME_STYLE.headerGlassSaturation ||
-    style.headerGlassPill !== DEFAULT_THEME_STYLE.headerGlassPill
-  ) {
-    parts.push('Custom glass');
+  } else {
+    if (
+      style.headerGlassOpacity !== DEFAULT_THEME_STYLE.headerGlassOpacity ||
+      style.headerGlassBlur !== DEFAULT_THEME_STYLE.headerGlassBlur ||
+      style.headerGlassBorder !== DEFAULT_THEME_STYLE.headerGlassBorder ||
+      style.headerGlassSheen !== DEFAULT_THEME_STYLE.headerGlassSheen ||
+      style.headerGlassSaturation !== DEFAULT_THEME_STYLE.headerGlassSaturation ||
+      style.headerGlassFrost !== DEFAULT_THEME_STYLE.headerGlassFrost ||
+      style.headerGlassNoise !== DEFAULT_THEME_STYLE.headerGlassNoise ||
+      style.headerGlassBrightness !== DEFAULT_THEME_STYLE.headerGlassBrightness ||
+      style.headerGlassContrast !== DEFAULT_THEME_STYLE.headerGlassContrast ||
+      style.headerGlassPill !== DEFAULT_THEME_STYLE.headerGlassPill ||
+      style.bottomGlassOpacity !== DEFAULT_THEME_STYLE.bottomGlassOpacity ||
+      style.bottomGlassBlur !== DEFAULT_THEME_STYLE.bottomGlassBlur ||
+      style.bottomGlassBorder !== DEFAULT_THEME_STYLE.bottomGlassBorder ||
+      style.bottomGlassSheen !== DEFAULT_THEME_STYLE.bottomGlassSheen ||
+      style.bottomGlassSaturation !== DEFAULT_THEME_STYLE.bottomGlassSaturation ||
+      style.bottomGlassFrost !== DEFAULT_THEME_STYLE.bottomGlassFrost ||
+      style.bottomGlassNoise !== DEFAULT_THEME_STYLE.bottomGlassNoise ||
+      style.bottomGlassBrightness !== DEFAULT_THEME_STYLE.bottomGlassBrightness ||
+      style.bottomGlassContrast !== DEFAULT_THEME_STYLE.bottomGlassContrast ||
+      style.playerGlassOpacity !== DEFAULT_THEME_STYLE.playerGlassOpacity ||
+      style.playerGlassBlur !== DEFAULT_THEME_STYLE.playerGlassBlur ||
+      style.playerGlassBorder !== DEFAULT_THEME_STYLE.playerGlassBorder ||
+      style.playerGlassSheen !== DEFAULT_THEME_STYLE.playerGlassSheen ||
+      style.playerGlassSaturation !== DEFAULT_THEME_STYLE.playerGlassSaturation ||
+      style.playerGlassFrost !== DEFAULT_THEME_STYLE.playerGlassFrost ||
+      style.playerGlassNoise !== DEFAULT_THEME_STYLE.playerGlassNoise ||
+      style.playerGlassBrightness !== DEFAULT_THEME_STYLE.playerGlassBrightness ||
+      style.playerGlassContrast !== DEFAULT_THEME_STYLE.playerGlassContrast
+    ) {
+      parts.push('Custom glass');
+    }
+    if (style.floatingMobileChrome) {
+      parts.push(
+        style.floatingMobileChromeShape === 'squircle'
+          ? 'Floating bar (squircle)'
+          : 'Floating bar (pill)'
+      );
+    }
   }
 
   if (style.surfaceEffect !== 'auto') {

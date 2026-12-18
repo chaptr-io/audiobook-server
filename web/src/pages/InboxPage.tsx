@@ -30,7 +30,7 @@ import {
 import { useInboxAudioPreview } from '../components/inbox/useInboxAudioPreview';
 import { CoverLightbox } from '../components/ui/CoverLightbox';
 import { Select } from '../components/ui/Select';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { usePlayerState } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
@@ -717,7 +717,7 @@ export function InboxPage({
   return (
     <div className="space-y-4">
       {/* Sticky Header & Controls */}
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={
           <>
@@ -737,13 +737,13 @@ export function InboxPage({
               onClick={() => setSettingsOpen((prev) => !prev)}
               aria-label="Configure inbox"
               title="Configure"
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border text-xs font-medium transition sm:w-auto sm:gap-1.5 sm:px-3 ${
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border text-xs font-medium transition sm:w-auto sm:gap-1.5 sm:px-3 ${
                 settingsOpen
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                   : 'border-stone-700 bg-stone-900 text-stone-200 hover:bg-stone-800'
               }`}
             >
-              <Settings className="h-3.5 w-3.5 shrink-0" />
+              <Settings className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
               <span className="hidden sm:inline">Configure</span>
             </button>
 
@@ -754,12 +754,12 @@ export function InboxPage({
                 disabled={!config?.valid || isUploading}
                 aria-label={isUploading ? 'Uploading books' : 'Upload books'}
                 title={isUploading ? 'Uploading…' : 'Upload Books'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-700 bg-stone-900 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-700 bg-stone-900 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
               >
                 {isUploading ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-400" />
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400 sm:h-3.5 sm:w-3.5" />
                 ) : (
-                  <Upload className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <Upload className="h-4 w-4 shrink-0 text-amber-400 sm:h-3.5 sm:w-3.5" />
                 )}
                 <span className="hidden sm:inline">
                   {isUploading ? 'Uploading…' : 'Upload Books'}
@@ -771,7 +771,7 @@ export function InboxPage({
               type="button"
               onClick={() => void handleScanInbox()}
               disabled={isScanning || !config?.valid || Boolean(activeImportJob)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-amber-500 px-2.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-2.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
             >
               {isScanning ? (
                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
@@ -869,7 +869,7 @@ export function InboxPage({
             </div>
           </div>
         )}
-      </StickyToolbar>
+      </PageHeader>
 
       {config?.inboxPath && (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-stone-500">

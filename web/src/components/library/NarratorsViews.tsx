@@ -35,10 +35,11 @@ import type {
 } from '../../types/api';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
 import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
+import { BrowseSummaryBar } from '../ui/BrowseSummaryBar';
 import { type BrowseFilterOption, BrowseViewMenu } from '../ui/BrowseViewMenu';
 import { ClearableInput } from '../ui/ClearableInput';
 import type { SortDropdownOption } from '../ui/SortDropdown';
-import { StickyToolbar } from '../ui/StickyToolbar';
+import { PageHeader } from '../ui/PageHeader';
 import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
 import { BookCover } from './BookCover';
 import {
@@ -417,7 +418,7 @@ export function NarratorsGridView({
 
   return (
     <section className="space-y-4">
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={<h1 className="truncate text-lg font-bold text-stone-100">Narrators</h1>}
         controls={
@@ -508,11 +509,19 @@ export function NarratorsGridView({
         }
       />
 
-      <p className="text-xs font-medium text-stone-400">
-        {isFiltered
-          ? `${sortedItems.length} of ${items.length}`
-          : `${items.length} ${items.length === 1 ? 'Narrator' : 'Narrators'}`}
-      </p>
+      <BrowseSummaryBar
+        summary={
+          isFiltered
+            ? `${sortedItems.length} of ${items.length}`
+            : `${items.length} ${items.length === 1 ? 'Narrator' : 'Narrators'}`
+        }
+        sort={{
+          options: NARRATOR_SORT_OPTIONS,
+          value: sortField,
+          direction: sortDir,
+          onToggleDirection: () => handleSortChange(sortField, sortDir === 'asc' ? 'desc' : 'asc'),
+        }}
+      />
 
       {sortedItems.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-16 text-center">

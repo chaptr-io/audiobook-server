@@ -2,7 +2,7 @@ import { Check, GitMerge, Loader2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { formatDuration } from '../../lib/format';
-import type { BatchJob, BatchJobItemResult, NarratorSummary } from '../../types/api';
+import type { BatchJob, NarratorSummary } from '../../types/api';
 import { Modal } from '../ui/Modal';
 import { normalizeAuthorDuplicateKey } from './MergeDuplicateAuthorsModal';
 
@@ -78,94 +78,16 @@ export function MergeDuplicateNarratorsModal({
   const getTargetId = (group: DuplicateNarratorGroup) =>
     targetByGroup[group.key] ?? group.defaultTargetId;
 
-  const runMergeTasks = async (
-    tasks: Array<{ targetId: string; targetName: string; sourceIds: string[] }>
-  ) => {
+  const runMergeTasks = async (tasks: Array<{ targetId: string; sourceIds: string[] }>) => {
     if (tasks.length === 0) return;
-    const jobId = `merge-narrators-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const startedAt = new Date().toISOString();
-    const total = tasks.length;
-    const results: BatchJobItemResult[] = [];
-    let completed = 0;
-    let succeeded = 0;
-    let failed = 0;
-    let firstError: string | null = null;
-
-    const emit = (overrides: Partial<BatchJob>) => {
-      onBatchJobUpdate({
-        jobId,
-        kind: 'merge_narrators',
-        status: 'running',
-        totalBooks: total,
-        completedBooks: completed,
-        succeededCount: succeeded,
-        skippedCount: 0,
-        failedCount: failed,
-        currentBookId: null,
-        currentBookTitle: null,
-        percent: total > 0 ? Math.round((completed / total) * 100) : 100,
-        stage: null,
-        startedAt,
-        finishedAt: null,
-        results: [...results],
-        error: firstError,
-        ...overrides,
-      });
-    };
-
-    emit({
-      currentBookId: tasks[0]!.targetId,
-      currentBookTitle: tasks[0]!.targetName,
-      stage: `Merging into ${tasks[0]!.targetName}…`,
-      percent: 0,
-    });
-
-    for (const task of tasks) {
-      emit({
-        currentBookId: task.targetId,
-        currentBookTitle: task.targetName,
-        stage: `Merging into ${task.targetName}…`,
-      });
-      try {
-        const res = await api.mergeNarrators({
-          targetNarratorId: task.targetId,
-          sourceNarratorIds: task.sourceIds,
-        });
-        completed++;
-        succeeded++;
-        results.push({
-          bookId: task.targetId,
-          title: task.targetName,
-          status: 'succeeded',
-          message: `Merged ${res.mergedNarratorIds.length} duplicate ${res.mergedNarratorIds.length === 1 ? 'narrator' : 'narrators'} (${res.affectedBookCount} ${res.affectedBookCount === 1 ? 'book' : 'books'} updated)`,
-        });
-        onMerged(res.mergedNarratorIds);
-      } catch (err) {
-        const msg = err instanceof ApiError ? err.message : 'Failed to merge narrators';
-        if (!firstError) firstError = msg;
-        completed++;
-        failed++;
-        results.push({
-          bookId: task.targetId,
-          title: task.targetName,
-          status: 'failed',
-          message: msg,
-        });
-      }
-      emit({
-        currentBookId: task.targetId,
-        currentBookTitle: task.targetName,
-      });
-    }
-
-    emit({
-      status: failed > 0 && succeeded === 0 ? 'failed' : 'completed',
-      currentBookId: null,
-      currentBookTitle: null,
-      stage: null,
-      percent: 100,
-      finishedAt: new Date().toISOString(),
-    });
+    const job = await api.batchMergeNarrators(
+      tasks.map((task) => ({
+        targetNarratorId: task.targetId,
+        sourceNarratorIds: task.sourceIds,
+      }))
+    );
+    onBatchJobUpdate(job);
+    onMerged(tasks.flatMap((task) => task.sourceIds));
   };
 
   const handleMergeGroup = async (group: DuplicateNarratorGroup) => {
@@ -173,29 +95,37 @@ export function MergeDuplicateNarratorsModal({
     const sourceIds = group.narrators.filter((n) => n.id !== targetId).map((n) => n.id);
     if (sourceIds.length === 0) return;
 
-    const targetName = group.narrators.find((n) => n.id === targetId)?.name ?? 'narrator';
     setMergingKey(group.key);
     setError(null);
     try {
-      await runMergeTasks([{ targetId, targetName, sourceIds }]);
+      await runMergeTasks([{ targetId, sourceIds }]);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to start narrator merge job');
     } finally {
       setMergingKey(null);
     }
   };
 
-  const handleMergeAll = () => {
+  const handleMergeAll = async () => {
     const tasks = groups
       .map((group) => {
         const targetId = getTargetId(group);
         const sourceIds = group.narrators.filter((n) => n.id !== targetId).map((n) => n.id);
-        const targetName = group.narrators.find((n) => n.id === targetId)?.name ?? 'narrator';
-        return { targetId, targetName, sourceIds };
+        return { targetId, sourceIds };
       })
       .filter((t) => t.sourceIds.length > 0);
     if (tasks.length === 0) return;
 
-    onClose();
-    void runMergeTasks(tasks);
+    setMergingKey('__all__');
+    setError(null);
+    try {
+      await runMergeTasks(tasks);
+      onClose();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to start narrator merge job');
+    } finally {
+      setMergingKey(null);
+    }
   };
 
   return (
@@ -338,7 +268,7 @@ export function MergeDuplicateNarratorsModal({
           <button
             type="button"
             disabled={isBusy}
-            onClick={() => handleMergeAll()}
+            onClick={() => void handleMergeAll()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
           >
             <GitMerge className="h-3.5 w-3.5" />

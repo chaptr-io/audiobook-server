@@ -151,7 +151,7 @@ type FilterCategory =
   | 'fileMetadata'
   | 'issue';
 
-type PopoverSubView = FilterCategory | 'sort';
+type PopoverSubView = FilterCategory | 'sort' | 'filters';
 
 interface CategoryMeta {
   key: FilterCategory;
@@ -471,15 +471,27 @@ export function LibraryFilterPopover({
     recomputeKey: `${activeCategory ?? 'root'}:${activeCount}:${query.length}`,
   });
 
+  const isSearchableCategory =
+    activeCategory !== null &&
+    activeCategory !== 'sort' &&
+    activeCategory !== 'filters' &&
+    activeCategory !== 'type' &&
+    activeCategory !== 'status' &&
+    activeCategory !== 'rating' &&
+    activeCategory !== 'issue' &&
+    activeCategory !== 'match' &&
+    activeCategory !== 'organization' &&
+    activeCategory !== 'fileMetadata';
+
   // Prevent mobile browser / Android WebView IME auto-scroll from shifting the page body
   // behind the popover whenever the category search input opens the virtual keyboard.
-  useLockWindowScrollOnKeyboard(open, panelRef);
+  useLockWindowScrollOnKeyboard(open && isSearchableCategory, panelRef);
 
-  // Close on outside click or Escape
+  // Close on outside pointer down or Escape
   useEffect(() => {
     if (!open) return;
 
-    const handlePointerDown = (e: MouseEvent) => {
+    const handlePointerDown = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
@@ -487,7 +499,11 @@ export function LibraryFilterPopover({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (activeCategory !== null) {
-          setActiveCategory(null);
+          if (hasViewControls && activeCategory !== 'sort' && activeCategory !== 'filters') {
+            setActiveCategory('filters');
+          } else {
+            setActiveCategory(null);
+          }
           setQuery('');
         } else {
           setOpen(false);
@@ -495,30 +511,19 @@ export function LibraryFilterPopover({
       }
     };
 
-    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [activeCategory, open]);
+  }, [activeCategory, hasViewControls, open]);
 
   // Auto-focus search input on pointer-fine (desktop) devices when opening a searchable category.
   // Skip on coarse-pointer (touch/mobile) devices so tapping a category doesn't immediately pop up
   // the soft keyboard and obscure the filter list.
   useEffect(() => {
-    if (
-      open &&
-      activeCategory &&
-      activeCategory !== 'sort' &&
-      activeCategory !== 'type' &&
-      activeCategory !== 'status' &&
-      activeCategory !== 'rating' &&
-      activeCategory !== 'issue' &&
-      activeCategory !== 'match' &&
-      activeCategory !== 'organization' &&
-      activeCategory !== 'fileMetadata'
-    ) {
+    if (open && isSearchableCategory) {
       const isCoarsePointer =
         typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
       if (isCoarsePointer) return;
@@ -527,7 +532,7 @@ export function LibraryFilterPopover({
       }, 0);
       return () => window.clearTimeout(id);
     }
-  }, [activeCategory, open]);
+  }, [isSearchableCategory, open]);
 
   if (!hasViewControls && categories.length === 0) return null;
 
@@ -557,7 +562,7 @@ export function LibraryFilterPopover({
 
   const normalizedQuery = query.trim().toLowerCase();
   const activeCategoryMeta =
-    activeCategory && activeCategory !== 'sort'
+    activeCategory && activeCategory !== 'sort' && activeCategory !== 'filters'
       ? (categories.find((c) => c.key === activeCategory) ?? null)
       : null;
 
@@ -617,11 +622,64 @@ export function LibraryFilterPopover({
     );
   };
 
+  const renderFilterCategoriesList = () => (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          onClearAll();
+          setOpen(false);
+        }}
+        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+          activeCount === 0
+            ? 'bg-amber-500/12 font-medium text-amber-300'
+            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+        }`}
+      >
+        <span className="flex items-center gap-1.5">
+          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+            {activeCount === 0 && <Check className="h-3.5 w-3.5 text-amber-400" />}
+          </span>
+          <span>All Books</span>
+        </span>
+      </button>
+
+      <div className="my-1 border-t border-stone-800/80" />
+
+      {categories.map((cat) => (
+        <button
+          key={cat.key}
+          type="button"
+          onClick={() => {
+            setActiveCategory(cat.key);
+            setQuery('');
+          }}
+          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="font-medium">{cat.label}</span>
+            {cat.activeValue && (
+              <span className="truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                {cat.activeValue}
+              </span>
+            )}
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5 text-stone-400">
+            {!cat.activeValue && cat.count > 0 && (
+              <span className="text-[10px] text-stone-500">{cat.count}</span>
+            )}
+            <ChevronRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      ))}
+    </>
+  );
+
   return (
     <div ref={containerRef} className="relative shrink-0">
       {/* Audiobookshelf-style filter trigger: shows active filter + inline clear button */}
       <div
-        className={`inline-flex items-center overflow-hidden rounded-xl border text-xs font-medium transition ${
+        className={`inline-flex h-9 items-center overflow-hidden rounded-xl border text-xs font-medium transition ${
           open
             ? 'border-amber-500/60 bg-stone-900 text-stone-100 ring-2 ring-amber-500/15'
             : activeCount > 0
@@ -648,21 +706,21 @@ export function LibraryFilterPopover({
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={handleToggleOpen}
-          className={`inline-flex items-center gap-1.5 transition ${
+          className={`inline-flex h-full items-center justify-center gap-1.5 transition ${
             activeCount > 0
-              ? 'py-1.5 pl-2 pr-1.5 hover:bg-amber-500/10 sm:pl-3 sm:pr-2'
-              : 'px-2 py-2 sm:px-3 sm:py-1.5'
+              ? 'pl-2.5 pr-2 hover:bg-amber-500/10 sm:pl-3 sm:pr-2'
+              : 'w-9 sm:w-auto sm:px-3'
           }`}
         >
           {hasViewControls ? (
             <SlidersHorizontal
-              className={`h-3.5 w-3.5 shrink-0 ${
+              className={`h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5 ${
                 activeCount > 0 || open ? 'text-amber-400' : 'text-stone-400'
               }`}
             />
           ) : (
             <Filter
-              className={`h-3.5 w-3.5 shrink-0 ${activeCount > 0 ? 'text-amber-400' : 'text-stone-400'}`}
+              className={`h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5 ${activeCount > 0 ? 'text-amber-400' : 'text-stone-400'}`}
             />
           )}
           {activeCount > 0 ? (
@@ -775,72 +833,50 @@ export function LibraryFilterPopover({
                 </>
               )}
 
-              {categories.length > 0 && (
-                <>
-                  {hasViewControls && (
-                    <div className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                      Filter
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClearAll();
-                      setOpen(false);
-                    }}
-                    className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                      activeCount === 0
-                        ? 'bg-amber-500/12 font-medium text-amber-300'
-                        : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                        {activeCount === 0 && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                      </span>
-                      <span>All Books</span>
-                    </span>
-                  </button>
-
-                  <div className="my-1 border-t border-stone-800/80" />
-                </>
-              )}
-
-              {categories.map((cat) => (
+              {categories.length > 0 && hasViewControls && (
                 <button
-                  key={cat.key}
                   type="button"
                   onClick={() => {
-                    setActiveCategory(cat.key);
+                    setActiveCategory('filters');
                     setQuery('');
                   }}
                   className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className="font-medium">{cat.label}</span>
-                    {cat.activeValue && (
+                    <span className="font-medium">Filter</span>
+                    {activeCount > 0 && (
                       <span className="truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                        {cat.activeValue}
+                        {singleActiveFilter ? singleActiveFilter.label : `${activeCount} active`}
                       </span>
                     )}
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5 text-stone-400">
-                    {!cat.activeValue && cat.count > 0 && (
-                      <span className="text-[10px] text-stone-500">{cat.count}</span>
+                    {activeCount === 0 && (
+                      <span className="text-[11px] text-stone-500">All Books</span>
                     )}
-                    <ChevronRight className="h-3.5 w-3.5" />
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0" />
                   </span>
                 </button>
-              ))}
+              )}
+
+              {categories.length > 0 && !hasViewControls && renderFilterCategoriesList()}
             </div>
           ) : (
-            /* Level 2: Category Drill-down */
+            /* Level 2 / 3: Sort, Filter categories, or Category Drill-down */
             <>
               <div className="flex shrink-0 items-center justify-between border-b border-stone-800 bg-stone-950/60 px-2 py-1.5">
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveCategory(null);
+                    if (
+                      hasViewControls &&
+                      activeCategory !== 'sort' &&
+                      activeCategory !== 'filters'
+                    ) {
+                      setActiveCategory('filters');
+                    } else {
+                      setActiveCategory(null);
+                    }
                     setQuery('');
                   }}
                   className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
@@ -849,35 +885,78 @@ export function LibraryFilterPopover({
                   <span>Back</span>
                 </button>
                 <span className="text-xs font-semibold text-stone-200">
-                  {activeCategory === 'sort' ? 'Sort' : activeCategoryMeta?.label}
+                  {activeCategory === 'sort'
+                    ? 'Sort'
+                    : activeCategory === 'filters'
+                      ? 'Filter'
+                      : activeCategoryMeta?.label}
                 </span>
                 <div className="min-w-[44px] text-right">
-                  {activeCategoryMeta?.activeValue && (
+                  {activeCategory === 'sort' && sort ? (
                     <button
                       type="button"
                       onClick={() => {
-                        if (activeCategory === 'type') onSelectType?.('all');
-                        else if (activeCategory === 'status') onSelectStatus?.('all');
-                        else if (activeCategory === 'rating') onSelectRating?.(null);
-                        else if (activeCategory === 'author') onSelectAuthor(null);
-                        else if (activeCategory === 'genre') onSelectGenre(null);
-                        else if (activeCategory === 'tag') onSelectTag(null);
-                        else if (activeCategory === 'narrator') onSelectNarrator(null);
-                        else if (activeCategory === 'match') onSelectMatch(null);
-                        else if (activeCategory === 'organization') onSelectOrganization(null);
-                        else if (activeCategory === 'fileMetadata') onSelectFileMetadata(null);
-                        else if (activeCategory === 'issue') onSelectIssue(null);
+                        sort.onChange(sort.value, sort.direction === 'asc' ? 'desc' : 'asc');
+                        setOpen(false);
                       }}
-                      className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
+                      aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+                      title={`Switch to ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-amber-400 transition hover:bg-stone-800 hover:text-amber-300"
                     >
-                      Clear
+                      {sort.direction === 'asc' ? (
+                        <>
+                          <ArrowUp className="h-3 w-3 shrink-0" />
+                          <span>Asc</span>
+                        </>
+                      ) : (
+                        <>
+                          <ArrowDown className="h-3 w-3 shrink-0" />
+                          <span>Desc</span>
+                        </>
+                      )}
                     </button>
+                  ) : activeCategory === 'filters' ? (
+                    activeCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearAll();
+                          setOpen(false);
+                        }}
+                        className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
+                      >
+                        Clear
+                      </button>
+                    )
+                  ) : (
+                    activeCategoryMeta?.activeValue && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activeCategory === 'type') onSelectType?.('all');
+                          else if (activeCategory === 'status') onSelectStatus?.('all');
+                          else if (activeCategory === 'rating') onSelectRating?.(null);
+                          else if (activeCategory === 'author') onSelectAuthor(null);
+                          else if (activeCategory === 'genre') onSelectGenre(null);
+                          else if (activeCategory === 'tag') onSelectTag(null);
+                          else if (activeCategory === 'narrator') onSelectNarrator(null);
+                          else if (activeCategory === 'match') onSelectMatch(null);
+                          else if (activeCategory === 'organization') onSelectOrganization(null);
+                          else if (activeCategory === 'fileMetadata') onSelectFileMetadata(null);
+                          else if (activeCategory === 'issue') onSelectIssue(null);
+                        }}
+                        className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
+                      >
+                        Clear
+                      </button>
+                    )
                   )}
                 </div>
               </div>
 
               {/* Search input for Author / Genre / Tag / Narrator */}
               {activeCategory !== 'sort' &&
+                activeCategory !== 'filters' &&
                 activeCategory !== 'type' &&
                 activeCategory !== 'status' &&
                 activeCategory !== 'rating' &&
@@ -903,6 +982,11 @@ export function LibraryFilterPopover({
                   </div>
                 )}
 
+              {/* Filter categories submenu */}
+              {activeCategory === 'filters' && (
+                <div className="py-1">{renderFilterCategoriesList()}</div>
+              )}
+
               {/* Options list */}
               {activeCategory === 'sort' && sort && (
                 <div role="listbox" aria-label="Sort books" className="py-1">
@@ -920,6 +1004,7 @@ export function LibraryFilterPopover({
                           } else {
                             sort.onChange(opt.value, opt.defaultDirection);
                           }
+                          setOpen(false);
                         }}
                         title={
                           isSelected

@@ -69,7 +69,6 @@ export function QuickEditBookMetadataModal({
     <Modal
       onClose={onClose}
       disableClose={saving}
-      elevated
       panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="flex min-h-0 flex-1 flex-col">

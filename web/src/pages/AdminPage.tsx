@@ -22,7 +22,7 @@ import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
 import { DataSyncSettingsTab } from '../components/settings/DataSyncSettingsTab';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { ApiError, api } from '../lib/api';
 import type { BatchJob, LibrarySummary, User } from '../types/api';
 
@@ -238,7 +238,7 @@ export function AdminPage({
 
   return (
     <div className="space-y-5">
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={<h1 className="truncate text-lg font-bold text-stone-100">Admin</h1>}
       />

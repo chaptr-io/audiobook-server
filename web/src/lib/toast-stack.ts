@@ -8,8 +8,26 @@ import type {
 } from '../types/api';
 import { libraryPaths } from './library-routes';
 
+export function isBatchJobQueued(status: BatchJob['status']): boolean {
+  return status === 'queued';
+}
+
+export function isBatchJobPaused(status: BatchJob['status']): boolean {
+  return status === 'paused';
+}
+
+export function isBatchJobPausing(status: BatchJob['status']): boolean {
+  return status === 'pausing';
+}
+
+export function isBatchJobExecuting(status: BatchJob['status']): boolean {
+  return status === 'running' || status === 'cancelling' || status === 'pausing';
+}
+
 export function isBatchJobRunning(status: BatchJob['status']): boolean {
-  return status === 'running' || status === 'cancelling';
+  return (
+    status === 'queued' || status === 'running' || status === 'cancelling' || status === 'pausing'
+  );
 }
 
 export function isScanRunning(phase: ScanProgress['phase']): boolean {
@@ -25,14 +43,15 @@ export function isEmbedRunning(status: EmbedJob['status']): boolean {
   return status === 'running';
 }
 
-const CLIENT_ONLY_BATCH_JOB_KINDS: ReadonlySet<BatchJobKind> = new Set([
-  'merge_authors',
-  'merge_narrators',
-]);
-
-export function isServerBackedBatchJob(kind: BatchJobKind, jobId?: string): boolean {
-  if (jobId?.startsWith('client-')) return false;
-  return !CLIENT_ONLY_BATCH_JOB_KINDS.has(kind);
+export function isServerBackedBatchJob(_kind: BatchJobKind, jobId?: string): boolean {
+  if (
+    jobId?.startsWith('client-') ||
+    jobId?.startsWith('merge-authors-') ||
+    jobId?.startsWith('merge-narrators-')
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function isConvertTelemetryEqual(
@@ -69,6 +88,7 @@ function isBatchJobSnapshotEqual(a: BatchJob, b: BatchJob): boolean {
     a.kind !== b.kind ||
     (a.ownerUserId ?? null) !== (b.ownerUserId ?? null) ||
     a.status !== b.status ||
+    (a.queuePosition ?? null) !== (b.queuePosition ?? null) ||
     a.totalBooks !== b.totalBooks ||
     a.completedBooks !== b.completedBooks ||
     a.succeededCount !== b.succeededCount ||
@@ -86,6 +106,9 @@ function isBatchJobSnapshotEqual(a: BatchJob, b: BatchJob): boolean {
     a.startedAt !== b.startedAt ||
     a.finishedAt !== b.finishedAt ||
     a.error !== b.error ||
+    Boolean(a.canRetry) !== Boolean(b.canRetry) ||
+    Boolean(a.canPause) !== Boolean(b.canPause) ||
+    Boolean(a.canResume) !== Boolean(b.canResume) ||
     a.results.length !== b.results.length
   ) {
     return false;
@@ -120,6 +143,23 @@ export function mergeBatchJobUpdate(existing: BatchJob, incoming: BatchJob): Bat
   }
 
   if (existingActive && incomingActive) {
+    // Handle transitions involving `queued`:
+    // - `running`/`cancelling` never regresses back to `queued`
+    // - `queued` -> `running`/`cancelling` transitions immediately
+    // - `queued` -> `queued` accepts queuePosition/stage/totalBooks updates
+    if (existing.status !== 'queued' && incoming.status === 'queued') {
+      return existing;
+    }
+    if (existing.status === 'queued' && incoming.status !== 'queued') {
+      return incoming;
+    }
+    if (existing.status === 'queued' && incoming.status === 'queued') {
+      if (incoming.totalBooks < existing.totalBooks) {
+        return existing;
+      }
+      return isBatchJobSnapshotEqual(existing, incoming) ? existing : incoming;
+    }
+
     const nextStatus: BatchJob['status'] =
       existing.status === 'cancelling' || incoming.status === 'cancelling'
         ? 'cancelling'
@@ -157,6 +197,17 @@ export function mergeBatchJobUpdate(existing: BatchJob, incoming: BatchJob): Bat
     const candidate =
       nextStatus !== incoming.status ? { ...incoming, status: nextStatus } : incoming;
     return isBatchJobSnapshotEqual(existing, candidate) ? existing : candidate;
+  }
+
+  // Both snapshots are finished: don't overwrite a richer local result list with a shorter windowed poll
+  if (
+    !existingActive &&
+    !incomingActive &&
+    existing.status === incoming.status &&
+    existing.completedBooks === incoming.completedBooks &&
+    existing.results.length > incoming.results.length
+  ) {
+    return existing;
   }
 
   return isBatchJobSnapshotEqual(existing, incoming) ? existing : incoming;
@@ -267,6 +318,7 @@ export function getDismissibleToastSummary(params: {
 export interface ToastTraySummary {
   totalCount: number;
   runningCount: number;
+  queuedCount: number;
   finishedCount: number;
   errorCount: number;
   aggregatePercent: number | null;
@@ -292,6 +344,7 @@ export function getToastTraySummary(params: {
 
   let totalCount = 0;
   let runningCount = 0;
+  let queuedCount = 0;
   let errorCount = 0;
   let percentSum = 0;
   let percentCount = 0;
@@ -349,7 +402,9 @@ export function getToastTraySummary(params: {
 
   for (const job of jobs) {
     totalCount += 1;
-    if (isBatchJobRunning(job.status)) {
+    if (isBatchJobQueued(job.status)) {
+      queuedCount += 1;
+    } else if (isBatchJobRunning(job.status)) {
       runningCount += 1;
       recordPercent(job.percent);
     }
@@ -358,13 +413,14 @@ export function getToastTraySummary(params: {
     }
   }
 
-  const finishedCount = totalCount - runningCount;
+  const finishedCount = totalCount - runningCount - queuedCount;
   const aggregatePercent =
     runningCount > 0 && percentCount > 0 ? Math.round(percentSum / percentCount) : null;
 
   return {
     totalCount,
     runningCount,
+    queuedCount,
     finishedCount,
     errorCount,
     aggregatePercent,
@@ -483,26 +539,6 @@ export function formatItemRate(
   return `<1 ${singular}/min`;
 }
 
-export function getBatchJobToastKey(jobId: string): string {
-  return `job:${jobId}`;
-}
-
-export function getScanToastKey(runId: string): string {
-  return `scan:${runId}`;
-}
-
-export function getEmbedToastKey(jobId: string): string {
-  return `embed:${jobId}`;
-}
-
-export function getDownloadToastKey(startedAtMs: number | null | undefined): string {
-  return `downloads:${startedAtMs ?? 0}`;
-}
-
-export function getUploadToastKey(startedAtMs: number): string {
-  return `uploads:${startedAtMs}`;
-}
-
 export interface ToastCollectionInput<
   TDownload extends { startedAtMs: number | null } = { startedAtMs: number | null },
   TUpload extends { startedAtMs: number } = { startedAtMs: number },
@@ -512,110 +548,6 @@ export interface ToastCollectionInput<
   embeds: EmbedJob[];
   downloadSummary: TDownload | null;
   uploadSummary: TUpload | null;
-}
-
-export function getToastKeys<
-  TDownload extends { startedAtMs: number | null },
-  TUpload extends { startedAtMs: number },
->(input: ToastCollectionInput<TDownload, TUpload>): string[] {
-  const keys: string[] = [];
-  if (input.uploadSummary) {
-    keys.push(getUploadToastKey(input.uploadSummary.startedAtMs));
-  }
-  if (input.downloadSummary) {
-    keys.push(getDownloadToastKey(input.downloadSummary.startedAtMs));
-  }
-  for (const embed of input.embeds) {
-    keys.push(getEmbedToastKey(embed.jobId));
-  }
-  for (const scan of input.scans) {
-    keys.push(getScanToastKey(scan.runId));
-  }
-  for (const job of input.jobs) {
-    keys.push(getBatchJobToastKey(job.jobId));
-  }
-  return keys;
-}
-
-export interface FloatingToastsResult<
-  TDownload extends { startedAtMs: number | null },
-  TUpload extends { startedAtMs: number },
-> {
-  jobs: BatchJob[];
-  scans: ScanProgress[];
-  embeds: EmbedJob[];
-  downloadSummary: TDownload | null;
-  uploadSummary: TUpload | null;
-  floatingKeys: string[];
-  hasFloating: boolean;
-  hasDocked: boolean;
-}
-
-export function filterFloatingToasts<
-  TDownload extends { startedAtMs: number | null },
-  TUpload extends { startedAtMs: number },
->(
-  input: ToastCollectionInput<TDownload, TUpload>,
-  floatingIds: ReadonlySet<string>
-): FloatingToastsResult<TDownload, TUpload> {
-  const uploadKey = input.uploadSummary ? getUploadToastKey(input.uploadSummary.startedAtMs) : null;
-  const downloadKey = input.downloadSummary
-    ? getDownloadToastKey(input.downloadSummary.startedAtMs)
-    : null;
-
-  const uploadSummary =
-    input.uploadSummary && uploadKey && floatingIds.has(uploadKey) ? input.uploadSummary : null;
-  const downloadSummary =
-    input.downloadSummary && downloadKey && floatingIds.has(downloadKey)
-      ? input.downloadSummary
-      : null;
-  const embeds = input.embeds.filter((embed) => floatingIds.has(getEmbedToastKey(embed.jobId)));
-  const scans = input.scans.filter((scan) => floatingIds.has(getScanToastKey(scan.runId)));
-  const jobs = input.jobs.filter((job) => floatingIds.has(getBatchJobToastKey(job.jobId)));
-
-  const floatingKeys = getToastKeys({
-    jobs,
-    scans,
-    embeds,
-    downloadSummary,
-    uploadSummary,
-  });
-
-  const totalCount =
-    input.jobs.length +
-    input.scans.length +
-    input.embeds.length +
-    (input.downloadSummary ? 1 : 0) +
-    (input.uploadSummary ? 1 : 0);
-
-  return {
-    jobs,
-    scans,
-    embeds,
-    downloadSummary,
-    uploadSummary,
-    floatingKeys,
-    hasFloating: floatingKeys.length > 0,
-    hasDocked: totalCount > floatingKeys.length,
-  };
-}
-
-export function pruneFloatingToastIds(
-  floatingIds: ReadonlySet<string>,
-  activeKeys: readonly string[]
-): Set<string> | null {
-  if (floatingIds.size === 0) return null;
-  const activeSet = new Set(activeKeys);
-  let changed = false;
-  const next = new Set<string>();
-  for (const id of floatingIds) {
-    if (activeSet.has(id)) {
-      next.add(id);
-    } else {
-      changed = true;
-    }
-  }
-  return changed ? next : null;
 }
 
 export type SortedToastItem<

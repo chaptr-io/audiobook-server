@@ -105,6 +105,14 @@ export function DataSyncSettingsTab() {
 
   const selectAllCategories = () =>
     setSelectedCategories(USER_DATA_SYNC_CATEGORY_OPTIONS.map((c) => c.id));
+  const selectUserCategories = () =>
+    setSelectedCategories(
+      USER_DATA_SYNC_CATEGORY_OPTIONS.filter((c) => c.group === 'user').map((c) => c.id)
+    );
+  const selectCatalogCategories = () =>
+    setSelectedCategories(
+      USER_DATA_SYNC_CATEGORY_OPTIONS.filter((c) => c.group === 'catalog').map((c) => c.id)
+    );
   const clearAllCategories = () => setSelectedCategories([]);
 
   const runRemoteSync = async (dryRun: boolean) => {
@@ -285,22 +293,38 @@ export function DataSyncSettingsTab() {
         bodyClassName="space-y-4 p-4"
       >
         <p className="text-xs leading-relaxed text-stone-400">
-          Choose which personal metadata categories to include. Books are matched across servers by
-          audio fingerprint, path, ASIN/ISBN, or title &amp; author—even across different libraries.
+          Choose which user, catalog, and server categories to include. Books are matched across
+          servers by audio fingerprint, path, ASIN/ISBN, or title &amp; author—even across different
+          libraries. Cover and author portrait image files transfer automatically during
+          Server-to-Server Remote Sync.
         </p>
         <div className="space-y-4">
-          <div>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
                 Categories ({selectedCategories.length}/{USER_DATA_SYNC_CATEGORY_OPTIONS.length})
               </span>
-              <div className="flex items-center gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
                 <button
                   type="button"
                   onClick={selectAllCategories}
                   className="cursor-pointer text-amber-400 hover:text-amber-300"
                 >
                   Select all
+                </button>
+                <button
+                  type="button"
+                  onClick={selectUserCategories}
+                  className="cursor-pointer text-stone-300 hover:text-stone-100"
+                >
+                  User only
+                </button>
+                <button
+                  type="button"
+                  onClick={selectCatalogCategories}
+                  className="cursor-pointer text-stone-300 hover:text-stone-100"
+                >
+                  Catalog only
                 </button>
                 <button
                   type="button"
@@ -311,36 +335,52 @@ export function DataSyncSettingsTab() {
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {USER_DATA_SYNC_CATEGORY_OPTIONS.map((cat) => {
-                const checked = selectedCategories.includes(cat.id);
-                const inputId = `sync-cat-${cat.id}`;
-                return (
-                  <label
-                    key={cat.id}
-                    htmlFor={inputId}
-                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
-                      checked
-                        ? 'border-amber-500/40 bg-amber-500/10'
-                        : 'border-stone-800 bg-stone-900/50 hover:border-stone-700'
-                    }`}
-                  >
-                    <input
-                      id={inputId}
-                      name={inputId}
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleCategory(cat.id)}
-                      className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500/40"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-stone-100">{cat.label}</div>
-                      <div className="mt-0.5 text-xs text-stone-400">{cat.description}</div>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
+
+            {(
+              [
+                { group: 'user' as const, heading: 'User Data' },
+                { group: 'catalog' as const, heading: 'Catalog & Server Data' },
+              ] as const
+            ).map(({ group, heading }) => {
+              const items = USER_DATA_SYNC_CATEGORY_OPTIONS.filter((c) => c.group === group);
+              return (
+                <div key={group} className="space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                    {heading}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {items.map((cat) => {
+                      const checked = selectedCategories.includes(cat.id);
+                      const inputId = `sync-cat-${cat.id}`;
+                      return (
+                        <label
+                          key={cat.id}
+                          htmlFor={inputId}
+                          className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
+                            checked
+                              ? 'border-amber-500/40 bg-amber-500/10'
+                              : 'border-stone-800 bg-stone-900/50 hover:border-stone-700'
+                          }`}
+                        >
+                          <input
+                            id={inputId}
+                            name={inputId}
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleCategory(cat.id)}
+                            className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500/40"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-stone-100">{cat.label}</div>
+                            <div className="mt-0.5 text-xs text-stone-400">{cat.description}</div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           <div className="border-t border-stone-800/80 pt-4">

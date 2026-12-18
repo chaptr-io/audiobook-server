@@ -671,4 +671,54 @@ describe('Audiobookshelf (/abs) compatibility layer', () => {
     expect(storedSessions.length).toBe(1);
     expect(storedSessions[0]?.timeListeningSec).toBe(86_400);
   });
+
+  it('includes addedAt, updatedAt, lastFirst, and asin on library authors for strict ABS clients', async () => {
+    await registerUser(ctx.app, 'admin', 'Password123!');
+    const loginRes = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'Password123!' }),
+    });
+    const loginBody = (await loginRes.json()) as { user: { token: string } };
+    const headers = { Authorization: `Bearer ${loginBody.user.token}` };
+    const { authors, bookAuthors } = await import('../src/db/schema');
+    const lib = ctx.deps.db.select().from(libraries).all()[0]!;
+    const seeded = seedBook({ title: 'Author Field Test' });
+    const now = new Date().toISOString();
+    const authorId = 'auth-prologue-1';
+    ctx.deps.db
+      .insert(authors)
+      .values({
+        id: authorId,
+        name: 'Terry Goodkind',
+        nameLower: 'terry goodkind',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db.insert(bookAuthors).values({ bookId: seeded.bookId, authorId }).run();
+
+    const res = await ctx.app.request(`/abs/api/libraries/${lib.id}/authors`, {
+      headers,
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      authors: Array<{
+        id: string;
+        asin: string | null;
+        name: string;
+        lastFirst: string;
+        addedAt: number;
+        updatedAt: number;
+        numBooks: number;
+      }>;
+    };
+    const found = body.authors.find((a) => a.id === authorId);
+    expect(found).toBeDefined();
+    expect(found?.asin).toBeNull();
+    expect(found?.lastFirst).toBe('Goodkind, Terry');
+    expect(found?.addedAt).toBeGreaterThan(0);
+    expect(found?.updatedAt).toBeGreaterThan(0);
+    expect(found?.numBooks).toBe(1);
+  });
 });

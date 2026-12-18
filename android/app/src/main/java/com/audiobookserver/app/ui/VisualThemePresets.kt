@@ -1441,6 +1441,16 @@ object VisualThemes {
             "glass", "classic" -> payload.chromeStyle.trim().lowercase()
             else -> "glass"
         }
+        fun parseSectionChromeStyle(raw: String?): String = when (raw?.trim()?.lowercase()) {
+            "glass", "classic" -> raw.trim().lowercase()
+            "solid" -> "classic"
+            else -> chromeStyle
+        }
+        fun parseBarBackdrop(rawBackdrop: String?, rawSectionStyle: String?): String =
+            when (rawBackdrop?.trim()?.lowercase()) {
+                "translucent", "solid" -> rawBackdrop.trim().lowercase()
+                else -> if (rawSectionStyle?.trim()?.lowercase() == "solid") "solid" else "translucent"
+            }
         return VisualThemeStyle(
             borders = borders,
             borderStrength = payload.borderStrength.coerceIn(0, 150),
@@ -1450,6 +1460,11 @@ object VisualThemes {
             radius = radius,
             ambientGlow = payload.ambientGlow.coerceIn(0, 150),
             chromeStyle = chromeStyle,
+            headerChromeStyle = parseSectionChromeStyle(payload.headerChromeStyle),
+            playerChromeStyle = parseSectionChromeStyle(payload.playerChromeStyle),
+            bottomChromeStyle = parseSectionChromeStyle(payload.bottomChromeStyle),
+            classicPlayerBackdrop = parseBarBackdrop(payload.classicPlayerBackdrop, payload.playerChromeStyle),
+            classicBottomBackdrop = parseBarBackdrop(payload.classicBottomBackdrop, payload.bottomChromeStyle),
             headerGlassOpacity = payload.headerGlassOpacity.coerceIn(0, 100),
             headerGlassBlur = payload.headerGlassBlur.coerceIn(0, 32),
             headerGlassBorder = payload.headerGlassBorder.coerceIn(0, 100),

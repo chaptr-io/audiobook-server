@@ -5,7 +5,6 @@ import {
   isEmbedWaitingForFirstByte,
 } from '../src/components/batch/batch-toast-utils';
 import {
-  filterFloatingToasts,
   formatItemRate,
   getBatchJobEntityLabel,
   getBatchJobItemHref,
@@ -13,14 +12,12 @@ import {
   getBatchJobResultHref,
   getDismissibleToastSummary,
   getSortedToastItems,
-  getToastKeys,
   getToastTraySummary,
   isBatchJobRunning,
   isEmbedRunning,
   isScanRunning,
   isServerBackedBatchJob,
   mergeBatchJobUpdate,
-  pruneFloatingToastIds,
 } from '../src/lib/toast-stack';
 import type { BatchJob, EmbedJob, ScanProgress } from '../src/types/api';
 
@@ -922,9 +919,12 @@ describe('backup batch job toast helpers', () => {
 });
 
 describe('isServerBackedBatchJob and mergeBatchJobUpdate polish', () => {
-  it('distinguishes server-backed jobs from client-only synthetic batch jobs', () => {
-    expect(isServerBackedBatchJob('merge_authors')).toBe(false);
-    expect(isServerBackedBatchJob('merge_narrators')).toBe(false);
+  it('distinguishes server-backed jobs from legacy client-only synthetic batch jobs', () => {
+    expect(isServerBackedBatchJob('merge_authors', 'uuid-server-job')).toBe(true);
+    expect(isServerBackedBatchJob('merge_narrators', 'uuid-server-job')).toBe(true);
+    expect(isServerBackedBatchJob('merge_authors', 'merge-authors-12345')).toBe(false);
+    expect(isServerBackedBatchJob('merge_narrators', 'merge-narrators-12345')).toBe(false);
+    expect(isServerBackedBatchJob('quick_match', 'client-12345')).toBe(false);
     expect(isServerBackedBatchJob('recycle_restore')).toBe(true);
     expect(isServerBackedBatchJob('recycle_delete')).toBe(true);
 
@@ -934,6 +934,27 @@ describe('isServerBackedBatchJob and mergeBatchJobUpdate polish', () => {
     expect(isServerBackedBatchJob('analyze_loudness')).toBe(true);
     expect(isServerBackedBatchJob('backup')).toBe(true);
     expect(isServerBackedBatchJob('hardcover_sync')).toBe(true);
+  });
+
+  it('preserves fuller local results when a finished job receives a shorter windowed poll snapshot', () => {
+    const fullResults = Array.from({ length: 40 }, (_, i) => ({
+      bookId: `book-${i}`,
+      title: `Book ${i}`,
+      status: 'succeeded' as const,
+    }));
+    const existing = makeBatchJob({
+      status: 'completed',
+      totalBooks: 40,
+      completedBooks: 40,
+      succeededCount: 40,
+      results: fullResults,
+    });
+    const windowed = makeBatchJob({
+      ...existing,
+      results: fullResults.slice(-25),
+    });
+
+    expect(mergeBatchJobUpdate(existing, windowed)).toBe(existing);
   });
 
   it('returns the existing reference when an incoming snapshot is identical', () => {
@@ -1016,6 +1037,7 @@ describe('getToastTraySummary', () => {
     ).toEqual({
       totalCount: 0,
       runningCount: 0,
+      queuedCount: 0,
       finishedCount: 0,
       errorCount: 0,
       aggregatePercent: null,
@@ -1038,6 +1060,7 @@ describe('getToastTraySummary', () => {
     expect(summary).toEqual({
       totalCount: 6,
       runningCount: 3,
+      queuedCount: 0,
       finishedCount: 3,
       errorCount: 3,
       aggregatePercent: 60,
@@ -1057,11 +1080,77 @@ describe('getToastTraySummary', () => {
     expect(summary).toEqual({
       totalCount: 2,
       runningCount: 0,
+      queuedCount: 0,
       finishedCount: 2,
       errorCount: 0,
       aggregatePercent: null,
       hasAny: true,
     });
+  });
+
+  it('tracks queued jobs separately without skewing aggregatePercent', () => {
+    const summary = getToastTraySummary({
+      jobs: [
+        makeBatchJob({ jobId: 'j1', status: 'running', percent: 60, finishedAt: null }),
+        makeBatchJob({
+          jobId: 'j2',
+          status: 'queued',
+          queuePosition: 1,
+          percent: 0,
+          finishedAt: null,
+        }),
+        makeBatchJob({
+          jobId: 'j3',
+          status: 'queued',
+          queuePosition: 2,
+          percent: 0,
+          finishedAt: null,
+        }),
+      ],
+      scans: [],
+      embeds: [],
+    });
+
+    expect(summary).toEqual({
+      totalCount: 3,
+      runningCount: 1,
+      queuedCount: 2,
+      finishedCount: 0,
+      errorCount: 0,
+      aggregatePercent: 60,
+      hasAny: true,
+    });
+  });
+
+  it('transitions queued -> running cleanly in mergeBatchJobUpdate and never regresses running -> queued', () => {
+    const queued = makeBatchJob({
+      jobId: 'q1',
+      status: 'queued',
+      queuePosition: 2,
+      stage: 'Waiting for Merge / Convert Audio',
+      percent: 0,
+      finishedAt: null,
+    });
+    const advancedQueue = makeBatchJob({
+      ...queued,
+      queuePosition: 1,
+      stage: 'Waiting for Merge / Convert Audio',
+    });
+    expect(mergeBatchJobUpdate(queued, advancedQueue).queuePosition).toBe(1);
+
+    const started = makeBatchJob({
+      ...queued,
+      status: 'running',
+      queuePosition: null,
+      stage: 'Encoding Opus audio',
+      percent: 5,
+    });
+    const mergedStarted = mergeBatchJobUpdate(advancedQueue, started);
+    expect(mergedStarted.status).toBe('running');
+    expect(mergedStarted.queuePosition).toBeNull();
+
+    // Stale queued snapshot must not overwrite running job
+    expect(mergeBatchJobUpdate(mergedStarted, advancedQueue).status).toBe('running');
   });
 
   it('clamps out-of-range percentages when computing aggregatePercent', () => {
@@ -1075,81 +1164,7 @@ describe('getToastTraySummary', () => {
   });
 });
 
-describe('per-toast docking helpers', () => {
-  it('keeps all toasts minimized (docked) by default and only floats explicitly undocked toasts', () => {
-    const existingJob = makeBatchJob({ jobId: 'job-1' });
-    const existingScan = makeScan({ runId: 'scan-1' });
-    const existingEmbed = makeEmbed({ jobId: 'embed-1' });
-
-    // Empty floatingIds -> all toasts start minimized/docked
-    const defaultMinimized = filterFloatingToasts(
-      {
-        jobs: [existingJob],
-        scans: [existingScan],
-        embeds: [existingEmbed],
-        downloadSummary: { startedAtMs: 1000 },
-        uploadSummary: { startedAtMs: 2000 },
-      },
-      new Set()
-    );
-    expect(defaultMinimized.hasFloating).toBe(false);
-    expect(defaultMinimized.hasDocked).toBe(true);
-    expect(defaultMinimized.floatingKeys).toEqual([]);
-
-    // Undocking specific toasts floats only those; newly triggered toasts remain minimized
-    const floatingIds = new Set(['downloads:3000', 'job:job-2']);
-    const newJob = makeBatchJob({ jobId: 'job-2', status: 'running', finishedAt: null });
-    const withUndocked = filterFloatingToasts(
-      {
-        jobs: [existingJob, newJob],
-        scans: [existingScan],
-        embeds: [existingEmbed],
-        downloadSummary: { startedAtMs: 3000 },
-        uploadSummary: { startedAtMs: 2000 },
-      },
-      floatingIds
-    );
-    expect(withUndocked.hasFloating).toBe(true);
-    expect(withUndocked.hasDocked).toBe(true);
-    expect(withUndocked.jobs.map((j) => j.jobId)).toEqual(['job-2']);
-    expect(withUndocked.scans).toEqual([]);
-    expect(withUndocked.embeds).toEqual([]);
-    expect(withUndocked.downloadSummary).toEqual({ startedAtMs: 3000 });
-    expect(withUndocked.uploadSummary).toBeNull();
-    expect(withUndocked.floatingKeys).toEqual(['downloads:3000', 'job:job-2']);
-
-    // Undocking all active toasts -> nothing docked
-    const allKeys = getToastKeys({
-      jobs: [existingJob],
-      scans: [existingScan],
-      embeds: [existingEmbed],
-      downloadSummary: { startedAtMs: 1000 },
-      uploadSummary: { startedAtMs: 2000 },
-    });
-    const allFloating = filterFloatingToasts(
-      {
-        jobs: [existingJob],
-        scans: [existingScan],
-        embeds: [existingEmbed],
-        downloadSummary: { startedAtMs: 1000 },
-        uploadSummary: { startedAtMs: 2000 },
-      },
-      new Set(allKeys)
-    );
-    expect(allFloating.hasFloating).toBe(true);
-    expect(allFloating.hasDocked).toBe(false);
-    expect(allFloating.floatingKeys).toEqual(allKeys);
-  });
-
-  it('prunes floating toast IDs that are no longer active', () => {
-    const floating = new Set(['job:1', 'scan:2', 'embed:3']);
-    expect(pruneFloatingToastIds(floating, ['job:1', 'scan:2', 'embed:3'])).toBeNull();
-
-    const pruned = pruneFloatingToastIds(floating, ['job:1', 'job:4']);
-    expect(pruned).not.toBeNull();
-    expect(Array.from(pruned!)).toEqual(['job:1']);
-  });
-
+describe('toast sorting helpers', () => {
   it('sorts all toast types by startedAt descending (newest first)', () => {
     const olderJob = makeBatchJob({
       jobId: 'job-old',

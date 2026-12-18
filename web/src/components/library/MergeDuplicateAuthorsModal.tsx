@@ -1,7 +1,7 @@
 import { Check, GitMerge, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
-import type { AuthorSummary, BatchJob, BatchJobItemResult } from '../../types/api';
+import type { AuthorSummary, BatchJob } from '../../types/api';
 import { Modal } from '../ui/Modal';
 
 export interface DuplicateAuthorGroup {
@@ -107,94 +107,16 @@ export function MergeDuplicateAuthorsModal({
   const getTargetId = (group: DuplicateAuthorGroup) =>
     targetByGroup[group.key] ?? group.defaultTargetId;
 
-  const runMergeTasks = async (
-    tasks: Array<{ targetId: string; targetName: string; sourceIds: string[] }>
-  ) => {
+  const runMergeTasks = async (tasks: Array<{ targetId: string; sourceIds: string[] }>) => {
     if (tasks.length === 0) return;
-    const jobId = `merge-authors-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const startedAt = new Date().toISOString();
-    const total = tasks.length;
-    const results: BatchJobItemResult[] = [];
-    let completed = 0;
-    let succeeded = 0;
-    let failed = 0;
-    let firstError: string | null = null;
-
-    const emit = (overrides: Partial<BatchJob>) => {
-      onBatchJobUpdate({
-        jobId,
-        kind: 'merge_authors',
-        status: 'running',
-        totalBooks: total,
-        completedBooks: completed,
-        succeededCount: succeeded,
-        skippedCount: 0,
-        failedCount: failed,
-        currentBookId: null,
-        currentBookTitle: null,
-        percent: total > 0 ? Math.round((completed / total) * 100) : 100,
-        stage: null,
-        startedAt,
-        finishedAt: null,
-        results: [...results],
-        error: firstError,
-        ...overrides,
-      });
-    };
-
-    emit({
-      currentBookId: tasks[0]!.targetId,
-      currentBookTitle: tasks[0]!.targetName,
-      stage: `Merging into ${tasks[0]!.targetName}…`,
-      percent: 0,
-    });
-
-    for (const task of tasks) {
-      emit({
-        currentBookId: task.targetId,
-        currentBookTitle: task.targetName,
-        stage: `Merging into ${task.targetName}…`,
-      });
-      try {
-        const res = await api.mergeAuthors({
-          targetAuthorId: task.targetId,
-          sourceAuthorIds: task.sourceIds,
-        });
-        completed++;
-        succeeded++;
-        results.push({
-          bookId: task.targetId,
-          title: task.targetName,
-          status: 'succeeded',
-          message: `Merged ${res.mergedAuthorIds.length} duplicate ${res.mergedAuthorIds.length === 1 ? 'author' : 'authors'} (${res.affectedBookCount} ${res.affectedBookCount === 1 ? 'book' : 'books'} updated)`,
-        });
-        onMerged(res.mergedAuthorIds);
-      } catch (err) {
-        const msg = err instanceof ApiError ? err.message : 'Failed to merge authors';
-        if (!firstError) firstError = msg;
-        completed++;
-        failed++;
-        results.push({
-          bookId: task.targetId,
-          title: task.targetName,
-          status: 'failed',
-          message: msg,
-        });
-      }
-      emit({
-        currentBookId: task.targetId,
-        currentBookTitle: task.targetName,
-      });
-    }
-
-    emit({
-      status: failed > 0 && succeeded === 0 ? 'failed' : 'completed',
-      currentBookId: null,
-      currentBookTitle: null,
-      stage: null,
-      percent: 100,
-      finishedAt: new Date().toISOString(),
-    });
+    const job = await api.batchMergeAuthors(
+      tasks.map((task) => ({
+        targetAuthorId: task.targetId,
+        sourceAuthorIds: task.sourceIds,
+      }))
+    );
+    onBatchJobUpdate(job);
+    onMerged(tasks.flatMap((task) => task.sourceIds));
   };
 
   const handleMergeGroup = async (group: DuplicateAuthorGroup) => {
@@ -202,29 +124,37 @@ export function MergeDuplicateAuthorsModal({
     const sourceIds = group.authors.filter((a) => a.id !== targetId).map((a) => a.id);
     if (sourceIds.length === 0) return;
 
-    const targetName = group.authors.find((a) => a.id === targetId)?.name ?? 'author';
     setMergingKey(group.key);
     setError(null);
     try {
-      await runMergeTasks([{ targetId, targetName, sourceIds }]);
+      await runMergeTasks([{ targetId, sourceIds }]);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to start author merge job');
     } finally {
       setMergingKey(null);
     }
   };
 
-  const handleMergeAll = () => {
+  const handleMergeAll = async () => {
     const tasks = groups
       .map((group) => {
         const targetId = getTargetId(group);
         const sourceIds = group.authors.filter((a) => a.id !== targetId).map((a) => a.id);
-        const targetName = group.authors.find((a) => a.id === targetId)?.name ?? 'author';
-        return { targetId, targetName, sourceIds };
+        return { targetId, sourceIds };
       })
       .filter((t) => t.sourceIds.length > 0);
     if (tasks.length === 0) return;
 
-    onClose();
-    void runMergeTasks(tasks);
+    setMergingKey('__all__');
+    setError(null);
+    try {
+      await runMergeTasks(tasks);
+      onClose();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to start author merge job');
+    } finally {
+      setMergingKey(null);
+    }
   };
 
   return (
@@ -368,7 +298,7 @@ export function MergeDuplicateAuthorsModal({
           <button
             type="button"
             disabled={isBusy}
-            onClick={() => handleMergeAll()}
+            onClick={() => void handleMergeAll()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
           >
             <GitMerge className="h-3.5 w-3.5" />

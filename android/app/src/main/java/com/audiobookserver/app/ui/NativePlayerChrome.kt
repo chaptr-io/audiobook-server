@@ -84,14 +84,30 @@ internal data class NativeChromeGlassTokens(
     val playButtonSheenAlpha: Float,
 )
 
-internal fun resolveNativeChromeGlassTokens(theme: AppVisualTheme): NativeChromeGlassTokens {
+internal enum class NativeChromeSurface {
+    PLAYER,
+    NAVIGATION,
+}
+
+internal fun resolveNativeChromeGlassTokens(
+    theme: AppVisualTheme,
+    surface: NativeChromeSurface = NativeChromeSurface.PLAYER,
+): NativeChromeGlassTokens {
     val style = theme.style
-    val isGlass = style.chromeStyle != "classic"
-    if (!isGlass) {
+    val surfaceStyle = when (surface) {
+        NativeChromeSurface.PLAYER -> style.playerChromeStyle
+        NativeChromeSurface.NAVIGATION -> style.bottomChromeStyle
+    }
+    if (surfaceStyle != "glass") {
+        val backdrop = when (surface) {
+            NativeChromeSurface.PLAYER -> style.classicPlayerBackdrop
+            NativeChromeSurface.NAVIGATION -> style.classicBottomBackdrop
+        }
+        val alpha = if (backdrop == "solid") 1f else NATIVE_CHROME_GLASS_ALPHA
         return NativeChromeGlassTokens(
             isGlass = false,
-            barSurfaceColor = theme.bg.copy(alpha = NATIVE_CHROME_GLASS_ALPHA),
-            topBorderColor = theme.border.copy(alpha = NATIVE_CHROME_GLASS_ALPHA),
+            barSurfaceColor = theme.bg.copy(alpha = alpha),
+            topBorderColor = theme.border.copy(alpha = alpha),
             sheenTopAlpha = 0f,
             buttonFillColor = Color.Transparent,
             buttonBorderColor = Color.Transparent,
@@ -239,7 +255,7 @@ fun NativeMiniPlayer(
         ?: "Audiobook"
 
     val theme = LocalVisualTheme.current
-    val glass = remember(theme) { resolveNativeChromeGlassTokens(theme) }
+    val glass = remember(theme) { resolveNativeChromeGlassTokens(theme, NativeChromeSurface.PLAYER) }
     val dragModifier = if (onDragDelta != null && onDragEnd != null) {
         Modifier.pointerInput(onDragStart, onDragDelta, onDragEnd) {
             val velocityTracker = VelocityTracker()
@@ -504,7 +520,7 @@ fun NativeBottomNavBar(
     onToggleMore: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
-    val glass = remember(theme) { resolveNativeChromeGlassTokens(theme) }
+    val glass = remember(theme) { resolveNativeChromeGlassTokens(theme, NativeChromeSurface.NAVIGATION) }
     val moreActive = moreOpen || navState.overflow.any { it.isActive }
     Surface(
         color = glass.barSurfaceColor,

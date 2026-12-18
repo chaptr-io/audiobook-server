@@ -24,14 +24,14 @@ export function CardSizeStepper({
   return (
     <div
       title="Adjust card size"
-      className={`hidden items-center rounded-xl border border-stone-800 bg-stone-900 p-0.5 sm:inline-flex ${className}`.trim()}
+      className={`hidden h-9 items-center rounded-xl border border-stone-800 bg-stone-900 p-0.5 sm:inline-flex ${className}`.trim()}
     >
       <button
         type="button"
         disabled={!canShrink}
         onClick={() => runViewTransition(onShrink)}
         aria-label={`Smaller ${itemLabel} cards`}
-        className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-35"
+        className="inline-flex h-full items-center justify-center rounded-lg px-2 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-35"
       >
         <Minus className="h-3.5 w-3.5" />
       </button>
@@ -41,7 +41,7 @@ export function CardSizeStepper({
         disabled={!canGrow}
         onClick={() => runViewTransition(onGrow)}
         aria-label={`Larger ${itemLabel} cards`}
-        className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-35"
+        className="inline-flex h-full items-center justify-center rounded-lg px-2 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-35"
       >
         <Plus className="h-3.5 w-3.5" />
       </button>

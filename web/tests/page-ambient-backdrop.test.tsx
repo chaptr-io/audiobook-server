@@ -29,13 +29,13 @@ describe('PageAmbientBackdropView', () => {
     expect(html).not.toContain('scale(0.75)');
   });
 
-  it('omits the ambient backdrop washes when disabled while keeping the header scroll scrim', () => {
+  it('omits the ambient backdrop washes when disabled and renders no top header scroll scrim', () => {
     const html = renderToStaticMarkup(
       <PageAmbientBackdropView coverSrc="/api/books/1/cover" enabled={false} />
     );
 
     expect(html).not.toContain('data-testid="page-ambient-backdrop"');
-    expect(html).toContain('data-testid="page-header-scroll-scrim"');
+    expect(html).not.toContain('data-testid="page-header-scroll-scrim"');
   });
 });
 

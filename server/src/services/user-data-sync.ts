@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import {
   bookmarks,
   books,
+  bookVersions,
   chapters,
   collectionBooks,
   collections,
@@ -23,12 +24,15 @@ import {
 } from '../routes/preferences';
 import type { AppDependencies, AuthContext } from '../types';
 import { recordActivity } from './activity-log';
-
+import { exportExtendedCategories, importExtendedCategories } from './user-data-sync-catalog';
 import {
   type BookMatchMethod,
   type BookMatchSummary,
   type CategorySyncStats,
+  type NeededAuthorImageTransfer,
+  type NeededBookCoverTransfer,
   type PortableBookRef,
+  type PortablePreferredVersion,
   type PortableTrackRef,
   USER_DATA_EXPORT_FORMAT,
   USER_DATA_EXPORT_VERSION,
@@ -44,6 +48,9 @@ export {
   type BookMatchMethod,
   type BookMatchSummary,
   type CategorySyncStats,
+  LEGACY_USER_DATA_SYNC_CATEGORIES,
+  type NeededAuthorImageTransfer,
+  type NeededBookCoverTransfer,
   type PortableBookmark,
   PortableBookmarkSchema,
   type PortableBookRef,
@@ -59,6 +66,8 @@ export {
   PortablePlaybackHistorySchema,
   type PortablePreferences,
   PortablePreferencesSchema,
+  type PortablePreferredVersion,
+  PortablePreferredVersionSchema,
   type PortableProgressEntry,
   PortableProgressEntrySchema,
   type PortableTrackRef,
@@ -397,6 +406,7 @@ export function exportUserData(
     format: USER_DATA_EXPORT_FORMAT,
     version: USER_DATA_EXPORT_VERSION,
     exportedAt: new Date().toISOString(),
+    supportedCategories: [...USER_DATA_SYNC_CATEGORIES],
     source: { username: userRow.username },
     books: {},
   };
@@ -417,12 +427,38 @@ export function exportUserData(
       .where(eq(progress.userId, userId))
       .all()
       .filter((row) => !trashedBookIds.has(row.bookId));
+
+    const prefVerIds = Array.from(
+      new Set(rows.map((r) => r.preferredVersionId).filter((id): id is string => Boolean(id)))
+    );
+    const versionById = new Map<string, PortablePreferredVersion>();
+    if (prefVerIds.length > 0) {
+      const verRows = deps.db
+        .select()
+        .from(bookVersions)
+        .where(and(inArray(bookVersions.id, prefVerIds), isNull(bookVersions.trashedAt)))
+        .all();
+      for (const v of verRows) {
+        versionById.set(v.id, {
+          isPrimary: Boolean(v.isPrimary),
+          format: v.format,
+          codec: v.codec ?? null,
+          bitrate: v.bitrate ?? null,
+          mono: Boolean(v.mono),
+          label: v.label,
+        });
+      }
+    }
+
     exported.progress = rows.map((row) => {
       referencedBookIds.add(row.bookId);
       if (row.trackId) referencedTrackIds.add(row.trackId);
       return {
         bookKey: row.bookId,
         trackKey: row.trackId ?? null,
+        preferredVersion: row.preferredVersionId
+          ? (versionById.get(row.preferredVersionId) ?? null)
+          : null,
         positionSec: row.positionSec,
         isFinished: Boolean(row.isFinished),
         finishedAt: row.finishedAt ?? null,
@@ -562,6 +598,15 @@ export function exportUserData(
     exported.notes = noteRow ? { content: noteRow.content, updatedAt: noteRow.updatedAt } : null;
   }
 
+  exportExtendedCategories({
+    deps,
+    userId,
+    categorySet,
+    trashedBookIds,
+    referencedBookIds,
+    exported,
+  });
+
   // Batch-load referenced books and their tracks
   const bookIdList = Array.from(referencedBookIds);
   if (bookIdList.length > 0) {
@@ -692,7 +737,20 @@ export function importUserData(
     playbackHistory: emptyStats(),
     collections: emptyStats(),
     notes: emptyStats(),
+    archivedUserData: emptyStats(),
+    hardcoverMappings: emptyStats(),
+    missingAndUpcoming: emptyStats(),
+    ratings: emptyStats(),
+    loudness: emptyStats(),
+    bookMetadata: emptyStats(),
+    chapters: emptyStats(),
+    bookCovers: emptyStats(),
+    authorSeriesProfiles: emptyStats(),
+    serverConfig: emptyStats(),
   };
+
+  const neededBookCovers: NeededBookCoverTransfer[] = [];
+  const neededAuthorImages: NeededAuthorImageTransfer[] = [];
 
   const changeItems: UserDataSyncChangeItem[] = [];
   let totalChangeItems = 0;
@@ -1222,6 +1280,50 @@ export function importUserData(
         return `${formatSinglePos(prev)} → ${formatSinglePos(next)}`;
       };
 
+      const targetVersionsByBookId = new Map<string, Array<typeof bookVersions.$inferSelect>>();
+      if (matchedProgressBookIds.length > 0) {
+        const verRows = deps.db
+          .select()
+          .from(bookVersions)
+          .where(
+            and(
+              inArray(bookVersions.bookId, matchedProgressBookIds),
+              isNull(bookVersions.trashedAt)
+            )
+          )
+          .all();
+        for (const v of verRows) {
+          const list = targetVersionsByBookId.get(v.bookId);
+          if (list) list.push(v);
+          else targetVersionsByBookId.set(v.bookId, [v]);
+        }
+      }
+
+      const resolvePreferredVersionId = (
+        bookId: string,
+        pref: PortablePreferredVersion | null | undefined
+      ): string | null => {
+        if (!pref) return null;
+        const candidates = targetVersionsByBookId.get(bookId) ?? [];
+        if (candidates.length === 0) return null;
+        const exact = candidates.find(
+          (v) =>
+            v.format === pref.format &&
+            (v.codec ?? null) === (pref.codec ?? null) &&
+            (v.bitrate ?? null) === (pref.bitrate ?? null) &&
+            Boolean(v.mono) === Boolean(pref.mono)
+        );
+        if (exact) return exact.id;
+        const byLabel = candidates.find(
+          (v) => v.label.trim().toLowerCase() === pref.label.trim().toLowerCase()
+        );
+        if (byLabel) return byLabel.id;
+        if (pref.isPrimary) {
+          return candidates.find((v) => Boolean(v.isPrimary))?.id ?? null;
+        }
+        return null;
+      };
+
       for (const entry of snapshot.progress) {
         const matched = bookMap.get(entry.bookKey);
         if (!matched) {
@@ -1229,6 +1331,10 @@ export function importUserData(
           continue;
         }
         const targetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
+        const targetPreferredVersionId = resolvePreferredVersionId(
+          matched.bookId,
+          entry.preferredVersion
+        );
         const existing = existingByBookId.get(matched.bookId);
 
         const bookLabel =
@@ -1249,7 +1355,7 @@ export function importUserData(
               userId,
               bookId: matched.bookId,
               trackId: targetTrackId,
-              preferredVersionId: null,
+              preferredVersionId: targetPreferredVersionId,
               positionSec: entry.positionSec,
               isFinished: entry.isFinished,
               finishedAt: entry.finishedAt ?? null,
@@ -1309,6 +1415,10 @@ export function importUserData(
                 .update(progress)
                 .set({
                   trackId: targetTrackId,
+                  preferredVersionId:
+                    entry.preferredVersion !== undefined
+                      ? targetPreferredVersionId
+                      : existing.preferredVersionId,
                   positionSec: entry.positionSec,
                   isFinished: entry.isFinished,
                   finishedAt: entry.finishedAt ?? null,
@@ -1627,6 +1737,24 @@ export function importUserData(
         stats.notes.skipped++;
       }
     }
+
+    // 8-17. Extended User & Catalog/Server Categories
+    importExtendedCategories({
+      deps,
+      userId,
+      isAdmin,
+      mode,
+      dryRun,
+      nowIso,
+      categorySet,
+      snapshot,
+      bookMap,
+      targetBookTitleById,
+      stats,
+      pushChange,
+      neededBookCovers,
+      neededAuthorImages,
+    });
   };
 
   if (dryRun) {
@@ -1675,5 +1803,7 @@ export function importUserData(
     stats,
     changes: changeItems,
     totalChangeItems,
+    ...(neededBookCovers.length > 0 ? { neededBookCovers } : {}),
+    ...(neededAuthorImages.length > 0 ? { neededAuthorImages } : {}),
   };
 }

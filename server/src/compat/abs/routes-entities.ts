@@ -15,6 +15,15 @@ import type { AbsEnv } from './auth';
 import { mapAbsLibraryItem, toUnixMs } from './mappers';
 import { chunkIds, filterAccessibleBooks, loadBookRelations } from './routes-shared';
 
+function toLastFirst(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.includes(',')) return trimmed;
+  const parts = trimmed.split(/\s+/);
+  if (parts.length < 2) return trimmed;
+  const last = parts.pop()!;
+  return `${last}, ${parts.join(' ')}`;
+}
+
 export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependencies) {
   router.get('/api/libraries/:id/series', (c) => {
     const auth = c.get('auth');
@@ -57,6 +66,7 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
         nameIgnorePrefix: g.name,
         description: null,
         addedAt: toUnixMs(g.books[0]?.createdAt),
+        updatedAt: toUnixMs(g.books[0]?.updatedAt),
         totalDuration: g.books.reduce((sum, b) => sum + (b.durationSec ?? 0), 0),
         books: g.books.map((b) =>
           mapAbsLibraryItem({
@@ -155,6 +165,7 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
       id: authorRow.id,
       asin: null,
       name: authorRow.name,
+      lastFirst: toLastFirst(authorRow.name),
       description: authorRow.bio ?? null,
       imagePath: null,
       addedAt: toUnixMs(authorRow.createdAt),
@@ -203,17 +214,45 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
       }
     }
 
+    const authorIds = Array.from(authorCounts.keys());
+    const authorRowMap = new Map<string, typeof authors.$inferSelect>();
+    for (const chunk of chunkIds(authorIds)) {
+      for (const row of deps.db.select().from(authors).where(inArray(authors.id, chunk)).all()) {
+        authorRowMap.set(row.id, row);
+      }
+    }
+
     const authorsOut = Array.from(authorCounts.values())
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((a) => ({
-        id: a.id,
-        name: a.name,
-        description: null,
-        imagePath: null,
-        numBooks: a.numBooks,
-      }));
+      .map((a) => {
+        const row = authorRowMap.get(a.id);
+        return {
+          id: a.id,
+          asin: null,
+          name: a.name,
+          lastFirst: toLastFirst(a.name),
+          description: row?.bio ?? null,
+          imagePath: null,
+          libraryId: libId,
+          addedAt: toUnixMs(row?.createdAt),
+          updatedAt: toUnixMs(row?.updatedAt),
+          numBooks: a.numBooks,
+        };
+      });
 
-    return c.json({ authors: authorsOut });
+    const rawLimit = Number(c.req.query('limit') ?? 0);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.floor(rawLimit) : 0;
+    const rawPage = Number(c.req.query('page') ?? 0);
+    const page = Number.isFinite(rawPage) && rawPage >= 0 ? Math.floor(rawPage) : 0;
+    const paged = limit > 0 ? authorsOut.slice(page * limit, (page + 1) * limit) : authorsOut;
+
+    return c.json({
+      authors: authorsOut,
+      results: paged,
+      total: authorsOut.length,
+      limit,
+      page,
+    });
   });
 
   router.get('/api/libraries/:id/collections', (c) => {

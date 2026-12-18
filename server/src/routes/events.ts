@@ -338,6 +338,20 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
             .catch(() => {
               closeStream();
             });
+        } else if (event.type === 'batch_jobs_dismissed') {
+          if (event.userId !== currentAuth.userId) return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'batch_jobs_dismissed',
+              data: JSON.stringify({
+                originSessionId: event.originSessionId,
+                jobIds: event.jobIds,
+              }),
+            })
+            .catch(() => {
+              closeStream();
+            });
         } else if (event.type === 'user_updated') {
           if (event.userId !== currentAuth.userId) return;
           if (event.isActive) {

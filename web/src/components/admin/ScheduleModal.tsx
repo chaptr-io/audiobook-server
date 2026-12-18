@@ -38,6 +38,10 @@ const TASK_TYPE_META: Record<ScheduledTaskType, { label: string; description: st
     label: 'Audible Series Check',
     description: 'Check series on Audible for missing books and upcoming releases.',
   },
+  audible_authors_check: {
+    label: 'Audible Authors Check',
+    description: 'Check authors on Audible for missing books and upcoming releases.',
+  },
   refresh_ratings: {
     label: 'Refresh Audible Ratings',
     description: 'Refresh book ratings and rating counts from Audible.',
@@ -66,6 +70,7 @@ export function getScheduledTaskTypeInfo(taskType: ScheduledTaskType): {
 const CREATABLE_TASK_TYPES: ScheduledTaskType[] = [
   'library_scan',
   'audible_series_and_ratings',
+  'audible_authors_check',
   'loudness_analysis',
   'recycle_bin_purge',
   'database_backup',
@@ -297,7 +302,7 @@ export function ScheduleModal({
       options.region = region;
       options.skipCheckedWithinDays = Math.max(0, Math.floor(skipCheckedWithinDays));
       options.skipRatingsCheckedWithinDays = Math.max(0, Math.floor(skipRatingsCheckedWithinDays));
-    } else if (taskType === 'audible_series_check') {
+    } else if (taskType === 'audible_series_check' || taskType === 'audible_authors_check') {
       options.libraryId = libraryId || null;
       options.region = region;
       options.skipCheckedWithinDays = Math.max(0, Math.floor(skipCheckedWithinDays));
@@ -680,7 +685,7 @@ export function ScheduleModal({
                 </label>
               )}
 
-              {taskType === 'audible_series_check' && (
+              {(taskType === 'audible_series_check' || taskType === 'audible_authors_check') && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <label
@@ -702,7 +707,9 @@ export function ScheduleModal({
                   </div>
                   <div className="space-y-1.5">
                     <label htmlFor="schedule-skip-days" className="block text-xs text-stone-400">
-                      Skip series checked within (days)
+                      {taskType === 'audible_authors_check'
+                        ? 'Skip authors checked within (days)'
+                        : 'Skip series checked within (days)'}
                     </label>
                     <input
                       id="schedule-skip-days"

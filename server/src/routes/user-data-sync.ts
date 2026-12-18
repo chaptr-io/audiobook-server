@@ -11,6 +11,13 @@ import {
   UserDataSyncModeSchema,
 } from '../services/user-data-sync';
 import {
+  readSyncAuthorImageBytes,
+  readSyncBookCoverBytes,
+  SYNC_MAX_IMAGE_BYTES,
+  writeSyncAuthorImageBytes,
+  writeSyncBookCoverBytes,
+} from '../services/user-data-sync-assets';
+import {
   executeRemoteSyncWithToken,
   extractRemoteError,
   formatRemoteSyncFetchError,
@@ -335,7 +342,12 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     }
 
     const categories = body.categories ?? [...USER_DATA_SYNC_CATEGORIES];
-    const syncSignal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(120_000)]);
+    const hasBinaryAssets =
+      categories.includes('bookCovers') || categories.includes('authorSeriesProfiles');
+    const syncSignal = AbortSignal.any([
+      c.req.raw.signal,
+      AbortSignal.timeout(hasBinaryAssets ? 300_000 : 120_000),
+    ]);
 
     // 1. Authenticate against remote server
     let loginRes: Response;
@@ -563,7 +575,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         categoriesOverride: parsedBody.categories,
         sessionId: auth.sessionId,
         actorUsername: auth.username,
-        signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(120_000)]),
+        signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(300_000)]),
       });
       return c.json(result, 200);
     } catch (err) {
@@ -588,6 +600,77 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     const auth = c.get('auth');
     const settings = await getRemoteSyncService().disconnect(auth.userId);
     return c.json(settings, 200);
+  });
+
+  // Binary asset sync routes (book covers & author portraits)
+  router.get('/assets/book-cover/:bookId', (c) => {
+    const bookId = c.req.param('bookId');
+    const asset = readSyncBookCoverBytes(deps, bookId);
+    if (!asset) {
+      return c.json({ error: 'Book cover not found' }, 404);
+    }
+    return new Response(new Uint8Array(asset.bytes), {
+      status: 200,
+      headers: {
+        'Content-Type': asset.mime,
+        'X-Asset-Hash': asset.hash,
+        'X-Asset-Mtime-Ms': String(asset.mtimeMs),
+        'Cache-Control': 'no-store',
+      },
+    });
+  });
+
+  router.post('/assets/book-cover/:bookId', async (c) => {
+    const bookId = c.req.param('bookId');
+    const rawMtime = c.req.header('x-asset-mtime-ms') ?? c.req.query('mtimeMs');
+    const mtimeMs = rawMtime ? Number(rawMtime) : null;
+    const mime = c.req.header('content-type') ?? null;
+    const buf = new Uint8Array(await c.req.arrayBuffer());
+    if (buf.byteLength === 0 || buf.byteLength > SYNC_MAX_IMAGE_BYTES) {
+      return c.json({ error: 'Invalid image payload size' }, 400);
+    }
+    const written = writeSyncBookCoverBytes(deps, bookId, buf, {
+      mtimeMs: Number.isFinite(mtimeMs) ? mtimeMs : null,
+      mime,
+    });
+    if (!written) {
+      return c.json({ error: 'Book not found or invalid cover image' }, 404);
+    }
+    return c.json({ ok: true, ...written }, 200);
+  });
+
+  router.get('/assets/author-image/:authorId', (c) => {
+    const authorId = c.req.param('authorId');
+    const asset = readSyncAuthorImageBytes(deps, authorId);
+    if (!asset) {
+      return c.json({ error: 'Author image not found' }, 404);
+    }
+    return new Response(new Uint8Array(asset.bytes), {
+      status: 200,
+      headers: {
+        'Content-Type': asset.mime,
+        'X-Asset-Hash': asset.hash,
+        'X-Asset-Mtime-Ms': String(asset.mtimeMs),
+        'Cache-Control': 'no-store',
+      },
+    });
+  });
+
+  router.post('/assets/author-image/:authorId', async (c) => {
+    const authorId = c.req.param('authorId');
+    const rawMtime = c.req.header('x-asset-mtime-ms') ?? c.req.query('mtimeMs');
+    const mtimeMs = rawMtime ? Number(rawMtime) : null;
+    const buf = new Uint8Array(await c.req.arrayBuffer());
+    if (buf.byteLength === 0 || buf.byteLength > SYNC_MAX_IMAGE_BYTES) {
+      return c.json({ error: 'Invalid image payload size' }, 400);
+    }
+    const written = writeSyncAuthorImageBytes(deps, authorId, buf, {
+      mtimeMs: Number.isFinite(mtimeMs) ? mtimeMs : null,
+    });
+    if (!written) {
+      return c.json({ error: 'Author not found or invalid portrait image' }, 404);
+    }
+    return c.json({ ok: true, ...written }, 200);
   });
 
   return router;

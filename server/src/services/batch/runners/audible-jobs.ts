@@ -728,7 +728,14 @@ export function startBatchCheckAuthorsAudible(
               language: books.language,
             })
             .from(bookAuthors)
-            .innerJoin(books, and(eq(bookAuthors.bookId, books.id), isNull(books.missingAt)))
+            .innerJoin(
+              books,
+              and(
+                eq(bookAuthors.bookId, books.id),
+                isNull(books.missingAt),
+                isNull(books.trashedAt)
+              )
+            )
             .where(eq(bookAuthors.authorId, authorId))
             .all();
 

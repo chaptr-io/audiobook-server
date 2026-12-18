@@ -44,6 +44,7 @@ import type { BookSelectionProps } from '../library/BrowseViews';
 import type {
   EmbedSeriesTarget,
   ImportFileMetadataTarget,
+  ManualMatchTarget,
   QuickMatchTarget,
 } from './WorkspaceModals';
 
@@ -141,6 +142,7 @@ export interface WorkspaceRoutesProps {
   ) => Promise<void>;
   onEmbedJobUpdate: (job: EmbedJob) => void;
   onSetQuickMatchTarget: (target: QuickMatchTarget | null) => void;
+  onSetManualMatchTarget: (target: ManualMatchTarget | null) => void;
   onCancelQuickMatchBook?: (bookId: string) => void;
   onCancelQuickMatchSeries?: (seriesId: string) => void;
   onSetEmbedSeriesTarget: (target: EmbedSeriesTarget | null) => void;
@@ -225,6 +227,7 @@ export function WorkspaceRoutes({
   onSyncLibrarySidecars,
   onEmbedJobUpdate,
   onSetQuickMatchTarget,
+  onSetManualMatchTarget,
   onCancelQuickMatchBook,
   onCancelQuickMatchSeries,
   onSetEmbedSeriesTarget,
@@ -399,6 +402,17 @@ export function WorkspaceRoutes({
               })
             }
             onCancelQuickMatchSeries={isAdmin ? onCancelQuickMatchSeries : undefined}
+            onManualMatchSeries={
+              isAdmin
+                ? (seriesId, seriesName, seriesBooks) =>
+                    onSetManualMatchTarget({
+                      mode: 'series',
+                      seriesId,
+                      seriesName,
+                      books: seriesBooks,
+                    })
+                : undefined
+            }
             onEmbedSeries={
               isAdmin
                 ? (seriesId, seriesName, seriesBooks) =>

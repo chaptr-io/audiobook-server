@@ -7,7 +7,6 @@ import { usePopoverPosition } from '../../lib/usePopoverPosition';
 export interface HeaderTasksButtonProps {
   summary: ToastTraySummary;
   open: boolean;
-  isDocked: boolean;
   onToggle: () => void;
   onClose: () => void;
   children: ReactNode;
@@ -19,7 +18,6 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 export function HeaderTasksButton({
   summary,
   open,
-  isDocked,
   onToggle,
   onClose,
   children,
@@ -40,7 +38,7 @@ export function HeaderTasksButton({
     align: 'right',
     side: 'bottom',
     offset: 6,
-    recomputeKey: `${summary.totalCount}:${summary.runningCount}:${summary.errorCount}`,
+    recomputeKey: `${summary.totalCount}:${summary.runningCount}:${summary.queuedCount}:${summary.errorCount}`,
   });
 
   useEffect(() => {
@@ -67,7 +65,7 @@ export function HeaderTasksButton({
     };
   }, [open]);
 
-  const isRunning = summary.runningCount > 0;
+  const isRunning = summary.runningCount > 0 || summary.queuedCount > 0;
   const hasErrors = summary.errorCount > 0;
 
   const buttonTone = open
@@ -79,12 +77,15 @@ export function HeaderTasksButton({
         : 'theme-accent-2-button hover:brightness-110';
 
   const statusParts: string[] = [];
-  if (isRunning) {
+  if (summary.runningCount > 0) {
     statusParts.push(
       summary.aggregatePercent !== null
         ? `${summary.runningCount} running (${summary.aggregatePercent}%)`
         : `${summary.runningCount} running`
     );
+  }
+  if (summary.queuedCount > 0) {
+    statusParts.push(`${summary.queuedCount} queued`);
   }
   if (summary.finishedCount > 0) {
     statusParts.push(`${summary.finishedCount} finished`);
@@ -92,14 +93,16 @@ export function HeaderTasksButton({
   if (hasErrors) {
     statusParts.push(`${summary.errorCount} with errors`);
   }
-  const titleText = `Tasks — ${statusParts.join(', ')}${isDocked ? ' (minimized)' : ''}`;
+  const titleText = `Tasks — ${statusParts.join(', ')}`;
 
   const desktopLabel = isRunning
     ? summary.aggregatePercent !== null
       ? summary.totalCount > 1
         ? `${summary.aggregatePercent}% (${summary.totalCount})`
         : `${summary.aggregatePercent}%`
-      : `${summary.runningCount} running`
+      : summary.runningCount > 0
+        ? `${summary.runningCount} running`
+        : `${summary.queuedCount} queued`
     : `${summary.totalCount} ${summary.totalCount === 1 ? 'task' : 'tasks'}`;
 
   const ringOffset =
@@ -183,7 +186,7 @@ export function HeaderTasksButton({
           role="region"
           aria-label="Background tasks"
           style={popoverStyle}
-          className={`${popoverStyle.visibility === 'hidden' ? '' : 'animate-popover-in '}absolute z-40 flex w-[min(24rem,calc(100vw-1rem))] flex-col overflow-y-auto overscroll-contain rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-md`}
+          className={`${popoverStyle.visibility === 'hidden' ? '' : 'animate-popover-in '}absolute z-40 flex w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden overscroll-contain rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-md`}
         >
           {children}
         </div>

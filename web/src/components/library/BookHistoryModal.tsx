@@ -433,7 +433,6 @@ function ClearBookHistoryConfirmModal({
     <Modal
       onClose={onClose}
       disableClose={clearing}
-      elevated
       ariaLabelledBy="clear-book-history-dialog-title"
       panelClassName="max-w-sm rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >

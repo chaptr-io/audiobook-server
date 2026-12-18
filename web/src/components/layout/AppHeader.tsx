@@ -1,4 +1,4 @@
-import { ArrowLeft, Headphones, Search, StickyNote, X } from 'lucide-react';
+import { ArrowLeft, Headphones, Palette, Search, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useHeaderBackState } from '../../context/HeaderBackContext';
@@ -19,10 +19,6 @@ export interface AppHeaderProps {
   homePath: string;
   pathname: string;
   liveConnected: boolean;
-  libraryDataLoading: boolean;
-  hasError: boolean;
-  bookCount: number;
-  seriesCount: number;
   libraries: LibrarySummary[];
   activeLibrary: LibrarySummary | null;
   books: BookSummary[];
@@ -58,7 +54,7 @@ export interface AppHeaderProps {
   onOpenAdmin: () => void;
   onOpenChangelog: () => void;
   onOpenSettings: () => void;
-  onOpenThemes: () => void;
+  onOpenNotes: () => void;
   onChangeServer?: () => void;
   onLogout: () => void;
   tasksSlot?: ReactNode;
@@ -68,10 +64,6 @@ export function AppHeader({
   homePath,
   pathname,
   liveConnected,
-  libraryDataLoading,
-  hasError,
-  bookCount,
-  seriesCount,
   libraries,
   activeLibrary,
   books,
@@ -107,7 +99,7 @@ export function AppHeader({
   onOpenAdmin,
   onOpenChangelog,
   onOpenSettings,
-  onOpenThemes,
+  onOpenNotes,
   onChangeServer,
   onLogout,
   tasksSlot,
@@ -124,11 +116,6 @@ export function AppHeader({
           }`}
         />
       </div>
-      <p className="text-[11px] text-stone-500">
-        {libraryDataLoading && !hasError
-          ? 'Loading…'
-          : `${bookCount} ${bookCount === 1 ? 'book' : 'books'} • ${seriesCount} series`}
-      </p>
     </div>
   );
 
@@ -288,17 +275,16 @@ export function AppHeader({
             </Link>
           )}
           <Link
-            to="/notes"
-            title="Notes scratchpad"
-            aria-label="Open Notes scratchpad"
-            className={`inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition sm:h-7 sm:w-auto sm:rounded-lg sm:px-2 sm:text-[11px] ${
-              pathname === '/notes'
+            to="/themes"
+            title="Themes"
+            aria-label="Open Themes"
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition sm:h-7 sm:w-7 sm:rounded-lg ${
+              pathname === '/themes'
                 ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
                 : 'border-stone-800 bg-stone-900/90 text-stone-300 hover:border-amber-500/40 hover:text-amber-300 sm:text-stone-400'
             }`}
           >
-            <StickyNote className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
-            <span className="hidden sm:inline">Notes</span>
+            <Palette className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
           </Link>
           {tasksSlot}
 
@@ -313,7 +299,7 @@ export function AppHeader({
                 pathname.startsWith('/settings/libraries')
               }
               isSettingsActive={pathname === '/settings'}
-              isThemesActive={pathname === '/themes'}
+              isNotesActive={pathname === '/notes'}
               isChangelogActive={pathname === '/changelog'}
               isScanning={quickScanning || scanningLibraryIds.size > 0}
               switchableAccounts={switchableAccounts}
@@ -324,7 +310,7 @@ export function AppHeader({
               onOpenScan={onQuickScan}
               onOpenChangelog={onOpenChangelog}
               onOpenSettings={onOpenSettings}
-              onOpenThemes={onOpenThemes}
+              onOpenNotes={onOpenNotes}
               onChangeServer={onChangeServer}
               onLogout={onLogout}
               versionLabel={nativeAppVersion ? `v${nativeAppVersion}` : `v${WEB_APP_VERSION}`}

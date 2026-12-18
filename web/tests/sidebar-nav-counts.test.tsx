@@ -12,12 +12,12 @@ const SAMPLE_COUNTS: SidebarCounts = {
   issues: 2,
 };
 
-function withDesktopMatchMedia<T>(fn: () => T): T {
+function withMatchMedia<T>(matches: boolean, fn: () => T): T {
   const prevWindow = (globalThis as { window?: unknown }).window;
   (globalThis as { window?: unknown }).window = {
     ...(typeof prevWindow === 'object' && prevWindow !== null ? prevWindow : {}),
     matchMedia: () => ({
-      matches: true,
+      matches,
       addEventListener() {},
       removeEventListener() {},
     }),
@@ -31,6 +31,10 @@ function withDesktopMatchMedia<T>(fn: () => T): T {
       (globalThis as { window?: unknown }).window = prevWindow;
     }
   }
+}
+
+function withDesktopMatchMedia<T>(fn: () => T): T {
+  return withMatchMedia(true, fn);
 }
 
 function getAnchorByHref(html: string, href: string): string {
@@ -137,5 +141,34 @@ describe('Sidebar navigation counts', () => {
     expect(html).toMatch(
       /<button[^>]*aria-label="Collapse sidebar"[^>]*class="[^"]*shrink-0[^"]*"/
     );
+  });
+
+  it('keeps the mobile dock backdrop, player slot, and bottom nav inside a single fixed container', () => {
+    const html = withMatchMedia(false, () =>
+      renderToStaticMarkup(
+        <MemoryRouter initialEntries={['/library/lib-1/home']}>
+          <Sidebar
+            activeLibraryId="lib-1"
+            collapsed={false}
+            isAdmin={true}
+            showDownloads={true}
+            counts={SAMPLE_COUNTS}
+            onToggleCollapse={() => {}}
+          />
+        </MemoryRouter>
+      )
+    );
+
+    expect(html).toMatch(
+      /<div[^>]*data-mobile-dock="true"[^>]*class="[^"]*fixed inset-x-0 bottom-0[^"]*"/
+    );
+    expect(html).toMatch(
+      /<div[^>]*data-mobile-dock-backdrop="true"[^>]*class="[^"]*absolute inset-0[^"]*"/
+    );
+    expect(html).not.toMatch(/<div[^>]*data-mobile-dock-backdrop="true"[^>]*class="[^"]*fixed/);
+    expect(html).toMatch(/<div[^>]*data-mobile-player-dock="true"[^>]*class="[^"]*relative/);
+    expect(html).not.toMatch(/<div[^>]*data-mobile-player-dock="true"[^>]*class="[^"]*fixed/);
+    expect(html).toMatch(/<nav[^>]*data-mobile-bottom-nav="true"[^>]*class="[^"]*relative/);
+    expect(html).not.toMatch(/<nav[^>]*data-mobile-bottom-nav="true"[^>]*class="[^"]*fixed/);
   });
 });

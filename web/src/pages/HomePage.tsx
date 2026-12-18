@@ -36,7 +36,7 @@ import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCa
 import { SeriesCard } from '../components/library/SeriesCard';
 import { CardSizeStepper } from '../components/ui/CardSizeStepper';
 import { HorizontalShelf } from '../components/ui/HorizontalShelf';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerState } from '../context/PlayerContext';
 import { api } from '../lib/api';
@@ -1263,10 +1263,10 @@ export function HomePage({
 
   return (
     <div className="space-y-8">
-      <StickyToolbar
+      <PageHeader
         singleRow
         controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
-        left={<h1 className="sr-only">Home</h1>}
+        left={<h1 className="truncate text-lg font-bold text-stone-100">Home</h1>}
         controls={
           <>
             <CardSizeStepper
@@ -1280,11 +1280,11 @@ export function HomePage({
             <button
               type="button"
               onClick={() => setCustomizeOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-900/80 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:border-amber-500/50 hover:bg-stone-800 hover:text-amber-300"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-700/80 bg-stone-900/80 text-stone-300 transition hover:border-amber-500/50 hover:bg-stone-800 hover:text-amber-300"
               title="Customize Home sections and pinned collections"
+              aria-label="Customize Home sections and pinned collections"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Customize</span>
+              <SlidersHorizontal className="h-4 w-4" />
             </button>
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 && (
               <SelectionManageMenu actions={selectionBatchActions} size="sm" />

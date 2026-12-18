@@ -13,7 +13,7 @@ import { getBookSeriesSequence, SeriesSequenceBadge } from '../components/librar
 import { BookCover } from '../components/library/BookCover';
 import { Modal } from '../components/ui/Modal';
 import { SortDropdown, type SortDropdownOption } from '../components/ui/SortDropdown';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { ApiError, api } from '../lib/api';
 import { formatRelativeTime } from '../lib/format';
 import type { SortDirection } from '../lib/sort';
@@ -217,7 +217,7 @@ export function IssuesPage({
 
   return (
     <section className="space-y-5">
-      <StickyToolbar
+      <PageHeader
         left={
           <>
             <div className="flex items-center gap-2">
@@ -249,7 +249,7 @@ export function IssuesPage({
                 type="button"
                 disabled={purging}
                 onClick={() => setConfirmTarget({ kind: 'all' })}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg shadow-rose-950/50 transition hover:bg-rose-500 disabled:opacity-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 text-xs font-semibold text-white shadow-lg shadow-rose-950/50 transition hover:bg-rose-500 disabled:opacity-50"
               >
                 {purging ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

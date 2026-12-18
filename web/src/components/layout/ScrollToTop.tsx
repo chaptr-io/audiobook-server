@@ -1,6 +1,11 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
-import { resolveScrollAction, ScrollPositionStore } from '../../lib/scroll-restoration';
+import {
+  pathnameScrollKey,
+  resolveScrollAction,
+  ScrollPositionStore,
+  shouldRememberPathnameScroll,
+} from '../../lib/scroll-restoration';
 
 const scrollStore = new ScrollPositionStore(
   typeof window !== 'undefined' ? window.sessionStorage : null
@@ -11,9 +16,17 @@ export function ScrollToTop() {
   const navigationType = useNavigationType();
 
   const prevPathnameRef = useRef<string | null>(null);
+  const currentPathnameRef = useRef<string>(pathname);
   const currentKeyRef = useRef<string>(key);
   const isRestoringRef = useRef<boolean>(false);
   const cancelRestoreRef = useRef<(() => void) | null>(null);
+
+  const saveCurrentScroll = (y: number) => {
+    scrollStore.set(currentKeyRef.current, y);
+    if (shouldRememberPathnameScroll(currentPathnameRef.current)) {
+      scrollStore.set(pathnameScrollKey(currentPathnameRef.current), y);
+    }
+  };
 
   useEffect(() => {
     const hasScrollRestoration = 'scrollRestoration' in window.history;
@@ -24,12 +37,12 @@ export function ScrollToTop() {
     }
 
     const initialRafId = window.requestAnimationFrame(() => {
-      scrollStore.set(currentKeyRef.current, window.scrollY);
+      saveCurrentScroll(window.scrollY);
     });
 
     const onScroll = () => {
       if (isRestoringRef.current) return;
-      scrollStore.set(currentKeyRef.current, window.scrollY);
+      saveCurrentScroll(window.scrollY);
     };
 
     const onPageHide = () => {
@@ -67,6 +80,7 @@ export function ScrollToTop() {
 
     const prevPathname = prevPathnameRef.current;
     prevPathnameRef.current = pathname;
+    currentPathnameRef.current = pathname;
     currentKeyRef.current = key;
 
     scrollStore.persist();
@@ -76,6 +90,9 @@ export function ScrollToTop() {
       nextPathname: pathname,
       navigationType,
       savedY: scrollStore.get(key),
+      savedPathnameY: shouldRememberPathnameScroll(pathname)
+        ? scrollStore.get(pathnameScrollKey(pathname))
+        : undefined,
       hash,
     });
 

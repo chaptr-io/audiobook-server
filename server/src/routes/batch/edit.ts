@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { books, type Progress, progress, tracks } from '../../db/schema';
@@ -23,7 +24,7 @@ import {
 import type { AppDependencies, HonoEnv } from '../../types';
 import { serializeBookSummary, serializeProgress } from '../books';
 import { syncBookSidecars } from '../browse/shared';
-import { batchMetadataRoute, batchProgressRoute } from './schemas';
+import { batchManualMatchRoute, batchMetadataRoute, batchProgressRoute } from './schemas';
 
 export function applyStringListPatch(
   existing: string[],
@@ -366,6 +367,164 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     return c.json(
       {
         updatedCount: updatedBooks.length,
+        sidecarsWritten,
+        items: updatedBooks.map((b) =>
+          serializeBookSummary(
+            b,
+            progressByBook.get(b.id),
+            updatedRelMap.get(b.id),
+            orgStatusMap.get(b.id) ?? null,
+            undefined,
+            { trackOffsetSec: trackOffsets.get(b.id) ?? 0 }
+          )
+        ),
+      },
+      200
+    );
+  });
+
+  // 3. Batch Manual Match (Mark as Manually Verified / Clear Match Status) - Admin only
+  router.openapi(batchManualMatchRoute, (c) => {
+    const auth = c.get('auth');
+    const body = c.req.valid('json');
+    const uniqueIds = Array.from(new Set(body.bookIds));
+
+    const existingBooks = deps.db
+      .select()
+      .from(books)
+      .where(and(inArray(books.id, uniqueIds), isNull(books.missingAt)))
+      .all();
+
+    if (existingBooks.length === 0) {
+      return c.json({ updatedCount: 0, skippedCount: 0, sidecarsWritten: 0, items: [] }, 200);
+    }
+
+    const toUpdate = existingBooks.filter((book) => {
+      const isMatched = Boolean(book.matchedAt || book.matchedSource);
+      const isManual = book.matchedSource === 'manual';
+      const isProviderMatched = isMatched && !isManual;
+
+      if (body.action === 'mark') {
+        if (!isMatched) return true;
+        if (isManual) return false;
+        return body.includeProviderMatched && isProviderMatched;
+      }
+
+      // action === 'clear'
+      if (!isMatched) return false;
+      if (isManual) return true;
+      return body.includeProviderMatched && isProviderMatched;
+    });
+
+    const skippedCount = existingBooks.length - toUpdate.length;
+    if (toUpdate.length === 0) {
+      return c.json({ updatedCount: 0, skippedCount, sidecarsWritten: 0, items: [] }, 200);
+    }
+
+    const updateIds = toUpdate.map((b) => b.id);
+    const nowIso = new Date().toISOString();
+
+    const tx = deps.sqlite.transaction(() => {
+      const nextValues =
+        body.action === 'mark'
+          ? {
+              matchedSource: 'manual',
+              matchedMethod: 'manual',
+              matchedAt: nowIso,
+              updatedAt: nowIso,
+            }
+          : {
+              matchedSource: null,
+              matchedMethod: null,
+              matchedAt: null,
+              updatedAt: nowIso,
+            };
+
+      deps.db.update(books).set(nextValues).where(inArray(books.id, updateIds)).run();
+    });
+    tx();
+
+    const updatedBooks = deps.db.select().from(books).where(inArray(books.id, updateIds)).all();
+    const updatedRelMap = loadBookRelationsMap(deps.db, updateIds);
+
+    const existingById = new Map(toUpdate.map((b) => [b.id, b]));
+    const historySummary =
+      body.action === 'mark' ? 'Marked book as manually verified' : 'Cleared metadata match';
+
+    for (const updated of updatedBooks) {
+      const before = existingById.get(updated.id);
+      if (before) {
+        recordBookDiff(deps.db, {
+          before,
+          after: updated,
+          action: 'batch_edit',
+          source: 'batch',
+          summary: historySummary,
+          actor: { userId: auth.userId, username: auth.username },
+        });
+      }
+    }
+
+    let sidecarsWritten = 0;
+    if (body.writeSidecar) {
+      for (const updated of updatedBooks) {
+        const rel = updatedRelMap.get(updated.id);
+        const rootDir = getBookRootDir(deps.db, deps.config, updated);
+        const sidecarPath = resolveSidecarMetadataPath(rootDir, updated.relativePath);
+        if (!sidecarPath) continue;
+        // On clear, only update an existing sidecar (avoid creating new sidecars just to clear match)
+        if (body.action === 'clear' && !existsSync(sidecarPath)) continue;
+
+        const ok = writeSidecarMetadata(sidecarPath, {
+          title: updated.title,
+          subtitle: updated.subtitle,
+          author: updated.author,
+          narrator: updated.narrator,
+          series: updated.series,
+          seriesIndex: updated.seriesIndex,
+          seriesList: (rel?.seriesList ?? []).map((s) => ({
+            name: s.name,
+            sequence: s.sequence,
+          })),
+          publisher: updated.publisher,
+          description: updated.description,
+          publishedYear: updated.publishedYear,
+          publishedDate: updated.publishedDate,
+          genres: parseStringListJson(updated.genresJson),
+          tags: parseStringListJson(updated.tagsJson),
+          language: updated.language,
+          asin: updated.asin,
+          isbn: updated.isbn,
+          explicit: updated.explicit,
+          abridged: updated.abridged,
+          matchedSource: updated.matchedSource,
+          matchedMethod: updated.matchedMethod,
+          matchedAt: updated.matchedAt,
+        });
+        if (ok) sidecarsWritten++;
+      }
+    }
+
+    const userProgressRows = deps.db
+      .select()
+      .from(progress)
+      .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, updateIds)))
+      .all();
+    const progressByBook = new Map<string, Progress>();
+    for (const p of userProgressRows) progressByBook.set(p.bookId, p);
+
+    deps.events.emitLibraryUpdated('book_updated');
+
+    const orgStatusMap = evaluateBooksOrganizationStatus(deps.db, updatedBooks, updatedRelMap);
+    const trackOffsets = computeProgressTrackOffsets(
+      deps.db,
+      updatedBooks.map((b) => progressByBook.get(b.id))
+    );
+
+    return c.json(
+      {
+        updatedCount: updatedBooks.length,
+        skippedCount,
         sidecarsWritten,
         items: updatedBooks.map((b) =>
           serializeBookSummary(

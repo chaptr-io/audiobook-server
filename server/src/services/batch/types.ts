@@ -15,8 +15,44 @@ export type CancelBatchJobOutcome =
   | { outcome: 'not_running'; job: BatchJobState }
   | { outcome: 'not_found' };
 
+export type PauseBatchJobOutcome =
+  | { outcome: 'paused'; job: BatchJobState }
+  | { outcome: 'pausing'; job: BatchJobState }
+  | { outcome: 'not_pausable'; job: BatchJobState }
+  | { outcome: 'not_running'; job: BatchJobState }
+  | { outcome: 'not_found' };
+
+export type ResumeBatchJobOutcome =
+  | { outcome: 'resumed'; job: BatchJobState }
+  | { outcome: 'not_paused'; job: BatchJobState }
+  | { outcome: 'failed'; job: BatchJobState }
+  | { outcome: 'not_found' };
+
+export function isBatchJobExecuting(status: BatchJobState['status']): boolean {
+  return status === 'running' || status === 'cancelling' || status === 'pausing';
+}
+
 export function isBatchJobActive(status: BatchJobState['status']): boolean {
-  return status === 'running' || status === 'cancelling';
+  return (
+    status === 'queued' || status === 'running' || status === 'cancelling' || status === 'pausing'
+  );
+}
+
+export function isBatchJobPaused(status: BatchJobState['status']): boolean {
+  return status === 'paused';
+}
+
+export interface JobConflictSpec {
+  /** Job kinds that cannot run concurrently with this job. */
+  conflictingKinds?: readonly BatchJobState['kind'][];
+  /** Library IDs that must not be scanning or organizing when this job runs. */
+  libraryIds?: readonly string[];
+  /** If true, no library scan may be running on ANY library. */
+  requiresNoAnyScan?: boolean;
+  /** If true, no library may be in `organizingLibraryIds`. */
+  requiresNoAnyOrganize?: boolean;
+  /** Library IDs to add to `organizingLibraryIds` when this job starts running (and release on finish). */
+  lockOrganizingLibraryIds?: readonly string[];
 }
 
 export function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {

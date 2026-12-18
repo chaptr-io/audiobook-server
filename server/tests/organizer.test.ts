@@ -1985,7 +1985,9 @@ describe('File System Organizer', () => {
     expect(execRes.status).toBe(202);
     const job = (await execRes.json()) as { jobId: string };
 
-    // While running (or before settling), both source and destination libraries are locked
+    // While running, both source and destination libraries are locked, so a second execute queues up
+    expect(ctx.deps.batchJobs.isOrganizingLibrary(sourceLibId)).toBe(true);
+    expect(ctx.deps.batchJobs.isOrganizingLibrary(destLibId)).toBe(true);
     const secondExec = await ctx.app.request('/api/organize/execute', {
       method: 'POST',
       headers: jsonHeaders,
@@ -1995,10 +1997,13 @@ describe('File System Organizer', () => {
         targetLibraryId: destLibId,
       }),
     });
-    expect(secondExec.status).toBe(409);
+    expect(secondExec.status).toBe(202);
+    const secondJob = (await secondExec.json()) as { jobId: string; status: string };
+    expect(['queued', 'running']).toContain(secondJob.status);
 
     const finalJob = await ctx.deps.batchJobs.waitForJob(job.jobId);
     expect(finalJob?.status).toBe('completed');
+    await ctx.deps.batchJobs.waitForJob(secondJob.jobId);
     expect(ctx.deps.batchJobs.isOrganizingLibrary(sourceLibId)).toBe(false);
     expect(ctx.deps.batchJobs.isOrganizingLibrary(destLibId)).toBe(false);
   });

@@ -1,4 +1,4 @@
-import { ArrowDownRight, Minus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { matchPath, useLocation } from 'react-router-dom';
 import { useDownloadProgressMap } from '../../context/DownloadsContext';
@@ -47,19 +47,26 @@ export interface BatchJobToastProps {
   scans?: ScanProgress[];
   embeds?: EmbedJob[];
   embedsByBookId?: Record<string, EmbedJob>;
-  hasPlayerBar: boolean;
   isAdmin?: boolean;
-  mode?: 'floating' | 'tray';
-  isDocked?: boolean;
   cancellingScanRunIds?: Set<string>;
   cancellingBatchJobIds?: Set<string>;
   cancellingEmbedBookIds?: Set<string>;
+  pausingBatchJobIds?: Set<string>;
+  resumingBatchJobIds?: Set<string>;
+  retryingBatchJobIds?: Set<string>;
+  retryingScanRunIds?: Set<string>;
+  retryingEmbedJobIds?: Set<string>;
   onDismiss: (jobId: string) => void;
   onCancelJob?: (jobId: string) => void;
+  onPauseJob?: (jobId: string) => void;
+  onResumeJob?: (jobId: string) => void;
+  onRetryJob?: (jobId: string) => void;
   onDismissScan?: (runId: string) => void;
   onCancelScan?: (runId: string) => void;
+  onRetryScan?: (scan: ScanProgress) => void;
   onDismissEmbed?: (jobId: string) => void;
   onCancelEmbed?: (bookId: string) => void;
+  onRetryEmbed?: (embed: EmbedJob) => void;
   downloadSummary?: DownloadToastSummary | null;
   onCancelAllDownloads?: () => void;
   onCancelDownload?: (bookId: string) => void;
@@ -69,8 +76,6 @@ export interface BatchJobToastProps {
   onCancelUpload?: () => void;
   onDismissUpload?: () => void;
   onDismissAll?: () => void;
-  onMinimize?: () => void;
-  onUndock?: () => void;
   onCloseTray?: () => void;
   onLoadScanItems?: (runId: string) => Promise<ScanChangedBook[]>;
 }
@@ -109,6 +114,9 @@ function ToastTrayStatusSubtitle({
   if (traySummary.runningCount > 0) {
     statusParts.push(`${traySummary.runningCount} running`);
   }
+  if (traySummary.queuedCount > 0) {
+    statusParts.push(`${traySummary.queuedCount} queued`);
+  }
   if (traySummary.finishedCount > 0) {
     statusParts.push(`${traySummary.finishedCount} finished`);
   }
@@ -121,19 +129,26 @@ export function BatchJobToast({
   scans = [],
   embeds = [],
   embedsByBookId,
-  hasPlayerBar,
   isAdmin = false,
-  mode = 'floating',
-  isDocked = false,
   cancellingScanRunIds,
   cancellingBatchJobIds,
   cancellingEmbedBookIds,
+  pausingBatchJobIds,
+  resumingBatchJobIds,
+  retryingBatchJobIds,
+  retryingScanRunIds,
+  retryingEmbedJobIds,
   onDismiss,
   onCancelJob,
+  onPauseJob,
+  onResumeJob,
+  onRetryJob,
   onDismissScan,
   onCancelScan,
+  onRetryScan,
   onDismissEmbed,
   onCancelEmbed,
+  onRetryEmbed,
   downloadSummary = null,
   onCancelAllDownloads,
   onCancelDownload,
@@ -143,15 +158,12 @@ export function BatchJobToast({
   onCancelUpload,
   onDismissUpload,
   onDismissAll,
-  onMinimize,
-  onUndock,
   onCloseTray,
   onLoadScanItems,
 }: BatchJobToastProps) {
   const location = useLocation();
   const activeLibraryId =
     matchPath('/library/:libraryId/*', location.pathname)?.params.libraryId ?? null;
-  const handleNavigate = mode === 'tray' ? onCloseTray : onMinimize;
   const [expandedId, setExpandedIdState] = useState<string | null>(() => readStoredExpandedId());
   const setExpandedId = useCallback(
     (next: string | null | ((prev: string | null) => string | null)) => {
@@ -386,7 +398,6 @@ export function BatchJobToast({
               <UploadQueueToastCard
                 key="inbox-uploads"
                 uploadSummary={item.uploadSummary}
-                mode={mode}
                 isExpanded={expandedId === 'uploads'}
                 onToggleExpand={handleToggleUploadsExpand}
                 onCancelUpload={onCancelUpload}
@@ -398,7 +409,6 @@ export function BatchJobToast({
               <DownloadQueueToastCard
                 key="offline-downloads"
                 downloadSummary={item.downloadSummary}
-                mode={mode}
                 isExpanded={expandedId === 'downloads'}
                 onToggleExpand={handleToggleDownloadsExpand}
                 onCollapse={handleCollapseExpanded}
@@ -406,7 +416,7 @@ export function BatchJobToast({
                 onCancelDownload={onCancelDownload}
                 onRetryDownload={onRetryDownload}
                 onDismissDownloads={onDismissDownloads}
-                onNavigate={handleNavigate}
+                onNavigate={onCloseTray}
               />
             );
           case 'embed': {
@@ -418,14 +428,15 @@ export function BatchJobToast({
                 key={`embed-${embed.jobId}`}
                 embed={embed}
                 nowMs={embedRunning ? nowMs : 0}
-                mode={mode}
                 isAdmin={isAdmin}
                 isExpanded={expandedId === embedKey}
                 isCancelling={embedRunning && Boolean(cancellingEmbedBookIds?.has(embed.bookId))}
+                isRetrying={Boolean(retryingEmbedJobIds?.has(embed.jobId))}
                 onToggleExpand={getToggleExpand(embedKey)}
                 onCancelEmbed={onCancelEmbed}
+                onRetryEmbed={onRetryEmbed}
                 onDismissEmbed={onDismissEmbed}
-                onNavigate={handleNavigate}
+                onNavigate={onCloseTray}
               />
             );
           }
@@ -436,12 +447,12 @@ export function BatchJobToast({
                 key={`scan-${scan.runId}`}
                 scan={scan}
                 nowMs={isScanRunning(scan.phase) ? nowMs : 0}
-                mode={mode}
                 isAdmin={isAdmin}
                 isExpanded={expandedId === `scan:${scan.runId}`}
                 isCancelling={
                   scan.phase === 'cancelling' || Boolean(cancellingScanRunIds?.has(scan.runId))
                 }
+                isRetrying={Boolean(retryingScanRunIds?.has(scan.runId))}
                 activeFilter={scanFilterByRunId[scan.runId] ?? 'all'}
                 isLoadingItems={loadingScanRunId === scan.runId}
                 loadError={scanLoadErrorByRunId[scan.runId]}
@@ -450,6 +461,7 @@ export function BatchJobToast({
                 onSelectFilter={handleSelectScanFilter}
                 onLoadAllItems={handleLoadAllScanItems}
                 onCancelScan={onCancelScan}
+                onRetryScan={onRetryScan}
                 onDismissScan={onDismissScan}
               />
             );
@@ -462,18 +474,23 @@ export function BatchJobToast({
                 key={job.jobId}
                 job={job}
                 nowMs={isBatchJobRunning(job.status) ? nowMs : 0}
-                mode={mode}
                 isAdmin={isAdmin}
                 isExpanded={expandedId === jobKey}
                 isCancelling={
                   job.status === 'cancelling' || Boolean(cancellingBatchJobIds?.has(job.jobId))
                 }
+                isPausing={job.status === 'pausing' || Boolean(pausingBatchJobIds?.has(job.jobId))}
+                isResuming={Boolean(resumingBatchJobIds?.has(job.jobId))}
+                isRetrying={Boolean(retryingBatchJobIds?.has(job.jobId))}
                 libraryId={activeLibraryId}
                 embedsByBookId={embedsByBookId}
                 onToggleExpand={getToggleExpand(jobKey)}
                 onCancelJob={onCancelJob}
+                onPauseJob={onPauseJob}
+                onResumeJob={onResumeJob}
+                onRetryJob={onRetryJob}
                 onDismiss={onDismiss}
-                onNavigate={handleNavigate}
+                onNavigate={onCloseTray}
               />
             );
           }
@@ -484,80 +501,20 @@ export function BatchJobToast({
     </>
   );
 
-  if (mode === 'tray') {
-    return (
-      <div className="flex flex-col">
-        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/95 px-3 py-1.5">
-          <div className="flex min-w-0 items-baseline gap-1.5">
-            <h2 className="text-xs font-semibold text-stone-100">Tasks</h2>
-            <ToastTrayStatusSubtitle
-              jobs={jobs}
-              scans={scans}
-              embeds={embeds}
-              downloadSummary={downloadSummary}
-              uploadSummary={uploadSummary}
-            />
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {dismissibleSummary.dismissibleCount >= 1 && (
-              <button
-                type="button"
-                onClick={handleClearAll}
-                title={
-                  dismissibleSummary.hasRunning
-                    ? 'Dismiss all finished notifications'
-                    : 'Dismiss all notifications'
-                }
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-stone-800 bg-stone-900/90 px-2 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
-              >
-                <X className="h-3 w-3" />
-                <span>
-                  {dismissibleSummary.hasRunning
-                    ? `Clear (${dismissibleSummary.dismissibleCount})`
-                    : 'Clear all'}
-                </span>
-              </button>
-            )}
-            {isDocked && onUndock && (
-              <button
-                type="button"
-                onClick={onUndock}
-                title="Show as floating toasts"
-                aria-label="Show as floating toasts"
-                className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-stone-800 bg-stone-900/90 text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300"
-              >
-                <ArrowDownRight className="h-3 w-3" />
-              </button>
-            )}
-            {onCloseTray && (
-              <button
-                type="button"
-                onClick={onCloseTray}
-                title="Close tasks panel"
-                aria-label="Close tasks panel"
-                className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-stone-800 bg-stone-900/90 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="flex flex-col gap-1.5 px-2 pt-2 pb-3">{cards}</div>
-      </div>
-    );
-  }
-
   return (
-    <div
-      className="fixed right-3 z-[42] flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1.5 sm:right-4 sm:w-96"
-      style={{
-        bottom: hasPlayerBar
-          ? 'calc(var(--app-bottom-nav-height, 0px) + var(--app-player-height, 112px) + 1rem)'
-          : 'calc(max(var(--app-bottom-nav-height, 0px), var(--safe-inset-bottom)) + 1rem)',
-      }}
-    >
-      {(dismissibleSummary.dismissibleCount >= 1 || Boolean(onMinimize)) && (
-        <div className="flex items-center justify-end gap-1.5">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/95 px-3 py-1.5">
+        <div className="flex min-w-0 items-baseline gap-1.5">
+          <h2 className="text-xs font-semibold text-stone-100">Tasks</h2>
+          <ToastTrayStatusSubtitle
+            jobs={jobs}
+            scans={scans}
+            embeds={embeds}
+            downloadSummary={downloadSummary}
+            uploadSummary={uploadSummary}
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
           {dismissibleSummary.dismissibleCount >= 1 && (
             <button
               type="button"
@@ -567,32 +524,32 @@ export function BatchJobToast({
                   ? 'Dismiss all finished notifications'
                   : 'Dismiss all notifications'
               }
-              className="inline-flex items-center gap-1 rounded-full border border-stone-700/80 bg-stone-900/95 px-2.5 py-0.5 text-[11px] font-medium text-stone-300 theme-popover-shadow backdrop-blur-xl transition hover:border-stone-600 hover:bg-stone-800 hover:text-stone-100"
+              className="inline-flex h-6 items-center gap-1 rounded-md border border-stone-800 bg-stone-900/90 px-2 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
             >
               <X className="h-3 w-3" />
               <span>
                 {dismissibleSummary.hasRunning
-                  ? `Clear finished (${dismissibleSummary.dismissibleCount})`
-                  : `Clear all (${dismissibleSummary.dismissibleCount})`}
+                  ? `Clear (${dismissibleSummary.dismissibleCount})`
+                  : 'Clear all'}
               </span>
             </button>
           )}
-          {onMinimize && (
+          {onCloseTray && (
             <button
               type="button"
-              onClick={onMinimize}
-              title="Minimize to header"
-              aria-label="Minimize notifications to header"
-              className="inline-flex items-center gap-1 rounded-full border border-stone-700/80 bg-stone-900/95 px-2.5 py-0.5 text-[11px] font-medium text-stone-300 theme-popover-shadow backdrop-blur-xl transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300"
+              onClick={onCloseTray}
+              title="Close tasks panel"
+              aria-label="Close tasks panel"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-stone-800 bg-stone-900/90 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
             >
-              <Minus className="h-3 w-3" />
-              <span>Minimize</span>
+              <X className="h-3 w-3" />
             </button>
           )}
         </div>
-      )}
-
-      {cards}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain px-2 pt-2 pb-3">
+        {cards}
+      </div>
     </div>
   );
 }

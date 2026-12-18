@@ -170,6 +170,8 @@ export type BatchJobKind =
   | 'quick_match'
   | 'rescan'
   | 'match_authors'
+  | 'merge_authors'
+  | 'merge_narrators'
   | 'check_series_audible'
   | 'check_authors_audible'
   | 'import_file_metadata'
@@ -227,7 +229,17 @@ export interface BatchJobState {
   kind: BatchJobKind;
   /** Optional owner user ID for user-scoped jobs (e.g. hardcover_sync). Null/undefined means global admin job. */
   ownerUserId?: string | null;
-  status: 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
+  status:
+    | 'queued'
+    | 'running'
+    | 'pausing'
+    | 'paused'
+    | 'cancelling'
+    | 'completed'
+    | 'cancelled'
+    | 'failed';
+  /** 1-based position in the FIFO job queue while `status === 'queued'`, otherwise null/undefined. */
+  queuePosition?: number | null;
   totalBooks: number;
   completedBooks: number;
   succeededCount: number;
@@ -246,6 +258,12 @@ export interface BatchJobState {
   finishedAt: string | null;
   results: BatchJobItemResult[];
   error: string | null;
+  /** True when the job is in a retryable terminal state and has a replayable payload. */
+  canRetry?: boolean;
+  /** True when the job can be paused (queued or running and supports item-boundary pause). */
+  canPause?: boolean;
+  /** True when the job is paused and has persisted resume state. */
+  canResume?: boolean;
 }
 
 export type LibraryUpdateReason =
@@ -301,6 +319,12 @@ export type ServerEvent =
   | {
       type: 'batch_progress';
       job: BatchJobState;
+    }
+  | {
+      type: 'batch_jobs_dismissed';
+      userId: string;
+      originSessionId: string;
+      jobIds: string[];
     }
   | {
       type: 'android_apk_updated';
@@ -427,7 +451,8 @@ export class EventBus {
 
   emitBatchProgress(job: BatchJobState): void {
     if (this.listeners.size === 0) return;
-    const isLive = job.status === 'running' || job.status === 'cancelling';
+    const isLive =
+      job.status === 'queued' || job.status === 'running' || job.status === 'cancelling';
     const resultsSlice =
       isLive && job.results.length > MAX_LIVE_BATCH_RESULTS
         ? job.results.slice(-MAX_LIVE_BATCH_RESULTS)
@@ -439,6 +464,16 @@ export class EventBus {
         convertTelemetry: job.convertTelemetry ? { ...job.convertTelemetry } : null,
         results: resultsSlice.map((r) => ({ ...r })),
       },
+    });
+  }
+
+  emitBatchJobsDismissed(userId: string, originSessionId: string, jobIds: string[]): void {
+    if (this.listeners.size === 0 || jobIds.length === 0) return;
+    this.emit({
+      type: 'batch_jobs_dismissed',
+      userId,
+      originSessionId,
+      jobIds: [...jobIds],
     });
   }
 

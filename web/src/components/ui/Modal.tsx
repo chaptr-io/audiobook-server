@@ -7,11 +7,6 @@ export interface ModalProps {
   onClose?: () => void;
   /** Prevent closing via backdrop click, Escape key, or Back button (e.g. while saving). */
   disableClose?: boolean;
-  /**
-   * @deprecated Native `<dialog>` uses the browser top layer so nested modals
-   * automatically stack in open order without z-index overrides. Kept for backwards compatibility.
-   */
-  elevated?: boolean;
   /** 'dialog' centers on all viewports; 'sheet' anchors to the bottom on mobile (< sm) and centers on >= sm. */
   variant?: 'dialog' | 'sheet';
   /** Extra classes for the backdrop/dialog container. */

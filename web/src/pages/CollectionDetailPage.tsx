@@ -13,7 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { ToolbarDisplaySection } from '../components/ui/ToolbarDisplaySection';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
@@ -194,7 +194,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
 
   return (
     <div className="space-y-5 pb-8">
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={
           <>

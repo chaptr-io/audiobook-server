@@ -1,16 +1,17 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import { bookNarrators, books, narrators, unmonitoredMissingBooks } from '../../db/schema';
 import { countReleasedMissingBooks } from '../../lib/audible';
 import { naturalCompare } from '../../lib/natural-sort';
 import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl } from '../../lib/serializers';
-import { recordActivity } from '../../services/activity-log';
+import { MergeEntityError, mergeNarratorGroup } from '../../services/merge-entities';
 import { loadBookRelationsMap, refreshBookSummaries } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { serializeBookSummary } from '../books';
 import {
+  BatchJobSchema,
   CreateUnmonitoredMissingBookSchema,
   ErrorSchema,
   NarratorDetailSchema,
@@ -152,6 +153,50 @@ const mergeNarratorsRoute = createRoute({
     },
     404: {
       description: 'Narrator not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const batchMergeNarratorsRoute = createRoute({
+  method: 'post',
+  path: '/narrators/merge/batch',
+  tags: ['Browse'],
+  summary:
+    'Start a background batch job to merge one or more duplicate narrator groups (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            merges: z
+              .array(
+                z.object({
+                  targetNarratorId: z.string().uuid(),
+                  sourceNarratorIds: z.array(z.string().uuid()).min(1),
+                })
+              )
+              .min(1)
+              .max(500),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch narrator merge job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'Invalid request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -390,107 +435,38 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
 
   router.openapi(mergeNarratorsRoute, (c) => {
     const body = c.req.valid('json');
-    const sourceIds = Array.from(new Set(body.sourceNarratorIds));
-    if (sourceIds.includes(body.targetNarratorId)) {
-      return c.json({ error: 'Target narrator cannot also be a source narrator' }, 400);
-    }
-
-    const target = deps.db
-      .select()
-      .from(narrators)
-      .where(eq(narrators.id, body.targetNarratorId))
-      .get();
-    if (!target) {
-      return c.json({ error: 'Target narrator not found' }, 404);
-    }
-
-    const sources = deps.db.select().from(narrators).where(inArray(narrators.id, sourceIds)).all();
-    if (sources.length !== sourceIds.length) {
-      return c.json({ error: 'One or more source narrators were not found' }, 404);
-    }
-
-    let affectedBookIds: string[] = [];
-
-    const tx = deps.sqlite.transaction(() => {
-      const targetBookLinks = new Set(
-        deps.db
-          .select({ bookId: bookNarrators.bookId })
-          .from(bookNarrators)
-          .where(eq(bookNarrators.narratorId, target.id))
-          .all()
-          .map((r) => r.bookId)
-      );
-
-      const sourceLinks = deps.db
-        .select({
-          bookId: bookNarrators.bookId,
-          narratorId: bookNarrators.narratorId,
-          position: bookNarrators.position,
-        })
-        .from(bookNarrators)
-        .where(inArray(bookNarrators.narratorId, sourceIds))
-        .all();
-
-      const affectedSet = new Set<string>();
-      for (const link of sourceLinks) {
-        affectedSet.add(link.bookId);
-        if (!targetBookLinks.has(link.bookId)) {
-          deps.db
-            .insert(bookNarrators)
-            .values({
-              bookId: link.bookId,
-              narratorId: target.id,
-              position: link.position,
-            })
-            .onConflictDoNothing()
-            .run();
-          targetBookLinks.add(link.bookId);
-        }
-      }
-
-      deps.db.delete(bookNarrators).where(inArray(bookNarrators.narratorId, sourceIds)).run();
-      deps.db.delete(narrators).where(inArray(narrators.id, sourceIds)).run();
-
-      affectedBookIds = Array.from(affectedSet);
-      if (affectedBookIds.length > 0) {
-        const auth = c.get('auth');
-        refreshBookSummaries(deps.db, affectedBookIds, undefined, {
-          actor: auth ? { userId: auth.userId, username: auth.username } : null,
-          summary: `Merged narrator into "${target.name}"`,
-        });
-      }
-    });
-    tx();
-
-    syncBookSidecars(deps, affectedBookIds);
-
     const auth = c.get('auth');
-    recordActivity(deps.db, {
-      category: 'convert',
-      action: 'merge_narrators',
-      status: 'completed',
-      summary: `Merged ${sourceIds.length} narrator(s) into "${target.name}" (${affectedBookIds.length} book(s) updated)`,
-      actorUserId: auth?.userId ?? null,
-      actorUsername: auth?.username ?? null,
-      targetType: 'narrator',
-      targetId: target.id,
-      targetLabel: target.name,
-      details: {
-        targetNarratorId: target.id,
-        mergedNarratorIds: sourceIds,
-        affectedBookCount: affectedBookIds.length,
-      },
-    });
+    try {
+      const result = mergeNarratorGroup(
+        { db: deps.db, sqlite: deps.sqlite, config: deps.config },
+        body,
+        { actor: auth ? { userId: auth.userId, username: auth.username } : null }
+      );
+      deps.events.emitLibraryUpdated('entity_updated');
+      return c.json(
+        {
+          targetNarratorId: result.targetNarratorId,
+          mergedNarratorIds: result.mergedNarratorIds,
+          affectedBookCount: result.affectedBookCount,
+        },
+        200
+      );
+    } catch (err) {
+      if (err instanceof MergeEntityError) {
+        return c.json({ error: err.message }, err.status);
+      }
+      throw err;
+    }
+  });
 
-    deps.events.emitLibraryUpdated('entity_updated');
-    return c.json(
-      {
-        targetNarratorId: target.id,
-        mergedNarratorIds: sourceIds,
-        affectedBookCount: affectedBookIds.length,
-      },
-      200
+  router.openapi(batchMergeNarratorsRoute, (c) => {
+    const body = c.req.valid('json');
+    const auth = c.get('auth');
+    const job = deps.batchJobs.startBatchMergeNarrators(
+      body.merges,
+      auth ? { userId: auth.userId, username: auth.username } : null
     );
+    return c.json(job, 202);
   });
 
   router.openapi(listUnmonitoredMissingBooksRoute, async (c) => {

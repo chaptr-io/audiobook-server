@@ -177,8 +177,8 @@ export function ExternalLinksMenu({
       ? 'px-2.5 py-1'
       : size === 'sm'
         ? iconOnlyOnMobile
-          ? 'h-[30px] w-[30px] sm:h-auto sm:w-auto sm:px-3 sm:py-1.5'
-          : 'px-3 py-1.5'
+          ? 'h-9 w-9 sm:w-auto sm:px-3'
+          : 'h-9 px-3'
         : responsiveCompact
           ? 'h-10 w-10 @lg:w-auto @lg:px-3.5'
           : 'h-10 px-3.5';
@@ -186,9 +186,11 @@ export function ExternalLinksMenu({
   const iconClass =
     size === 'xs'
       ? 'h-3 w-3 shrink-0'
-      : isGhost || size === 'sm'
+      : isGhost
         ? 'h-3.5 w-3.5 shrink-0'
-        : 'h-4 w-4 shrink-0';
+        : size === 'sm'
+          ? 'h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5'
+          : 'h-4 w-4 shrink-0';
 
   const buttonToneClass = isGhost
     ? open

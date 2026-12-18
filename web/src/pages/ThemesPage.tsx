@@ -5,6 +5,10 @@ import {
   AppearanceSyncPanel,
   getAppearanceSyncDescription,
 } from '../components/settings/AppearanceSyncPanel';
+import {
+  ChromeStyleControls,
+  getChromeStyleSummary,
+} from '../components/settings/ChromeStyleControls';
 import { PresetSwatchPicker } from '../components/settings/PresetSwatchPicker';
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { ThemeStyleControls } from '../components/settings/ThemeStyleControls';
@@ -19,7 +23,7 @@ import {
 } from '../components/settings/visual-theme-tabs';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import type { AppearanceSyncMode } from '../context/player/preferences';
 import { APP_ICON_CATEGORIES, type AppIconId, DEFAULT_APP_ICON } from '../lib/app-icons';
@@ -364,7 +368,7 @@ export function ThemesPage({
 
   return (
     <div className="space-y-5">
-      <StickyToolbar
+      <PageHeader
         singleRow
         left={
           <>
@@ -378,7 +382,7 @@ export function ThemesPage({
           <button
             type="button"
             onClick={handleSurpriseMe}
-            className="theme-accent-2-button inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition hover:opacity-90"
+            className="theme-accent-2-button inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition hover:opacity-90"
             title="Pick a random theme from the current category"
           >
             <Shuffle className="h-3.5 w-3.5" />
@@ -420,6 +424,30 @@ export function ThemesPage({
             value={globalStyleDraft}
             accentHex={activeThemeDef.swatch.accent}
             favoriteThemeIds={favoriteThemes}
+            onChange={(next, immediate) => scheduleGlobalStyleSave(next, immediate)}
+          />
+        </SettingsPanel>
+
+        {/* Chrome Style Controls */}
+        <SettingsPanel
+          title="Chrome Style"
+          summary={getChromeStyleSummary(globalStyleDraft)}
+          bodyClassName="space-y-3 p-4"
+        >
+          <p className="text-xs text-stone-400">
+            Liquid Glass or Classic chrome, with independent sliders for headers, the player bar,
+            and the navigation menu.
+          </p>
+          {activeCustomHasStyleOverride && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              The active custom theme (<span className="font-semibold">{activeThemeDef.name}</span>)
+              has its own style override enabled. Edit it below in the Custom tab, or switch it back
+              to global style.
+            </div>
+          )}
+          <ChromeStyleControls
+            idPrefix="global-chrome-style"
+            value={globalStyleDraft}
             onChange={(next, immediate) => scheduleGlobalStyleSave(next, immediate)}
           />
         </SettingsPanel>
@@ -993,16 +1021,26 @@ export function ThemesPage({
                 </div>
 
                 {customDraftHasStyleOverride && (
-                  <ThemeStyleControls
-                    idPrefix="custom-theme-style"
-                    compact
-                    value={effectiveCustomDraftStyle}
-                    accentHex={customDraft.accent}
-                    favoriteThemeIds={favoriteThemes}
-                    onChange={(next, immediate) =>
-                      scheduleCustomThemeSave({ ...customDraft, style: next }, immediate)
-                    }
-                  />
+                  <div className="space-y-3">
+                    <ThemeStyleControls
+                      idPrefix="custom-theme-style"
+                      compact
+                      value={effectiveCustomDraftStyle}
+                      accentHex={customDraft.accent}
+                      favoriteThemeIds={favoriteThemes}
+                      onChange={(next, immediate) =>
+                        scheduleCustomThemeSave({ ...customDraft, style: next }, immediate)
+                      }
+                    />
+                    <ChromeStyleControls
+                      idPrefix="custom-chrome-style"
+                      compact
+                      value={effectiveCustomDraftStyle}
+                      onChange={(next, immediate) =>
+                        scheduleCustomThemeSave({ ...customDraft, style: next }, immediate)
+                      }
+                    />
+                  </div>
                 )}
               </div>
             </div>

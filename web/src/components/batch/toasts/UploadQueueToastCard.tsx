@@ -8,7 +8,6 @@ import {
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
   getToastCardClassName,
-  type ToastCardMode,
   ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
@@ -16,7 +15,6 @@ type UploadItemFilter = 'all' | 'active' | 'uploaded' | 'failed' | 'cancelled';
 
 interface UploadQueueToastCardProps {
   uploadSummary: InboxUploadToastSummary;
-  mode?: ToastCardMode;
   isExpanded: boolean;
   onToggleExpand: () => void;
   onCancelUpload?: () => void;
@@ -25,7 +23,6 @@ interface UploadQueueToastCardProps {
 
 export const UploadQueueToastCard = memo(function UploadQueueToastCard({
   uploadSummary,
-  mode = 'floating',
   isExpanded,
   onToggleExpand,
   onCancelUpload,
@@ -79,7 +76,7 @@ export const UploadQueueToastCard = memo(function UploadQueueToastCard({
         : 'Upload complete';
 
   return (
-    <div className={getToastCardClassName(mode)}>
+    <div className={getToastCardClassName()}>
       <div
         className="cursor-pointer p-2.5 transition hover:bg-stone-800/30"
         onClick={(e) => {

@@ -22,7 +22,7 @@ describe('BrowseViewMenu', () => {
     const onSortChange = mock(() => {});
     const onFilterChange = mock(() => {});
 
-    const { getByRole, rerender } = render(
+    const { getByRole, queryByRole, rerender } = render(
       <BrowseViewMenu
         display={{
           viewMode: 'grid',
@@ -67,17 +67,28 @@ describe('BrowseViewMenu', () => {
     fireEvent.click(getByRole('button', { name: 'Larger author cards' }));
     expect(onGrow).toHaveBeenCalledTimes(1);
 
-    // Clicking active sort reverses direction asc -> desc
+    // Clicking active sort reverses direction asc -> desc and closes popover
     fireEvent.click(getByRole('option', { name: 'Author (First Last)' }));
     expect(onSortChange).toHaveBeenCalledWith('name', 'desc');
+    expect(queryByRole('dialog')).toBeNull();
 
-    // Clicking another sort applies its defaultDirection
+    // Re-open and click another sort -> applies defaultDirection and closes popover
+    fireEvent.click(trigger);
     fireEvent.click(getByRole('option', { name: 'Number of Books' }));
     expect(onSortChange).toHaveBeenCalledWith('books', 'desc');
+    expect(queryByRole('dialog')).toBeNull();
 
-    // Selecting a filter updates filter and closes popover
+    // Re-open and click Asc/Desc toggle next to Sort header -> reverses direction and closes
+    fireEvent.click(trigger);
+    fireEvent.click(getByRole('button', { name: 'Sort descending' }));
+    expect(onSortChange).toHaveBeenCalledWith('name', 'desc');
+    expect(queryByRole('dialog')).toBeNull();
+
+    // Re-open and select a filter -> updates filter and closes popover
+    fireEvent.click(trigger);
     fireEvent.click(getByRole('option', { name: /Missing Photo/ }));
     expect(onFilterChange).toHaveBeenCalledWith('missing_photo');
+    expect(queryByRole('dialog')).toBeNull();
 
     // Re-render with active filter and verify inline clear button
     rerender(

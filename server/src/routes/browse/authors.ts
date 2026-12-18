@@ -20,7 +20,7 @@ import {
 } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl } from '../../lib/serializers';
-import { recordActivity } from '../../services/activity-log';
+import { MergeEntityError, mergeAuthorGroup } from '../../services/merge-entities';
 import {
   compareSeriesSequence,
   loadBookRelationsMap,
@@ -28,7 +28,7 @@ import {
 } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { serializeBookSummary } from '../books';
-import { AuthorDetailSchema, AuthorSummarySchema, ErrorSchema } from '../schemas';
+import { AuthorDetailSchema, AuthorSummarySchema, BatchJobSchema, ErrorSchema } from '../schemas';
 import { registerAuthorAudibleRoutes } from './author-audible';
 import { registerAuthorImageRoutes } from './author-images';
 import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './narrators';
@@ -227,6 +227,49 @@ const mergeAuthorsRoute = createRoute({
     },
     404: {
       description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const batchMergeAuthorsRoute = createRoute({
+  method: 'post',
+  path: '/authors/merge/batch',
+  tags: ['Browse'],
+  summary: 'Start a background batch job to merge one or more duplicate author groups (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            merges: z
+              .array(
+                z.object({
+                  targetAuthorId: z.string().uuid(),
+                  sourceAuthorIds: z.array(z.string().uuid()).min(1),
+                })
+              )
+              .min(1)
+              .max(500),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch author merge job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'Invalid request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -540,148 +583,38 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
   router.openapi(mergeAuthorsRoute, (c) => {
     const body = c.req.valid('json');
-    const sourceIds = Array.from(new Set(body.sourceAuthorIds));
-    if (sourceIds.includes(body.targetAuthorId)) {
-      return c.json({ error: 'Target author cannot also be a source author' }, 400);
-    }
-
-    const target = deps.db.select().from(authors).where(eq(authors.id, body.targetAuthorId)).get();
-    if (!target) {
-      return c.json({ error: 'Target author not found' }, 404);
-    }
-
-    const sources = deps.db.select().from(authors).where(inArray(authors.id, sourceIds)).all();
-    if (sources.length !== sourceIds.length) {
-      return c.json({ error: 'One or more source authors were not found' }, 404);
-    }
-
-    const nowIso = new Date().toISOString();
-    let affectedBookIds: string[] = [];
-    const unusedImagePaths: string[] = [];
-
-    const tx = deps.sqlite.transaction(() => {
-      // Preserve bio / portrait photo if target is missing them
-      let nextBio = target.bio;
-      let nextImagePath = target.imagePath;
-      let adoptedImagePath: string | null = null;
-
-      for (const src of sources) {
-        if (!nextBio?.trim() && src.bio?.trim()) {
-          nextBio = src.bio;
-        }
-        if (!nextImagePath && src.imagePath) {
-          nextImagePath = src.imagePath;
-          adoptedImagePath = src.imagePath;
-        } else if (src.imagePath && src.imagePath !== adoptedImagePath) {
-          unusedImagePaths.push(src.imagePath);
-        }
-      }
-
-      // Find all book_authors links for source authors and target author
-      const targetBookLinks = new Set(
-        deps.db
-          .select({ bookId: bookAuthors.bookId })
-          .from(bookAuthors)
-          .where(eq(bookAuthors.authorId, target.id))
-          .all()
-          .map((r) => r.bookId)
-      );
-
-      const sourceLinks = deps.db
-        .select({
-          bookId: bookAuthors.bookId,
-          authorId: bookAuthors.authorId,
-          position: bookAuthors.position,
-        })
-        .from(bookAuthors)
-        .where(inArray(bookAuthors.authorId, sourceIds))
-        .all();
-
-      const affectedSet = new Set<string>();
-      for (const link of sourceLinks) {
-        affectedSet.add(link.bookId);
-        if (!targetBookLinks.has(link.bookId)) {
-          deps.db
-            .insert(bookAuthors)
-            .values({
-              bookId: link.bookId,
-              authorId: target.id,
-              position: link.position,
-            })
-            .onConflictDoNothing()
-            .run();
-          targetBookLinks.add(link.bookId);
-        }
-      }
-
-      // Remove old source links and delete source author rows
-      deps.db.delete(bookAuthors).where(inArray(bookAuthors.authorId, sourceIds)).run();
-      deps.db.delete(authors).where(inArray(authors.id, sourceIds)).run();
-
-      // Update target author metadata if bio/image changed
-      if (nextBio !== target.bio || nextImagePath !== target.imagePath) {
-        deps.db
-          .update(authors)
-          .set({
-            bio: nextBio,
-            imagePath: nextImagePath,
-            updatedAt: nowIso,
-          })
-          .where(eq(authors.id, target.id))
-          .run();
-      }
-
-      affectedBookIds = Array.from(affectedSet);
-      if (affectedBookIds.length > 0) {
-        const auth = c.get('auth');
-        refreshBookSummaries(deps.db, affectedBookIds, nowIso, {
-          actor: auth ? { userId: auth.userId, username: auth.username } : null,
-          summary: `Merged author into "${target.name}"`,
-        });
-      }
-    });
-    tx();
-
-    syncBookSidecars(deps, affectedBookIds);
-
     const auth = c.get('auth');
-    recordActivity(deps.db, {
-      category: 'convert',
-      action: 'merge_authors',
-      status: 'completed',
-      summary: `Merged ${sourceIds.length} author(s) into "${target.name}" (${affectedBookIds.length} book(s) updated)`,
-      actorUserId: auth?.userId ?? null,
-      actorUsername: auth?.username ?? null,
-      targetType: 'author',
-      targetId: target.id,
-      targetLabel: target.name,
-      details: {
-        targetAuthorId: target.id,
-        mergedAuthorIds: sourceIds,
-        affectedBookCount: affectedBookIds.length,
-      },
-    });
-
-    // Clean up any unused image files from deleted source authors
-    for (const imgPath of unusedImagePaths) {
-      const fullImgPath = resolveAuthorImageFullPath(deps.config.coversDir, imgPath);
-      if (!fullImgPath) continue;
-      try {
-        rmSync(fullImgPath, { force: true });
-      } catch {
-        // ignore cleanup errors
+    try {
+      const result = mergeAuthorGroup(
+        { db: deps.db, sqlite: deps.sqlite, config: deps.config },
+        body,
+        { actor: auth ? { userId: auth.userId, username: auth.username } : null }
+      );
+      deps.events.emitLibraryUpdated('entity_updated');
+      return c.json(
+        {
+          targetAuthorId: result.targetAuthorId,
+          mergedAuthorIds: result.mergedAuthorIds,
+          affectedBookCount: result.affectedBookCount,
+        },
+        200
+      );
+    } catch (err) {
+      if (err instanceof MergeEntityError) {
+        return c.json({ error: err.message }, err.status);
       }
+      throw err;
     }
+  });
 
-    deps.events.emitLibraryUpdated('entity_updated');
-    return c.json(
-      {
-        targetAuthorId: target.id,
-        mergedAuthorIds: sourceIds,
-        affectedBookCount: affectedBookIds.length,
-      },
-      200
+  router.openapi(batchMergeAuthorsRoute, (c) => {
+    const body = c.req.valid('json');
+    const auth = c.get('auth');
+    const job = deps.batchJobs.startBatchMergeAuthors(
+      body.merges,
+      auth ? { userId: auth.userId, username: auth.username } : null
     );
+    return c.json(job, 202);
   });
 
   router.openapi(normalizeAuthorRolesRoute, async (c) => {

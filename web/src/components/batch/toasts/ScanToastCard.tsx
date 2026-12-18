@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Loader2,
   RefreshCw,
+  RotateCw,
   Square,
   X,
 } from 'lucide-react';
@@ -15,19 +16,15 @@ import type { ScanBookAction, ScanProgress } from '../../../types/api';
 import { formatScanCompletedSummary } from '../batch-toast-utils';
 import { type ScanActionFilter, ScanChangedBooksList } from '../ScanChangedBooksList';
 import { ScanDiagnosticsPanel } from './ScanDiagnosticsPanel';
-import {
-  getToastCardClassName,
-  type ToastCardMode,
-  ToastStartedAt,
-} from './ToastDiagnosticsPrimitives';
+import { getToastCardClassName, ToastStartedAt } from './ToastDiagnosticsPrimitives';
 
 interface ScanToastCardProps {
   scan: ScanProgress;
   nowMs: number;
-  mode?: ToastCardMode;
   isAdmin: boolean;
   isExpanded: boolean;
   isCancelling: boolean;
+  isRetrying?: boolean;
   activeFilter: ScanActionFilter;
   isLoadingItems: boolean;
   loadError?: string;
@@ -36,16 +33,17 @@ interface ScanToastCardProps {
   onSelectFilter: (scan: ScanProgress, targetFilter: ScanActionFilter) => void;
   onLoadAllItems: (runId: string) => void;
   onCancelScan?: (runId: string) => void;
+  onRetryScan?: (scan: ScanProgress) => void;
   onDismissScan?: (runId: string) => void;
 }
 
 export const ScanToastCard = memo(function ScanToastCard({
   scan,
   nowMs,
-  mode = 'floating',
   isAdmin,
   isExpanded,
   isCancelling,
+  isRetrying = false,
   activeFilter,
   isLoadingItems,
   loadError,
@@ -54,6 +52,7 @@ export const ScanToastCard = memo(function ScanToastCard({
   onSelectFilter,
   onLoadAllItems,
   onCancelScan,
+  onRetryScan,
   onDismissScan,
 }: ScanToastCardProps) {
   const running = isScanRunning(scan.phase);
@@ -156,7 +155,7 @@ export const ScanToastCard = memo(function ScanToastCard({
     (scan.phase === 'completed' || isCancelled) && canExpandChanges && categoryButtons.length > 0;
 
   return (
-    <div className={getToastCardClassName(mode)}>
+    <div className={getToastCardClassName()}>
       <div
         className={`p-2.5 ${canExpand ? 'cursor-pointer transition hover:bg-stone-800/30' : ''}`}
         onClick={canExpand ? () => onToggleDetails(scan, 'all') : undefined}
@@ -290,6 +289,21 @@ export const ScanToastCard = memo(function ScanToastCard({
                   ) : (
                     <ChevronUp className="h-3.5 w-3.5" />
                   )}
+                </button>
+              )}
+              {(isCancelled || isError) && isAdmin && onRetryScan && (
+                <button
+                  type="button"
+                  disabled={isRetrying}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRetryScan(scan);
+                  }}
+                  title={isRetrying ? 'Retrying scan…' : `Retry scan for ${scopeName}`}
+                  className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:bg-amber-500/15 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RotateCw className={`h-3 w-3 ${isRetrying ? 'animate-spin' : ''}`} />
+                  <span>{isRetrying ? 'Retrying…' : 'Retry'}</span>
                 </button>
               )}
               {onDismissScan && (

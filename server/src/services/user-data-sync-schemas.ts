@@ -4,6 +4,16 @@ import { UpdatePreferencesBodySchema } from '../routes/preferences';
 export const USER_DATA_EXPORT_FORMAT = 'audiobook-server-user-data' as const;
 export const USER_DATA_EXPORT_VERSION = 1 as const;
 
+export const LEGACY_USER_DATA_SYNC_CATEGORIES = [
+  'preferences',
+  'progress',
+  'listeningSessions',
+  'bookmarks',
+  'playbackHistory',
+  'collections',
+  'notes',
+] as const;
+
 export const USER_DATA_SYNC_CATEGORIES = [
   'preferences',
   'progress',
@@ -12,6 +22,16 @@ export const USER_DATA_SYNC_CATEGORIES = [
   'playbackHistory',
   'collections',
   'notes',
+  'archivedUserData',
+  'hardcoverMappings',
+  'missingAndUpcoming',
+  'ratings',
+  'loudness',
+  'bookMetadata',
+  'chapters',
+  'bookCovers',
+  'authorSeriesProfiles',
+  'serverConfig',
 ] as const;
 
 export type UserDataSyncCategory = (typeof USER_DATA_SYNC_CATEGORIES)[number];
@@ -46,9 +66,20 @@ export const PortablePreferencesSchema = UpdatePreferencesBodySchema.extend({
 });
 export type PortablePreferences = z.infer<typeof PortablePreferencesSchema>;
 
+export const PortablePreferredVersionSchema = z.object({
+  isPrimary: z.boolean(),
+  format: z.string(),
+  codec: z.string().nullable().optional().default(null),
+  bitrate: z.number().int().nullable().optional().default(null),
+  mono: z.boolean().optional().default(false),
+  label: z.string(),
+});
+export type PortablePreferredVersion = z.infer<typeof PortablePreferredVersionSchema>;
+
 export const PortableProgressEntrySchema = z.object({
   bookKey: z.string().min(1),
   trackKey: z.string().nullable().optional().default(null),
+  preferredVersion: PortablePreferredVersionSchema.nullable().optional().default(null),
   positionSec: z.number().finite().min(0),
   isFinished: z.boolean(),
   finishedAt: z.string().nullable().optional().default(null),
@@ -126,10 +157,277 @@ export const PortableNotesSchema = z.object({
 });
 export type PortableNotes = z.infer<typeof PortableNotesSchema>;
 
+// ─── New User Data Categories ────────────────────────────────────────────────
+
+export const PortableArchivedProgressSchema = z.object({
+  asin: z.string().nullable().optional().default(null),
+  isbn: z.string().nullable().optional().default(null),
+  normalizedTitle: z.string().min(1),
+  normalizedAuthor: z.string().nullable().optional().default(null),
+  relativePath: z.string(),
+  durationSec: z.number().finite().min(0).default(0),
+  trackIndex: z.number().int().min(0).nullable().optional().default(null),
+  positionSec: z.number().finite().min(0),
+  isFinished: z.boolean(),
+  finishedAt: z.string().nullable().optional().default(null),
+  creditDuration: z.boolean().optional().default(true),
+  playbackRate: z.number().finite().min(0.5).max(3).nullable().optional().default(null),
+  volumeBoostDb: z.number().int().min(0).max(12).nullable().optional().default(null),
+  autoNormalizeEnabled: z.boolean().nullable().optional().default(null),
+  drcEnabled: z.boolean().nullable().optional().default(null),
+  eqPreset: z.string().nullable().optional().default(null),
+  eqBands: z.string().nullable().optional().default(null),
+  clientUpdatedAt: z.string().min(1),
+  serverUpdatedAt: z.string().min(1),
+  archivedAt: z.string().min(1),
+});
+export type PortableArchivedProgress = z.infer<typeof PortableArchivedProgressSchema>;
+
+export const PortableArchivedBookmarkSchema = z.object({
+  asin: z.string().nullable().optional().default(null),
+  isbn: z.string().nullable().optional().default(null),
+  normalizedTitle: z.string().min(1),
+  normalizedAuthor: z.string().nullable().optional().default(null),
+  relativePath: z.string(),
+  durationSec: z.number().finite().min(0).default(0),
+  trackIndex: z.number().int().min(0).nullable().optional().default(null),
+  positionSec: z.number().finite().min(0),
+  timeSec: z.number().finite().min(0),
+  title: z.string(),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+  archivedAt: z.string().min(1),
+});
+export type PortableArchivedBookmark = z.infer<typeof PortableArchivedBookmarkSchema>;
+
+export const PortableArchivedUserDataSchema = z.object({
+  progress: z.array(PortableArchivedProgressSchema).default([]),
+  bookmarks: z.array(PortableArchivedBookmarkSchema).default([]),
+});
+export type PortableArchivedUserData = z.infer<typeof PortableArchivedUserDataSchema>;
+
+export const PortableHardcoverPrefsSchema = z.object({
+  autoSync: z.boolean(),
+  minProgressPercent: z.number().finite().min(0).max(100),
+  minMatchConfidence: z.number().finite().min(0).max(1),
+  updatedAt: z.string().min(1),
+});
+export type PortableHardcoverPrefs = z.infer<typeof PortableHardcoverPrefsSchema>;
+
+export const PortableHardcoverBookMappingSchema = z.object({
+  bookKey: z.string().min(1),
+  hardcoverBookId: z.number().int(),
+  hardcoverEditionId: z.number().int().nullable().optional().default(null),
+  hardcoverSlug: z.string().nullable().optional().default(null),
+  hardcoverTitle: z.string().nullable().optional().default(null),
+  hardcoverUserBookId: z.number().int().nullable().optional().default(null),
+  hardcoverReadId: z.number().int().nullable().optional().default(null),
+  matchMethod: z.string().min(1),
+  editionAudioSeconds: z.number().int().nullable().optional().default(null),
+  editionPages: z.number().int().nullable().optional().default(null),
+  lastSyncedPositionSec: z.number().finite().nullable().optional().default(null),
+  lastSyncedFinished: z.boolean().optional().default(false),
+  lastSyncedAt: z.string().nullable().optional().default(null),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+});
+export type PortableHardcoverBookMapping = z.infer<typeof PortableHardcoverBookMappingSchema>;
+
+export const PortableHardcoverMappingsSchema = z.object({
+  prefs: PortableHardcoverPrefsSchema.nullable().optional().default(null),
+  books: z.array(PortableHardcoverBookMappingSchema).default([]),
+});
+export type PortableHardcoverMappings = z.infer<typeof PortableHardcoverMappingsSchema>;
+
+// ─── Catalog & Server Categories ─────────────────────────────────────────────
+
+export const PortableSeriesMissingSchema = z.object({
+  name: z.string().min(1),
+  nameLower: z.string().min(1),
+  audibleMissingCount: z.number().int().nullable().optional().default(null),
+  audibleMissingJson: z.string().nullable().optional().default(null),
+  audibleCheckedAt: z.string().nullable().optional().default(null),
+  audibleCheckedRegion: z.string().nullable().optional().default(null),
+  ignoreMissingReleased: z.boolean().optional().default(false),
+  updatedAt: z.string().min(1),
+});
+export type PortableSeriesMissing = z.infer<typeof PortableSeriesMissingSchema>;
+
+export const PortableAuthorMissingSchema = z.object({
+  name: z.string().min(1),
+  nameLower: z.string().min(1),
+  audibleMissingCount: z.number().int().nullable().optional().default(null),
+  audibleMissingJson: z.string().nullable().optional().default(null),
+  audibleCheckedAt: z.string().nullable().optional().default(null),
+  audibleCheckedRegion: z.string().nullable().optional().default(null),
+  updatedAt: z.string().min(1),
+});
+export type PortableAuthorMissing = z.infer<typeof PortableAuthorMissingSchema>;
+
+export const PortableUnmonitoredMissingBookSchema = z.object({
+  key: z.string().min(1),
+  asin: z.string().nullable().optional().default(null),
+  seriesName: z.string().nullable().optional().default(null),
+  sequence: z.string().nullable().optional().default(null),
+  title: z.string().min(1),
+  authorLabel: z.string().nullable().optional().default(null),
+  createdAt: z.string().min(1),
+});
+export type PortableUnmonitoredMissingBook = z.infer<typeof PortableUnmonitoredMissingBookSchema>;
+
+export const PortableMissingAndUpcomingSchema = z.object({
+  series: z.array(PortableSeriesMissingSchema).default([]),
+  authors: z.array(PortableAuthorMissingSchema).default([]),
+  unmonitored: z.array(PortableUnmonitoredMissingBookSchema).default([]),
+});
+export type PortableMissingAndUpcoming = z.infer<typeof PortableMissingAndUpcomingSchema>;
+
+export const PortableBookRatingSchema = z.object({
+  bookKey: z.string().min(1),
+  rating: z.number().finite().nullable().optional().default(null),
+  ratingCount: z.number().int().nullable().optional().default(null),
+  ratingSource: z.string().nullable().optional().default(null),
+  ratingCheckedAt: z.string().nullable().optional().default(null),
+});
+export type PortableBookRating = z.infer<typeof PortableBookRatingSchema>;
+
+export const PortableBookLoudnessSchema = z.object({
+  bookKey: z.string().min(1),
+  loudnessI: z.number().finite(),
+  loudnessTp: z.number().finite().nullable().optional().default(null),
+  loudnessLra: z.number().finite().nullable().optional().default(null),
+  loudnessAnalyzedAt: z.string().nullable().optional().default(null),
+});
+export type PortableBookLoudness = z.infer<typeof PortableBookLoudnessSchema>;
+
+export const PortableBookMetadataSchema = z.object({
+  bookKey: z.string().min(1),
+  title: z.string().min(1),
+  subtitle: z.string().nullable().optional().default(null),
+  authors: z.array(z.string()).default([]),
+  narrators: z.array(z.string()).default([]),
+  series: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        sequence: z.string().nullable().optional().default(null),
+      })
+    )
+    .default([]),
+  publisher: z.string().nullable().optional().default(null),
+  description: z.string().nullable().optional().default(null),
+  publishedYear: z.number().int().nullable().optional().default(null),
+  publishedDate: z.string().nullable().optional().default(null),
+  genres: z.array(z.string()).default([]),
+  tags: z.array(z.string()).default([]),
+  language: z.string().nullable().optional().default(null),
+  asin: z.string().nullable().optional().default(null),
+  isbn: z.string().nullable().optional().default(null),
+  explicit: z.boolean().optional().default(false),
+  abridged: z.boolean().optional().default(false),
+  matchedSource: z.string().nullable().optional().default(null),
+  matchedMethod: z.string().nullable().optional().default(null),
+  matchedAt: z.string().nullable().optional().default(null),
+  updatedAt: z.string().min(1),
+});
+export type PortableBookMetadata = z.infer<typeof PortableBookMetadataSchema>;
+
+export const PortableBookChapterItemSchema = z.object({
+  title: z.string(),
+  startSec: z.number().finite().min(0),
+  endSec: z.number().finite().min(0),
+});
+
+export const PortableBookChaptersSchema = z.object({
+  bookKey: z.string().min(1),
+  updatedAt: z.string().min(1),
+  chapters: z.array(PortableBookChapterItemSchema),
+});
+export type PortableBookChapters = z.infer<typeof PortableBookChaptersSchema>;
+
+export const PortableBookCoverManifestSchema = z.object({
+  bookKey: z.string().min(1),
+  coverHash: z.string().min(1),
+  coverMime: z.string().nullable().optional().default(null),
+  coverMtimeMs: z.number().finite().min(0),
+});
+export type PortableBookCoverManifest = z.infer<typeof PortableBookCoverManifestSchema>;
+
+export const PortableAuthorProfileSchema = z.object({
+  sourceAuthorId: z.string().min(1),
+  name: z.string().min(1),
+  nameLower: z.string().min(1),
+  bio: z.string().nullable().optional().default(null),
+  imageHash: z.string().nullable().optional().default(null),
+  imageMtimeMs: z.number().finite().min(0).nullable().optional().default(null),
+  updatedAt: z.string().min(1),
+});
+export type PortableAuthorProfile = z.infer<typeof PortableAuthorProfileSchema>;
+
+export const PortableSeriesProfileSchema = z.object({
+  name: z.string().min(1),
+  nameLower: z.string().min(1),
+  description: z.string().nullable().optional().default(null),
+  updatedAt: z.string().min(1),
+});
+export type PortableSeriesProfile = z.infer<typeof PortableSeriesProfileSchema>;
+
+export const PortableAuthorSeriesProfilesSchema = z.object({
+  authors: z.array(PortableAuthorProfileSchema).default([]),
+  series: z.array(PortableSeriesProfileSchema).default([]),
+});
+export type PortableAuthorSeriesProfiles = z.infer<typeof PortableAuthorSeriesProfilesSchema>;
+
+export const PortableInboxSettingsSchema = z.object({
+  audibleRegion: z.string(),
+  autoQuickMatch: z.boolean(),
+  excludeTranslators: z.boolean(),
+  writeSidecar: z.boolean(),
+  analyzeLoudness: z.boolean(),
+  defaultLibraryName: z.string().nullable().optional().default(null),
+  routingRules: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        libraryName: z.string().min(1),
+        field: z.string().min(1),
+        pattern: z.string(),
+        enabled: z.boolean(),
+      })
+    )
+    .default([]),
+  updatedAt: z.string().min(1),
+});
+export type PortableInboxSettings = z.infer<typeof PortableInboxSettingsSchema>;
+
+export const PortableServerConfigSchema = z.object({
+  appSettings: z
+    .record(
+      z.string(),
+      z.object({
+        valueJson: z.string(),
+        updatedAt: z.string().min(1),
+      })
+    )
+    .default({}),
+  inboxSettings: PortableInboxSettingsSchema.nullable().optional().default(null),
+  libraryOrganizerConfigs: z
+    .array(
+      z.object({
+        libraryName: z.string().min(1),
+        organizationConfigJson: z.string(),
+        updatedAt: z.string().min(1),
+      })
+    )
+    .default([]),
+});
+export type PortableServerConfig = z.infer<typeof PortableServerConfigSchema>;
+
 export const UserDataExportV1Schema = z.object({
   format: z.literal(USER_DATA_EXPORT_FORMAT),
   version: z.literal(USER_DATA_EXPORT_VERSION),
   exportedAt: z.string().min(1),
+  supportedCategories: z.array(z.string()).optional(),
   source: z.object({
     username: z.string().min(1),
   }),
@@ -141,6 +439,16 @@ export const UserDataExportV1Schema = z.object({
   playbackHistory: z.array(PortablePlaybackHistorySchema).optional(),
   collections: z.array(PortableCollectionSchema).optional(),
   notes: PortableNotesSchema.nullable().optional(),
+  archivedUserData: PortableArchivedUserDataSchema.optional(),
+  hardcoverMappings: PortableHardcoverMappingsSchema.optional(),
+  missingAndUpcoming: PortableMissingAndUpcomingSchema.optional(),
+  ratings: z.array(PortableBookRatingSchema).optional(),
+  loudness: z.array(PortableBookLoudnessSchema).optional(),
+  bookMetadata: z.array(PortableBookMetadataSchema).optional(),
+  chapters: z.array(PortableBookChaptersSchema).optional(),
+  bookCovers: z.array(PortableBookCoverManifestSchema).optional(),
+  authorSeriesProfiles: PortableAuthorSeriesProfilesSchema.optional(),
+  serverConfig: PortableServerConfigSchema.optional(),
 });
 export type UserDataExportV1 = z.infer<typeof UserDataExportV1Schema>;
 
@@ -171,6 +479,22 @@ export interface UserDataSyncChangeItem {
   bookId?: string;
 }
 
+export interface NeededBookCoverTransfer {
+  sourceBookKey: string;
+  targetBookId: string;
+  expectedHash: string;
+  expectedMtimeMs: number;
+  expectedMime: string | null;
+}
+
+export interface NeededAuthorImageTransfer {
+  sourceAuthorId: string;
+  authorNameLower: string;
+  targetAuthorId: string;
+  expectedHash: string;
+  expectedMtimeMs: number;
+}
+
 export interface UserDataImportResult {
   dryRun: boolean;
   mode: UserDataSyncMode;
@@ -179,4 +503,6 @@ export interface UserDataImportResult {
   stats: Record<UserDataSyncCategory, CategorySyncStats>;
   changes?: UserDataSyncChangeItem[];
   totalChangeItems?: number;
+  neededBookCovers?: NeededBookCoverTransfer[];
+  neededAuthorImages?: NeededAuthorImageTransfer[];
 }

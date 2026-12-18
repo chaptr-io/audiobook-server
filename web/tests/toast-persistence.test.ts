@@ -4,12 +4,7 @@ import { buildDownloadToastSummary } from '../src/lib/download-toast';
 import {
   extractPersistedToastState,
   getPersistedToastsStorageKey,
-  getToastsDockedIdsStorageKey,
-  getToastsDockedStorageKey,
-  getToastsFloatingIdsStorageKey,
-  loadFloatingToastIds,
   loadPersistedToastState,
-  saveFloatingToastIds,
   savePersistedToastState,
   type ToastStorageLike,
 } from '../src/lib/toast-persistence';
@@ -311,29 +306,45 @@ describe('toast-persistence', () => {
     storage.setItem(key, JSON.stringify({ version: 99, batchJobs: [makeBatchJob()] }));
     expect(loadPersistedToastState('user-1', storage).batchJobs).toEqual([]);
   });
-});
 
-describe('toasts floating state persistence', () => {
-  it('persists floating toast IDs per user, clears legacy docked keys, and handles empty or corrupt values', () => {
+  it('persists, deduplicates, and caps dismissedBatchJobIds while staying backward-compatible with v1 payloads', () => {
     const storage = createMemoryStorage();
+    const key = getPersistedToastsStorageKey('user-1');
 
-    expect(loadFloatingToastIds(null, storage).size).toBe(0);
-    expect(loadFloatingToastIds('user-1', storage).size).toBe(0);
+    // Legacy v1 payload without dismissedBatchJobIds loads cleanly
+    storage.setItem(
+      key,
+      JSON.stringify({
+        version: 1,
+        batchJobs: [makeBatchJob()],
+        scans: [],
+        embeds: [],
+        downloads: null,
+        upload: null,
+      })
+    );
+    expect(loadPersistedToastState('user-1', storage).dismissedBatchJobIds).toEqual([]);
 
-    storage.setItem(getToastsDockedStorageKey('user-1'), '1');
-    storage.setItem(getToastsDockedIdsStorageKey('user-1'), JSON.stringify(['job:0']));
+    // Deduplicates and caps to 100 most recent IDs
+    const ids = Array.from({ length: 120 }, (_, i) => `job-${i}`);
+    ids.push('job-119');
+    const extracted = extractPersistedToastState({
+      batchJobs: [],
+      dismissedBatchJobIds: ids,
+      scans: [],
+      embeds: [],
+      trackedDownloadIds: [],
+      downloadSummary: null,
+      uploadSummary: null,
+    });
+    expect(extracted.dismissedBatchJobIds?.length).toBe(100);
+    expect(extracted.dismissedBatchJobIds?.[0]).toBe('job-20');
+    expect(extracted.dismissedBatchJobIds?.[99]).toBe('job-119');
 
-    saveFloatingToastIds('user-1', new Set(['job:1', 'scan:2']), storage);
-    expect(Array.from(loadFloatingToastIds('user-1', storage))).toEqual(['job:1', 'scan:2']);
-    expect(loadFloatingToastIds('user-2', storage).size).toBe(0);
-    expect(storage.store.has(getToastsDockedStorageKey('user-1'))).toBe(false);
-    expect(storage.store.has(getToastsDockedIdsStorageKey('user-1'))).toBe(false);
-
-    saveFloatingToastIds('user-1', new Set(), storage);
-    expect(storage.store.has(getToastsFloatingIdsStorageKey('user-1'))).toBe(false);
-    expect(loadFloatingToastIds('user-1', storage).size).toBe(0);
-
-    storage.setItem(getToastsFloatingIdsStorageKey('user-1'), '{not json');
-    expect(loadFloatingToastIds('user-1', storage).size).toBe(0);
+    savePersistedToastState('user-1', extracted, storage);
+    const loaded = loadPersistedToastState('user-1', storage);
+    expect(loaded.dismissedBatchJobIds?.length).toBe(100);
+    expect(loaded.dismissedBatchJobIds?.[0]).toBe('job-20');
+    expect(loaded.dismissedBatchJobIds?.[99]).toBe('job-119');
   });
 });

@@ -913,16 +913,111 @@ export function applyVisualTheme(
       root.dataset.radius = effectiveStyle.radius;
     }
 
-    if (effectiveStyle.chromeStyle === 'classic') {
+    const allNonGlass =
+      effectiveStyle.headerChromeStyle !== 'glass' &&
+      effectiveStyle.playerChromeStyle !== 'glass' &&
+      effectiveStyle.bottomChromeStyle !== 'glass';
+
+    if (allNonGlass) {
       root.dataset.chromeStyle = 'classic';
     } else {
       delete root.dataset.chromeStyle;
+    }
+
+    if (effectiveStyle.headerChromeStyle === 'glass') {
+      delete root.dataset.headerChrome;
+      delete root.dataset.topHeaderBackdrop;
+      delete root.dataset.topHeaderBorder;
+      delete root.dataset.stickyHeaderBackdrop;
+      delete root.dataset.stickyHeaderBorder;
+      delete root.dataset.stickyHeaderShadow;
+    } else {
+      root.dataset.headerChrome = 'classic';
+      root.dataset.topHeaderBackdrop = effectiveStyle.classicTopHeaderBackdrop;
+      if (effectiveStyle.classicTopHeaderBorder) {
+        delete root.dataset.topHeaderBorder;
+      } else {
+        root.dataset.topHeaderBorder = 'off';
+      }
+      root.dataset.stickyHeaderBackdrop = effectiveStyle.classicStickyHeaderBackdrop;
+      if (effectiveStyle.classicStickyHeaderBorder) {
+        delete root.dataset.stickyHeaderBorder;
+      } else {
+        root.dataset.stickyHeaderBorder = 'off';
+      }
+      if (effectiveStyle.classicStickyHeaderShadow) {
+        delete root.dataset.stickyHeaderShadow;
+      } else {
+        root.dataset.stickyHeaderShadow = 'off';
+      }
+    }
+    if (effectiveStyle.playerChromeStyle === 'glass') {
+      delete root.dataset.playerChrome;
+    } else {
+      root.dataset.playerChrome =
+        effectiveStyle.classicPlayerBackdrop === 'solid' ? 'solid' : 'classic';
+    }
+    if (effectiveStyle.playerShadow) {
+      delete root.dataset.playerShadow;
+    } else {
+      root.dataset.playerShadow = 'off';
+    }
+    if (effectiveStyle.bottomChromeStyle === 'glass') {
+      delete root.dataset.bottomChrome;
+      delete root.dataset.desktopNavBackdrop;
+      delete root.dataset.desktopNavBorder;
+      delete root.dataset.desktopNavShadow;
+    } else {
+      root.dataset.bottomChrome =
+        effectiveStyle.classicBottomBackdrop === 'solid' ? 'solid' : 'classic';
+      root.dataset.desktopNavBackdrop = effectiveStyle.classicDesktopNavBackdrop;
+      if (effectiveStyle.classicDesktopNavBorder) {
+        delete root.dataset.desktopNavBorder;
+      } else {
+        root.dataset.desktopNavBorder = 'off';
+      }
+      if (effectiveStyle.classicDesktopNavShadow) {
+        root.dataset.desktopNavShadow = 'on';
+      } else {
+        delete root.dataset.desktopNavShadow;
+      }
     }
 
     if (effectiveStyle.headerGlassPill) {
       delete root.dataset.headerGlassPill;
     } else {
       root.dataset.headerGlassPill = 'off';
+    }
+
+    if (effectiveStyle.bottomChromeStyle === 'glass' && effectiveStyle.floatingMobileChrome) {
+      root.dataset.floatingMobileChrome = effectiveStyle.floatingMobileChromeShape;
+      if (effectiveStyle.floatingMobileChromeCompact) {
+        root.dataset.floatingMobileChromeCompact = 'on';
+      } else {
+        delete root.dataset.floatingMobileChromeCompact;
+      }
+    } else {
+      delete root.dataset.floatingMobileChrome;
+      delete root.dataset.floatingMobileChromeCompact;
+    }
+
+    const playerGlassSplit =
+      effectiveStyle.playerChromeStyle !== effectiveStyle.bottomChromeStyle ||
+      (effectiveStyle.playerChromeStyle === 'glass' &&
+        effectiveStyle.bottomChromeStyle === 'glass' &&
+        (effectiveStyle.playerGlassOpacity !== effectiveStyle.bottomGlassOpacity ||
+          effectiveStyle.playerGlassBlur !== effectiveStyle.bottomGlassBlur ||
+          effectiveStyle.playerGlassBorder !== effectiveStyle.bottomGlassBorder ||
+          effectiveStyle.playerGlassSheen !== effectiveStyle.bottomGlassSheen ||
+          effectiveStyle.playerGlassSaturation !== effectiveStyle.bottomGlassSaturation ||
+          effectiveStyle.playerGlassFrost !== effectiveStyle.bottomGlassFrost ||
+          effectiveStyle.playerGlassNoise !== effectiveStyle.bottomGlassNoise ||
+          effectiveStyle.playerGlassBrightness !== effectiveStyle.bottomGlassBrightness ||
+          effectiveStyle.playerGlassContrast !== effectiveStyle.bottomGlassContrast));
+    if (playerGlassSplit) {
+      root.dataset.playerGlassSplit = 'true';
+    } else {
+      delete root.dataset.playerGlassSplit;
     }
 
     const resolvedSurfaceEffect: ResolvedSurfaceEffect =

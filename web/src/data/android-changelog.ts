@@ -9,6 +9,62 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.13.26',
+    date: '2026-12-17',
+    title: 'Classic chrome backdrop options',
+    changes: [
+      'Simplified per-section chrome style to Glass or Classic with Translucent, Solid, and Hidden header background options',
+    ],
+  },
+  {
+    version: '1.13.25',
+    date: '2026-12-17',
+    title: 'Independent per-section chrome styles',
+    changes: [
+      'Unified chrome style into independent Glass, Classic, and Solid pickers per section',
+    ],
+  },
+  {
+    version: '1.13.24',
+    date: '2026-12-17',
+    title: 'Per-section Liquid Glass toggles',
+    changes: [
+      'Added per-section Liquid Glass disable toggles to fall back to solid opaque chrome for player and bottom navigation',
+    ],
+  },
+  {
+    version: '1.13.23',
+    date: '2026-12-17',
+    title: 'Classic chrome transparency controls',
+    changes: [
+      'Added independent transparency toggles for classic player bar and bottom navigation bar',
+    ],
+  },
+  {
+    version: '1.13.22',
+    date: '2026-12-17',
+    title: 'Restore Vibrant Play Buttons',
+    changes: [
+      'Restored vibrant prominent accent styling for native mini-player and full-screen Play/Pause buttons.',
+    ],
+  },
+  {
+    version: '1.13.21',
+    date: '2026-12-17',
+    title: 'Refine Soft Liquid Glass Play Buttons',
+    changes: [
+      'Removed muddy dark outlines and switched Play/Pause glass buttons to crisp neutral dark/light ink, richer translucent tint, and a brighter inner specular bevel.',
+    ],
+  },
+  {
+    version: '1.13.20',
+    date: '2026-12-17',
+    title: 'Soft Tinted Liquid Glass Play Buttons',
+    changes: [
+      'Updated native mini-player and full-screen Play/Pause buttons to use Apple-style soft translucent tinted Liquid Glass with adaptive tinted ink and optical rim highlights.',
+    ],
+  },
+  {
     version: '1.13.19',
     date: '2026-12-17',
     title: 'Dependency Updates',

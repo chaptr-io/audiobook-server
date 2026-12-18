@@ -46,12 +46,51 @@ describe('theme surface & elevation style helpers', () => {
       pageAmbientSize: 100,
       pageAmbientPosition: 0,
       chromeStyle: 'glass',
+      headerChromeStyle: 'glass',
+      playerChromeStyle: 'glass',
+      bottomChromeStyle: 'glass',
+      classicTopHeaderBackdrop: 'translucent',
+      classicTopHeaderBorder: true,
+      classicStickyHeaderBackdrop: 'translucent',
+      classicStickyHeaderBorder: true,
+      classicStickyHeaderShadow: true,
+      classicPlayerBackdrop: 'translucent',
+      playerShadow: true,
+      classicBottomBackdrop: 'translucent',
+      classicDesktopNavBackdrop: 'hidden',
+      classicDesktopNavBorder: true,
+      classicDesktopNavShadow: false,
       headerGlassOpacity: 18,
       headerGlassBlur: 16,
       headerGlassBorder: 26,
       headerGlassSheen: 100,
       headerGlassSaturation: 180,
+      headerGlassFrost: 0,
+      headerGlassNoise: 0,
+      headerGlassBrightness: 100,
+      headerGlassContrast: 100,
       headerGlassPill: true,
+      bottomGlassOpacity: 52,
+      bottomGlassBlur: 22,
+      bottomGlassBorder: 32,
+      bottomGlassSheen: 100,
+      bottomGlassSaturation: 180,
+      bottomGlassFrost: 0,
+      bottomGlassNoise: 0,
+      bottomGlassBrightness: 100,
+      bottomGlassContrast: 100,
+      playerGlassOpacity: 52,
+      playerGlassBlur: 22,
+      playerGlassBorder: 32,
+      playerGlassSheen: 100,
+      playerGlassSaturation: 180,
+      playerGlassFrost: 0,
+      playerGlassNoise: 0,
+      playerGlassBrightness: 100,
+      playerGlassContrast: 100,
+      floatingMobileChrome: false,
+      floatingMobileChromeShape: 'pill',
+      floatingMobileChromeCompact: false,
       surfaceEffect: 'blueprint-grid',
       surfaceEffectStrength: 150,
       chameleonMode: 'accent',
@@ -206,8 +245,74 @@ describe('theme surface & elevation style helpers', () => {
       getThemeStyleSummaryParts({
         ...DEFAULT_THEME_STYLE,
         chromeStyle: 'glass',
+        classicHeaderTransparent: true,
+        classicPlayerTransparent: true,
+        classicBottomTransparent: true,
         headerGlassOpacity: 40,
       })
     ).toEqual(['Custom glass']);
+  });
+
+  test('normalizes per-section chrome styles and falls back from legacy chromeStyle', () => {
+    expect(DEFAULT_THEME_STYLE.headerChromeStyle).toBe('glass');
+    expect(DEFAULT_THEME_STYLE.playerChromeStyle).toBe('glass');
+    expect(DEFAULT_THEME_STYLE.bottomChromeStyle).toBe('glass');
+
+    const legacyClassic = normalizeThemeStyle({ chromeStyle: 'classic' });
+    expect(legacyClassic.headerChromeStyle).toBe('classic');
+    expect(legacyClassic.playerChromeStyle).toBe('classic');
+    expect(legacyClassic.bottomChromeStyle).toBe('classic');
+
+    const mixed = normalizeThemeStyle({
+      headerChromeStyle: 'classic',
+      classicTopHeaderBackdrop: 'hidden',
+      classicTopHeaderBorder: false,
+      classicStickyHeaderBackdrop: 'solid',
+      classicStickyHeaderBorder: false,
+      classicStickyHeaderShadow: false,
+      playerChromeStyle: 'solid',
+      playerShadow: false,
+      bottomChromeStyle: 'classic',
+      classicDesktopNavBackdrop: 'solid',
+      classicDesktopNavBorder: false,
+      classicDesktopNavShadow: true,
+    });
+    expect(mixed.headerChromeStyle).toBe('classic');
+    expect(mixed.classicTopHeaderBackdrop).toBe('hidden');
+    expect(mixed.classicTopHeaderBorder).toBe(false);
+    expect(mixed.classicStickyHeaderBackdrop).toBe('solid');
+    expect(mixed.classicStickyHeaderBorder).toBe(false);
+    expect(mixed.classicStickyHeaderShadow).toBe(false);
+    expect(mixed.playerChromeStyle).toBe('classic');
+    expect(mixed.classicPlayerBackdrop).toBe('solid');
+    expect(mixed.playerShadow).toBe(false);
+    expect(mixed.bottomChromeStyle).toBe('classic');
+    expect(mixed.classicDesktopNavBackdrop).toBe('solid');
+    expect(mixed.classicDesktopNavBorder).toBe(false);
+    expect(mixed.classicDesktopNavShadow).toBe(true);
+
+    expect(normalizeThemeStyleOverride({ playerChromeStyle: 'neon' })).toBeUndefined();
+    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicBottomBackdrop: 'solid' })).toBe(
+      false
+    );
+    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicTopHeaderBorder: false })).toBe(
+      false
+    );
+    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicStickyHeaderBorder: false })).toBe(
+      false
+    );
+    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicStickyHeaderShadow: false })).toBe(
+      false
+    );
+    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, playerShadow: false })).toBe(false);
+    expect(
+      isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicDesktopNavBackdrop: 'solid' })
+    ).toBe(false);
+    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicDesktopNavBorder: false })).toBe(
+      false
+    );
+    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, classicDesktopNavShadow: true })).toBe(
+      false
+    );
   });
 });

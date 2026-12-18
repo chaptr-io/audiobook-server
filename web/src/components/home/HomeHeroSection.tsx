@@ -4,24 +4,17 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Download,
-  Loader2,
   Pause,
   Play,
-  RefreshCw,
   Shuffle,
-  X,
 } from 'lucide-react';
-import { type MouseEvent, useEffect, useState } from 'react';
+import type { MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
-import { useDownloadProgress, useDownloads } from '../../context/DownloadsContext';
 import { usePageAmbientState } from '../../context/PageAmbientContext';
 import { prefetchBookDetail } from '../../lib/book-prefetch';
 import { formatDuration, formatRelativeTime } from '../../lib/format';
 import { LibraryIcon } from '../../lib/library-icons';
 import type { libraryPaths } from '../../lib/library-routes';
-import { canUserDownload } from '../../lib/permissions';
 import { getBookProgressMetrics } from '../../lib/progress';
 import { getBookLastPlayedKey } from '../../lib/sort';
 import { useLongPress } from '../../lib/useLongPress';
@@ -64,16 +57,7 @@ export function HomeHeroSection({
   onQuickPlay,
   onSurpriseMe,
 }: HomeHeroSectionProps) {
-  const { user } = useAuth();
   const { active: pageAmbientActive } = usePageAmbientState();
-  const canDownload = canUserDownload(user);
-  const downloads = useDownloads();
-  const heroDownloadProgress = useDownloadProgress(heroBook?.id);
-  const [confirmDeleteHeroDownload, setConfirmDeleteHeroDownload] = useState(false);
-
-  useEffect(() => {
-    setConfirmDeleteHeroDownload(false);
-  }, [heroBook?.id]);
 
   const heroCanSelect = Boolean(heroBook);
   const heroSelectionLocked = selectionMode && heroCanSelect;
@@ -157,7 +141,6 @@ export function HomeHeroSection({
   const heroPrimarySeries = heroBook.seriesList[0] ?? null;
   const heroPrimaryAuthor = heroBook.authors[0] ?? null;
   const heroLastPlayed = getBookLastPlayedKey(heroBook);
-  const heroDownload = downloads.getDownload(heroBook.id);
 
   const handleHeroLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (heroCanSelect && (selectionMode || e.shiftKey)) {
@@ -407,149 +390,6 @@ export function HomeHeroSection({
             <BookOpen className="h-4 w-4 text-stone-400" />
             <span className="hidden sm:inline">Details</span>
           </Link>
-
-          {(() => {
-            if (
-              heroDownload?.status === 'downloading' ||
-              heroDownload?.status === 'queued' ||
-              heroDownload?.status === 'saving'
-            ) {
-              const doneBytes =
-                heroDownloadProgress?.bytesDownloaded ?? heroDownload.bytesDownloaded;
-              const totalBytes = heroDownloadProgress?.totalBytes ?? heroDownload.totalBytes;
-              const pct =
-                totalBytes > 0 ? Math.min(100, Math.round((doneBytes / totalBytes) * 100)) : 0;
-              return (
-                <button
-                  type="button"
-                  disabled={heroSelectionLocked}
-                  onClick={() => void downloads.cancelDownload(heroBook.id)}
-                  title={
-                    heroDownload.status === 'saving'
-                      ? 'Saving to device — click to cancel'
-                      : 'Cancel download'
-                  }
-                  className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-sm font-medium text-amber-200 transition ${
-                    heroSelectionLocked ? 'pointer-events-none opacity-45' : 'hover:bg-amber-500/20'
-                  }`}
-                >
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span className="tabular-nums">
-                    {heroDownload.status === 'queued'
-                      ? 'Queued'
-                      : heroDownload.status === 'saving'
-                        ? 'Saving...'
-                        : `${pct}%`}
-                  </span>
-                  <X className="h-3.5 w-3.5 text-stone-400" />
-                </button>
-              );
-            }
-            if (heroDownload?.status === 'downloaded') {
-              if (confirmDeleteHeroDownload && !heroSelectionLocked) {
-                return (
-                  <div className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/50 px-2 py-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmDeleteHeroDownload(false);
-                        void downloads.deleteDownload(heroBook.id);
-                      }}
-                      className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500"
-                    >
-                      Remove
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteHeroDownload(false)}
-                      className="rounded-lg px-2 py-1 text-xs text-stone-300 hover:text-stone-100"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                );
-              }
-              return (
-                <div className="inline-flex items-center gap-2">
-                  {canDownload && heroDownload.syncStatus === 'update_available' && (
-                    <button
-                      type="button"
-                      disabled={heroSelectionLocked || !downloads.isOnline}
-                      onClick={() => void downloads.redownloadBook(heroBook.id)}
-                      title={
-                        downloads.isOnline
-                          ? 'Server audio files changed — click to re-download updated files'
-                          : 'Connect to the server to update'
-                      }
-                      className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2.5 text-sm font-semibold text-amber-200 transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                        heroSelectionLocked
-                          ? 'pointer-events-none opacity-45'
-                          : 'hover:bg-amber-500/25'
-                      }`}
-                    >
-                      <RefreshCw className="h-4 w-4 shrink-0" />
-                      <span>Update</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={heroSelectionLocked}
-                    onClick={() => setConfirmDeleteHeroDownload(true)}
-                    title="Downloaded on this device — click to remove and switch back to streaming"
-                    aria-label="Downloaded on this device — click to remove"
-                    className={`theme-accent-2-button inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl border transition ${
-                      heroSelectionLocked
-                        ? 'pointer-events-none opacity-45'
-                        : 'hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200'
-                    }`}
-                  >
-                    <Download className="h-4 w-4 shrink-0" />
-                  </button>
-                </div>
-              );
-            }
-            if (heroDownload?.status === 'failed') {
-              return (
-                <button
-                  type="button"
-                  disabled={heroSelectionLocked || !downloads.isOnline}
-                  onClick={() => void downloads.retryDownload(heroBook.id)}
-                  title={
-                    downloads.isOnline ? 'Retry failed download' : 'Connect to the server to retry'
-                  }
-                  className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-sm font-medium text-amber-200 transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                    heroSelectionLocked ? 'pointer-events-none opacity-45' : 'hover:bg-amber-500/25'
-                  }`}
-                >
-                  <RefreshCw className="h-4 w-4 shrink-0" />
-                  <span>Retry</span>
-                </button>
-              );
-            }
-            if (!canDownload) {
-              return null;
-            }
-            return (
-              <button
-                type="button"
-                disabled={heroSelectionLocked || Boolean(heroBook.missingAt) || !downloads.isOnline}
-                onClick={() => void downloads.downloadBook(heroBook.id)}
-                title={
-                  !downloads.isOnline
-                    ? 'Connect to the server to download'
-                    : 'Download for offline playback'
-                }
-                aria-label="Download for offline playback"
-                className={`inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl border border-stone-700/80 bg-stone-900/80 text-stone-200 transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                  heroSelectionLocked
-                    ? 'pointer-events-none opacity-45'
-                    : 'hover:border-stone-600 hover:bg-stone-800 hover:text-stone-50'
-                }`}
-              >
-                <Download className="h-4 w-4 text-stone-400" />
-              </button>
-            );
-          })()}
 
           {unreadCount > 0 && (
             <button

@@ -303,6 +303,9 @@ class VisualThemeTest {
     fun parsesAndClampsChromeStyleAndGlassTokens() {
         val defaults = VisualThemes.parseStyleJson(null)
         assertEquals("glass", defaults.chromeStyle)
+        assertEquals("glass", defaults.headerChromeStyle)
+        assertEquals("glass", defaults.playerChromeStyle)
+        assertEquals("glass", defaults.bottomChromeStyle)
         assertEquals(18, defaults.headerGlassOpacity)
         assertEquals(16, defaults.headerGlassBlur)
         assertEquals(26, defaults.headerGlassBorder)
@@ -314,6 +317,8 @@ class VisualThemeTest {
             """
             {
               "chromeStyle": "classic",
+              "headerChromeStyle": "solid",
+              "playerChromeStyle": "glass",
               "headerGlassOpacity": 150,
               "headerGlassBlur": 64,
               "headerGlassBorder": -10,
@@ -324,6 +329,9 @@ class VisualThemeTest {
             """.trimIndent(),
         )
         assertEquals("classic", custom.chromeStyle)
+        assertEquals("classic", custom.headerChromeStyle)
+        assertEquals("glass", custom.playerChromeStyle)
+        assertEquals("classic", custom.bottomChromeStyle)
         assertEquals(100, custom.headerGlassOpacity)
         assertEquals(32, custom.headerGlassBlur)
         assertEquals(0, custom.headerGlassBorder)
