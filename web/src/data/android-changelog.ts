@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.22',
+    date: '2026-12-19',
+    title: 'Prune orphaned offline bookmark update ops',
+    changes: [
+      'Drop orphaned local-bm-* bookmark update operations when their parent create was permanently dropped so OfflineSyncWorker does not retry endlessly.',
+    ],
+  },
+  {
     version: '1.15.21',
     date: '2026-12-19',
     title: 'Resolve remote seek across tracks when trackId is null',

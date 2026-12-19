@@ -1004,7 +1004,15 @@ export async function importUserData(
         }
 
         if (!existing) {
-          const newId = generateId();
+          const canReuseSrcId =
+            Boolean(srcCol.id) &&
+            !validTargetCollectionIds.has(srcCol.id!) &&
+            !deps.db
+              .select({ id: collections.id })
+              .from(collections)
+              .where(eq(collections.id, srcCol.id!))
+              .get();
+          const newId = canReuseSrcId ? srcCol.id! : generateId();
           if (srcCol.id) collectionIdRemap.set(srcCol.id, newId);
           validTargetCollectionIds.add(newId);
           stats.collections.created++;
@@ -1016,18 +1024,18 @@ export async function importUserData(
           });
 
           if (!dryRun) {
-            deps.db
-              .insert(collections)
-              .values({
-                id: newId,
-                userId,
-                name: srcCol.name.trim(),
-                description: srcCol.description ?? null,
-                isShared: isAdmin ? Boolean(srcCol.isShared) : false,
-                createdAt: srcCol.createdAt,
-                updatedAt: srcCol.updatedAt,
-              })
-              .run();
+            const createdRow = {
+              id: newId,
+              userId,
+              name: srcCol.name.trim(),
+              description: srcCol.description ?? null,
+              isShared: isAdmin ? Boolean(srcCol.isShared) : false,
+              createdAt: srcCol.createdAt,
+              updatedAt: srcCol.updatedAt,
+            };
+            deps.db.insert(collections).values(createdRow).run();
+            existingColByName.set(createdRow.name.toLowerCase(), createdRow);
+            existingColById.set(createdRow.id, createdRow);
             for (const mb of matchedBooksForCol) {
               deps.db
                 .insert(collectionBooks)
@@ -1082,17 +1090,42 @@ export async function importUserData(
               }
             }
           } else {
-            // Merge: add missing matched books to existing collection
+            // Merge: update collection metadata if newer, and add missing matched books
             const toAdd = matchedBooksForCol.filter((mb) => !existingSet.has(mb.bookId));
-            if (toAdd.length > 0) {
+            const nextName = srcCol.name.trim();
+            const nextDesc = srcCol.description ?? null;
+            const nextShared = isAdmin ? Boolean(srcCol.isShared) : Boolean(existing.isShared);
+            const metaDiffers =
+              existing.name !== nextName ||
+              (existing.description ?? null) !== nextDesc ||
+              Boolean(existing.isShared) !== nextShared;
+            const shouldUpdateMeta =
+              metaDiffers && parseIsoMs(srcCol.updatedAt) > parseIsoMs(existing.updatedAt);
+
+            if (toAdd.length > 0 || shouldUpdateMeta) {
               stats.collections.updated++;
               pushChange({
                 category: 'collections',
                 action: 'updated',
-                label: srcCol.name.trim(),
-                detail: `+${toAdd.length} book${toAdd.length === 1 ? '' : 's'}`,
+                label: nextName,
+                detail:
+                  toAdd.length > 0
+                    ? `+${toAdd.length} book${toAdd.length === 1 ? '' : 's'}`
+                    : 'Updated collection details',
               });
               if (!dryRun) {
+                if (shouldUpdateMeta) {
+                  deps.db
+                    .update(collections)
+                    .set({
+                      name: nextName,
+                      description: nextDesc,
+                      isShared: nextShared,
+                      updatedAt: srcCol.updatedAt,
+                    })
+                    .where(eq(collections.id, existing.id))
+                    .run();
+                }
                 let nextOrder = (maxSortOrderByCol.get(existing.id) ?? -1) + 1;
                 for (const mb of toAdd) {
                   deps.db

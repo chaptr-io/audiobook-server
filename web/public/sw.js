@@ -385,6 +385,9 @@ async function flushOfflineQueueInSw() {
       String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
     );
     const localToServerId = new Map();
+    const activeLocalCreates = new Set(
+      pendingBookmarks.filter((b) => b.op === 'create').map((b) => b.bookmarkId)
+    );
     for (const op of pendingBookmarks) {
       const targetId = localToServerId.get(op.bookmarkId) || op.bookmarkId;
       try {
@@ -402,15 +405,21 @@ async function flushOfflineQueueInSw() {
             if (data?.bookmark?.id) {
               localToServerId.set(op.bookmarkId, data.bookmark.id);
             }
+            activeLocalCreates.delete(op.bookmarkId);
             await deleteFrom('pendingBookmarks', op.id);
           } else if (PERMANENT_SYNC_STATUSES.has(res.status)) {
+            activeLocalCreates.delete(op.bookmarkId);
             await deleteFrom('pendingBookmarks', op.id);
           } else {
             hadTransientFailure = true;
           }
         } else if (op.op === 'update') {
           if (String(targetId).startsWith('local-bm-')) {
-            hadTransientFailure = true;
+            if (!activeLocalCreates.has(targetId)) {
+              await deleteFrom('pendingBookmarks', op.id);
+            } else {
+              hadTransientFailure = true;
+            }
             continue;
           }
           const res = await swFetchWithAuthRefresh(

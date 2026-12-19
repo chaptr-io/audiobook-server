@@ -1013,6 +1013,12 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         const differs =
           existing.hardcoverBookId !== entry.hardcoverBookId ||
           (existing.hardcoverEditionId ?? null) !== (entry.hardcoverEditionId ?? null) ||
+          (existing.hardcoverSlug ?? null) !== (entry.hardcoverSlug ?? null) ||
+          (existing.hardcoverTitle ?? null) !== (entry.hardcoverTitle ?? null) ||
+          (existing.hardcoverUserBookId ?? null) !== (entry.hardcoverUserBookId ?? null) ||
+          (existing.hardcoverReadId ?? null) !== (entry.hardcoverReadId ?? null) ||
+          (existing.editionAudioSeconds ?? null) !== (entry.editionAudioSeconds ?? null) ||
+          (existing.editionPages ?? null) !== (entry.editionPages ?? null) ||
           existing.matchMethod !== entry.matchMethod ||
           (existing.lastSyncedPositionSec ?? null) !== (entry.lastSyncedPositionSec ?? null) ||
           Boolean(existing.lastSyncedFinished) !== entry.lastSyncedFinished;
@@ -1522,7 +1528,7 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             deps.db
               .update(trackedBooks)
               .set({
-                libraryId: targetLibId ?? existing.libraryId,
+                libraryId: srcTb.libraryName === null ? null : (targetLibId ?? existing.libraryId),
                 title: srcTb.title,
                 subtitle: srcTb.subtitle ?? null,
                 authorsJson: JSON.stringify(srcTb.authors),

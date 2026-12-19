@@ -465,6 +465,9 @@ class OfflineSyncStore(
         }
 
         val tempBookmarkIdMap = mutableMapOf<String, String>()
+        val activeLocalCreates = initial.pendingBookmarks
+            .filter { it.op == "create" }
+            .mapTo(mutableSetOf()) { it.bookmarkId }
         val syncedBookmarkBooks = mutableSetOf<String>()
         for (op in initial.pendingBookmarks) {
             if (serverChanged()) {
@@ -484,12 +487,19 @@ class OfflineSyncStore(
                             return@withLock computePendingCount(targetServerId)
                         }
                         tempBookmarkIdMap[op.bookmarkId] = created.id
+                        activeLocalCreates.remove(op.bookmarkId)
                         removePendingBookmarkOp(op.id, targetServerId, op.bookmarkId to created.id)
                         syncedBookmarkBooks.add(op.bookId)
                     }
                     "update" -> {
                         val resolvedId = tempBookmarkIdMap[op.bookmarkId] ?: op.bookmarkId
-                        if (resolvedId.startsWith("local-bm-")) continue
+                        if (resolvedId.startsWith("local-bm-")) {
+                            if (resolvedId !in activeLocalCreates) {
+                                // Orphaned update whose create was permanently dropped: remove to avoid infinite retry
+                                removePendingBookmarkOp(op.id, targetServerId)
+                            }
+                            continue
+                        }
                         apiClient.updateBookmark(op.bookId, resolvedId, op.title.orEmpty())
                         if (serverChanged()) {
                             return@withLock computePendingCount(targetServerId)

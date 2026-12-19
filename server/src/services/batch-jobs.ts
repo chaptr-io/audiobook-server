@@ -2009,12 +2009,27 @@ export class BatchJobManager {
 
   private loadPersistedJobs(): void {
     try {
-      const rows = this.db
+      const nonTerminalStatuses: BatchJobState['status'][] = [
+        'queued',
+        'running',
+        'pausing',
+        'paused',
+        'cancelling',
+      ];
+      const activeRows = this.db
         .select()
         .from(batchJobs)
+        .where(inArray(batchJobs.status, nonTerminalStatuses))
+        .orderBy(desc(batchJobs.startedAt))
+        .all();
+      const finishedRows = this.db
+        .select()
+        .from(batchJobs)
+        .where(notInArray(batchJobs.status, nonTerminalStatuses))
         .orderBy(desc(batchJobs.startedAt))
         .limit(MAX_RETAINED_JOBS)
         .all();
+      const rows = [...activeRows, ...finishedRows];
 
       const nowIso = new Date().toISOString();
       for (const row of rows) {
@@ -2138,8 +2153,12 @@ export class BatchJobManager {
         .run();
       this.lastPersistedCompletedBooks.set(snapshot.jobId, snapshot.completedBooks);
       this.lastPersistedAtMs.set(snapshot.jobId, Date.now());
-    } catch {
-      // Never fail a batch job if persistence encounters an error
+    } catch (err) {
+      // Never fail a batch job if persistence encounters an error, but surface it in logs
+      console.warn(
+        `[batch-jobs] Failed to persist job snapshot ${job.jobId}:`,
+        err instanceof Error ? err.message : String(err)
+      );
     }
   }
 

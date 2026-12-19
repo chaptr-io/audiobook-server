@@ -309,7 +309,7 @@ export function startBatchDeleteJob(
           const next = host.getJobRef(jobId)!;
           host.clearJobTelemetry(next);
           next.results.push(itemResult);
-          next.completedBooks = next.results.length;
+          next.completedBooks++;
           if (itemResult.status === 'succeeded') next.succeededCount++;
           else if (itemResult.status === 'skipped') next.skippedCount++;
           else next.failedCount++;
@@ -465,7 +465,7 @@ export function startRecycleRestoreJob(
           const next = host.getJobRef(jobId)!;
           host.clearJobTelemetry(next);
           next.results.push(itemResult);
-          next.completedBooks = next.results.length;
+          next.completedBooks++;
           if (itemResult.status === 'succeeded') next.succeededCount++;
           else if (itemResult.status === 'skipped') next.skippedCount++;
           else next.failedCount++;
@@ -620,7 +620,7 @@ export function startRecycleDeleteJob(
           const next = host.getJobRef(jobId)!;
           host.clearJobTelemetry(next);
           next.results.push(itemResult);
-          next.completedBooks = next.results.length;
+          next.completedBooks++;
           if (itemResult.status === 'succeeded') next.succeededCount++;
           else if (itemResult.status === 'skipped') next.skippedCount++;
           else next.failedCount++;
@@ -759,7 +759,7 @@ export function startInboxDeleteJob(
           const next = host.getJobRef(jobId)!;
           host.clearJobTelemetry(next);
           next.results.push(itemResult);
-          next.completedBooks = next.results.length;
+          next.completedBooks++;
           if (itemResult.status === 'succeeded') next.succeededCount++;
           else if (itemResult.status === 'skipped') next.skippedCount++;
           else next.failedCount++;

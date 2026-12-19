@@ -481,36 +481,6 @@ export function ChangelogPage({
         )}
       </div>
 
-      <div className="relative">
-        <Search
-          className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-stone-500"
-          aria-hidden="true"
-        />
-        <ClearableInput
-          id={`changelog-search-${activeTab}`}
-          name="q"
-          type="search"
-          autoExpand={false}
-          value={activeSearchInput}
-          onChange={(e) => handleSearchChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && activeSearchInput) {
-              e.preventDefault();
-              handleClearSearch();
-            }
-          }}
-          onClear={handleClearSearch}
-          clearLabel={`Clear ${activeTab === 'web' ? 'Web' : 'Android'} changelog search`}
-          placeholder={
-            activeTab === 'web'
-              ? 'Search Web changelog by text, version, or date...'
-              : 'Search Android changelog by text, version, or date...'
-          }
-          aria-label={`Search ${activeTab === 'web' ? 'Web' : 'Android'} changelog`}
-          className="w-full rounded-xl border border-stone-800/80 bg-stone-900/60 py-2.5 pl-10 text-sm text-stone-100 placeholder:text-stone-500 transition focus:border-amber-500/70 focus:outline-none"
-        />
-      </div>
-
       {activeTab === 'web' && hasWebUpdate && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4">
           <div className="min-w-0 space-y-0.5">
@@ -577,6 +547,36 @@ export function ChangelogPage({
           </a>
         </div>
       )}
+
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-stone-500"
+          aria-hidden="true"
+        />
+        <ClearableInput
+          id={`changelog-search-${activeTab}`}
+          name="q"
+          type="search"
+          autoExpand={false}
+          value={activeSearchInput}
+          onChange={(e) => handleSearchChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && activeSearchInput) {
+              e.preventDefault();
+              handleClearSearch();
+            }
+          }}
+          onClear={handleClearSearch}
+          clearLabel={`Clear ${activeTab === 'web' ? 'Web' : 'Android'} changelog search`}
+          placeholder={
+            activeTab === 'web'
+              ? 'Search Web changelog by text, version, or date...'
+              : 'Search Android changelog by text, version, or date...'
+          }
+          aria-label={`Search ${activeTab === 'web' ? 'Web' : 'Android'} changelog`}
+          className="w-full rounded-xl border border-stone-800/80 bg-stone-900/60 py-2.5 pl-10 text-sm text-stone-100 placeholder:text-stone-500 transition focus:border-amber-500/70 focus:outline-none"
+        />
+      </div>
 
       {showSkeleton ? (
         <ReleaseCardsSkeleton />

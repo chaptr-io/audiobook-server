@@ -547,7 +547,7 @@ describe('user-data-sync service & routes', () => {
       .where(eq(collections.userId, prodUserId))
       .get();
     expect(prodCol?.name).toBe('Favorites');
-    expect(prodCol?.id).not.toBe(devColId);
+    expect(prodCol?.id).toBe(devColId);
     const prodPrefs = prodCtx.deps.db
       .select()
       .from(userPreferences)

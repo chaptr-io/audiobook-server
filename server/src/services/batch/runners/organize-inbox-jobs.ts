@@ -113,7 +113,7 @@ export function startBatchOrganize(
             const next = host.getJobRef(jobId)!;
             host.clearJobTelemetry(next);
             next.results.push(itemResult);
-            next.completedBooks = next.results.length;
+            next.completedBooks++;
             if (itemResult.status === 'succeeded') next.succeededCount++;
             else if (itemResult.status === 'skipped') next.skippedCount++;
             else next.failedCount++;
@@ -519,7 +519,7 @@ export function startInboxImportJob(
           const next = host.getJobRef(jobId)!;
           host.clearJobTelemetry(next);
           next.results.push(itemResult);
-          next.completedBooks = next.results.length;
+          next.completedBooks++;
           if (itemResult.status === 'succeeded') next.succeededCount++;
           else next.failedCount++;
           next.percent = Math.round((next.completedBooks / Math.max(1, total)) * 100);
