@@ -317,7 +317,7 @@ async function pushLocalAssets(
     const asset = readSyncBookCoverBytes(deps, item.sourceBookKey);
     if (!asset) return;
     try {
-      await fetchImpl(
+      const pushRes = await fetchImpl(
         `${baseUrl}/api/user-data/assets/book-cover/${encodeURIComponent(item.targetBookId)}`,
         {
           method: 'POST',
@@ -331,6 +331,11 @@ async function pushLocalAssets(
           signal: combineAbortSignals(signal, 30_000),
         }
       );
+      if (!pushRes.ok) {
+        console.warn(
+          `[remote-sync] Failed to push book cover ${item.targetBookId}: HTTP ${pushRes.status}`
+        );
+      }
     } catch {
       // Best-effort per-asset transfer
     }

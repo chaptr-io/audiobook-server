@@ -935,6 +935,32 @@ export function purgeBookVersion(
       .map((t) => t.id);
 
     if (versionTrackIds.length > 0) {
+      // Remap any user progress still referencing this version's tracks onto the active version
+      // before deleting tracks (which would otherwise ON DELETE SET NULL trackId and lose offsets).
+      const affectedProgress = tx
+        .select()
+        .from(progress)
+        .where(and(eq(progress.bookId, version.bookId), inArray(progress.trackId, versionTrackIds)))
+        .all();
+      if (affectedProgress.length > 0) {
+        const activeVersion = resolveBookVersion(tx, version.bookId);
+        const nowIso = new Date().toISOString();
+        for (const row of affectedProgress) {
+          const overallSec = computeOverallPositionForTrack(tx, row.trackId, row.positionSec);
+          const mapped = activeVersion
+            ? mapOverallPositionToVersion(tx, activeVersion.id, overallSec)
+            : { trackId: null, positionSec: overallSec };
+          tx.update(progress)
+            .set({
+              trackId: mapped.trackId,
+              positionSec: mapped.positionSec,
+              serverUpdatedAt: nowIso,
+            })
+            .where(and(eq(progress.userId, row.userId), eq(progress.bookId, row.bookId)))
+            .run();
+        }
+      }
+
       tx.delete(chapters).where(inArray(chapters.trackId, versionTrackIds)).run();
       tx.delete(tracks).where(inArray(tracks.id, versionTrackIds)).run();
     }

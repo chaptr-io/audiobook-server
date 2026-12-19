@@ -1384,8 +1384,10 @@ class AudiobookMediaService : MediaLibraryService() {
 
             if (isPlaying && book != null) {
                 val now = System.currentTimeMillis()
-                hasUnsyncedLocalChange = true
-                localProgressUpdatedAtMs = now
+                if (resumeJob?.isActive != true) {
+                    hasUnsyncedLocalChange = true
+                    localProgressUpdatedAtMs = now
+                }
                 lastServerSyncMs = now
                 progressSync.onPlayStarted(book.id, overallPos)
                 reportPlaybackEvent("play_started")

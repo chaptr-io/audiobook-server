@@ -1563,6 +1563,7 @@ export async function importUserData(
         .from(listeningSessions)
         .where(eq(listeningSessions.userId, userId))
         .all();
+      const existingById = new Map(existingSessions.map((s) => [s.id, s]));
       const existingIds = new Set(existingSessions.map((s) => s.id));
       const sessionDedupeKey = (s: {
         startedAt: string;
@@ -1580,11 +1581,16 @@ export async function importUserData(
       for (const entry of snapshot.listeningSessions) {
         const matched = entry.bookKey ? bookMap.get(entry.bookKey) : undefined;
         const key = sessionDedupeKey(entry);
-        const existingMatch = existingByKey.get(key);
-        const idExists = entry.id ? existingIds.has(entry.id) : false;
+        const existingMatch =
+          (entry.id ? existingById.get(entry.id) : undefined) ?? existingByKey.get(key);
 
-        if (idExists || existingMatch) {
-          if (mode === 'overwrite' && existingMatch) {
+        if (existingMatch) {
+          const srcUpdatedMs = parseIsoMs(entry.updatedAt);
+          const dstUpdatedMs = parseIsoMs(existingMatch.updatedAt);
+          const isExtended =
+            entry.timeListeningSec > existingMatch.timeListeningSec ||
+            (srcUpdatedMs > 0 && srcUpdatedMs > dstUpdatedMs);
+          if (mode === 'overwrite' || isExtended) {
             stats.listeningSessions.updated++;
             if (!dryRun) {
               deps.db
@@ -1594,11 +1600,13 @@ export async function importUserData(
                   libraryId: matched?.libraryId ?? existingMatch.libraryId,
                   bookTitle: entry.bookTitle,
                   bookAuthor: entry.bookAuthor ?? null,
+                  startedAt: entry.startedAt,
+                  endedAt: entry.endedAt,
                   timeListeningSec: entry.timeListeningSec,
                   startPositionSec: entry.startPositionSec,
                   endPositionSec: entry.endPositionSec,
                   playbackRate: entry.playbackRate,
-                  updatedAt: nowIso,
+                  updatedAt: mode === 'overwrite' ? nowIso : entry.updatedAt,
                 })
                 .where(eq(listeningSessions.id, existingMatch.id))
                 .run();
@@ -1819,52 +1827,52 @@ export async function importUserData(
         .get();
       const srcMs = parseIsoMs(snapshot.notes.updatedAt);
       const dstMs = parseIsoMs(existingNote?.updatedAt);
-      const shouldApply =
-        !existingNote ||
-        mode === 'overwrite' ||
-        existingNote.content.trim().length === 0 ||
-        (srcMs > 0 && srcMs > dstMs);
+      if (existingNote && mode === 'merge' && existingNote.content === snapshot.notes.content) {
+        stats.notes.skipped++;
+      } else {
+        const shouldApply = !existingNote || mode === 'overwrite' || (srcMs > 0 && srcMs > dstMs);
 
-      if (shouldApply) {
-        if (existingNote) {
-          stats.notes.updated++;
-          pushChange({
-            category: 'notes',
-            action: 'updated',
-            label: 'Personal Notes',
-            detail: `${snapshot.notes.content.length} chars`,
-          });
-          if (!dryRun) {
-            deps.db
-              .update(userNotes)
-              .set({
-                content: snapshot.notes.content,
-                updatedAt: snapshot.notes.updatedAt,
-              })
-              .where(eq(userNotes.userId, userId))
-              .run();
+        if (shouldApply) {
+          if (existingNote) {
+            stats.notes.updated++;
+            pushChange({
+              category: 'notes',
+              action: 'updated',
+              label: 'Personal Notes',
+              detail: `${snapshot.notes.content.length} chars`,
+            });
+            if (!dryRun) {
+              deps.db
+                .update(userNotes)
+                .set({
+                  content: snapshot.notes.content,
+                  updatedAt: snapshot.notes.updatedAt,
+                })
+                .where(eq(userNotes.userId, userId))
+                .run();
+            }
+          } else {
+            stats.notes.created++;
+            pushChange({
+              category: 'notes',
+              action: 'created',
+              label: 'Personal Notes',
+              detail: `${snapshot.notes.content.length} chars`,
+            });
+            if (!dryRun) {
+              deps.db
+                .insert(userNotes)
+                .values({
+                  userId,
+                  content: snapshot.notes.content,
+                  updatedAt: snapshot.notes.updatedAt,
+                })
+                .run();
+            }
           }
         } else {
-          stats.notes.created++;
-          pushChange({
-            category: 'notes',
-            action: 'created',
-            label: 'Personal Notes',
-            detail: `${snapshot.notes.content.length} chars`,
-          });
-          if (!dryRun) {
-            deps.db
-              .insert(userNotes)
-              .values({
-                userId,
-                content: snapshot.notes.content,
-                updatedAt: snapshot.notes.updatedAt,
-              })
-              .run();
-          }
+          stats.notes.skipped++;
         }
-      } else {
-        stats.notes.skipped++;
       }
     }
   };

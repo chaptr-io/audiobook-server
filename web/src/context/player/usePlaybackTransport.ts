@@ -249,12 +249,15 @@ export function usePlaybackTransport({
                   lastLocalProgressMsRef.current = effMs;
                 }
               }
+              const isRestartToStart = decision.trackId === null && decision.positionSec === 0;
               const resolved = resolveProgressForTracks(
                 playbackBook.tracks,
                 {
                   trackId: decision.trackId,
                   positionSec: decision.positionSec,
-                  overallPositionSec: effective?.overallPositionSec,
+                  ...(isRestartToStart
+                    ? {}
+                    : { overallPositionSec: effective?.overallPositionSec }),
                 },
                 playbackBook.durationSec
               );

@@ -1169,19 +1169,18 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
       const nextTrackedCandidate = Boolean(srcSeries.tracked);
       const trackedDiffers = Boolean(target.tracked) !== nextTrackedCandidate;
       const shouldUpdateTracked =
-        trackedDiffers &&
-        (mode === 'overwrite' ||
-          (nextTrackedCandidate && !target.tracked) ||
-          srcUpdatedMs > dstUpdatedMs);
+        trackedDiffers && (mode === 'overwrite' || srcUpdatedMs > dstUpdatedMs);
       const nextAuthorHintCandidate = srcSeries.trackedAuthorHint ?? null;
       const shouldUpdateAuthorHint =
-        Boolean(nextAuthorHintCandidate) &&
         target.trackedAuthorHint !== nextAuthorHintCandidate &&
-        (mode === 'overwrite' || !target.trackedAuthorHint || srcUpdatedMs > dstUpdatedMs);
+        (mode === 'overwrite' ||
+          (!target.trackedAuthorHint && Boolean(nextAuthorHintCandidate)) ||
+          srcUpdatedMs > dstUpdatedMs);
       const shouldUpdateTrackedLib =
-        Boolean(resolvedTrackedLibraryId) &&
         target.trackedLibraryId !== resolvedTrackedLibraryId &&
-        (mode === 'overwrite' || !target.trackedLibraryId || srcUpdatedMs > dstUpdatedMs);
+        (mode === 'overwrite' ||
+          (!target.trackedLibraryId && Boolean(resolvedTrackedLibraryId)) ||
+          srcUpdatedMs > dstUpdatedMs);
 
       if (
         !shouldUpdateCheck &&
@@ -1967,7 +1966,15 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
       });
 
       if (!dryRun) {
-        deps.db.delete(chapters).where(eq(chapters.bookId, target.id)).run();
+        const primaryTrackIds = primaryTracks.map((t) => t.id);
+        if (primaryTrackIds.length > 0) {
+          deps.db
+            .delete(chapters)
+            .where(and(eq(chapters.bookId, target.id), inArray(chapters.trackId, primaryTrackIds)))
+            .run();
+        } else {
+          deps.db.delete(chapters).where(eq(chapters.bookId, target.id)).run();
+        }
         for (const ch of mapped.mapped) {
           deps.db
             .insert(chapters)
@@ -1983,14 +1990,15 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             .run();
         }
         const nextChaptersUpdatedAt =
-          entry.chaptersUpdatedAt ?? (mode === 'overwrite' ? nowIso : null);
-        if (nextChaptersUpdatedAt) {
-          deps.db
-            .update(books)
-            .set({ chaptersUpdatedAt: nextChaptersUpdatedAt })
-            .where(eq(books.id, target.id))
-            .run();
-        }
+          entry.chaptersUpdatedAt ?? (mode === 'overwrite' ? nowIso : entry.updatedAt);
+        deps.db
+          .update(books)
+          .set({
+            chaptersUpdatedAt: nextChaptersUpdatedAt,
+            updatedAt: nextChaptersUpdatedAt,
+          })
+          .where(eq(books.id, target.id))
+          .run();
       }
     }
   }

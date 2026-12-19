@@ -10,6 +10,7 @@ import {
 } from '../../lib/audio-eq';
 import { setBookPlaybackOverride } from '../../lib/book-playback-overrides';
 import type { BookmarkReturnPosition } from '../../lib/bookmark-return';
+import { resolvePlaybackBookDetail } from '../../lib/download-sync';
 import {
   getNativeBridge,
   getNativeOfflineBookDetail,
@@ -213,10 +214,14 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
             .getBook(snap.bookId)
             .then((fresh) => {
               if (fetchingBookId === snap.bookId) {
+                const offlineBook = getNativeOfflineBookDetail(snap.bookId!);
+                const resolvedBook = offlineBook
+                  ? (resolvePlaybackBookDetail(fresh, offlineBook).detail ?? fresh)
+                  : fresh;
                 isCachedStandbyRef.current = false;
-                bookRef.current = fresh;
-                setBook(fresh);
-                syncBookmarksForBook(fresh.id, fresh.bookmarks);
+                bookRef.current = resolvedBook;
+                setBook(resolvedBook);
+                syncBookmarksForBook(resolvedBook.id, resolvedBook.bookmarks);
               }
             })
             .catch(() => {

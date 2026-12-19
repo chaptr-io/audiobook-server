@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.19',
+    date: '2026-12-19',
+    title: 'Guard background resume sync and offline progress reconciliation',
+    changes: [
+      'Prevent pause or audio-focus loss during background resume sync from overwriting newer server progress, and clear stale overallPositionSec/finishedAt when local pending progress wins.',
+    ],
+  },
+  {
     version: '1.15.18',
     date: '2026-12-19',
     title: 'Preserve multi-track progress across book conversions',

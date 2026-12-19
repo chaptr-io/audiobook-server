@@ -566,7 +566,13 @@ class OfflineSyncStore(
                 return serverProgress.copy(
                     trackId = pending.request.trackId,
                     positionSec = pending.request.positionSec,
+                    overallPositionSec = pending.request.overallPositionSec,
                     isFinished = pending.request.isFinished,
+                    finishedAt = if (pending.request.isFinished) {
+                        serverProgress.finishedAt ?: pending.request.updatedAt
+                    } else {
+                        null
+                    },
                     clientUpdatedAt = pending.request.updatedAt,
                 )
             }

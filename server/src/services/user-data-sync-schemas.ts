@@ -414,11 +414,11 @@ export const PortableAuthorSeriesProfilesSchema = z.object({
 export type PortableAuthorSeriesProfiles = z.infer<typeof PortableAuthorSeriesProfilesSchema>;
 
 export const PortableInboxSettingsSchema = z.object({
-  audibleRegion: z.string(),
-  autoQuickMatch: z.boolean(),
-  excludeTranslators: z.boolean(),
-  writeSidecar: z.boolean(),
-  analyzeLoudness: z.boolean(),
+  audibleRegion: z.string().optional().default('us'),
+  autoQuickMatch: z.boolean().optional().default(true),
+  excludeTranslators: z.boolean().optional().default(true),
+  writeSidecar: z.boolean().optional().default(true),
+  analyzeLoudness: z.boolean().optional().default(false),
   defaultLibraryName: z.string().nullable().optional().default(null),
   routingRules: z
     .array(

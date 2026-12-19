@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -317,15 +325,17 @@ export function writeSyncBookCoverBytes(
 
   const meta = inspectImageBytes(bytes);
   const coverHash = toCoverHashToken(meta.sha256);
-  if (!coverHash) return null;
-  const coverMime = meta.mimeType ?? options?.mime ?? 'image/jpeg';
+  if (!coverHash || !meta.mimeType || !meta.format) return null;
+  const coverMime = meta.mimeType;
 
   const relPath = `${bookId}.jpg`;
   const fullPath = resolveCoverPath(deps.config.coversDir, relPath);
   if (!fullPath) return null;
 
   mkdirSync(dirname(fullPath), { recursive: true });
-  writeFileSync(fullPath, bytes);
+  const tmpPath = `${fullPath}.sync-tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmpPath, bytes);
+  renameSync(tmpPath, fullPath);
   if (options?.mtimeMs && Number.isFinite(options.mtimeMs) && options.mtimeMs > 0) {
     try {
       const mtimeDate = new Date(options.mtimeMs);
@@ -383,14 +393,16 @@ export function writeSyncAuthorImageBytes(
 
   const meta = inspectImageBytes(bytes);
   const imageHash = toCoverHashToken(meta.sha256);
-  if (!imageHash) return null;
+  if (!imageHash || !meta.mimeType || !meta.format) return null;
 
   const relPath = `authors/${authorId}.jpg`;
   const fullPath = resolveCoverPath(deps.config.coversDir, relPath);
   if (!fullPath) return null;
 
   mkdirSync(dirname(fullPath), { recursive: true });
-  writeFileSync(fullPath, bytes);
+  const tmpPath = `${fullPath}.sync-tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmpPath, bytes);
+  renameSync(tmpPath, fullPath);
   if (options?.mtimeMs && Number.isFinite(options.mtimeMs) && options.mtimeMs > 0) {
     try {
       const mtimeDate = new Date(options.mtimeMs);
