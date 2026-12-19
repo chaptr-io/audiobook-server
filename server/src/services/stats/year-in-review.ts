@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDatabase } from '../../db';
 import {
   authors,
@@ -158,38 +159,36 @@ export function buildPersonalYearInReview(
   }
 
   const involvedBookIds = Array.from(listenedBookIds);
-  const allBooksMeta =
-    involvedBookIds.length > 0
-      ? db
-          .select({
-            id: books.id,
-            title: books.title,
-            author: books.author,
-            narrator: books.narrator,
-            genresJson: books.genresJson,
-            coverPath: books.coverPath,
-            coverHash: books.coverHash,
-            updatedAt: books.updatedAt,
-          })
-          .from(books)
-          .where(inArray(books.id, involvedBookIds))
-          .all()
-      : [];
+  const allBooksMeta = queryInChunks(involvedBookIds, (chunk) =>
+    db
+      .select({
+        id: books.id,
+        title: books.title,
+        author: books.author,
+        narrator: books.narrator,
+        genresJson: books.genresJson,
+        coverPath: books.coverPath,
+        coverHash: books.coverHash,
+        updatedAt: books.updatedAt,
+      })
+      .from(books)
+      .where(inArray(books.id, chunk))
+      .all()
+  );
   const bookMetaById = new Map(allBooksMeta.map((b) => [b.id, b]));
 
-  const baRows =
-    involvedBookIds.length > 0
-      ? db
-          .select({
-            bookId: bookAuthors.bookId,
-            id: authors.id,
-            name: authors.name,
-          })
-          .from(bookAuthors)
-          .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
-          .where(inArray(bookAuthors.bookId, involvedBookIds))
-          .all()
-      : [];
+  const baRows = queryInChunks(involvedBookIds, (chunk) =>
+    db
+      .select({
+        bookId: bookAuthors.bookId,
+        id: authors.id,
+        name: authors.name,
+      })
+      .from(bookAuthors)
+      .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
+      .where(inArray(bookAuthors.bookId, chunk))
+      .all()
+  );
   const authorsByBook = new Map<string, Array<{ id: string; name: string }>>();
   for (const r of baRows) {
     const list = authorsByBook.get(r.bookId) ?? [];
@@ -197,19 +196,18 @@ export function buildPersonalYearInReview(
     authorsByBook.set(r.bookId, list);
   }
 
-  const bnRows =
-    involvedBookIds.length > 0
-      ? db
-          .select({
-            bookId: bookNarrators.bookId,
-            id: narrators.id,
-            name: narrators.name,
-          })
-          .from(bookNarrators)
-          .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
-          .where(inArray(bookNarrators.bookId, involvedBookIds))
-          .all()
-      : [];
+  const bnRows = queryInChunks(involvedBookIds, (chunk) =>
+    db
+      .select({
+        bookId: bookNarrators.bookId,
+        id: narrators.id,
+        name: narrators.name,
+      })
+      .from(bookNarrators)
+      .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
+      .where(inArray(bookNarrators.bookId, chunk))
+      .all()
+  );
   const narratorsByBook = new Map<string, Array<{ id: string; name: string }>>();
   for (const r of bnRows) {
     const list = narratorsByBook.get(r.bookId) ?? [];

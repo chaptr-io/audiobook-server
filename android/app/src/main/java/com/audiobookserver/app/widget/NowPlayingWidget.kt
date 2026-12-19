@@ -310,7 +310,11 @@ private fun centerCropCoverBitmap(source: Bitmap, targetWidthDp: Float, targetHe
     if (targetW == cropped.width && targetH == cropped.height) {
         return cropped
     }
-    return runCatching {
+    val scaled = runCatching {
         Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
     }.getOrDefault(cropped)
+    if (cropped !== source && scaled !== cropped && !cropped.isRecycled) {
+        cropped.recycle()
+    }
+    return scaled
 }

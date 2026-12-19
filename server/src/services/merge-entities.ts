@@ -82,6 +82,7 @@ export function mergeAuthorGroup(
   const tx = ctx.sqlite.transaction(() => {
     let nextBio = target.bio;
     let nextImagePath = target.imagePath;
+    let nextImageHash = target.imageHash;
     let adoptedImagePath: string | null = null;
 
     for (const src of sources) {
@@ -90,6 +91,7 @@ export function mergeAuthorGroup(
       }
       if (!nextImagePath && src.imagePath) {
         nextImagePath = src.imagePath;
+        nextImageHash = src.imageHash;
         adoptedImagePath = src.imagePath;
       } else if (src.imagePath && src.imagePath !== adoptedImagePath) {
         unusedImagePaths.push(src.imagePath);
@@ -135,12 +137,17 @@ export function mergeAuthorGroup(
     ctx.db.delete(bookAuthors).where(inArray(bookAuthors.authorId, sourceIds)).run();
     ctx.db.delete(authors).where(inArray(authors.id, sourceIds)).run();
 
-    if (nextBio !== target.bio || nextImagePath !== target.imagePath) {
+    if (
+      nextBio !== target.bio ||
+      nextImagePath !== target.imagePath ||
+      nextImageHash !== target.imageHash
+    ) {
       ctx.db
         .update(authors)
         .set({
           bio: nextBio,
           imagePath: nextImagePath,
+          imageHash: nextImageHash,
           updatedAt: nowIso,
         })
         .where(eq(authors.id, target.id))

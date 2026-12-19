@@ -118,9 +118,12 @@ export function useLibraryWorkspaceData({
   const [initialHomeSnapshot] = useState(() =>
     readCachedHomeSnapshot(urlLibraryId ?? storedLibraryId ?? libraries[0]?.id ?? null)
   );
-  const [initialBrowseLists] = useState(() =>
-    readCachedBrowseLists(urlLibraryId ?? storedLibraryId ?? libraries[0]?.id ?? null)
-  );
+  const [initialBrowseLists] = useState(() => {
+    const isBrowseRoute = pathname.includes('/authors') || pathname.includes('/narrators');
+    return isBrowseRoute
+      ? readCachedBrowseLists(urlLibraryId ?? storedLibraryId ?? libraries[0]?.id ?? null)
+      : null;
+  });
 
   const activeLibraryId = useMemo(() => {
     if (!librariesLoaded) {

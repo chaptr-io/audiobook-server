@@ -57,6 +57,12 @@ class BookDownloadManager(
     private val _stateFlow = MutableStateFlow(DownloadsSnapshotDto())
     val stateFlow: StateFlow<DownloadsSnapshotDto> = _stateFlow.asStateFlow()
 
+    private val _progressFlow = kotlinx.coroutines.flow.MutableSharedFlow<DownloadProgressUpdateDto>(
+        extraBufferCapacity = 32,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+    val progressFlow: kotlinx.coroutines.flow.SharedFlow<DownloadProgressUpdateDto> = _progressFlow
+
     init {
         scope.launch {
             reloadDownloadedCache()
@@ -68,7 +74,7 @@ class BookDownloadManager(
         }
     }
 
-    fun getSnapshot(): DownloadsSnapshotDto = _stateFlow.value
+    fun getSnapshot(): DownloadsSnapshotDto = buildSnapshot()
 
     fun enqueueDownload(bookId: String, forceRedownload: Boolean = false) {
         if (activeJobs.containsKey(bookId) || (!forceRedownload && cachedDownloadedItems.any { it.bookId == bookId })) {
@@ -385,7 +391,13 @@ class BookDownloadManager(
                                 bytesDownloaded = currentBytes,
                                 totalBytes = resolvedTotal,
                             )
-                            emitSnapshot()
+                            _progressFlow.tryEmit(
+                                DownloadProgressUpdateDto(
+                                    bookId = detail.id,
+                                    bytesDownloaded = currentBytes,
+                                    totalBytes = resolvedTotal,
+                                )
+                            )
                             val pct = if (resolvedTotal > 0L) {
                                 ((currentBytes * 100L) / resolvedTotal).toInt().coerceIn(0, 100)
                             } else -1

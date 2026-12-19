@@ -258,6 +258,20 @@ describe('light-mode CSS semantic tokens and theme regression guards', () => {
     expect(coverLightbox.match(/backdrop-blur/g)?.length).toBe(1);
   });
 
+  test('docked mini-player and bottom nav bars use vertical top sheen (never diagonal) so stacked glass surfaces stay seamless', () => {
+    const css = readWebSrc('index.css');
+    const dockedStart = css.indexOf('/* Apple Liquid Glass docked bottom navigation bar */');
+    const dockedEnd = css.indexOf(
+      '/* Apple iOS 26 Floating Liquid Glass Mobile Bottom Navigation & Mini-Player (opt-in PoC) */',
+      dockedStart
+    );
+    expect(dockedStart).toBeGreaterThan(-1);
+    expect(dockedEnd).toBeGreaterThan(dockedStart);
+    const dockedSection = css.slice(dockedStart, dockedEnd);
+    expect(dockedSection.match(/linear-gradient\(\s*180deg,/g)?.length).toBe(2);
+    expect(dockedSection).not.toMatch(/linear-gradient\(\s*135deg/);
+  });
+
   test('theme-card-elevation sets position: relative so its ::after rim shadow cannot escape to <main>', () => {
     const css = readWebSrc('index.css');
     const cardElevationMatch = css.match(/\.theme-card-elevation\s*\{([^}]*)\}/);

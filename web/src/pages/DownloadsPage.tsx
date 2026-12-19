@@ -977,11 +977,19 @@ export function DownloadsPage() {
             </div>
           ) : (
             <div className="space-y-2.5">
-              {rows.map((row) => {
+              {rows.map((row, rowIdx) => {
+                const cvClass = rowIdx >= 12 ? 'cv-auto-76' : '';
                 if (row.kind === 'book') {
-                  return renderBookRow(row.entry, {
+                  const content = renderBookRow(row.entry, {
                     showSeriesLine: !prefs.groupBySeries,
                   });
+                  return cvClass ? (
+                    <div key={row.key} className={cvClass}>
+                      {content}
+                    </div>
+                  ) : (
+                    content
+                  );
                 }
 
                 const isExpanded = isSearchActive || expandedSeriesKeys.has(row.key);
@@ -994,7 +1002,7 @@ export function DownloadsPage() {
                 return (
                   <div
                     key={row.key}
-                    className="overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/60"
+                    className={`overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/60 ${cvClass}`}
                   >
                     <div
                       onClick={() => handleToggleSeries(row.key)}

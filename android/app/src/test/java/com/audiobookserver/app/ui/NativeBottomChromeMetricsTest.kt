@@ -247,9 +247,10 @@ class NativeBottomChromeMetricsTest {
         val lightTheme = VisualThemes.resolve("clean-light", null, """{"headerGlassPill":false}""")
         val lightGlass = resolveNativeChromeGlassTokens(lightTheme)
         assertTrue(lightGlass.isGlass)
-        assertEquals(0.52f, lightGlass.barSurfaceColor.alpha, 0.01f)
+        assertEquals(0.62f, lightGlass.barSurfaceColor.alpha, 0.01f)
         assertEquals(8, lightGlass.buttonCornerRadiusDp)
         assertTrue(lightGlass.sheenTopAlpha > darkGlass.sheenTopAlpha)
+        assertTrue(lightGlass.buttonFillColor.alpha > darkGlass.buttonFillColor.alpha)
 
         val classicTheme = VisualThemes.resolve("warm-stone", null, """{"chromeStyle":"classic"}""")
         val classic = resolveNativeChromeGlassTokens(classicTheme)
@@ -258,7 +259,26 @@ class NativeBottomChromeMetricsTest {
         assertEquals(0f, classic.sheenTopAlpha, 0.001f)
         assertEquals(0f, classic.buttonFillColor.alpha, 0.001f)
         assertEquals(8, classic.buttonCornerRadiusDp)
+    }
 
+    @Test
+    fun `docked native mini-player and bottom nav use vertical sheen to avoid stacked seam`() {
+        val chromeFile = java.io.File("src/main/java/com/audiobookserver/app/ui/NativePlayerChrome.kt")
+        assertTrue(chromeFile.exists())
+        val source = chromeFile.readText()
+        val sheenBlocks = Regex("""val sheenModifier = [\s\S]*?Modifier\.background\([\s\S]*?\)""")
+            .findAll(source)
+            .map { it.value }
+            .toList()
+        assertEquals(2, sheenBlocks.size)
+        for (block in sheenBlocks) {
+            assertTrue(block.contains("Brush.verticalGradient("))
+            assertFalse(block.contains("Brush.linearGradient("))
+        }
+    }
+
+    @Test
+    fun `resolves mixed classic and solid native chrome tokens`() {
         val mixedTheme = VisualThemes.resolve(
             "warm-stone",
             null,

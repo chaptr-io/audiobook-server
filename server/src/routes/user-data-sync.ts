@@ -288,11 +288,11 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
 
   router.use('*', requireAuth, requireAdmin);
 
-  router.openapi(exportRoute, (c) => {
+  router.openapi(exportRoute, async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
     const categories = parseCategoriesParam(query.categories);
-    const snapshot = exportUserData(deps, auth.userId, { categories });
+    const snapshot = await exportUserData(deps, auth.userId, { categories });
 
     if (query.download) {
       const safeUser = auth.username.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 40) || 'user';
@@ -307,10 +307,10 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     return c.json(snapshot, 200);
   });
 
-  router.openapi(importRoute, (c) => {
+  router.openapi(importRoute, async (c) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
-    const result = importUserData(deps, auth.userId, body.snapshot, {
+    const result = await importUserData(deps, auth.userId, body.snapshot, {
       mode: body.mode,
       categories: body.categories,
       dryRun: body.dryRun,

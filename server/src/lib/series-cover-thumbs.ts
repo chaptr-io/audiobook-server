@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
@@ -36,7 +36,10 @@ export function computeSeriesCollageCacheKey(
   return hash.digest('hex').slice(0, 32);
 }
 
-function findCachedCollage(collagesDir: string, cacheKey: string): CoverThumbResult | null {
+async function findCachedCollage(
+  collagesDir: string,
+  cacheKey: string
+): Promise<CoverThumbResult | null> {
   const candidates: Array<{ ext: string; mimeType: string }> = [
     { ext: '.webp', mimeType: 'image/webp' },
     { ext: '.jpg', mimeType: 'image/jpeg' },
@@ -45,7 +48,7 @@ function findCachedCollage(collagesDir: string, cacheKey: string): CoverThumbRes
   for (const candidate of candidates) {
     const candidatePath = join(collagesDir, `${cacheKey}${candidate.ext}`);
     try {
-      const st = statSync(candidatePath);
+      const st = await stat(candidatePath);
       if (st.isFile() && st.size > 0) {
         return { path: candidatePath, mimeType: candidate.mimeType };
       }
@@ -147,7 +150,7 @@ async function runFfmpegCollage(
   if (exitCode !== 0) return false;
 
   try {
-    const st = statSync(tempOutPath);
+    const st = await stat(tempOutPath);
     return st.isFile() && st.size > 0;
   } catch {
     return false;
@@ -160,7 +163,7 @@ async function generateCollage(
   sources: SeriesCollageSource[],
   variant: SeriesCollageVariant
 ): Promise<CoverThumbResult | null> {
-  mkdirSync(collagesDir, { recursive: true });
+  await mkdir(collagesDir, { recursive: true });
   const dimension = variant === 'small' ? COLLAGE_SMALL_DIMENSION : COLLAGE_THUMB_DIMENSION;
   const uniqueSuffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const sourcePaths = sources.map((s) => s.sourceAbsPath);
@@ -175,27 +178,72 @@ async function generateCollage(
     const finalPath = join(collagesDir, `${cacheKey}${attempt.ext}`);
     const ok = await runFfmpegCollage(sourcePaths, tempPath, attempt.format, dimension);
     if (!ok) {
-      try {
-        rmSync(tempPath, { force: true });
-      } catch {
-        // ignore
-      }
+      await rm(tempPath, { force: true }).catch(() => {});
       continue;
     }
 
     try {
-      renameSync(tempPath, finalPath);
+      await rename(tempPath, finalPath);
       return { path: finalPath, mimeType: attempt.mimeType };
     } catch {
-      try {
-        rmSync(tempPath, { force: true });
-      } catch {
-        // ignore
-      }
+      await rm(tempPath, { force: true }).catch(() => {});
     }
   }
 
   return null;
+}
+
+/**
+ * Removes stale or excess series collage thumbnails from disk.
+ */
+export async function pruneStaleSeriesCollageThumbnails(
+  coversDir: string,
+  options?: { maxAgeMs?: number; maxFiles?: number }
+): Promise<number> {
+  const collagesDir = getSeriesCollageThumbsDir(coversDir);
+  const maxAgeMs = options?.maxAgeMs ?? 30 * 24 * 60 * 60 * 1000;
+  const maxFiles = options?.maxFiles ?? 1000;
+  let names: string[];
+  try {
+    names = await readdir(collagesDir);
+  } catch {
+    return 0;
+  }
+
+  const now = Date.now();
+  const retained: Array<{ path: string; lastTouchedMs: number }> = [];
+  let removed = 0;
+
+  for (const name of names) {
+    if (!name.endsWith('.webp') && !name.endsWith('.jpg') && !name.includes('.tmp.')) continue;
+    const fullPath = join(collagesDir, name);
+    try {
+      const st = await stat(fullPath);
+      if (!st.isFile()) continue;
+      const lastTouchedMs = Math.max(st.mtimeMs, st.atimeMs || 0);
+      if (now - lastTouchedMs > maxAgeMs) {
+        await rm(fullPath, { force: true }).catch(() => {});
+        removed++;
+      } else {
+        retained.push({ path: fullPath, lastTouchedMs });
+      }
+    } catch {
+      // ignore missing/unreadable files
+    }
+  }
+
+  if (retained.length > maxFiles) {
+    retained.sort((a, b) => a.lastTouchedMs - b.lastTouchedMs);
+    const excess = retained.length - maxFiles;
+    for (let i = 0; i < excess; i++) {
+      const target = retained[i];
+      if (!target) continue;
+      await rm(target.path, { force: true }).catch(() => {});
+      removed++;
+    }
+  }
+
+  return removed;
 }
 
 /**
@@ -211,7 +259,7 @@ export async function getOrCreateSeriesCollageThumbnail(
   const collagesDir = getSeriesCollageThumbsDir(coversDir);
   const cacheKey = computeSeriesCollageCacheKey(sources, variant);
 
-  const cached = findCachedCollage(collagesDir, cacheKey);
+  const cached = await findCachedCollage(collagesDir, cacheKey);
   if (cached) return cached;
 
   const existing = inFlightCollages.get(cacheKey);
@@ -219,7 +267,7 @@ export async function getOrCreateSeriesCollageThumbnail(
 
   const pending = collageEncodeLimiter
     .run(async () => {
-      const rechecked = findCachedCollage(collagesDir, cacheKey);
+      const rechecked = await findCachedCollage(collagesDir, cacheKey);
       if (rechecked) return rechecked;
       return generateCollage(collagesDir, cacheKey, sources, variant);
     })

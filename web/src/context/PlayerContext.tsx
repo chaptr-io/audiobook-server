@@ -116,7 +116,6 @@ import {
 } from './player/preferences';
 import type {
   PlaybackSource,
-  PlayerContextValue,
   PlayerStateContextValue,
   PlayerTimeContextValue,
 } from './player/types';
@@ -2122,11 +2121,4 @@ export function usePlayerTime(): PlayerTimeContextValue {
   const ctx = useContext(PlayerTimeContext);
   if (!ctx) throw new Error('usePlayerTime must be used within PlayerProvider');
   return ctx;
-}
-
-export function usePlayer(): PlayerContextValue {
-  const state = useContext(PlayerStateContext);
-  const time = useContext(PlayerTimeContext);
-  if (!state || !time) throw new Error('usePlayer must be used within PlayerProvider');
-  return useMemo(() => ({ ...state, ...time }), [state, time]);
 }

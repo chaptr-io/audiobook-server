@@ -512,7 +512,7 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
       .run();
 
     // Export all categories from src
-    const snapshot = exportUserData(src.deps, srcAdmin.user.id, {
+    const snapshot = await exportUserData(src.deps, srcAdmin.user.id, {
       categories: [...USER_DATA_SYNC_CATEGORIES],
     });
     expect(snapshot.supportedCategories).toEqual([...USER_DATA_SYNC_CATEGORIES]);
@@ -522,7 +522,7 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
     expect(JSON.stringify(snapshot)).not.toContain('/src/only/inbox');
 
     // Import into dst
-    const res1 = importUserData(dst.deps, dstAdmin.user.id, snapshot, {
+    const res1 = await importUserData(dst.deps, dstAdmin.user.id, snapshot, {
       mode: 'merge',
       categories: [...USER_DATA_SYNC_CATEGORIES],
     });
@@ -598,7 +598,7 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
     expect(dstInboxParsed.autoQuickMatch).toBe(true);
 
     // Re-importing the exact same snapshot in merge mode MUST be 100% idempotent (0 created, 0 updated)
-    const res2 = importUserData(dst.deps, dstAdmin.user.id, snapshot, {
+    const res2 = await importUserData(dst.deps, dstAdmin.user.id, snapshot, {
       mode: 'merge',
       categories: [...USER_DATA_SYNC_CATEGORIES],
     });
@@ -924,7 +924,7 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
       })
       .run();
 
-    const snapshot = exportUserData(srcCtx.deps, srcAdmin.user.id, {
+    const snapshot = await exportUserData(srcCtx.deps, srcAdmin.user.id, {
       categories: ['missingAndUpcoming'],
     });
     expect(snapshot.missingAndUpcoming?.series).toHaveLength(1);
@@ -932,7 +932,7 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
     expect(snapshot.missingAndUpcoming?.series[0]?.trackedLibraryName).toBe('Fantasy');
 
     // Merge import creates the 0-book tracked series and resolves library by name
-    const mergeRes = importUserData(dstCtx.deps, dstAdmin.user.id, snapshot, {
+    const mergeRes = await importUserData(dstCtx.deps, dstAdmin.user.id, snapshot, {
       mode: 'merge',
       categories: ['missingAndUpcoming'],
     });
@@ -951,7 +951,7 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
     // Overwrite import updates author hint cleanly
     const updatedSnapshot = structuredClone(snapshot);
     updatedSnapshot.missingAndUpcoming!.series[0]!.trackedAuthorHint = 'B. Sanderson';
-    const overwriteRes = importUserData(dstCtx.deps, dstAdmin.user.id, updatedSnapshot, {
+    const overwriteRes = await importUserData(dstCtx.deps, dstAdmin.user.id, updatedSnapshot, {
       mode: 'overwrite',
       categories: ['missingAndUpcoming'],
     });
@@ -1012,13 +1012,13 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
       })
       .run();
 
-    const snapshot = exportUserData(srcCtx.deps, srcAdmin.user.id, {
+    const snapshot = await exportUserData(srcCtx.deps, srcAdmin.user.id, {
       categories: ['missingAndUpcoming'],
     });
     expect(snapshot.missingAndUpcoming?.trackedBooks).toHaveLength(1);
     expect(snapshot.missingAndUpcoming?.trackedBooks?.[0]?.libraryName).toBe('Sci-Fi');
 
-    const mergeRes = importUserData(dstCtx.deps, dstAdmin.user.id, snapshot, {
+    const mergeRes = await importUserData(dstCtx.deps, dstAdmin.user.id, snapshot, {
       mode: 'merge',
       categories: ['missingAndUpcoming'],
     });

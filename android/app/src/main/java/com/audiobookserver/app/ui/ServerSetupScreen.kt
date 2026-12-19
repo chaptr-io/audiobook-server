@@ -362,6 +362,22 @@ fun ServerSetupScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        val serverMeta by androidx.compose.runtime.produceState(
+            initialValue = Pair<Map<String, String?>, Map<String, Int>>(emptyMap(), emptyMap()),
+            key1 = orderedServers,
+            key2 = activeServerId,
+        ) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val usernames = orderedServers.associate { s ->
+                    s.id to serverUsernameProvider(s.id)?.takeIf { it.isNotBlank() }
+                }
+                val counts = orderedServers.associate { s ->
+                    s.id to serverDownloadCountProvider(s.id)
+                }
+                usernames to counts
+            }
+        }
+
         LazyColumn(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -370,12 +386,8 @@ fun ServerSetupScreen(
             items(orderedServers, key = { it.id }) { server ->
                 val isActive = server.id == activeServerId
                 val title = ServerRegistryHelper.displayTitle(server)
-                val username = remember(server.id, isActive) {
-                    serverUsernameProvider(server.id)?.takeIf { it.isNotBlank() }
-                }
-                val downloadCount = remember(server.id, isActive) {
-                    serverDownloadCountProvider(server.id)
-                }
+                val username = serverMeta.first[server.id]
+                val downloadCount = serverMeta.second[server.id] ?: 0
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),

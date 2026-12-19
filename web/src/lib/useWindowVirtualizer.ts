@@ -336,7 +336,8 @@ export function useWindowVirtualizer({
   containerRef,
   overscan = 4,
   resetKey,
-}: UseWindowVirtualizerOptions): UseWindowVirtualizerResult {
+  rowGapPx,
+}: UseWindowVirtualizerOptions & { rowGapPx?: number }): UseWindowVirtualizerResult {
   const measuredHeightsRef = useRef<Map<number, number>>(new Map());
   const offsetsRef = useRef<number[]>([0]);
   const lastResetSigRef = useRef<string | null>(null);
@@ -490,7 +491,7 @@ export function useWindowVirtualizer({
     const relativeTop = scrollTop - containerTop;
     const prevOffsets = offsetsRef.current;
 
-    let changed = false;
+    let firstChangedRowIdx = count;
     let aboveViewportDelta = 0;
 
     for (let k = 0; k < rowElements.length; k++) {
@@ -502,14 +503,20 @@ export function useWindowVirtualizer({
       if (rect.height <= 0) continue;
 
       const marginBottom =
-        child.tagName === 'TR' ? 0 : Number.parseFloat(getComputedStyle(child).marginBottom) || 0;
+        rowGapPx !== undefined
+          ? rowGapPx
+          : child.tagName === 'TR'
+            ? 0
+            : Number.parseFloat(getComputedStyle(child).marginBottom) || 0;
       const measured = rect.height + marginBottom;
       const prevHeight = measuredHeightsRef.current.get(rowIdx) ?? rowHeight;
       const delta = measured - prevHeight;
 
       if (Math.abs(delta) >= 0.5) {
         measuredHeightsRef.current.set(rowIdx, measured);
-        changed = true;
+        if (rowIdx < firstChangedRowIdx) {
+          firstChangedRowIdx = rowIdx;
+        }
 
         const prevRowBottom = (prevOffsets[rowIdx] ?? rowIdx * rowHeight) + prevHeight;
         if (scrollTop > 0 && prevRowBottom <= relativeTop) {
@@ -518,9 +525,21 @@ export function useWindowVirtualizer({
       }
     }
 
-    if (!changed) return;
+    if (firstChangedRowIdx >= count) return;
 
-    offsetsRef.current = buildRowOffsets(count, rowHeight, measuredHeightsRef.current);
+    // Incremental offset update from firstChangedRowIdx instead of full O(N) rebuild from 0
+    const nextOffsets =
+      prevOffsets.length === count + 1 ? prevOffsets.slice() : new Array<number>(count + 1);
+    if (prevOffsets.length !== count + 1) {
+      nextOffsets[0] = 0;
+      firstChangedRowIdx = 0;
+    }
+    let running = nextOffsets[firstChangedRowIdx] ?? 0;
+    for (let i = firstChangedRowIdx; i < count; i++) {
+      running += measuredHeightsRef.current.get(i) ?? rowHeight;
+      nextOffsets[i + 1] = running;
+    }
+    offsetsRef.current = nextOffsets;
 
     if (Math.abs(aboveViewportDelta) >= 0.5 && scrollTop > 0) {
       const nextScrollTop = Math.max(0, scrollTop + aboveViewportDelta);
@@ -549,6 +568,7 @@ export function useWindowVirtualizer({
     effectiveRange.startIndex,
     overscan,
     resetKey,
+    rowGapPx,
     rowHeight,
   ]);
 

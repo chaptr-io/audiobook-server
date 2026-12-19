@@ -123,6 +123,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -692,8 +694,28 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         val detail = nativeChromeState.activeBook ?: downloadedDetail
-                        val downloadsSnapshot by app.downloadManager.stateFlow.collectAsState()
-                        val activeDownloadState = downloadsSnapshot.items.firstOrNull { it.bookId == activeBookId }
+                        val activeDownloadState by remember(activeBookId) {
+                            kotlinx.coroutines.flow.combine(
+                                app.downloadManager.stateFlow.map { snap ->
+                                    snap.items.firstOrNull { it.bookId == activeBookId }
+                                }.distinctUntilChanged(),
+                                kotlinx.coroutines.flow.flow {
+                                    emit(null)
+                                    app.downloadManager.progressFlow.collect { upd ->
+                                        if (upd.bookId == activeBookId) emit(upd)
+                                    }
+                                },
+                            ) { item, progressUpd ->
+                                if (item != null && progressUpd != null && item.status == "downloading") {
+                                    item.copy(
+                                        bytesDownloaded = progressUpd.bytesDownloaded,
+                                        totalBytes = progressUpd.totalBytes,
+                                    )
+                                } else {
+                                    item
+                                }
+                            }.distinctUntilChanged()
+                        }.collectAsState(initial = null)
                         val controls = remember(activeBookId, detail) {
                             buildBasePlayerControlsCallbacks().copy(
                                 onUpdatePreferences = { prefs ->
@@ -1035,11 +1057,11 @@ class MainActivity : ComponentActivity() {
         activeCoverLoadJob = lifecycleScope.launch(Dispatchers.IO) {
             val localFile = app.downloadStore.getLocalCoverFile(bookId)
             val localBitmap = localFile?.let { f ->
-                runCatching { android.graphics.BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+                runCatching { decodeDownsampledCoverFile(f.absolutePath, 768) }.getOrNull()
             }
             val bitmap = localBitmap ?: suspendRunCatching {
                 val bytes = app.apiClient.fetchCoverBytes(bookId, 512) ?: return@suspendRunCatching null
-                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                decodeDownsampledCoverBytes(bytes, 768)
             }.getOrNull()
             if (bitmap != null) {
                 CoverPaletteExtractor.extractAndCache(bookId, bitmap)
@@ -1051,6 +1073,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun decodeDownsampledCoverFile(path: String, maxDimPx: Int): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, bounds)
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
+        return android.graphics.BitmapFactory.decodeFile(path, opts)
+    }
+
+    private fun decodeDownsampledCoverBytes(bytes: ByteArray, maxDimPx: Int): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
+        return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    private fun computeSampleSize(width: Int, height: Int, maxDimPx: Int): Int {
+        var sample = 1
+        val maxSide = maxOf(width, height)
+        while (maxSide / (sample * 2) >= maxDimPx) {
+            sample *= 2
+        }
+        return sample
+    }
+
     internal fun startDownloadStateCollectionIfNeeded() {
         if (hasStartedDownloadCollection) return
         hasStartedDownloadCollection = true
@@ -1060,6 +1111,15 @@ class MainActivity : ComponentActivity() {
                     downloadsSnapshot = snapshot
                     overlayComposeState?.downloadsSnapshot = snapshot
                     jsBridge.pushDownloads(snapshot)
+                }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                app.downloadManager.progressFlow.collect { update ->
+                    jsBridge.pushDownloadProgress(update) {
+                        jsBridge.pushDownloads(app.downloadManager.getSnapshot())
+                    }
                 }
             }
         }
@@ -1764,7 +1824,7 @@ class MainActivity : ComponentActivity() {
         isActivityPaused = true
         wasImeVisibleOnPause = imeVisible
         cancelDeferredInsetSync()
-        if (app.offlineSyncStore.getPendingPreferences() != null) {
+        if (app.offlineSyncStore.hasPendingPreferencesCached()) {
             schedulePreferencesFlush(immediate = true)
         }
         captureResumeSnapshot()
@@ -1819,6 +1879,7 @@ class MainActivity : ComponentActivity() {
         ) {
             clearResumeSnapshot()
         }
+        OfflineCoverCache.trimMemory(level)
     }
 
     override fun onDestroy() {

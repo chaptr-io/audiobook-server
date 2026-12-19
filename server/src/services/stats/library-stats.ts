@@ -11,6 +11,7 @@ import {
 } from '../../db/schema';
 import { isBookMatched } from '../../lib/match-status';
 import { buildAccessibleBooksConditions } from '../../lib/permissions';
+import { queryInChunks } from '../../lib/sql-chunks';
 import type { AuthContext } from '../../types';
 import { bucketBookLengths } from './aggregations';
 import { safeParseStringArray } from './date-utils';
@@ -66,18 +67,17 @@ export function buildLibraryStats(
         .all();
 
   const bookIds = accessibleBooks.map((b) => b.id);
-  const userProgressRows =
-    bookIds.length === 0
-      ? []
-      : db
-          .select({
-            bookId: progress.bookId,
-            positionSec: progress.positionSec,
-            isFinished: progress.isFinished,
-          })
-          .from(progress)
-          .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, bookIds)))
-          .all();
+  const userProgressRows = queryInChunks(bookIds, (chunk) =>
+    db
+      .select({
+        bookId: progress.bookId,
+        positionSec: progress.positionSec,
+        isFinished: progress.isFinished,
+      })
+      .from(progress)
+      .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, chunk)))
+      .all()
+  );
 
   const progressByBook = new Map(userProgressRows.map((p) => [p.bookId, p]));
 
@@ -128,20 +128,19 @@ export function buildLibraryStats(
     .sort((a, b) => b.bookCount - a.bookCount)
     .slice(0, 10);
 
-  const seriesBookRows =
-    bookIds.length === 0
-      ? []
-      : db
-          .select({
-            bookId: bookSeries.bookId,
-            seriesId: series.id,
-            seriesName: series.name,
-            audibleMissingCount: series.audibleMissingCount,
-          })
-          .from(bookSeries)
-          .innerJoin(series, eq(bookSeries.seriesId, series.id))
-          .where(inArray(bookSeries.bookId, bookIds))
-          .all();
+  const seriesBookRows = queryInChunks(bookIds, (chunk) =>
+    db
+      .select({
+        bookId: bookSeries.bookId,
+        seriesId: series.id,
+        seriesName: series.name,
+        audibleMissingCount: series.audibleMissingCount,
+      })
+      .from(bookSeries)
+      .innerJoin(series, eq(bookSeries.seriesId, series.id))
+      .where(inArray(bookSeries.bookId, chunk))
+      .all()
+  );
 
   const seriesAcc = new Map<
     string,

@@ -1,5 +1,17 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, inArray, isNotNull, isNull, like, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { searchBookIdsFts } from '../db/fts';
 import {
   authors,
@@ -328,26 +340,47 @@ export function createSearchRoutes(deps: AppDependencies) {
       libraryId,
       includeMissing: false,
     });
-    let matchedBookRows: Array<typeof books.$inferSelect> = [];
+    const { scanCacheJson: _omitScanCache, ...baseBookColumns } = getTableColumns(books);
+    const searchBookColumns = {
+      ...baseBookColumns,
+      scanCacheJson: sql<string | null>`null`,
+    };
+
+    let totalBooks = 0;
+    let pagedBooks: Array<typeof books.$inferSelect> = [];
 
     if (ftsIds !== null) {
       if (ftsIds.length > 0) {
         ftsRankMap = new Map(ftsIds.map((id, idx) => [id, idx]));
-        matchedBookRows = deps.db
-          .select()
+        const matchedIds = deps.db
+          .select({ id: books.id })
           .from(books)
           .where(and(...bookConditions, inArray(books.id, ftsIds)))
-          .all();
-        matchedBookRows.sort(
+          .all()
+          .map((r) => r.id);
+        matchedIds.sort(
           (a, b) =>
-            (ftsRankMap!.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-            (ftsRankMap!.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+            (ftsRankMap!.get(a) ?? Number.MAX_SAFE_INTEGER) -
+            (ftsRankMap!.get(b) ?? Number.MAX_SAFE_INTEGER)
         );
+        totalBooks = matchedIds.length;
+        const slicedIds = matchedIds.slice(0, bookLimit);
+        if (slicedIds.length > 0) {
+          const rows = deps.db
+            .select(searchBookColumns)
+            .from(books)
+            .where(inArray(books.id, slicedIds))
+            .all();
+          const rowById = new Map(rows.map((r) => [r.id, r]));
+          pagedBooks = slicedIds
+            .map((id) => rowById.get(id))
+            .filter((r): r is typeof books.$inferSelect => r !== undefined);
+        }
       }
     } else {
       const pattern = `%${rawQuery}%`;
-      matchedBookRows = deps.db
-        .select()
+      const matchedBookRows = deps.db
+        .select(searchBookColumns)
         .from(books)
         .where(
           and(
@@ -369,10 +402,10 @@ export function createSearchRoutes(deps: AppDependencies) {
         )
         .orderBy(asc(books.title))
         .all();
+      totalBooks = matchedBookRows.length;
+      pagedBooks = matchedBookRows.slice(0, bookLimit);
     }
 
-    const totalBooks = matchedBookRows.length;
-    const pagedBooks = matchedBookRows.slice(0, bookLimit);
     const pagedBookIds = pagedBooks.map((b) => b.id);
     const relMap =
       pagedBookIds.length > 0 ? loadBookRelationsMap(deps.db, pagedBookIds) : new Map();

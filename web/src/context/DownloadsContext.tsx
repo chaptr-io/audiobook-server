@@ -1,12 +1,15 @@
 import {
   createContext,
   type ReactNode,
+  use,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { api } from '../lib/api';
 import { DownloadSpeedTracker } from '../lib/download-speed';
@@ -24,7 +27,9 @@ import {
   ensureNativeCallbacksRegistered,
   getNativeDownloadsSnapshot,
   isNativeAndroid,
+  NATIVE_DOWNLOAD_PROGRESS_EVENT,
   NATIVE_DOWNLOADS_EVENT,
+  type NativeDownloadProgressUpdate,
   type NativeDownloadStatus,
   type NativeDownloadsSnapshot,
   nativeCancelDownload,
@@ -129,8 +134,17 @@ function isSameDownloadStructure(a: DownloadEntry, b: DownloadEntry): boolean {
   );
 }
 
+interface DownloadsStore {
+  getIsOnline: () => boolean;
+  getIsBookDownloaded: (bookId: string) => boolean;
+  getLocalCoverUrl: (bookId: string) => string | null;
+  subscribeOnline: (listener: () => void) => () => void;
+  subscribeBook: (bookId: string, listener: () => void) => () => void;
+}
+
 export const DownloadsContext = createContext<DownloadsContextValue | null>(null);
 const DownloadProgressContext = createContext<DownloadProgressMap>({});
+const DownloadsStoreContext = createContext<DownloadsStore | null>(null);
 
 export function DownloadsProvider({ children }: { children: ReactNode }) {
   const [itemsMap, setItemsMap] = useState<Record<string, DownloadEntry>>({});
@@ -151,6 +165,65 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   const webQueueRunningRef = useRef(false);
   const itemsMapRef = useRef<Record<string, DownloadEntry>>({});
   itemsMapRef.current = itemsMap;
+  const isOnlineRef = useRef(isOnline);
+  isOnlineRef.current = isOnline;
+  const onlineListenersRef = useRef<Set<() => void>>(new Set());
+  const bookListenersRef = useRef<Map<string, Set<() => void>>>(new Map());
+  const prevStoreItemsRef = useRef<Record<string, DownloadEntry>>(itemsMap);
+  const prevStoreOnlineRef = useRef<boolean>(isOnline);
+
+  const downloadsStore = useMemo<DownloadsStore>(
+    () => ({
+      getIsOnline: () => isOnlineRef.current,
+      getIsBookDownloaded: (bookId: string) => itemsMapRef.current[bookId]?.status === 'downloaded',
+      getLocalCoverUrl: (bookId: string) =>
+        itemsMapRef.current[bookId]?.localCoverObjectUrl ?? null,
+      subscribeOnline: (listener: () => void) => {
+        onlineListenersRef.current.add(listener);
+        return () => {
+          onlineListenersRef.current.delete(listener);
+        };
+      },
+      subscribeBook: (bookId: string, listener: () => void) => {
+        let set = bookListenersRef.current.get(bookId);
+        if (!set) {
+          set = new Set();
+          bookListenersRef.current.set(bookId, set);
+        }
+        set.add(listener);
+        return () => {
+          const current = bookListenersRef.current.get(bookId);
+          if (!current) return;
+          current.delete(listener);
+          if (current.size === 0) bookListenersRef.current.delete(bookId);
+        };
+      },
+    }),
+    []
+  );
+
+  useLayoutEffect(() => {
+    const prev = prevStoreItemsRef.current;
+    prevStoreItemsRef.current = itemsMap;
+    if (prev === itemsMap || bookListenersRef.current.size === 0) return;
+    for (const [bookId, listeners] of bookListenersRef.current) {
+      const prevEntry = prev[bookId];
+      const nextEntry = itemsMap[bookId];
+      const prevDownloaded = prevEntry?.status === 'downloaded';
+      const nextDownloaded = nextEntry?.status === 'downloaded';
+      const prevCover = prevEntry?.localCoverObjectUrl ?? null;
+      const nextCover = nextEntry?.localCoverObjectUrl ?? null;
+      if (prevDownloaded !== nextDownloaded || prevCover !== nextCover) {
+        for (const listener of listeners) listener();
+      }
+    }
+  }, [itemsMap]);
+
+  useLayoutEffect(() => {
+    if (prevStoreOnlineRef.current === isOnline) return;
+    prevStoreOnlineRef.current = isOnline;
+    for (const listener of onlineListenersRef.current) listener();
+  }, [isOnline]);
   const syncingRef = useRef(false);
   const checkingUpdatesRef = useRef(false);
   const lastUpdateCheckMsRef = useRef(0);
@@ -359,9 +432,40 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         const snap = (e as CustomEvent<NativeDownloadsSnapshot>).detail;
         if (snap) applyNativeSnapshot(snap);
       };
+      const handleNativeProgress = (e: Event) => {
+        const update = (e as CustomEvent<NativeDownloadProgressUpdate>).detail;
+        if (!update || !update.bookId) return;
+        const now = Date.now();
+        const bytesPerSec = speedTrackerRef.current.record(
+          update.bookId,
+          update.bytesDownloaded,
+          now
+        );
+        setProgressMap((prev) => {
+          const existing = prev[update.bookId];
+          if (
+            existing &&
+            existing.bytesDownloaded === update.bytesDownloaded &&
+            existing.totalBytes === update.totalBytes &&
+            existing.bytesPerSec === bytesPerSec
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            [update.bookId]: {
+              bytesDownloaded: update.bytesDownloaded,
+              totalBytes: update.totalBytes,
+              bytesPerSec,
+            },
+          };
+        });
+      };
       window.addEventListener(NATIVE_DOWNLOADS_EVENT, handleNative);
+      window.addEventListener(NATIVE_DOWNLOAD_PROGRESS_EVENT, handleNativeProgress);
       return () => {
         window.removeEventListener(NATIVE_DOWNLOADS_EVENT, handleNative);
+        window.removeEventListener(NATIVE_DOWNLOAD_PROGRESS_EVENT, handleNativeProgress);
       };
     }
 
@@ -1129,12 +1233,56 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <DownloadsContext.Provider value={value}>
-      <DownloadProgressContext.Provider value={progressMap}>
-        {children}
-      </DownloadProgressContext.Provider>
-    </DownloadsContext.Provider>
+    <DownloadsStoreContext.Provider value={downloadsStore}>
+      <DownloadsContext.Provider value={value}>
+        <DownloadProgressContext.Provider value={progressMap}>
+          {children}
+        </DownloadProgressContext.Provider>
+      </DownloadsContext.Provider>
+    </DownloadsStoreContext.Provider>
   );
+}
+
+export function useIsOnline(): boolean {
+  const store = useContext(DownloadsStoreContext);
+  if (!store) {
+    return use(DownloadsContext)?.isOnline ?? true;
+  }
+  return useSyncExternalStore(store.subscribeOnline, store.getIsOnline, () => true);
+}
+
+export function useIsBookDownloaded(bookId: string | null | undefined): boolean {
+  const store = useContext(DownloadsStoreContext);
+  if (!store) {
+    const ctx = use(DownloadsContext);
+    return bookId ? (ctx?.isDownloaded(bookId) ?? false) : false;
+  }
+  const subscribe = useCallback(
+    (listener: () => void) => (bookId ? store.subscribeBook(bookId, listener) : () => {}),
+    [bookId, store]
+  );
+  const getSnapshot = useCallback(
+    () => (bookId ? store.getIsBookDownloaded(bookId) : false),
+    [bookId, store]
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, () => false);
+}
+
+export function useBookLocalCoverUrl(bookId: string | null | undefined): string | null {
+  const store = useContext(DownloadsStoreContext);
+  if (!store) {
+    const ctx = use(DownloadsContext);
+    return bookId ? (ctx?.getDownload(bookId)?.localCoverObjectUrl ?? null) : null;
+  }
+  const subscribe = useCallback(
+    (listener: () => void) => (bookId ? store.subscribeBook(bookId, listener) : () => {}),
+    [bookId, store]
+  );
+  const getSnapshot = useCallback(
+    () => (bookId ? store.getLocalCoverUrl(bookId) : null),
+    [bookId, store]
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, () => null);
 }
 
 export function useDownloads(): DownloadsContextValue {

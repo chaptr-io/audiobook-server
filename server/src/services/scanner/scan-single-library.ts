@@ -3,6 +3,7 @@ import { existsSync, rmSync, statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import {
@@ -263,20 +264,19 @@ export async function runScanSingleLibrary(
   try {
     const existingBooks = deps.db.select().from(books).where(eq(books.libraryId, library.id)).all();
     const existingBookIds = existingBooks.map((b) => b.id);
-    const existingTracks =
-      existingBookIds.length > 0
-        ? deps.db.select().from(tracks).where(inArray(tracks.bookId, existingBookIds)).all()
-        : [];
+    const existingTracks = queryInChunks(existingBookIds, (chunk) =>
+      deps.db.select().from(tracks).where(inArray(tracks.bookId, chunk)).all()
+    );
     const activeExistingBooks = existingBooks.filter((b) => b.missingAt === null);
     const booksWithProgress = new Set(
-      existingBookIds.length > 0
-        ? deps.db
-            .select({ bookId: progress.bookId })
-            .from(progress)
-            .where(inArray(progress.bookId, existingBookIds))
-            .all()
-            .map((r) => r.bookId)
-        : []
+      queryInChunks(existingBookIds, (chunk) =>
+        deps.db
+          .select({ bookId: progress.bookId })
+          .from(progress)
+          .where(inArray(progress.bookId, chunk))
+          .all()
+          .map((r) => r.bookId)
+      )
     );
 
     const allAudioFiles: DiscoveredFile[] = [];

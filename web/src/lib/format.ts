@@ -81,15 +81,19 @@ export function computeOverallPosition(
 }
 
 export function findActiveChapter(book: BookDetail, trackId: string, positionSec: number) {
-  const trackChapters = book.chapters.filter((ch) => ch.trackId === trackId);
-  if (trackChapters.length === 0) return null;
-  for (let i = trackChapters.length - 1; i >= 0; i--) {
-    const ch = trackChapters[i]!;
-    if (positionSec >= ch.startSec - 0.1) {
-      return ch;
+  const chapters = book.chapters;
+  let firstForTrack: (typeof chapters)[number] | null = null;
+  let active: (typeof chapters)[number] | null = null;
+  const threshold = positionSec + 0.1;
+  for (let i = 0; i < chapters.length; i++) {
+    const ch = chapters[i]!;
+    if (ch.trackId !== trackId) continue;
+    if (firstForTrack === null) firstForTrack = ch;
+    if (ch.startSec <= threshold) {
+      active = ch;
     }
   }
-  return trackChapters[0] ?? null;
+  return active ?? firstForTrack;
 }
 
 export function detectDeviceName(): string {

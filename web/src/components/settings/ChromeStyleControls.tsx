@@ -1,10 +1,5 @@
 import { RotateCcw } from 'lucide-react';
-import { type CSSProperties, useState } from 'react';
-import {
-  isLiquidGlassRefractSupported,
-  readLiquidGlassRefractEnabled,
-  setLiquidGlassRefractEnabled,
-} from '../../lib/liquid-glass-refract';
+import type { CSSProperties } from 'react';
 import {
   applyChromeStyleDefaults,
   type BarBackdropMode,
@@ -132,52 +127,6 @@ function SliderResetButton({
       <RotateCcw className="h-3 w-3" />
       Reset
     </button>
-  );
-}
-
-function EdgeLensRefractionToggle() {
-  const supported = isLiquidGlassRefractSupported();
-  const [enabled, setEnabled] = useState<boolean>(() => readLiquidGlassRefractEnabled());
-
-  const handleToggle = () => {
-    if (!supported) return;
-    const next = !enabled;
-    setEnabled(next);
-    setLiquidGlassRefractEnabled(next);
-  };
-
-  return (
-    <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-800/70 bg-stone-900/40 px-2.5 py-2">
-      <div>
-        <p className="text-[11px] font-medium text-stone-300">Edge lens refraction</p>
-        <p className="text-[10px] text-stone-500">
-          {supported
-            ? 'SVG optical rim bend on header pills (Chromium / Android WebView)'
-            : 'Requires Chromium or Android WebView'}
-        </p>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        disabled={!supported}
-        aria-checked={supported && enabled}
-        aria-label="Enable SVG edge lens refraction for header glass buttons"
-        onClick={handleToggle}
-        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition ${
-          !supported
-            ? 'cursor-not-allowed border-stone-800 bg-stone-900/60 opacity-50'
-            : enabled
-              ? 'cursor-pointer border-amber-500/60 bg-amber-500/30'
-              : 'cursor-pointer border-stone-700 bg-stone-900'
-        }`}
-      >
-        <span
-          className={`inline-block h-3.5 w-3.5 transform rounded-full transition ${
-            supported && enabled ? 'translate-x-4 bg-amber-400' : 'translate-x-0.5 bg-stone-400'
-          }`}
-        />
-      </button>
-    </div>
   );
 }
 
@@ -916,9 +865,6 @@ export function ChromeStyleControls({
                 />
               </button>
             </div>
-
-            {/* Edge lens refraction toggle (Chromium / Android WebView) */}
-            <EdgeLensRefractionToggle />
           </>
         )}
       </SettingsPanel>

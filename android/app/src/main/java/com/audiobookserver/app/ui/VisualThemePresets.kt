@@ -2003,11 +2003,13 @@ object VisualThemes {
 
     private val byId: Map<String, AppVisualTheme> = ALL.associateBy { it.id }
 
-    private val customJsonParser = Json { ignoreUnknownKeys = true }
+    private val customJsonParser by lazy { Json { ignoreUnknownKeys = true } }
+    private val hexColorRegex = Regex("^#[0-9a-fA-F]{6}$")
+    private val lowerHexColorRegex = Regex("^#[0-9a-f]{6}$")
 
     private fun parseHexColor(raw: String): Color? {
         val trimmed = raw.trim()
-        if (!trimmed.matches(Regex("^#[0-9a-fA-F]{6}$"))) return null
+        if (!trimmed.matches(hexColorRegex)) return null
         val rgb = trimmed.substring(1).toLongOrNull(16) ?: return null
         return Color(0xFF000000L or rgb)
     }
@@ -2092,7 +2094,7 @@ object VisualThemes {
         val shadowTintRaw = payload.shadowTint.trim().lowercase()
         val shadowTint = when {
             shadowTintRaw == "default" || shadowTintRaw == "accent" -> shadowTintRaw
-            shadowTintRaw.matches(Regex("^#[0-9a-f]{6}$")) -> shadowTintRaw
+            shadowTintRaw.matches(lowerHexColorRegex) -> shadowTintRaw
             else -> "default"
         }
         val surfaceEffect = when (payload.surfaceEffect.trim().lowercase()) {

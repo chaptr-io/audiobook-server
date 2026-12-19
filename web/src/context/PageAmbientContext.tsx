@@ -17,24 +17,30 @@ interface CoverAmbientEntry {
   palette: CoverAmbientPalette | null;
 }
 
-interface PageAmbientContextValue {
+interface PageAmbientStateContextValue {
   coverSrc: string | null;
   coverPalette: CoverAmbientPalette | null;
   enabled: boolean;
   intensity: number;
   size: number;
   position: number;
+}
+
+interface PageAmbientActionsContextValue {
   setCoverEntry: (id: symbol, src: string | null, palette?: CoverAmbientPalette | null) => void;
   clearCoverEntry: (id: symbol) => void;
 }
 
-const PageAmbientContext = createContext<PageAmbientContextValue>({
+const PageAmbientStateContext = createContext<PageAmbientStateContextValue>({
   coverSrc: null,
   coverPalette: null,
   enabled: false,
   intensity: 100,
   size: 100,
   position: 0,
+});
+
+const PageAmbientActionsContext = createContext<PageAmbientActionsContextValue>({
   setCoverEntry: () => {},
   clearCoverEntry: () => {},
 });
@@ -151,7 +157,7 @@ export function PageAmbientProvider({
     [recomputeActiveCover]
   );
 
-  const value = useMemo<PageAmbientContextValue>(
+  const stateValue = useMemo<PageAmbientStateContextValue>(
     () => ({
       coverSrc: activeCover.src,
       coverPalette: activeCover.palette,
@@ -159,13 +165,25 @@ export function PageAmbientProvider({
       intensity,
       size,
       position,
+    }),
+    [activeCover, enabled, intensity, size, position]
+  );
+
+  const actionsValue = useMemo<PageAmbientActionsContextValue>(
+    () => ({
       setCoverEntry,
       clearCoverEntry,
     }),
-    [activeCover, enabled, intensity, size, position, setCoverEntry, clearCoverEntry]
+    [setCoverEntry, clearCoverEntry]
   );
 
-  return <PageAmbientContext.Provider value={value}>{children}</PageAmbientContext.Provider>;
+  return (
+    <PageAmbientActionsContext.Provider value={actionsValue}>
+      <PageAmbientStateContext.Provider value={stateValue}>
+        {children}
+      </PageAmbientStateContext.Provider>
+    </PageAmbientActionsContext.Provider>
+  );
 }
 
 export function usePageAmbientState(): {
@@ -178,7 +196,7 @@ export function usePageAmbientState(): {
   active: boolean;
 } {
   const { coverSrc, coverPalette, enabled, intensity, size, position } =
-    useContext(PageAmbientContext);
+    useContext(PageAmbientStateContext);
   return {
     coverSrc,
     coverPalette,
@@ -199,7 +217,7 @@ export function usePageAmbientCover(
   coverSrc: string | null | undefined,
   precomputedPalette?: CoverAmbientPalette | null
 ): void {
-  const { setCoverEntry, clearCoverEntry } = useContext(PageAmbientContext);
+  const { setCoverEntry, clearCoverEntry } = useContext(PageAmbientActionsContext);
   const idRef = useRef<symbol | null>(null);
   if (idRef.current === null) {
     idRef.current = Symbol('page-ambient-cover');

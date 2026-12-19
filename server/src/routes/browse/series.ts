@@ -474,7 +474,26 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       return c.json({ items: [] }, 200);
     }
 
-    const allSeries = deps.db.select().from(series).orderBy(asc(series.nameLower)).all();
+    const allSeries = deps.db
+      .select({
+        id: series.id,
+        name: series.name,
+        nameLower: series.nameLower,
+        description: omitDescriptions ? sql<string | null>`null` : series.description,
+        audibleMissingCount: series.audibleMissingCount,
+        audibleMissingJson: series.audibleMissingJson,
+        audibleCheckedAt: series.audibleCheckedAt,
+        audibleCheckedRegion: series.audibleCheckedRegion,
+        ignoreMissingReleased: series.ignoreMissingReleased,
+        tracked: series.tracked,
+        trackedLibraryId: series.trackedLibraryId,
+        trackedAuthorHint: series.trackedAuthorHint,
+        createdAt: series.createdAt,
+        updatedAt: series.updatedAt,
+      })
+      .from(series)
+      .orderBy(asc(series.nameLower))
+      .all();
     const bookJoinCond = and(
       eq(bookSeries.bookId, books.id),
       isNull(books.missingAt),
@@ -500,7 +519,14 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       .innerJoin(books, bookJoinCond)
       .all();
 
-    const progressMap = getUserProgressMap(deps, auth.userId);
+    const finishedBookIds = new Set(
+      deps.db
+        .select({ bookId: progress.bookId })
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), eq(progress.isFinished, true)))
+        .all()
+        .map((r) => r.bookId)
+    );
     const bySeries = new Map<
       string,
       Array<{ book: (typeof links)[number]['book']; sequence: string | null }>
@@ -539,7 +565,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       let completedCount = 0;
       let totalDurationSec = 0;
       const previewBooks = entries.map(({ book, sequence }) => {
-        const isFinished = progressMap.get(book.id)?.isFinished ?? false;
+        const isFinished = finishedBookIds.has(book.id);
         if (isFinished) completedCount++;
         totalDurationSec += book.durationSec;
         return {

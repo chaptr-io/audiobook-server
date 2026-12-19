@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 import { Link } from 'react-router-dom';
-import { useDownloadsOptional } from '../../context/DownloadsContext';
+import { useIsOnline } from '../../context/DownloadsContext';
 import { buildSeriesCollageUrl } from '../../lib/cover-url';
 import { prefetchSeriesDetail } from '../../lib/detail-cache';
 import { formatDuration } from '../../lib/format';
@@ -35,8 +35,7 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
   priority?: boolean;
 }) {
   const shown = books.slice(0, 4);
-  const downloads = useDownloadsOptional();
-  const isOnline = downloads?.isOnline ?? true;
+  const isOnline = useIsOnline();
   const collageSize = compact ? 'small' : 'thumb';
   const hasMissingTiles = shown.some((b) => b.isMissing);
   const collageUrl =

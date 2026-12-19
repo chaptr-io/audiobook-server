@@ -8,8 +8,14 @@ import { fetchRemoteImage } from '../../lib/audible';
 import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
 import { isNotModified } from '../../lib/etag';
 import { extractAndResizeCover } from '../../lib/ffprobe';
-import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../../lib/image-info';
+import {
+  imageExtFromMime,
+  inspectImageBytes,
+  inspectImageFile,
+  inspectImageFileAsync,
+} from '../../lib/image-info';
 import { BodyTooLargeError, readStreamWithLimit } from '../../lib/read-body';
+import { toCoverHashToken } from '../../lib/serializers';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { ErrorSchema } from '../schemas';
 import { idParam, MAX_AUTHOR_IMAGE_BYTES, resolveAuthorImageFullPath } from './shared';
@@ -17,11 +23,15 @@ import { idParam, MAX_AUTHOR_IMAGE_BYTES, resolveAuthorImageFullPath } from './s
 const AUTHOR_MIME_CACHE_MAX = 1000;
 const authorMimeCache = new Map<string, string>();
 
-function getCachedAuthorMime(fullPath: string, size: number, lastModified: number): string {
+async function getCachedAuthorMime(
+  fullPath: string,
+  size: number,
+  lastModified: number
+): Promise<string> {
   const key = `${fullPath}:${size}:${Math.trunc(lastModified)}`;
   const cached = authorMimeCache.get(key);
   if (cached) return cached;
-  const meta = inspectImageFile(fullPath);
+  const meta = await inspectImageFileAsync(fullPath);
   const mime = meta?.mimeType ?? 'image/jpeg';
   if (authorMimeCache.size >= AUTHOR_MIME_CACHE_MAX) {
     const oldest = authorMimeCache.keys().next().value;
@@ -126,7 +136,7 @@ export async function saveAuthorPortraitBytes(
   authorId: string,
   bytes: Uint8Array,
   ext: '.jpg' | '.png' | '.webp'
-): Promise<string> {
+): Promise<{ relImagePath: string; imageHash: string | null }> {
   const tempPath = join(tmpdir(), `author-portrait-${authorId}-${Date.now()}${ext}`);
   try {
     writeFileSync(tempPath, bytes);
@@ -136,7 +146,9 @@ export async function saveAuthorPortraitBytes(
     if (!ok) {
       throw new Error('Uploaded file is not a valid image');
     }
-    return relImagePath;
+    const meta = inspectImageFile(destPath);
+    const imageHash = meta ? toCoverHashToken(meta.sha256) : null;
+    return { relImagePath, imageHash };
   } finally {
     rmSync(tempPath, { force: true });
   }
@@ -198,7 +210,7 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     }
 
     const finalMime =
-      servedMime ?? getCachedAuthorMime(fullPath, servedFile.size, servedFile.lastModified);
+      servedMime ?? (await getCachedAuthorMime(fullPath, servedFile.size, servedFile.lastModified));
     const headers: Record<string, string> = {
       'Content-Type': finalMime,
       ETag: etag,
@@ -297,7 +309,7 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     }
 
     try {
-      const relImagePath = await saveAuthorPortraitBytes(
+      const { relImagePath, imageHash } = await saveAuthorPortraitBytes(
         deps.config.coversDir,
         author.id,
         imageBytes,
@@ -306,7 +318,7 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       const nowIso = new Date().toISOString();
       deps.db
         .update(authors)
-        .set({ imagePath: relImagePath, updatedAt: nowIso })
+        .set({ imagePath: relImagePath, imageHash, updatedAt: nowIso })
         .where(eq(authors.id, author.id))
         .run();
 
@@ -337,7 +349,7 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     const nowIso = new Date().toISOString();
     deps.db
       .update(authors)
-      .set({ imagePath: null, updatedAt: nowIso })
+      .set({ imagePath: null, imageHash: null, updatedAt: nowIso })
       .where(eq(authors.id, author.id))
       .run();
 

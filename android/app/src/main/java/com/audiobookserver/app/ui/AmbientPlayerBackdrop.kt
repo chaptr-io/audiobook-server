@@ -151,13 +151,12 @@ fun AmbientPlayerBackdrop(
                     lastCommitNanos = frameNanos
                 } else {
                     val elapsedNanos = frameNanos - lastCommitNanos
-                    if (elapsedNanos >= MIN_PHASE_STEP_NANOS) {
-                        val deltaSec = (elapsedNanos / 1_000_000_000f).coerceIn(0f, 0.25f)
-                        phase = (phase + (deltaSec / CYCLE_DURATION_SEC) * TWO_PI) % (TWO_PI * 100f)
-                        lastCommitNanos = frameNanos
-                    }
+                    val deltaSec = (elapsedNanos / 1_000_000_000f).coerceIn(0f, 0.25f)
+                    phase = (phase + (deltaSec / CYCLE_DURATION_SEC) * TWO_PI) % (TWO_PI * 100f)
+                    lastCommitNanos = frameNanos
                 }
             }
+            kotlinx.coroutines.delay(40L)
         }
     }
 

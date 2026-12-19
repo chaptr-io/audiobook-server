@@ -127,11 +127,18 @@ fun OfflineNowPlayingSheet(
     }
 
     val context = LocalContext.current
-    val scrubberPrefs = remember(context) {
-        context.getSharedPreferences("audiobook_player_prefs", Context.MODE_PRIVATE)
-    }
-    var scrubberLocked by remember {
-        mutableStateOf(scrubberPrefs.getBoolean("scrubber_locked", false))
+    var scrubberPrefs by remember(context) { mutableStateOf<android.content.SharedPreferences?>(null) }
+    var scrubberLocked by remember { mutableStateOf(false) }
+    var userToggledScrubberLock by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        val (prefs, locked) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val p = context.getSharedPreferences("audiobook_player_prefs", Context.MODE_PRIVATE)
+            p to p.getBoolean("scrubber_locked", false)
+        }
+        scrubberPrefs = prefs
+        if (!userToggledScrubberLock) {
+            scrubberLocked = locked
+        }
     }
     var undoSeekPreviousOverallSec by remember(bookDetail?.id) { mutableStateOf<Double?>(null) }
 
@@ -634,9 +641,10 @@ fun OfflineNowPlayingSheet(
                         controls.onSeekOverall(targetOverall)
                     },
                     onToggleScrubberLock = {
+                        userToggledScrubberLock = true
                         val next = !scrubberLocked
                         scrubberLocked = next
-                        scrubberPrefs.edit().putBoolean("scrubber_locked", next).apply()
+                        scrubberPrefs?.edit()?.putBoolean("scrubber_locked", next)?.apply()
                     },
                     onUndoSeek = { prevSec ->
                         undoSeekPreviousOverallSec = null

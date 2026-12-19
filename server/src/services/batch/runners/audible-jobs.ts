@@ -1004,6 +1004,7 @@ export function startBatchMatchAuthors(
           }
 
           let nextImagePath = author.imagePath;
+          let nextImageHash = author.imageHash;
           let imageUpdated = false;
           let imageError: string | null = null;
 
@@ -1031,6 +1032,8 @@ export function startBatchMatchAuthors(
                 const resized = await extractAndResizeCover(tempPath, destPath, jobSignal);
                 if (resized) {
                   nextImagePath = relImagePath;
+                  const meta = inspectImageFile(destPath);
+                  nextImageHash = meta ? toCoverHashToken(meta.sha256) : null;
                   imageUpdated = true;
                 } else {
                   imageError = 'Portrait image could not be processed';
@@ -1070,6 +1073,7 @@ export function startBatchMatchAuthors(
             .set({
               bio: nextBio,
               imagePath: nextImagePath,
+              imageHash: nextImageHash,
               updatedAt: nowIso,
             })
             .where(eq(authors.id, authorId))

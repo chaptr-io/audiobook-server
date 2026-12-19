@@ -334,7 +334,10 @@ export function useSheetMorphGesture({
       morphChromePreparedRef.current = true;
 
       const scrimEl = scrimRef.current;
+      const sheetClipEl = sheetClipRef.current;
       const sheetEl = sheetRef.current;
+      const sheetBgEl = sheetBgRef.current;
+      const backdropEl = backdropRef.current;
       const flyingEl = flyingCoverRef.current;
       const fullCoverEl = fullCoverRef.current;
       const miniCoverEl = miniCoverRef.current;
@@ -342,12 +345,32 @@ export function useSheetMorphGesture({
       const bottomNavEl = getBottomNavEl();
 
       if (scrimEl) {
+        scrimEl.style.visibility = 'visible';
+        scrimEl.style.willChange = 'transform, opacity';
         scrimEl.style.pointerEvents = 'auto';
       }
+      if (sheetClipEl) {
+        sheetClipEl.style.visibility = 'visible';
+        sheetClipEl.style.willChange = 'transform';
+      }
       if (sheetEl) {
+        sheetEl.style.visibility = 'visible';
+        sheetEl.style.willChange = 'transform, opacity';
         sheetEl.style.pointerEvents = 'auto';
         sheetEl.removeAttribute('aria-hidden');
         if ('inert' in sheetEl) sheetEl.inert = false;
+      }
+      if (sheetBgEl) {
+        sheetBgEl.style.visibility = 'visible';
+        sheetBgEl.style.willChange = 'opacity';
+      }
+      if (backdropEl) {
+        backdropEl.style.visibility = 'visible';
+        backdropEl.style.willChange = 'opacity';
+      }
+      if (flyingEl) {
+        flyingEl.style.visibility = 'visible';
+        flyingEl.style.willChange = 'transform, opacity';
       }
       if (miniBarContainerEl) {
         miniBarContainerEl.style.pointerEvents = 'none';
@@ -403,22 +426,38 @@ export function useSheetMorphGesture({
           scrimEl.style.opacity = '0';
           scrimEl.style.transform = 'translate3d(0, 0px, 0)';
           scrimEl.style.pointerEvents = 'none';
+          scrimEl.style.visibility = 'hidden';
+          scrimEl.style.willChange = '';
         }
         if (sheetClipEl) {
           sheetClipEl.style.transform = 'translate3d(0, 0px, 0)';
+          sheetClipEl.style.visibility = 'hidden';
+          sheetClipEl.style.willChange = '';
         }
         if (sheetEl) {
           sheetEl.style.pointerEvents = 'none';
           sheetEl.style.opacity = '0';
           sheetEl.style.transform = 'translate3d(0, 100%, 0)';
           sheetEl.style.clipPath = '';
+          sheetEl.style.visibility = 'hidden';
+          sheetEl.style.willChange = '';
           sheetEl.setAttribute('aria-hidden', 'true');
           if ('inert' in sheetEl) sheetEl.inert = true;
         }
-        if (sheetBgEl) sheetBgEl.style.opacity = '0';
-        if (backdropEl) backdropEl.style.opacity = '0';
+        if (sheetBgEl) {
+          sheetBgEl.style.opacity = '0';
+          sheetBgEl.style.visibility = 'hidden';
+          sheetBgEl.style.willChange = '';
+        }
+        if (backdropEl) {
+          backdropEl.style.opacity = '0';
+          backdropEl.style.visibility = 'hidden';
+          backdropEl.style.willChange = '';
+        }
         if (flyingEl) {
           flyingEl.style.opacity = '0';
+          flyingEl.style.visibility = 'hidden';
+          flyingEl.style.willChange = '';
         }
         if (fullCoverEl) fullCoverEl.style.opacity = '1';
         if (miniCoverEl) miniCoverEl.style.opacity = '1';

@@ -13,8 +13,10 @@ import {
 } from 'lucide-react';
 import {
   type CSSProperties,
+  lazy,
   type MouseEvent,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -26,7 +28,9 @@ import {
   type SelectionBatchActions,
   SelectionManageMenu,
 } from '../components/batch/SelectionManageMenu';
-import { CustomizeHomeModal } from '../components/home/CustomizeHomeModal';
+const CustomizeHomeModal = lazy(() =>
+  import('../components/home/CustomizeHomeModal').then((m) => ({ default: m.CustomizeHomeModal }))
+);
 import { HomeHeroSection } from '../components/home/HomeHeroSection';
 import { ListeningPulseCard } from '../components/home/ListeningPulseCard';
 import { type EnrichedHomeSeries, useHomeShelfData } from '../components/home/useHomeShelfData';
@@ -132,13 +136,15 @@ function CustomizeHomeButton({
       )}
 
       {open && (
-        <CustomizeHomeModal
-          isOpen={open}
-          onClose={() => setOpen(false)}
-          savedLayout={savedLayout}
-          collections={collections}
-          onSaveLayout={onSaveLayout}
-        />
+        <Suspense fallback={null}>
+          <CustomizeHomeModal
+            isOpen={open}
+            onClose={() => setOpen(false)}
+            savedLayout={savedLayout}
+            collections={collections}
+            onSaveLayout={onSaveLayout}
+          />
+        </Suspense>
       )}
     </>
   );

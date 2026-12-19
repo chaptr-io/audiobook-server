@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { authors, books } from '../db/schema';
@@ -56,7 +57,8 @@ export function inspectLocalBookCover(
 
 export function inspectLocalAuthorImage(
   coversDir: string,
-  imagePath: string | null | undefined
+  imagePath: string | null | undefined,
+  knownHash?: string | null
 ): SyncAssetFileInfo | null {
   const fullPath = resolveCoverPath(coversDir, imagePath);
   if (!fullPath || !existsSync(fullPath)) return null;
@@ -70,6 +72,15 @@ export function inspectLocalAuthorImage(
     return null;
   }
 
+  if (knownHash) {
+    return {
+      fullPath,
+      hash: knownHash,
+      mime: 'image/jpeg',
+      mtimeMs,
+    };
+  }
+
   const meta = inspectImageFile(fullPath);
   if (!meta) return null;
   const hash = toCoverHashToken(meta.sha256);
@@ -81,6 +92,150 @@ export function inspectLocalAuthorImage(
     mime: meta.mimeType ?? 'image/jpeg',
     mtimeMs,
   };
+}
+
+async function inspectLocalBookCoverAsync(
+  coversDir: string,
+  coverPath: string | null | undefined,
+  knownHash: string | null | undefined,
+  knownMime: string | null | undefined
+): Promise<SyncAssetFileInfo | null> {
+  const fullPath = resolveCoverPath(coversDir, coverPath);
+  if (!fullPath) return null;
+
+  let mtimeMs = 0;
+  try {
+    const st = await stat(fullPath);
+    if (!st.isFile() || st.size <= 0) return null;
+    mtimeMs = Math.round(st.mtimeMs);
+  } catch {
+    return null;
+  }
+
+  let hash = knownHash ?? null;
+  let mime = knownMime ?? null;
+  if (!hash || !mime) {
+    try {
+      const buf = await readFile(fullPath);
+      const meta = inspectImageBytes(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+      hash = hash ?? toCoverHashToken(meta.sha256);
+      mime = mime ?? meta.mimeType ?? 'image/jpeg';
+    } catch {
+      return null;
+    }
+  }
+  if (!hash) return null;
+
+  return {
+    fullPath,
+    hash,
+    mime: mime || 'image/jpeg',
+    mtimeMs,
+  };
+}
+
+async function inspectLocalAuthorImageAsync(
+  coversDir: string,
+  imagePath: string | null | undefined,
+  knownHash?: string | null
+): Promise<SyncAssetFileInfo | null> {
+  const fullPath = resolveCoverPath(coversDir, imagePath);
+  if (!fullPath) return null;
+
+  let mtimeMs = 0;
+  try {
+    const st = await stat(fullPath);
+    if (!st.isFile() || st.size <= 0) return null;
+    mtimeMs = Math.round(st.mtimeMs);
+  } catch {
+    return null;
+  }
+
+  if (knownHash) {
+    return {
+      fullPath,
+      hash: knownHash,
+      mime: 'image/jpeg',
+      mtimeMs,
+    };
+  }
+
+  try {
+    const buf = await readFile(fullPath);
+    const meta = inspectImageBytes(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+    const hash = toCoverHashToken(meta.sha256);
+    if (!hash) return null;
+    return {
+      fullPath,
+      hash,
+      mime: meta.mimeType ?? 'image/jpeg',
+      mtimeMs,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function preinspectSyncBookCovers(
+  coversDir: string,
+  entries: ReadonlyArray<{
+    id: string;
+    coverPath: string | null | undefined;
+    coverHash: string | null | undefined;
+    coverMime: string | null | undefined;
+  }>,
+  concurrency = 16
+): Promise<Map<string, SyncAssetFileInfo | null>> {
+  const result = new Map<string, SyncAssetFileInfo | null>();
+  if (entries.length === 0) return result;
+  let nextIdx = 0;
+  const workerCount = Math.min(concurrency, entries.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIdx < entries.length) {
+        const idx = nextIdx++;
+        const entry = entries[idx]!;
+        const info = await inspectLocalBookCoverAsync(
+          coversDir,
+          entry.coverPath,
+          entry.coverHash,
+          entry.coverMime
+        );
+        result.set(entry.id, info);
+      }
+    })
+  );
+  return result;
+}
+
+export async function preinspectSyncAuthorImages(
+  coversDir: string,
+  entries: ReadonlyArray<{
+    id: string;
+    imagePath: string | null | undefined;
+    imageHash?: string | null | undefined;
+  }>,
+  concurrency = 16
+): Promise<Map<string, SyncAssetFileInfo | null>> {
+  const result = new Map<string, SyncAssetFileInfo | null>();
+  if (entries.length === 0) return result;
+  let nextIdx = 0;
+  const workerCount = Math.min(concurrency, entries.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIdx < entries.length) {
+        const idx = nextIdx++;
+        const entry = entries[idx]!;
+        const info = await inspectLocalAuthorImageAsync(
+          coversDir,
+          entry.imagePath,
+          entry.imageHash
+        );
+        result.set(entry.id, info);
+      }
+    })
+  );
+  return result;
 }
 
 export function readSyncBookCoverBytes(
@@ -125,13 +280,13 @@ export function readSyncAuthorImageBytes(
   authorId: string
 ): { bytes: Uint8Array; mime: string; mtimeMs: number; hash: string } | null {
   const row = deps.db
-    .select({ imagePath: authors.imagePath })
+    .select({ imagePath: authors.imagePath, imageHash: authors.imageHash })
     .from(authors)
     .where(eq(authors.id, authorId))
     .get();
   if (!row?.imagePath) return null;
 
-  const info = inspectLocalAuthorImage(deps.config.coversDir, row.imagePath);
+  const info = inspectLocalAuthorImage(deps.config.coversDir, row.imagePath, row.imageHash);
   if (!info) return null;
 
   try {
@@ -244,6 +399,7 @@ export function writeSyncAuthorImageBytes(
     .update(authors)
     .set({
       imagePath: relPath,
+      imageHash,
     })
     .where(eq(authors.id, authorId))
     .run();

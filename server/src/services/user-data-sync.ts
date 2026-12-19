@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import {
+  authors,
   bookmarks,
   books,
   bookVersions,
@@ -25,6 +26,7 @@ import {
 import type { AppDependencies, AuthContext } from '../types';
 import { recordActivity } from './activity-log';
 import { exportExtendedCategories, importExtendedCategories } from './user-data-sync-catalog';
+import { preinspectSyncAuthorImages, preinspectSyncBookCovers } from './user-data-sync-assets';
 import {
   type BookMatchMethod,
   type BookMatchSummary,
@@ -371,11 +373,11 @@ export function matchPortableBooks(
   };
 }
 
-export function exportUserData(
+export async function exportUserData(
   deps: AppDependencies,
   userId: string,
   options?: { categories?: UserDataSyncCategory[] }
-): UserDataExportV1 {
+): Promise<UserDataExportV1> {
   const userRow = deps.db
     .select({ username: users.username })
     .from(users)
@@ -598,6 +600,38 @@ export function exportUserData(
     exported.notes = noteRow ? { content: noteRow.content, updatedAt: noteRow.updatedAt } : null;
   }
 
+  const preinspectedBookCovers = categorySet.has('bookCovers')
+    ? await preinspectSyncBookCovers(
+        deps.config.coversDir,
+        deps.db
+          .select({
+            id: books.id,
+            coverPath: books.coverPath,
+            coverHash: books.coverHash,
+            coverMime: books.coverMime,
+          })
+          .from(books)
+          .where(and(isNull(books.missingAt), isNull(books.trashedAt)))
+          .all()
+          .filter((b) => Boolean(b.coverPath))
+      )
+    : undefined;
+
+  const preinspectedAuthorImages = categorySet.has('authorSeriesProfiles')
+    ? await preinspectSyncAuthorImages(
+        deps.config.coversDir,
+        deps.db
+          .select({
+            id: authors.id,
+            imagePath: authors.imagePath,
+            imageHash: authors.imageHash,
+          })
+          .from(authors)
+          .all()
+          .filter((a) => Boolean(a.imagePath))
+      )
+    : undefined;
+
   exportExtendedCategories({
     deps,
     userId,
@@ -605,6 +639,8 @@ export function exportUserData(
     trashedBookIds,
     referencedBookIds,
     exported,
+    preinspectedBookCovers,
+    preinspectedAuthorImages,
   });
 
   // Batch-load referenced books and their tracks
@@ -714,12 +750,12 @@ export interface ImportUserDataOptions {
   sourceLabel?: string;
 }
 
-export function importUserData(
+export async function importUserData(
   deps: AppDependencies,
   userId: string,
   snapshot: UserDataExportV1,
   options: ImportUserDataOptions
-): UserDataImportResult {
+): Promise<UserDataImportResult> {
   const startedAtMs = Date.now();
   const mode = options.mode;
   const dryRun = Boolean(options.dryRun);
@@ -804,19 +840,23 @@ export function importUserData(
     .all()
     .filter((b) => canAccessBook(effectiveAuth, b));
 
-  const targetTracks = deps.db
-    .select({
-      id: tracks.id,
-      bookId: tracks.bookId,
-      fingerprint: tracks.fingerprint,
-      relativePath: tracks.relativePath,
-      filename: tracks.filename,
-      title: tracks.title,
-      trackIndex: tracks.trackIndex,
-      durationSec: tracks.durationSec,
-    })
-    .from(tracks)
-    .all();
+  const hasSnapshotBooks = Object.keys(snapshot.books).length > 0;
+  const targetTracks =
+    hasSnapshotBooks && targetBooks.length > 0
+      ? deps.db
+          .select({
+            id: tracks.id,
+            bookId: tracks.bookId,
+            fingerprint: tracks.fingerprint,
+            relativePath: tracks.relativePath,
+            filename: tracks.filename,
+            title: tracks.title,
+            trackIndex: tracks.trackIndex,
+            durationSec: tracks.durationSec,
+          })
+          .from(tracks)
+          .all()
+      : [];
 
   const targetBookTitleById = new Map(targetBooks.map((b) => [b.id, b.title]));
 
@@ -1737,15 +1777,79 @@ export function importUserData(
         stats.notes.skipped++;
       }
     }
+  };
 
-    // 8-17. Extended User & Catalog/Server Categories
+  // Pre-inspect local cover & author portrait files asynchronously BEFORE opening any SQLite write transaction.
+  const preinspectedBookCovers =
+    isAdmin &&
+    categorySet.has('bookCovers') &&
+    snapshot.bookCovers &&
+    snapshot.bookCovers.length > 0
+      ? await (async () => {
+          const matchedTargetIds = Array.from(
+            new Set(
+              snapshot
+                .bookCovers!.map((entry) => bookMap.get(entry.bookKey)?.bookId)
+                .filter((id): id is string => Boolean(id))
+            )
+          );
+          if (matchedTargetIds.length === 0) return new Map();
+          const coverRows: Array<{
+            id: string;
+            coverPath: string | null;
+            coverHash: string | null;
+            coverMime: string | null;
+          }> = [];
+          for (let i = 0; i < matchedTargetIds.length; i += 400) {
+            const chunk = matchedTargetIds.slice(i, i + 400);
+            coverRows.push(
+              ...deps.db
+                .select({
+                  id: books.id,
+                  coverPath: books.coverPath,
+                  coverHash: books.coverHash,
+                  coverMime: books.coverMime,
+                })
+                .from(books)
+                .where(inArray(books.id, chunk))
+                .all()
+            );
+          }
+          return preinspectSyncBookCovers(
+            deps.config.coversDir,
+            coverRows.filter((r) => Boolean(r.coverPath))
+          );
+        })()
+      : undefined;
+
+  const preinspectedAuthorImages =
+    isAdmin &&
+    categorySet.has('authorSeriesProfiles') &&
+    snapshot.authorSeriesProfiles &&
+    snapshot.authorSeriesProfiles.authors.some((a) => Boolean(a.imageHash))
+      ? await preinspectSyncAuthorImages(
+          deps.config.coversDir,
+          deps.db
+            .select({
+              id: authors.id,
+              imagePath: authors.imagePath,
+              imageHash: authors.imageHash,
+            })
+            .from(authors)
+            .all()
+            .filter((a) => Boolean(a.imagePath))
+        )
+      : undefined;
+
+  const executeExtended = () => {
+    const extendedNowIso = new Date().toISOString();
     importExtendedCategories({
       deps,
       userId,
       isAdmin,
       mode,
       dryRun,
-      nowIso,
+      nowIso: extendedNowIso,
       categorySet,
       snapshot,
       bookMap,
@@ -1754,13 +1858,18 @@ export function importUserData(
       pushChange,
       neededBookCovers,
       neededAuthorImages,
+      preinspectedBookCovers,
+      preinspectedAuthorImages,
     });
   };
 
   if (dryRun) {
     execute();
+    executeExtended();
   } else {
     deps.sqlite.transaction(execute)();
+    await Promise.resolve();
+    deps.sqlite.transaction(executeExtended)();
 
     if (updatedPreferencesPayload) {
       deps.events.emitPreferencesUpdated(

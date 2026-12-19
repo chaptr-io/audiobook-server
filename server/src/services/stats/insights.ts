@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDatabase } from '../../db';
 import {
   authors,
@@ -233,12 +234,14 @@ export function buildStatsInsights(
   };
 
   if (relevantBookIds.length > 0) {
-    const baRows = db
-      .select({ bookId: bookAuthors.bookId, authorId: authors.id, authorName: authors.name })
-      .from(bookAuthors)
-      .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
-      .where(inArray(bookAuthors.bookId, relevantBookIds))
-      .all();
+    const baRows = queryInChunks(relevantBookIds, (chunk) =>
+      db
+        .select({ bookId: bookAuthors.bookId, authorId: authors.id, authorName: authors.name })
+        .from(bookAuthors)
+        .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
+        .where(inArray(bookAuthors.bookId, chunk))
+        .all()
+    );
     for (const r of baRows) {
       const sec = rangeBookSec.get(r.bookId) ?? 0;
       const isFin = rangeFinishedBookIds.has(r.bookId);
@@ -247,16 +250,18 @@ export function buildStatsInsights(
       }
     }
 
-    const bnRows = db
-      .select({
-        bookId: bookNarrators.bookId,
-        narratorId: narrators.id,
-        narratorName: narrators.name,
-      })
-      .from(bookNarrators)
-      .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
-      .where(inArray(bookNarrators.bookId, relevantBookIds))
-      .all();
+    const bnRows = queryInChunks(relevantBookIds, (chunk) =>
+      db
+        .select({
+          bookId: bookNarrators.bookId,
+          narratorId: narrators.id,
+          narratorName: narrators.name,
+        })
+        .from(bookNarrators)
+        .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
+        .where(inArray(bookNarrators.bookId, chunk))
+        .all()
+    );
     for (const r of bnRows) {
       const sec = rangeBookSec.get(r.bookId) ?? 0;
       const isFin = rangeFinishedBookIds.has(r.bookId);
@@ -265,12 +270,14 @@ export function buildStatsInsights(
       }
     }
 
-    const bsRows = db
-      .select({ bookId: bookSeries.bookId, seriesId: series.id, seriesName: series.name })
-      .from(bookSeries)
-      .innerJoin(series, eq(bookSeries.seriesId, series.id))
-      .where(inArray(bookSeries.bookId, relevantBookIds))
-      .all();
+    const bsRows = queryInChunks(relevantBookIds, (chunk) =>
+      db
+        .select({ bookId: bookSeries.bookId, seriesId: series.id, seriesName: series.name })
+        .from(bookSeries)
+        .innerJoin(series, eq(bookSeries.seriesId, series.id))
+        .where(inArray(bookSeries.bookId, chunk))
+        .all()
+    );
     for (const r of bsRows) {
       const sec = rangeBookSec.get(r.bookId) ?? 0;
       const isFin = rangeFinishedBookIds.has(r.bookId);

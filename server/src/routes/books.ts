@@ -317,7 +317,7 @@ export function createBookRoutes(deps: AppDependencies) {
             .get()
         : null;
 
-    const hardcoverSettings = deps.hardcoverSync?.getSettings(auth.userId);
+    const hardcoverSettings = deps.hardcoverSync?.getUserSyncConfig(auth.userId);
     const hardcoverEnabled = Boolean(hardcoverSettings?.enabled && hardcoverSettings?.hasToken);
     const hardcoverMinProgressPercent = hardcoverSettings?.minProgressPercent ?? 5;
     const hardcoverStamp = hardcoverEnabled
@@ -424,18 +424,27 @@ export function createBookRoutes(deps: AppDependencies) {
         .all();
       intersectIds(rows.map((r) => r.bookId));
     }
+    const effectiveSort = query.sort ?? (query.search ? 'relevance' : 'title');
+    const canPaginateInSql =
+      effectiveSort !== 'relevance' &&
+      effectiveSort !== 'series' &&
+      !query.tag &&
+      !query.genre &&
+      query.organized === undefined &&
+      query.fileMetadataSync === undefined;
+    const useSqlInProgressJoin = query.inProgress === 'true' && canPaginateInSql;
+    const inProgressCondition = and(
+      eq(progress.userId, auth.userId),
+      eq(progress.isFinished, false),
+      or(sql`${progress.positionSec} > 0`, isNotNull(progress.trackId))
+    );
+
     let inProgressRankMap: Map<string, number> | null = null;
-    if (query.inProgress === 'true') {
+    if (query.inProgress === 'true' && !useSqlInProgressJoin) {
       const rows = deps.db
         .select({ bookId: progress.bookId })
         .from(progress)
-        .where(
-          and(
-            eq(progress.userId, auth.userId),
-            eq(progress.isFinished, false),
-            or(sql`${progress.positionSec} > 0`, isNotNull(progress.trackId))
-          )
-        )
+        .where(inProgressCondition)
         .orderBy(desc(progress.serverUpdatedAt))
         .all();
       inProgressRankMap = new Map(rows.map((r, idx) => [r.bookId, idx]));
@@ -493,7 +502,6 @@ export function createBookRoutes(deps: AppDependencies) {
       );
     }
 
-    const effectiveSort = query.sort ?? (query.search ? 'relevance' : 'title');
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
     const orderBy =
       effectiveSort === 'recent'
@@ -514,14 +522,6 @@ export function createBookRoutes(deps: AppDependencies) {
       ...baseBookColumns,
       scanCacheJson: sql<string | null>`null`,
     };
-    const canPaginateInSql =
-      effectiveSort !== 'relevance' &&
-      effectiveSort !== 'series' &&
-      !query.tag &&
-      !query.genre &&
-      query.organized === undefined &&
-      query.fileMetadataSync === undefined &&
-      query.inProgress !== 'true';
 
     let total: number;
     let paged: Array<typeof books.$inferSelect>;
@@ -529,23 +529,49 @@ export function createBookRoutes(deps: AppDependencies) {
     let preloadedRelMap: ReturnType<typeof loadBookRelationsMap> | null = null;
 
     if (canPaginateInSql) {
-      total =
-        deps.db
-          .select({ count: sql<number>`count(*)` })
+      if (useSqlInProgressJoin) {
+        const joinedWhere = whereClause
+          ? and(whereClause, inProgressCondition)
+          : inProgressCondition;
+        total =
+          deps.db
+            .select({ count: sql<number>`count(*)` })
+            .from(books)
+            .innerJoin(progress, eq(progress.bookId, books.id))
+            .where(joinedWhere)
+            .get()?.count ?? 0;
+        if (total === 0 || query.offset >= total) {
+          return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
+        }
+        const sqlOrderBy = !query.sort ? desc(progress.serverUpdatedAt) : orderBy;
+        paged = deps.db
+          .select(listBookColumns)
+          .from(books)
+          .innerJoin(progress, eq(progress.bookId, books.id))
+          .where(joinedWhere)
+          .orderBy(sqlOrderBy, asc(books.title))
+          .limit(query.limit)
+          .offset(query.offset)
+          .all();
+      } else {
+        total =
+          deps.db
+            .select({ count: sql<number>`count(*)` })
+            .from(books)
+            .where(whereClause)
+            .get()?.count ?? 0;
+        if (total === 0 || query.offset >= total) {
+          return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
+        }
+        paged = deps.db
+          .select(listBookColumns)
           .from(books)
           .where(whereClause)
-          .get()?.count ?? 0;
-      if (total === 0 || query.offset >= total) {
-        return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
+          .orderBy(orderBy, asc(books.title))
+          .limit(query.limit)
+          .offset(query.offset)
+          .all();
       }
-      paged = deps.db
-        .select(listBookColumns)
-        .from(books)
-        .where(whereClause)
-        .orderBy(orderBy, asc(books.title))
-        .limit(query.limit)
-        .offset(query.offset)
-        .all();
     } else {
       let allMatched = deps.db
         .select(listBookColumns)
@@ -1005,7 +1031,7 @@ export function createBookRoutes(deps: AppDependencies) {
       }
     }
 
-    const hardcoverSettings = deps.hardcoverSync?.getSettings(auth.userId);
+    const hardcoverSettings = deps.hardcoverSync?.getUserSyncConfig(auth.userId);
     const hardcoverEnabled = Boolean(hardcoverSettings?.enabled && hardcoverSettings?.hasToken);
     const hardcoverMinProgressPercent = hardcoverSettings?.minProgressPercent ?? 5;
     const hardcoverMapping = hardcoverEnabled

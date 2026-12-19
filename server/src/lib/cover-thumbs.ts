@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
-import { inspectImageFile } from './image-info';
+import { inspectImageFileAsync } from './image-info';
 import { resolveCoverPath } from './path-safety';
 
 export const COVER_THUMB_MAX_DIMENSION = 500;
@@ -275,7 +275,7 @@ export async function getOrCreateCoverThumbnail(
         return { path: sourceAbsPath, mimeType: cachedMime };
       }
     } else {
-      const meta = inspectImageFile(sourceAbsPath);
+      const meta = await inspectImageFileAsync(sourceAbsPath);
       const isWebSafe =
         meta?.mimeType === 'image/webp' ||
         meta?.mimeType === 'image/jpeg' ||

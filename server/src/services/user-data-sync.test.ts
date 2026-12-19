@@ -482,13 +482,13 @@ describe('user-data-sync service & routes', () => {
       .run();
 
     // Export from dev
-    const snapshot = exportUserData(devCtx.deps, devUserId);
+    const snapshot = await exportUserData(devCtx.deps, devUserId);
     expect(snapshot.format).toBe('audiobook-server-user-data');
     expect(snapshot.version).toBe(1);
     expect(Object.keys(snapshot.books)).toHaveLength(2);
 
     // 1. Dry-run import into prod leaves prod DB untouched
-    const dryRunRes = importUserData(prodCtx.deps, prodUserId, snapshot, {
+    const dryRunRes = await importUserData(prodCtx.deps, prodUserId, snapshot, {
       mode: 'merge',
       dryRun: true,
     });
@@ -507,7 +507,7 @@ describe('user-data-sync service & routes', () => {
     ).toHaveLength(0);
 
     // 2. Real import into prod
-    const applyRes = importUserData(prodCtx.deps, prodUserId, snapshot, {
+    const applyRes = await importUserData(prodCtx.deps, prodUserId, snapshot, {
       mode: 'merge',
       dryRun: false,
     });
@@ -563,7 +563,7 @@ describe('user-data-sync service & routes', () => {
     ]);
 
     // 3. Re-importing in overwrite mode preserves searchLinksLayout too
-    const overwriteRes = importUserData(prodCtx.deps, prodUserId, snapshot, {
+    const overwriteRes = await importUserData(prodCtx.deps, prodUserId, snapshot, {
       mode: 'overwrite',
       dryRun: false,
     });
@@ -580,7 +580,7 @@ describe('user-data-sync service & routes', () => {
     ]);
 
     // 4. Re-importing in merge mode is 100% idempotent (0 created/updated)
-    const secondRun = importUserData(prodCtx.deps, prodUserId, snapshot, {
+    const secondRun = await importUserData(prodCtx.deps, prodUserId, snapshot, {
       mode: 'merge',
       dryRun: false,
     });
@@ -642,12 +642,12 @@ describe('user-data-sync service & routes', () => {
       })
       .run();
 
-    const snapshot = exportUserData(devCtx.deps, devUser.body.user.id, {
+    const snapshot = await exportUserData(devCtx.deps, devUser.body.user.id, {
       categories: ['progress'],
     });
 
     // Merge keeps prod's newer progress
-    const mergeRes = importUserData(prodCtx.deps, prodUser.body.user.id, snapshot, {
+    const mergeRes = await importUserData(prodCtx.deps, prodUser.body.user.id, snapshot, {
       mode: 'merge',
       categories: ['progress'],
     });
@@ -660,7 +660,7 @@ describe('user-data-sync service & routes', () => {
     expect(afterMerge?.positionSec).toBe(900);
 
     // Overwrite replaces prod's progress with dev's
-    const overwriteRes = importUserData(prodCtx.deps, prodUser.body.user.id, snapshot, {
+    const overwriteRes = await importUserData(prodCtx.deps, prodUser.body.user.id, snapshot, {
       mode: 'overwrite',
       categories: ['progress'],
     });
@@ -1052,7 +1052,7 @@ describe('user-data-sync service & routes', () => {
       ])
       .run();
 
-    const snapshot = exportUserData(sourceCtx.deps, srcUser.body.user.id);
+    const snapshot = await exportUserData(sourceCtx.deps, srcUser.body.user.id);
 
     expect(Object.keys(snapshot.books)).toEqual(['active-b1']);
     expect(snapshot.progress?.map((p) => p.bookKey)).toEqual(['active-b1']);
@@ -1068,7 +1068,7 @@ describe('user-data-sync service & routes', () => {
       'Fuzzy Nation'
     );
 
-    const result = importUserData(targetCtx.deps, dstUser.body.user.id, snapshot, {
+    const result = await importUserData(targetCtx.deps, dstUser.body.user.id, snapshot, {
       mode: 'merge',
       dryRun: false,
     });
@@ -1234,8 +1234,8 @@ describe('user-data-sync service & routes', () => {
       ])
       .run();
 
-    const snap1 = exportUserData(srcCtx.deps, srcUser.body.user.id);
-    const res1 = importUserData(dstCtx.deps, dstUser.body.user.id, snap1, {
+    const snap1 = await exportUserData(srcCtx.deps, srcUser.body.user.id);
+    const res1 = await importUserData(dstCtx.deps, dstUser.body.user.id, snap1, {
       mode: 'merge',
       categories: ['progress'],
     });
@@ -1257,8 +1257,8 @@ describe('user-data-sync service & routes', () => {
       .where(eq(progress.bookId, 'src-chap'))
       .run();
 
-    const snap2 = exportUserData(srcCtx.deps, srcUser.body.user.id);
-    const res2 = importUserData(dstCtx.deps, dstUser.body.user.id, snap2, {
+    const snap2 = await exportUserData(srcCtx.deps, srcUser.body.user.id);
+    const res2 = await importUserData(dstCtx.deps, dstUser.body.user.id, snap2, {
       mode: 'merge',
       categories: ['progress'],
     });
@@ -1303,10 +1303,10 @@ describe('user-data-sync service & routes', () => {
       });
       expect(patchRes.status).toBe(200);
 
-      const snapshot = exportUserData(srcCtx.deps, srcUserId);
+      const snapshot = await exportUserData(srcCtx.deps, srcUserId);
 
       // Merge into empty destination
-      importUserData(dstCtx.deps, dstUserId, snapshot, {
+      await importUserData(dstCtx.deps, dstUserId, snapshot, {
         mode: 'merge',
         categories: ['preferences'],
       });
@@ -1334,7 +1334,7 @@ describe('user-data-sync service & routes', () => {
           },
         }),
       });
-      importUserData(dstCtx.deps, dstUserId, snapshot, {
+      await importUserData(dstCtx.deps, dstUserId, snapshot, {
         mode: 'overwrite',
         categories: ['preferences'],
       });

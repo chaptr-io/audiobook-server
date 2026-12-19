@@ -1085,6 +1085,7 @@ export function LibraryPage({
     containerRef: gridContainerRef,
     overscan: 4,
     resetKey: gridResetKey,
+    rowGapPx: 16,
   });
 
   const listVirtual = useWindowVirtualizer({
@@ -1093,6 +1094,7 @@ export function LibraryPage({
     containerRef: listContainerRef,
     overscan: 8,
     resetKey: listResetKey,
+    rowGapPx: 0,
   });
 
   // A–Z quick-jump buckets (active for alphabetical sorts when list is large enough)

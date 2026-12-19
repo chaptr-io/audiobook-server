@@ -163,11 +163,19 @@ declare global {
     __onAudiobookNativeState?: (snapshot: NativePlayerStateSnapshot) => void;
     __onAudiobookNativeRefreshResult?: (requestId: string, ok: boolean, status?: string) => void;
     __onAudiobookNativeAuthExpired?: () => void;
+    // COMPAT(android < 1.15.9): older APKs push full download snapshots on every 400ms tick.
     __onAudiobookNativeDownloads?: (snapshot: NativeDownloadsSnapshot) => void;
+    __onAudiobookNativeDownloadProgress?: (update: NativeDownloadProgressUpdate) => void;
     __onAudiobookNativeExpandPlayer?: (payload?: { bookId?: string | null }) => void;
     __onAudiobookNativeNavigate?: (path: string) => void;
     __onAudiobookNativeReloadDiagnostic?: (payload?: NativeReloadDiagnosticPayload) => void;
   }
+}
+
+export interface NativeDownloadProgressUpdate {
+  bookId: string;
+  bytesDownloaded: number;
+  totalBytes: number;
 }
 
 export interface NativeReloadDiagnosticPayload {
@@ -180,6 +188,7 @@ export interface NativeReloadDiagnosticPayload {
 export const NATIVE_STATE_EVENT = 'audiobook:native-state';
 export const NATIVE_AUTH_EXPIRED_EVENT = 'audiobook:native-auth-expired';
 export const NATIVE_DOWNLOADS_EVENT = 'audiobook:native-downloads';
+export const NATIVE_DOWNLOAD_PROGRESS_EVENT = 'audiobook:native-download-progress';
 export const NATIVE_EXPAND_PLAYER_EVENT = 'audiobook:native-expand-player';
 export const NATIVE_NAVIGATE_EVENT = 'audiobook:native-navigate';
 export const NATIVE_RELOAD_DIAGNOSTIC_EVENT = 'audiobook:native-reload-diagnostic';
@@ -466,6 +475,17 @@ export function ensureNativeCallbacksRegistered(): void {
     window.__onAudiobookNativeDownloads = (snapshot: NativeDownloadsSnapshot) => {
       window.dispatchEvent(
         new CustomEvent<NativeDownloadsSnapshot>(NATIVE_DOWNLOADS_EVENT, { detail: snapshot })
+      );
+    };
+  }
+
+  if (!window.__onAudiobookNativeDownloadProgress) {
+    window.__onAudiobookNativeDownloadProgress = (update: NativeDownloadProgressUpdate) => {
+      if (!update || typeof update.bookId !== 'string') return;
+      window.dispatchEvent(
+        new CustomEvent<NativeDownloadProgressUpdate>(NATIVE_DOWNLOAD_PROGRESS_EVENT, {
+          detail: update,
+        })
       );
     };
   }

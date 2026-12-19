@@ -7,6 +7,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
 import { getMimeTypeForExt } from '../lib/audio-formats';
+import { createConcurrencyLimiter } from '../lib/concurrency';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
 import { createAbortError, isAbortError, probeAudioFile } from '../lib/ffprobe';
 import {
@@ -1098,6 +1099,8 @@ export function getBatchConvertSourceInfo(
  * Encodes a 30-second preview clip from the book using the requested format/bitrate
  * so the user can A/B compare Original vs. Converted quality before running a full job.
  */
+const previewFfmpegLimiter = createConcurrencyLimiter(2);
+
 export async function generateConvertPreview(
   db: AppDatabase,
   bookId: string,
@@ -1170,7 +1173,7 @@ export async function generateConvertPreview(
       outPath,
     ];
 
-    await runFfmpeg(args, { signal: opts.signal });
+    await previewFfmpegLimiter.run(() => runFfmpeg(args, { signal: opts.signal }), opts.signal);
     const audioBuffer = Buffer.from(await Bun.file(outPath).arrayBuffer());
     const previewBytes = audioBuffer.byteLength;
     const isStreamCopy = opts.bitrate === 'auto' && allowCopy;
@@ -1448,7 +1451,7 @@ export async function convertBookAudio(
     // Embed full database metadata & cover art into the converted M4B while still in local /tmp
     if (!opts.signal?.aborted) {
       try {
-        const relMap = loadBookRelationsMap(db, [book.id]);
+        const relMap = loadBookRelationsMap(db, [book.id], { includeMediaStats: false });
         const bookRel = relMap.get(book.id);
         const seriesList =
           bookRel && bookRel.seriesList.length > 0
@@ -1644,9 +1647,11 @@ export async function convertBookAudio(
       await rename(stagedDestAbs, destAbsPath);
     }
 
-    // Probe the newly written file for accurate duration/codec/bitrate/chapters
-    const probed = await probeAudioFile(destAbsPath).catch(() => null);
+    // Probe and fingerprint local tempOutPath when available (avoids redundant NAS/SMB reads)
     const finalStat = statSync(destAbsPath);
+    const localInspectPath =
+      existsSync(tempOutPath) && finalStat.size === convertedBytes ? tempOutPath : destAbsPath;
+    const probed = await probeAudioFile(localInspectPath).catch(() => null);
     const finalMtimeMs = Math.trunc(finalStat.mtimeMs);
     const finalDurationSec =
       probed && probed.durationSec > 0 ? probed.durationSec : totalDurationSec;
@@ -1666,7 +1671,7 @@ export async function convertBookAudio(
         ? probed.chapters.map((c) => ({ title: c.title, startSec: c.startSec, endSec: c.endSec }))
         : mergedChapters;
 
-    const finalFingerprint = await computeFileFingerprint(destAbsPath, finalStat.size);
+    const finalFingerprint = await computeFileFingerprint(localInspectPath, finalStat.size);
     const finalCodec = probed?.codec ?? (opts.format === 'm4b' ? 'aac' : 'opus');
     const finalBitrate = probed?.bitrate ?? null;
 

@@ -132,15 +132,21 @@ export function createRoutePreloader(targets: RoutePreloadTargets = DEFAULT_PREL
   };
 
   const schedulePrimaryRoutePreload = (options?: SchedulePreloadOptions): (() => void) => {
+    const conn =
+      typeof navigator !== 'undefined'
+        ? (
+            navigator as Navigator & {
+              connection?: { saveData?: boolean; effectiveType?: string };
+            }
+          ).connection
+        : undefined;
+    if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') {
+      return () => {};
+    }
+
     const run = () => {
       safeCall(targets.library);
-      safeCall(targets.authors);
-      safeCall(targets.browseViews);
       safeCall(targets.bookDetail);
-      safeCall(targets.authorDetail);
-      safeCall(targets.searchResults);
-      safeCall(targets.downloads);
-      safeCall(targets.stats);
     };
 
     const reqIdle =

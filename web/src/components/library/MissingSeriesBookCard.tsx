@@ -133,7 +133,7 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
           {libraryLabel && (
             <div
               title={`Library: ${libraryLabel}`}
-              className="pointer-events-none absolute bottom-2 left-1.5 max-w-[calc(100%-3rem)] truncate rounded-full border border-stone-700/70 bg-stone-950/85 px-2 py-0.5 text-[10px] font-medium text-stone-200 shadow backdrop-blur-sm @[160px]:left-2"
+              className="pointer-events-none absolute bottom-2 left-1.5 max-w-[calc(100%-3rem)] truncate rounded-full border border-stone-700/70 bg-stone-950/90 px-2 py-0.5 text-[10px] font-medium text-stone-200 shadow @[160px]:left-2"
             >
               {libraryLabel}
             </div>

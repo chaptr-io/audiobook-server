@@ -102,7 +102,8 @@ export function computeLibrarySeriesStats(
 
   const relMap = loadBookRelationsMap(
     db,
-    libBooks.map((b) => b.id)
+    libBooks.map((b) => b.id),
+    { includeMediaStats: false }
   );
 
   const buckets = new Map<

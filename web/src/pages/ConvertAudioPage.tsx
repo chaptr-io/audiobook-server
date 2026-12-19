@@ -194,6 +194,9 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
     setPlayingMode(null);
   }, []);
 
+  const previewUrlRef = useRef<string | null>(null);
+  previewUrlRef.current = preview?.convertedUrl ?? null;
+
   const clearPreview = useCallback(() => {
     stopPreviewAudio();
     if (previewAbortRef.current) {
@@ -206,12 +209,17 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
       if (prev) URL.revokeObjectURL(prev.convertedUrl);
       return null;
     });
+    previewUrlRef.current = null;
     setPreviewError(null);
   }, [stopPreviewAudio]);
 
   useEffect(() => {
     return () => {
       if (previewAbortRef.current) previewAbortRef.current.abort();
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current.src = '';
@@ -451,7 +459,9 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
         const trackOffsetSec = Number(res.headers.get('X-Preview-Track-Offset-Sec') || '0') || 0;
         const previewDurationSec = Number(res.headers.get('X-Preview-Duration-Sec') || '30') || 30;
         const blob = await res.blob();
+        if (controller.signal.aborted) return;
         const convertedUrl = URL.createObjectURL(blob);
+        previewUrlRef.current = convertedUrl;
         setPreview({
           bookId: book.id,
           bookTitle: book.title,

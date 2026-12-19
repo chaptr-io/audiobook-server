@@ -44,9 +44,10 @@ describe('Cross-platform visual theme preset parity', () => {
   });
 });
 
-test('H8: every built-in theme block in index.css defines all 10 --theme-* semantic CSS variables', () => {
+test('H8: every built-in theme block in index.css + theme-css-vars.ts defines all 10 --theme-* semantic CSS variables', async () => {
   const { readFileSync } = require('node:fs') as typeof import('node:fs');
   const { resolve } = require('node:path') as typeof import('node:path');
+  const { BUILTIN_THEME_CSS_BLOCKS } = await import('../src/lib/theme-css-vars');
   const css = readFileSync(resolve(import.meta.dir, '../src/index.css'), 'utf8');
   const requiredVars = [
     '--theme-bg:',
@@ -60,9 +61,13 @@ test('H8: every built-in theme block in index.css defines all 10 --theme-* seman
     '--theme-code-bg:',
     '--theme-code-fg:',
   ];
-  const blocks = [...css.matchAll(/html\[data-theme="([^"]+)"\]\s*\{([^}]+)\}/g)];
-  expect(blocks.length).toBeGreaterThanOrEqual(117);
-  for (const [, name, body] of blocks) {
+  const inlineBlocks = [...css.matchAll(/html\[data-theme="([^"]+)"\]\s*\{([^}]+)\}/g)].map(
+    ([, name, body]) => [name, body] as const
+  );
+  const lazyBlocks = Object.entries(BUILTIN_THEME_CSS_BLOCKS);
+  const allBlocks = [...inlineBlocks, ...lazyBlocks];
+  expect(allBlocks.length).toBeGreaterThanOrEqual(117);
+  for (const [name, body] of allBlocks) {
     for (const v of requiredVars) {
       expect(body, `Theme ${name} missing ${v}`).toContain(v);
     }

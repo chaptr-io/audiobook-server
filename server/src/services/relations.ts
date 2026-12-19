@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { chunkArray, queryInChunks } from '../lib/sql-chunks';
 import type { AppDatabase } from '../db';
 import {
   authors,
@@ -736,17 +737,19 @@ export function loadPrimaryAudioCodecMap(
   if (bookIds && bookIds.length === 0) return codecMap;
 
   const primaryVersions = bookIds
-    ? db
-        .select({ bookId: bookVersions.bookId, codec: bookVersions.codec })
-        .from(bookVersions)
-        .where(
-          and(
-            inArray(bookVersions.bookId, bookIds),
-            eq(bookVersions.isPrimary, true),
-            isNull(bookVersions.trashedAt)
+    ? queryInChunks(bookIds, (chunk) =>
+        db
+          .select({ bookId: bookVersions.bookId, codec: bookVersions.codec })
+          .from(bookVersions)
+          .where(
+            and(
+              inArray(bookVersions.bookId, chunk),
+              eq(bookVersions.isPrimary, true),
+              isNull(bookVersions.trashedAt)
+            )
           )
-        )
-        .all()
+          .all()
+      )
     : db
         .select({ bookId: bookVersions.bookId, codec: bookVersions.codec })
         .from(bookVersions)
@@ -763,12 +766,14 @@ export function loadPrimaryAudioCodecMap(
   const missingIds = bookIds ? bookIds.filter((id) => !codecMap.has(id)) : null;
   if (missingIds === null || missingIds.length > 0) {
     const fallbackTracks = missingIds
-      ? db
-          .select({ bookId: tracks.bookId, codec: tracks.codec })
-          .from(tracks)
-          .where(and(inArray(tracks.bookId, missingIds), isNull(tracks.missingAt)))
-          .orderBy(asc(tracks.trackIndex))
-          .all()
+      ? queryInChunks(missingIds, (chunk) =>
+          db
+            .select({ bookId: tracks.bookId, codec: tracks.codec })
+            .from(tracks)
+            .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
+            .orderBy(asc(tracks.trackIndex))
+            .all()
+        )
       : db
           .select({ bookId: tracks.bookId, codec: tracks.codec })
           .from(tracks)
@@ -799,6 +804,7 @@ export function loadBookRelationsMap(
   const includeMediaStats = options?.includeMediaStats ?? true;
   const result = new Map<string, BookRelationsDTO>();
   if (bookIds && bookIds.length === 0) return result;
+  const idChunks = bookIds ? chunkArray(bookIds) : null;
 
   const ensure = (bookId: string): BookRelationsDTO => {
     let entry = result.get(bookId);
@@ -816,19 +822,21 @@ export function loadBookRelationsMap(
     return entry;
   };
 
-  const authorRows = bookIds
-    ? db
-        .select({
-          bookId: bookAuthors.bookId,
-          id: authors.id,
-          name: authors.name,
-          position: bookAuthors.position,
-        })
-        .from(bookAuthors)
-        .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
-        .where(inArray(bookAuthors.bookId, bookIds))
-        .orderBy(asc(bookAuthors.position))
-        .all()
+  const authorRows = idChunks
+    ? idChunks.flatMap((chunk) =>
+        db
+          .select({
+            bookId: bookAuthors.bookId,
+            id: authors.id,
+            name: authors.name,
+            position: bookAuthors.position,
+          })
+          .from(bookAuthors)
+          .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
+          .where(inArray(bookAuthors.bookId, chunk))
+          .orderBy(asc(bookAuthors.position))
+          .all()
+      )
     : db
         .select({
           bookId: bookAuthors.bookId,
@@ -845,19 +853,21 @@ export function loadBookRelationsMap(
     ensure(r.bookId).authors.push({ id: r.id, name: r.name });
   }
 
-  const narratorRows = bookIds
-    ? db
-        .select({
-          bookId: bookNarrators.bookId,
-          id: narrators.id,
-          name: narrators.name,
-          position: bookNarrators.position,
-        })
-        .from(bookNarrators)
-        .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
-        .where(inArray(bookNarrators.bookId, bookIds))
-        .orderBy(asc(bookNarrators.position))
-        .all()
+  const narratorRows = idChunks
+    ? idChunks.flatMap((chunk) =>
+        db
+          .select({
+            bookId: bookNarrators.bookId,
+            id: narrators.id,
+            name: narrators.name,
+            position: bookNarrators.position,
+          })
+          .from(bookNarrators)
+          .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
+          .where(inArray(bookNarrators.bookId, chunk))
+          .orderBy(asc(bookNarrators.position))
+          .all()
+      )
     : db
         .select({
           bookId: bookNarrators.bookId,
@@ -874,20 +884,22 @@ export function loadBookRelationsMap(
     ensure(r.bookId).narrators.push({ id: r.id, name: r.name });
   }
 
-  const seriesRows = bookIds
-    ? db
-        .select({
-          bookId: bookSeries.bookId,
-          id: series.id,
-          name: series.name,
-          sequence: bookSeries.sequence,
-          position: bookSeries.position,
-        })
-        .from(bookSeries)
-        .innerJoin(series, eq(bookSeries.seriesId, series.id))
-        .where(inArray(bookSeries.bookId, bookIds))
-        .orderBy(asc(bookSeries.position))
-        .all()
+  const seriesRows = idChunks
+    ? idChunks.flatMap((chunk) =>
+        db
+          .select({
+            bookId: bookSeries.bookId,
+            id: series.id,
+            name: series.name,
+            sequence: bookSeries.sequence,
+            position: bookSeries.position,
+          })
+          .from(bookSeries)
+          .innerJoin(series, eq(bookSeries.seriesId, series.id))
+          .where(inArray(bookSeries.bookId, chunk))
+          .orderBy(asc(bookSeries.position))
+          .all()
+      )
     : db
         .select({
           bookId: bookSeries.bookId,
@@ -913,17 +925,19 @@ export function loadBookRelationsMap(
     isNull(tracks.versionId),
     and(eq(bookVersions.isPrimary, true), isNull(bookVersions.trashedAt))
   );
-  const sizeRows = bookIds
-    ? db
-        .select({
-          bookId: tracks.bookId,
-          totalSize: sql<number>`coalesce(sum(${tracks.sizeBytes}), 0)`,
-        })
-        .from(tracks)
-        .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
-        .where(and(inArray(tracks.bookId, bookIds), isNull(tracks.missingAt), primaryTrackCond))
-        .groupBy(tracks.bookId)
-        .all()
+  const sizeRows = idChunks
+    ? idChunks.flatMap((chunk) =>
+        db
+          .select({
+            bookId: tracks.bookId,
+            totalSize: sql<number>`coalesce(sum(${tracks.sizeBytes}), 0)`,
+          })
+          .from(tracks)
+          .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
+          .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt), primaryTrackCond))
+          .groupBy(tracks.bookId)
+          .all()
+      )
     : db
         .select({
           bookId: tracks.bookId,
@@ -939,16 +953,18 @@ export function loadBookRelationsMap(
     ensure(r.bookId).sizeBytes = Math.max(0, Math.round(Number(r.totalSize) || 0));
   }
 
-  const chapterRows = bookIds
-    ? db
-        .select({
-          bookId: chapters.bookId,
-          chapterCount: sql<number>`count(*)`,
-        })
-        .from(chapters)
-        .where(inArray(chapters.bookId, bookIds))
-        .groupBy(chapters.bookId)
-        .all()
+  const chapterRows = idChunks
+    ? idChunks.flatMap((chunk) =>
+        db
+          .select({
+            bookId: chapters.bookId,
+            chapterCount: sql<number>`count(*)`,
+          })
+          .from(chapters)
+          .where(inArray(chapters.bookId, chunk))
+          .groupBy(chapters.bookId)
+          .all()
+      )
     : db
         .select({
           bookId: chapters.bookId,
@@ -962,9 +978,18 @@ export function loadBookRelationsMap(
     ensure(r.bookId).chapterCount = Math.max(0, Math.round(Number(r.chapterCount) || 0));
   }
 
-  const codecMap = loadPrimaryAudioCodecMap(db, bookIds);
-  for (const [bookId, codec] of codecMap) {
-    ensure(bookId).audioCodec = codec;
+  if (idChunks) {
+    for (const chunk of idChunks) {
+      const codecMap = loadPrimaryAudioCodecMap(db, chunk);
+      for (const [bookId, codec] of codecMap) {
+        ensure(bookId).audioCodec = codec;
+      }
+    }
+  } else {
+    const codecMap = loadPrimaryAudioCodecMap(db);
+    for (const [bookId, codec] of codecMap) {
+      ensure(bookId).audioCodec = codec;
+    }
   }
 
   return result;
@@ -986,7 +1011,7 @@ export function refreshBookSummaries(
   history: RefreshBookSummariesHistoryOptions | false = {}
 ): void {
   if (affectedBookIds.length === 0) return;
-  const relMap = loadBookRelationsMap(db, affectedBookIds);
+  const relMap = loadBookRelationsMap(db, affectedBookIds, { includeMediaStats: false });
   const existingBooks =
     history !== false
       ? new Map(
@@ -1046,14 +1071,37 @@ export function refreshBookSummaries(
  * for any existing books scanned prior to migration 0001.
  */
 export function backfillBookRelations(db: AppDatabase, sqlite: Database): void {
-  const allBooks = db.select().from(books).where(isNull(books.missingAt)).all();
-  if (allBooks.length === 0) return;
+  const needyBooks = db
+    .select({
+      id: books.id,
+      author: books.author,
+      narrator: books.narrator,
+      series: books.series,
+      seriesIndex: books.seriesIndex,
+    })
+    .from(books)
+    .where(
+      and(
+        isNull(books.missingAt),
+        or(
+          sql`(${books.author} IS NOT NULL AND ${books.author} != '' AND NOT EXISTS (SELECT 1 FROM book_authors WHERE book_id = ${books.id}))`,
+          sql`(${books.narrator} IS NOT NULL AND ${books.narrator} != '' AND NOT EXISTS (SELECT 1 FROM book_narrators WHERE book_id = ${books.id}))`,
+          sql`(${books.series} IS NOT NULL AND ${books.series} != '' AND NOT EXISTS (SELECT 1 FROM book_series WHERE book_id = ${books.id}))`
+        )
+      )
+    )
+    .all();
+  if (needyBooks.length === 0) return;
 
-  const relMap = loadBookRelationsMap(db);
+  const relMap = loadBookRelationsMap(
+    db,
+    needyBooks.map((b) => b.id),
+    { includeMediaStats: false }
+  );
   const nowIso = new Date().toISOString();
 
   const tx = sqlite.transaction(() => {
-    for (const b of allBooks) {
+    for (const b of needyBooks) {
       const existing = relMap.get(b.id);
       const needsAuthor = Boolean(b.author) && (!existing || existing.authors.length === 0);
       const needsNarrator = Boolean(b.narrator) && (!existing || existing.narrators.length === 0);
@@ -1261,11 +1309,15 @@ export function dedupeTypographicEntities(
 
         let bio = winner.bio;
         let imagePath = winner.imagePath;
+        let imageHash = winner.imageHash;
 
         for (const loser of group.slice(1)) {
           mergedAuthors++;
           if (!bio && loser.bio) bio = loser.bio;
-          if (!imagePath && loser.imagePath) imagePath = loser.imagePath;
+          if (!imagePath && loser.imagePath) {
+            imagePath = loser.imagePath;
+            imageHash = loser.imageHash;
+          }
 
           const loserLinks = db
             .select()
@@ -1296,6 +1348,7 @@ export function dedupeTypographicEntities(
             nameLower: normLower,
             bio,
             imagePath,
+            imageHash,
             updatedAt: nowIso,
           })
           .where(eq(authors.id, winner.id))

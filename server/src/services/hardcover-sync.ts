@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
@@ -228,18 +228,32 @@ export class HardcoverSyncService {
     return { client, settings };
   }
 
+  getUserSyncConfig(userId: string): {
+    hasToken: boolean;
+    enabled: boolean;
+    minProgressPercent: number;
+  } {
+    const row = this.getSettingsRow(userId);
+    return {
+      hasToken: Boolean(row?.encryptedToken),
+      enabled: Boolean(row?.enabled),
+      minProgressPercent: row?.minProgressPercent ?? DEFAULT_MIN_PROGRESS_PERCENT,
+    };
+  }
+
   getSettings(userId: string): SerializedHardcoverSettings {
     const row = this.getSettingsRow(userId);
-    const mappings = this.db
+    const counts = this.db
       .select({
-        lastSyncedAt: userHardcoverBooks.lastSyncedAt,
+        matchedBooksCount: sql<number>`count(*)`,
+        syncedBooksCount: sql<number>`coalesce(sum(case when ${userHardcoverBooks.lastSyncedAt} is not null then 1 else 0 end), 0)`,
       })
       .from(userHardcoverBooks)
       .where(eq(userHardcoverBooks.userId, userId))
-      .all();
+      .get();
 
-    const matchedBooksCount = mappings.length;
-    const syncedBooksCount = mappings.filter((m) => Boolean(m.lastSyncedAt)).length;
+    const matchedBooksCount = Number(counts?.matchedBooksCount ?? 0);
+    const syncedBooksCount = Number(counts?.syncedBooksCount ?? 0);
 
     return {
       hasToken: Boolean(row?.encryptedToken),

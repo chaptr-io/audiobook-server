@@ -156,15 +156,18 @@ describe('themes', () => {
     expect(normalizeVisualTheme('invalid', 'midnight-blue')).toBe('midnight-blue');
   });
 
-  it('keeps theme-init.js and index.css in sync with all built-in visual themes', () => {
+  it('keeps theme-init.js and index.css + theme-css-vars.ts in sync with all built-in visual themes', async () => {
     const webRoot = join(import.meta.dir, '..');
     const themeInit = readFileSync(join(webRoot, 'public', 'theme-init.js'), 'utf8');
     const indexCss = readFileSync(join(webRoot, 'src', 'index.css'), 'utf8');
+    const { BUILTIN_THEME_CSS_BLOCKS } = await import('../src/lib/theme-css-vars');
 
     for (const preset of VISUAL_THEMES) {
       expect(themeInit).toContain(`'${preset.id}':`);
       if (preset.id !== 'warm-stone') {
-        expect(indexCss).toContain(`html[data-theme="${preset.id}"]`);
+        const inIndexCss = indexCss.includes(`html[data-theme="${preset.id}"]`);
+        const inLazyBlocks = typeof BUILTIN_THEME_CSS_BLOCKS[preset.id] === 'string';
+        expect(inIndexCss || inLazyBlocks).toBe(true);
       }
     }
   });

@@ -7,6 +7,24 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.50.2',
+    date: '2026-12-19',
+    title: 'Phase 3 Performance Polish',
+    changes: [
+      'Server & DB: SQL pagination for Continue Listening, ID-only FTS projection, shared SQL chunking, async hot-path filesystem calls, bounded subprocess concurrency, ABS compat SQL queries, and daily session/collage/PRAGMA optimize maintenance',
+      'Web: Incremental virtualizer offsets with explicit row gaps, ConvertAudioPage Blob URL leak fix, split PageAmbient/HeaderBack contexts, rAF-coalesced scroll listeners, card backdrop-blur removal, and O(log N) chapter lookup',
+    ],
+  },
+  {
+    version: '1.50.1',
+    date: '2026-12-19',
+    title: 'Core architecture & startup performance',
+    changes: [
+      'Split LibraryPage, HomePage, CustomizeHomeModal, and 114 built-in theme CSS blocks out of initial load (-31% entry JS, -35% gzipped CSS)',
+      'Added per-book DownloadsContext subscriptions, released idle MobileNowPlayingSheet GPU layers, trimmed SW precache to offline-essential chunks, and optimized server sync/browse/index queries',
+    ],
+  },
+  {
     version: '1.50.0',
     date: '2026-12-19',
     title: 'Per-Component Borders',

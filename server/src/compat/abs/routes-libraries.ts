@@ -1,7 +1,8 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { books, libraries, libraryFolders, progress } from '../../db/schema';
 import { canAccessLibrary } from '../../lib/permissions';
+import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDependencies } from '../../types';
 import type { AbsEnv } from './auth';
 import { mapAbsLibrary, mapAbsLibraryItem, parseJsonStringArray, toUnixMs } from './mappers';
@@ -288,37 +289,49 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
     }
 
     const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') ?? 10)));
-    const libBooks = filterAccessibleBooks(
-      auth,
-      deps.db
-        .select()
-        .from(books)
-        .where(and(eq(books.libraryId, libId), isNull(books.trashedAt)))
-        .all()
-    );
+    const accessibleBookConds = [
+      eq(books.libraryId, libId),
+      isNull(books.trashedAt),
+      isNull(books.missingAt),
+      ...(auth.permissions.canAccessExplicit ? [] : [eq(books.explicit, false)]),
+    ];
 
-    const progRows = deps.db.select().from(progress).where(eq(progress.userId, auth.userId)).all();
-    const progByBook = new Map(progRows.map((p) => [p.bookId, p]));
-
-    const continueListeningBooks = libBooks
-      .filter((b) => {
-        const p = progByBook.get(b.id);
-        return p && !p.isFinished && p.positionSec > 0;
-      })
-      .sort(
-        (a, b) =>
-          toUnixMs(progByBook.get(b.id)?.serverUpdatedAt) -
-          toUnixMs(progByBook.get(a.id)?.serverUpdatedAt)
+    const continueListeningBooks = deps.db
+      .select({ book: books })
+      .from(books)
+      .innerJoin(progress, eq(progress.bookId, books.id))
+      .where(
+        and(
+          ...accessibleBookConds,
+          eq(progress.userId, auth.userId),
+          eq(progress.isFinished, false),
+          sql`${progress.positionSec} > 0`
+        )
       )
-      .slice(0, limit);
+      .orderBy(desc(progress.serverUpdatedAt))
+      .limit(limit)
+      .all()
+      .map((r) => r.book);
 
-    const recentlyAddedBooks = [...libBooks]
-      .sort((a, b) => toUnixMs(b.createdAt) - toUnixMs(a.createdAt))
-      .slice(0, limit);
+    const recentlyAddedBooks = deps.db
+      .select()
+      .from(books)
+      .where(and(...accessibleBookConds))
+      .orderBy(desc(books.createdAt))
+      .limit(limit)
+      .all();
 
     const neededIds = Array.from(
       new Set([...continueListeningBooks.map((b) => b.id), ...recentlyAddedBooks.map((b) => b.id)])
     );
+    const progRows = queryInChunks(neededIds, (chunk) =>
+      deps.db
+        .select()
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, chunk)))
+        .all()
+    );
+    const progByBook = new Map(progRows.map((p) => [p.bookId, p]));
     const rels = loadBookRelations(deps, neededIds);
 
     const mapShelfBook = (b: typeof books.$inferSelect) =>

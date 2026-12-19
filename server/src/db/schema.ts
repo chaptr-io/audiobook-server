@@ -403,6 +403,7 @@ export const authors = sqliteTable('authors', {
   nameLower: text('name_lower').notNull().unique(),
   bio: text('bio'),
   imagePath: text('image_path'),
+  imageHash: text('image_hash'),
   audibleMissingCount: integer('audible_missing_count'),
   audibleMissingJson: text('audible_missing_json'),
   audibleCheckedAt: text('audible_checked_at'),
@@ -1047,7 +1048,10 @@ export const batchJobs = sqliteTable(
     retryPayloadJson: text('retry_payload_json'),
     pauseStateJson: text('pause_state_json'),
   },
-  (table) => [index('idx_batch_jobs_started_at').on(table.startedAt)]
+  (table) => [
+    index('idx_batch_jobs_started_at').on(table.startedAt),
+    index('idx_batch_jobs_status_started_at').on(table.status, table.startedAt),
+  ]
 );
 
 export const userDismissedBatchJobs = sqliteTable(
@@ -1064,6 +1068,7 @@ export const userDismissedBatchJobs = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.jobId] }),
     index('idx_user_dismissed_batch_jobs_user_id').on(table.userId),
+    index('idx_user_dismissed_batch_jobs_job_id').on(table.jobId),
   ]
 );
 

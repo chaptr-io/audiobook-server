@@ -29,7 +29,11 @@ import { buildTitleAuthorKey, normalizeAsinKey, normalizeIsbnKey } from '../lib/
 import { generateId } from '../lib/crypto';
 import type { AppDependencies } from '../types';
 import { loadBookRelationsMap, syncBookRelations } from './relations';
-import { inspectLocalAuthorImage, inspectLocalBookCover } from './user-data-sync-assets';
+import {
+  inspectLocalAuthorImage,
+  inspectLocalBookCover,
+  type SyncAssetFileInfo,
+} from './user-data-sync-assets';
 import type {
   CategorySyncStats,
   NeededAuthorImageTransfer,
@@ -157,10 +161,21 @@ export interface ExportExtendedContext {
   trashedBookIds: ReadonlySet<string>;
   referencedBookIds: Set<string>;
   exported: UserDataExportV1;
+  preinspectedBookCovers?: ReadonlyMap<string, SyncAssetFileInfo | null>;
+  preinspectedAuthorImages?: ReadonlyMap<string, SyncAssetFileInfo | null>;
 }
 
 export function exportExtendedCategories(ctx: ExportExtendedContext): void {
-  const { deps, userId, categorySet, trashedBookIds, referencedBookIds, exported } = ctx;
+  const {
+    deps,
+    userId,
+    categorySet,
+    trashedBookIds,
+    referencedBookIds,
+    exported,
+    preinspectedBookCovers,
+    preinspectedAuthorImages,
+  } = ctx;
 
   // 1. Archived Progress & Bookmarks
   if (categorySet.has('archivedUserData')) {
@@ -432,7 +447,7 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
   // 6. Book Metadata & Match Status
   if (categorySet.has('bookMetadata')) {
     const bookIds = activeBooks.map((b) => b.id);
-    const relMap = loadBookRelationsMap(deps.db, bookIds);
+    const relMap = loadBookRelationsMap(deps.db, bookIds, { includeMediaStats: false });
     const out: PortableBookMetadata[] = [];
     for (const b of activeBooks) {
       referencedBookIds.add(b.id);
@@ -555,12 +570,9 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
     const out: PortableBookCoverManifest[] = [];
     for (const b of activeBooks) {
       if (!b.coverPath) continue;
-      const info = inspectLocalBookCover(
-        deps.config.coversDir,
-        b.coverPath,
-        b.coverHash,
-        b.coverMime
-      );
+      const info = preinspectedBookCovers?.has(b.id)
+        ? (preinspectedBookCovers.get(b.id) ?? null)
+        : inspectLocalBookCover(deps.config.coversDir, b.coverPath, b.coverHash, b.coverMime);
       if (!info) continue;
       referencedBookIds.add(b.id);
       out.push({
@@ -581,7 +593,9 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
     const exportedAuthors: PortableAuthorProfile[] = [];
     for (const a of authorRows) {
       const imgInfo = a.imagePath
-        ? inspectLocalAuthorImage(deps.config.coversDir, a.imagePath)
+        ? preinspectedAuthorImages?.has(a.id)
+          ? (preinspectedAuthorImages.get(a.id) ?? null)
+          : inspectLocalAuthorImage(deps.config.coversDir, a.imagePath, a.imageHash)
         : null;
       if (a.bio || imgInfo) {
         exportedAuthors.push({
@@ -703,6 +717,8 @@ export interface ImportExtendedContext {
   pushChange: (item: UserDataSyncChangeItem) => void;
   neededBookCovers: NeededBookCoverTransfer[];
   neededAuthorImages: NeededAuthorImageTransfer[];
+  preinspectedBookCovers?: ReadonlyMap<string, SyncAssetFileInfo | null>;
+  preinspectedAuthorImages?: ReadonlyMap<string, SyncAssetFileInfo | null>;
 }
 
 export function importExtendedCategories(ctx: ImportExtendedContext): void {
@@ -721,6 +737,8 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
     pushChange,
     neededBookCovers,
     neededAuthorImages,
+    preinspectedBookCovers,
+    preinspectedAuthorImages,
   } = ctx;
 
   // 8. Archived User Data (per-user)
@@ -1280,7 +1298,9 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
       }
     }
     const authorRelMap =
-      authorBookIds.size > 0 ? loadBookRelationsMap(deps.db, Array.from(authorBookIds)) : new Map();
+      authorBookIds.size > 0
+        ? loadBookRelationsMap(deps.db, Array.from(authorBookIds), { includeMediaStats: false })
+        : new Map();
 
     for (const srcAuthor of snapshot.missingAndUpcoming.authors) {
       const target = authorByNameLower.get(srcAuthor.nameLower);
@@ -1678,7 +1698,7 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
   // 13. Book Metadata & Match Status
   if (categorySet.has('bookMetadata') && snapshot.bookMetadata) {
     const targetIds = Array.from(targetBookRowById.keys());
-    const targetRelMap = loadBookRelationsMap(deps.db, targetIds);
+    const targetRelMap = loadBookRelationsMap(deps.db, targetIds, { includeMediaStats: false });
 
     for (const entry of snapshot.bookMetadata) {
       const matched = bookMap.get(entry.bookKey);
@@ -1952,12 +1972,14 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
       }
 
       const localInfo = target.coverPath
-        ? inspectLocalBookCover(
-            deps.config.coversDir,
-            target.coverPath,
-            target.coverHash,
-            target.coverMime
-          )
+        ? preinspectedBookCovers?.has(target.id)
+          ? (preinspectedBookCovers.get(target.id) ?? null)
+          : inspectLocalBookCover(
+              deps.config.coversDir,
+              target.coverPath,
+              target.coverHash,
+              target.coverMime
+            )
         : null;
 
       if (localInfo && localInfo.hash === entry.coverHash) {
@@ -2041,7 +2063,9 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
 
       if (srcAuthor.imageHash) {
         const localImg = target.imagePath
-          ? inspectLocalAuthorImage(deps.config.coversDir, target.imagePath)
+          ? preinspectedAuthorImages?.has(target.id)
+            ? (preinspectedAuthorImages.get(target.id) ?? null)
+            : inspectLocalAuthorImage(deps.config.coversDir, target.imagePath, target.imageHash)
           : null;
         if (!localImg || localImg.hash !== srcAuthor.imageHash) {
           const srcMtime = srcAuthor.imageMtimeMs ?? 0;

@@ -518,7 +518,14 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       }
     }
 
-    const progressMap = getUserProgressMap(deps, auth.userId);
+    const finishedBookIds = new Set(
+      deps.db
+        .select({ bookId: progress.bookId })
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), eq(progress.isFinished, true)))
+        .all()
+        .map((r) => r.bookId)
+    );
     const byAuthor = new Map<string, AuthorPreviewBook[]>();
     for (const row of links) {
       const list = byAuthor.get(row.authorId) ?? [];
@@ -536,7 +543,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       let totalDurationSec = 0;
       for (const b of authorBooks) {
         totalDurationSec += b.durationSec;
-        if (progressMap.get(b.id)?.isFinished) completedCount++;
+        if (finishedBookIds.has(b.id)) completedCount++;
       }
 
       const previewBooks = selectAuthorPreviewBooks(authorBooks, primarySeriesByBook, 4);
@@ -569,7 +576,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           coverUrl: buildBookCoverUrl(b.id, b.coverPath, b.coverHash, b.updatedAt),
           sequence: primarySeriesByBook.get(b.id)?.sequence ?? null,
           durationSec: b.durationSec,
-          isFinished: progressMap.get(b.id)?.isFinished ?? false,
+          isFinished: finishedBookIds.has(b.id),
         })),
       });
     }
@@ -765,6 +772,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
             nameLower: authors.nameLower,
             bio: authors.bio,
             imagePath: authors.imagePath,
+            imageHash: authors.imageHash,
           })
           .from(authors)
           .where(eq(authors.id, item.author.id))
@@ -808,6 +816,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
             name: authors.name,
             bio: authors.bio,
             imagePath: authors.imagePath,
+            imageHash: authors.imageHash,
           })
           .from(authors)
           .where(eq(authors.nameLower, targetLower))
@@ -856,18 +865,25 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
           const nextBio = existingTarget.bio?.trim() ? existingTarget.bio : current.bio;
           let nextImagePath = existingTarget.imagePath;
+          let nextImageHash = existingTarget.imageHash;
           if (!nextImagePath && current.imagePath) {
             nextImagePath = current.imagePath;
+            nextImageHash = current.imageHash;
           } else if (current.imagePath && current.imagePath !== nextImagePath) {
             unusedImagePaths.push(current.imagePath);
           }
 
-          if (nextBio !== existingTarget.bio || nextImagePath !== existingTarget.imagePath) {
+          if (
+            nextBio !== existingTarget.bio ||
+            nextImagePath !== existingTarget.imagePath ||
+            nextImageHash !== existingTarget.imageHash
+          ) {
             deps.db
               .update(authors)
               .set({
                 bio: nextBio,
                 imagePath: nextImagePath,
+                imageHash: nextImageHash,
                 updatedAt: nowIso,
               })
               .where(eq(authors.id, existingTarget.id))

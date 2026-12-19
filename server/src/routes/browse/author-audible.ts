@@ -415,18 +415,21 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     }
 
     let nextImagePath = existing.imagePath;
+    let nextImageHash = existing.imageHash;
     let imageUpdated = false;
     let imageError: string | null = null;
 
     if (body.imageUrl) {
       try {
         const downloaded = await fetchRemoteImage(body.imageUrl, deps.fetchFn);
-        nextImagePath = await saveAuthorPortraitBytes(
+        const saved = await saveAuthorPortraitBytes(
           deps.config.coversDir,
           existing.id,
           downloaded.bytes,
           downloaded.ext
         );
+        nextImagePath = saved.relImagePath;
+        nextImageHash = saved.imageHash;
         imageUpdated = true;
       } catch (err) {
         imageError = err instanceof Error ? err.message : 'Failed to download author portrait';
@@ -445,6 +448,7 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
           nameLower: nextLower,
           bio: nextBio,
           imagePath: nextImagePath,
+          imageHash: nextImageHash,
           updatedAt: nowIso,
         })
         .where(eq(authors.id, id))

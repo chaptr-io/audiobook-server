@@ -126,7 +126,7 @@ internal fun resolveNativeChromeGlassTokens(
 
     val sheenScale = (style.headerGlassSheen / 100f).coerceIn(0f, 1.5f)
     val barOpacity = if (theme.isLight) {
-        ((style.headerGlassOpacity + 34) / 100f).coerceIn(0.32f, 0.96f)
+        ((style.headerGlassOpacity + 44) / 100f).coerceIn(0.32f, 0.96f)
     } else {
         ((style.headerGlassOpacity + 42) / 100f).coerceIn(0.32f, 0.96f)
     }
@@ -136,20 +136,22 @@ internal fun resolveNativeChromeGlassTokens(
         lerp(theme.bg, theme.surface, 0.16f)
     }
     val topBorderAlpha = (
-        ((style.headerGlassBorder + 6) / 100f).coerceIn(0f, 1f) *
+        ((style.headerGlassBorder + 6) / 100f).coerceIn(0f, 1f) * 0.65f *
             if (theme.isLight) 0.95f else 0.45f
         ).coerceIn(0f, 1f)
     val sheenTopAlpha = (
-        (if (theme.isLight) 0.36f else 0.06f) * sheenScale
+        (if (theme.isLight) 0.40f else 0.06f) * sheenScale
         ).coerceIn(0f, 0.6f)
     val buttonTint = if (theme.isLight) {
         Color.White
     } else {
         lerp(theme.surface, theme.surfaceElevated, 0.14f)
     }
-    val buttonFillAlpha = (style.headerGlassOpacity / 100f).coerceIn(0f, 1f)
+    val buttonFillAlpha = (
+        (style.headerGlassOpacity + if (theme.isLight) 16 else 0) / 100f
+        ).coerceIn(0f, 1f)
     val buttonBorderAlpha = (
-        (style.headerGlassBorder / 100f).coerceIn(0f, 1f) *
+        (style.headerGlassBorder / 100f).coerceIn(0f, 1f) * 0.65f *
             if (theme.isLight) 0.9f else 0.45f
         ).coerceIn(0f, 1f)
     val playSheenAlpha = (
@@ -363,10 +365,7 @@ fun NativeMiniPlayer(
             Modifier
         }
         Column(modifier = Modifier.fillMaxWidth().then(sheenModifier)) {
-            if (glass.isGlass && glass.topBorderColor.alpha > 0f) {
-                HorizontalDivider(color = glass.topBorderColor, thickness = 1.dp)
-            }
-            // Edge-to-edge 2.5dp accent progress bar matching web PlayerBar
+            // Edge-to-edge 2.5dp accent progress bar matching web PlayerBar (acts as the top edge)
             val progressFraction = normalizeMiniProgressFraction(miniScrubber.progressFraction)
             val trackColor = if (glass.isGlass) {
                 theme.muted.copy(alpha = 0.22f)

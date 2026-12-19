@@ -23,10 +23,15 @@ class OfflineSyncStore(
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+    private data class CachedQueue(
+        val file: File,
+        val snapshot: OfflineSyncQueueSnapshot,
+    )
+
     private val fileLock = Any()
     private val flushMutex = Mutex()
-    private var cachedQueueFile: File? = null
-    private var cachedSnapshot: OfflineSyncQueueSnapshot? = null
+    @Volatile
+    private var cachedQueue: CachedQueue? = null
 
     private val _pendingCountFlow = MutableStateFlow(0)
     val pendingCountFlow: StateFlow<Int> = _pendingCountFlow.asStateFlow()
@@ -43,9 +48,8 @@ class OfflineSyncStore(
         synchronized(fileLock) {
             val targetFile = queueFileFor(serverId)
             targetFile.delete()
-            if (cachedQueueFile == targetFile) {
-                cachedQueueFile = null
-                cachedSnapshot = null
+            if (cachedQueue?.file == targetFile) {
+                cachedQueue = null
             }
             if (activeServerIdProvider == null || sanitizeId(activeServerIdProvider.invoke()) == sanitizeId(serverId)) {
                 _pendingCountFlow.value = 0
@@ -55,8 +59,7 @@ class OfflineSyncStore(
 
     fun refreshPendingCount(): Int {
         synchronized(fileLock) {
-            cachedQueueFile = null
-            cachedSnapshot = null
+            cachedQueue = null
         }
         val count = computePendingCount()
         _pendingCountFlow.value = count
@@ -90,11 +93,15 @@ class OfflineSyncStore(
             snap.pendingBookmarks.size
 
     private fun readSnapshot(serverId: String? = activeServerIdProvider?.invoke()): OfflineSyncQueueSnapshot {
+        val queueFile = queueFileFor(serverId)
+        val fastCached = cachedQueue
+        if (fastCached != null && fastCached.file == queueFile) {
+            return fastCached.snapshot
+        }
         synchronized(fileLock) {
-            val queueFile = queueFileFor(serverId)
-            val cached = cachedSnapshot
-            if (cached != null && cachedQueueFile == queueFile) {
-                return cached
+            val cached = cachedQueue
+            if (cached != null && cached.file == queueFile) {
+                return cached.snapshot
             }
             val loaded = if (!queueFile.exists()) {
                 OfflineSyncQueueSnapshot()
@@ -104,8 +111,7 @@ class OfflineSyncStore(
                 }.getOrElse { OfflineSyncQueueSnapshot() }
             }
             if (serverId == activeServerIdProvider?.invoke()) {
-                cachedQueueFile = queueFile
-                cachedSnapshot = loaded
+                cachedQueue = CachedQueue(queueFile, loaded)
             }
             return loaded
         }
@@ -116,6 +122,7 @@ class OfflineSyncStore(
         serverId: String? = activeServerIdProvider?.invoke(),
         notifyQueueChanged: Boolean = true,
     ) {
+        var notifyCount = 0
         synchronized(fileLock) {
             val queueFile = queueFileFor(serverId)
             queueFile.parentFile?.mkdirs()
@@ -129,14 +136,16 @@ class OfflineSyncStore(
                 serverId == null ||
                 sanitizeId(activeServerIdProvider.invoke()) == sanitizeId(serverId)
             if (isActive) {
-                cachedQueueFile = queueFile
-                cachedSnapshot = snapshot
+                cachedQueue = CachedQueue(queueFile, snapshot)
                 val count = countItems(snapshot)
                 _pendingCountFlow.value = count
                 if (notifyQueueChanged && count > 0) {
-                    onQueueChanged?.invoke(count)
+                    notifyCount = count
                 }
             }
+        }
+        if (notifyCount > 0) {
+            onQueueChanged?.invoke(notifyCount)
         }
     }
 
@@ -212,6 +221,16 @@ class OfflineSyncStore(
     }
 
     fun getPendingPreferences(): PlayerPreferencesDto? = readSnapshot().pendingPreferences
+
+    /** Lock-free check suitable for UI-thread lifecycle hooks like `onPause()`. */
+    fun hasPendingPreferencesCached(): Boolean {
+        val queueFile = queueFileFor()
+        val cached = cachedQueue
+        if (cached != null && cached.file == queueFile) {
+            return cached.snapshot.pendingPreferences != null
+        }
+        return _pendingCountFlow.value > 0
+    }
 
     fun recordBookmarkOp(op: PendingBookmarkOp) {
         synchronized(fileLock) {

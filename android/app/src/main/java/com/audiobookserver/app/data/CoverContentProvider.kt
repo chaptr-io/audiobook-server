@@ -81,15 +81,18 @@ class CoverContentProvider : ContentProvider() {
         internal const val MAX_CACHE_FILES = 200
         internal const val MAX_CACHE_BYTES = 50L * 1024L * 1024L
 
+        private val bookIdSanitizeRegex = Regex("[^a-zA-Z0-9_-]")
+        private val versionTokenSanitizeRegex = Regex("[^a-zA-Z0-9._-]")
+
         private fun sanitizeBookId(bookId: String): String {
-            val cleaned = bookId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val cleaned = bookId.replace(bookIdSanitizeRegex, "_")
             return cleaned.ifEmpty { "_" }
         }
 
         fun sanitizeVersionToken(raw: String?): String? {
             val trimmed = raw?.trim().orEmpty()
             if (trimmed.isEmpty()) return null
-            val safe = trimmed.replace(Regex("[^a-zA-Z0-9._-]"), "").take(64)
+            val safe = trimmed.replace(versionTokenSanitizeRegex, "").take(64)
             return safe.takeIf { it.isNotEmpty() }
         }
 

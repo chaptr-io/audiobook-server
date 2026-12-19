@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { books, bookVersions, progress, tracks } from '../../db/schema';
@@ -36,7 +35,7 @@ export function registerAbsPublicCoverRoute(router: Hono<AbsEnv>, deps: AppDepen
     }
 
     const fullCoverPath = resolveCoverPath(deps.config.coversDir, book.coverPath);
-    if (!fullCoverPath || !existsSync(fullCoverPath)) {
+    if (!fullCoverPath || !(await Bun.file(fullCoverPath).exists())) {
       return c.json({ error: 'Cover file missing' }, 404);
     }
 
@@ -48,7 +47,7 @@ export function registerAbsPublicCoverRoute(router: Hono<AbsEnv>, deps: AppDepen
         fullCoverPath,
         widthParam <= 200 ? 'small' : 'thumb'
       );
-      if (thumb && existsSync(thumb.path)) {
+      if (thumb && (await Bun.file(thumb.path).exists())) {
         return new Response(Bun.file(thumb.path), {
           status: 200,
           headers: {
@@ -203,7 +202,7 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
 
     const trackRootDir = getTrackRootDir(deps.db, deps.config, row.track);
     const filePath = resolvePathInsideRoot(trackRootDir, row.track.relativePath);
-    if (!filePath || !existsSync(filePath)) {
+    if (!filePath || !(await Bun.file(filePath).exists())) {
       return c.json({ error: 'Audio file not found on disk' }, 404);
     }
 
@@ -259,7 +258,7 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
 
     const trackRootDir = getTrackRootDir(deps.db, deps.config, track);
     const filePath = resolvePathInsideRoot(trackRootDir, track.relativePath);
-    if (!filePath || !existsSync(filePath)) {
+    if (!filePath || !(await Bun.file(filePath).exists())) {
       return c.json({ error: 'Audio file not found on disk' }, 404);
     }
 

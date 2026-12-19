@@ -27,14 +27,13 @@ interface HeaderBackEntry {
   disabled?: boolean;
 }
 
-interface HeaderBackContextValue {
-  activeBack: HeaderBackEntry | null;
+interface HeaderBackActionsContextValue {
   setBackEntry: (id: symbol, entry: HeaderBackEntry | null) => void;
   clearBackEntry: (id: symbol) => void;
 }
 
-const HeaderBackContext = createContext<HeaderBackContextValue>({
-  activeBack: null,
+const HeaderBackStateContext = createContext<HeaderBackEntry | null>(null);
+const HeaderBackActionsContext = createContext<HeaderBackActionsContextValue>({
   setBackEntry: () => {},
   clearBackEntry: () => {},
 });
@@ -91,16 +90,21 @@ export function HeaderBackProvider({ initialBack = null, children }: HeaderBackP
     [recomputeActiveBack]
   );
 
-  const value = useMemo<HeaderBackContextValue>(
+  const actionsValue = useMemo<HeaderBackActionsContextValue>(
     () => ({
-      activeBack,
       setBackEntry,
       clearBackEntry,
     }),
-    [activeBack, setBackEntry, clearBackEntry]
+    [setBackEntry, clearBackEntry]
   );
 
-  return <HeaderBackContext.Provider value={value}>{children}</HeaderBackContext.Provider>;
+  return (
+    <HeaderBackActionsContext.Provider value={actionsValue}>
+      <HeaderBackStateContext.Provider value={activeBack}>
+        {children}
+      </HeaderBackStateContext.Provider>
+    </HeaderBackActionsContext.Provider>
+  );
 }
 
 /**
@@ -108,7 +112,7 @@ export function HeaderBackProvider({ initialBack = null, children }: HeaderBackP
  * Home icon into a Back button while this page is mounted.
  */
 export function useHeaderBackAction(config: HeaderBackConfig | null) {
-  const { setBackEntry, clearBackEntry } = useContext(HeaderBackContext);
+  const { setBackEntry, clearBackEntry } = useContext(HeaderBackActionsContext);
   const entryIdRef = useRef<symbol | null>(null);
   if (entryIdRef.current === null) {
     entryIdRef.current = Symbol('header-back');
@@ -152,5 +156,5 @@ export function useHeaderBackAction(config: HeaderBackConfig | null) {
 }
 
 export function useHeaderBackState(): HeaderBackConfig | null {
-  return useContext(HeaderBackContext).activeBack;
+  return useContext(HeaderBackStateContext);
 }

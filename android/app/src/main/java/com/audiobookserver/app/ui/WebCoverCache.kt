@@ -3,22 +3,24 @@ package com.audiobookserver.app.ui
 import java.io.File
 import java.net.URI
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class WebCoverCache(
     cacheRootDir: File,
 ) {
     private val dir = File(cacheRootDir, "web_cover_cache")
-    private val lock = Any()
+    private val pruneLock = Any()
+    private val originDirCache = ConcurrentHashMap<String, File>()
+    private val estimatedCounts = ConcurrentHashMap<String, AtomicInteger>()
 
     fun readCachedCover(serverUrl: String, requestUrl: String): ByteArray? {
         val key = cacheKey(requestUrl, serverUrl) ?: return null
-        synchronized(lock) {
-            val file = File(originDirFor(serverUrl), key)
-            if (!file.exists() || file.length() <= 0L) return null
-            val bytes = runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
-            runCatching { file.setLastModified(System.currentTimeMillis()) }
-            return bytes
-        }
+        val file = File(originDirFor(serverUrl), key)
+        if (!file.exists() || file.length() <= 0L) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        runCatching { file.setLastModified(System.currentTimeMillis()) }
+        return bytes
     }
 
     fun writeCachedCover(
@@ -29,38 +31,57 @@ class WebCoverCache(
     ) {
         if (bytes.isEmpty() || bytes.size > MAX_COVER_BYTES) return
         val key = cacheKey(requestUrl, serverUrl) ?: return
-        synchronized(lock) {
-            val originDir = originDirFor(serverUrl)
-            originDir.mkdirs()
-            val file = File(originDir, key)
-            if (file.exists() && file.length() == bytes.size.toLong()) {
-                runCatching { file.setLastModified(System.currentTimeMillis()) }
-                return
-            }
-            val tmp = File(originDir, "$key.tmp")
+        val originDir = originDirFor(serverUrl)
+        originDir.mkdirs()
+        val file = File(originDir, key)
+        val existedBefore = file.exists()
+        if (existedBefore && file.length() == bytes.size.toLong()) {
+            runCatching { file.setLastModified(System.currentTimeMillis()) }
+            return
+        }
+        val tmp = File(originDir, "$key.${Thread.currentThread().id}.${System.nanoTime()}.tmp")
+        try {
             tmp.writeBytes(bytes)
             if (!tmp.renameTo(file)) {
                 tmp.copyTo(file, overwrite = true)
                 tmp.delete()
             }
-            pruneLocked(originDir, maxFiles)
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
         }
-    }
-
-    fun clear(serverUrl: String? = null) {
-        synchronized(lock) {
-            if (serverUrl == null) {
-                dir.deleteRecursively()
-            } else {
-                originDirFor(serverUrl).deleteRecursively()
+        val counter = estimatedCounts.computeIfAbsent(originDir.name) {
+            AtomicInteger(originDir.listFiles { f -> f.isFile && !f.name.endsWith(".tmp") }?.size ?: 0)
+        }
+        val est = if (existedBefore) counter.get() else counter.incrementAndGet()
+        if (maxFiles >= 0 && est > maxFiles) {
+            synchronized(pruneLock) {
+                pruneLocked(originDir, maxFiles, counter)
             }
         }
     }
 
-    private fun pruneLocked(originDir: File, maxFiles: Int) {
+    fun clear(serverUrl: String? = null) {
+        synchronized(pruneLock) {
+            if (serverUrl == null) {
+                dir.deleteRecursively()
+                originDirCache.clear()
+                estimatedCounts.clear()
+            } else {
+                val originDir = originDirFor(serverUrl)
+                originDir.deleteRecursively()
+                estimatedCounts.remove(originDir.name)
+            }
+        }
+    }
+
+    private fun pruneLocked(originDir: File, maxFiles: Int, counter: AtomicInteger) {
         if (maxFiles < 0) return
         val files = originDir.listFiles { f -> f.isFile && !f.name.endsWith(".tmp") } ?: return
-        if (files.size <= maxFiles) return
+        if (files.size <= maxFiles) {
+            counter.set(files.size)
+            return
+        }
         val toDelete = files.size - maxFiles
         var deleted = 0
         for (candidate in files.sortedBy { it.lastModified() }) {
@@ -69,11 +90,14 @@ class WebCoverCache(
                 deleted++
             }
         }
+        counter.set((files.size - deleted).coerceAtLeast(0))
     }
 
     private fun originDirFor(serverUrl: String): File {
-        val originKey = normalizeOriginKey(serverUrl)
-        return File(dir, sha256Hex(originKey.toByteArray(Charsets.UTF_8)))
+        return originDirCache.computeIfAbsent(serverUrl) { url ->
+            val originKey = normalizeOriginKey(url)
+            File(dir, sha256Hex(originKey.toByteArray(Charsets.UTF_8)))
+        }
     }
 
     companion object {

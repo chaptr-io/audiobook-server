@@ -7,6 +7,7 @@ import { books } from './db/schema';
 import { DEFAULT_ANDROID_APK_MOUNT_DIR } from './lib/android-apk';
 import { warmCoverPalettes } from './lib/cover-palette';
 import { warmCoverThumbnails } from './lib/cover-thumbs';
+import { queryInChunks } from './lib/sql-chunks';
 import { AndroidApkWatcher } from './services/android-apk-watcher';
 import { applyPendingRestoreIfPresent } from './services/backup';
 import { BatchJobManager } from './services/batch-jobs';
@@ -14,6 +15,7 @@ import { MetadataEmbedder } from './services/embedder';
 import { EventBus } from './services/events';
 import { HardcoverSyncService } from './services/hardcover-sync';
 import { ensureDefaultLibrary } from './services/libraries';
+import { runDailyMaintenance } from './services/maintenance';
 import { backfillBookRelations, dedupeTypographicEntities } from './services/relations';
 import { LibraryScanner } from './services/scanner';
 import { TaskScheduler } from './services/scheduler';
@@ -82,12 +84,13 @@ const thumbWarmController = new AbortController();
 const warmBookCoversByIds = (bookIds: string[]) => {
   if (bookIds.length === 0) return;
   try {
-    const rows = conn.db
-      .select({ id: books.id, coverPath: books.coverPath })
-      .from(books)
-      .where(inArray(books.id, bookIds))
-      .all()
-      .filter((row): row is { id: string; coverPath: string } => Boolean(row.coverPath));
+    const rows = queryInChunks(bookIds, (chunk) =>
+      conn.db
+        .select({ id: books.id, coverPath: books.coverPath })
+        .from(books)
+        .where(inArray(books.id, chunk))
+        .all()
+    ).filter((row): row is { id: string; coverPath: string } => Boolean(row.coverPath));
     if (rows.length === 0) return;
     void warmCoverThumbnails(
       config.coversDir,
@@ -117,6 +120,19 @@ const apkWatcher = new AndroidApkWatcher(config.ANDROID_APK_PATH, events, {
 apkWatcher.start();
 deps.scheduler.start();
 deps.userRemoteSync.start();
+
+const DAILY_MAINTENANCE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const dailyMaintenanceTimer = setInterval(() => {
+  if (shuttingDown) return;
+  void runDailyMaintenance({
+    db: conn.db,
+    sqlite: conn.sqlite,
+    coversDir: config.coversDir,
+  }).catch((err) => {
+    console.error('[server] Daily maintenance failed:', err);
+  });
+}, DAILY_MAINTENANCE_INTERVAL_MS);
+dailyMaintenanceTimer.unref?.();
 
 const server = Bun.serve({
   port: config.PORT,
@@ -188,6 +204,7 @@ const shutdown = async (signal: string) => {
   shuttingDown = true;
   console.log(`[server] Received ${signal}; starting graceful shutdown...`);
   clearTimeout(thumbWarmTimer);
+  clearInterval(dailyMaintenanceTimer);
   thumbWarmController.abort();
   deps.scheduler?.stop();
   deps.userRemoteSync?.stop();

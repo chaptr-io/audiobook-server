@@ -301,7 +301,7 @@ export function resolveOrganizedSingleTrackFilename(
   const libConfig = parseLibraryOrganizationConfig(lib.organizationConfigJson);
   if (!libConfig.renameAudioFiles) return null;
 
-  const relMap = loadBookRelationsMap(db, [book.id]);
+  const relMap = loadBookRelationsMap(db, [book.id], { includeMediaStats: false });
   const rel = relMap.get(book.id);
   const primarySeriesName =
     rel && rel.seriesList.length > 0 ? rel.seriesList[0]!.name : book.series;
@@ -366,7 +366,10 @@ export function evaluateBooksOrganizationStatus(
   const missingRelIds = preloadedRelMap
     ? eligibleIds.filter((id) => !preloadedRelMap.has(id))
     : eligibleIds;
-  const loadedRelMap = missingRelIds.length > 0 ? loadBookRelationsMap(db, missingRelIds) : null;
+  const loadedRelMap =
+    missingRelIds.length > 0
+      ? loadBookRelationsMap(db, missingRelIds, { includeMediaStats: false })
+      : null;
 
   const seriesKeysByLibId = new Map<string, Set<string>>();
   for (const book of eligibleBooks) {
@@ -629,7 +632,7 @@ export async function planOrganization(
 
   // Load relations and active tracks for all target books
   const targetBookIds = targetBooks.map((b) => b.id);
-  const relMap = loadBookRelationsMap(db, targetBookIds);
+  const relMap = loadBookRelationsMap(db, targetBookIds, { includeMediaStats: false });
   const nonPrimaryVersionIds = getNonPrimaryVersionIds(db);
   const allTargetTracks = db
     .select()

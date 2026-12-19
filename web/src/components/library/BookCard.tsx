@@ -1,7 +1,7 @@
 import { Check, CheckCircle2, HardDriveDownload } from 'lucide-react';
 import { type MouseEvent, memo, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { useDownloadsOptional } from '../../context/DownloadsContext';
+import { useIsBookDownloaded } from '../../context/DownloadsContext';
 import { prefetchBookDetail, scheduleBookDetailPrefetch } from '../../lib/book-prefetch';
 import { getBookOverallPositionSec, isBookFinished, isBookInProgress } from '../../lib/progress';
 import { useLongPress } from '../../lib/useLongPress';
@@ -77,8 +77,7 @@ export const BookCard = memo(function BookCard({
   const resolvedSequence =
     sequenceBadge !== undefined ? sequenceBadge : getBookSeriesSequence(book);
   const resolvedSubtitle = subtitle !== undefined ? subtitle : book.author;
-  const downloads = useDownloadsOptional();
-  const isDownloaded = downloads?.isDownloaded(book.id) ?? false;
+  const isDownloaded = useIsBookDownloaded(book.id);
   const isFinished = isBookFinished(book);
   const hasStarted = isBookInProgress(book);
   const rawPct = isFinished
@@ -218,7 +217,7 @@ export const BookCard = memo(function BookCard({
                     ? `Library: ${libraryLabel} · Downloaded on this device`
                     : `Library: ${libraryLabel}`
                 }
-                className="flex max-w-full items-center gap-1 rounded-full border border-stone-700/70 bg-stone-950/85 px-2 py-0.5 text-[10px] font-medium text-stone-200 shadow backdrop-blur-sm"
+                className="flex max-w-full items-center gap-1 rounded-full border border-stone-700/70 bg-stone-950/90 px-2 py-0.5 text-[10px] font-medium text-stone-200 shadow"
               >
                 <span className="min-w-0 truncate">{libraryLabel}</span>
                 {isDownloaded && (

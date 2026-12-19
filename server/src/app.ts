@@ -1,4 +1,5 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
@@ -285,7 +286,7 @@ export function createApp(deps: AppDependencies) {
   const webDistDir = deps.config.WEB_DIST_DIR ? resolve(deps.config.WEB_DIST_DIR) : null;
   const webIndexPath = webDistDir ? join(webDistDir, 'index.html') : null;
   if (webDistDir && webIndexPath && existsSync(webIndexPath)) {
-    app.get('*', (c, next) => {
+    app.get('*', async (c, next) => {
       const reqPath = c.req.path;
       if (
         reqPath.startsWith('/api/') ||
@@ -300,9 +301,9 @@ export function createApp(deps: AppDependencies) {
       const relPath = reqPath.replace(/^\/+/, '');
       if (relPath) {
         const candidate = resolvePathInsideRoot(webDistDir, relPath, { strict: true });
-        if (candidate && existsSync(candidate)) {
+        if (candidate) {
           try {
-            if (statSync(candidate).isFile()) {
+            if ((await stat(candidate)).isFile()) {
               const file = Bun.file(candidate);
               const headers: Record<string, string> = {
                 'Content-Type': file.type || 'application/octet-stream',

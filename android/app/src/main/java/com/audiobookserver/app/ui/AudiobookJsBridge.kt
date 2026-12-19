@@ -682,6 +682,23 @@ class AudiobookJsBridge(
         }
     }
 
+    fun pushDownloadProgress(
+        update: com.audiobookserver.app.data.DownloadProgressUpdateDto,
+        onUnsupportedFallback: (() -> Unit)? = null,
+    ) {
+        val wv = webViewProvider() ?: return
+        val payload = json.encodeToString(update)
+        wv.post {
+            wv.evaluateJavascript(
+                "(typeof window.__onAudiobookNativeDownloadProgress==='function'&&(window.__onAudiobookNativeDownloadProgress($payload),true))",
+            ) { result ->
+                if (result != "true") {
+                    onUnsupportedFallback?.invoke()
+                }
+            }
+        }
+    }
+
     fun pushOpenExpandedPlayer(bookId: String?) {
         val wv = webViewProvider() ?: return
         val payload = json.encodeToString(PendingExpandPlayerRequest(bookId = bookId))

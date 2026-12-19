@@ -25,6 +25,7 @@ export function HorizontalShelf({
   children,
 }: HorizontalShelfProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
@@ -38,6 +39,14 @@ export function HorizontalShelf({
     setCanScrollRight((prev) => (prev === nextCanScrollRight ? prev : nextCanScrollRight));
   }, []);
 
+  const scheduleScrollStateUpdate = useCallback(() => {
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      updateScrollState();
+    });
+  }, [updateScrollState]);
+
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
@@ -45,7 +54,13 @@ export function HorizontalShelf({
     updateScrollState();
     const observer = new ResizeObserver(updateScrollState);
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
   }, [itemCount, layoutKey, updateScrollState]);
 
   const scrollByPage = (direction: -1 | 1) => {
@@ -149,7 +164,7 @@ export function HorizontalShelf({
       <div className="relative -mx-0.5 -my-1 overflow-hidden">
         <div
           ref={scrollerRef}
-          onScroll={updateScrollState}
+          onScroll={scheduleScrollStateUpdate}
           className={`no-scrollbar relative flex ${scrollerLayoutClassName ?? gapClassName} overflow-x-auto scroll-smooth px-0.5 py-1`}
         >
           {children}

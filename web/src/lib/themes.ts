@@ -813,6 +813,72 @@ export function buildChameleonCustomTheme(
   };
 }
 
+const INLINE_BUILTIN_THEMES = new Set(['warm-stone', 'oled-black', 'teenage-op1']);
+const BUILTIN_THEME_STYLE_ID = 'audiobook-builtin-theme-vars';
+const BUILTIN_THEME_CSS_STORAGE_KEY = 'audiobook_builtin_visual_theme_css';
+let builtinThemeCssCache: Record<string, string> | null = null;
+let builtinThemeCssPromise: Promise<Record<string, string>> | null = null;
+
+function injectBuiltinThemeCss(
+  doc: Document,
+  themeId: string,
+  cssBody: string,
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | null
+): void {
+  if (typeof doc.getElementById !== 'function' || typeof doc.createElement !== 'function') {
+    return;
+  }
+  const rule = `html[data-theme="${themeId}"]{${cssBody}}`;
+  let styleEl = doc.getElementById(BUILTIN_THEME_STYLE_ID) as HTMLStyleElement | null;
+  if (!styleEl) {
+    styleEl = doc.createElement('style');
+    styleEl.id = BUILTIN_THEME_STYLE_ID;
+    (doc.head ?? doc.documentElement).appendChild(styleEl);
+  }
+  if (styleEl.textContent !== rule) {
+    styleEl.textContent = rule;
+  }
+  try {
+    storage?.setItem(BUILTIN_THEME_CSS_STORAGE_KEY, JSON.stringify({ id: themeId, css: cssBody }));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+function syncBuiltinThemeCss(
+  doc: Document,
+  themeId: string,
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | null
+): void {
+  if (INLINE_BUILTIN_THEMES.has(themeId)) {
+    const existing =
+      typeof doc.getElementById === 'function' ? doc.getElementById(BUILTIN_THEME_STYLE_ID) : null;
+    if (existing) existing.textContent = '';
+    try {
+      storage?.removeItem(BUILTIN_THEME_CSS_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    return;
+  }
+  if (builtinThemeCssCache) {
+    const body = builtinThemeCssCache[themeId];
+    if (body) injectBuiltinThemeCss(doc, themeId, body, storage);
+    return;
+  }
+  if (!builtinThemeCssPromise) {
+    builtinThemeCssPromise = import('./theme-css-vars').then((m) => {
+      builtinThemeCssCache = m.BUILTIN_THEME_CSS_BLOCKS;
+      return m.BUILTIN_THEME_CSS_BLOCKS;
+    });
+  }
+  void builtinThemeCssPromise.then((blocks) => {
+    if (doc.documentElement.dataset.theme !== themeId) return;
+    const body = blocks[themeId];
+    if (body) injectBuiltinThemeCss(doc, themeId, body, storage);
+  });
+}
+
 export function applyVisualTheme(
   themeId: VisualThemeId,
   doc: Document | null = typeof document !== 'undefined' ? document : null,
@@ -931,6 +997,7 @@ export function applyVisualTheme(
       } catch {
         // Ignore storage errors
       }
+      syncBuiltinThemeCss(doc, nextThemeAttr, storage);
     }
 
     // Apply surface & elevation style overrides

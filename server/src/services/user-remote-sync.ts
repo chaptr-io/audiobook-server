@@ -419,7 +419,7 @@ export async function executeRemoteSyncWithToken(
         : LEGACY_USER_DATA_SYNC_CATEGORIES
     );
 
-    pullResult = importUserData(deps, userId, parsedSnapshot.data, {
+    pullResult = await importUserData(deps, userId, parsedSnapshot.data, {
       mode,
       categories,
       dryRun,
@@ -457,7 +457,7 @@ export async function executeRemoteSyncWithToken(
     const sendPush = async (
       catsToSend: UserDataSyncCategory[]
     ): Promise<{ res: Response; json: unknown }> => {
-      const localSnapshot = exportUserData(deps, userId, { categories: catsToSend });
+      const localSnapshot = await exportUserData(deps, userId, { categories: catsToSend });
       let importRes: Response;
       try {
         importRes = await fetchImpl(`${baseUrl}/api/user-data/import`, {

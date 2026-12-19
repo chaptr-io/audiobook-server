@@ -235,6 +235,18 @@ export function inspectImageFile(filePath: string): ParsedImageMeta | null {
   }
 }
 
+export async function inspectImageFileAsync(filePath: string): Promise<ParsedImageMeta | null> {
+  try {
+    const file = Bun.file(filePath);
+    if (!(await file.exists())) return null;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.byteLength === 0) return null;
+    return inspectImageBytes(bytes);
+  } catch {
+    return null;
+  }
+}
+
 import { isInsideRoot } from './path-safety';
 
 /**

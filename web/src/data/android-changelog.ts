@@ -9,6 +9,48 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.13',
+    date: '2026-12-19',
+    title: 'Phase 3 Performance Polish',
+    changes: [
+      'Downsampled active cover decoding, OfflineCoverCache memory trimming, widget bitmap recycling, and 25fps AmbientPlayerBackdrop delay',
+      'Cached BookAudioOverrideStore, hoisted CoverContentProvider regexes, WebView startup executor leak fix, English locale filtering, and expanded baseline profile',
+    ],
+  },
+  {
+    version: '1.15.12',
+    date: '2026-12-19',
+    title: 'Remove white border line above mini-player progress bar',
+    changes: [
+      'Removed the 1dp glass top divider above the mini-player progress bar so the progress bar sits flush at the top edge',
+    ],
+  },
+  {
+    version: '1.15.11',
+    date: '2026-12-19',
+    title: 'Fix stacked glass seam between Android mini-player and bottom nav',
+    changes: [
+      'Restored vertical top sheen on docked mini-player and bottom navigation bar so stacked glass surfaces blend seamlessly',
+    ],
+  },
+  {
+    version: '1.15.10',
+    date: '2026-12-19',
+    title: 'Polish Liquid Glass native bottom chrome',
+    changes: [
+      'Boosted light-mode glass opacity and softened borders with diagonal specular sheen on the native mini-player and bottom navigation bar',
+    ],
+  },
+  {
+    version: '1.15.9',
+    date: '2026-12-19',
+    title: 'Cold-start, WebView & download bridge optimizations',
+    changes: [
+      'Added incremental download progress JS bridge updates and scoped player overlay download state',
+      'Moved offline library, server setup, and scrubber pref I/O off the main thread and made WebCoverCache lock-free with a dedicated bounded cover client',
+    ],
+  },
+  {
     version: '1.15.8',
     date: '2026-12-19',
     title: 'Player rendering, battery & memory optimizations',

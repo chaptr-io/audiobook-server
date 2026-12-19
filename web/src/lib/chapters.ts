@@ -395,6 +395,23 @@ export function buildBookTimeline(
   };
 }
 
+function binarySearchTimelineChapterIndex(chapters: TimelineChapter[], overallSec: number): number {
+  const threshold = overallSec + CHAPTER_START_TOLERANCE_SEC;
+  let lo = 0;
+  let hi = chapters.length - 1;
+  let ans = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (chapters[mid]!.bookStartSec <= threshold) {
+      ans = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return ans;
+}
+
 /**
  * Finds the active timeline chapter (and its global index) for a given track and track-local time.
  */
@@ -413,15 +430,8 @@ export function findActiveTimelineChapter(
   }
 
   const overallSec = (timeline.trackOffsets[trackIdx] ?? 0) + Math.max(0, trackPositionSec);
-
-  for (let i = timeline.chapters.length - 1; i >= 0; i--) {
-    const ch = timeline.chapters[i]!;
-    if (overallSec >= ch.bookStartSec - CHAPTER_START_TOLERANCE_SEC) {
-      return { chapter: ch, index: i };
-    }
-  }
-
-  return { chapter: timeline.chapters[0]!, index: 0 };
+  const index = binarySearchTimelineChapterIndex(timeline.chapters, overallSec);
+  return { chapter: timeline.chapters[index]!, index };
 }
 
 /**
@@ -433,13 +443,8 @@ export function findChapterAtOverallTime(
 ): TimelineChapter | null {
   if (timeline.chapters.length === 0) return null;
   const clamped = Math.max(0, overallSec);
-  for (let i = timeline.chapters.length - 1; i >= 0; i--) {
-    const ch = timeline.chapters[i]!;
-    if (clamped >= ch.bookStartSec - CHAPTER_START_TOLERANCE_SEC) {
-      return ch;
-    }
-  }
-  return timeline.chapters[0] ?? null;
+  const index = binarySearchTimelineChapterIndex(timeline.chapters, clamped);
+  return timeline.chapters[index] ?? null;
 }
 
 /**

@@ -258,8 +258,17 @@ fun OfflineLibraryScreen(
 
         // Bottom mini-player when an offline-downloaded book is active (reuses online NativeMiniPlayer for exact parity)
         val currentBookId = offlineActiveBookId
+        val activeBookDetail by androidx.compose.runtime.produceState<BookDetailDto?>(
+            initialValue = null,
+            key1 = currentBookId,
+        ) {
+            value = if (currentBookId != null) {
+                withContext(Dispatchers.IO) { bookDetailProvider(currentBookId) }
+            } else {
+                null
+            }
+        }
         if (currentBookId != null) {
-            val activeBookDetail = remember(currentBookId) { bookDetailProvider(currentBookId) }
             val miniCoverSizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
             val activeCoverBitmap = rememberOfflineCoverBitmap(
                 bookId = currentBookId,
@@ -304,7 +313,12 @@ fun OfflineLibraryScreen(
 
     val expandedBookId = offlineActiveBookId
     if (offlineSheetMotion.isOverlayVisible && expandedBookId != null) {
-        val activeBookDetail = remember(expandedBookId) { bookDetailProvider(expandedBookId) }
+        val activeBookDetail by androidx.compose.runtime.produceState<BookDetailDto?>(
+            initialValue = null,
+            key1 = expandedBookId,
+        ) {
+            value = withContext(Dispatchers.IO) { bookDetailProvider(expandedBookId) }
+        }
         val expandedCoverSizePx = with(LocalDensity.current) { 320.dp.roundToPx() }
         val activeCoverBitmap = rememberOfflineCoverBitmap(
             bookId = expandedBookId,
@@ -603,7 +617,7 @@ private fun OfflineBookRow(
     }
 }
 
-private object OfflineCoverCache {
+internal object OfflineCoverCache {
     private const val MAX_CACHE_BYTES = 16 * 1024 * 1024
 
     private val bitmapCache = object : LruCache<String, Bitmap>(MAX_CACHE_BYTES) {
@@ -612,6 +626,19 @@ private object OfflineCoverCache {
     }
 
     private val pathCache = ConcurrentHashMap<String, String>()
+
+    fun evictAll() {
+        bitmapCache.evictAll()
+        pathCache.clear()
+    }
+
+    fun trimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE) {
+            evictAll()
+        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            bitmapCache.trimToSize(MAX_CACHE_BYTES / 2)
+        }
+    }
 
     private fun cacheKey(path: String, maxSizePx: Int): String = "$path@$maxSizePx"
 

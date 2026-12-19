@@ -80,8 +80,8 @@ class AudiobookApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         serverConfigStore = ServerConfigStore(this)
+        val backingExecutor = Executors.newSingleThreadExecutor()
         runCatching {
-            val backingExecutor = Executors.newSingleThreadExecutor()
             val safeExecutor = Executor { task ->
                 runCatching {
                     backingExecutor.execute {
@@ -103,6 +103,8 @@ class AudiobookApplication : Application(), Configuration.Provider {
                     }
                 },
             )
+        }.onFailure {
+            backingExecutor.shutdownNow()
         }
         applicationScope.launch {
             authTokenStore.warmUp()

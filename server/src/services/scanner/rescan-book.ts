@@ -522,7 +522,9 @@ export async function rescanSingleBook(
       sidecar = await readSidecarMetadataAsync(sidecarPath);
     }
   }
-  const existingRel = loadBookRelationsMap(ctx.db, [book.id]).get(book.id);
+  const existingRel = loadBookRelationsMap(ctx.db, [book.id], { includeMediaStats: false }).get(
+    book.id
+  );
 
   const resolvedMeta = resolveBookMetadata({
     group,

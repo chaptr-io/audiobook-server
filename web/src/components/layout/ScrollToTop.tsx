@@ -40,17 +40,35 @@ export function ScrollToTop() {
       saveCurrentScroll(window.scrollY);
     });
 
+    let scrollRafId: number | null = null;
+    const flushPendingScroll = () => {
+      if (scrollRafId !== null) {
+        window.cancelAnimationFrame(scrollRafId);
+        scrollRafId = null;
+      }
+      if (!isRestoringRef.current) {
+        saveCurrentScroll(window.scrollY);
+      }
+    };
+
     const onScroll = () => {
-      if (isRestoringRef.current) return;
-      saveCurrentScroll(window.scrollY);
+      if (isRestoringRef.current || scrollRafId !== null) return;
+      scrollRafId = window.requestAnimationFrame(() => {
+        scrollRafId = null;
+        if (!isRestoringRef.current) {
+          saveCurrentScroll(window.scrollY);
+        }
+      });
     };
 
     const onPageHide = () => {
+      flushPendingScroll();
       scrollStore.persist();
     };
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
+        flushPendingScroll();
         scrollStore.persist();
       }
     };
@@ -61,6 +79,10 @@ export function ScrollToTop() {
 
     return () => {
       window.cancelAnimationFrame(initialRafId);
+      if (scrollRafId !== null) {
+        window.cancelAnimationFrame(scrollRafId);
+        scrollRafId = null;
+      }
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);

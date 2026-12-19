@@ -176,38 +176,68 @@ function serveChangelogJson(): Plugin {
   };
 }
 
-const PRECACHE_EXCLUDED_PATTERNS = [
-  /RichTextEditor-/,
-  /AdminPage-/,
-  /InboxPage-/,
-  /OrganizeFilesPage-/,
-  /ConvertAudioPage-/,
-  /ChangelogPage-/,
-  /StatsPage-/,
-  /ThemesPage-/,
-  /HistoryPage-/,
-  /SettingsPage-/,
-  /LibraryFormPage-/,
-  /inter-(cyrillic|greek|vietnamese)-/,
+const PRECACHE_CORE_ROUTE_PATTERNS = [
+  /HomePage-/,
+  /LibraryPage-/,
+  /BookDetailPage-/,
+  /DownloadsPage-/,
+  /MobileNowPlayingSheet-/,
 ];
 
+const PRECACHE_ALLOWED_FONT_PATTERNS = [/inter-latin(-ext)?-wght-normal-.*\.woff2$/];
+
 /**
- * Emits dist/precache-manifest.json listing essential built /assets/*.js, /assets/*.css,
- * and Latin font chunks so the Service Worker can precache offline playback & navigation
- * routes without saturating mobile connections with admin/editor/non-Latin chunks.
+ * Emits dist/precache-manifest.json listing only entry assets, core offline playback &
+ * navigation chunks (plus their transitive Rollup imports/CSS), and Latin Inter fonts.
  */
 function emitPrecacheManifest(): Plugin {
   return {
     name: 'emit-precache-manifest',
     apply: 'build',
     generateBundle(_options, bundle) {
-      const assets = Object.keys(bundle)
-        .filter(
-          (file) =>
-            file.startsWith('assets/') &&
-            (file.endsWith('.js') || file.endsWith('.css') || file.endsWith('.woff2')) &&
-            !PRECACHE_EXCLUDED_PATTERNS.some((pattern) => pattern.test(file))
-        )
+      const included = new Set<string>();
+      const visitedChunks = new Set<string>();
+
+      const includeChunkGraph = (fileName: string) => {
+        if (visitedChunks.has(fileName)) return;
+        visitedChunks.add(fileName);
+        const item = bundle[fileName];
+        if (!item) return;
+        if (fileName.startsWith('assets/')) {
+          included.add(fileName);
+        }
+        if (item.type === 'chunk') {
+          for (const imported of item.imports) {
+            includeChunkGraph(imported);
+          }
+          const importedCss = (item as { viteMetadata?: { importedCss?: Set<string> } })
+            .viteMetadata?.importedCss;
+          if (importedCss) {
+            for (const cssFile of importedCss) {
+              if (cssFile.startsWith('assets/')) included.add(cssFile);
+            }
+          }
+        }
+      };
+
+      for (const [fileName, item] of Object.entries(bundle)) {
+        if (!fileName.startsWith('assets/')) continue;
+        if (item.type === 'chunk') {
+          if (
+            item.isEntry ||
+            PRECACHE_CORE_ROUTE_PATTERNS.some((pattern) => pattern.test(fileName))
+          ) {
+            includeChunkGraph(fileName);
+          }
+        } else if (
+          fileName.endsWith('.css') ||
+          PRECACHE_ALLOWED_FONT_PATTERNS.some((pattern) => pattern.test(fileName))
+        ) {
+          included.add(fileName);
+        }
+      }
+
+      const assets = Array.from(included)
         .map((file) => `/${file}`)
         .sort();
       this.emitFile({

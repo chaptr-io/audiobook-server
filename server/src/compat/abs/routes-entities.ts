@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import {
   authors,
@@ -191,54 +191,43 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
       return c.json({ error: 'Library not found' }, 404);
     }
 
-    const libBooks = filterAccessibleBooks(
-      auth,
-      deps.db
-        .select()
-        .from(books)
-        .where(and(eq(books.libraryId, libId), isNull(books.trashedAt)))
-        .all()
-    );
-    const rels = loadBookRelations(
-      deps,
-      libBooks.map((b) => b.id)
-    );
+    const accessibleBookConds = [
+      eq(books.libraryId, libId),
+      isNull(books.trashedAt),
+      isNull(books.missingAt),
+      ...(auth.permissions.canAccessExplicit ? [] : [eq(books.explicit, false)]),
+    ];
 
-    const authorCounts = new Map<string, { id: string; name: string; numBooks: number }>();
-    for (const b of libBooks) {
-      const bAuthors = rels.authorsByBook.get(b.id) ?? [];
-      for (const a of bAuthors) {
-        const entry = authorCounts.get(a.id) ?? { id: a.id, name: a.name, numBooks: 0 };
-        entry.numBooks += 1;
-        authorCounts.set(a.id, entry);
-      }
-    }
+    const authorAggRows = deps.db
+      .select({
+        id: authors.id,
+        name: authors.name,
+        bio: authors.bio,
+        createdAt: authors.createdAt,
+        updatedAt: authors.updatedAt,
+        numBooks: sql<number>`count(distinct ${bookAuthors.bookId})`,
+      })
+      .from(authors)
+      .innerJoin(bookAuthors, eq(bookAuthors.authorId, authors.id))
+      .innerJoin(books, eq(books.id, bookAuthors.bookId))
+      .where(and(...accessibleBookConds))
+      .groupBy(authors.id)
+      .all();
 
-    const authorIds = Array.from(authorCounts.keys());
-    const authorRowMap = new Map<string, typeof authors.$inferSelect>();
-    for (const chunk of chunkIds(authorIds)) {
-      for (const row of deps.db.select().from(authors).where(inArray(authors.id, chunk)).all()) {
-        authorRowMap.set(row.id, row);
-      }
-    }
-
-    const authorsOut = Array.from(authorCounts.values())
+    const authorsOut = authorAggRows
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((a) => {
-        const row = authorRowMap.get(a.id);
-        return {
-          id: a.id,
-          asin: null,
-          name: a.name,
-          lastFirst: toLastFirst(a.name),
-          description: row?.bio ?? null,
-          imagePath: null,
-          libraryId: libId,
-          addedAt: toUnixMs(row?.createdAt),
-          updatedAt: toUnixMs(row?.updatedAt),
-          numBooks: a.numBooks,
-        };
-      });
+      .map((a) => ({
+        id: a.id,
+        asin: null,
+        name: a.name,
+        lastFirst: toLastFirst(a.name),
+        description: a.bio ?? null,
+        imagePath: null,
+        libraryId: libId,
+        addedAt: toUnixMs(a.createdAt),
+        updatedAt: toUnixMs(a.updatedAt),
+        numBooks: Number(a.numBooks),
+      }));
 
     const rawLimit = Number(c.req.query('limit') ?? 0);
     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.floor(rawLimit) : 0;

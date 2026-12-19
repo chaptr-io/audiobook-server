@@ -177,6 +177,22 @@
         if (typeof parsedCustom.text === 'string') root.style.setProperty('--color-stone-100', parsedCustom.text);
         if (typeof parsedCustom.muted === 'string') root.style.setProperty('--color-stone-400', parsedCustom.muted);
       }
+    } else if (id !== 'warm-stone' && id !== 'oled-black' && id !== 'teenage-op1') {
+      try {
+        var rawBuiltin = window.localStorage.getItem('audiobook_builtin_visual_theme_css');
+        var parsedBuiltin = rawBuiltin ? JSON.parse(rawBuiltin) : null;
+        if (
+          parsedBuiltin &&
+          parsedBuiltin.id === id &&
+          typeof parsedBuiltin.css === 'string' &&
+          parsedBuiltin.css.length > 0
+        ) {
+          var styleEl = document.createElement('style');
+          styleEl.id = 'audiobook-builtin-theme-vars';
+          styleEl.textContent = 'html[data-theme="' + id + '"]{' + parsedBuiltin.css + '}';
+          (document.head || root).appendChild(styleEl);
+        }
+      } catch (e) {}
     }
     var rawStyle = window.localStorage.getItem('audiobook_visual_theme_style');
     var globalStyle = rawStyle ? JSON.parse(rawStyle) : null;

@@ -79,6 +79,7 @@ export function PageAmbientBackdropView({
     }
 
     let wasAboveFold: boolean | null = null;
+    let rafId: number | null = null;
     const syncForScroll = () => {
       const scrollY = typeof window !== 'undefined' ? window.scrollY : 0;
       const isAboveFold = scrollY < 120;
@@ -90,11 +91,22 @@ export function PageAmbientBackdropView({
         setPageAmbientStatusBarPalette(null);
       }
     };
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        syncForScroll();
+      });
+    };
 
     syncForScroll();
-    window.addEventListener('scroll', syncForScroll, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
-      window.removeEventListener('scroll', syncForScroll);
+      window.removeEventListener('scroll', onScroll);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       setPageAmbientStatusBarPalette(null);
     };
   }, [intensityScale, isVisible, palette]);

@@ -1,7 +1,13 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { bookSeries, books, libraries, series, trackedBooks } from '../../db/schema';
-import { buildAccessibleBooksConditions, canAccessTrackedSeries } from '../../lib/permissions';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { bookSeries, books, libraries, progress, series, trackedBooks } from '../../db/schema';
+import { computeWeakEtag, isNotModified } from '../../lib/etag';
+import { queryInChunks } from '../../lib/sql-chunks';
+import {
+  buildAccessibleBooksConditions,
+  canAccessTrackedSeries,
+  getAccessScopeEtagKey,
+} from '../../lib/permissions';
 import { loadBookRelationsMap } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { serializeBookSummary } from '../books';
@@ -78,6 +84,7 @@ const getReleaseWindowRoute = createRoute({
       description: 'Windowed release entries',
       content: { 'application/json': { schema: ReleaseWindowResponseSchema } },
     },
+    304: { description: 'Not Modified' },
   },
 });
 
@@ -120,6 +127,41 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     }
 
     const todayIso = new Date().toISOString().slice(0, 10);
+    const etagStamps = deps.db
+      .select({
+        booksCount: sql<number>`(select count(*) from ${books} where ${books.missingAt} is null)`,
+        booksMaxUpdated: sql<string>`(select coalesce(max(${books.updatedAt}), '') from ${books})`,
+        seriesMaxUpdated: sql<string>`(select coalesce(max(${series.updatedAt}), '') from ${series})`,
+        trackedCount: sql<number>`(select count(*) from ${trackedBooks})`,
+        trackedMaxUpdated: sql<string>`(select coalesce(max(${trackedBooks.updatedAt}), '') from ${trackedBooks})`,
+        progressMaxUpdated: sql<string>`(select coalesce(max(${progress.serverUpdatedAt}), '') from ${progress} where ${progress.userId} = ${auth.userId})`,
+        librariesMaxUpdated: sql<string>`(select coalesce(max(${libraries.updatedAt}), '') from ${libraries})`,
+      })
+      .from(sql`(select 1)`)
+      .get();
+
+    const etag = computeWeakEtag([
+      'releases-window-v1',
+      auth.userId,
+      getAccessScopeEtagKey(auth),
+      todayIso,
+      libraryId ?? '',
+      pastDays,
+      futureDays,
+      etagStamps?.booksCount ?? 0,
+      etagStamps?.booksMaxUpdated ?? '',
+      etagStamps?.seriesMaxUpdated ?? '',
+      etagStamps?.trackedCount ?? 0,
+      etagStamps?.trackedMaxUpdated ?? '',
+      etagStamps?.progressMaxUpdated ?? '',
+      etagStamps?.librariesMaxUpdated ?? '',
+    ]);
+    c.header('ETag', etag);
+    c.header('Cache-Control', 'private, no-cache');
+    if (isNotModified(c.req.header('if-none-match'), etag)) {
+      return c.body(null, 304);
+    }
+
     const todayMs = isoDateToUtcMs(todayIso);
     const isInWindow = (publishedDate: string | null | undefined): boolean => {
       const iso = normalizeReleaseIsoDate(publishedDate);
@@ -161,11 +203,9 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     // Load full summaries only for in-window owned books
     let serializedBooks: ReturnType<typeof serializeBookSummary>[] = [];
     if (inWindowBookIds.length > 0) {
-      const fullBooks = deps.db
-        .select()
-        .from(books)
-        .where(inArray(books.id, inWindowBookIds))
-        .all();
+      const fullBooks = queryInChunks(inWindowBookIds, (chunk) =>
+        deps.db.select().from(books).where(inArray(books.id, chunk)).all()
+      );
       const relMap = loadBookRelationsMap(deps.db, inWindowBookIds);
       const progressMap = getUserProgressMap(deps, auth.userId, inWindowBookIds);
       serializedBooks = fullBooks.map((b) =>
@@ -197,15 +237,17 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
 
     if (candidateSeries.length > 0) {
       const candidateSeriesIds = candidateSeries.map((s) => s.id);
-      const accessibleSeriesRows = deps.db
-        .selectDistinct({ seriesId: bookSeries.seriesId, libraryId: books.libraryId })
-        .from(bookSeries)
-        .innerJoin(
-          books,
-          and(eq(bookSeries.bookId, books.id), isNull(books.missingAt), ...scope.conditions)
-        )
-        .where(inArray(bookSeries.seriesId, candidateSeriesIds))
-        .all();
+      const accessibleSeriesRows = queryInChunks(candidateSeriesIds, (chunk) =>
+        deps.db
+          .selectDistinct({ seriesId: bookSeries.seriesId, libraryId: books.libraryId })
+          .from(bookSeries)
+          .innerJoin(
+            books,
+            and(eq(bookSeries.bookId, books.id), isNull(books.missingAt), ...scope.conditions)
+          )
+          .where(inArray(bookSeries.seriesId, chunk))
+          .all()
+      );
       const seriesLibraryIdsMap = new Map<string, string[]>();
       for (const r of accessibleSeriesRows) {
         const list = seriesLibraryIdsMap.get(r.seriesId);

@@ -88,8 +88,9 @@ import { useBatchActions } from './lib/useBatchActions';
 import { useBookSelection } from './lib/useBookSelection';
 import { useElementHeightVar } from './lib/useElementHeightVar';
 import { useScanActions } from './lib/useScanActions';
-import { HomePage } from './pages/HomePage';
 import type { BookSummary, EmbedJob, LibrarySummary, ScanProgress } from './types/api';
+
+const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
 
 const loadAuthScreen = createMemoizedLoader(() => import('./components/auth/AuthScreen'));
 const loadBatchJobToast = createMemoizedLoader(() => import('./components/batch/BatchJobToast'));
@@ -674,65 +675,108 @@ function LibraryWorkspace() {
     [selectedBooks, downloads]
   );
 
-  const selectionBatchActions: SelectionBatchActions = {
-    selectedCount: selectedIds.size,
-    visibleCount: currentVisibleBooks.length,
-    allVisibleSelected,
-    allSelectedFinished: selectionProgress.allFinished,
-    anySelectedHasProgress: selectionProgress.anyHasProgress,
-    isAdmin,
-    canDownload,
-    isOnline: downloads.isOnline,
-    offlineDownloadSummary: selectionDownloadSummary,
-    busyAction: batchBusyAction,
-    onSelectAllVisible: handleSelectAllVisible,
-    onClearSelection: clearSelection,
-    onMarkFinished: () => {
-      if (selectionProgress.unfinishedIds.length > 0) {
-        setPendingBatchProgressAction('mark-finished');
-      }
-    },
-    onResetProgress: () => {
-      if (selectionProgress.resettableIds.length > 0) {
-        setPendingBatchProgressAction('reset-progress');
-      }
-    },
-    onOpenBatchEdit: () => {
-      if (selectedBooks.length === 1) {
-        const book = selectedBooks[0]!;
-        clearSelection();
-        void navigate(`/books/${book.id}`, {
-          state: { bookSummary: book, openEditMetadata: true },
-        });
-        return;
-      }
-      setShowBatchEdit(true);
-    },
-    onOpenBatchDelete: () => setShowBatchDelete(true),
-    onOpenQuickMatch: () => setQuickMatchTarget({ mode: 'selection' }),
-    onOpenManualMatch: () => setManualMatchTarget({ mode: 'selection' }),
-    onRefreshRatings: () => {
-      if (selectedIds.size === 0) return;
-      void api
-        .batchRefreshRatings({
-          bookIds: Array.from(selectedIds),
-          region: readStoredAudibleRegion(),
-        })
-        .then((job) => upsertBatchJob(job))
-        .catch(() => {});
-    },
-    onOpenOrganize: () => openOrganize({ mode: 'selection', books: selectedBooks }),
-    onOpenConvert: () => openConvert({ mode: 'selection', books: selectedBooks }),
-    onQuickEmbed: () => void handleBatchQuickEmbed(),
-    onRescan: () => void handleBatchRescan(),
-    onDownload: () => void handleBatchDownload(),
-    onOpenOfflineDownload: () => setShowSelectionDownloadModal(true),
-    onCancelOfflineDownloads: () => {
-      if (selectionDownloadSummary) {
-        void downloads.cancelDownloads(selectionDownloadSummary.activeBooks.map((b) => b.id));
-      }
-    },
-  };
+  const selectionBatchActions: SelectionBatchActions = useMemo(
+    () => ({
+      selectedCount: selectedIds.size,
+      visibleCount: currentVisibleBooks.length,
+      allVisibleSelected,
+      allSelectedFinished: selectionProgress.allFinished,
+      anySelectedHasProgress: selectionProgress.anyHasProgress,
+      isAdmin,
+      canDownload,
+      isOnline: downloads.isOnline,
+      offlineDownloadSummary: selectionDownloadSummary,
+      busyAction: batchBusyAction,
+      onSelectAllVisible: handleSelectAllVisible,
+      onClearSelection: clearSelection,
+      onMarkFinished: () => {
+        if (selectionProgress.unfinishedIds.length > 0) {
+          setPendingBatchProgressAction('mark-finished');
+        }
+      },
+      onResetProgress: () => {
+        if (selectionProgress.resettableIds.length > 0) {
+          setPendingBatchProgressAction('reset-progress');
+        }
+      },
+      onOpenBatchEdit: () => {
+        if (selectedBooks.length === 1) {
+          const book = selectedBooks[0]!;
+          clearSelection();
+          void navigate(`/books/${book.id}`, {
+            state: { bookSummary: book, openEditMetadata: true },
+          });
+          return;
+        }
+        setShowBatchEdit(true);
+      },
+      onOpenBatchDelete: () => setShowBatchDelete(true),
+      onOpenQuickMatch: () => setQuickMatchTarget({ mode: 'selection' }),
+      onOpenManualMatch: () => setManualMatchTarget({ mode: 'selection' }),
+      onRefreshRatings: () => {
+        if (selectedIds.size === 0) return;
+        void api
+          .batchRefreshRatings({
+            bookIds: Array.from(selectedIds),
+            region: readStoredAudibleRegion(),
+          })
+          .then((job) => upsertBatchJob(job))
+          .catch(() => {});
+      },
+      onOpenOrganize: () => openOrganize({ mode: 'selection', books: selectedBooks }),
+      onOpenConvert: () => openConvert({ mode: 'selection', books: selectedBooks }),
+      onQuickEmbed: () => void handleBatchQuickEmbed(),
+      onRescan: () => void handleBatchRescan(),
+      onDownload: () => void handleBatchDownload(),
+      onOpenOfflineDownload: () => setShowSelectionDownloadModal(true),
+      onCancelOfflineDownloads: () => {
+        if (selectionDownloadSummary) {
+          void downloads.cancelDownloads(selectionDownloadSummary.activeBooks.map((b) => b.id));
+        }
+      },
+    }),
+    [
+      allVisibleSelected,
+      batchBusyAction,
+      canDownload,
+      clearSelection,
+      currentVisibleBooks.length,
+      downloads,
+      handleBatchDownload,
+      handleBatchQuickEmbed,
+      handleBatchRescan,
+      handleSelectAllVisible,
+      isAdmin,
+      navigate,
+      openConvert,
+      openOrganize,
+      selectedBooks,
+      selectedIds,
+      selectionDownloadSummary,
+      selectionProgress,
+      upsertBatchJob,
+    ]
+  );
+
+  const switchableAccounts = useMemo(
+    () =>
+      isNativeAndroid()
+        ? getNativeCurrentServerAccounts()
+            .filter((acc) => !acc.isActive && !removedNativeProfileIds.has(acc.id))
+            .map((acc) => ({
+              id: acc.id,
+              username: acc.username,
+              role: acc.role ?? null,
+            }))
+        : savedAccounts
+            .filter((acc) => acc.user.id !== user?.id)
+            .map((acc) => ({
+              id: acc.user.id,
+              username: acc.user.username,
+              role: acc.user.role,
+            })),
+    [removedNativeProfileIds, savedAccounts, user?.id]
+  );
 
   const { close: closeTasksTray } = useContext(TasksTrayActionsContext);
   const tasksUserIdRef = useRef<string | null>(user?.id ?? null);
@@ -1007,23 +1051,7 @@ function LibraryWorkspace() {
               quickScanning={quickScanning}
               onQuickScan={() => setShowScanLibrariesModal(true)}
               user={user}
-              switchableAccounts={
-                isNativeAndroid()
-                  ? getNativeCurrentServerAccounts()
-                      .filter((acc) => !acc.isActive && !removedNativeProfileIds.has(acc.id))
-                      .map((acc) => ({
-                        id: acc.id,
-                        username: acc.username,
-                        role: acc.role ?? null,
-                      }))
-                  : savedAccounts
-                      .filter((acc) => acc.user.id !== user?.id)
-                      .map((acc) => ({
-                        id: acc.user.id,
-                        username: acc.user.username,
-                        role: acc.user.role,
-                      }))
-              }
+              switchableAccounts={switchableAccounts}
               onSwitchAccount={
                 isNativeAndroid()
                   ? (profileId) => {

@@ -778,7 +778,7 @@ export class MetadataEmbedder {
     const totalTracks = bookTracks.length;
     const isMultiTrack = totalTracks > 1;
 
-    const rel = loadBookRelationsMap(this.db, [book.id]).get(book.id);
+    const rel = loadBookRelationsMap(this.db, [book.id], { includeMediaStats: false }).get(book.id);
     const seriesList: SeriesEntryInput[] =
       rel && rel.seriesList.length > 0
         ? rel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))

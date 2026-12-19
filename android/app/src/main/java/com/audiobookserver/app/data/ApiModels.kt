@@ -548,6 +548,13 @@ data class BookDownloadStateDto(
 )
 
 @Serializable
+data class DownloadProgressUpdateDto(
+    val bookId: String,
+    val bytesDownloaded: Long,
+    val totalBytes: Long,
+)
+
+@Serializable
 data class DownloadsSnapshotDto(
     val items: List<BookDownloadStateDto> = emptyList(),
     val totalBytes: Long = 0L,

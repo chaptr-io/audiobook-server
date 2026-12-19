@@ -1,6 +1,6 @@
 import { BookOpen } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useDownloadsOptional } from '../../context/DownloadsContext';
+import { useBookLocalCoverUrl, useIsOnline } from '../../context/DownloadsContext';
 import { ensureFreshSessionDetailed } from '../../lib/api/client';
 import { buildCoverUrl, type CoverSize } from '../../lib/cover-url';
 
@@ -71,12 +71,9 @@ export const BookCover = memo(function BookCover({
   const skipFade = disableFade || priority;
   const [loaded, setLoaded] = useState(false);
   const [isRectangular, setIsRectangular] = useState(false);
-  const downloads = useDownloadsOptional();
-  const isOnline = downloads?.isOnline ?? true;
+  const isOnline = useIsOnline();
   const resolvedBookId = bookId ?? extractCoverBookId(coverUrl);
-  const localCoverUrl = resolvedBookId
-    ? (downloads?.getDownload(resolvedBookId)?.localCoverObjectUrl ?? null)
-    : null;
+  const localCoverUrl = useBookLocalCoverUrl(resolvedBookId);
 
   const networkSrc = buildCoverUrl(coverUrl, { version: coverVersion, size });
   const preferLocal = Boolean(localCoverUrl && !localImgFailed && (!isOnline || imgFailed));

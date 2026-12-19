@@ -295,7 +295,6 @@ function MobileNowPlayingSheetImpl({
         aria-hidden="true"
         className="fixed inset-0 z-[44] bg-black/65 md:hidden"
         style={{
-          willChange: 'transform, opacity',
           touchAction: 'none',
         }}
       />
@@ -303,7 +302,6 @@ function MobileNowPlayingSheetImpl({
       <div
         ref={sheetClipRef}
         className="pointer-events-none fixed inset-0 z-[45] overflow-hidden md:hidden"
-        style={{ willChange: 'transform' }}
       >
         <div
           ref={sheetRef}
@@ -314,7 +312,6 @@ function MobileNowPlayingSheetImpl({
           style={{
             paddingTop: 'var(--safe-inset-top)',
             paddingBottom: 'var(--safe-inset-bottom)',
-            willChange: 'transform, opacity',
             contain: 'layout paint',
           }}
         >
@@ -322,13 +319,11 @@ function MobileNowPlayingSheetImpl({
             ref={sheetBgRef}
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-stone-950"
-            style={{ willChange: 'opacity' }}
           />
           <div
             ref={backdropRef}
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
-            style={{ willChange: 'opacity' }}
           >
             <WebAmbientPlayerBackdrop
               palette={ambientPalette}
@@ -548,8 +543,8 @@ function MobileNowPlayingSheetImpl({
                         author={book.author}
                         coverUrl={book.coverUrl}
                         coverVersion={player.coverVersion}
-                        priority
-                        decoding="sync"
+                        priority={open}
+                        decoding={open ? 'sync' : 'async'}
                       />
                     </div>
                   ) : (
@@ -564,8 +559,8 @@ function MobileNowPlayingSheetImpl({
                         author={book.author}
                         coverUrl={book.coverUrl}
                         coverVersion={player.coverVersion}
-                        priority
-                        decoding="sync"
+                        priority={open}
+                        decoding={open ? 'sync' : 'async'}
                       />
                     </Link>
                   )}
@@ -757,7 +752,6 @@ function MobileNowPlayingSheetImpl({
           width: `${coverMaxWidthPx}px`,
           height: `${coverMaxWidthPx}px`,
           transformOrigin: '0 0',
-          willChange: 'transform, opacity',
         }}
       >
         <BookCover
@@ -765,8 +759,8 @@ function MobileNowPlayingSheetImpl({
           author={book.author}
           coverUrl={book.coverUrl}
           coverVersion={player.coverVersion}
-          priority
-          decoding="sync"
+          priority={open}
+          decoding={open ? 'sync' : 'async'}
           className="rounded-[18px]"
           decorative
         />

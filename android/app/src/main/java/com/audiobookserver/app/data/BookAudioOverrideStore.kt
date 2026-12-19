@@ -42,11 +42,25 @@ class BookAudioOverrideStore(
     private val json: Json
         get() = jsonProvider()
 
+    private val lock = Any()
+    private var cachedRaw: String? = null
+    private var cachedMap: MutableMap<String, BookAudioOverride>? = null
+
     private fun readAll(): MutableMap<String, BookAudioOverride> {
-        val raw = prefs.getString(KEY_BOOK_AUDIO_OVERRIDES, null) ?: return linkedMapOf()
-        return runCatching {
-            json.decodeFromString<Map<String, BookAudioOverride>>(raw).toMutableMap()
-        }.getOrElse { linkedMapOf() }
+        val raw = prefs.getString(KEY_BOOK_AUDIO_OVERRIDES, null)
+        if (raw == cachedRaw && cachedMap != null) {
+            return cachedMap!!
+        }
+        val decoded = if (raw == null) {
+            linkedMapOf()
+        } else {
+            runCatching {
+                json.decodeFromString<Map<String, BookAudioOverride>>(raw).toMutableMap()
+            }.getOrElse { linkedMapOf() }
+        }
+        cachedRaw = raw
+        cachedMap = decoded
+        return decoded
     }
 
     private fun writeAll(map: MutableMap<String, BookAudioOverride>) {
@@ -54,10 +68,11 @@ class BookAudioOverrideStore(
             val firstKey = map.keys.firstOrNull() ?: break
             map.remove(firstKey)
         }
-        prefs.edit().putString(KEY_BOOK_AUDIO_OVERRIDES, json.encodeToString(map)).apply()
+        val encoded = json.encodeToString(map)
+        cachedRaw = encoded
+        cachedMap = map
+        prefs.edit().putString(KEY_BOOK_AUDIO_OVERRIDES, encoded).apply()
     }
-
-    private val lock = Any()
 
     fun get(bookId: String): BookAudioOverride = synchronized(lock) {
         if (bookId.isBlank()) return BookAudioOverride()

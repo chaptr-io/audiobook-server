@@ -155,16 +155,16 @@ describe('createRoutePreloader', () => {
     expect(scheduledCb).not.toBeNull();
     expect(counts.library).toBe(0);
 
-    // Trigger idle callback
+    // Trigger idle callback: only primary routes (library, bookDetail) preload eagerly on idle
     scheduledCb!();
     expect(counts.library).toBe(1);
-    expect(counts.authors).toBe(1);
-    expect(counts.browseViews).toBe(1);
     expect(counts.bookDetail).toBe(1);
-    expect(counts.authorDetail).toBe(1);
-    expect(counts.searchResults).toBe(1);
-    expect(counts.downloads).toBe(1);
-    expect(counts.stats).toBe(1);
+    expect(counts.authors).toBe(0);
+    expect(counts.browseViews).toBe(0);
+    expect(counts.authorDetail).toBe(0);
+    expect(counts.searchResults).toBe(0);
+    expect(counts.downloads).toBe(0);
+    expect(counts.stats).toBe(0);
     // Admin-only routes are loaded on intent/visit rather than eagerly on idle
     expect(counts.issues).toBe(0);
     expect(counts.inbox).toBe(0);

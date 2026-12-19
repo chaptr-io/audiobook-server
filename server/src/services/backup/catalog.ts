@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { inspectArchiveSizes, readManifestFromArchive } from './archive-inspect';
 import { inferTriggerFromFilename, resolveBackupFilePath } from './tar';
 import {
@@ -16,6 +17,8 @@ export interface CachedBackupMeta {
   manifest: BackupManifest | null;
   breakdown: BackupArchiveBreakdown;
 }
+
+const backupInspectLimiter = createConcurrencyLimiter(3);
 
 const backupMetaCache = new Map<string, CachedBackupMeta>();
 
@@ -114,37 +117,48 @@ export async function listBackups(backupsDir: string): Promise<{
         manifest = cached.manifest;
         breakdown = cached.breakdown;
       } else {
-        manifest = await readManifestFromArchive(absPath);
+        const inspectedArchive = await backupInspectLimiter.run(async () => {
+          const readManifest = await readManifestFromArchive(absPath);
 
-        if (manifest && typeof manifest.coversSizeBytes === 'number') {
-          const manifestSizeBytes = Buffer.byteLength(JSON.stringify(manifest, null, 2), 'utf8');
-          breakdown = {
-            dbSizeBytes: manifest.dbSizeBytes,
-            coversSizeBytes: manifest.coversSizeBytes,
-            coverCount: manifest.coverCount,
-            manifestSizeBytes,
-            uncompressedTotalBytes:
-              manifest.dbSizeBytes + manifest.coversSizeBytes + manifestSizeBytes,
-            compressedTotalBytes: st.size,
-            ...(manifest.dbBreakdown ? { dbCategories: manifest.dbBreakdown } : {}),
-          };
-        } else {
-          const inspected = await inspectArchiveSizes(absPath);
-          const dbSizeBytes = manifest?.dbSizeBytes ?? inspected.dbSizeBytes;
-          const coversSizeBytes =
-            manifest && !manifest.includeCovers ? 0 : inspected.coversSizeBytes;
-          const coverCount = manifest?.coverCount ?? inspected.coverCount;
-          const manifestSizeBytes = inspected.manifestSizeBytes;
-          breakdown = {
-            dbSizeBytes,
-            coversSizeBytes,
-            coverCount,
-            manifestSizeBytes,
-            uncompressedTotalBytes: dbSizeBytes + coversSizeBytes + manifestSizeBytes,
-            compressedTotalBytes: st.size,
-            ...(manifest?.dbBreakdown ? { dbCategories: manifest.dbBreakdown } : {}),
-          };
-        }
+          let computedBreakdown: BackupArchiveBreakdown;
+          if (readManifest && typeof readManifest.coversSizeBytes === 'number') {
+            const manifestSizeBytes = Buffer.byteLength(
+              JSON.stringify(readManifest, null, 2),
+              'utf8'
+            );
+            computedBreakdown = {
+              dbSizeBytes: readManifest.dbSizeBytes,
+              coversSizeBytes: readManifest.coversSizeBytes,
+              coverCount: readManifest.coverCount,
+              manifestSizeBytes,
+              uncompressedTotalBytes:
+                readManifest.dbSizeBytes + readManifest.coversSizeBytes + manifestSizeBytes,
+              compressedTotalBytes: st.size,
+              ...(readManifest.dbBreakdown ? { dbCategories: readManifest.dbBreakdown } : {}),
+            };
+          } else {
+            const inspected = await inspectArchiveSizes(absPath);
+            const dbSizeBytes = readManifest?.dbSizeBytes ?? inspected.dbSizeBytes;
+            const coversSizeBytes =
+              readManifest && !readManifest.includeCovers ? 0 : inspected.coversSizeBytes;
+            const coverCount = readManifest?.coverCount ?? inspected.coverCount;
+            const manifestSizeBytes = inspected.manifestSizeBytes;
+            computedBreakdown = {
+              dbSizeBytes,
+              coversSizeBytes,
+              coverCount,
+              manifestSizeBytes,
+              uncompressedTotalBytes: dbSizeBytes + coversSizeBytes + manifestSizeBytes,
+              compressedTotalBytes: st.size,
+              ...(readManifest?.dbBreakdown ? { dbCategories: readManifest.dbBreakdown } : {}),
+            };
+          }
+
+          return { manifest: readManifest, breakdown: computedBreakdown };
+        });
+
+        manifest = inspectedArchive.manifest;
+        breakdown = inspectedArchive.breakdown;
 
         writeBackupMetaCache(absPath, {
           version: 1,

@@ -17,13 +17,13 @@ import {
   loadHistoryPage,
   loadInboxPage,
   loadIssuesPage,
+  loadLibraryPage,
   loadNotesPage,
   loadSearchResultsPage,
   loadSettingsPage,
   loadStatsPage,
   loadThemesPage,
 } from '../../lib/route-preload';
-import { LibraryPage } from '../../pages/LibraryPage';
 import type {
   AndroidApkInfo,
   AudibleRegion,
@@ -50,6 +50,7 @@ import type {
   QuickMatchTarget,
 } from './WorkspaceModals';
 
+const LibraryPage = lazy(() => loadLibraryPage().then((m) => ({ default: m.LibraryPage })));
 const NarratorDetailView = lazy(() =>
   loadBrowseViews().then((m) => ({ default: m.NarratorDetailView }))
 );
