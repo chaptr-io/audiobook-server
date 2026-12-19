@@ -1,4 +1,5 @@
 import type { BookDetail } from '../types/api';
+import { compareTracksForUpdate } from './download-sync';
 
 export interface MergeActiveBookMetadataResult {
   nextBook: BookDetail;
@@ -27,6 +28,10 @@ export interface MergeActiveBookMetadataOptions {
  * overwriting live playback state (`progress`, `tracks`, `bookmarks`, and by
  * default `chapters`). Pass `{ includeChapters: true }` when merging a full
  * `BookDetail` after chapter edits or full book refreshes.
+ * Preserves audio-structure/timeline fields (`durationSec`, `sizeBytes`,
+ * `isSingleFile`, `activeVersionId`, `versions`, and `chapters`) whenever
+ * `updated` comes from a different book version or omits `tracks` (e.g., a
+ * `BookSummary` from a library refresh while playing an older local download).
  * Preserves referential identity when no merged fields actually changed.
  */
 export function mergeActiveBookMetadata(
@@ -40,15 +45,42 @@ export function mergeActiveBookMetadata(
 
   const {
     progress: _progress,
-    tracks: _tracks,
+    tracks: incomingTracks,
     chapters,
     bookmarks: _bookmarks,
+    durationSec: incomingDurationSec,
+    sizeBytes: incomingSizeBytes,
+    isSingleFile: incomingIsSingleFile,
+    activeVersionId: incomingActiveVersionId,
+    versions: incomingVersions,
     ...metadataPatch
   } = updated;
 
+  const hasIncomingTracks = Array.isArray(incomingTracks) && incomingTracks.length > 0;
+  const tracksMatch =
+    hasIncomingTracks &&
+    prev.tracks.length > 0 &&
+    compareTracksForUpdate(prev.tracks, incomingTracks) === 'current';
+
   const patch: Record<string, unknown> = { ...metadataPatch };
+
+  // Only allow audio-structure/version fields to change when incoming tracks match prev.tracks
+  if (tracksMatch) {
+    if (incomingDurationSec !== undefined) patch.durationSec = incomingDurationSec;
+    if (incomingSizeBytes !== undefined) patch.sizeBytes = incomingSizeBytes;
+    if (incomingIsSingleFile !== undefined) patch.isSingleFile = incomingIsSingleFile;
+    if (incomingActiveVersionId !== undefined) patch.activeVersionId = incomingActiveVersionId;
+    if (incomingVersions !== undefined) patch.versions = incomingVersions;
+  }
+
   if (options?.includeChapters && chapters !== undefined) {
-    patch.chapters = chapters;
+    const prevTrackIds = new Set(prev.tracks.map((t) => t.id));
+    const chaptersCompatible =
+      tracksMatch ||
+      (!hasIncomingTracks && chapters.every((ch) => !ch.trackId || prevTrackIds.has(ch.trackId)));
+    if (chaptersCompatible) {
+      patch.chapters = chapters;
+    }
   }
 
   const coverChanged =

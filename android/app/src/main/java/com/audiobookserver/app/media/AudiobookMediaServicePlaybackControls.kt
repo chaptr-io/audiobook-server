@@ -147,17 +147,57 @@ internal fun AudiobookMediaService.switchActiveBookToLocal(bookId: String) {
     val currentPosMs = player.currentPosition.coerceAtLeast(0L)
     val wasPlaying = player.isPlaying || player.playWhenReady
 
-    val localItems = buildMediaItemsForBook(book, app.apiClient.baseUrl())
+    val freshLocal = app.downloadStore.getDownloadedBook(bookId)?.book
+    val targetBook: BookDetailDto
+    val targetIdx: Int
+    val targetPosMs: Long
+    if (
+        freshLocal != null &&
+        freshLocal.tracks.isNotEmpty() &&
+        !DownloadSyncHelper.tracksMatch(book.tracks, freshLocal.tracks)
+    ) {
+        val overallSec = ChapterTimelineHelper.computeOverallPosition(
+            book.tracks,
+            currentIdx,
+            currentPosMs / 1000.0,
+        )
+        val mapped = ChapterTimelineHelper.resolveBookPosition(
+            freshLocal.tracks,
+            overallSec,
+            freshLocal.durationSec,
+        )
+        targetBook = freshLocal.copy(
+            progress = ChapterTimelineHelper.remapProgressToTracks(
+                freshLocal.tracks,
+                book.progress ?: freshLocal.progress,
+                freshLocal.durationSec,
+            ),
+        )
+        targetIdx = mapped?.trackIndex ?: 0
+        targetPosMs = ((mapped?.trackPositionSec ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L)
+    } else {
+        targetBook = book
+        targetIdx = currentIdx
+        targetPosMs = currentPosMs
+    }
+
+    val localItems = buildMediaItemsForBook(targetBook, app.apiClient.baseUrl())
     if (localItems.isEmpty()) return
 
+    if (targetBook !== book) {
+        activeBook = targetBook
+        timeline = ChapterTimelineHelper.buildBookTimeline(targetBook)
+    }
+    recordValidPlaybackPosition(targetIdx, targetPosMs / 1000.0)
     syncPlayerWakeMode(localItems)
-    player.setMediaItems(localItems, currentIdx, currentPosMs)
+    player.setMediaItems(localItems, targetIdx, targetPosMs)
     player.prepare()
     if (wasPlaying) {
         player.play()
     } else {
         player.pause()
     }
+    persistLastPlayedSnapshot(overrideTrackIndex = targetIdx, overridePositionSec = targetPosMs / 1000.0)
     emitSnapshot()
 }
 

@@ -148,6 +148,7 @@ internal fun AudiobookMediaService.flushProgressAndSession(
             bookId = book.id,
             trackId = track.id,
             positionSec = posSec,
+            overallPositionSec = overallPos,
             isFinished = isFinished,
             finishedAt = if (isFinished) nowIso else null,
             clientUpdatedAt = nowIso,
@@ -270,28 +271,30 @@ internal fun AudiobookMediaService.refreshBookMetadata(bookId: String, coverChan
             app.downloadManager.refreshSnapshot()
         }
 
-        if (activeBook?.id == bookId) {
-            activeBook = fresh
-            activeBookLoudnessLufs = fresh.loudness?.integratedLufs?.takeIf { it.isFinite() }
+        val current = activeBook
+        if (current?.id == bookId) {
+            val merged = DownloadSyncHelper.mergeActiveBookMetadata(current, fresh)
+            activeBook = merged
+            activeBookLoudnessLufs = merged.loudness?.integratedLufs?.takeIf { it.isFinite() }
             applyVolumeBoost(app.serverConfigStore.volumeBoostDb)
-            timeline = ChapterTimelineHelper.buildBookTimeline(fresh)
-            val authorText = fresh.author?.takeIf { it.isNotBlank() }
-                ?: fresh.authors.joinToString(", ") { it.name }.ifBlank { "Unknown Author" }
-            val coverVersion = CoverContentProvider.extractCoverVersionToken(fresh.coverUrl)
-            val coverUri = if (fresh.coverUrl != null || app.downloadStore.getLocalCoverFile(fresh.id) != null) {
-                CoverContentProvider.uriForBook(fresh.id, version = coverVersion)
+            timeline = ChapterTimelineHelper.buildBookTimeline(merged)
+            val authorText = merged.author?.takeIf { it.isNotBlank() }
+                ?: merged.authors.joinToString(", ") { it.name }.ifBlank { "Unknown Author" }
+            val coverVersion = CoverContentProvider.extractCoverVersionToken(merged.coverUrl)
+            val coverUri = if (merged.coverUrl != null || app.downloadStore.getLocalCoverFile(merged.id) != null) {
+                CoverContentProvider.uriForBook(merged.id, version = coverVersion)
             } else null
 
-            val itemCount = min(player.mediaItemCount, fresh.tracks.size)
+            val itemCount = min(player.mediaItemCount, merged.tracks.size)
             for (idx in 0 until itemCount) {
                 val existing = player.getMediaItemAt(idx)
-                val track = fresh.tracks[idx]
-                val title = fresh.title.takeIf { it.isNotBlank() } ?: track.title
+                val track = merged.tracks[idx]
+                val title = merged.title.takeIf { it.isNotBlank() } ?: track.title
                 val updatedItem = existing.buildUpon()
                     .setMediaMetadata(
                         MediaMetadata.Builder()
                             .setTitle(title)
-                            .setAlbumTitle(fresh.title)
+                            .setAlbumTitle(merged.title)
                             .setArtist(authorText)
                             .setArtworkUri(coverUri)
                             .setTrackNumber(idx + 1)

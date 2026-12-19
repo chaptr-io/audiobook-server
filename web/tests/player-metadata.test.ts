@@ -189,4 +189,103 @@ describe('mergeActiveBookMetadata', () => {
     expect(result.coverChanged).toBe(false);
     expect(result.nextBook).toBe(prev);
   });
+
+  it('ignores cross-version audio structure changes from BookSummary and BookDetail so offline playback is not disturbed', () => {
+    const prev = makeBookDetail({
+      isSingleFile: false,
+      durationSec: 46496.55,
+      sizeBytes: 397011395,
+      activeVersionId: 'ver-mp3',
+      tracks: [
+        {
+          id: 'mp3-1',
+          bookId: 'book-1',
+          trackIndex: 0,
+          title: 'Part 1',
+          filename: '01.mp3',
+          durationSec: 653.58,
+          sizeBytes: 5710188,
+          mimeType: 'audio/mpeg',
+          streamUrl: '/api/books/book-1/stream/mp3-1',
+        },
+        {
+          id: 'mp3-2',
+          bookId: 'book-1',
+          trackIndex: 1,
+          title: 'Part 2',
+          filename: '02.mp3',
+          durationSec: 1214.56,
+          sizeBytes: 10198025,
+          mimeType: 'audio/mpeg',
+          streamUrl: '/api/books/book-1/stream/mp3-2',
+        },
+      ],
+      chapters: [
+        {
+          id: 'ch-mp3-1',
+          trackId: 'mp3-1',
+          index: 0,
+          title: 'Opening Credits',
+          startSec: 0,
+          endSec: 653.58,
+        },
+      ],
+    });
+
+    // Library refresh returns a BookSummary for the newly converted M4B (no tracks array)
+    const summaryResult = mergeActiveBookMetadata(prev, {
+      id: 'book-1',
+      title: prev.title,
+      durationSec: 46493.25,
+      sizeBytes: 351134355,
+      isSingleFile: true,
+    });
+    expect(summaryResult.changed).toBe(false);
+    expect(summaryResult.nextBook).toBe(prev);
+
+    // Full BookDetail refresh for the converted M4B with includeChapters: true
+    const detailResult = mergeActiveBookMetadata(
+      prev,
+      {
+        id: 'book-1',
+        title: 'Updated Title',
+        durationSec: 46493.25,
+        sizeBytes: 351134355,
+        isSingleFile: true,
+        activeVersionId: 'ver-m4b',
+        tracks: [
+          {
+            id: 'm4b-1',
+            bookId: 'book-1',
+            trackIndex: 0,
+            title: 'Death World',
+            filename: 'Death World.m4b',
+            durationSec: 46493.25,
+            sizeBytes: 351134355,
+            mimeType: 'audio/mp4',
+            streamUrl: '/api/books/book-1/stream/m4b-1',
+          },
+        ],
+        chapters: [
+          {
+            id: 'ch-m4b-1',
+            trackId: 'm4b-1',
+            index: 0,
+            title: 'Opening Credits',
+            startSec: 0,
+            endSec: 663,
+          },
+        ],
+      },
+      { includeChapters: true }
+    );
+    expect(detailResult.changed).toBe(true);
+    expect(detailResult.nextBook.title).toBe('Updated Title');
+    expect(detailResult.nextBook.tracks).toBe(prev.tracks);
+    expect(detailResult.nextBook.chapters).toBe(prev.chapters);
+    expect(detailResult.nextBook.durationSec).toBe(prev.durationSec);
+    expect(detailResult.nextBook.sizeBytes).toBe(prev.sizeBytes);
+    expect(detailResult.nextBook.isSingleFile).toBe(false);
+    expect(detailResult.nextBook.activeVersionId).toBe('ver-mp3');
+  });
 });

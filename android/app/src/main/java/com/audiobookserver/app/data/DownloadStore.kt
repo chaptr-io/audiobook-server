@@ -61,6 +61,31 @@ object DownloadSyncHelper {
         }
         return serverBook to false
     }
+
+    /**
+     * Merges freshly fetched server metadata into an actively loaded [current] book
+     * without replacing live playback `progress`, and without clobbering `tracks`,
+     * `chapters`, or `durationSec` when the server's active version differs from the
+     * tracks currently loaded in ExoPlayer (e.g., an older multi-track MP3 download
+     * after the server converted the book to a single-file M4B).
+     */
+    fun mergeActiveBookMetadata(
+        current: BookDetailDto,
+        fresh: BookDetailDto,
+    ): BookDetailDto {
+        val preservedProgress = current.progress ?: fresh.progress
+        if (current.tracks.isNotEmpty() && !tracksMatch(current.tracks, fresh.tracks)) {
+            return fresh.copy(
+                tracks = current.tracks,
+                chapters = current.chapters,
+                durationSec = current.durationSec,
+                progress = preservedProgress,
+            )
+        }
+        return fresh.copy(
+            progress = preservedProgress,
+        )
+    }
 }
 
 class DownloadStore(

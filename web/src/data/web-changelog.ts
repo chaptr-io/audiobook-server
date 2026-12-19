@@ -7,6 +7,20 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.50.5',
+    date: '2026-12-19',
+    title: 'Preserve active track timeline on metadata refresh',
+    changes: [
+      'Keep active book tracks, chapters, and duration intact during metadata refreshes when playing an older downloaded version',
+    ],
+  },
+  {
+    version: '1.50.4',
+    date: '2026-12-19',
+    title: 'Themes Panel Order',
+    changes: ['Move Chrome Style above Surface & Style on the Themes page.'],
+  },
+  {
     version: '1.50.3',
     date: '2026-12-19',
     title: 'Phase 4 Performance Polish',

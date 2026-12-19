@@ -36,8 +36,8 @@ describe('ThemesPage', () => {
     expect(html).toContain('Chrome Style');
     expect(html).toContain('Color Theme');
     expect(html.indexOf('Appearance Sync')).toBeLessThan(html.indexOf('Color Theme'));
-    expect(html.indexOf('Color Theme')).toBeLessThan(html.indexOf('Surface &amp; Style'));
-    expect(html.indexOf('Surface &amp; Style')).toBeLessThan(html.indexOf('Chrome Style'));
+    expect(html.indexOf('Color Theme')).toBeLessThan(html.indexOf('Chrome Style'));
+    expect(html.indexOf('Chrome Style')).toBeLessThan(html.indexOf('Surface &amp; Style'));
     expect(html).toContain(
       'Cozy charcoal stone with warm amber accents. Theme and style are saved locally on this device; favorites and custom themes sync across your account.'
     );

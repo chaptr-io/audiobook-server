@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.17',
+    date: '2026-12-19',
+    title: 'Preserve active track timeline on metadata refresh',
+    changes: [
+      'Keep active book tracks and chapters intact during mid-playback metadata refreshes and seamlessly remap progress when switching to an updated download',
+    ],
+  },
+  {
     version: '1.15.16',
     date: '2026-12-19',
     title: 'Fix downloaded book resume sync',

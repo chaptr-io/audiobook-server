@@ -370,4 +370,86 @@ class DownloadStoreTest {
         assertEquals("mp3-3", resolvedBook?.progress?.trackId)
         assertEquals(2000.0 - (653.58 + 1214.56), resolvedBook?.progress?.positionSec ?: 0.0, 0.05)
     }
+
+    @Test
+    fun `mergeActiveBookMetadata preserves loaded multi-track timeline when server has a converted single-file version`() {
+        val localTracks = listOf(
+            TrackDto(id = "mp3-1", bookId = "b-dw", filename = "Part 01.mp3", trackIndex = 0, durationSec = 653.58),
+            TrackDto(id = "mp3-2", bookId = "b-dw", filename = "Part 02.mp3", trackIndex = 1, durationSec = 1214.56),
+        )
+        val localChapters = listOf(
+            ChapterDto(id = "ch-1", bookId = "b-dw", trackId = "mp3-1", chapterIndex = 1, title = "Opening Credits", startSec = 0.0, endSec = 653.58),
+            ChapterDto(id = "ch-2", bookId = "b-dw", trackId = "mp3-2", chapterIndex = 1, title = "Chapter 1", startSec = 0.0, endSec = 1214.56),
+        )
+        val liveProgress = ProgressDto(
+            bookId = "b-dw",
+            trackId = "mp3-2",
+            positionSec = 500.0,
+            overallPositionSec = 1153.58,
+        )
+        val current = BookDetailDto(
+            id = "b-dw",
+            libraryId = "lib-1",
+            title = "Death World",
+            author = "Old Author",
+            durationSec = 1868.14,
+            tracks = localTracks,
+            chapters = localChapters,
+            progress = liveProgress,
+        )
+        val freshConverted = BookDetailDto(
+            id = "b-dw",
+            libraryId = "lib-1",
+            title = "Death World (Updated)",
+            author = "B. V. Larson",
+            coverUrl = "/api/books/b-dw/cover?v=new",
+            durationSec = 1865.0,
+            tracks = listOf(
+                TrackDto(id = "m4b-1", bookId = "b-dw", filename = "Death World.m4b", trackIndex = 0, durationSec = 1865.0),
+            ),
+            chapters = listOf(
+                ChapterDto(id = "m4b-ch-1", bookId = "b-dw", trackId = "m4b-1", chapterIndex = 1, title = "Opening Credits", startSec = 0.0, endSec = 663.0),
+            ),
+            progress = ProgressDto(bookId = "b-dw", trackId = "m4b-1", positionSec = 10.0),
+        )
+
+        val merged = DownloadSyncHelper.mergeActiveBookMetadata(current, freshConverted)
+        assertEquals("Death World (Updated)", merged.title)
+        assertEquals("B. V. Larson", merged.author)
+        assertEquals("/api/books/b-dw/cover?v=new", merged.coverUrl)
+        assertEquals(localTracks, merged.tracks)
+        assertEquals(localChapters, merged.chapters)
+        assertEquals(1868.14, merged.durationSec, 0.01)
+        assertEquals(liveProgress, merged.progress)
+    }
+
+    @Test
+    fun `mergeActiveBookMetadata updates chapters when tracks match while preserving live progress`() {
+        val sharedTracks = listOf(
+            TrackDto(id = "m4b-1", bookId = "b-dw", filename = "Death World.m4b", trackIndex = 0, durationSec = 1865.0),
+        )
+        val liveProgress = ProgressDto(bookId = "b-dw", trackId = "m4b-1", positionSec = 900.0)
+        val current = BookDetailDto(
+            id = "b-dw",
+            libraryId = "lib-1",
+            title = "Death World",
+            durationSec = 1865.0,
+            tracks = sharedTracks,
+            chapters = listOf(
+                ChapterDto(id = "ch-1", bookId = "b-dw", trackId = "m4b-1", chapterIndex = 1, title = "Old Ch 1", startSec = 0.0, endSec = 1865.0),
+            ),
+            progress = liveProgress,
+        )
+        val updatedChapters = listOf(
+            ChapterDto(id = "ch-1", bookId = "b-dw", trackId = "m4b-1", chapterIndex = 1, title = "Renamed Ch 1", startSec = 0.0, endSec = 1865.0),
+        )
+        val fresh = current.copy(
+            chapters = updatedChapters,
+            progress = ProgressDto(bookId = "b-dw", trackId = "m4b-1", positionSec = 50.0),
+        )
+
+        val merged = DownloadSyncHelper.mergeActiveBookMetadata(current, fresh)
+        assertEquals(updatedChapters, merged.chapters)
+        assertEquals(liveProgress, merged.progress)
+    }
 }
