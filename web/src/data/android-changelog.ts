@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.16',
+    date: '2026-12-19',
+    title: 'Fix downloaded book resume sync',
+    changes: [
+      'Sync newer server progress (including across converted versions) when resuming a downloaded book and prevent premature stale progress flushes',
+    ],
+  },
+  {
     version: '1.15.15',
     date: '2026-12-19',
     title: 'Phase 4 Performance Polish',

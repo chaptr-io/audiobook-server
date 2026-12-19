@@ -1,7 +1,9 @@
 package com.audiobookserver.app.media
 
 import com.audiobookserver.app.data.ProgressDto
+import com.audiobookserver.app.data.TrackDto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -469,5 +471,37 @@ class ProgressSyncManagerTest {
             "Synced position to 0:00",
             formatRemoteSyncToastMessage(-5.0, "   "),
         )
+    }
+
+    @Test
+    fun `RESUME_PLAYBACK adopts newer cross-version server progress remapped onto stale local download`() {
+        val localMp3Tracks = listOf(
+            TrackDto(id = "mp3-1", bookId = "b-dw", filename = "Part 01.mp3", trackIndex = 0, durationSec = 653.58),
+            TrackDto(id = "mp3-2", bookId = "b-dw", filename = "Part 02.mp3", trackIndex = 1, durationSec = 1214.56),
+            TrackDto(id = "mp3-3", bookId = "b-dw", filename = "Part 03.mp3", trackIndex = 2, durationSec = 778.03),
+        )
+        val serverM4bProgress = ProgressDto(
+            bookId = "b-dw",
+            trackId = "m4b-1",
+            positionSec = 2000.0,
+            overallPositionSec = 2000.0,
+            clientUpdatedAt = "2026-12-19T11:12:19.000Z",
+            serverUpdatedAt = "2026-12-19T11:12:19.000Z",
+        )
+        val mapped = ChapterTimelineHelper.remapProgressToTracks(localMp3Tracks, serverM4bProgress)
+
+        val decision = resolveRemoteProgressDecision(
+            mode = RemoteProgressMode.RESUME_PLAYBACK,
+            localTrackId = "mp3-1",
+            localPositionSec = 2.89,
+            localWasFinished = false,
+            hasUnsyncedLocalChange = false,
+            localUpdatedAtMs = parseIsoEpochMs("2026-12-19T00:46:48.543Z"),
+            remoteProgress = mapped,
+        )
+        assertTrue(decision is RemoteProgressDecision.SeekTo)
+        val seek = decision as RemoteProgressDecision.SeekTo
+        assertEquals("mp3-3", seek.trackId)
+        assertEquals(2000.0 - (653.58 + 1214.56), seek.positionSec, 0.05)
     }
 }

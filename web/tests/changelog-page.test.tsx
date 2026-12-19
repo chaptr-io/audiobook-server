@@ -274,7 +274,11 @@ describe('ChangelogPage API pagination', () => {
         (entry) =>
           WEB_CHANGELOG.filter((other) => other.version.includes(entry.version)).length === 1
       ) ?? WEB_CHANGELOG[25]!;
-    const androidTarget = ANDROID_CHANGELOG[15]!;
+    const androidTarget =
+      ANDROID_CHANGELOG.slice(CHANGELOG_PAGE_SIZE).find(
+        (entry) =>
+          ANDROID_CHANGELOG.filter((other) => other.version.includes(entry.version)).length === 1
+      ) ?? ANDROID_CHANGELOG[15]!;
 
     const { container, getByLabelText, getByRole, getByTestId, getByText } = render(
       <MemoryRouter initialEntries={['/changelog?tab=web']}>

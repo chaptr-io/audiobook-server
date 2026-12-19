@@ -1090,7 +1090,7 @@ class AudiobookMediaService : MediaLibraryService() {
                         hasUnsyncedLocalChange = true
                         localProgressUpdatedAtMs = now
                     }
-                    if (player.isPlaying && now - lastServerSyncMs >= 15_000L) {
+                    if (player.isPlaying && resumeJob?.isActive != true && now - lastServerSyncMs >= 15_000L) {
                         lastServerSyncMs = now
                         flushProgressAndSession(forceSession = false, clearSession = false)
                     }
@@ -1121,44 +1121,6 @@ class AudiobookMediaService : MediaLibraryService() {
         val localRecord = withContext(Dispatchers.IO) { app.downloadStore.getDownloadedBook(bookId) }
         val hasLocalTracks = localRecord != null && localRecord.book.tracks.isNotEmpty()
         val fetchedBook = if (hasLocalTracks) {
-            // Start playback immediately from local metadata; refresh metadata/cover/progress in background.
-            serviceScope.launch(Dispatchers.IO) {
-                val fresh = suspendRunCatching { app.apiClient.getBook(bookId) }.getOrNull() ?: return@launch
-                val (_, freshOfflineTimeline) = DownloadSyncHelper.resolvePlaybackBook(fresh, localRecord.book)
-                if (!freshOfflineTimeline) {
-                    if (fresh.coverUrl != localRecord.book.coverUrl && fresh.coverUrl != null) {
-                        val activeServerId = app.serverConfigStore.activeServerId
-                            ?: ServerConfigStore.DEFAULT_SERVER_ID
-                        CoverContentProvider.invalidateCacheForBook(cacheDir, bookId, serverId = activeServerId)
-                        suspendRunCatching {
-                            val bytes = app.apiClient.fetchCoverBytes(bookId, 512)
-                            if (bytes != null && bytes.isNotEmpty()) {
-                                val coverFile = app.downloadStore.coverFileFor(bookId)
-                                coverFile.parentFile?.mkdirs()
-                                val tmp = File(coverFile.parentFile, "${coverFile.name}.tmp")
-                                tmp.writeBytes(bytes)
-                                if (!tmp.renameTo(coverFile)) {
-                                    tmp.copyTo(coverFile, overwrite = true)
-                                    tmp.delete()
-                                }
-                            }
-                        }
-                    }
-                    if (app.downloadStore.updateLocalBookMetadata(bookId, fresh)) {
-                        app.downloadManager.refreshSnapshot()
-                    }
-                    val remoteProgress = fresh.progress
-                    if (trackId.isNullOrBlank() && remoteProgress != null) {
-                        val pendingLocal = app.offlineSyncStore.getPendingProgress(bookId)
-                        val reconciled = OfflineSyncStore.reconcileProgress(remoteProgress, pendingLocal)
-                        if (reconciled == remoteProgress) {
-                            withContext(Dispatchers.Main.immediate) {
-                                applyRemoteProgressToPausedPlayer(remoteProgress, fresh)
-                            }
-                        }
-                    }
-                }
-            }
             null
         } else {
             suspendRunCatching { app.apiClient.getBook(bookId) }.getOrNull()
@@ -1250,11 +1212,19 @@ class AudiobookMediaService : MediaLibraryService() {
             }
 
             val safeStartSec = max(0.0, startSec)
+            val prePlayTrackId = book.tracks.getOrNull(targetIdx)?.id
+            val prePlayPosSec = safeStartSec
+            val prePlayWasFinished = book.progress?.isFinished == true
+            val prePlayHasUnsyncedLocalChange = hasUnsyncedLocalChange
+            val prePlayLocalUpdatedAtMs = localProgressUpdatedAtMs
+            val gen = playbackGeneration
+
             recordValidPlaybackPosition(targetIdx, safeStartSec)
             syncPlayerWakeMode(mediaItems)
             player.setMediaItems(mediaItems, targetIdx, (safeStartSec * 1000.0).toLong())
             player.prepare()
             if (autoplay) {
+                lastServerSyncMs = System.currentTimeMillis()
                 player.play()
                 if (wasPlayingBeforeLoad) {
                     recordPositionHistory("resume")
@@ -1271,6 +1241,123 @@ class AudiobookMediaService : MediaLibraryService() {
             app.serverConfigStore.miniPlayerOpen = true
             emitSnapshot()
             WidgetUpdater.requestUpdate(this@AudiobookMediaService)
+
+            if (hasLocalTracks && hasActiveNetwork()) {
+                val downloadedBook = localRecord.book
+                val bgJob = serviceScope.launch {
+                    try {
+                        val fresh = withTimeoutOrNull(BACKGROUND_RESUME_SYNC_TIMEOUT_MS) {
+                            withContext(Dispatchers.IO) {
+                                suspendRunCatching { app.apiClient.getBook(bookId) }.getOrNull()
+                            }
+                        }
+                        if (fresh == null) {
+                            if (hasActiveNetwork()) {
+                                lastServerUnreachableMs = SystemClock.elapsedRealtime()
+                            }
+                            return@launch
+                        }
+                        val (_, freshOfflineTimeline) = DownloadSyncHelper.resolvePlaybackBook(fresh, downloadedBook)
+                        if (!freshOfflineTimeline) {
+                            withContext(Dispatchers.IO) {
+                                if (fresh.coverUrl != downloadedBook.coverUrl && fresh.coverUrl != null) {
+                                    val activeServerId = app.serverConfigStore.activeServerId
+                                        ?: ServerConfigStore.DEFAULT_SERVER_ID
+                                    CoverContentProvider.invalidateCacheForBook(cacheDir, bookId, serverId = activeServerId)
+                                    suspendRunCatching {
+                                        val bytes = app.apiClient.fetchCoverBytes(bookId, 512)
+                                        if (bytes != null && bytes.isNotEmpty()) {
+                                            val coverFile = app.downloadStore.coverFileFor(bookId)
+                                            coverFile.parentFile?.mkdirs()
+                                            val tmp = File(coverFile.parentFile, "${coverFile.name}.tmp")
+                                            tmp.writeBytes(bytes)
+                                            if (!tmp.renameTo(coverFile)) {
+                                                tmp.copyTo(coverFile, overwrite = true)
+                                                tmp.delete()
+                                            }
+                                        }
+                                    }
+                                }
+                                if (app.downloadStore.updateLocalBookMetadata(bookId, fresh)) {
+                                    app.downloadManager.refreshSnapshot()
+                                }
+                            }
+                        }
+
+                        if (gen != playbackGeneration || activeBook?.id != bookId) return@launch
+                        lastRemoteSyncCompletedMs = SystemClock.elapsedRealtime()
+                        val remoteProgress = fresh.progress
+                        if (!trackId.isNullOrBlank() || remoteProgress == null) return@launch
+
+                        val reconciled = withContext(Dispatchers.IO) {
+                            val pendingLocal = app.offlineSyncStore.getPendingProgress(bookId)
+                            OfflineSyncStore.reconcileProgress(remoteProgress, pendingLocal)
+                        }
+                        if (gen != playbackGeneration || activeBook?.id != bookId) return@launch
+                        if (reconciled != remoteProgress) return@launch
+
+                        val curBook = activeBook ?: return@launch
+                        val mappedRemoteProgress = ChapterTimelineHelper.remapProgressToTracks(
+                            curBook.tracks,
+                            remoteProgress,
+                            curBook.durationSec,
+                        ) ?: remoteProgress
+
+                        if (autoplay && (player.isPlaying || player.playWhenReady)) {
+                            val decision = resolveRemoteProgressDecision(
+                                mode = RemoteProgressMode.RESUME_PLAYBACK,
+                                localTrackId = prePlayTrackId,
+                                localPositionSec = prePlayPosSec,
+                                localWasFinished = prePlayWasFinished,
+                                hasUnsyncedLocalChange = prePlayHasUnsyncedLocalChange,
+                                localUpdatedAtMs = prePlayLocalUpdatedAtMs,
+                                remoteProgress = mappedRemoteProgress,
+                            )
+                            if (decision is RemoteProgressDecision.SeekTo) {
+                                recordPositionHistory("remote_sync")
+                                applyRemoteSeek(
+                                    book = curBook,
+                                    targetTrackId = decision.trackId,
+                                    targetPositionSec = decision.positionSec,
+                                    remoteProgress = mappedRemoteProgress,
+                                    freshBook = fresh,
+                                )
+                                val syncedBook = activeBook ?: curBook
+                                val syncedTrackIdx = player.currentMediaItemIndex.coerceIn(0, max(0, syncedBook.tracks.lastIndex))
+                                val syncedTrackId = syncedBook.tracks.getOrNull(syncedTrackIdx)?.id
+                                val syncedPosSec = decision.positionSec
+                                val activeChapterIdx = ChapterTimelineHelper.findActiveChapterIndex(
+                                    timeline,
+                                    syncedTrackId,
+                                    syncedPosSec,
+                                )
+                                val activeChapter = timeline.chapters.getOrNull(activeChapterIdx)
+                                val displayPosSec = if (activeChapter != null && activeChapter.trackId == syncedTrackId) {
+                                    max(0.0, syncedPosSec - activeChapter.trackStartSec)
+                                } else {
+                                    syncedPosSec
+                                }
+                                _remotePositionSyncedEvents.tryEmit(
+                                    formatRemoteSyncToastMessage(displayPosSec, activeChapter?.title),
+                                )
+                            }
+                        } else {
+                            applyRemoteProgressToPausedPlayer(mappedRemoteProgress, fresh)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "Background remote sync after local loadAndPlayBook failed", e)
+                    } finally {
+                        if (gen == playbackGeneration) {
+                            resumeJob = null
+                        }
+                    }
+                }
+                if (autoplay && trackId.isNullOrBlank()) {
+                    resumeJob = bgJob
+                }
+            }
         }
     }
 
@@ -1296,8 +1383,10 @@ class AudiobookMediaService : MediaLibraryService() {
             } else 0.0
 
             if (isPlaying && book != null) {
+                val now = System.currentTimeMillis()
                 hasUnsyncedLocalChange = true
-                localProgressUpdatedAtMs = System.currentTimeMillis()
+                localProgressUpdatedAtMs = now
+                lastServerSyncMs = now
                 progressSync.onPlayStarted(book.id, overallPos)
                 reportPlaybackEvent("play_started")
                 startTicker()
