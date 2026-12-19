@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readCssBundle } from './helpers/read-css-bundle';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getActivityHeatmapTier } from '../src/components/stats/ActivityHeatmap';
@@ -6,6 +7,7 @@ import { getActivityHeatmapTier } from '../src/components/stats/ActivityHeatmap'
 const WEB_SRC_DIR = join(import.meta.dir, '..', 'src');
 
 function readWebSrc(relPath: string): string {
+  if (relPath === 'index.css') return readCssBundle();
   return readFileSync(join(WEB_SRC_DIR, relPath), 'utf8');
 }
 

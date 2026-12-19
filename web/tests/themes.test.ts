@@ -1,3 +1,4 @@
+import { readCssBundle } from './helpers/read-css-bundle';
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -159,7 +160,7 @@ describe('themes', () => {
   it('keeps theme-init.js and index.css + theme-css-vars.ts in sync with all built-in visual themes', async () => {
     const webRoot = join(import.meta.dir, '..');
     const themeInit = readFileSync(join(webRoot, 'public', 'theme-init.js'), 'utf8');
-    const indexCss = readFileSync(join(webRoot, 'src', 'index.css'), 'utf8');
+    const indexCss = readCssBundle();
     const { BUILTIN_THEME_CSS_BLOCKS } = await import('../src/lib/theme-css-vars');
 
     for (const preset of VISUAL_THEMES) {

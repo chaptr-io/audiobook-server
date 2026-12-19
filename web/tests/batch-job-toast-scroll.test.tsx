@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readCssBundle } from './helpers/read-css-bundle';
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { BatchJobToast } from '../src/components/batch/BatchJobToast';
@@ -76,7 +75,7 @@ describe('BatchJobToast scroll layout', () => {
   });
 
   it('defines themed .thin-scrollbar and .scroll-fade-y utilities with proper fallbacks in index.css', () => {
-    const css = readFileSync(join(import.meta.dir, '..', 'src', 'index.css'), 'utf8');
+    const css = readCssBundle();
 
     expect(css).toContain('.thin-scrollbar');
     expect(css).toContain('scrollbar-width: thin;');

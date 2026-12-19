@@ -1,3 +1,4 @@
+import { readCssBundle } from './helpers/read-css-bundle';
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -45,10 +46,8 @@ describe('Cross-platform visual theme preset parity', () => {
 });
 
 test('H8: every built-in theme block in index.css + theme-css-vars.ts defines all 10 --theme-* semantic CSS variables', async () => {
-  const { readFileSync } = require('node:fs') as typeof import('node:fs');
-  const { resolve } = require('node:path') as typeof import('node:path');
   const { BUILTIN_THEME_CSS_BLOCKS } = await import('../src/lib/theme-css-vars');
-  const css = readFileSync(resolve(import.meta.dir, '../src/index.css'), 'utf8');
+  const css = readCssBundle();
   const requiredVars = [
     '--theme-bg:',
     '--theme-bg-rgb:',

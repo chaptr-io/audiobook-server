@@ -1,6 +1,5 @@
+import { readCssBundle } from './helpers/read-css-bundle';
 import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PageHeader } from '../src/components/ui/PageHeader';
 
@@ -23,7 +22,7 @@ describe('PageHeader attributes and scroll CSS', () => {
   });
 
   it('keeps page header controls visible on scroll while fading titles and passing through shell pointer events', () => {
-    const css = readFileSync(join(import.meta.dir, '..', 'src', 'index.css'), 'utf8');
+    const css = readCssBundle();
     expect(css).not.toContain('--sticky-controls-visibility');
     expect(css).not.toContain('data-sticky-controls-hidden');
     expect(css).toContain('opacity: calc(1 - var(--ambient-scroll-progress, 0));');
