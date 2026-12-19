@@ -14,6 +14,7 @@ export interface HeaderTasksButtonProps {
 
 const RING_RADIUS = 7;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const TASKS_POPOVER_MAX_HEIGHT_PX = 560;
 
 export function HeaderTasksButton({
   summary,
@@ -38,6 +39,7 @@ export function HeaderTasksButton({
     align: 'right',
     side: 'bottom',
     offset: 6,
+    maxHeightCap: TASKS_POPOVER_MAX_HEIGHT_PX,
     recomputeKey: `${summary.totalCount}:${summary.badgeCount}:${summary.runningCount}:${summary.queuedCount}:${summary.pausedCount}:${summary.errorCount}`,
   });
 

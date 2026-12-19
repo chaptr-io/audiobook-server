@@ -4,7 +4,7 @@ import type { ToastTraySummary } from '../src/lib/toast-stack';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 const initialDom = setupDomEnvironment();
-const { cleanup, render } = await import('@testing-library/react');
+const { act, cleanup, render } = await import('@testing-library/react');
 initialDom.cleanup();
 
 function makeSummary(overrides: Partial<ToastTraySummary> = {}): ToastTraySummary {
@@ -143,5 +143,80 @@ describe('HeaderTasksButton', () => {
     expect(button.className).toContain('border-rose-500/40');
     expect(button.textContent).toBe('Tasks');
     expect(container.querySelector('span[aria-hidden="true"].rounded-full')).toBeNull();
+  });
+
+  it('caps popover maxHeight at 560px on tall viewports and clamps above the player bar on smaller ones', () => {
+    const origInnerHeight = window.innerHeight;
+    const origRaf = window.requestAnimationFrame;
+    const origCancelRaf = window.cancelAnimationFrame;
+
+    let nextRafId = 1;
+    const rafCallbacks = new Map<number, FrameRequestCallback>();
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    }) as typeof window.requestAnimationFrame;
+    window.cancelAnimationFrame = ((id: number) => {
+      rafCallbacks.delete(id);
+    }) as typeof window.cancelAnimationFrame;
+    const flushRaf = () => {
+      const pending = Array.from(rafCallbacks.values());
+      rafCallbacks.clear();
+      for (const cb of pending) cb(0);
+    };
+
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1200 });
+
+    try {
+      const { container, getByRole } = render(
+        <HeaderTasksButton
+          summary={makeSummary()}
+          open={true}
+          onToggle={() => {}}
+          onClose={() => {}}
+        >
+          <div>Tray content</div>
+        </HeaderTasksButton>
+      );
+
+      const anchor = container.firstElementChild as HTMLElement;
+      const panel = getByRole('region', { name: 'Background tasks' });
+
+      anchor.getBoundingClientRect = () =>
+        ({
+          top: 12,
+          bottom: 48,
+          left: 800,
+          right: 880,
+          width: 80,
+          height: 36,
+          x: 800,
+          y: 12,
+          toJSON: () => {},
+        }) as DOMRect;
+      Object.defineProperty(panel, 'offsetHeight', { configurable: true, value: 1000 });
+      Object.defineProperty(panel, 'offsetWidth', { configurable: true, value: 384 });
+
+      act(() => {
+        window.dispatchEvent(new window.Event('resize'));
+        flushRaf();
+      });
+      expect(panel.style.maxHeight).toBe('560px');
+
+      document.documentElement.style.setProperty('--app-player-height', '92px');
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 460 });
+      act(() => {
+        window.dispatchEvent(new window.Event('resize'));
+        flushRaf();
+      });
+      // 460 - 92 - 48 - 6 - 8 = 306px
+      expect(panel.style.maxHeight).toBe('306px');
+    } finally {
+      document.documentElement.style.removeProperty('--app-player-height');
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origInnerHeight });
+      window.requestAnimationFrame = origRaf;
+      window.cancelAnimationFrame = origCancelRaf;
+    }
   });
 });

@@ -1,12 +1,18 @@
 import { ChevronDown, Info, RotateCcw } from 'lucide-react';
 import { type CSSProperties, useEffect, useState } from 'react';
 import {
+  BORDER_COMPONENT_KEYS,
   BORDER_PRESET_STRENGTH,
+  type BorderComponentKey,
+  type BorderComponentOverrides,
   type BorderStylePreset,
   type ChameleonMode,
+  type ComponentBorderPreset,
   DEFAULT_THEME_STYLE,
+  pruneBorderOverrides,
   pruneShadowOverrides,
   type RadiusStylePreset,
+  resolveComponentBorder,
   resolveComponentShadow,
   SHADOW_COMPONENT_KEYS,
   SHADOW_PRESET_STRENGTH,
@@ -50,6 +56,30 @@ const BORDER_OPTIONS: ReadonlyArray<{ id: BorderStylePreset; label: string; hint
   { id: 'minimal', label: 'Minimal', hint: 'Hide card borders, keep inputs & modals' },
   { id: 'subtle', label: 'Subtle', hint: 'Softer, lower-contrast borders (default)' },
   { id: 'default', label: 'Standard', hint: 'Full-contrast theme borders' },
+];
+
+const COMPONENT_BORDER_OPTIONS: ReadonlyArray<{ id: ComponentBorderPreset; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'subtle', label: 'Subtle' },
+  { id: 'default', label: 'Standard' },
+];
+
+const BORDER_COMPONENT_DEFS: ReadonlyArray<{
+  key: BorderComponentKey;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'cards', label: 'Cards', hint: 'Book, series, author & narrator cards' },
+  { key: 'panels', label: 'Panels & dividers', hint: 'Containers, sections & list dividers' },
+  { key: 'inputs', label: 'Inputs & controls', hint: 'Fields, selects, switches & checkboxes' },
+  { key: 'modals', label: 'Modals & dialogs', hint: 'Dialog & confirmation panels' },
+  {
+    key: 'popovers',
+    label: 'Menus, popovers & toasts',
+    hint: 'Dropdowns, search, filters & toasts',
+  },
+  { key: 'headers', label: 'Headers', hint: 'Top bar & page header borders' },
+  { key: 'sidebar', label: 'Sidebar & nav menu', hint: 'Sidebar divider & mobile dock border' },
 ];
 
 const SHADOW_OPTIONS: ReadonlyArray<{ id: ShadowStylePreset; label: string }> = [
@@ -151,12 +181,241 @@ const SHADOW_COMPONENT_DEFS: ReadonlyArray<{
     hint: 'Dropdowns, search, filters & toasts',
   },
   { key: 'sheets', label: 'Player & sheets', hint: 'Player bar, mini-player & bottom sheets' },
-  { key: 'toolbars', label: 'Toolbars & headers', hint: 'Sticky headers, toolbars & UI pills' },
+  { key: 'toolbars', label: 'Toolbars & headers', hint: 'Page headers, toolbars & UI pills' },
 ];
 
 function formatShadowLabel(preset: ShadowStylePreset, strength: number): string {
   if (preset === 'none' || strength <= 0) return 'Off';
   return SHADOW_OPTIONS.find((opt) => opt.id === preset)?.label ?? preset;
+}
+
+function formatBorderLabel(preset: BorderStylePreset | ComponentBorderPreset): string {
+  if (preset === 'none') return 'Off';
+  if (preset === 'minimal') return 'Inputs & modals only';
+  if (preset === 'subtle') return 'Subtle';
+  return 'Standard';
+}
+
+interface ComponentBorderRowProps {
+  def: (typeof BORDER_COMPONENT_DEFS)[number];
+  style: ThemeStyleSettings;
+  onChange: (next: ThemeStyleSettings, immediate?: boolean) => void;
+}
+
+function ComponentBorderRow({ def, style, onChange }: ComponentBorderRowProps) {
+  const resolved = resolveComponentBorder(style, def.key);
+  const isOverridden = style.borderOverrides[def.key] !== undefined;
+
+  const updateComponent = (preset: ComponentBorderPreset) => {
+    const merged: BorderComponentOverrides = {
+      ...style.borderOverrides,
+      [def.key]: preset,
+    };
+    onChange(
+      {
+        ...style,
+        borderOverrides: pruneBorderOverrides(merged, style),
+      },
+      true
+    );
+  };
+
+  const resetComponent = () => {
+    const { [def.key]: _removed, ...rest } = style.borderOverrides;
+    onChange({ ...style, borderOverrides: rest }, true);
+  };
+
+  return (
+    <div className="space-y-2 rounded-lg border border-stone-800/80 bg-stone-900/40 p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-medium text-stone-100">{def.label}</span>
+            {isOverridden && (
+              <span
+                className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+          <p className="truncate text-[11px] text-stone-400">{def.hint}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {isOverridden && (
+            <PanelResetButton
+              title={`Reset ${def.label.toLowerCase()} borders to master`}
+              onClick={resetComponent}
+            />
+          )}
+          <span className="text-[11px] text-stone-400">{formatBorderLabel(resolved)}</span>
+        </div>
+      </div>
+
+      <div
+        role="radiogroup"
+        aria-label={`${def.label} border style`}
+        className="grid grid-cols-3 gap-1 rounded-lg border border-stone-800 bg-stone-950/70 p-0.5"
+      >
+        {COMPONENT_BORDER_OPTIONS.map((opt) => {
+          const active = resolved === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => updateComponent(opt.id)}
+              className={`cursor-pointer rounded-md px-1.5 py-1 text-[11px] font-medium transition ${
+                active
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'text-stone-400 hover:bg-stone-800/70 hover:text-stone-200'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface MasterBordersCardProps {
+  value: ThemeStyleSettings;
+  onChange: (next: ThemeStyleSettings, immediate?: boolean) => void;
+}
+
+function MasterBordersCard({ value, onChange }: MasterBordersCardProps) {
+  const [showInfo, setShowInfo] = useState(false);
+  const [showPerComponent, setShowPerComponent] = useState(false);
+
+  const overrideKeys = BORDER_COMPONENT_KEYS.filter((k) => value.borderOverrides[k] !== undefined);
+  const overrideCount = overrideKeys.length;
+  const isDirty =
+    value.borders !== DEFAULT_THEME_STYLE.borders ||
+    value.borderStrength !== DEFAULT_THEME_STYLE.borderStrength ||
+    overrideCount > 0;
+
+  const handleMasterPreset = (preset: BorderStylePreset) => {
+    onChange(
+      {
+        ...value,
+        borders: preset,
+        borderStrength: BORDER_PRESET_STRENGTH[preset],
+        borderOverrides: {},
+      },
+      true
+    );
+  };
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-stone-100">Borders</span>
+          <button
+            type="button"
+            aria-label="What Borders affects"
+            aria-expanded={showInfo}
+            onClick={() => setShowInfo((prev) => !prev)}
+            className={`inline-flex h-4 w-4 items-center justify-center rounded-full transition ${
+              showInfo ? 'text-amber-300' : 'text-stone-500 hover:text-stone-200'
+            }`}
+            title="Where borders are applied"
+          >
+            <Info className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          {isDirty && (
+            <PanelResetButton
+              title="Reset borders to default"
+              onClick={() =>
+                onChange(
+                  {
+                    ...value,
+                    borders: DEFAULT_THEME_STYLE.borders,
+                    borderStrength: DEFAULT_THEME_STYLE.borderStrength,
+                    borderOverrides: {},
+                  },
+                  true
+                )
+              }
+            />
+          )}
+          <span className="text-[11px] text-stone-400">
+            {overrideCount > 0 ? 'Custom' : formatBorderLabel(value.borders)}
+          </span>
+        </div>
+      </div>
+
+      {showInfo && (
+        <p className="rounded-lg border border-stone-800/80 bg-stone-900/70 px-2.5 py-2 text-[11px] leading-relaxed text-stone-300">
+          Controls neutral structural borders and dividers globally or per component (cards, panels
+          &amp; dividers, inputs, modals, menus/popovers, headers, and sidebar/nav menu). Focus
+          rings and accent borders stay visible.
+        </p>
+      )}
+
+      <div
+        role="radiogroup"
+        aria-label="Border style"
+        className="grid grid-cols-4 gap-1 rounded-lg border border-stone-800 bg-stone-900/80 p-0.5"
+      >
+        {BORDER_OPTIONS.map((opt) => {
+          const active = overrideCount === 0 && value.borders === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              title={opt.hint}
+              onClick={() => handleMasterPreset(opt.id)}
+              className={`cursor-pointer rounded-md px-1.5 py-1 text-[11px] font-medium transition ${
+                active
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'text-stone-400 hover:bg-stone-800/70 hover:text-stone-200'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="border-t border-stone-800/70 pt-2.5">
+        <button
+          type="button"
+          aria-expanded={showPerComponent}
+          onClick={() => setShowPerComponent((prev) => !prev)}
+          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-0.5 text-left text-[11px] font-medium text-stone-300 transition hover:text-stone-100"
+        >
+          <span className="flex items-center gap-2">
+            <span>Customize per component</span>
+            {overrideCount > 0 && (
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                {overrideCount} customized
+              </span>
+            )}
+          </span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-stone-400 transition-transform ${
+              showPerComponent ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        {showPerComponent && (
+          <div className="mt-2.5 space-y-2">
+            {BORDER_COMPONENT_DEFS.map((def) => (
+              <ComponentBorderRow key={def.key} def={def} style={value} onChange={onChange} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 interface ShadowTintPickerProps {
@@ -493,7 +752,7 @@ function MasterShadowsCard({ idPrefix, value, accentHex, onChange }: MasterShado
   };
 
   return (
-    <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3 sm:col-span-2">
+    <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-semibold text-stone-100">Shadows</span>
@@ -638,17 +897,6 @@ export function ThemeStyleControls({
   compact = false,
   favoriteThemeIds = [],
 }: ThemeStyleControlsProps) {
-  const handleBorderPreset = (preset: BorderStylePreset) => {
-    onChange(
-      {
-        ...value,
-        borders: preset,
-        borderStrength: BORDER_PRESET_STRENGTH[preset],
-      },
-      true
-    );
-  };
-
   const handleRadiusPreset = (preset: RadiusStylePreset) => {
     onChange(
       {
@@ -661,67 +909,17 @@ export function ThemeStyleControls({
 
   return (
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {/* Borders */}
-        <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-stone-100">Borders</span>
-            <div className="flex items-center gap-2">
-              {(value.borders !== DEFAULT_THEME_STYLE.borders ||
-                value.borderStrength !== DEFAULT_THEME_STYLE.borderStrength) && (
-                <PanelResetButton
-                  title="Reset borders to default"
-                  onClick={() =>
-                    onChange(
-                      {
-                        ...value,
-                        borders: DEFAULT_THEME_STYLE.borders,
-                        borderStrength: DEFAULT_THEME_STYLE.borderStrength,
-                      },
-                      true
-                    )
-                  }
-                />
-              )}
-              <span className="text-[11px] text-stone-400">
-                {value.borders === 'none'
-                  ? 'Off'
-                  : value.borders === 'minimal'
-                    ? 'Inputs & modals only'
-                    : value.borders === 'subtle'
-                      ? 'Subtle'
-                      : 'Standard'}
-              </span>
-            </div>
-          </div>
+      <div className="space-y-3">
+        {/* Master & Per-Component Borders */}
+        <MasterBordersCard value={value} onChange={onChange} />
 
-          <div
-            role="radiogroup"
-            aria-label="Border style"
-            className="grid grid-cols-4 gap-1 rounded-lg border border-stone-800 bg-stone-900/80 p-0.5"
-          >
-            {BORDER_OPTIONS.map((opt) => {
-              const active = value.borders === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  title={opt.hint}
-                  onClick={() => handleBorderPreset(opt.id)}
-                  className={`cursor-pointer rounded-md px-1.5 py-1 text-[11px] font-medium transition ${
-                    active
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'text-stone-400 hover:bg-stone-800/70 hover:text-stone-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {/* Master & Per-Component Shadows */}
+        <MasterShadowsCard
+          idPrefix={idPrefix}
+          value={value}
+          accentHex={accentHex}
+          onChange={onChange}
+        />
 
         {/* Corner Radius */}
         <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
@@ -763,14 +961,6 @@ export function ThemeStyleControls({
             })}
           </div>
         </div>
-
-        {/* Master & Per-Component Shadows */}
-        <MasterShadowsCard
-          idPrefix={idPrefix}
-          value={value}
-          accentHex={accentHex}
-          onChange={onChange}
-        />
       </div>
 
       {/* Page Top Glow */}

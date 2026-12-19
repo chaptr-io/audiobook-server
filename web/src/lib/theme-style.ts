@@ -139,6 +139,29 @@ function isValidBarBackdropMode(value: unknown): value is BarBackdropMode {
   return value === 'translucent' || value === 'solid';
 }
 
+export type BorderComponentKey =
+  | 'cards'
+  | 'panels'
+  | 'inputs'
+  | 'modals'
+  | 'popovers'
+  | 'headers'
+  | 'sidebar';
+
+export const BORDER_COMPONENT_KEYS: ReadonlyArray<BorderComponentKey> = [
+  'cards',
+  'panels',
+  'inputs',
+  'modals',
+  'popovers',
+  'headers',
+  'sidebar',
+];
+
+export type ComponentBorderPreset = 'none' | 'subtle' | 'default';
+
+export type BorderComponentOverrides = Partial<Record<BorderComponentKey, ComponentBorderPreset>>;
+
 export type ShadowComponentKey = 'cards' | 'covers' | 'modals' | 'popovers' | 'sheets' | 'toolbars';
 
 export const SHADOW_COMPONENT_KEYS: ReadonlyArray<ShadowComponentKey> = [
@@ -167,6 +190,7 @@ export interface ResolvedComponentShadow {
 export interface ThemeStyleSettings {
   borders: BorderStylePreset;
   borderStrength: number;
+  borderOverrides: BorderComponentOverrides;
   shadows: ShadowStylePreset;
   shadowStrength: number;
   shadowTint: ShadowTintMode;
@@ -238,6 +262,7 @@ export const THEME_STYLE_STORAGE_KEY = 'audiobook_visual_theme_style';
 export const DEFAULT_THEME_STYLE: ThemeStyleSettings = {
   borders: 'subtle',
   borderStrength: 50,
+  borderOverrides: {},
   shadows: 'subtle',
   shadowStrength: 45,
   shadowTint: 'default',
@@ -524,6 +549,48 @@ export function isValidBorderPreset(value: unknown): value is BorderStylePreset 
   return value === 'default' || value === 'subtle' || value === 'minimal' || value === 'none';
 }
 
+export function isValidComponentBorderPreset(value: unknown): value is ComponentBorderPreset {
+  return value === 'none' || value === 'subtle' || value === 'default';
+}
+
+export function getMasterDefaultComponentBorder(
+  masterPreset: BorderStylePreset,
+  key: BorderComponentKey
+): ComponentBorderPreset {
+  if (masterPreset === 'none') return 'none';
+  if (masterPreset === 'default') return 'default';
+  if (masterPreset === 'minimal') {
+    return key === 'inputs' || key === 'modals' || key === 'popovers' ? 'default' : 'none';
+  }
+  // subtle
+  return key === 'headers' || key === 'sidebar' ? 'none' : 'subtle';
+}
+
+export function resolveComponentBorder(
+  style: Pick<ThemeStyleSettings, 'borders' | 'borderStrength' | 'borderOverrides'>,
+  key: BorderComponentKey
+): ComponentBorderPreset {
+  const effectiveMaster: BorderStylePreset = style.borderStrength <= 0 ? 'none' : style.borders;
+  return style.borderOverrides?.[key] ?? getMasterDefaultComponentBorder(effectiveMaster, key);
+}
+
+export function pruneBorderOverrides(
+  overrides: BorderComponentOverrides | undefined,
+  master: Pick<ThemeStyleSettings, 'borders' | 'borderStrength'>
+): BorderComponentOverrides {
+  if (!overrides) return {};
+  const effectiveMaster: BorderStylePreset = master.borderStrength <= 0 ? 'none' : master.borders;
+  const cleaned: BorderComponentOverrides = {};
+  for (const key of BORDER_COMPONENT_KEYS) {
+    const ov = overrides[key];
+    if (ov === undefined) continue;
+    if (ov !== getMasterDefaultComponentBorder(effectiveMaster, key)) {
+      cleaned[key] = ov;
+    }
+  }
+  return cleaned;
+}
+
 export function isValidShadowPreset(value: unknown): value is ShadowStylePreset {
   return value === 'none' || value === 'subtle' || value === 'default' || value === 'dramatic';
 }
@@ -660,6 +727,21 @@ export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | 
   }
   if (out.borders !== undefined && out.borderStrength === undefined) {
     out.borderStrength = BORDER_PRESET_STRENGTH[out.borders];
+  }
+  if ('borderOverrides' in obj) {
+    if (obj.borderOverrides === null) {
+      out.borderOverrides = {};
+    } else if (obj.borderOverrides && typeof obj.borderOverrides === 'object') {
+      const rawOverrides = obj.borderOverrides as Record<string, unknown>;
+      const cleaned: BorderComponentOverrides = {};
+      for (const key of BORDER_COMPONENT_KEYS) {
+        const entry = rawOverrides[key];
+        if (isValidComponentBorderPreset(entry)) {
+          cleaned[key] = entry;
+        }
+      }
+      out.borderOverrides = cleaned;
+    }
   }
   if (isValidShadowPreset(obj.shadows)) {
     out.shadows = obj.shadows;
@@ -929,6 +1011,7 @@ export function normalizeThemeStyle(
     ...fallback,
     ...override,
   };
+  merged.borderOverrides = pruneBorderOverrides(merged.borderOverrides, merged);
   merged.shadowOverrides = pruneShadowOverrides(merged.shadowOverrides, merged);
   return merged;
 }
@@ -945,6 +1028,7 @@ export function resolveEffectiveThemeStyle(
     ...base,
     ...normalizedOverride,
   };
+  merged.borderOverrides = pruneBorderOverrides(merged.borderOverrides, merged);
   merged.shadowOverrides = pruneShadowOverrides(merged.shadowOverrides, merged);
   return merged;
 }
@@ -953,6 +1037,7 @@ export function isDefaultThemeStyle(style: ThemeStyleSettings): boolean {
   return (
     style.borders === DEFAULT_THEME_STYLE.borders &&
     style.borderStrength === DEFAULT_THEME_STYLE.borderStrength &&
+    Object.keys(style.borderOverrides).length === 0 &&
     style.shadows === DEFAULT_THEME_STYLE.shadows &&
     style.shadowStrength === DEFAULT_THEME_STYLE.shadowStrength &&
     style.shadowTint === DEFAULT_THEME_STYLE.shadowTint &&
@@ -1123,13 +1208,21 @@ export function buildThemeStyleCssVars(
   // 1. Card rims & border strength
   const effectiveBorderMode = style.borderStrength <= 0 ? 'none' : style.borders;
   const rimRgb = isLight ? '15, 23, 42' : '255, 255, 255';
-  const rimDisabled = effectiveBorderMode === 'none' || effectiveBorderMode === 'minimal';
+  const getComponentBorderStrength = (preset: ComponentBorderPreset): number => {
+    if (preset === 'none') return 0;
+    if (preset === 'subtle') {
+      return style.borders === 'subtle' ? style.borderStrength : BORDER_PRESET_STRENGTH.subtle;
+    }
+    return style.borders === 'default' ? style.borderStrength : BORDER_PRESET_STRENGTH.default;
+  };
+  const cardBorder = resolveComponentBorder(style, 'cards');
+  const cardBorderStrength = getComponentBorderStrength(cardBorder);
 
-  if (rimDisabled) {
+  if (cardBorder === 'none' || cardBorderStrength <= 0) {
     vars['--theme-card-rim'] = 'none';
     vars['--theme-card-rim-hover'] = 'none';
-  } else if (effectiveBorderMode === 'subtle' || style.borderStrength !== 100) {
-    const strengthFactor = Math.max(0, Math.min(1.5, style.borderStrength / 100));
+  } else if (cardBorder === 'subtle' || cardBorderStrength !== 100) {
+    const strengthFactor = Math.max(0, Math.min(1.5, cardBorderStrength / 100));
     const baseRim = 0.08 * strengthFactor;
     const hoverRim = 0.14 * strengthFactor;
     vars['--theme-card-rim'] = `inset 0 0 0 1px rgba(${rimRgb}, ${fmtAlpha(baseRim)})`;
@@ -1154,12 +1247,16 @@ export function buildThemeStyleCssVars(
   }
 
   // 2. Shadows
-  const edgeRing = rimDisabled
-    ? ''
-    : `, 0 0 0 1px rgba(${rimRgb}, ${fmtAlpha((isLight ? 0.06 : 0.08) * Math.min(1.2, style.borderStrength / 100))})`;
-  const sheetEdge = rimDisabled
-    ? ''
-    : `, inset 0 1px 0 rgba(${isLight ? '255, 255, 255' : '255, 255, 255'}, ${fmtAlpha(isLight ? 0.7 : 0.07)})`;
+  const makeEdgeRing = (key: BorderComponentKey): string => {
+    const mode = resolveComponentBorder(style, key);
+    const strength = getComponentBorderStrength(mode);
+    if (mode === 'none' || strength <= 0) return '';
+    return `, 0 0 0 1px rgba(${rimRgb}, ${fmtAlpha((isLight ? 0.06 : 0.08) * Math.min(1.2, strength / 100))})`;
+  };
+  const sheetEdge =
+    resolveComponentBorder(style, 'panels') === 'none'
+      ? ''
+      : `, inset 0 1px 0 rgba(${isLight ? '255, 255, 255' : '255, 255, 255'}, ${fmtAlpha(isLight ? 0.7 : 0.07)})`;
 
   const resolveShadowMetrics = (
     preset: ShadowStylePreset,
@@ -1227,7 +1324,7 @@ export function buildThemeStyleCssVars(
       const coverA2 = (isLight ? 0.12 : 0.6) * alphaScale;
 
       vars['--theme-cover-shadow'] =
-        `0 ${fmtPx(24 * sizeScale)} ${fmtPx(54 * sizeScale)} ${fmtPx(-8 * sizeScale)} rgba(${rgb}, ${fmtAlpha(coverA1)}), 0 ${fmtPx(10 * sizeScale)} ${fmtPx(24 * sizeScale)} ${fmtPx(-4 * sizeScale)} rgba(${rgb}, ${fmtAlpha(coverA2)})${edgeRing}`;
+        `0 ${fmtPx(24 * sizeScale)} ${fmtPx(54 * sizeScale)} ${fmtPx(-8 * sizeScale)} rgba(${rgb}, ${fmtAlpha(coverA1)}), 0 ${fmtPx(10 * sizeScale)} ${fmtPx(24 * sizeScale)} ${fmtPx(-4 * sizeScale)} rgba(${rgb}, ${fmtAlpha(coverA2)})${makeEdgeRing('cards')}`;
     }
   }
 
@@ -1242,7 +1339,7 @@ export function buildThemeStyleCssVars(
       const modalA2 = (isLight ? 0.12 : 0.65) * alphaScale;
 
       vars['--theme-modal-shadow'] =
-        `0 ${fmtPx(28 * sizeScale)} ${fmtPx(62 * sizeScale)} ${fmtPx(-12 * sizeScale)} rgba(${rgb}, ${fmtAlpha(modalA1)}), 0 ${fmtPx(12 * sizeScale)} ${fmtPx(28 * sizeScale)} ${fmtPx(-8 * sizeScale)} rgba(${rgb}, ${fmtAlpha(modalA2)})${edgeRing}`;
+        `0 ${fmtPx(28 * sizeScale)} ${fmtPx(62 * sizeScale)} ${fmtPx(-12 * sizeScale)} rgba(${rgb}, ${fmtAlpha(modalA1)}), 0 ${fmtPx(12 * sizeScale)} ${fmtPx(28 * sizeScale)} ${fmtPx(-8 * sizeScale)} rgba(${rgb}, ${fmtAlpha(modalA2)})${makeEdgeRing('modals')}`;
     }
   }
 
@@ -1257,7 +1354,7 @@ export function buildThemeStyleCssVars(
       const popoverA2 = (isLight ? 0.1 : 0.6) * alphaScale;
 
       vars['--theme-popover-shadow'] =
-        `0 ${fmtPx(20 * sizeScale)} ${fmtPx(44 * sizeScale)} ${fmtPx(-8 * sizeScale)} rgba(${rgb}, ${fmtAlpha(popoverA1)}), 0 ${fmtPx(8 * sizeScale)} ${fmtPx(18 * sizeScale)} ${fmtPx(-4 * sizeScale)} rgba(${rgb}, ${fmtAlpha(popoverA2)})${edgeRing}`;
+        `0 ${fmtPx(20 * sizeScale)} ${fmtPx(44 * sizeScale)} ${fmtPx(-8 * sizeScale)} rgba(${rgb}, ${fmtAlpha(popoverA1)}), 0 ${fmtPx(8 * sizeScale)} ${fmtPx(18 * sizeScale)} ${fmtPx(-4 * sizeScale)} rgba(${rgb}, ${fmtAlpha(popoverA2)})${makeEdgeRing('popovers')}`;
     }
   }
 
@@ -1443,6 +1540,11 @@ export function getThemeStyleSummaryParts(style: ThemeStyleSettings): string[] {
     );
   } else if (style.borderStrength !== DEFAULT_THEME_STYLE.borderStrength) {
     parts.push(`Borders ${style.borderStrength}%`);
+  }
+
+  const borderOverrideCount = Object.keys(style.borderOverrides).length;
+  if (borderOverrideCount > 0) {
+    parts.push(`Custom borders (${borderOverrideCount})`);
   }
 
   if (style.shadows !== DEFAULT_THEME_STYLE.shadows) {

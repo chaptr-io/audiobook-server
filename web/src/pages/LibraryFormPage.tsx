@@ -363,7 +363,7 @@ function LibraryFormContent({
 
   return (
     <div className="min-h-full pb-28">
-      {/* Sticky Top Header */}
+      {/* Page Header */}
       <div
         data-ambient-chrome="true"
         data-sticky-page-header="true"

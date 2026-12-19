@@ -201,6 +201,43 @@
     if (bMode === 'subtle' || bMode === 'minimal' || bMode === 'none') {
       root.dataset.borders = bMode;
     }
+    var borderOverrides =
+      mergedStyle.borderOverrides && typeof mergedStyle.borderOverrides === 'object'
+        ? mergedStyle.borderOverrides
+        : null;
+    var borderComponentMap = [
+      ['cards', 'borderCards'],
+      ['panels', 'borderPanels'],
+      ['inputs', 'borderInputs'],
+      ['modals', 'borderModals'],
+      ['popovers', 'borderPopovers'],
+      ['headers', 'borderHeaders'],
+      ['sidebar', 'borderSidebar'],
+    ];
+    for (var bi = 0; bi < borderComponentMap.length; bi++) {
+      var bKey = borderComponentMap[bi][0];
+      var bDatasetKey = borderComponentMap[bi][1];
+      var bOverride = borderOverrides ? borderOverrides[bKey] : undefined;
+      var bDefault =
+        bMode === 'none'
+          ? 'none'
+          : bMode === 'default'
+            ? 'default'
+            : bMode === 'minimal'
+              ? bKey === 'inputs' || bKey === 'modals' || bKey === 'popovers'
+                ? 'default'
+                : 'none'
+              : bKey === 'headers' || bKey === 'sidebar'
+                ? 'none'
+                : 'subtle';
+      var bResolved =
+        bOverride === 'none' || bOverride === 'subtle' || bOverride === 'default'
+          ? bOverride
+          : bDefault;
+      if (bResolved === 'none' || bResolved === 'subtle') {
+        root.dataset[bDatasetKey] = bResolved;
+      }
+    }
     if ((bMode === 'default' || bMode === 'subtle') && bStrength !== 100) {
       root.dataset.borderStrength = 'custom';
       if (bStrength < 100) {

@@ -340,7 +340,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
 
   return (
     <div className="space-y-5">
-      {/* Shared Sticky Header & Controls */}
+      {/* Shared Page Header & Controls */}
       <PageHeader
         singleRow
         left={<h1 className="truncate text-lg font-bold text-stone-100">Stats</h1>}

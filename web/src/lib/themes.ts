@@ -2,9 +2,12 @@ import type { CoverAmbientPalette, CoverRgb } from './cover-palette';
 import { syncNativeVisualTheme } from './native-bridge';
 import { setBaseStatusBarThemeColor } from './status-bar-color';
 import {
+  BORDER_COMPONENT_KEYS,
+  type BorderComponentKey,
   buildThemeStyleCssVars,
   type ChameleonMode,
   normalizeThemeStyleOverride,
+  resolveComponentBorder,
   resolveComponentShadow,
   type ResolvedSurfaceEffect,
   resolveEffectiveThemeStyle,
@@ -13,6 +16,16 @@ import {
   type ThemeStyleSettings,
   writeStoredThemeStyle,
 } from './theme-style';
+
+const BORDER_DATASET_KEYS: Record<BorderComponentKey, string> = {
+  cards: 'borderCards',
+  panels: 'borderPanels',
+  inputs: 'borderInputs',
+  modals: 'borderModals',
+  popovers: 'borderPopovers',
+  headers: 'borderHeaders',
+  sidebar: 'borderSidebar',
+};
 
 export const VISUAL_THEME_IDS = [
   'oled-black',
@@ -939,6 +952,16 @@ export function applyVisualTheme(
       root.dataset.borderStrength = 'custom';
     } else {
       delete root.dataset.borderStrength;
+    }
+
+    for (const key of BORDER_COMPONENT_KEYS) {
+      const dsKey = BORDER_DATASET_KEYS[key];
+      const componentBorder = resolveComponentBorder(effectiveStyle, key);
+      if (componentBorder === 'default') {
+        delete root.dataset[dsKey];
+      } else {
+        root.dataset[dsKey] = componentBorder;
+      }
     }
 
     if (effectiveShadowMode === 'default') {

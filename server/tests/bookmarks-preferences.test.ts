@@ -334,6 +334,7 @@ describe('Bookmarks & Player Preferences API', () => {
       themeStyle: {
         borders: 'subtle',
         borderStrength: 50,
+        borderOverrides: {},
         shadows: 'subtle',
         shadowStrength: 45,
         shadowTint: 'default',
@@ -965,6 +966,7 @@ describe('Bookmarks & Player Preferences API', () => {
     expect(initial.themeStyle).toEqual({
       borders: 'subtle',
       borderStrength: 50,
+      borderOverrides: {},
       shadows: 'subtle',
       shadowStrength: 45,
       shadowTint: 'default',
@@ -1059,6 +1061,13 @@ describe('Bookmarks & Player Preferences API', () => {
     });
     expect(invalidOverrideStrength.status).toBe(400);
 
+    const invalidBorderOverride = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ themeStyle: { borderOverrides: { cards: 'thick' } } }),
+    });
+    expect(invalidBorderOverride.status).toBe(400);
+
     const patchRes = await ctx.app.request('/api/preferences', {
       method: 'PATCH',
       headers: aliceHeaders,
@@ -1066,6 +1075,11 @@ describe('Bookmarks & Player Preferences API', () => {
         themeStyle: {
           borders: 'minimal',
           borderStrength: 45,
+          borderOverrides: {
+            cards: 'none',
+            headers: 'subtle',
+            sidebar: 'default',
+          },
           shadows: 'dramatic',
           shadowStrength: 165,
           shadowTint: 'accent',
@@ -1134,6 +1148,10 @@ describe('Bookmarks & Player Preferences API', () => {
     expect(updated.themeStyle).toEqual({
       borders: 'minimal',
       borderStrength: 45,
+      borderOverrides: {
+        headers: 'subtle',
+        sidebar: 'default',
+      },
       shadows: 'dramatic',
       shadowStrength: 165,
       shadowTint: 'accent',
@@ -1281,11 +1299,14 @@ describe('Bookmarks & Player Preferences API', () => {
     const clearOverridesRes = await ctx.app.request('/api/preferences', {
       method: 'PATCH',
       headers: aliceHeaders,
-      body: JSON.stringify({ themeStyle: { shadowOverrides: {} } }),
+      body: JSON.stringify({ themeStyle: { shadowOverrides: {}, borderOverrides: {} } }),
     });
     expect(clearOverridesRes.status).toBe(200);
     expect(await clearOverridesRes.json()).toMatchObject({
       themeStyle: {
+        borders: 'default',
+        borderStrength: 100,
+        borderOverrides: {},
         shadows: 'default',
         shadowStrength: 100,
         shadowOverrides: {},

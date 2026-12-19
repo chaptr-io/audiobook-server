@@ -692,7 +692,7 @@ export function OrganizeFilesPage({
   return (
     <>
       <div className="space-y-4 pb-8">
-        {/* Sticky Page Header + Action Bar */}
+        {/* Page Header + Action Bar */}
         <PageHeader
           singleRow
           left={

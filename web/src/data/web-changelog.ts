@@ -7,6 +7,22 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.50.0',
+    date: '2026-12-19',
+    title: 'Per-Component Borders',
+    changes: [
+      'Added collapsible per-component border controls under Borders in Surface & Style (Cards, Panels & dividers, Inputs & controls, Modals & dialogs, Menus/popovers/toasts, Headers, and Sidebar & nav menu), matching the per-component Shadows drawer.',
+    ],
+  },
+  {
+    version: '1.49.7',
+    date: '2026-12-19',
+    title: 'Cap Tasks popup max height',
+    changes: [
+      'Capped the Tasks popup height at 560px on tall screens while still clamping above the player bar on smaller viewports',
+    ],
+  },
+  {
     version: '1.49.6',
     date: '2026-12-19',
     title: 'Performance & resource optimizations',

@@ -175,12 +175,36 @@ describe('public/theme-init.js cold-start parity', () => {
     expect(coldDom.props.get('--color-stone-400')).toBe('#536d61');
   });
 
-  it('defaults cold-start borders and shadows to subtle and respects toolbar overrides and Standard', () => {
+  it('defaults cold-start borders and shadows to subtle and respects component overrides and Standard', () => {
     const defaultDom = runThemeInit(createMockStorage());
     expect(defaultDom.dataset.borders).toBe('subtle');
     expect(defaultDom.dataset.borderStrength).toBe('custom');
+    expect(defaultDom.dataset.borderCards).toBe('subtle');
+    expect(defaultDom.dataset.borderPanels).toBe('subtle');
+    expect(defaultDom.dataset.borderInputs).toBe('subtle');
+    expect(defaultDom.dataset.borderModals).toBe('subtle');
+    expect(defaultDom.dataset.borderPopovers).toBe('subtle');
+    expect(defaultDom.dataset.borderHeaders).toBe('none');
+    expect(defaultDom.dataset.borderSidebar).toBe('none');
     expect(defaultDom.props.get('--theme-border-override')).toContain('50%');
     expect(defaultDom.dataset.shadows).toBe('subtle');
+
+    const borderOverrideDom = runThemeInit(
+      createMockStorage({
+        audiobook_visual_theme_style: JSON.stringify({
+          borders: 'subtle',
+          borderOverrides: {
+            cards: 'default',
+            headers: 'subtle',
+            sidebar: 'default',
+          },
+        }),
+      })
+    );
+    expect(borderOverrideDom.dataset.borderCards).toBeUndefined();
+    expect(borderOverrideDom.dataset.borderHeaders).toBe('subtle');
+    expect(borderOverrideDom.dataset.borderSidebar).toBeUndefined();
+    expect(borderOverrideDom.dataset.borderPanels).toBe('subtle');
 
     const toolbarOverrideDom = runThemeInit(
       createMockStorage({
@@ -204,6 +228,13 @@ describe('public/theme-init.js cold-start parity', () => {
     );
     expect(standardDom.dataset.borders).toBeUndefined();
     expect(standardDom.dataset.borderStrength).toBeUndefined();
+    expect(standardDom.dataset.borderCards).toBeUndefined();
+    expect(standardDom.dataset.borderPanels).toBeUndefined();
+    expect(standardDom.dataset.borderInputs).toBeUndefined();
+    expect(standardDom.dataset.borderModals).toBeUndefined();
+    expect(standardDom.dataset.borderPopovers).toBeUndefined();
+    expect(standardDom.dataset.borderHeaders).toBeUndefined();
+    expect(standardDom.dataset.borderSidebar).toBeUndefined();
     expect(standardDom.dataset.shadows).toBeUndefined();
   });
 });

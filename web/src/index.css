@@ -4740,9 +4740,7 @@ dialog > .shadow-2xl,
 
 /* Apple Liquid Glass controls inside top header, sticky toolbars, and player controls.
    Match only resting bg-* classes (not hover:bg-*) and exclude descendants of glass div wrappers
-   (e.g. CardSizeStepper, ViewModeToggle). Omit backdrop-filter on individual floating pills so
-   adjacent control hover repaints cannot trigger Chromium partial-damage retained-framebuffer
-   bleed across neighboring pills (same mitigation as .ambient-glass-hero). */
+   (e.g. CardSizeStepper, ViewModeToggle, LibraryFilterPopover, BrowseViewMenu). */
 html:not([data-chrome-style="classic"]):not([data-header-chrome])
   [data-ambient-chrome="true"]
   :is(button, a, input, textarea, select, div[class*="rounded-"]):where(
@@ -4762,18 +4760,23 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
         [class^="bg-stone-900"],
         [class*=" bg-stone-900"],
         [class^="bg-stone-950"],
-        [class*=" bg-stone-950"]
+        [class*=" bg-stone-950"],
+        [class^="bg-amber-"],
+        [class*=" bg-amber-"],
+        [class^="bg-sky-"],
+        [class*=" bg-sky-"],
+        [class^="bg-emerald-"],
+        [class*=" bg-emerald-"],
+        [class^="bg-rose-"],
+        [class*=" bg-rose-"],
+        .theme-accent-2-button
       )
       *
   ) {
   background-color: color-mix(
     in oklab,
-    color-mix(
-        in oklab,
-        rgb(255 255 255) var(--header-glass-frost, 0%),
-        var(--header-glass-surface-tint, var(--header-glass-tint))
-      )
-      clamp(76%, calc(var(--header-glass-opacity, 18%) + 62%), 94%),
+    color-mix(in oklab, rgb(255 255 255) var(--header-glass-frost, 0%), var(--header-glass-tint))
+      var(--header-glass-opacity, 18%),
     transparent
   );
   background-image: linear-gradient(
@@ -4810,8 +4813,6 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
       rgb(
         0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * 0.55 * var(--header-glass-sheen, 1))
       );
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   isolation: isolate;
 }
 
@@ -4834,18 +4835,23 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
         [class^="bg-stone-900"],
         [class*=" bg-stone-900"],
         [class^="bg-stone-950"],
-        [class*=" bg-stone-950"]
+        [class*=" bg-stone-950"],
+        [class^="bg-amber-"],
+        [class*=" bg-amber-"],
+        [class^="bg-sky-"],
+        [class*=" bg-sky-"],
+        [class^="bg-emerald-"],
+        [class*=" bg-emerald-"],
+        [class^="bg-rose-"],
+        [class*=" bg-rose-"],
+        .theme-accent-2-button
       )
       *
   ):hover {
   background-color: color-mix(
     in oklab,
-    color-mix(
-        in oklab,
-        rgb(255 255 255) var(--header-glass-frost, 0%),
-        var(--header-glass-surface-tint, var(--header-glass-tint))
-      )
-      clamp(84%, calc(var(--header-glass-opacity, 18%) + 72%), 97%),
+    color-mix(in oklab, rgb(255 255 255) var(--header-glass-frost, 0%), var(--header-glass-tint))
+      calc(var(--header-glass-opacity, 18%) + 14%),
     transparent
   );
   border-color: color-mix(
@@ -4869,12 +4875,8 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
   ):focus {
   background-color: color-mix(
     in oklab,
-    color-mix(
-        in oklab,
-        rgb(255 255 255) var(--header-glass-frost, 0%),
-        var(--header-glass-surface-tint, var(--header-glass-tint))
-      )
-      clamp(84%, calc(var(--header-glass-opacity, 18%) + 72%), 97%),
+    color-mix(in oklab, rgb(255 255 255) var(--header-glass-frost, 0%), var(--header-glass-tint))
+      calc(var(--header-glass-opacity, 18%) + 14%),
     transparent
   );
   border-color: color-mix(in oklab, var(--color-amber-500) 65%, transparent);
@@ -4888,39 +4890,9 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
       rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * var(--header-glass-sheen, 1)));
 }
 
-/* Matching Apple Liquid Glass specular rim & frosted tinted surface for translucent accent-tinted header/player buttons.
-   Omit backdrop-filter here so adjacent control hover repaints cannot trigger Chromium partial-damage
-   retained-framebuffer bleed across tinted pills (same mitigation as .ambient-glass-hero). */
-html:not([data-chrome-style="classic"]):not([data-header-chrome])
-  [data-ambient-chrome="true"]
-  :is(button, a, div[class*="rounded-"]):where([class^="bg-amber-"], [class*=" bg-amber-"]) {
-  --glass-accent-tint: var(--color-amber-500);
-}
-
-html:not([data-chrome-style="classic"]):not([data-header-chrome])
-  [data-ambient-chrome="true"]
-  :is(button, a, div[class*="rounded-"]):where([class^="bg-sky-"], [class*=" bg-sky-"]) {
-  --glass-accent-tint: var(--color-sky-500);
-}
-
-html:not([data-chrome-style="classic"]):not([data-header-chrome])
-  [data-ambient-chrome="true"]
-  :is(button, a, div[class*="rounded-"]):where([class^="bg-emerald-"], [class*=" bg-emerald-"]) {
-  --glass-accent-tint: var(--color-emerald-500);
-}
-
-html:not([data-chrome-style="classic"]):not([data-header-chrome])
-  [data-ambient-chrome="true"]
-  :is(button, a, div[class*="rounded-"]):where([class^="bg-rose-"], [class*=" bg-rose-"]) {
-  --glass-accent-tint: var(--color-rose-500);
-}
-
-html:not([data-chrome-style="classic"]):not([data-header-chrome])
-  [data-ambient-chrome="true"]
-  :is(button, a, div[class*="rounded-"]).theme-accent-2-button {
-  --glass-accent-tint: var(--theme-accent-2, var(--theme-accent, var(--color-amber-500)));
-}
-
+/* Matching Apple Liquid Glass specular rim for translucent accent-tinted header/player buttons.
+   Keep each control's translucent Tailwind accent fill intact and exclude descendants of glass
+   div wrappers so nested buttons never receive duplicate glass styling. */
 html:not([data-chrome-style="classic"]):not([data-header-chrome])
   [data-ambient-chrome="true"]
   :is(button, a, div[class*="rounded-"]):where(
@@ -4946,21 +4918,27 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
     .theme-accent-2-solid
   ):not(.theme-popover-shadow):not(.theme-popover-shadow *):not([role="menu"]):not(
     [role="menu"] *
-  ):not([role="listbox"]):not([role="listbox"] *):not([role="dialog"]):not([role="dialog"] *) {
-  background-color: color-mix(
-    in oklab,
-    color-mix(
-        in oklab,
-        var(--glass-accent-tint, var(--color-amber-500)) 20%,
-        color-mix(
-          in oklab,
-          rgb(255 255 255) var(--header-glass-frost, 0%),
-          var(--header-glass-surface-tint, var(--color-stone-900))
-        )
+  ):not([role="listbox"]):not([role="listbox"] *):not([role="dialog"]):not([role="dialog"] *):not(
+    [data-ambient-chrome="true"]
+      div[class*="rounded-"]:where(
+        [class^="bg-stone-800"],
+        [class*=" bg-stone-800"],
+        [class^="bg-stone-900"],
+        [class*=" bg-stone-900"],
+        [class^="bg-stone-950"],
+        [class*=" bg-stone-950"],
+        [class^="bg-amber-"],
+        [class*=" bg-amber-"],
+        [class^="bg-sky-"],
+        [class*=" bg-sky-"],
+        [class^="bg-emerald-"],
+        [class*=" bg-emerald-"],
+        [class^="bg-rose-"],
+        [class*=" bg-rose-"],
+        .theme-accent-2-button
       )
-      clamp(78%, calc(var(--header-glass-opacity, 18%) + 68%), 94%),
-    transparent
-  );
+      *
+  ) {
   background-image: linear-gradient(
     180deg,
     rgb(
@@ -4976,14 +4954,25 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
       ),
     0 4px 14px -4px
       rgb(0 0 0 / calc(var(--header-glass-shadow-alpha, 0.28) * var(--header-glass-sheen, 1)));
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   isolation: isolate;
 }
 
+/* Live Liquid Glass backdrop refraction & symmetric GPU compositing for floating header/toolbar pills. */
+/* INVARIANT: Keep backdrop-filter and translateZ(0) on BOTH button/link/input pills and rounded div
+   wrappers outside .ambient-glass-bar / [data-mobile-mini-player-surface="true"] so floating header
+   pills refract ambient/scrolled colors symmetrically without nested Backdrop Roots inside player bars.
+   Keep -webkit-backdrop-filter before standard backdrop-filter so LightningCSS retains the standard property. */
 html:not([data-chrome-style="classic"]):not([data-header-chrome])
-  [data-ambient-chrome="true"]
-  :is(button, a):where(
+  [data-ambient-chrome="true"]:not(.ambient-glass-bar *):not(
+    [data-mobile-mini-player-surface="true"] *
+  )
+  :is(button, a, input, textarea, select, div[class*="rounded-"]):where(
+    [class^="bg-stone-800"],
+    [class*=" bg-stone-800"],
+    [class^="bg-stone-900"],
+    [class*=" bg-stone-900"],
+    [class^="bg-stone-950"],
+    [class*=" bg-stone-950"],
     [class^="bg-amber-"],
     [class*=" bg-amber-"],
     [class^="bg-sky-"],
@@ -5004,23 +4993,40 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
     .bg-sky-500,
     .bg-sky-600,
     .theme-accent-2-solid
-  ):not(.theme-popover-shadow *):not([role="menu"] *):not([role="listbox"] *):not(
-    [role="dialog"] *
-  ):hover:not(:disabled) {
-  background-color: color-mix(
-    in oklab,
-    color-mix(
-        in oklab,
-        var(--glass-accent-tint, var(--color-amber-500)) 28%,
-        color-mix(
-          in oklab,
-          rgb(255 255 255) var(--header-glass-frost, 0%),
-          var(--header-glass-surface-tint, var(--color-stone-900))
-        )
+  ):not(.theme-popover-shadow):not(.theme-popover-shadow *):not([role="menu"]):not(
+    [role="menu"] *
+  ):not([role="listbox"]):not([role="listbox"] *):not([role="dialog"]):not([role="dialog"] *):not(
+    [data-ambient-chrome="true"]
+      div[class*="rounded-"]:where(
+        [class^="bg-stone-800"],
+        [class*=" bg-stone-800"],
+        [class^="bg-stone-900"],
+        [class*=" bg-stone-900"],
+        [class^="bg-stone-950"],
+        [class*=" bg-stone-950"],
+        [class^="bg-amber-"],
+        [class*=" bg-amber-"],
+        [class^="bg-sky-"],
+        [class*=" bg-sky-"],
+        [class^="bg-emerald-"],
+        [class*=" bg-emerald-"],
+        [class^="bg-rose-"],
+        [class*=" bg-rose-"],
+        .theme-accent-2-button
       )
-      clamp(84%, calc(var(--header-glass-opacity, 18%) + 74%), 97%),
-    transparent
-  );
+      *
+  ) {
+  -webkit-backdrop-filter: blur(var(--header-glass-blur, 16px))
+    saturate(var(--header-glass-saturation, 180%))
+    brightness(calc(var(--header-glass-brightness, 1.1) * var(--header-glass-brightness-scale, 1)))
+    contrast(var(--header-glass-contrast, 100%));
+  backdrop-filter: blur(var(--header-glass-blur, 16px))
+    saturate(var(--header-glass-saturation, 180%))
+    brightness(calc(var(--header-glass-brightness, 1.1) * var(--header-glass-brightness-scale, 1)))
+    contrast(var(--header-glass-contrast, 100%));
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 /* App-wide Material 3 Expressive Filled Button defaults for solid primary & semantic CTAs (all chrome styles) */
@@ -5305,7 +5311,16 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome]):not(
         [class^="bg-stone-900"],
         [class*=" bg-stone-900"],
         [class^="bg-stone-950"],
-        [class*=" bg-stone-950"]
+        [class*=" bg-stone-950"],
+        [class^="bg-amber-"],
+        [class*=" bg-amber-"],
+        [class^="bg-sky-"],
+        [class*=" bg-sky-"],
+        [class^="bg-emerald-"],
+        [class*=" bg-emerald-"],
+        [class^="bg-rose-"],
+        [class*=" bg-rose-"],
+        .theme-accent-2-button
       )
       *
   ) {
@@ -5962,7 +5977,7 @@ html:not([data-chrome-style="classic"])
   opacity: calc(0.28 * var(--player-glass-noise, 0));
 }
 
-/* Classic chrome mode restoration for top header & sticky page headers */
+/* Classic chrome mode restoration for top header & page headers */
 html[data-chrome-style="classic"] header[data-ambient-chrome="true"] {
   border-bottom: 1px solid color-mix(in oklab, var(--color-stone-800) 80%, transparent);
   background-color: color-mix(in oklab, var(--color-stone-950) 80%, transparent);
@@ -6025,10 +6040,16 @@ html[data-top-header-backdrop="hidden"] header[data-ambient-chrome="true"] {
 }
 
 html[data-top-header-border="off"] header[data-ambient-chrome="true"],
-html[data-borders="none"] header[data-ambient-chrome="true"],
-html[data-borders="minimal"] header[data-ambient-chrome="true"],
-html[data-borders="subtle"] header[data-ambient-chrome="true"] {
+html[data-border-headers="none"] header[data-ambient-chrome="true"] {
   border-bottom: 0;
+}
+
+html[data-border-headers="subtle"]:not([data-top-header-backdrop="hidden"])
+  header[data-ambient-chrome="true"] {
+  border-bottom-color: var(
+    --theme-border-subtle,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
 }
 
 html[data-sticky-header-backdrop="translucent"] [data-sticky-page-header="true"] {
@@ -6068,10 +6089,16 @@ html[data-sticky-header-backdrop="hidden"] [data-sticky-page-header="true"] {
 }
 
 html[data-sticky-header-border="off"] [data-sticky-page-header="true"],
-html[data-borders="none"] [data-sticky-page-header="true"],
-html[data-borders="minimal"] [data-sticky-page-header="true"],
-html[data-borders="subtle"] [data-sticky-page-header="true"] {
+html[data-border-headers="none"] [data-sticky-page-header="true"] {
   border-bottom: 0;
+}
+
+html[data-border-headers="subtle"]:not([data-sticky-header-backdrop="hidden"])
+  [data-sticky-page-header="true"] {
+  border-bottom-color: var(
+    --theme-border-subtle,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
 }
 
 html[data-sticky-header-shadow="off"] [data-sticky-page-header="true"] {
@@ -6320,7 +6347,7 @@ html[data-bottom-chrome="solid"] [data-desktop-sidebar-sticky="true"]::after {
 @media (min-width: 768px) {
   html[data-top-header-backdrop="solid"][data-bottom-chrome="solid"]:not(
       [data-nav-menu-border="off"]
-    ):not([data-borders="none"]):not([data-borders="minimal"]):not([data-borders="subtle"])
+    ):not([data-border-sidebar="none"])
     header[data-ambient-chrome="true"]::after {
     content: "";
     position: absolute;
@@ -6335,24 +6362,54 @@ html[data-bottom-chrome="solid"] [data-desktop-sidebar-sticky="true"]::after {
 
   html[data-top-header-backdrop="solid"][data-bottom-chrome="solid"]:not(
       [data-nav-menu-border="off"]
-    ):not([data-borders="none"]):not([data-borders="minimal"]):not([data-borders="subtle"])
+    ):not([data-border-sidebar="none"])
     header[data-ambient-chrome="true"][data-sidebar-collapsed="true"]::after {
     left: calc(5rem - 1px);
+  }
+
+  html[data-top-header-backdrop="solid"][data-bottom-chrome="solid"]:not(
+      [data-nav-menu-border="off"]
+    )[data-border-sidebar="subtle"]
+    header[data-ambient-chrome="true"]::after {
+    background-color: var(
+      --theme-border-subtle,
+      color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+    );
   }
 }
 
 html[data-nav-menu-border="off"] [data-desktop-sidebar-sticky="true"]::after,
-html[data-borders="none"] [data-desktop-sidebar-sticky="true"]::after,
-html[data-borders="minimal"] [data-desktop-sidebar-sticky="true"]::after,
-html[data-borders="subtle"] [data-desktop-sidebar-sticky="true"]::after {
+html[data-border-sidebar="none"] [data-desktop-sidebar-sticky="true"]::after {
   display: none;
+}
+
+html[data-border-sidebar="subtle"] [data-desktop-sidebar-sticky="true"]::after {
+  background-color: var(
+    --theme-border-subtle,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
 }
 
 html[data-nav-menu-border="off"] [data-mobile-bottom-nav="true"],
 html[data-nav-menu-border="off"] [data-mobile-bottom-nav-surface="true"],
-html[data-nav-menu-border="off"] [data-mobile-dock-backdrop="true"] {
+html[data-nav-menu-border="off"] [data-mobile-dock-backdrop="true"],
+html[data-border-sidebar="none"] [data-mobile-bottom-nav="true"],
+html[data-border-sidebar="none"] [data-mobile-bottom-nav-surface="true"],
+html[data-border-sidebar="none"] [data-mobile-dock-backdrop="true"] {
   border-color: transparent !important;
   border-top: 0 !important;
+}
+
+html[data-border-sidebar="subtle"]:not([data-bottom-chrome="hidden"])
+  [data-mobile-bottom-nav="true"],
+html[data-border-sidebar="subtle"]:not([data-bottom-chrome="hidden"])
+  [data-mobile-bottom-nav-surface="true"],
+html[data-border-sidebar="subtle"]:not([data-bottom-chrome="hidden"])
+  [data-mobile-dock-backdrop="true"] {
+  border-top-color: var(
+    --theme-border-subtle,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
 }
 
 html[data-bottom-chrome] [data-mobile-bottom-nav-surface="true"]::after {
@@ -6374,7 +6431,7 @@ html[data-player-shadow="off"] [data-mobile-dock-backdrop="true"] {
   box-shadow: none !important;
 }
 
-/* Smoothly fade sticky page header titles & non-interactive metadata as you scroll over content */
+/* Smoothly fade page header titles & non-interactive metadata as you scroll over content */
 html:not([data-chrome-style="classic"]):not([data-header-chrome])
   [data-sticky-page-header="true"]
   [data-sticky-header-left="true"]
@@ -6386,7 +6443,7 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
   will-change: opacity;
 }
 
-/* Let clicks/taps pass through the transparent sticky header shell & faded title while keeping controls interactive */
+/* Let clicks/taps pass through the transparent page header shell & faded title while keeping controls interactive */
 html:not([data-chrome-style="classic"]):not([data-header-chrome]) [data-sticky-page-header="true"] {
   pointer-events: none;
 }
@@ -6445,40 +6502,207 @@ html[data-shadows="none"]
   box-shadow: var(--theme-modal-shadow);
 }
 
-/* Custom border strength (subtle or boosted neutral borders) */
-html[data-border-strength="custom"]
+/* Subtle border tokens inherit master borderStrength when master is subtle;
+   explicit component overrides to subtle when master is not subtle fall back to 50%/58%. */
+html[data-borders="subtle"] {
+  --theme-border-subtle: var(
+    --theme-border-override,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
+  --theme-border-subtle-strong: var(
+    --theme-border-override-strong,
+    color-mix(in oklab, var(--color-stone-700) 58%, transparent)
+  );
+}
+
+/* Legacy custom borderStrength when master preset is Standard (default) */
+html[data-border-strength="custom"]:not([data-borders="subtle"])
   :is([class*="border-stone-800"], [class*="border-stone-900"]):not(:focus-visible):not(
     [data-preserve-border]
   ) {
   border-color: var(--theme-border-override, var(--color-stone-800));
 }
 
-html[data-border-strength="custom"]
+html[data-border-strength="custom"]:not([data-borders="subtle"])
   :is([class*="border-stone-700"], [class*="border-stone-600"]):not(:focus-visible):not(
     [data-preserve-border]
   ) {
   border-color: var(--theme-border-override-strong, var(--color-stone-700));
 }
 
-html[data-border-strength="custom"] [class*="divide-stone-800"] > :not(:first-child) {
+html[data-border-strength="custom"]:not([data-borders="subtle"])
+  [class*="divide-stone-800"]
+  > :not(:first-child) {
   border-color: var(--theme-border-override, var(--color-stone-800));
 }
 
-/* Minimal borders: hide decorative card/panel borders, keep form controls, modals, popovers, dashed zones */
-html[data-borders="minimal"]
-  :is([class*="border-stone-800"], [class*="border-stone-900"]):not(input):not(select):not(
-    textarea
-  ):not([role="dialog"]):not(dialog):not(.ui-modal-panel):not([role="menu"]):not(
-    [role="listbox"]
-  ):not([role="switch"]):not([role="checkbox"]):not([role="combobox"]):not(
-    [aria-haspopup="listbox"]
-  ):not(.border-dashed):not(:focus-visible):not([data-preserve-border]) {
+/* Panels & dividers borders (excludes cards, inputs, modals, popovers, headers, sidebar chrome) */
+/* INVARIANT: Keep exclusions in a single selector-list :not(...) rather than chained :not(...)s so
+   specificity stays at (0, 3, 2) / (0, 4, 2) and cannot override Liquid Glass header button borders. */
+html[data-border-panels="subtle"]
+  :is([class*="border-stone-800"], [class*="border-stone-900"]):not(
+    .theme-card-elevation,
+    input,
+    select,
+    textarea,
+    [role="switch"],
+    [role="checkbox"],
+    [role="combobox"],
+    [aria-haspopup="listbox"],
+    [role="dialog"],
+    dialog,
+    .ui-modal-panel,
+    [role="menu"],
+    [role="listbox"],
+    .theme-popover-shadow,
+    .ambient-glass-popover,
+    header[data-ambient-chrome="true"],
+    [data-sticky-page-header="true"],
+    [data-desktop-sidebar-sticky="true"],
+    [data-mobile-bottom-nav="true"],
+    [data-mobile-bottom-nav-surface="true"],
+    [data-mobile-dock-backdrop="true"],
+    :focus-visible,
+    [data-preserve-border]
+  ) {
+  border-color: var(
+    --theme-border-subtle,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
+}
+
+html[data-border-panels="subtle"]
+  :is([class*="border-stone-700"], [class*="border-stone-600"]):not(
+    .theme-card-elevation,
+    input,
+    select,
+    textarea,
+    [role="switch"],
+    [role="checkbox"],
+    [role="combobox"],
+    [aria-haspopup="listbox"],
+    [role="dialog"],
+    dialog,
+    .ui-modal-panel,
+    [role="menu"],
+    [role="listbox"],
+    .theme-popover-shadow,
+    .ambient-glass-popover,
+    header[data-ambient-chrome="true"],
+    [data-sticky-page-header="true"],
+    [data-desktop-sidebar-sticky="true"],
+    [data-mobile-bottom-nav="true"],
+    [data-mobile-bottom-nav-surface="true"],
+    [data-mobile-dock-backdrop="true"],
+    :focus-visible,
+    [data-preserve-border]
+  ) {
+  border-color: var(
+    --theme-border-subtle-strong,
+    color-mix(in oklab, var(--color-stone-700) 58%, transparent)
+  );
+}
+
+html[data-border-panels="subtle"] [class*="divide-stone-800"] > :not(:first-child) {
+  border-color: var(
+    --theme-border-subtle,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
+}
+
+html[data-borders="minimal"][data-border-panels="none"]
+  :is([class*="border-stone-800"], [class*="border-stone-900"]):not(
+    .theme-card-elevation,
+    input,
+    select,
+    textarea,
+    [role="switch"],
+    [role="checkbox"],
+    [role="combobox"],
+    [aria-haspopup="listbox"],
+    [role="dialog"],
+    dialog,
+    .ui-modal-panel,
+    [role="menu"],
+    [role="listbox"],
+    .theme-popover-shadow,
+    .ambient-glass-popover,
+    header[data-ambient-chrome="true"],
+    [data-sticky-page-header="true"],
+    [data-desktop-sidebar-sticky="true"],
+    [data-mobile-bottom-nav="true"],
+    [data-mobile-bottom-nav-surface="true"],
+    [data-mobile-dock-backdrop="true"],
+    .border-dashed,
+    :focus-visible,
+    [data-preserve-border]
+  ) {
   border-color: transparent;
 }
 
-/* Borderless (None): hide all neutral structural borders & dividers, keep focus outlines and accent rings */
-html[data-borders="none"]
+html:not([data-borders="minimal"])[data-border-panels="none"]
   :is(
+    [class*="border-stone-900"],
+    [class*="border-stone-800"],
+    [class*="border-stone-700"],
+    [class*="border-stone-600"]
+  ):not(
+    .theme-card-elevation,
+    input,
+    select,
+    textarea,
+    [role="switch"],
+    [role="checkbox"],
+    [role="combobox"],
+    [aria-haspopup="listbox"],
+    [role="dialog"],
+    dialog,
+    .ui-modal-panel,
+    [role="menu"],
+    [role="listbox"],
+    .theme-popover-shadow,
+    .ambient-glass-popover,
+    header[data-ambient-chrome="true"],
+    [data-sticky-page-header="true"],
+    [data-desktop-sidebar-sticky="true"],
+    [data-mobile-bottom-nav="true"],
+    [data-mobile-bottom-nav-surface="true"],
+    [data-mobile-dock-backdrop="true"],
+    :focus-visible,
+    [data-preserve-border]
+  ) {
+  border-color: transparent;
+}
+
+html:not([data-borders="minimal"])[data-border-panels="none"]
+  :is([class*="divide-stone-900"], [class*="divide-stone-800"], [class*="divide-stone-700"])
+  > :not(:first-child) {
+  border-color: transparent;
+}
+
+/* Cards borders (inset rim is driven by --theme-card-rim in theme-style.ts) */
+html[data-border-cards="subtle"]
+  .theme-card-elevation:is([class*="border-stone-800"], [class*="border-stone-900"]):not(
+    :focus-visible
+  ):not([data-preserve-border]) {
+  border-color: var(
+    --theme-border-subtle,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
+}
+
+html[data-border-cards="subtle"]
+  .theme-card-elevation:is([class*="border-stone-700"], [class*="border-stone-600"]):not(
+    :focus-visible
+  ):not([data-preserve-border]) {
+  border-color: var(
+    --theme-border-subtle-strong,
+    color-mix(in oklab, var(--color-stone-700) 58%, transparent)
+  );
+}
+
+html[data-border-cards="none"]
+  .theme-card-elevation:is(
     [class*="border-stone-900"],
     [class*="border-stone-800"],
     [class*="border-stone-700"],
@@ -6487,9 +6711,124 @@ html[data-borders="none"]
   border-color: transparent;
 }
 
-html[data-borders="none"]
-  :is([class*="divide-stone-900"], [class*="divide-stone-800"], [class*="divide-stone-700"])
-  > :not(:first-child) {
+/* Inputs & controls borders */
+html[data-border-inputs="subtle"]
+  :is(
+    input,
+    select,
+    textarea,
+    [role="switch"],
+    [role="checkbox"],
+    [role="combobox"],
+    [aria-haspopup="listbox"]
+  ):is([class*="border-stone-800"], [class*="border-stone-900"]):not(:focus-visible):not(
+    [data-preserve-border]
+  ) {
+  border-color: var(
+    --theme-border-subtle,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
+}
+
+html[data-border-inputs="subtle"]
+  :is(
+    input,
+    select,
+    textarea,
+    [role="switch"],
+    [role="checkbox"],
+    [role="combobox"],
+    [aria-haspopup="listbox"]
+  ):is([class*="border-stone-700"], [class*="border-stone-600"]):not(:focus-visible):not(
+    [data-preserve-border]
+  ) {
+  border-color: var(
+    --theme-border-subtle-strong,
+    color-mix(in oklab, var(--color-stone-700) 58%, transparent)
+  );
+}
+
+html[data-border-inputs="none"]
+  :is(
+    input,
+    select,
+    textarea,
+    [role="switch"],
+    [role="checkbox"],
+    [role="combobox"],
+    [aria-haspopup="listbox"]
+  ):is(
+    [class*="border-stone-900"],
+    [class*="border-stone-800"],
+    [class*="border-stone-700"],
+    [class*="border-stone-600"]
+  ):not(:focus-visible):not([data-preserve-border]) {
+  border-color: transparent;
+}
+
+/* Modals & dialogs borders */
+html[data-border-modals="subtle"]
+  :is(dialog, [role="dialog"], .ui-modal-panel):is(
+    [class*="border-stone-800"],
+    [class*="border-stone-900"]
+  ):not(:focus-visible):not([data-preserve-border]) {
+  border-color: var(
+    --theme-border-subtle,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
+}
+
+html[data-border-modals="subtle"]
+  :is(dialog, [role="dialog"], .ui-modal-panel):is(
+    [class*="border-stone-700"],
+    [class*="border-stone-600"]
+  ):not(:focus-visible):not([data-preserve-border]) {
+  border-color: var(
+    --theme-border-subtle-strong,
+    color-mix(in oklab, var(--color-stone-700) 58%, transparent)
+  );
+}
+
+html[data-border-modals="none"]
+  :is(dialog, [role="dialog"], .ui-modal-panel):is(
+    [class*="border-stone-900"],
+    [class*="border-stone-800"],
+    [class*="border-stone-700"],
+    [class*="border-stone-600"]
+  ):not(:focus-visible):not([data-preserve-border]) {
+  border-color: transparent;
+}
+
+/* Menus, popovers & toasts borders */
+html[data-border-popovers="subtle"]
+  :is([role="menu"], [role="listbox"], .theme-popover-shadow, .ambient-glass-popover):is(
+    [class*="border-stone-800"],
+    [class*="border-stone-900"]
+  ):not(:focus-visible):not([data-preserve-border]) {
+  border-color: var(
+    --theme-border-subtle,
+    color-mix(in oklab, var(--color-stone-800) 50%, transparent)
+  );
+}
+
+html[data-border-popovers="subtle"]
+  :is([role="menu"], [role="listbox"], .theme-popover-shadow, .ambient-glass-popover):is(
+    [class*="border-stone-700"],
+    [class*="border-stone-600"]
+  ):not(:focus-visible):not([data-preserve-border]) {
+  border-color: var(
+    --theme-border-subtle-strong,
+    color-mix(in oklab, var(--color-stone-700) 58%, transparent)
+  );
+}
+
+html[data-border-popovers="none"]
+  :is([role="menu"], [role="listbox"], .theme-popover-shadow, .ambient-glass-popover):is(
+    [class*="border-stone-900"],
+    [class*="border-stone-800"],
+    [class*="border-stone-700"],
+    [class*="border-stone-600"]
+  ):not(:focus-visible):not([data-preserve-border]) {
   border-color: transparent;
 }
 

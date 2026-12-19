@@ -74,7 +74,7 @@ describe('ThemesPage', () => {
     expect(classicHiddenHtml).toContain('Classic Hidden');
   });
 
-  it('renders master Shadows card with collapsible Customize per component drawer and Reset state', () => {
+  it('renders master Borders and Shadows cards with collapsible Customize per component drawers and Reset state', () => {
     const defaultHtml = renderToStaticMarkup(
       <ThemeStyleControls
         idPrefix="test-default"
@@ -83,13 +83,16 @@ describe('ThemesPage', () => {
         onChange={() => {}}
       />
     );
+    expect(defaultHtml).toContain('Borders');
     expect(defaultHtml).toContain('Shadows');
-    expect(defaultHtml).toContain('Customize per component');
+    expect(defaultHtml.match(/Customize per component/g)?.length).toBe(2);
+    expect(
+      defaultHtml.match(/aria-expanded="false"[^>]*>[\s\S]*?Customize per component/g)?.length
+    ).toBe(2);
     expect(defaultHtml).toContain('Standard');
     expect(defaultHtml).not.toContain('title="Reset borders to default"');
     expect(defaultHtml).not.toContain('title="Reset shadows to default"');
     expect(defaultHtml).not.toContain('customized</span>');
-    expect(defaultHtml).toMatch(/aria-expanded="false"[^>]*>[\s\S]*?Customize per component/);
     expect(defaultHtml).toMatch(/aria-checked="true"[^>]*>Subtle<\/button>/);
 
     const customHtml = renderToStaticMarkup(
@@ -97,6 +100,10 @@ describe('ThemesPage', () => {
         idPrefix="test-custom"
         value={{
           ...DEFAULT_THEME_STYLE,
+          borderOverrides: {
+            cards: 'none',
+            headers: 'subtle',
+          },
           shadowOverrides: {
             cards: { shadows: 'dramatic', shadowStrength: 165 },
             modals: { shadowTint: 'accent' },
@@ -106,9 +113,10 @@ describe('ThemesPage', () => {
         onChange={() => {}}
       />
     );
+    expect(customHtml).toContain('title="Reset borders to default"');
     expect(customHtml).toContain('title="Reset shadows to default"');
-    expect(customHtml).toContain('>Custom</span>');
-    expect(customHtml).toContain('2 customized');
+    expect(customHtml.match(/>Custom<\/span>/g)?.length).toBe(2);
+    expect(customHtml.match(/2 customized/g)?.length).toBe(2);
 
     const standardHtml = renderToStaticMarkup(
       <ThemeStyleControls
@@ -117,6 +125,7 @@ describe('ThemesPage', () => {
           ...DEFAULT_THEME_STYLE,
           borders: 'default',
           borderStrength: 100,
+          borderOverrides: {},
           shadows: 'default',
           shadowStrength: 100,
           shadowOverrides: {},

@@ -22,7 +22,7 @@ describe('PageHeader attributes and scroll CSS', () => {
     expect(html).toContain('data-sticky-header-children="true"');
   });
 
-  it('keeps sticky header controls visible on scroll while fading titles and passing through shell pointer events', () => {
+  it('keeps page header controls visible on scroll while fading titles and passing through shell pointer events', () => {
     const css = readFileSync(join(import.meta.dir, '..', 'src', 'index.css'), 'utf8');
     expect(css).not.toContain('--sticky-controls-visibility');
     expect(css).not.toContain('data-sticky-controls-hidden');

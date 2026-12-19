@@ -332,6 +332,22 @@ export const BorderStylePresetSchema = z
   .enum(['default', 'subtle', 'minimal', 'none'])
   .openapi('BorderStylePreset');
 
+export const ComponentBorderPresetSchema = z
+  .enum(['none', 'subtle', 'default'])
+  .openapi('ComponentBorderPreset');
+
+export const BorderComponentOverridesSchema = z
+  .object({
+    cards: ComponentBorderPresetSchema.optional(),
+    panels: ComponentBorderPresetSchema.optional(),
+    inputs: ComponentBorderPresetSchema.optional(),
+    modals: ComponentBorderPresetSchema.optional(),
+    popovers: ComponentBorderPresetSchema.optional(),
+    headers: ComponentBorderPresetSchema.optional(),
+    sidebar: ComponentBorderPresetSchema.optional(),
+  })
+  .openapi('BorderComponentOverrides');
+
 export const ShadowStylePresetSchema = z
   .enum(['none', 'subtle', 'default', 'dramatic'])
   .openapi('ShadowStylePreset');
@@ -391,6 +407,7 @@ export const ThemeStyleSchema = z
   .object({
     borders: BorderStylePresetSchema,
     borderStrength: z.number().int().min(0).max(150),
+    borderOverrides: BorderComponentOverridesSchema.nullable().optional(),
     shadows: ShadowStylePresetSchema,
     shadowStrength: z.number().int().min(0).max(200),
     shadowTint: ShadowTintSchema,

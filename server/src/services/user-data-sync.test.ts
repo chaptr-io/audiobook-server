@@ -1279,6 +1279,10 @@ describe('user-data-sync service & routes', () => {
       const stylePayload = {
         borders: 'subtle',
         borderStrength: 50,
+        borderOverrides: {
+          headers: 'subtle',
+          cards: 'none',
+        },
         shadows: 'none',
         shadowStrength: 0,
         shadowTint: 'default',
@@ -1323,6 +1327,7 @@ describe('user-data-sync service & routes', () => {
         },
         body: JSON.stringify({
           themeStyle: {
+            borderOverrides: {},
             shadows: 'dramatic',
             shadowStrength: 165,
             shadowOverrides: {},

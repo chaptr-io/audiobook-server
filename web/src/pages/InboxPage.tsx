@@ -739,7 +739,7 @@ export function InboxPage({
 
   return (
     <div className="space-y-4">
-      {/* Sticky Header & Controls */}
+      {/* Page Header & Controls */}
       <PageHeader
         singleRow
         left={

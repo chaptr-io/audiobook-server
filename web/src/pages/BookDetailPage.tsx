@@ -764,7 +764,7 @@ export function BookDetailPage({
 
   return (
     <div className="space-y-6">
-      {/* Sticky Book Detail Header */}
+      {/* Book Detail Page Header */}
       <div
         ref={stickyHeaderRef}
         data-ambient-chrome="true"

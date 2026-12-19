@@ -161,7 +161,7 @@ export function BookHeroSection({
             )}
           </div>
 
-          {/* Playback, Progress & Download Actions (title lives in sticky header) */}
+          {/* Playback, Progress & Download Actions (title lives in page header) */}
           <div className="order-2 min-w-0 space-y-3 @[640px]:order-none @[640px]:col-start-2 @[640px]:row-start-1">
             {/* Playback, Progress & Download Actions */}
             <div className="flex flex-wrap items-center gap-2">

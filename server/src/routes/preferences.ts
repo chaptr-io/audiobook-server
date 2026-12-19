@@ -9,6 +9,7 @@ import {
   ChameleonModeSchema,
   BarBackdropModeSchema,
   ChromeStylePresetSchema,
+  ComponentBorderPresetSchema,
   HeaderBackdropModeSchema,
   SectionChromeStyleSchema,
   FloatingMobileChromeShapeSchema,
@@ -64,6 +65,19 @@ const SHADOW_PRESET_STRENGTH: Record<z.infer<typeof ShadowStylePresetSchema>, nu
   default: 100,
   dramatic: 165,
 };
+const BORDER_COMPONENT_KEYS = [
+  'cards',
+  'panels',
+  'inputs',
+  'modals',
+  'popovers',
+  'headers',
+  'sidebar',
+] as const;
+type BorderComponentKey = (typeof BORDER_COMPONENT_KEYS)[number];
+type ComponentBorderPreset = z.infer<typeof ComponentBorderPresetSchema>;
+type BorderComponentOverrides = Partial<Record<BorderComponentKey, ComponentBorderPreset>>;
+
 const SHADOW_COMPONENT_KEYS = [
   'cards',
   'covers',
@@ -83,6 +97,7 @@ type ShadowComponentOverrides = Partial<Record<ShadowComponentKey, ComponentShad
 const DEFAULT_THEME_STYLE: ThemeStyle = {
   borders: 'subtle',
   borderStrength: 50,
+  borderOverrides: {},
   shadows: 'subtle',
   shadowStrength: 45,
   shadowTint: 'default',
@@ -365,6 +380,49 @@ function normalizeFavoriteThemes(raw: unknown): VisualTheme[] {
   return out;
 }
 
+function getMasterDefaultComponentBorder(
+  masterPreset: z.infer<typeof BorderStylePresetSchema>,
+  key: BorderComponentKey
+): ComponentBorderPreset {
+  if (masterPreset === 'none') return 'none';
+  if (masterPreset === 'default') return 'default';
+  if (masterPreset === 'minimal') {
+    return key === 'inputs' || key === 'modals' || key === 'popovers' ? 'default' : 'none';
+  }
+  return key === 'headers' || key === 'sidebar' ? 'none' : 'subtle';
+}
+
+function pruneBorderOverrides(
+  overrides: BorderComponentOverrides | null | undefined,
+  master: {
+    borders: z.infer<typeof BorderStylePresetSchema>;
+    borderStrength: number;
+  }
+): BorderComponentOverrides {
+  if (!overrides || typeof overrides !== 'object') return {};
+  const effectiveMaster: z.infer<typeof BorderStylePresetSchema> =
+    master.borderStrength <= 0 ? 'none' : master.borders;
+  const cleaned: BorderComponentOverrides = {};
+  for (const key of BORDER_COMPONENT_KEYS) {
+    const ov = overrides[key];
+    if (ov === undefined) continue;
+    if (ov !== getMasterDefaultComponentBorder(effectiveMaster, key)) {
+      cleaned[key] = ov;
+    }
+  }
+  return cleaned;
+}
+
+function applyBorderOverridesPatch(
+  existingOverrides: BorderComponentOverrides | null | undefined,
+  patch: ThemeStyleOverride
+): BorderComponentOverrides {
+  if (patch.borderOverrides !== undefined) {
+    return patch.borderOverrides === null ? {} : patch.borderOverrides;
+  }
+  return existingOverrides ?? {};
+}
+
 function normalizeShadowTint(raw: unknown): ThemeStyle['shadowTint'] | undefined {
   if (raw === 'default' || raw === 'accent') return raw;
   if (typeof raw === 'string') {
@@ -478,6 +536,21 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   }
   if (out.borders !== undefined && out.borderStrength === undefined) {
     out.borderStrength = BORDER_PRESET_STRENGTH[out.borders];
+  }
+  if ('borderOverrides' in obj) {
+    if (obj.borderOverrides === null) {
+      out.borderOverrides = {};
+    } else if (obj.borderOverrides && typeof obj.borderOverrides === 'object') {
+      const rawOverrides = obj.borderOverrides as Record<string, unknown>;
+      const cleaned: BorderComponentOverrides = {};
+      for (const key of BORDER_COMPONENT_KEYS) {
+        const parsedPreset = ComponentBorderPresetSchema.safeParse(rawOverrides[key]);
+        if (parsedPreset.success) {
+          cleaned[key] = parsedPreset.data;
+        }
+      }
+      out.borderOverrides = cleaned;
+    }
   }
   const shadows = ShadowStylePresetSchema.safeParse(obj.shadows);
   if (shadows.success) {
@@ -765,6 +838,7 @@ function normalizeThemeStyle(raw: unknown): ThemeStyle {
     ...DEFAULT_THEME_STYLE,
     ...override,
   };
+  merged.borderOverrides = pruneBorderOverrides(merged.borderOverrides, merged);
   merged.shadowOverrides = pruneShadowOverrides(merged.shadowOverrides, merged);
   return merged;
 }
@@ -1318,6 +1392,7 @@ export function buildPreferencesRow(
           bookShadows: _legacyBookShadows,
           bookShadowStrength: _legacyBookShadowStrength,
           bookShadowTint: _legacyBookShadowTint,
+          borderOverrides: _rawBorderOverrides,
           shadowOverrides: _rawShadowOverrides,
           ...patchRest
         } = body.themeStyle;
@@ -1330,6 +1405,7 @@ export function buildPreferencesRow(
           ...(body.themeStyle.shadows !== undefined && body.themeStyle.shadowStrength === undefined
             ? { shadowStrength: SHADOW_PRESET_STRENGTH[body.themeStyle.shadows] }
             : {}),
+          borderOverrides: applyBorderOverridesPatch(base.borderOverrides, body.themeStyle),
           shadowOverrides: applyShadowOverridesPatch(base.shadowOverrides, body.themeStyle),
         });
       })()
@@ -1357,6 +1433,7 @@ export function buildPreferencesRow(
                   bookShadows: _legacyBookShadows,
                   bookShadowStrength: _legacyBookShadowStrength,
                   bookShadowTint: _legacyBookShadowTint,
+                  borderOverrides: _rawBorderOverrides,
                   shadowOverrides: _rawShadowOverrides,
                   ...patchRest
                 } = body.androidThemeStyle;
@@ -1371,6 +1448,10 @@ export function buildPreferencesRow(
                   body.androidThemeStyle.shadowStrength === undefined
                     ? { shadowStrength: SHADOW_PRESET_STRENGTH[body.androidThemeStyle.shadows] }
                     : {}),
+                  borderOverrides: applyBorderOverridesPatch(
+                    base.borderOverrides,
+                    body.androidThemeStyle
+                  ),
                   shadowOverrides: applyShadowOverridesPatch(
                     base.shadowOverrides,
                     body.androidThemeStyle

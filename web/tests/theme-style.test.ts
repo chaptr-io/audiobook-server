@@ -5,12 +5,15 @@ import {
   DEFAULT_CLASSIC_CHROME_STYLE,
   DEFAULT_GLASS_CHROME_STYLE,
   DEFAULT_THEME_STYLE,
+  getMasterDefaultComponentBorder,
   getThemeStyleSummary,
   getThemeStyleSummaryParts,
   isDefaultThemeStyle,
   matchesChromeStyleDefaults,
   normalizeThemeStyle,
   normalizeThemeStyleOverride,
+  pruneBorderOverrides,
+  resolveComponentBorder,
   resolveEffectiveThemeStyle,
 } from '../src/lib/theme-style';
 import { normalizeCustomVisualTheme } from '../src/lib/themes';
@@ -40,6 +43,7 @@ describe('theme surface & elevation style helpers', () => {
     expect(normalized).toEqual({
       borders: 'minimal',
       borderStrength: 150,
+      borderOverrides: {},
       shadows: 'dramatic',
       shadowStrength: 0,
       shadowTint: '#aabbcc',
@@ -159,11 +163,85 @@ describe('theme surface & elevation style helpers', () => {
       borders: 'subtle',
       borderStrength: 70,
     });
+    expect(
+      normalizeThemeStyleOverride({
+        borderOverrides: { cards: 'none', inputs: 'invalid' as never, headers: 'subtle' },
+      })
+    ).toEqual({
+      borderOverrides: { cards: 'none', headers: 'subtle' },
+    });
+    expect(normalizeThemeStyleOverride({ borderOverrides: null })).toEqual({
+      borderOverrides: {},
+    });
+    expect(
+      normalizeThemeStyle({
+        borders: 'subtle',
+        borderOverrides: { cards: 'subtle', headers: 'none', sidebar: 'subtle', modals: 'default' },
+      }).borderOverrides
+    ).toEqual({
+      sidebar: 'subtle',
+      modals: 'default',
+    });
+  });
+
+  test('resolves and prunes per-component borders across all four master presets', () => {
+    // none -> all none
+    for (const key of [
+      'cards',
+      'panels',
+      'inputs',
+      'modals',
+      'popovers',
+      'headers',
+      'sidebar',
+    ] as const) {
+      expect(getMasterDefaultComponentBorder('none', key)).toBe('none');
+      expect(getMasterDefaultComponentBorder('default', key)).toBe('default');
+    }
+    // minimal -> inputs/modals/popovers default, others none
+    expect(getMasterDefaultComponentBorder('minimal', 'inputs')).toBe('default');
+    expect(getMasterDefaultComponentBorder('minimal', 'modals')).toBe('default');
+    expect(getMasterDefaultComponentBorder('minimal', 'popovers')).toBe('default');
+    expect(getMasterDefaultComponentBorder('minimal', 'cards')).toBe('none');
+    expect(getMasterDefaultComponentBorder('minimal', 'panels')).toBe('none');
+    expect(getMasterDefaultComponentBorder('minimal', 'headers')).toBe('none');
+    expect(getMasterDefaultComponentBorder('minimal', 'sidebar')).toBe('none');
+    // subtle -> headers/sidebar none, others subtle
+    expect(getMasterDefaultComponentBorder('subtle', 'headers')).toBe('none');
+    expect(getMasterDefaultComponentBorder('subtle', 'sidebar')).toBe('none');
+    expect(getMasterDefaultComponentBorder('subtle', 'cards')).toBe('subtle');
+    expect(getMasterDefaultComponentBorder('subtle', 'panels')).toBe('subtle');
+    expect(getMasterDefaultComponentBorder('subtle', 'inputs')).toBe('subtle');
+    expect(getMasterDefaultComponentBorder('subtle', 'modals')).toBe('subtle');
+    expect(getMasterDefaultComponentBorder('subtle', 'popovers')).toBe('subtle');
+
+    expect(
+      resolveComponentBorder(
+        { borders: 'subtle', borderStrength: 50, borderOverrides: { headers: 'subtle' } },
+        'headers'
+      )
+    ).toBe('subtle');
+    expect(
+      resolveComponentBorder({ borders: 'subtle', borderStrength: 0, borderOverrides: {} }, 'cards')
+    ).toBe('none');
+    expect(
+      pruneBorderOverrides(
+        { cards: 'subtle', headers: 'none', sidebar: 'default' },
+        { borders: 'subtle', borderStrength: 50 }
+      )
+    ).toEqual({ sidebar: 'default' });
+    expect(
+      isDefaultThemeStyle({
+        ...DEFAULT_THEME_STYLE,
+        borderOverrides: { headers: 'subtle' },
+      })
+    ).toBe(false);
   });
 
   test('buildThemeStyleCssVars emits subtle vars for default style and empty map for Standard', () => {
     expect(DEFAULT_THEME_STYLE.borders).toBe('subtle');
     expect(DEFAULT_THEME_STYLE.borderStrength).toBe(50);
+    expect(DEFAULT_THEME_STYLE.borderOverrides).toEqual({});
     expect(DEFAULT_THEME_STYLE.shadows).toBe('subtle');
     expect(DEFAULT_THEME_STYLE.shadowStrength).toBe(45);
     expect(DEFAULT_THEME_STYLE.shadowOverrides).toEqual({});
@@ -257,6 +335,35 @@ describe('theme surface & elevation style helpers', () => {
     expect(vars['--theme-modal-shadow']).toBe('none');
     expect(vars['--theme-popover-shadow']).toBe('none');
     expect(vars['--ambient-orb-opacity']).toBe('0');
+
+    // Overriding cards border back to subtle restores rim even when master is minimal
+    const cardRimVars = buildThemeStyleCssVars(
+      {
+        ...DEFAULT_THEME_STYLE,
+        borders: 'minimal',
+        borderStrength: 100,
+        borderOverrides: { cards: 'subtle' },
+      },
+      'dark',
+      '#fbbf24'
+    );
+    expect(cardRimVars['--theme-card-rim']).toContain('inset 0 0 0 1px rgba(255, 255, 255,');
+    expect(cardRimVars['--theme-card-rim-hover']).toContain('inset 0 0 0 1px rgba(255, 255, 255,');
+    expect(cardRimVars['--theme-card-rim']).toContain('0.04');
+
+    // Overriding cards border to default on subtle master leaves rim vars unset (full theme rim)
+    const standardCardVars = buildThemeStyleCssVars(
+      {
+        ...DEFAULT_THEME_STYLE,
+        borders: 'subtle',
+        borderStrength: 50,
+        borderOverrides: { cards: 'default' },
+      },
+      'dark',
+      '#fbbf24'
+    );
+    expect(standardCardVars['--theme-card-rim']).toBeUndefined();
+    expect(standardCardVars['--theme-card-rim-hover']).toBeUndefined();
   });
 
   test('buildThemeStyleCssVars supports accent-tinted and custom-hex shadows plus border strength', () => {
@@ -353,6 +460,15 @@ describe('theme surface & elevation style helpers', () => {
         },
       })
     ).toEqual(['Custom shadows (2)']);
+    expect(
+      getThemeStyleSummaryParts({
+        ...DEFAULT_THEME_STYLE,
+        borderOverrides: {
+          headers: 'subtle',
+          cards: 'none',
+        },
+      })
+    ).toEqual(['Custom borders (2)']);
   });
 
   test('normalizes and summarizes chromeStyle presets', () => {

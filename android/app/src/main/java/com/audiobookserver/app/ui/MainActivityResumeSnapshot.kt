@@ -156,7 +156,7 @@ internal fun MainActivity.clearResumeSnapshot() {
         visibility = View.GONE
         setImageDrawable(null)
     }
-    // INVARIANT: Do not synchronously recycle `oldShown` on the same UI frame after
+    // Do not synchronously recycle `oldShown` on the same UI frame after
     // `setImageDrawable(null)` because RenderThread may still draw the just-detached
     // bitmap on that frame and throw `Canvas: trying to use a recycled bitmap`.
     // On minSdk 26+, detached bitmap pixels are reclaimed by NativeAllocationRegistry.
