@@ -48,10 +48,12 @@ test.describe('Library, Search & Collections E2E', () => {
         body: JSON.stringify({ name, description: 'Created by E2E test' }),
       });
       if (!createRes.ok) throw new Error(`Create collection failed: ${createRes.status}`);
-      const created = (await createRes.json()) as { id: string };
+      const created = (await createRes.json()) as { id?: string; collection?: { id: string } };
+      const colId = created.collection?.id ?? created.id;
+      if (!colId) throw new Error(`Missing collection id: ${JSON.stringify(created)}`);
 
       if (bookId) {
-        const addRes = await fetch(`/api/collections/${encodeURIComponent(created.id)}/books`, {
+        const addRes = await fetch(`/api/collections/${encodeURIComponent(colId)}/books`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
@@ -59,7 +61,7 @@ test.describe('Library, Search & Collections E2E', () => {
         });
         if (!addRes.ok) throw new Error(`Add book to collection failed: ${addRes.status}`);
       }
-      return created.id;
+      return colId;
     }, collectionName);
 
     await page.goto(`/collections/${collectionId}`);

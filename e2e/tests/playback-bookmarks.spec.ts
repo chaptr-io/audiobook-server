@@ -75,8 +75,8 @@ test.describe('Playback, Progress & Bookmarks E2E', () => {
         body: JSON.stringify({ timeSec: 1.2, title: 'E2E Bookmark' }),
       });
       if (!createRes.ok) throw new Error(`Create bookmark failed: ${createRes.status}`);
-      const created = (await createRes.json()) as { id: string };
-      return created.id;
+      const created = (await createRes.json()) as { id?: string; bookmark?: { id: string } };
+      return created.bookmark?.id ?? created.id;
     }, book!.id);
     expect(bookmarkId).toBeTruthy();
 
