@@ -73,11 +73,10 @@ export function startBatchQuickMatch(
   const resolvedOptions = {
     region: (options.region ?? 'us') as AudibleRegion,
     provider: options.provider ?? 'auto',
-    overwriteFieldSet: new Set<QuickMatchOverwriteField>(
+    overwriteFieldList:
       (options.overwriteFields ?? false)
-        ? (options.overwriteFieldList ?? QUICK_MATCH_OVERWRITE_FIELDS)
-        : []
-    ),
+        ? Array.from(options.overwriteFieldList ?? QUICK_MATCH_OVERWRITE_FIELDS)
+        : ([] as QuickMatchOverwriteField[]),
     overwriteCover: options.overwriteCover ?? false,
     skipMatched: options.skipMatched ?? true,
     skipIfAsin: options.skipIfAsin ?? false,
@@ -94,7 +93,7 @@ export function startBatchQuickMatch(
         const {
           region,
           provider,
-          overwriteFieldSet,
+          overwriteFieldList,
           overwriteCover,
           skipMatched,
           skipIfAsin,
@@ -102,6 +101,9 @@ export function startBatchQuickMatch(
           excludeTranslators,
           hardcoverToken,
         } = itemOptions;
+        const overwriteFieldSet = new Set<QuickMatchOverwriteField>(
+          Array.isArray(overwriteFieldList) ? overwriteFieldList : []
+        );
         const canOverwrite = (field: QuickMatchOverwriteField): boolean =>
           overwriteFieldSet.has(field);
 

@@ -92,6 +92,7 @@ export function moveBooksToRecycleBin(
     let newBookRelPath = binBookRelDir;
     const trackPathUpdates: Array<{ id: string; relativePath: string }> = [];
 
+    let moveFailed = false;
     const isSafePath = isStrictlyInsideRoot(rootDir, absBookPath);
     if (!isSafePath) {
       warnings.push(`Skipped moving files for "${book.title}": unsafe path`);
@@ -184,10 +185,15 @@ export function moveBooksToRecycleBin(
           }
         }
       } catch (err) {
+        moveFailed = true;
         warnings.push(
           `Failed to move files for "${book.title}" to Recycle Bin: ${err instanceof Error ? err.message : String(err)}`
         );
       }
+    }
+
+    if (moveFailed) {
+      continue;
     }
 
     const sizeBytes = filesMoved

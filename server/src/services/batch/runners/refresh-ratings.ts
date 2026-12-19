@@ -102,7 +102,8 @@ export function startBatchRefreshRatings(
         if (!book) {
           return { status: 'failed', message: 'Book not found' };
         }
-        if (onlyMissing && book.rating != null && book.rating > 0) {
+        const effectiveOnlyMissing = itemOpts.onlyMissing ?? onlyMissing;
+        if (effectiveOnlyMissing && book.rating != null && book.rating > 0) {
           return {
             status: 'skipped',
             message: 'Already has rating',

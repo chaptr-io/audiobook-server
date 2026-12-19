@@ -1141,15 +1141,18 @@ export class TaskScheduler {
   }
 
   private waitForBatchJob(jobId: string): Promise<BatchJobState> {
+    const isTerminal = (status: BatchJobState['status']): boolean =>
+      status === 'completed' || status === 'failed' || status === 'cancelled';
+
     const current = this.deps.batchJobs.getJob(jobId);
-    if (current && current.status !== 'running') {
+    if (current && isTerminal(current.status)) {
       return Promise.resolve(current);
     }
 
     return new Promise((resolve) => {
       const unsubscribe = this.deps.events.subscribe((event) => {
         if (event.type === 'batch_progress' && event.job.jobId === jobId) {
-          if (event.job.status !== 'running') {
+          if (isTerminal(event.job.status)) {
             unsubscribe();
             resolve(event.job);
           }
@@ -1158,7 +1161,7 @@ export class TaskScheduler {
 
       // Re-check immediately in case it finished before subscribe
       const afterSub = this.deps.batchJobs.getJob(jobId);
-      if (afterSub && afterSub.status !== 'running') {
+      if (afterSub && isTerminal(afterSub.status)) {
         unsubscribe();
         resolve(afterSub);
       }

@@ -192,8 +192,7 @@ export function filterIdsForRetry(
         .filter((r: BatchJobItemResult) => r.status === 'failed')
         .map((r: BatchJobItemResult) => r.bookId)
     );
-    const filtered = uniqueOriginal.filter((id) => failedIds.has(id));
-    return filtered.length > 0 ? filtered : uniqueOriginal;
+    return uniqueOriginal.filter((id) => failedIds.has(id));
   }
 
   const succeededIds = new Set(

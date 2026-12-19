@@ -359,10 +359,11 @@ export function startBatchConvertJob(
         const savedMbStr = (Math.abs(totalSavedBytes) / (1024 * 1024)).toFixed(1);
         const codecLabel = options.format === 'opus' ? 'Opus' : 'AAC';
         const fmtLabel = `.m4b (${codecLabel} ${options.bitrate}${options.mono && options.format === 'opus' ? ' mono' : ''})`;
+        const effectiveTotalBooks = Math.max(job.totalBooks, targetBooks.length);
         const summary =
           job.status === 'cancelled'
-            ? `Cancelled audio conversion to ${fmtLabel} (${job.succeededCount}/${targetBooks.length} converted)`
-            : `Converted ${job.succeededCount}/${targetBooks.length} book(s) to ${fmtLabel}${
+            ? `Cancelled audio conversion to ${fmtLabel} (${job.succeededCount}/${effectiveTotalBooks} converted)`
+            : `Converted ${job.succeededCount}/${effectiveTotalBooks} book(s) to ${fmtLabel}${
                 totalSavedBytes > 0 ? ` — saved ${savedMbStr} MB` : ''
               }`;
 

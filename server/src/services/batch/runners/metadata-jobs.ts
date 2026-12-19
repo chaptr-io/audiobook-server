@@ -172,7 +172,7 @@ export function startBatchEmbed(
         'book_updated',
         signal
       ),
-    { conflictingKinds: ['organize', 'move_library', 'batch_delete'] }
+    { conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan'] }
   );
 }
 
@@ -245,7 +245,7 @@ export function startBatchRescan(
         signal,
         { notifyPerItem: true }
       ),
-    { conflictingKinds: ['organize', 'move_library', 'batch_delete'] }
+    { conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan'] }
   );
 }
 
@@ -543,7 +543,7 @@ export function startBatchSyncSidecars(
         'book_updated',
         signal
       ),
-    { conflictingKinds: ['organize', 'move_library', 'batch_delete'] }
+    { conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan'] }
   );
 }
 
@@ -1098,18 +1098,19 @@ export function startBatchCheckFileMetadata(
           });
         }
 
-        if (signal.aborted && (host.getJobRef(jobId)?.completedBooks ?? 0) < queue.length) {
+        const done = host.getJobRef(jobId)!;
+        const effectiveTotal = Math.max(1, done.totalBooks || queue.length);
+        if (signal.aborted && done.completedBooks < effectiveTotal) {
           cancelled = true;
         }
 
-        const done = host.getJobRef(jobId)!;
         done.currentBookId = null;
         done.currentBookTitle = null;
         host.clearJobTelemetry(done);
         done.finishedAt = new Date().toISOString();
         if (cancelled) {
           done.status = 'cancelled';
-          done.percent = Math.round((done.completedBooks / Math.max(1, queue.length)) * 100);
+          done.percent = Math.min(100, Math.round((done.completedBooks / effectiveTotal) * 100));
         } else {
           done.status = 'completed';
           done.percent = 100;

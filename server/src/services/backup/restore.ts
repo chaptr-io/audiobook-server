@@ -1,5 +1,13 @@
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { AppConfig } from '../../config';
 import type { AppDependencies } from '../../types';
@@ -220,8 +228,20 @@ export function applyPendingRestoreIfPresent(config: AppConfig): boolean {
   // Remove stale WAL/SHM files before replacing the main SQLite file
   rmSync(`${config.databasePath}-wal`, { force: true });
   rmSync(`${config.databasePath}-shm`, { force: true });
-  rmSync(config.databasePath, { force: true });
-  renameSync(pendingDbPath, config.databasePath);
+  // Stage onto the same filesystem as config.databasePath before atomic rename
+  // so EXDEV (cross-device mount) never leaves the live DB deleted.
+  const stagedDbPath = `${config.databasePath}.restore-tmp`;
+  try {
+    renameSync(pendingDbPath, stagedDbPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'EXDEV') {
+      copyFileSync(pendingDbPath, stagedDbPath);
+      rmSync(pendingDbPath, { force: true });
+    } else {
+      throw err;
+    }
+  }
+  renameSync(stagedDbPath, config.databasePath);
 
   // Swap covers if the backup included them
   const pendingCoversDir = join(pendingDir, 'covers');

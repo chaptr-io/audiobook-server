@@ -233,7 +233,21 @@ export function startBackupJob(
     undefined,
     undefined,
     {
-      conflictingKinds: ['backup', 'backup_restore'],
+      requiresNoAnyScan: true,
+      requiresNoAnyOrganize: true,
+      conflictingKinds: [
+        'backup',
+        'backup_restore',
+        'organize',
+        'move_library',
+        'convert',
+        'embed',
+        'import',
+        'batch_delete',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+      ],
     }
   );
 }
@@ -378,7 +392,21 @@ export function startBackupRestoreJob(
     null,
     { bookId: label, bookTitle: label },
     {
-      conflictingKinds: ['backup', 'backup_restore'],
+      requiresNoAnyScan: true,
+      requiresNoAnyOrganize: true,
+      conflictingKinds: [
+        'backup',
+        'backup_restore',
+        'organize',
+        'move_library',
+        'convert',
+        'embed',
+        'import',
+        'batch_delete',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+      ],
     }
   );
 }
