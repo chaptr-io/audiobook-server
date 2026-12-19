@@ -4,6 +4,7 @@ import { copyFile, mkdir, rename, unlink } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { escapeFfmetadataValue } from '../lib/chapters';
 import type { AppDatabase } from '../db';
 import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
 import { getMimeTypeForExt } from '../lib/audio-formats';
@@ -118,10 +119,6 @@ export interface ChapterInput {
   title: string;
   startSec: number;
   endSec: number;
-}
-
-function escapeFfmetadataValue(value: string): string {
-  return value.replace(/([=;#\\\n])/g, '\\$1');
 }
 
 /**

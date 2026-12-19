@@ -259,6 +259,7 @@ class ApiClient(
                 Result.success(parsed)
             }
         } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
             Result.failure(t)
         }
     }
@@ -455,11 +456,6 @@ class ApiClient(
     suspend fun upsertProgress(bookId: String, req: UpsertProgressRequest): UpsertProgressResponse =
         sendJson("PUT", "/api/books/$bookId/progress", req)
 
-    suspend fun getProgressDelta(sinceIso: String? = null): DeltaProgressResponse {
-        val query = if (!sinceIso.isNullOrBlank()) "?since=${enc(sinceIso)}" else ""
-        return getJson("/api/progress$query")
-    }
-
     suspend fun getPreferences(): PlayerPreferencesDto = getJson("/api/preferences")
 
     suspend fun updatePreferences(req: PlayerPreferencesDto): PlayerPreferencesDto =
@@ -553,12 +549,6 @@ class ApiClient(
                 .build()
         }
     }
-
-    suspend fun postListeningSession(req: ListeningSessionRequest): Boolean =
-        runCatching {
-            putListeningSession(req)
-            true
-        }.getOrDefault(false)
 
     suspend fun downloadTrackToFile(
         trackId: String,

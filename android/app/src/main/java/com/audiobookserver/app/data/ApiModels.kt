@@ -509,12 +509,6 @@ data class NativePlayerStateSnapshot(
 )
 
 @Serializable
-data class DeltaProgressResponse(
-    val serverTime: String,
-    val items: List<ProgressDto> = emptyList(),
-)
-
-@Serializable
 data class DownloadedBookRecord(
     val book: BookDetailDto,
     val downloadedAt: String,

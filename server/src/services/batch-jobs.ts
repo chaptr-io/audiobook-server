@@ -25,6 +25,11 @@ import type {
   StageRestoreResult,
 } from './backup';
 import { createThrottledLibraryNotifier } from './batch/throttled-library-notify';
+
+function isMissingTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes('no such table');
+}
 import {
   type BatchJobPauseState,
   isBatchJobKindPausable,
@@ -426,8 +431,13 @@ export class BatchJobManager {
           .onConflictDoNothing()
           .run();
       }
-    } catch {
-      // Ignore DB errors in isolated tests without batch_jobs table
+    } catch (err) {
+      if (!isMissingTableError(err)) {
+        console.warn(
+          `[batch-jobs] Failed to persist dismissal for job ${jobId}:`,
+          err instanceof Error ? err.message : String(err)
+        );
+      }
     }
     return 'dismissed';
   }
@@ -471,8 +481,13 @@ export class BatchJobManager {
           }
         });
         tx();
-      } catch {
-        // Ignore DB errors in isolated tests
+      } catch (err) {
+        if (!isMissingTableError(err)) {
+          console.warn(
+            '[batch-jobs] Failed to persist finished-job dismissals:',
+            err instanceof Error ? err.message : String(err)
+          );
+        }
       }
     }
 
@@ -2094,8 +2109,13 @@ export class BatchJobManager {
         this.jobs.set(parsed.jobId, parsed);
         this.syncAndCapJobResults(parsed);
       }
-    } catch {
-      // Ignore if batch_jobs table does not exist in isolated unit tests
+    } catch (err) {
+      if (!isMissingTableError(err)) {
+        console.warn(
+          '[batch-jobs] Failed to hydrate persisted jobs:',
+          err instanceof Error ? err.message : String(err)
+        );
+      }
     }
   }
 
@@ -2178,8 +2198,13 @@ export class BatchJobManager {
       if (toDelete.length > 0) {
         this.db.delete(batchJobs).where(inArray(batchJobs.jobId, toDelete)).run();
       }
-    } catch {
-      // Ignore cleanup errors
+    } catch (err) {
+      if (!isMissingTableError(err)) {
+        console.warn(
+          '[batch-jobs] Failed to prune persisted jobs:',
+          err instanceof Error ? err.message : String(err)
+        );
+      }
     }
   }
 

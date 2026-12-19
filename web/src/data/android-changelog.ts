@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.23',
+    date: '2026-12-19',
+    title: 'Wave 1 audit fixes and Kotlin cleanup',
+    changes: [
+      'Fix shake-to-reset sleep timer window clamping during server preference sync',
+      'Prevent CancellationException from queueing duplicate offline bookmark operations',
+      'Fix mini-player clock locale formatting and remove 928 unused Kotlin imports',
+    ],
+  },
+  {
     version: '1.15.22',
     date: '2026-12-19',
     title: 'Prune orphaned offline bookmark update ops',

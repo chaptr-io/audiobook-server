@@ -285,7 +285,7 @@ export function formatChaptersAsCue(
   return `${lines.join('\n')}\n`;
 }
 
-function escapeFfmetadataValue(value: string): string {
+export function escapeFfmetadataValue(value: string): string {
   return value
     .replace(/\\/g, '\\\\')
     .replace(/=/g, '\\=')

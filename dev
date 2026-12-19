@@ -58,7 +58,7 @@ Verification & Builds (uses fast `docker compose exec -T` when containers are up
                                  Pre-push local CI: check + Android release APK + prod Docker & E2E
   test [api|web|android|all]     Run unit tests (default: all)
   e2e                            Run Playwright browser E2E smoke tests against prod image
-  lint [api|web|all]             Run Oxlint & Oxfmt check (default: all)
+  lint [api|web|android|all]     Run Oxlint/Oxfmt & Kotlin import lint (default: all)
   format [api|web|all]           Auto-format with Oxfmt (default: all)
   typecheck [api|web|all]        Run TypeScript typechecks (default: all)
   build [web|android|android-release|all]
@@ -211,12 +211,17 @@ cmd_lint() {
       log_step "Linting & checking format (web)"
       run_in web bun run check
       ;;
+    android)
+      log_step "Linting Kotlin imports (android)"
+      python3 "$ROOT_DIR/android/scripts/check-kotlin-lint.py"
+      ;;
     all)
       cmd_lint api
       cmd_lint web
+      cmd_lint android
       ;;
     *)
-      log_err "Unknown lint target: $target (expected: api|web|all)"
+      log_err "Unknown lint target: $target (expected: api|web|android|all)"
       exit 1
       ;;
   esac

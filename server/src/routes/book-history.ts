@@ -134,7 +134,7 @@ const getBookHistoryCoverRoute = createRoute({
   responses: {
     200: {
       description: 'Archived cover image',
-      content: { 'image/jpeg': { schema: z.any() } },
+      content: { 'image/jpeg': { schema: z.string().openapi({ format: 'binary' }) } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },

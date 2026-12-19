@@ -297,7 +297,10 @@ class PlayerPreferencesStore(
             putBoolean(KEY_SHOW_CHAPTER_SKIP_BUTTONS, prefsDto.showChapterSkipButtons)
             putBoolean(KEY_SHAKE_TO_RESET_SLEEP_TIMER, prefsDto.shakeToResetSleepTimer)
             putInt(KEY_SHAKE_TO_RESET_INTENSITY, prefsDto.shakeToResetIntensity.coerceIn(0, 100))
-            putInt(KEY_SHAKE_TO_RESET_WINDOW_SEC, prefsDto.shakeToResetWindowSec.coerceIn(15, 300))
+            putInt(
+                KEY_SHAKE_TO_RESET_WINDOW_SEC,
+                if (prefsDto.shakeToResetWindowSec <= 0) 0 else prefsDto.shakeToResetWindowSec.coerceIn(5, 3600),
+            )
             putBoolean(KEY_SLEEP_TIMER_RESET_TONE_ENABLED, prefsDto.sleepTimerResetToneEnabled)
             putString(KEY_SLEEP_TIMER_RESET_TONE_PRESET, normalizeTonePreset(prefsDto.sleepTimerResetTonePreset))
             val resetLoudness = prefsDto.sleepTimerResetToneLoudness

@@ -177,7 +177,7 @@ describe('light-mode CSS semantic tokens and theme regression guards', () => {
       refractionEnd
     );
     const pillEnd = css.indexOf(
-      '/* Apple Liquid Glass homepage hero card when Page top glow is active */',
+      '/* Apple Liquid Glass popover (e.g. global search, library switcher, player menus) */',
       pillStart
     );
     expect(neutralStart).toBeGreaterThan(-1);

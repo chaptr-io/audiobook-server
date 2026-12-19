@@ -10,7 +10,6 @@ import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.audiobookserver.app.AudiobookApplication
-import java.io.File
 import java.util.concurrent.TimeUnit
 
 class OfflineSyncWorker(

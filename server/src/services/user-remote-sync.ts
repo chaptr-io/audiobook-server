@@ -58,23 +58,6 @@ export class RemoteSyncAuthExpiredError extends RemoteSyncError {
   }
 }
 
-export function normalizeRemoteBaseUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return null;
-  }
-  if (!parsed.hostname) return null;
-  const cleanPath = parsed.pathname.replace(/\/+$/, '').replace(/\/api$/i, '');
-  return `${parsed.origin}${cleanPath}`;
-}
-
 export async function validateRemoteSyncBaseUrl(
   deps: AppDependencies,
   rawUrl: string
@@ -275,8 +258,12 @@ async function pullRemoteAssets(
         mtimeMs,
         mime: res.headers.get('content-type') ?? item.expectedMime,
       });
-    } catch {
+    } catch (err) {
       // Best-effort per-asset transfer; do not abort entire sync
+      console.warn(
+        `[remote-sync] Failed to pull book cover ${item.targetBookId}:`,
+        err instanceof Error ? err.message : String(err)
+      );
     }
   });
 
@@ -298,8 +285,12 @@ async function pullRemoteAssets(
       const mtimeMs =
         Number.isFinite(headerMtime) && headerMtime > 0 ? headerMtime : item.expectedMtimeMs;
       writeSyncAuthorImageBytes(deps, item.targetAuthorId, bytes, { mtimeMs });
-    } catch {
+    } catch (err) {
       // Best-effort per-asset transfer
+      console.warn(
+        `[remote-sync] Failed to pull author image ${item.targetAuthorId}:`,
+        err instanceof Error ? err.message : String(err)
+      );
     }
   });
 }
@@ -336,8 +327,12 @@ async function pushLocalAssets(
           `[remote-sync] Failed to push book cover ${item.targetBookId}: HTTP ${pushRes.status}`
         );
       }
-    } catch {
+    } catch (err) {
       // Best-effort per-asset transfer
+      console.warn(
+        `[remote-sync] Failed to push book cover ${item.targetBookId}:`,
+        err instanceof Error ? err.message : String(err)
+      );
     }
   });
 
@@ -359,8 +354,12 @@ async function pushLocalAssets(
           signal: combineAbortSignals(signal, 30_000),
         }
       );
-    } catch {
+    } catch (err) {
       // Best-effort per-asset transfer
+      console.warn(
+        `[remote-sync] Failed to push author image ${item.targetAuthorId}:`,
+        err instanceof Error ? err.message : String(err)
+      );
     }
   });
 }

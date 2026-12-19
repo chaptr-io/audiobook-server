@@ -30,17 +30,6 @@ export {
 
 export type ExternalMetadataProvider = Exclude<MetadataProvider, 'audible'>;
 
-export function getAutoFallbackProviders(
-  hasHardcoverToken: boolean
-): Array<'itunes' | 'google_books' | 'hardcover' | 'open_library'> {
-  return [
-    'itunes',
-    'google_books',
-    ...(hasHardcoverToken ? (['hardcover'] as const) : []),
-    'open_library',
-  ];
-}
-
 export function resolveAutoMatchProviders(
   settings: { providers: Array<{ id: MetadataProvider; enabled: boolean }> },
   hasHardcoverToken: boolean

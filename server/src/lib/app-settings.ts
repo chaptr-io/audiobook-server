@@ -438,8 +438,12 @@ export function getGoogleBooksApiKey(
     try {
       const apiKey = decryptSecret(encrypted, config.JWT_SECRET, GOOGLE_BOOKS_API_KEY_PURPOSE);
       if (apiKey) return { apiKey, source: 'db' };
-    } catch {
-      // Fall back to env if decryption fails
+    } catch (err) {
+      // Fall back to env if decryption fails (e.g. JWT_SECRET rotated)
+      console.warn(
+        '[app-settings] Failed to decrypt stored Google Books API key; falling back to env:',
+        err instanceof Error ? err.message : String(err)
+      );
     }
   }
 

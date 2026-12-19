@@ -4,11 +4,7 @@ import { createMiddleware } from 'hono/factory';
 import { sessions, users } from '../db/schema';
 import { recordAndroidClientVersion } from '../lib/android-client-version';
 import { verifyAccessToken } from '../lib/jwt';
-import {
-  canUserDownload,
-  loadUserAllowedLibraryIds,
-  resolveEffectivePermissions,
-} from '../lib/permissions';
+import { loadUserAllowedLibraryIds, resolveEffectivePermissions } from '../lib/permissions';
 import type { AppDependencies, AuthContext, HonoEnv } from '../types';
 
 export const ACCESS_COOKIE_NAME = 'access_token';
@@ -166,14 +162,6 @@ export const requireAdmin = createMiddleware<HonoEnv>(async (c, next) => {
   const auth = c.get('auth');
   if (auth?.role !== 'admin') {
     return c.json({ error: 'Admin privileges required' }, 403);
-  }
-  await next();
-});
-
-export const requireDownloadPermission = createMiddleware<HonoEnv>(async (c, next) => {
-  const auth = c.get('auth');
-  if (!auth || !canUserDownload(auth)) {
-    return c.json({ error: 'Download permission required' }, 403);
   }
   await next();
 });

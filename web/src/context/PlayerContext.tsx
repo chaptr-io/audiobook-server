@@ -535,7 +535,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     book && currentTrack ? findActiveChapter(book, currentTrack.id, currentTime) : null;
   const timeline = useMemo(
     () => buildBookTimeline(book),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuild only when book tracks/chapters/duration identity changes, not on progress ticks
     [book?.id, book?.tracks, book?.chapters, book?.durationSec]
   );
   timelineRef.current = timeline;
