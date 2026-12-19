@@ -1708,7 +1708,14 @@ export async function importUserData(
           (entry.id ? existingById.get(entry.id) : undefined) ?? existingByKey.get(key);
 
         if (existing) {
-          if (mode === 'overwrite') {
+          const srcBmMs = parseIsoMs(entry.updatedAt);
+          const dstBmMs = parseIsoMs(existing.updatedAt);
+          const bmDiffers =
+            existing.title !== entry.title ||
+            existing.trackId !== targetTrackId ||
+            Math.round(existing.positionSec * 10) !== Math.round(targetPositionSec * 10) ||
+            Math.round(existing.timeSec * 10) !== Math.round(entry.timeSec * 10);
+          if (mode === 'overwrite' || (bmDiffers && srcBmMs > dstBmMs)) {
             stats.bookmarks.updated++;
             if (!dryRun) {
               deps.db
@@ -1718,7 +1725,7 @@ export async function importUserData(
                   positionSec: targetPositionSec,
                   timeSec: entry.timeSec,
                   title: entry.title,
-                  updatedAt: nowIso,
+                  updatedAt: mode === 'overwrite' ? nowIso : entry.updatedAt,
                 })
                 .where(eq(bookmarks.id, existing.id))
                 .run();

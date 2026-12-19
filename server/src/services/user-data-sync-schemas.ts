@@ -79,7 +79,7 @@ export type PortablePreferredVersion = z.infer<typeof PortablePreferredVersionSc
 export const PortableProgressEntrySchema = z.object({
   bookKey: z.string().min(1),
   trackKey: z.string().nullable().optional().default(null),
-  preferredVersion: PortablePreferredVersionSchema.nullable().optional().default(null),
+  preferredVersion: PortablePreferredVersionSchema.nullable().optional(),
   positionSec: z.number().finite().min(0),
   overallPositionSec: z.number().finite().min(0).nullable().optional(),
   isFinished: z.boolean(),

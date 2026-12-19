@@ -3,6 +3,7 @@ package com.audiobookserver.app.media
 import com.audiobookserver.app.data.ListeningSessionRequest
 import com.audiobookserver.app.data.ProgressDto
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.max
@@ -10,7 +11,8 @@ import kotlin.math.min
 
 fun parseIsoEpochMs(iso: String?): Long? {
     val trimmed = iso?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    return runCatching { Instant.parse(trimmed).toEpochMilli() }.getOrNull()
+    return runCatching { OffsetDateTime.parse(trimmed).toInstant().toEpochMilli() }
+        .getOrElse { runCatching { Instant.parse(trimmed).toEpochMilli() }.getOrNull() }
 }
 
 internal fun formatRemoteSyncToastMessage(positionSec: Double, chapterTitle: String?): String {

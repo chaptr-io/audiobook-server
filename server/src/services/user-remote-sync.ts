@@ -496,7 +496,7 @@ export async function executeRemoteSyncWithToken(
         }
 
         assertNotRedirect(importRes, 'Failed to push data to remote server');
-        const importJson = await readJsonSafe(importRes, REMOTE_SYNC_MAX_AUTH_BYTES);
+        const importJson = await readJsonSafe(importRes, REMOTE_SYNC_MAX_EXPORT_BYTES);
         return { res: importRes, json: importJson };
       };
 

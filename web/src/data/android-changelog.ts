@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.20',
+    date: '2026-12-19',
+    title: 'Accept ISO-8601 timezone offsets in progress sync',
+    changes: [
+      'Parse numeric timezone offsets in ProgressSyncManager.parseIsoEpochMs and support optional creditDuration on progress sync requests.',
+    ],
+  },
+  {
     version: '1.15.19',
     date: '2026-12-19',
     title: 'Guard background resume sync and offline progress reconciliation',

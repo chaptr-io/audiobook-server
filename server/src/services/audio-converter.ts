@@ -1835,6 +1835,7 @@ export async function convertBookAudio(
               .set({
                 trackId: newTrackId,
                 positionSec: nextPos,
+                serverUpdatedAt: nowIso,
                 ...(wasOnRecycledSource ? { preferredVersionId: null } : {}),
               })
               .where(and(eq(progress.userId, p.userId), eq(progress.bookId, p.bookId)))
