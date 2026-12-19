@@ -151,7 +151,7 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
     );
     if (!book.isMissing) return cover;
     return (
-      <div className="h-full w-full opacity-60 saturate-50 transition duration-300 group-hover:opacity-80 group-hover:saturate-75">
+      <div className="h-full w-full opacity-60 transition-opacity duration-300 group-hover:opacity-80">
         {cover}
       </div>
     );

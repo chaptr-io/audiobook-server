@@ -61,7 +61,7 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
         loading="lazy"
         decoding="async"
         onError={() => setCoverFailed(true)}
-        className="h-full w-full object-cover opacity-60 saturate-50 transition duration-300 group-hover:opacity-80 group-hover:saturate-75"
+        className="h-full w-full object-cover opacity-60 transition-opacity duration-300 group-hover:opacity-80"
       />
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/25 to-transparent" />
     </>

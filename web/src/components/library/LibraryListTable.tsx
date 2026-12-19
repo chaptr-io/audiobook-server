@@ -359,7 +359,7 @@ function LibraryListMissingBookRow({
       alt={missing.title}
       loading="lazy"
       decoding="async"
-      className="h-full w-full object-cover opacity-65 saturate-50"
+      className="h-full w-full object-cover opacity-65"
     />
   ) : (
     <div

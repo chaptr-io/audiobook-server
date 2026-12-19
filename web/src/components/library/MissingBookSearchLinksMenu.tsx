@@ -151,7 +151,7 @@ export function MissingBookSearchLinksMenu({
         title="Search links"
         onClick={() => setOpenState((prev) => !prev)}
         onKeyDown={handleTriggerKeyDown}
-        className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow backdrop-blur-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+        className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
           menuOpen
             ? 'border-amber-500/60 bg-stone-950/95 text-amber-300'
             : 'border-stone-600/70 bg-stone-950/85 text-stone-200 hover:border-amber-400/70 hover:bg-stone-900 hover:text-amber-200'

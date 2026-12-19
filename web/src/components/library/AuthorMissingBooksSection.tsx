@@ -217,7 +217,7 @@ export function AuthorMissingBooksSection({
                                   src={src}
                                   alt=""
                                   loading="lazy"
-                                  className="h-full w-full object-cover opacity-65 saturate-50 transition group-hover:opacity-85"
+                                  className="h-full w-full object-cover opacity-65 transition-opacity group-hover:opacity-85"
                                 />
                               ))}
                             </div>

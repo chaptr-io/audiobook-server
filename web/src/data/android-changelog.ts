@@ -9,6 +9,12 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.14',
+    date: '2026-12-19',
+    title: 'Fix Baseline Profile Rule Syntax',
+    changes: ['Fix ART baseline-prof.txt wildcard method syntax (->**(**)**) for release builds'],
+  },
+  {
     version: '1.15.13',
     date: '2026-12-19',
     title: 'Phase 3 Performance Polish',
