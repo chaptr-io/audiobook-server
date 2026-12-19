@@ -532,6 +532,9 @@ export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDep
       const res = await deps.putProgress(entry.bookId, {
         trackId: entry.trackId,
         positionSec: entry.positionSec,
+        ...(entry.overallPositionSec !== undefined
+          ? { overallPositionSec: entry.overallPositionSec }
+          : {}),
         isFinished: entry.isFinished,
         ...(entry.creditDuration !== undefined ? { creditDuration: entry.creditDuration } : {}),
         ...audioOverrideFields,
@@ -546,9 +549,17 @@ export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDep
       const status = getSyncErrorStatus(err);
       if (status === 400 && entry.trackId !== null) {
         try {
+          const fallbackPos =
+            typeof entry.overallPositionSec === 'number' &&
+            Number.isFinite(entry.overallPositionSec)
+              ? entry.overallPositionSec
+              : entry.positionSec;
           const retryRes = await deps.putProgress(entry.bookId, {
             trackId: null,
-            positionSec: entry.positionSec,
+            positionSec: fallbackPos,
+            ...(entry.overallPositionSec !== undefined
+              ? { overallPositionSec: entry.overallPositionSec }
+              : {}),
             isFinished: entry.isFinished,
             ...(entry.creditDuration !== undefined ? { creditDuration: entry.creditDuration } : {}),
             ...audioOverrideFields,

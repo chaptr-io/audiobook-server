@@ -476,6 +476,7 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         matchedSource: b.matchedSource ?? null,
         matchedMethod: b.matchedMethod ?? null,
         matchedAt: b.matchedAt ?? null,
+        metadataUpdatedAt: b.metadataUpdatedAt ?? null,
         updatedAt: b.updatedAt,
       });
     }
@@ -556,6 +557,7 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
             out.push({
               bookKey: b.id,
               updatedAt: b.updatedAt,
+              chaptersUpdatedAt: b.chaptersUpdatedAt ?? null,
               chapters: globalChapters,
             });
           }
@@ -580,6 +582,7 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         coverHash: info.hash,
         coverMime: info.mime,
         coverMtimeMs: info.mtimeMs,
+        coverUpdatedAt: b.coverUpdatedAt ?? null,
       });
     }
     exported.bookCovers = out;
@@ -1714,9 +1717,23 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
 
       const srcMs = parseIsoMs(entry.updatedAt);
       const dstMs = parseIsoMs(target.updatedAt);
-      if (mode === 'merge' && srcMs <= dstMs) {
-        stats.bookMetadata.skipped++;
-        continue;
+      const srcCuratedMs = parseIsoMs(entry.metadataUpdatedAt ?? entry.matchedAt ?? null);
+      const dstCuratedMs = parseIsoMs(target.metadataUpdatedAt ?? target.matchedAt ?? null);
+      if (mode === 'merge') {
+        if (srcCuratedMs === 0 && dstCuratedMs > 0) {
+          // Never allow an uncurated raw scan to overwrite curated/matched metadata
+          stats.bookMetadata.skipped++;
+          continue;
+        }
+        if (srcCuratedMs > 0 && dstCuratedMs > 0) {
+          if (srcCuratedMs <= dstCuratedMs) {
+            stats.bookMetadata.skipped++;
+            continue;
+          }
+        } else if (srcCuratedMs === 0 && dstCuratedMs === 0 && srcMs <= dstMs) {
+          stats.bookMetadata.skipped++;
+          continue;
+        }
       }
 
       const rel = targetRelMap.get(target.id);
@@ -1802,6 +1819,8 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             matchedSource: entry.matchedSource ?? null,
             matchedMethod: entry.matchedMethod ?? null,
             matchedAt: entry.matchedAt ?? null,
+            metadataUpdatedAt:
+              entry.metadataUpdatedAt ?? entry.matchedAt ?? (mode === 'overwrite' ? nowIso : null),
             updatedAt: preservedUpdatedAt,
           })
           .where(eq(books.id, target.id))
@@ -1918,8 +1937,18 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
 
       const srcMs = parseIsoMs(entry.updatedAt);
       const dstMs = parseIsoMs(target.updatedAt);
-      const shouldApply =
-        curGlobal.length === 0 || mode === 'overwrite' || (srcMs > 0 && srcMs > dstMs);
+      const srcChaptersMs = parseIsoMs(entry.chaptersUpdatedAt ?? null);
+      const dstChaptersMs = parseIsoMs(target.chaptersUpdatedAt ?? null);
+      let shouldApply = curGlobal.length === 0 || mode === 'overwrite';
+      if (!shouldApply) {
+        if (srcChaptersMs === 0 && dstChaptersMs > 0) {
+          shouldApply = false;
+        } else if (srcChaptersMs > 0) {
+          shouldApply = dstChaptersMs === 0 || srcChaptersMs > dstChaptersMs;
+        } else {
+          shouldApply = srcMs > 0 && srcMs > dstMs;
+        }
+      }
       if (!shouldApply) {
         stats.chapters.skipped++;
         continue;
@@ -1951,6 +1980,15 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
               startSec: ch.startSec,
               endSec: ch.endSec,
             })
+            .run();
+        }
+        const nextChaptersUpdatedAt =
+          entry.chaptersUpdatedAt ?? (mode === 'overwrite' ? nowIso : null);
+        if (nextChaptersUpdatedAt) {
+          deps.db
+            .update(books)
+            .set({ chaptersUpdatedAt: nextChaptersUpdatedAt })
+            .where(eq(books.id, target.id))
             .run();
         }
       }
@@ -1987,8 +2025,18 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         continue;
       }
 
-      const shouldTransfer =
-        !localInfo || mode === 'overwrite' || entry.coverMtimeMs > localInfo.mtimeMs;
+      const srcCoverMs = parseIsoMs(entry.coverUpdatedAt ?? null);
+      const dstCoverMs = parseIsoMs(target.coverUpdatedAt ?? null);
+      let shouldTransfer = !localInfo || mode === 'overwrite';
+      if (!shouldTransfer && localInfo) {
+        if (srcCoverMs === 0 && dstCoverMs > 0) {
+          shouldTransfer = false;
+        } else if (srcCoverMs > 0) {
+          shouldTransfer = dstCoverMs === 0 || srcCoverMs > dstCoverMs;
+        } else {
+          shouldTransfer = entry.coverMtimeMs > localInfo.mtimeMs;
+        }
+      }
       if (!shouldTransfer) {
         stats.bookCovers.skipped++;
         continue;

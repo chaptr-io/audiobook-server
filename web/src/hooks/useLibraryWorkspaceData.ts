@@ -657,19 +657,37 @@ export function useLibraryWorkspaceData({
       hasServerSyncTimeRef.current = true;
       lastSyncRef.current = res.serverTime;
       if (res.items.length > 0) {
-        const map = new Map(res.items.map((p) => [p.bookId, p]));
-        setBooks((prev) => {
-          let changed = false;
-          const next = prev.map((b) => {
-            const newer = map.get(b.id);
-            if (!newer) return b;
-            changed = true;
-            return { ...b, progress: newer };
-          });
-          return changed ? next : prev;
+        let pendingByBookId = new Map<string, number>();
+        try {
+          const { listPendingProgress } = await import('../lib/offline-db');
+          const pending = await listPendingProgress();
+          pendingByBookId = new Map(
+            pending.map((p) => [p.bookId, Date.parse(p.updatedAt)] as const)
+          );
+        } catch {
+          // IndexedDB unavailable
+        }
+        const freshItems = res.items.filter((item) => {
+          const pendingMs = pendingByBookId.get(item.bookId);
+          if (pendingMs === undefined || !Number.isFinite(pendingMs)) return true;
+          const remoteMs = Date.parse(item.clientUpdatedAt || item.serverUpdatedAt);
+          return Number.isFinite(remoteMs) && remoteMs > pendingMs;
         });
-        for (const item of res.items) {
-          applyRemoteProgress(item);
+        if (freshItems.length > 0) {
+          const map = new Map(freshItems.map((p) => [p.bookId, p]));
+          setBooks((prev) => {
+            let changed = false;
+            const next = prev.map((b) => {
+              const newer = map.get(b.id);
+              if (!newer) return b;
+              changed = true;
+              return { ...b, progress: newer };
+            });
+            return changed ? next : prev;
+          });
+          for (const item of freshItems) {
+            applyRemoteProgress(item);
+          }
         }
       }
     } catch {

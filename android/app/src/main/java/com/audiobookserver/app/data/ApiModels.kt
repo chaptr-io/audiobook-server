@@ -67,6 +67,7 @@ data class ProgressDto(
 data class UpsertProgressRequest(
     val trackId: String? = null,
     val positionSec: Double,
+    val overallPositionSec: Double? = null,
     val isFinished: Boolean = false,
     val playbackRate: Float? = null,
     val volumeBoostDb: Int? = null,

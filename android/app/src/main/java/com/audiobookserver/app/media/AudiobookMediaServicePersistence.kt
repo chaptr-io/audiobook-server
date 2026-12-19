@@ -141,6 +141,7 @@ internal fun AudiobookMediaService.flushProgressAndSession(
         progressReq = UpsertProgressRequest(
             trackId = track.id,
             positionSec = posSec,
+            overallPositionSec = overallPos,
             isFinished = isFinished,
             updatedAt = nowIso,
         )

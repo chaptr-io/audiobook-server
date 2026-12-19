@@ -644,10 +644,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const isFinished = opts?.isFinished ?? false;
       const updatedAt = new Date().toISOString();
       const roundedPos = Number(pos.toFixed(2));
-
-      if (audio.paused) {
-        hasUnsyncedLocalChangeRef.current = false;
+      let overallPositionSec: number | undefined;
+      if (trackId) {
+        const idx = activeBook.tracks.findIndex((t) => t.id === trackId);
+        if (idx >= 0) {
+          let priorDur = 0;
+          for (let i = 0; i < idx; i++) {
+            priorDur += Math.max(0, activeBook.tracks[i]?.durationSec ?? 0);
+          }
+          overallPositionSec = Number((priorDur + roundedPos).toFixed(2));
+        }
       }
+
+      const wasPaused = audio.paused;
       const updatedAtMs = Date.parse(updatedAt);
       if (Number.isFinite(updatedAtMs)) {
         lastLocalProgressMsRef.current = updatedAtMs;
@@ -658,6 +667,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           bookId: activeBook.id,
           trackId,
           positionSec: roundedPos,
+          ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
           isFinished,
           finishedAt: isFinished ? updatedAt : null,
           clientUpdatedAt: updatedAt,
@@ -669,10 +679,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const res = await api.putProgress(activeBook.id, {
           trackId,
           positionSec: roundedPos,
+          ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
           isFinished,
           ...(opts?.creditDuration !== undefined ? { creditDuration: opts.creditDuration } : {}),
           updatedAt,
         });
+        if (wasPaused && audio.paused) {
+          hasUnsyncedLocalChangeRef.current = false;
+        }
         notifyProgressListeners(res.progress);
 
         const serverMs = Date.parse(res.progress.clientUpdatedAt || res.progress.serverUpdatedAt);
@@ -685,11 +699,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           applyRemoteProgressRef.current(res.progress);
         }
       } catch {
+        hasUnsyncedLocalChangeRef.current = true;
         const { savePendingProgress } = await loadOfflineDb();
         await savePendingProgress({
           bookId: activeBook.id,
           trackId,
           positionSec: roundedPos,
+          ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
           isFinished,
           creditDuration: opts?.creditDuration,
           updatedAt,

@@ -9,6 +9,7 @@ import {
 import { serializeProgressRecord } from '../lib/serializers';
 import { createAuthMiddleware } from '../middleware/auth';
 import { recordActivity } from '../services/activity-log';
+import { mapOverallPositionToVersion, resolveBookVersion } from '../services/book-versions';
 import type { AppDependencies, HonoEnv } from '../types';
 import { EqBandsSchema, EqPresetSchema, ErrorSchema, ProgressSchema } from './schemas';
 
@@ -44,6 +45,7 @@ const UpsertProgressBodySchema = z
     trackId: z.string().uuid().nullable().optional(),
     preferredVersionId: z.string().nullable().optional(),
     positionSec: z.number().min(0),
+    overallPositionSec: z.number().min(0).nullable().optional(),
     isFinished: z.boolean().optional().default(false),
     finishedAt: z.string().datetime({ offset: true }).nullable().optional(),
     creditDuration: z.boolean().optional(),
@@ -161,6 +163,13 @@ export function createProgressRoutes(deps: AppDependencies) {
     }
 
     let validatedTrackIndex: number | null = null;
+    let resolvedBodyTrackId: string | null | undefined = body.trackId;
+    let resolvedBodyPositionSec = body.positionSec;
+    const hasOverallPos =
+      typeof body.overallPositionSec === 'number' &&
+      Number.isFinite(body.overallPositionSec) &&
+      body.overallPositionSec >= 0;
+
     if (body.trackId) {
       const track = deps.db
         .select({ id: tracks.id, bookId: tracks.bookId, trackIndex: tracks.trackIndex })
@@ -168,9 +177,63 @@ export function createProgressRoutes(deps: AppDependencies) {
         .where(eq(tracks.id, body.trackId))
         .get();
       if (!track || track.bookId !== bookId) {
-        return c.json({ error: 'trackId does not belong to this book' }, 400);
+        if (hasOverallPos) {
+          // Stale trackId (e.g., offline client synced after book conversion/replacement):
+          // remap overallPositionSec onto the active version instead of failing 400.
+          const activeVersion = resolveBookVersion(deps.db, bookId, {
+            userPreferredVersionId: body.preferredVersionId ?? null,
+          });
+          if (activeVersion) {
+            const mapped = mapOverallPositionToVersion(
+              deps.db,
+              activeVersion.id,
+              body.overallPositionSec!
+            );
+            resolvedBodyTrackId = mapped.trackId;
+            resolvedBodyPositionSec = mapped.positionSec;
+            if (mapped.trackId) {
+              const mappedTrack = deps.db
+                .select({ trackIndex: tracks.trackIndex })
+                .from(tracks)
+                .where(eq(tracks.id, mapped.trackId))
+                .get();
+              validatedTrackIndex = mappedTrack?.trackIndex ?? null;
+            }
+          } else {
+            resolvedBodyTrackId = null;
+            resolvedBodyPositionSec = body.overallPositionSec!;
+          }
+        } else {
+          return c.json({ error: 'trackId does not belong to this book' }, 400);
+        }
+      } else {
+        validatedTrackIndex = track.trackIndex;
       }
-      validatedTrackIndex = track.trackIndex;
+    } else if (
+      (body.trackId === null || body.trackId === undefined) &&
+      hasOverallPos &&
+      body.overallPositionSec! > 0
+    ) {
+      const activeVersion = resolveBookVersion(deps.db, bookId, {
+        userPreferredVersionId: body.preferredVersionId ?? null,
+      });
+      if (activeVersion) {
+        const mapped = mapOverallPositionToVersion(
+          deps.db,
+          activeVersion.id,
+          body.overallPositionSec!
+        );
+        if (mapped.trackId) {
+          resolvedBodyTrackId = mapped.trackId;
+          resolvedBodyPositionSec = mapped.positionSec;
+          const mappedTrack = deps.db
+            .select({ trackIndex: tracks.trackIndex })
+            .from(tracks)
+            .where(eq(tracks.id, mapped.trackId))
+            .get();
+          validatedTrackIndex = mappedTrack?.trackIndex ?? null;
+        }
+      }
     }
 
     const nowMs = Date.now();
@@ -224,9 +287,10 @@ export function createProgressRoutes(deps: AppDependencies) {
 
     // Clear trackId when resetting or sitting at 0:00 on the first track so unread
     // books aren't mistaken for in-progress; preserve Track 2+ boundaries (trackIndex > 0).
-    let nextTrackId = body.trackId !== undefined ? body.trackId : (existing?.trackId ?? null);
-    if (!body.isFinished && body.positionSec <= 0) {
-      if (body.trackId === undefined || body.trackId === null) {
+    let nextTrackId =
+      resolvedBodyTrackId !== undefined ? resolvedBodyTrackId : (existing?.trackId ?? null);
+    if (!body.isFinished && resolvedBodyPositionSec <= 0) {
+      if (resolvedBodyTrackId === undefined || resolvedBodyTrackId === null) {
         nextTrackId = null;
       } else if (validatedTrackIndex === null || validatedTrackIndex <= 0) {
         nextTrackId = null;
@@ -272,7 +336,7 @@ export function createProgressRoutes(deps: AppDependencies) {
       bookId,
       trackId: nextTrackId,
       preferredVersionId: nextPreferredVersionId,
-      positionSec: body.positionSec,
+      positionSec: resolvedBodyPositionSec,
       isFinished: body.isFinished,
       finishedAt,
       creditDuration,

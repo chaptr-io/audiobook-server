@@ -506,6 +506,7 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
           coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
           coverHash,
           coverPaletteJson,
+          coverUpdatedAt: updatedAt,
           updatedAt,
         })
         .where(eq(books.id, book.id))
@@ -605,6 +606,7 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
           coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
           coverHash,
           coverPaletteJson,
+          coverUpdatedAt: updatedAt,
           updatedAt,
         })
         .where(eq(books.id, book.id))

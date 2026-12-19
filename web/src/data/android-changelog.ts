@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.18',
+    date: '2026-12-19',
+    title: 'Preserve multi-track progress across book conversions',
+    changes: [
+      'Include overall book position in progress sync requests and stale-track fallback retries so multi-track offline progress remaps cleanly after server-side conversions.',
+    ],
+  },
+  {
     version: '1.15.17',
     date: '2026-12-19',
     title: 'Preserve active track timeline on metadata refresh',

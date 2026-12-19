@@ -369,7 +369,11 @@ export function registerBookChapterRoutes(
           endSec: ch.endSec,
         });
       }
-      tx.update(books).set({ updatedAt: new Date().toISOString() }).where(eq(books.id, id)).run();
+      const nowIso = new Date().toISOString();
+      tx.update(books)
+        .set({ chaptersUpdatedAt: nowIso, updatedAt: nowIso })
+        .where(eq(books.id, id))
+        .run();
     });
 
     const bookRootDir = getBookRootDir(deps.db, deps.config, book);

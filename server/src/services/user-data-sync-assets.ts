@@ -335,6 +335,10 @@ export function writeSyncBookCoverBytes(
     }
   }
 
+  const coverUpdatedAt =
+    options?.mtimeMs && Number.isFinite(options.mtimeMs) && options.mtimeMs > 0
+      ? new Date(options.mtimeMs).toISOString()
+      : new Date().toISOString();
   deps.db
     .update(books)
     .set({
@@ -342,6 +346,7 @@ export function writeSyncBookCoverBytes(
       coverMime,
       coverHash,
       coverPaletteJson: null,
+      coverUpdatedAt,
     })
     .where(eq(books.id, bookId))
     .run();

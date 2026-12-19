@@ -451,83 +451,92 @@ export async function executeRemoteSyncWithToken(
     const pushCategories = remoteSupportedCategories
       ? categories.filter((c) => remoteSupportedCategories!.has(c))
       : categories;
-    const effectivePushCategories =
-      pushCategories.length > 0 ? pushCategories : [...LEGACY_USER_DATA_SYNC_CATEGORIES];
+    const skipPushForUnsupportedPeer =
+      Boolean(remoteSupportedCategories) && pushCategories.length === 0;
+    if (skipPushForUnsupportedPeer && direction === 'push') {
+      throw new RemoteSyncError(
+        'Remote server is running an older version that does not support the selected sync categories yet. Update the remote server first.',
+        502
+      );
+    }
+    const effectivePushCategories = pushCategories;
 
-    const sendPush = async (
-      catsToSend: UserDataSyncCategory[]
-    ): Promise<{ res: Response; json: unknown }> => {
-      const localSnapshot = await exportUserData(deps, userId, { categories: catsToSend });
-      let importRes: Response;
-      try {
-        importRes = await fetchImpl(`${baseUrl}/api/user-data/import`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            snapshot: localSnapshot,
-            mode,
-            categories: catsToSend,
-            dryRun,
-          }),
-          redirect: 'error',
-          signal: combineAbortSignals(params.signal, 60_000),
-        });
-      } catch (err) {
-        throw new RemoteSyncError(
-          formatRemoteSyncFetchError(err, 'Failed to push data to remote server'),
-          502
-        );
+    if (!skipPushForUnsupportedPeer) {
+      const sendPush = async (
+        catsToSend: UserDataSyncCategory[]
+      ): Promise<{ res: Response; json: unknown }> => {
+        const localSnapshot = await exportUserData(deps, userId, { categories: catsToSend });
+        let importRes: Response;
+        try {
+          importRes = await fetchImpl(`${baseUrl}/api/user-data/import`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              snapshot: localSnapshot,
+              mode,
+              categories: catsToSend,
+              dryRun,
+            }),
+            redirect: 'error',
+            signal: combineAbortSignals(params.signal, 60_000),
+          });
+        } catch (err) {
+          throw new RemoteSyncError(
+            formatRemoteSyncFetchError(err, 'Failed to push data to remote server'),
+            502
+          );
+        }
+
+        assertNotRedirect(importRes, 'Failed to push data to remote server');
+        const importJson = await readJsonSafe(importRes, REMOTE_SYNC_MAX_AUTH_BYTES);
+        return { res: importRes, json: importJson };
+      };
+
+      let { res: importRes, json: importJson } = await sendPush(effectivePushCategories);
+
+      // Graceful fallback when one-way pushing new categories to an older remote server
+      const hasExtendedCategory = effectivePushCategories.some((c) => !legacySet.has(c));
+      if (importRes.status === 400 && !remoteSupportedCategories && hasExtendedCategory) {
+        const legacySubset = effectivePushCategories.filter((c) => legacySet.has(c));
+        if (legacySubset.length === 0) {
+          throw new RemoteSyncError(
+            'Remote server is running an older version that does not support the selected sync categories yet. Update the remote server first.',
+            502
+          );
+        }
+        ({ res: importRes, json: importJson } = await sendPush(legacySubset));
       }
 
-      assertNotRedirect(importRes, 'Failed to push data to remote server');
-      const importJson = await readJsonSafe(importRes, REMOTE_SYNC_MAX_AUTH_BYTES);
-      return { res: importRes, json: importJson };
-    };
+      if (!importRes.ok) {
+        const msg = extractRemoteError(
+          importJson,
+          importRes.status === 404
+            ? 'Remote server does not support User Data Sync yet (update remote server first).'
+            : `Remote import failed with HTTP ${importRes.status}`
+        );
+        throw new RemoteSyncError(msg, importRes.status === 401 ? 401 : 502);
+      }
 
-    let { res: importRes, json: importJson } = await sendPush(effectivePushCategories);
+      pushResult = importJson as UserDataImportResult;
 
-    // Graceful fallback when one-way pushing new categories to an older remote server
-    const hasExtendedCategory = effectivePushCategories.some((c) => !legacySet.has(c));
-    if (importRes.status === 400 && !remoteSupportedCategories && hasExtendedCategory) {
-      const legacySubset = effectivePushCategories.filter((c) => legacySet.has(c));
-      if (legacySubset.length === 0) {
-        throw new RemoteSyncError(
-          'Remote server is running an older version that does not support the selected sync categories yet. Update the remote server first.',
-          502
+      if (
+        !dryRun &&
+        ((pushResult.neededBookCovers?.length ?? 0) > 0 ||
+          (pushResult.neededAuthorImages?.length ?? 0) > 0)
+      ) {
+        await pushLocalAssets(
+          deps,
+          fetchImpl,
+          baseUrl,
+          accessToken,
+          pushResult.neededBookCovers ?? [],
+          pushResult.neededAuthorImages ?? [],
+          params.signal
         );
       }
-      ({ res: importRes, json: importJson } = await sendPush(legacySubset));
-    }
-
-    if (!importRes.ok) {
-      const msg = extractRemoteError(
-        importJson,
-        importRes.status === 404
-          ? 'Remote server does not support User Data Sync yet (update remote server first).'
-          : `Remote import failed with HTTP ${importRes.status}`
-      );
-      throw new RemoteSyncError(msg, importRes.status === 401 ? 401 : 502);
-    }
-
-    pushResult = importJson as UserDataImportResult;
-
-    if (
-      !dryRun &&
-      ((pushResult.neededBookCovers?.length ?? 0) > 0 ||
-        (pushResult.neededAuthorImages?.length ?? 0) > 0)
-    ) {
-      await pushLocalAssets(
-        deps,
-        fetchImpl,
-        baseUrl,
-        accessToken,
-        pushResult.neededBookCovers ?? [],
-        pushResult.neededAuthorImages ?? [],
-        params.signal
-      );
     }
   }
 

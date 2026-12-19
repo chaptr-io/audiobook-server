@@ -810,52 +810,63 @@ export async function executeSingleBookMove(deps: {
     };
   });
 
-  await renameBookTracksTwoPhase(dstAbs, trackMovesInDst, effectiveMoveOptions);
+  try {
+    await renameBookTracksTwoPhase(dstAbs, trackMovesInDst, effectiveMoveOptions);
 
-  // Update .cue FILE references (and standalone .cue stem if staged from a single-file book)
-  const renamesByDir = new Map<string, Map<string, string>>();
-  for (const tm of trackMovesInDst) {
-    const oldName = basename(tm.srcAbs);
-    const newName = basename(tm.dstAbs);
-    if (oldName !== newName) {
-      const dirAbs = dirname(tm.dstAbs);
-      const dirMap = renamesByDir.get(dirAbs) ?? new Map<string, string>();
-      dirMap.set(oldName.toLowerCase(), newName);
-      renamesByDir.set(dirAbs, dirMap);
-    }
-  }
-  if (overrideSource && trackMovesInDst.length === 1) {
-    const onlyMove = trackMovesInDst[0]!;
-    const oldStem = basename(onlyMove.srcAbs, extname(onlyMove.srcAbs));
-    const newStem = basename(onlyMove.dstAbs, extname(onlyMove.dstAbs));
-    if (oldStem !== newStem) {
-      const oldCue = join(dirname(onlyMove.dstAbs), `${oldStem}.cue`);
-      const newCue = join(dirname(onlyMove.dstAbs), `${newStem}.cue`);
-      if (existsSync(oldCue) && !existsSync(newCue)) {
-        await movePathSafe(oldCue, newCue, effectiveMoveOptions);
+    // Update .cue FILE references (and standalone .cue stem if staged from a single-file book)
+    const renamesByDir = new Map<string, Map<string, string>>();
+    for (const tm of trackMovesInDst) {
+      const oldName = basename(tm.srcAbs);
+      const newName = basename(tm.dstAbs);
+      if (oldName !== newName) {
+        const dirAbs = dirname(tm.dstAbs);
+        const dirMap = renamesByDir.get(dirAbs) ?? new Map<string, string>();
+        dirMap.set(oldName.toLowerCase(), newName);
+        renamesByDir.set(dirAbs, dirMap);
       }
     }
-  }
-  rewriteCueFilesInDirs(renamesByDir);
+    if (overrideSource && trackMovesInDst.length === 1) {
+      const onlyMove = trackMovesInDst[0]!;
+      const oldStem = basename(onlyMove.srcAbs, extname(onlyMove.srcAbs));
+      const newStem = basename(onlyMove.dstAbs, extname(onlyMove.dstAbs));
+      if (oldStem !== newStem) {
+        const oldCue = join(dirname(onlyMove.dstAbs), `${oldStem}.cue`);
+        const newCue = join(dirname(onlyMove.dstAbs), `${newStem}.cue`);
+        if (existsSync(oldCue) && !existsSync(newCue)) {
+          await movePathSafe(oldCue, newCue, effectiveMoveOptions);
+        }
+      }
+    }
+    rewriteCueFilesInDirs(renamesByDir);
 
-  // Sync SQLite paths & mtime atomically
-  updateBookAndTracksInDb(
-    db,
-    sqlite,
-    item.bookId,
-    targetRel,
-    item.tracks.map((t) => {
-      const cur = curTracksById.get(t.trackId) ?? t;
-      return {
-        trackId: t.trackId,
-        oldRelPath: cur.currentRelativePath,
-        newRelPath: t.targetRelativePath,
-        newFilename: t.targetFilename,
-        absPath: resolve(dstFolderRoot, t.targetRelativePath),
-      };
-    }),
-    targetLocation
-  );
+    // Sync SQLite paths & mtime atomically
+    updateBookAndTracksInDb(
+      db,
+      sqlite,
+      item.bookId,
+      targetRel,
+      item.tracks.map((t) => {
+        const cur = curTracksById.get(t.trackId) ?? t;
+        return {
+          trackId: t.trackId,
+          oldRelPath: cur.currentRelativePath,
+          newRelPath: t.targetRelativePath,
+          newFilename: t.targetFilename,
+          absPath: resolve(dstFolderRoot, t.targetRelativePath),
+        };
+      }),
+      targetLocation
+    );
+  } catch (err) {
+    if (folderMovedOnDisk && existsSync(dstAbs) && !existsSync(srcAbs)) {
+      try {
+        await movePathSafe(dstAbs, srcAbs, { ...moveOptions, signal: undefined });
+      } catch {
+        // Best-effort rollback of folder move
+      }
+    }
+    throw err;
+  }
 
   if (cleanEmptyFolders && folderMovedOnDisk) {
     cleanupEmptyAncestorDirs(oldParentDir, srcFolderRoot);
@@ -1084,7 +1095,8 @@ export async function executeOrganizePlan(params: {
 
   const runBook = async (
     item: OrganizeBookPlanItem,
-    overrideSource?: Parameters<typeof executeSingleBookMove>[0]['overrideSource']
+    overrideSource?: Parameters<typeof executeSingleBookMove>[0]['overrideSource'],
+    ignoreAbort = false
   ) => {
     onStartBook(item.bookId, item.title);
     onBookProgress?.(item.bookId, {
@@ -1104,7 +1116,7 @@ export async function executeOrganizePlan(params: {
         cleanEmptyFolders: internalPlan.cleanEmptyFoldersByBookId.get(item.bookId) ?? true,
         srcHasNestedOtherBooks:
           internalPlan.srcHasNestedOtherBooksByBookId.get(item.bookId) ?? false,
-        signal,
+        signal: ignoreAbort ? undefined : signal,
         moveOptions: onBookProgress
           ? {
               onTransferProgress: (p) => {
@@ -1281,13 +1293,14 @@ export async function executeOrganizePlan(params: {
   }
 
   // If cancellation happened while a cycle-breaker book was staged in a temp directory,
-  // immediately finish moving that staged book to its target so nothing stays in `.org-tmp-*`!
+  // immediately finish moving that staged book to its target (ignoring the aborted signal)
+  // so nothing stays stranded in `__org-tmp-*`.
   for (const [bookId, override] of stagedOverrides.entries()) {
     if (!processed.has(bookId)) {
       const item = byId.get(bookId);
       if (item) {
         processed.add(bookId);
-        await runBook(item, override);
+        await runBook(item, override, true);
       }
     }
   }

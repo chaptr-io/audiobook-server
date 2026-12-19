@@ -25,6 +25,11 @@ import {
 } from '../routes/preferences';
 import type { AppDependencies, AuthContext } from '../types';
 import { recordActivity } from './activity-log';
+import {
+  computeOverallPositionForTrack,
+  mapOverallPositionToVersion,
+  resolveBookVersion,
+} from './book-versions';
 import { exportExtendedCategories, importExtendedCategories } from './user-data-sync-catalog';
 import { preinspectSyncAuthorImages, preinspectSyncBookCovers } from './user-data-sync-assets';
 import {
@@ -455,6 +460,9 @@ export async function exportUserData(
     exported.progress = rows.map((row) => {
       referencedBookIds.add(row.bookId);
       if (row.trackId) referencedTrackIds.add(row.trackId);
+      const overallPositionSec = row.trackId
+        ? computeOverallPositionForTrack(deps.db, row.trackId, row.positionSec)
+        : row.positionSec;
       return {
         bookKey: row.bookId,
         trackKey: row.trackId ?? null,
@@ -462,6 +470,7 @@ export async function exportUserData(
           ? (versionById.get(row.preferredVersionId) ?? null)
           : null,
         positionSec: row.positionSec,
+        overallPositionSec,
         isFinished: Boolean(row.isFinished),
         finishedAt: row.finishedAt ?? null,
         creditDuration: Boolean(row.creditDuration),
@@ -543,11 +552,15 @@ export async function exportUserData(
     exported.playbackHistory = rows.map((row) => {
       referencedBookIds.add(row.bookId);
       if (row.trackId) referencedTrackIds.add(row.trackId);
+      const overallPositionSec = row.trackId
+        ? computeOverallPositionForTrack(deps.db, row.trackId, row.positionSec)
+        : row.positionSec;
       return {
         id: row.id,
         bookKey: row.bookId,
         trackKey: row.trackId ?? null,
         positionSec: row.positionSec,
+        overallPositionSec,
         chapterTitle: row.chapterTitle ?? null,
         reason: row.reason,
         createdAt: row.createdAt,
@@ -841,12 +854,24 @@ export async function importUserData(
     .filter((b) => canAccessBook(effectiveAuth, b));
 
   const hasSnapshotBooks = Object.keys(snapshot.books).length > 0;
+  const trashedVersionIds =
+    hasSnapshotBooks && targetBooks.length > 0
+      ? new Set(
+          deps.db
+            .select({ id: bookVersions.id })
+            .from(bookVersions)
+            .where(isNotNull(bookVersions.trashedAt))
+            .all()
+            .map((v) => v.id)
+        )
+      : new Set<string>();
   const targetTracks =
     hasSnapshotBooks && targetBooks.length > 0
       ? deps.db
           .select({
             id: tracks.id,
             bookId: tracks.bookId,
+            versionId: tracks.versionId,
             fingerprint: tracks.fingerprint,
             relativePath: tracks.relativePath,
             filename: tracks.filename,
@@ -855,8 +880,48 @@ export async function importUserData(
             durationSec: tracks.durationSec,
           })
           .from(tracks)
+          .where(isNull(tracks.missingAt))
           .all()
+          .filter((t) => !t.versionId || !trashedVersionIds.has(t.versionId))
       : [];
+
+  const targetTrackById = new Map(targetTracks.map((t) => [t.id, t]));
+  const resolveCrossEditionPosition = (
+    targetBookId: string,
+    preferredVersionId: string | null,
+    matchedTrackId: string | null,
+    rawPositionSec: number,
+    overallPositionSec: number | null | undefined
+  ): { trackId: string | null; positionSec: number } => {
+    const hasOverall =
+      typeof overallPositionSec === 'number' &&
+      Number.isFinite(overallPositionSec) &&
+      overallPositionSec >= 0;
+    if (matchedTrackId) {
+      const matchedTrack = targetTrackById.get(matchedTrackId);
+      const trackDur = matchedTrack?.durationSec ?? 0;
+      const fitsTrack = trackDur <= 0 || rawPositionSec <= trackDur + 1;
+      if (fitsTrack || !hasOverall) {
+        return { trackId: matchedTrackId, positionSec: rawPositionSec };
+      }
+    } else if (!hasOverall) {
+      return { trackId: null, positionSec: rawPositionSec };
+    }
+
+    const activeVersion = resolveBookVersion(deps.db, targetBookId, {
+      userPreferredVersionId: preferredVersionId,
+    });
+    if (activeVersion) {
+      const mapped = mapOverallPositionToVersion(deps.db, activeVersion.id, overallPositionSec!);
+      if (mapped.trackId) {
+        return { trackId: mapped.trackId, positionSec: mapped.positionSec };
+      }
+    }
+    return {
+      trackId: matchedTrackId,
+      positionSec: hasOverall ? overallPositionSec! : rawPositionSec,
+    };
+  };
 
   const targetBookTitleById = new Map(targetBooks.map((b) => [b.id, b.title]));
 
@@ -1370,19 +1435,28 @@ export async function importUserData(
           stats.progress.unmatched++;
           continue;
         }
-        const targetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
+        const rawTargetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
         const targetPreferredVersionId = resolvePreferredVersionId(
           matched.bookId,
           entry.preferredVersion
         );
         const existing = existingByBookId.get(matched.bookId);
+        const resolvedPos = resolveCrossEditionPosition(
+          matched.bookId,
+          targetPreferredVersionId ?? existing?.preferredVersionId ?? null,
+          rawTargetTrackId,
+          entry.positionSec,
+          entry.overallPositionSec
+        );
+        const targetTrackId = resolvedPos.trackId;
+        const targetPositionSec = resolvedPos.positionSec;
 
         const bookLabel =
           targetBookTitleById.get(matched.bookId) ?? snapshot.books[entry.bookKey]?.title ?? 'Book';
 
         if (!existing) {
           stats.progress.created++;
-          const nextPos = describeProgressPos(targetTrackId, entry.positionSec);
+          const nextPos = describeProgressPos(targetTrackId, targetPositionSec);
           pushChange({
             category: 'progress',
             action: 'created',
@@ -1396,7 +1470,7 @@ export async function importUserData(
               bookId: matched.bookId,
               trackId: targetTrackId,
               preferredVersionId: targetPreferredVersionId,
-              positionSec: entry.positionSec,
+              positionSec: targetPositionSec,
               isFinished: entry.isFinished,
               finishedAt: entry.finishedAt ?? null,
               creditDuration: entry.creditDuration,
@@ -1429,11 +1503,11 @@ export async function importUserData(
           if (shouldUpdate) {
             stats.progress.updated++;
             const prevPos = describeProgressPos(existing.trackId, existing.positionSec);
-            const nextPos = describeProgressPos(targetTrackId, entry.positionSec);
+            const nextPos = describeProgressPos(targetTrackId, targetPositionSec);
             const detailParts: string[] = [];
             if (
               existing.trackId !== targetTrackId ||
-              Math.round(existing.positionSec) !== Math.round(entry.positionSec)
+              Math.round(existing.positionSec) !== Math.round(targetPositionSec)
             ) {
               detailParts.push(formatPosTransition(prevPos, nextPos));
             }
@@ -1459,7 +1533,7 @@ export async function importUserData(
                     entry.preferredVersion !== undefined
                       ? targetPreferredVersionId
                       : existing.preferredVersionId,
-                  positionSec: entry.positionSec,
+                  positionSec: targetPositionSec,
                   isFinished: entry.isFinished,
                   finishedAt: entry.finishedAt ?? null,
                   creditDuration: entry.creditDuration,
@@ -1611,7 +1685,16 @@ export async function importUserData(
           stats.bookmarks.unmatched++;
           continue;
         }
-        const targetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
+        const rawTargetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
+        const resolvedBm = resolveCrossEditionPosition(
+          matched.bookId,
+          null,
+          rawTargetTrackId,
+          entry.positionSec,
+          entry.timeSec
+        );
+        const targetTrackId = resolvedBm.trackId;
+        const targetPositionSec = resolvedBm.positionSec;
         const key = bookmarkDedupeKey(matched.bookId, entry.timeSec, entry.title);
         const existing =
           (entry.id ? existingById.get(entry.id) : undefined) ?? existingByKey.get(key);
@@ -1624,7 +1707,7 @@ export async function importUserData(
                 .update(bookmarks)
                 .set({
                   trackId: targetTrackId,
-                  positionSec: entry.positionSec,
+                  positionSec: targetPositionSec,
                   timeSec: entry.timeSec,
                   title: entry.title,
                   updatedAt: nowIso,
@@ -1656,7 +1739,7 @@ export async function importUserData(
             userId,
             bookId: matched.bookId,
             trackId: targetTrackId,
-            positionSec: entry.positionSec,
+            positionSec: targetPositionSec,
             timeSec: entry.timeSec,
             title: entry.title,
             createdAt: entry.createdAt,
@@ -1695,7 +1778,14 @@ export async function importUserData(
           continue;
         }
 
-        const targetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
+        const rawTargetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
+        const resolvedHist = resolveCrossEditionPosition(
+          matched.bookId,
+          null,
+          rawTargetTrackId,
+          entry.positionSec,
+          entry.overallPositionSec
+        );
         stats.playbackHistory.created++;
         const newId = entry.id && !existingIds.has(entry.id) ? entry.id : generateId();
         existingIds.add(newId);
@@ -1708,8 +1798,8 @@ export async function importUserData(
               id: newId,
               userId,
               bookId: matched.bookId,
-              trackId: targetTrackId,
-              positionSec: entry.positionSec,
+              trackId: resolvedHist.trackId,
+              positionSec: resolvedHist.positionSec,
               chapterTitle: entry.chapterTitle ?? null,
               reason: entry.reason,
               createdAt: entry.createdAt,

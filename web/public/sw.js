@@ -234,9 +234,19 @@ function isUpdatedAtOlderOrEqual(currentUpdatedAt, expectedUpdatedAt) {
 }
 
 function buildProgressSyncBody(entry, trackIdOverride) {
+  const effectiveTrackId = trackIdOverride !== undefined ? trackIdOverride : entry.trackId;
+  const effectivePositionSec =
+    trackIdOverride === null &&
+    typeof entry.overallPositionSec === 'number' &&
+    Number.isFinite(entry.overallPositionSec)
+      ? entry.overallPositionSec
+      : entry.positionSec;
   return JSON.stringify({
-    trackId: trackIdOverride !== undefined ? trackIdOverride : entry.trackId,
-    positionSec: entry.positionSec,
+    trackId: effectiveTrackId,
+    positionSec: effectivePositionSec,
+    ...(entry.overallPositionSec !== undefined
+      ? { overallPositionSec: entry.overallPositionSec }
+      : {}),
     isFinished: entry.isFinished,
     ...(entry.creditDuration !== undefined ? { creditDuration: entry.creditDuration } : {}),
     ...(entry.playbackRate !== undefined ? { playbackRate: entry.playbackRate } : {}),

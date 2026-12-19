@@ -81,6 +81,7 @@ export const PortableProgressEntrySchema = z.object({
   trackKey: z.string().nullable().optional().default(null),
   preferredVersion: PortablePreferredVersionSchema.nullable().optional().default(null),
   positionSec: z.number().finite().min(0),
+  overallPositionSec: z.number().finite().min(0).nullable().optional(),
   isFinished: z.boolean(),
   finishedAt: z.string().nullable().optional().default(null),
   creditDuration: z.boolean().optional().default(true),
@@ -128,6 +129,7 @@ export const PortablePlaybackHistorySchema = z.object({
   bookKey: z.string().min(1),
   trackKey: z.string().nullable().optional().default(null),
   positionSec: z.number().finite().min(0),
+  overallPositionSec: z.number().finite().min(0).nullable().optional(),
   chapterTitle: z.string().nullable().optional().default(null),
   reason: z.string().default('seek'),
   createdAt: z.string().min(1),
@@ -358,6 +360,7 @@ export const PortableBookMetadataSchema = z.object({
   matchedSource: z.string().nullable().optional().default(null),
   matchedMethod: z.string().nullable().optional().default(null),
   matchedAt: z.string().nullable().optional().default(null),
+  metadataUpdatedAt: z.string().nullable().optional(),
   updatedAt: z.string().min(1),
 });
 export type PortableBookMetadata = z.infer<typeof PortableBookMetadataSchema>;
@@ -371,6 +374,7 @@ export const PortableBookChapterItemSchema = z.object({
 export const PortableBookChaptersSchema = z.object({
   bookKey: z.string().min(1),
   updatedAt: z.string().min(1),
+  chaptersUpdatedAt: z.string().nullable().optional(),
   chapters: z.array(PortableBookChapterItemSchema),
 });
 export type PortableBookChapters = z.infer<typeof PortableBookChaptersSchema>;
@@ -380,6 +384,7 @@ export const PortableBookCoverManifestSchema = z.object({
   coverHash: z.string().min(1),
   coverMime: z.string().nullable().optional().default(null),
   coverMtimeMs: z.number().finite().min(0),
+  coverUpdatedAt: z.string().nullable().optional(),
 });
 export type PortableBookCoverManifest = z.infer<typeof PortableBookCoverManifestSchema>;
 

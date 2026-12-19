@@ -26,6 +26,7 @@ export const playerApi = {
     payload: {
       trackId?: string | null;
       positionSec: number;
+      overallPositionSec?: number | null;
       isFinished?: boolean;
       finishedAt?: string | null;
       creditDuration?: boolean;

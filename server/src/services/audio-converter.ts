@@ -16,6 +16,7 @@ import {
 } from '../lib/file-metadata-sync';
 import { copyFileWithProgress } from '../lib/file-transfer';
 import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
+import { CONVERT_TMP_PREFIX } from '../lib/temp-names';
 import { type BookHistoryActor, recordBookHistory } from './book-history';
 import {
   computeOverallPositionForTrack,
@@ -1293,6 +1294,8 @@ export async function convertBookAudio(
   }
 
   const workDir = join(tmpdir(), `audiobook-convert-${generateId()}`);
+  let stagedDestAbs: string | null = null;
+  let stagedFinalized = false;
   mkdirSync(workDir, { recursive: true });
   const outExt = '.m4b';
   const tempOutPath = join(workDir, `output${outExt}`);
@@ -1523,9 +1526,9 @@ export async function convertBookAudio(
       throw new Error('Converted output path escapes library root');
     }
 
-    const stagedDestAbs = collidingWithSource
-      ? resolve(targetDir, `.convert-${generateId()}${outExt}`)
-      : destAbsPath;
+    // Always stage into a scanner-ignored non-dot temp file in targetDir so
+    // aborted/failed copies never leave partial `.m4b`/`.opus` files or SMB Hidden attributes.
+    stagedDestAbs = resolve(targetDir, `${CONVERT_TMP_PREFIX}${generateId()}${outExt}`);
 
     const postEncodeTelemetryBase: Omit<BatchConvertTelemetry, 'phase'> = {
       ...baseTelemetry,
@@ -1588,69 +1591,11 @@ export async function convertBookAudio(
     let sourceNewStorageSubdir: string | null = sourceVersion.storageSubdir;
     const sourceTrackPathUpdates: Array<{ trackId: string; newRelPath: string }> = [];
 
-    if (originalHandling === 'recycle') {
-      recycleRelDir = posix.join(
-        RECYCLE_BIN_DIR_NAME,
-        `version-${Date.now()}-${sourceVersion.id.slice(0, 8)}`
-      );
-      const recycleAbsDir = resolvePathInsideRoot(folder.fullPath, recycleRelDir);
-      if (!recycleAbsDir) throw new Error('Invalid recycle bin path');
-      mkdirSync(recycleAbsDir, { recursive: true });
-
-      const sourceBaseRel = sourceVersion.storageSubdir ?? primaryDir.relDir;
-      for (const t of bookTracks) {
-        if (existsSync(t.absPath)) {
-          const subRel = sourceBaseRel
-            ? posix.relative(sourceBaseRel, t.relativePath)
-            : basename(t.relativePath);
-          const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
-          const destRecycle = resolvePathInsideRoot(recycleAbsDir, safeSubRel);
-          if (!destRecycle) throw new Error(`Unsafe recycle destination: ${safeSubRel}`);
-          await moveFileSafe(t.absPath, destRecycle);
-          sourceTrackPathUpdates.push({
-            trackId: t.id,
-            newRelPath: toPosixRel(folder.fullPath, destRecycle),
-          });
-        }
-      }
-      if (sourceVersion.storageSubdir) {
-        const oldAltAbs = resolvePathInsideRoot(folder.fullPath, sourceVersion.storageSubdir);
-        if (oldAltAbs && isInsideRoot(folder.fullPath, oldAltAbs) && existsSync(oldAltAbs)) {
-          rmSync(oldAltAbs, { recursive: true, force: true });
-        }
-      }
-      sourceNewStorageSubdir = null;
-    } else if (makePrimary && sourceVersion.isPrimary) {
-      // Keep original as an alternate version in `.versions/<sourceVersion.id>/`
-      const altOrigDir = getAlternateVersionDir(folder.fullPath, book, sourceVersion.id);
-      mkdirSync(altOrigDir.absDir, { recursive: true });
-      sourceNewStorageSubdir = altOrigDir.relDir;
-
-      for (const t of bookTracks) {
-        if (existsSync(t.absPath)) {
-          const subRel = primaryDir.relDir
-            ? posix.relative(primaryDir.relDir, t.relativePath)
-            : basename(t.relativePath);
-          const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
-          const destAlt = resolvePathInsideRoot(altOrigDir.absDir, safeSubRel);
-          if (!destAlt) throw new Error(`Unsafe alternate destination: ${safeSubRel}`);
-          await moveFileSafe(t.absPath, destAlt);
-          sourceTrackPathUpdates.push({
-            trackId: t.id,
-            newRelPath: toPosixRel(folder.fullPath, destAlt),
-          });
-        }
-      }
-    }
-
-    if (collidingWithSource) {
-      await rename(stagedDestAbs, destAbsPath);
-    }
-
-    // Probe and fingerprint local tempOutPath when available (avoids redundant NAS/SMB reads)
-    const finalStat = statSync(destAbsPath);
+    // Probe, fingerprint, and snapshot local tempOutPath BEFORE moving any originals
+    // so cancellation or probe failure never leaves the book directory half-mutated.
+    const finalStat = statSync(stagedDestAbs);
     const localInspectPath =
-      existsSync(tempOutPath) && finalStat.size === convertedBytes ? tempOutPath : destAbsPath;
+      existsSync(tempOutPath) && finalStat.size === convertedBytes ? tempOutPath : stagedDestAbs;
     const probed = await probeAudioFile(localInspectPath).catch(() => null);
     const finalMtimeMs = Math.trunc(finalStat.mtimeMs);
     const finalDurationSec =
@@ -1679,7 +1624,7 @@ export async function convertBookAudio(
     if (makePrimary) {
       try {
         const snapshot = await probeTrackFileMetadataSnapshot({
-          absTrackPath: existsSync(tempOutPath) ? tempOutPath : destAbsPath,
+          absTrackPath: localInspectPath,
           track: {
             id: newTrackId,
             codec: finalCodec,
@@ -1698,144 +1643,227 @@ export async function convertBookAudio(
       }
     }
 
-    // Update DB atomically while preserving source version metadata & user progress
-    db.transaction((tx) => {
-      // Update source version row (either demoted to alternate or soft-deleted to Recycle Bin)
+    const movedOriginals: Array<{ from: string; to: string }> = [];
+    let renamedStagedToDest = false;
+    try {
       if (originalHandling === 'recycle') {
-        tx.update(bookVersions)
-          .set({
-            isPrimary: false,
-            storageSubdir: null,
-            trashedAt: nowIso,
-            trashedRecycleDir: recycleRelDir,
-            trashedByUserId: opts.actor?.userId ?? null,
-            updatedAt: nowIso,
-          })
-          .where(eq(bookVersions.id, sourceVersion.id))
-          .run();
+        recycleRelDir = posix.join(
+          RECYCLE_BIN_DIR_NAME,
+          `version-${Date.now()}-${sourceVersion.id.slice(0, 8)}`
+        );
+        const recycleAbsDir = resolvePathInsideRoot(folder.fullPath, recycleRelDir);
+        if (!recycleAbsDir) throw new Error('Invalid recycle bin path');
+        mkdirSync(recycleAbsDir, { recursive: true });
+
+        const sourceBaseRel = sourceVersion.storageSubdir ?? primaryDir.relDir;
+        for (const t of bookTracks) {
+          if (existsSync(t.absPath)) {
+            const subRel = sourceBaseRel
+              ? posix.relative(sourceBaseRel, t.relativePath)
+              : basename(t.relativePath);
+            const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+            const destRecycle = resolvePathInsideRoot(recycleAbsDir, safeSubRel);
+            if (!destRecycle) throw new Error(`Unsafe recycle destination: ${safeSubRel}`);
+            await moveFileSafe(t.absPath, destRecycle);
+            movedOriginals.push({ from: t.absPath, to: destRecycle });
+            sourceTrackPathUpdates.push({
+              trackId: t.id,
+              newRelPath: toPosixRel(folder.fullPath, destRecycle),
+            });
+          }
+        }
+        sourceNewStorageSubdir = null;
       } else if (makePrimary && sourceVersion.isPrimary) {
-        tx.update(bookVersions)
-          .set({
-            isPrimary: false,
-            storageSubdir: sourceNewStorageSubdir,
-            updatedAt: nowIso,
-          })
-          .where(eq(bookVersions.id, sourceVersion.id))
-          .run();
-      }
+        // Keep original as an alternate version in `.versions/<sourceVersion.id>/`
+        const altOrigDir = getAlternateVersionDir(folder.fullPath, book, sourceVersion.id);
+        mkdirSync(altOrigDir.absDir, { recursive: true });
+        sourceNewStorageSubdir = altOrigDir.relDir;
 
-      for (const u of sourceTrackPathUpdates) {
-        tx.update(tracks)
-          .set({ relativePath: u.newRelPath, updatedAt: nowIso })
-          .where(eq(tracks.id, u.trackId))
-          .run();
-      }
-
-      // Insert new converted version
-      const outputContainerFormat = inferVersionFormat([destFilename]);
-      tx.insert(bookVersions)
-        .values({
-          id: newVersionId,
-          bookId,
-          label: newLabel,
-          format: outputContainerFormat,
-          codec: probed?.codec ?? (opts.format === 'm4b' ? 'aac' : 'opus'),
-          bitrate: probed?.bitrate ?? null,
-          mono: isMono,
-          isPrimary: makePrimary,
-          storageSubdir: makePrimary ? null : altNewDir!.relDir,
-          trackCount: 1,
-          totalSizeBytes: finalStat.size,
-          durationSec: finalDurationSec,
-          sourceVersionId: sourceVersion.id,
-          createdFrom: 'convert',
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .run();
-
-      tx.insert(tracks)
-        .values({
-          id: newTrackId,
-          bookId,
-          versionId: newVersionId,
-          folderId: folder.id,
-          trackIndex: 0,
-          relativePath: outputRelativePath,
-          filename: destFilename,
-          title: book.title,
-          sizeBytes: finalStat.size,
-          mtimeMs: finalMtimeMs,
-          durationSec: finalDurationSec,
-          fingerprint: finalFingerprint,
-          mimeType: finalMime,
-          codec: probed?.codec ?? (opts.format === 'm4b' ? 'aac' : 'opus'),
-          bitrate: probed?.bitrate ?? null,
-          sampleRate: probed?.sampleRate ?? null,
-          channels: probed?.channels ?? null,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .run();
-
-      for (let i = 0; i < finalChapters.length; i++) {
-        const ch = finalChapters[i]!;
-        tx.insert(chapters)
-          .values({
-            id: generateId(),
-            bookId,
-            trackId: newTrackId,
-            chapterIndex: i,
-            title: ch.title,
-            startSec: ch.startSec,
-            endSec: ch.endSec,
-          })
-          .run();
-      }
-
-      if (makePrimary) {
-        tx.update(books)
-          .set({
-            durationSec: finalDurationSec,
-            isSingleFile: true,
-            fileMetadataJson: nextFileMetadataJson,
-            ...(primaryDir.isStandalone ? { relativePath: outputRelativePath } : {}),
-            updatedAt: nowIso,
-          })
-          .where(eq(books.id, bookId))
-          .run();
-      }
-
-      // Map user progress if their track belonged to a recycled version or if makePrimary with no preferred version
-      const sourceTrackIdSet = new Set(bookTracks.map((t) => t.id));
-      const existingProgress = tx.select().from(progress).where(eq(progress.bookId, bookId)).all();
-      for (const p of existingProgress) {
-        const wasOnRecycledSource =
-          originalHandling === 'recycle' &&
-          (p.preferredVersionId === sourceVersion.id ||
-            (p.trackId !== null && sourceTrackIdSet.has(p.trackId)));
-        const shouldMoveToNewPrimary =
-          makePrimary &&
-          !p.preferredVersionId &&
-          (p.trackId === null || sourceTrackIdSet.has(p.trackId));
-
-        if (wasOnRecycledSource || shouldMoveToNewPrimary) {
-          const overallSec = computeOverallPositionForTrack(db, p.trackId, p.positionSec);
-          const nextPos =
-            overallSec > finalDurationSec && finalDurationSec > 0
-              ? Math.max(0, finalDurationSec - 1)
-              : overallSec;
-          tx.update(progress)
-            .set({
-              trackId: newTrackId,
-              positionSec: nextPos,
-              ...(wasOnRecycledSource ? { preferredVersionId: null } : {}),
-            })
-            .where(and(eq(progress.userId, p.userId), eq(progress.bookId, p.bookId)))
-            .run();
+        for (const t of bookTracks) {
+          if (existsSync(t.absPath)) {
+            const subRel = primaryDir.relDir
+              ? posix.relative(primaryDir.relDir, t.relativePath)
+              : basename(t.relativePath);
+            const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+            const destAlt = resolvePathInsideRoot(altOrigDir.absDir, safeSubRel);
+            if (!destAlt) throw new Error(`Unsafe alternate destination: ${safeSubRel}`);
+            await moveFileSafe(t.absPath, destAlt);
+            movedOriginals.push({ from: t.absPath, to: destAlt });
+            sourceTrackPathUpdates.push({
+              trackId: t.id,
+              newRelPath: toPosixRel(folder.fullPath, destAlt),
+            });
+          }
         }
       }
-    });
+
+      await rename(stagedDestAbs, destAbsPath);
+      renamedStagedToDest = true;
+
+      // Update DB atomically while preserving source version metadata & user progress
+      db.transaction((tx) => {
+        // Update source version row (either demoted to alternate or soft-deleted to Recycle Bin)
+        if (originalHandling === 'recycle') {
+          tx.update(bookVersions)
+            .set({
+              isPrimary: false,
+              storageSubdir: null,
+              trashedAt: nowIso,
+              trashedRecycleDir: recycleRelDir,
+              trashedByUserId: opts.actor?.userId ?? null,
+              updatedAt: nowIso,
+            })
+            .where(eq(bookVersions.id, sourceVersion.id))
+            .run();
+        } else if (makePrimary && sourceVersion.isPrimary) {
+          tx.update(bookVersions)
+            .set({
+              isPrimary: false,
+              storageSubdir: sourceNewStorageSubdir,
+              updatedAt: nowIso,
+            })
+            .where(eq(bookVersions.id, sourceVersion.id))
+            .run();
+        }
+
+        for (const u of sourceTrackPathUpdates) {
+          tx.update(tracks)
+            .set({ relativePath: u.newRelPath, updatedAt: nowIso })
+            .where(eq(tracks.id, u.trackId))
+            .run();
+        }
+
+        // Insert new converted version
+        const outputContainerFormat = inferVersionFormat([destFilename]);
+        tx.insert(bookVersions)
+          .values({
+            id: newVersionId,
+            bookId,
+            label: newLabel,
+            format: outputContainerFormat,
+            codec: probed?.codec ?? (opts.format === 'm4b' ? 'aac' : 'opus'),
+            bitrate: probed?.bitrate ?? null,
+            mono: isMono,
+            isPrimary: makePrimary,
+            storageSubdir: makePrimary ? null : altNewDir!.relDir,
+            trackCount: 1,
+            totalSizeBytes: finalStat.size,
+            durationSec: finalDurationSec,
+            sourceVersionId: sourceVersion.id,
+            createdFrom: 'convert',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .run();
+
+        tx.insert(tracks)
+          .values({
+            id: newTrackId,
+            bookId,
+            versionId: newVersionId,
+            folderId: folder.id,
+            trackIndex: 0,
+            relativePath: outputRelativePath,
+            filename: destFilename,
+            title: book.title,
+            sizeBytes: finalStat.size,
+            mtimeMs: finalMtimeMs,
+            durationSec: finalDurationSec,
+            fingerprint: finalFingerprint,
+            mimeType: finalMime,
+            codec: probed?.codec ?? (opts.format === 'm4b' ? 'aac' : 'opus'),
+            bitrate: probed?.bitrate ?? null,
+            sampleRate: probed?.sampleRate ?? null,
+            channels: probed?.channels ?? null,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .run();
+
+        for (let i = 0; i < finalChapters.length; i++) {
+          const ch = finalChapters[i]!;
+          tx.insert(chapters)
+            .values({
+              id: generateId(),
+              bookId,
+              trackId: newTrackId,
+              chapterIndex: i,
+              title: ch.title,
+              startSec: ch.startSec,
+              endSec: ch.endSec,
+            })
+            .run();
+        }
+
+        if (makePrimary) {
+          tx.update(books)
+            .set({
+              durationSec: finalDurationSec,
+              isSingleFile: true,
+              fileMetadataJson: nextFileMetadataJson,
+              ...(primaryDir.isStandalone ? { relativePath: outputRelativePath } : {}),
+              updatedAt: nowIso,
+            })
+            .where(eq(books.id, bookId))
+            .run();
+        }
+
+        // Map user progress if their track belonged to a recycled version or if makePrimary with no preferred version
+        const sourceTrackIdSet = new Set(bookTracks.map((t) => t.id));
+        const existingProgress = tx
+          .select()
+          .from(progress)
+          .where(eq(progress.bookId, bookId))
+          .all();
+        for (const p of existingProgress) {
+          const wasOnRecycledSource =
+            originalHandling === 'recycle' &&
+            (p.preferredVersionId === sourceVersion.id ||
+              (p.trackId !== null && sourceTrackIdSet.has(p.trackId)));
+          const shouldMoveToNewPrimary =
+            makePrimary &&
+            !p.preferredVersionId &&
+            (p.trackId === null || sourceTrackIdSet.has(p.trackId));
+
+          if (wasOnRecycledSource || shouldMoveToNewPrimary) {
+            const overallSec = computeOverallPositionForTrack(db, p.trackId, p.positionSec);
+            const nextPos =
+              overallSec > finalDurationSec && finalDurationSec > 0
+                ? Math.max(0, finalDurationSec - 1)
+                : overallSec;
+            tx.update(progress)
+              .set({
+                trackId: newTrackId,
+                positionSec: nextPos,
+                ...(wasOnRecycledSource ? { preferredVersionId: null } : {}),
+              })
+              .where(and(eq(progress.userId, p.userId), eq(progress.bookId, p.bookId)))
+              .run();
+          }
+        }
+      });
+      stagedFinalized = true;
+
+      // Remove old alternate storage subdir only after DB commit succeeds
+      if (originalHandling === 'recycle' && sourceVersion.storageSubdir) {
+        const oldAltAbs = resolvePathInsideRoot(folder.fullPath, sourceVersion.storageSubdir);
+        if (oldAltAbs && isInsideRoot(folder.fullPath, oldAltAbs) && existsSync(oldAltAbs)) {
+          rmSync(oldAltAbs, { recursive: true, force: true });
+        }
+      }
+    } catch (finalizeErr) {
+      // Roll back renamed output and moved originals so disk stays consistent with SQLite
+      if (renamedStagedToDest && existsSync(destAbsPath)) {
+        await unlink(destAbsPath).catch(() => {});
+      }
+      for (let i = movedOriginals.length - 1; i >= 0; i--) {
+        const moved = movedOriginals[i]!;
+        if (existsSync(moved.to) && !existsSync(moved.from)) {
+          await moveFileSafe(moved.to, moved.from).catch(() => {});
+        }
+      }
+      throw finalizeErr;
+    }
 
     recordBookHistory(db, {
       bookId,
@@ -1882,6 +1910,9 @@ export async function convertBookAudio(
       recycleBinPath: recycleRelDir,
     };
   } finally {
+    if (!stagedFinalized && stagedDestAbs && existsSync(stagedDestAbs)) {
+      rmSync(stagedDestAbs, { force: true });
+    }
     rmSync(workDir, { recursive: true, force: true });
   }
 }

@@ -12,12 +12,14 @@ export const ORG_TRACK_TMP_PREFIX = '__org-track-tmp-';
 export const ORG_DIR_TMP_PREFIX = '__org-tmp-';
 export const INBOX_UPLOAD_TMP_PREFIX = '__upload-';
 export const EMBED_TMP_PREFIX = '__embed-tmp-';
+export const CONVERT_TMP_PREFIX = '__convert-tmp-';
 
 const INTERNAL_TEMP_PREFIXES = [
   ORG_TRACK_TMP_PREFIX,
   ORG_DIR_TMP_PREFIX,
   INBOX_UPLOAD_TMP_PREFIX,
   EMBED_TMP_PREFIX,
+  CONVERT_TMP_PREFIX,
 ] as const;
 
 export function isInternalTempName(name: string): boolean {

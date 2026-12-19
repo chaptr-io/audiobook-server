@@ -385,9 +385,10 @@ class OfflineSyncStore(
                 }
                 if (e.statusCode == 400 && entry.request.trackId != null) {
                     try {
+                        val fallbackPos = entry.request.overallPositionSec ?: entry.request.positionSec
                         val retryResult = apiClient.upsertProgress(
                             bookId,
-                            entry.request.copy(trackId = null),
+                            entry.request.copy(trackId = null, positionSec = fallbackPos),
                         )
                         if (serverChanged()) {
                             return@withLock computePendingCount(targetServerId)

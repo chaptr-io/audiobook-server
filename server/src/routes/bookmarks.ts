@@ -1,9 +1,10 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { type Bookmark, bookmarks, books, tracks } from '../db/schema';
+import { type Bookmark, bookmarks, books, progress, tracks } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import { canAccessBook } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
+import { resolveBookVersion } from '../services/book-versions';
 import type { AppDependencies, HonoEnv } from '../types';
 import { BookmarkSchema, ErrorSchema } from './schemas';
 
@@ -252,9 +253,10 @@ export function createBookmarkRoutes(deps: AppDependencies) {
       return c.json({ error: 'Book not found' }, 404);
     }
 
-    const bookTracks = deps.db
+    const allBookTracks = deps.db
       .select({
         id: tracks.id,
+        versionId: tracks.versionId,
         trackIndex: tracks.trackIndex,
         durationSec: tracks.durationSec,
       })
@@ -268,22 +270,35 @@ export function createBookmarkRoutes(deps: AppDependencies) {
     let resolvedTimeSec = 0;
 
     if (body.trackId) {
-      const trackIdx = bookTracks.findIndex((t) => t.id === body.trackId);
-      if (trackIdx === -1) {
+      const targetTrack = allBookTracks.find((t) => t.id === body.trackId);
+      if (!targetTrack) {
         return c.json({ error: 'trackId does not belong to this book' }, 400);
       }
-      const targetTrack = bookTracks[trackIdx]!;
+      // Scope duration accumulation strictly to sibling tracks of the same version
+      const versionTracks = allBookTracks.filter((t) => t.versionId === targetTrack.versionId);
+      const trackIdx = versionTracks.findIndex((t) => t.id === body.trackId);
       const rawPos = Math.max(0, body.positionSec ?? 0);
       resolvedPositionSec = round2(
         targetTrack.durationSec > 0 ? Math.min(rawPos, targetTrack.durationSec) : rawPos
       );
       let priorDuration = 0;
       for (let i = 0; i < trackIdx; i++) {
-        priorDuration += Math.max(0, bookTracks[i]!.durationSec);
+        priorDuration += Math.max(0, versionTracks[i]!.durationSec);
       }
       resolvedTrackId = targetTrack.id;
       resolvedTimeSec = round2(priorDuration + resolvedPositionSec);
     } else if (body.timeSec !== undefined) {
+      const userProgress = deps.db
+        .select({ preferredVersionId: progress.preferredVersionId })
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, bookId)))
+        .get();
+      const activeVersion = resolveBookVersion(deps.db, bookId, {
+        userPreferredVersionId: userProgress?.preferredVersionId ?? null,
+      });
+      const bookTracks = activeVersion
+        ? allBookTracks.filter((t) => t.versionId === activeVersion.id)
+        : allBookTracks;
       const tracksTotal = bookTracks.reduce((sum, t) => sum + Math.max(0, t.durationSec), 0);
       const maxBookDuration = tracksTotal > 0 ? tracksTotal : book.durationSec;
       const clampedOverall = round2(

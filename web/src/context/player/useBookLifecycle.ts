@@ -731,6 +731,13 @@ export function useBookLifecycle({
       const activeBook = bookRef.current;
       if (!activeBook || activeBook.id !== remote.bookId) return;
 
+      const remoteMs = Date.parse(remote.clientUpdatedAt || remote.serverUpdatedAt);
+      const localMs = lastLocalProgressMsRef.current;
+      if (Number.isFinite(remoteMs) && localMs !== null && localMs > 0) {
+        if (localMs > remoteMs) return;
+        if (hasUnsyncedLocalChangeRef.current && localMs >= remoteMs) return;
+      }
+
       // Update stored progress metadata on active book (remapped to activeBook.tracks if cross-version)
       const mappedRemote =
         remapProgressToTracks(activeBook.tracks, remote, activeBook.durationSec) ?? remote;
@@ -741,8 +748,7 @@ export function useBookLifecycle({
         bookRef.current = { ...bookRef.current, progress: mappedRemote };
       }
 
-      const remoteMs = Date.parse(remote.clientUpdatedAt || remote.serverUpdatedAt);
-      if (Number.isFinite(remoteMs)) {
+      if (Number.isFinite(remoteMs) && !hasUnsyncedLocalChangeRef.current) {
         lastLocalProgressMsRef.current = remoteMs;
       }
 

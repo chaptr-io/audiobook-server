@@ -23,6 +23,7 @@ export interface PendingProgressRecord {
   bookId: string;
   trackId: string | null;
   positionSec: number;
+  overallPositionSec?: number | null;
   isFinished: boolean;
   creditDuration?: boolean;
   playbackRate?: number | null;

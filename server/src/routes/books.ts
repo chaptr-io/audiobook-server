@@ -1230,6 +1230,7 @@ export function createBookRoutes(deps: AppDependencies) {
           isbn: body.isbn !== undefined ? body.isbn : existing.isbn,
           explicit: body.explicit !== undefined ? body.explicit : existing.explicit,
           abridged: body.abridged !== undefined ? body.abridged : existing.abridged,
+          metadataUpdatedAt: nowIso,
           updatedAt: nowIso,
         })
         .where(eq(books.id, id))
