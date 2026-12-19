@@ -382,17 +382,26 @@ export function computeOverallPositionForTrack(
   const track = db.select().from(tracks).where(eq(tracks.id, trackId)).get();
   if (!track) return Math.max(0, positionSec);
 
+  const includeMissing = track.missingAt !== null;
   const siblingTracks = track.versionId
     ? db
         .select({ id: tracks.id, durationSec: tracks.durationSec })
         .from(tracks)
-        .where(and(eq(tracks.versionId, track.versionId), isNull(tracks.missingAt)))
+        .where(
+          includeMissing
+            ? eq(tracks.versionId, track.versionId)
+            : and(eq(tracks.versionId, track.versionId), isNull(tracks.missingAt))
+        )
         .orderBy(asc(tracks.trackIndex))
         .all()
     : db
         .select({ id: tracks.id, durationSec: tracks.durationSec })
         .from(tracks)
-        .where(and(eq(tracks.bookId, track.bookId), isNull(tracks.missingAt)))
+        .where(
+          includeMissing
+            ? eq(tracks.bookId, track.bookId)
+            : and(eq(tracks.bookId, track.bookId), isNull(tracks.missingAt))
+        )
         .orderBy(asc(tracks.trackIndex))
         .all();
 

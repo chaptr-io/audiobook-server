@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.21',
+    date: '2026-12-19',
+    title: 'Resolve remote seek across tracks when trackId is null',
+    changes: [
+      'Map overall book position across tracks in AudiobookMediaServiceRemoteSync when remote progress omits trackId.',
+    ],
+  },
+  {
     version: '1.15.20',
     date: '2026-12-19',
     title: 'Accept ISO-8601 timezone offsets in progress sync',

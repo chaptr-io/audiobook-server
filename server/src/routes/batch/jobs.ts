@@ -312,7 +312,7 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         void deps.batchJobs
           .waitForJob(seriesJob.jobId)
           .then((finalSeriesJob) => {
-            if (!finalSeriesJob || finalSeriesJob.status === 'cancelled') return;
+            if (!finalSeriesJob || finalSeriesJob.status !== 'completed') return;
             const remainingBookIds = targetBookIds.filter((id) => !updatedRatingBookIds.has(id));
             if (remainingBookIds.length === 0) return;
             deps.batchJobs.startBatchRefreshRatings(remainingBookIds, {

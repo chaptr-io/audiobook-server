@@ -175,7 +175,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const handleAuthExpired = () => {
       clearNativeAuth();
       clearCachedAuth();
-      void import('../lib/offline-db').then(({ clearAllOfflineData }) => clearAllOfflineData());
+      // Preserve offline downloads & pending progress queues across session expiry
+      // (matching Android) so re-signing in can flush unsynced offline progress.
       setIsOfflineAuth(false);
       setUser(null);
       setSessionId(null);

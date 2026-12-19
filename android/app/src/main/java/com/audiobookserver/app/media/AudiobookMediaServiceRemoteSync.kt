@@ -166,8 +166,15 @@ internal fun AudiobookMediaService.applyRemoteSeek(
             resolvedPositionSec = 0.0
         }
         else -> {
-            targetIdx = currentIdx
-            resolvedPositionSec = targetPositionSec
+            val resolved = ChapterTimelineHelper.resolveProgressForTracks(
+                tracks = book.tracks.take(maxIdx + 1),
+                trackId = null,
+                positionSec = targetPositionSec,
+                overallPositionSec = remoteProgress?.overallPositionSec ?: targetPositionSec,
+                fallbackDurationSec = book.durationSec,
+            )
+            targetIdx = resolved.trackIndex.coerceIn(0, maxIdx)
+            resolvedPositionSec = resolved.positionSec
         }
     }
     val track = book.tracks[targetIdx]

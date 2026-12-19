@@ -1972,9 +1972,10 @@ export async function importUserData(
     execute();
     executeExtended();
   } else {
-    deps.sqlite.transaction(execute)();
-    await Promise.resolve();
-    deps.sqlite.transaction(executeExtended)();
+    deps.sqlite.transaction(() => {
+      execute();
+      executeExtended();
+    })();
 
     if (updatedPreferencesPayload) {
       deps.events.emitPreferencesUpdated(

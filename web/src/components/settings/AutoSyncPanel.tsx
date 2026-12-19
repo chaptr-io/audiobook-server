@@ -423,6 +423,26 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
                     </strong>
                   </span>
                 )}
+                <span>
+                  Saved categories:{' '}
+                  <strong className="text-stone-200">{settings.categories.length}</strong>
+                  {(() => {
+                    const saved = new Set(settings.categories);
+                    const differs =
+                      saved.size !== selectedCategories.length ||
+                      selectedCategories.some((c) => !saved.has(c));
+                    return differs ? (
+                      <button
+                        type="button"
+                        disabled={saving || selectedCategories.length === 0}
+                        onClick={() => void handleUpdate({ categories: selectedCategories })}
+                        className="ml-2 cursor-pointer text-amber-400 underline hover:text-amber-300 disabled:opacity-50"
+                      >
+                        Update to selected ({selectedCategories.length})
+                      </button>
+                    ) : null;
+                  })()}
+                </span>
               </div>
             </div>
 

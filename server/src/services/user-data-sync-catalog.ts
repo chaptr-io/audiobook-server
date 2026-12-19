@@ -2283,8 +2283,13 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
 
       const mergedInbox = {
         ...existingParsed,
-        // Always preserve local machine's inboxPath
-        inboxPath: typeof existingParsed.inboxPath === 'string' ? existingParsed.inboxPath : '',
+        // Always preserve local machine's inboxPath (including explicit null)
+        inboxPath:
+          existingParsed.inboxPath === null
+            ? null
+            : typeof existingParsed.inboxPath === 'string'
+              ? existingParsed.inboxPath
+              : '',
         defaultLibraryId: mappedDefaultLibId,
         audibleRegion: srcInbox.audibleRegion,
         autoQuickMatch: srcInbox.autoQuickMatch,

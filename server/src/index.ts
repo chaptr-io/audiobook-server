@@ -214,8 +214,8 @@ const shutdown = async (signal: string) => {
   // Cancel any in-flight scans, embeds, and batch jobs (bounded to 5s)
   try {
     const cancelTasks: Array<Promise<unknown>> = [];
-    if (scanner.getActiveScanProgress().length > 0) {
-      cancelTasks.push(scanner.cancelScan(undefined, 4000));
+    for (const activeScan of scanner.getActiveScanProgress()) {
+      cancelTasks.push(scanner.cancelScan({ runId: activeScan.runId }, 4000));
     }
     for (const job of embedder.getActiveJobs()) {
       cancelTasks.push(embedder.cancelEmbed(job.bookId, 4000));
