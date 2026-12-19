@@ -1312,24 +1312,6 @@ describe('Bookmarks & Player Preferences API', () => {
         shadowOverrides: {},
       },
     });
-
-    // Legacy v1.46.0 bookShadows PATCH migrates into cards + covers overrides
-    const legacyBookRes = await ctx.app.request('/api/preferences', {
-      method: 'PATCH',
-      headers: aliceHeaders,
-      body: JSON.stringify({ themeStyle: { bookShadows: 'dramatic' } }),
-    });
-    expect(legacyBookRes.status).toBe(200);
-    expect(await legacyBookRes.json()).toMatchObject({
-      themeStyle: {
-        shadows: 'default',
-        shadowStrength: 100,
-        shadowOverrides: {
-          cards: { shadows: 'dramatic', shadowStrength: 165 },
-          covers: { shadows: 'dramatic', shadowStrength: 165 },
-        },
-      },
-    });
   });
 
   it('migration 0052 migrates legacy custom_theme and string shake_to_reset_intensity rows', () => {

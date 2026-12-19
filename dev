@@ -54,12 +54,15 @@ Usage: ./dev <command> [args...]
 Verification & Builds (uses fast `docker compose exec -T` when containers are up):
   check [--api|--web|--android|--all] [--build] [--no-tests] [--base <ref>]
                                  Smart check for changed stacks (or scoped flags) + version sync
+  ci [--all] [--base <ref>] [--no-e2e]
+                                 Pre-push local CI: check + Android release APK + prod Docker & E2E
   test [api|web|android|all]     Run unit tests (default: all)
   e2e                            Run Playwright browser E2E smoke tests against prod image
   lint [api|web|all]             Run Oxlint & Oxfmt check (default: all)
   format [api|web|all]           Auto-format with Oxfmt (default: all)
   typecheck [api|web|all]        Run TypeScript typechecks (default: all)
-  build [web|android|all]        Build web bundle and/or Android debug APK (default: web)
+  build [web|android|android-release|all]
+                                 Build web bundle, Android debug/release APK, or web+debug (default: web)
 
 Version & Changelog Helpers:
   check-versions                                  Verify web & android SemVer versions match changelogs
@@ -282,12 +285,17 @@ cmd_build() {
         fi
       fi
       ;;
+    android-release)
+      log_step "Building Android release APK (R8/ProGuard + baseline profile, no versionCode bump)"
+      run_in android ./gradlew assembleRelease -PskipVersionBump
+      log_ok "Android release APK built successfully"
+      ;;
     all)
       cmd_build web
       cmd_build android
       ;;
     *)
-      log_err "Unknown build target: $target (expected: web|android|all)"
+      log_err "Unknown build target: $target (expected: web|android|android-release|all)"
       exit 1
       ;;
   esac
@@ -675,6 +683,97 @@ cmd_check() {
   log_ok "All checks passed!"
 }
 
+cmd_ci() {
+  local run_all=0
+  local run_e2e=1
+  local base_ref=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --all) run_all=1; shift ;;
+      --no-e2e) run_e2e=0; shift ;;
+      --base)
+        if [[ $# -lt 2 || -z "${2:-}" ]]; then
+          log_err "--base requires a git ref argument"
+          exit 1
+        fi
+        base_ref="$2"
+        shift 2
+        ;;
+      *) log_err "Unknown option for ci: $1"; exit 1 ;;
+    esac
+  done
+
+  local check_server=0
+  local check_web=0
+  local check_android=0
+  local check_docker=0
+
+  if [[ $run_all -eq 1 ]]; then
+    check_server=1
+    check_web=1
+    check_android=1
+    check_docker=1
+  else
+    local effective_base="$base_ref"
+    if [[ -z "$effective_base" ]] && git rev-parse --verify origin/main >/dev/null 2>&1; then
+      effective_base="origin/main"
+    fi
+
+    local changed=""
+    changed="$(
+      {
+        if [[ -n "$effective_base" ]]; then
+          git diff --name-only "$effective_base"...HEAD 2>/dev/null || true
+        fi
+        git diff --name-only HEAD 2>/dev/null || true
+        git ls-files --others --exclude-standard 2>/dev/null || true
+      } | sort -u
+    )"
+
+    if grep -qE '^server/' <<< "$changed"; then check_server=1; check_docker=1; fi
+    if grep -qE '^web/' <<< "$changed"; then check_web=1; check_docker=1; fi
+    if grep -qE '^android/' <<< "$changed"; then check_android=1; fi
+    if grep -qE '^(Dockerfile|docker-compose|e2e/|package\.json)' <<< "$changed"; then check_docker=1; fi
+  fi
+
+  local check_args=()
+  if [[ $run_all -eq 1 ]]; then
+    check_args+=(--all)
+  else
+    if [[ $check_server -eq 1 ]]; then check_args+=(--api); fi
+    if [[ $check_web -eq 1 ]]; then check_args+=(--web); fi
+    if [[ $check_android -eq 1 ]]; then check_args+=(--android); fi
+  fi
+
+  if [[ ${#check_args[@]} -gt 0 ]]; then
+    cmd_check "${check_args[@]}"
+  else
+    cmd_check_versions
+  fi
+
+  if [[ $check_android -eq 1 ]]; then
+    cmd_build android-release
+  fi
+
+  if [[ $check_docker -eq 1 ]]; then
+    if [[ $run_e2e -eq 1 ]]; then
+      cmd_e2e
+    else
+      log_step "Building production Docker image (--no-e2e)"
+      docker build --target prod -t audiobook-server:e2e .
+      log_ok "Production Docker image built successfully"
+    fi
+  fi
+
+  if [[ $check_server -eq 0 && $check_web -eq 0 && $check_android -eq 0 && $check_docker -eq 0 ]]; then
+    log_ok "No server/, web/, android/, or Docker changes detected — nothing else to verify."
+    return 0
+  fi
+
+  log_ok "Local CI preflight passed! Safe to push to GitHub."
+}
+
 cmd_up() {
   if [[ "${1:-}" == "--android" ]]; then
     log_step "Starting api, web, and android containers"
@@ -716,6 +815,7 @@ shift || true
 
 case "$subcmd" in
   check)          cmd_check "$@" ;;
+  ci)             cmd_ci "$@" ;;
   test)           cmd_test "$@" ;;
   e2e)            cmd_e2e "$@" ;;
   lint)           cmd_lint "$@" ;;

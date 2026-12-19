@@ -16,6 +16,7 @@ import {
   lazy,
   type MouseEvent,
   type ReactNode,
+  startTransition,
   Suspense,
   useCallback,
   useEffect,
@@ -179,6 +180,9 @@ interface HomePageProps {
   startupReady?: boolean;
 }
 
+const MAX_RELEASE_SHELF_ITEMS = 24;
+const INITIAL_VISIBLE_HOME_BLOCKS = 3;
+
 function formatInProgressMeta(book: BookSummary): string {
   const { durationSec, posSec, pct, remainingSec } = getBookProgressMetrics(book);
   if (durationSec > 0 && posSec > 0 && remainingSec > 0) {
@@ -293,6 +297,29 @@ export function HomePage({
   } | null>(null);
   const [seriesShuffleSeed, setSeriesShuffleSeed] = useState<number>(() => createRandomSeed());
   const [cardSizePx, setCardSizePx] = useState<number>(() => readStoredHomeCardSize());
+  const [showDeferredSections, setShowDeferredSections] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const reveal = () => {
+      if (cancelled) return;
+      startTransition(() => {
+        setShowDeferredSections(true);
+      });
+    };
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      const rafId = window.requestAnimationFrame(reveal);
+      return () => {
+        cancelled = true;
+        window.cancelAnimationFrame(rafId);
+      };
+    }
+    const timerId = globalThis.setTimeout(reveal, 0);
+    return () => {
+      cancelled = true;
+      globalThis.clearTimeout(timerId);
+    };
+  }, []);
 
   useEffect(() => {
     writeStoredHomeCardSize(cardSizePx);
@@ -852,8 +879,8 @@ export function HomePage({
     );
   };
 
-  const sectionRenderers: Record<string, ReactNode> = {
-    hero: (
+  const sectionRenderers: Record<string, () => ReactNode> = {
+    hero: () => (
       <HomeHeroSection
         activeLibrary={activeLibrary}
         heroBook={heroBook}
@@ -872,8 +899,8 @@ export function HomePage({
         onSurpriseMe={handleSurpriseMe}
       />
     ),
-    listening_pulse: <ListeningPulseCard stats={stats} statsLoading={statsLoading} />,
-    more_in_progress:
+    listening_pulse: () => <ListeningPulseCard stats={stats} statsLoading={statsLoading} />,
+    more_in_progress: () =>
       otherContinueListening.length > 0 ? (
         <HorizontalShelf
           title={heroVisible ? 'More In Progress' : 'In Progress'}
@@ -919,7 +946,7 @@ export function HomePage({
         </HorizontalShelf>
       ) : null,
 
-    up_next_series:
+    up_next_series: () =>
       upNextInSeries.length > 0 ? (
         <HorizontalShelf
           title="Up Next in Your Series"
@@ -968,7 +995,7 @@ export function HomePage({
         </HorizontalShelf>
       ) : null,
 
-    recently_added: (
+    recently_added: () => (
       <HorizontalShelf
         title="Recently Added"
         heading={
@@ -1013,7 +1040,7 @@ export function HomePage({
       </HorizontalShelf>
     ),
 
-    recently_released:
+    recently_released: () =>
       recentlyReleased.length > 0 ? (
         <HorizontalShelf
           title="Recently Released"
@@ -1033,7 +1060,7 @@ export function HomePage({
               )}
             </div>
           }
-          itemCount={recentlyReleased.length}
+          itemCount={Math.min(recentlyReleased.length, MAX_RELEASE_SHELF_ITEMS)}
           layoutKey={cardSizePx}
           action={
             <Link
@@ -1048,13 +1075,15 @@ export function HomePage({
             </Link>
           }
         >
-          {recentlyReleased.map((entry, index) =>
-            renderReleaseEntryCard(entry, index, recentlyReleasedAllLibraries)
-          )}
+          {recentlyReleased
+            .slice(0, MAX_RELEASE_SHELF_ITEMS)
+            .map((entry, index) =>
+              renderReleaseEntryCard(entry, index, recentlyReleasedAllLibraries)
+            )}
         </HorizontalShelf>
       ) : null,
 
-    upcoming_releases:
+    upcoming_releases: () =>
       upcomingReleases.length > 0 ? (
         <HorizontalShelf
           title="Upcoming Releases"
@@ -1076,7 +1105,7 @@ export function HomePage({
               )}
             </div>
           }
-          itemCount={upcomingReleases.length}
+          itemCount={Math.min(upcomingReleases.length, MAX_RELEASE_SHELF_ITEMS)}
           layoutKey={cardSizePx}
           action={
             <Link
@@ -1091,13 +1120,15 @@ export function HomePage({
             </Link>
           }
         >
-          {upcomingReleases.map((entry, index) =>
-            renderReleaseEntryCard(entry, index, upcomingReleasesAllLibraries)
-          )}
+          {upcomingReleases
+            .slice(0, MAX_RELEASE_SHELF_ITEMS)
+            .map((entry, index) =>
+              renderReleaseEntryCard(entry, index, upcomingReleasesAllLibraries)
+            )}
         </HorizontalShelf>
       ) : null,
 
-    series:
+    series: () =>
       enrichedHomeSeries.length > 0 ? (
         <HorizontalShelf
           title="Series"
@@ -1160,7 +1191,7 @@ export function HomePage({
         </HorizontalShelf>
       ) : null,
 
-    short_listens:
+    short_listens: () =>
       shortListens.length >= 2 ? (
         <HorizontalShelf
           title="Short Listens"
@@ -1192,7 +1223,7 @@ export function HomePage({
         </HorizontalShelf>
       ) : null,
 
-    recently_finished:
+    recently_finished: () =>
       recentlyFinished.length > 0 ? (
         <HorizontalShelf
           title="Recently Finished"
@@ -1265,6 +1296,9 @@ export function HomePage({
   const renderedBlocks: ReactNode[] = [];
 
   for (let i = 0; i < visibleSections.length; i += 1) {
+    if (!showDeferredSections && renderedBlocks.length >= INITIAL_VISIBLE_HOME_BLOCKS) {
+      break;
+    }
     const current = visibleSections[i]!;
     const next = visibleSections[i + 1];
 
@@ -1283,8 +1317,8 @@ export function HomePage({
               : 'xl:grid-cols-[316px_minmax(0,1fr)]'
           }`}
         >
-          {sectionRenderers[current.id]}
-          {sectionRenderers[next.id]}
+          {sectionRenderers[current.id]?.()}
+          {sectionRenderers[next.id]?.()}
         </div>
       );
       i += 1;
@@ -1292,7 +1326,7 @@ export function HomePage({
     }
 
     const colId = parseCollectionSectionId(current.id);
-    const node = colId ? renderPinnedCollectionShelf(colId) : sectionRenderers[current.id];
+    const node = colId ? renderPinnedCollectionShelf(colId) : sectionRenderers[current.id]?.();
     if (node) {
       renderedBlocks.push(<div key={current.id}>{node}</div>);
     }

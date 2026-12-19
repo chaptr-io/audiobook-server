@@ -142,12 +142,6 @@ describe('theme surface & elevation style helpers', () => {
       shadows: 'dramatic',
       shadowStrength: 165,
     });
-    expect(normalizeThemeStyleOverride({ bookShadows: 'dramatic' })).toEqual({
-      shadowOverrides: {
-        cards: { shadows: 'dramatic', shadowStrength: 165 },
-        covers: { shadows: 'dramatic', shadowStrength: 165 },
-      },
-    });
     expect(
       normalizeThemeStyle({
         shadows: 'dramatic',
@@ -580,6 +574,7 @@ describe('theme surface & elevation style helpers', () => {
     expect(glassApplied.playerGlassBlur).toBe(DEFAULT_GLASS_CHROME_STYLE.playerGlassBlur);
     expect(glassApplied.bottomGlassNoise).toBe(DEFAULT_GLASS_CHROME_STYLE.bottomGlassNoise);
     expect(glassApplied.floatingMobileChrome).toBe(false);
+    expect(glassApplied.pageAmbientBackdrop).toBe(true);
     expect(glassApplied.borders).toBe('minimal');
     expect(glassApplied.shadows).toBe('dramatic');
     expect(glassApplied.radius).toBe('rounded');
@@ -600,6 +595,7 @@ describe('theme surface & elevation style helpers', () => {
       DEFAULT_CLASSIC_CHROME_STYLE.classicPlayerBackdrop
     );
     expect(classicApplied.floatingMobileChrome).toBe(false);
+    expect(classicApplied.pageAmbientBackdrop).toBe(false);
     expect(classicApplied.borders).toBe('minimal');
     expect(classicApplied.shadows).toBe('dramatic');
     expect(classicApplied.radius).toBe('rounded');
@@ -619,6 +615,7 @@ describe('theme surface & elevation style helpers', () => {
     expect(classicSolidApplied.classicPlayerBackdrop).toBe('solid');
     expect(classicSolidApplied.classicBottomBackdrop).toBe('solid');
     expect(classicSolidApplied.floatingMobileChrome).toBe(false);
+    expect(classicSolidApplied.pageAmbientBackdrop).toBe(false);
     expect(classicSolidApplied.borders).toBe('minimal');
     expect(classicSolidApplied.shadows).toBe('dramatic');
     expect(classicSolidApplied.radius).toBe('rounded');
@@ -639,6 +636,7 @@ describe('theme surface & elevation style helpers', () => {
     expect(classicHiddenApplied.classicPlayerBackdrop).toBe('translucent');
     expect(classicHiddenApplied.classicBottomBackdrop).toBe('hidden');
     expect(classicHiddenApplied.floatingMobileChrome).toBe(false);
+    expect(classicHiddenApplied.pageAmbientBackdrop).toBe(true);
     expect(classicHiddenApplied.borders).toBe('minimal');
     expect(classicHiddenApplied.shadows).toBe('dramatic');
     expect(classicHiddenApplied.radius).toBe('rounded');

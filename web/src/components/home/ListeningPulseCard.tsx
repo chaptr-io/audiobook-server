@@ -22,7 +22,7 @@ export function ListeningPulseCard({ stats, statsLoading }: ListeningPulseCardPr
   return (
     <Link
       to="/stats"
-      className="group flex flex-col justify-between gap-4 rounded-2xl border border-stone-800/80 bg-stone-900/50 p-5 transition hover:border-amber-500/40 hover:bg-stone-900/80"
+      className="group flex flex-col justify-between gap-4 rounded-2xl border border-stone-800/80 bg-stone-900 p-5 transition hover:border-amber-500/40"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">

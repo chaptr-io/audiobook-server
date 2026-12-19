@@ -1709,18 +1709,21 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch(Dispatchers.IO) {
             app.downloadManager.refreshSnapshot()
-            app.offlineSyncStore.flushAll(
-                apiClient = app.apiClient,
-                downloadStore = app.downloadStore,
-                onBookmarksSynced = { syncedBookId, freshBookmarks ->
-                    mainHandler.post {
-                        if (nativeChromeState.activeBook?.id == syncedBookId || playerSnapshot.bookId == syncedBookId) {
-                            nativeChromeState.bookmarks = freshBookmarks
+            val hadPendingSync = app.offlineSyncStore.refreshPendingCount() > 0
+            if (hadPendingSync) {
+                app.offlineSyncStore.flushAll(
+                    apiClient = app.apiClient,
+                    downloadStore = app.downloadStore,
+                    onBookmarksSynced = { syncedBookId, freshBookmarks ->
+                        mainHandler.post {
+                            if (nativeChromeState.activeBook?.id == syncedBookId || playerSnapshot.bookId == syncedBookId) {
+                                nativeChromeState.bookmarks = freshBookmarks
+                            }
                         }
-                    }
-                },
-            )
-            app.downloadManager.refreshSnapshot()
+                    },
+                )
+                app.downloadManager.refreshSnapshot()
+            }
         }
     }
 
@@ -2017,12 +2020,25 @@ class MainActivity : ComponentActivity() {
             }
             val assetPaths = WebAssetCache.extractShellAssetPaths(freshHtml)
             if (assetPaths.isEmpty()) return@launch
-            for (assetPath in assetPaths) {
-                val assetUrl = WebAssetCache.resolveAssetUrl(serverUrl, assetPath) ?: continue
-                if (!webAssetCache.hasCachedAsset(serverUrl, assetUrl)) {
-                    val assetBytes = app.apiClient.fetchAssetBytes(assetUrl, cookie)
-                    if (assetBytes != null) {
-                        webAssetCache.writeCachedAsset(serverUrl, assetUrl, assetBytes)
+            val missingUrls = assetPaths.mapNotNull { assetPath ->
+                val assetUrl = WebAssetCache.resolveAssetUrl(serverUrl, assetPath) ?: return@mapNotNull null
+                if (!webAssetCache.hasCachedAsset(serverUrl, assetUrl)) assetUrl else null
+            }
+            if (missingUrls.isNotEmpty()) {
+                val semaphore = kotlinx.coroutines.sync.Semaphore(4)
+                kotlinx.coroutines.coroutineScope {
+                    for (assetUrl in missingUrls) {
+                        launch(Dispatchers.IO) {
+                            semaphore.acquire()
+                            try {
+                                val assetBytes = app.apiClient.fetchAssetBytes(assetUrl, cookie)
+                                if (assetBytes != null) {
+                                    webAssetCache.writeCachedAsset(serverUrl, assetUrl, assetBytes)
+                                }
+                            } finally {
+                                semaphore.release()
+                            }
+                        }
                     }
                 }
             }

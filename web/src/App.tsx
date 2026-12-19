@@ -78,7 +78,7 @@ import {
 import { buildOrganizeUrl, type OrganizeTarget } from './lib/organize-route';
 import { canUserDownload } from './lib/permissions';
 import { clearCachedPlayerStandby } from './lib/player-standby-cache';
-import { createMemoizedLoader } from './lib/route-preload';
+import { createMemoizedLoader, loadHomePage } from './lib/route-preload';
 import { summarizeSeriesDownloads } from './lib/series-downloads';
 import { resolveEffectiveThemeStyle } from './lib/theme-style';
 import { isCustomThemeId, resolveCustomVisualTheme } from './lib/themes';
@@ -90,7 +90,7 @@ import { useElementHeightVar } from './lib/useElementHeightVar';
 import { useScanActions } from './lib/useScanActions';
 import type { BookSummary, EmbedJob, LibrarySummary, ScanProgress } from './types/api';
 
-const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
+const HomePage = lazy(() => loadHomePage().then((m) => ({ default: m.HomePage })));
 
 const loadAuthScreen = createMemoizedLoader(() => import('./components/auth/AuthScreen'));
 const loadBatchJobToast = createMemoizedLoader(() => import('./components/batch/BatchJobToast'));

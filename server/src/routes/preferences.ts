@@ -497,19 +497,6 @@ function applyShadowOverridesPatch(
   if (patch.shadowOverrides !== undefined) {
     return patch.shadowOverrides === null ? {} : patch.shadowOverrides;
   }
-  const legacyBook = normalizeComponentShadowOverride({
-    shadows: patch.bookShadows,
-    shadowStrength: patch.bookShadowStrength,
-    shadowTint: patch.bookShadowTint,
-  });
-  if (legacyBook) {
-    const base = existingOverrides ?? {};
-    return {
-      ...base,
-      cards: { ...base.cards, ...legacyBook },
-      covers: { ...base.covers, ...legacyBook },
-    };
-  }
   return existingOverrides ?? {};
 }
 
@@ -579,18 +566,6 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
         }
       }
       out.shadowOverrides = cleaned;
-    }
-  } else {
-    const legacyBook = normalizeComponentShadowOverride({
-      shadows: obj.bookShadows,
-      shadowStrength: obj.bookShadowStrength,
-      shadowTint: obj.bookShadowTint,
-    });
-    if (legacyBook) {
-      out.shadowOverrides = {
-        cards: { ...legacyBook },
-        covers: { ...legacyBook },
-      };
     }
   }
   const radius = RadiusStylePresetSchema.safeParse(obj.radius);
@@ -1389,9 +1364,6 @@ export function buildPreferencesRow(
         const base = existing ? normalizeThemeStyle(existing.themeStyle) : DEFAULT_THEME_STYLE;
         if (body.themeStyle === undefined) return base;
         const {
-          bookShadows: _legacyBookShadows,
-          bookShadowStrength: _legacyBookShadowStrength,
-          bookShadowTint: _legacyBookShadowTint,
           borderOverrides: _rawBorderOverrides,
           shadowOverrides: _rawShadowOverrides,
           ...patchRest
@@ -1430,9 +1402,6 @@ export function buildPreferencesRow(
                     ? normalizeThemeStyle(existing.themeStyle)
                     : DEFAULT_THEME_STYLE;
                 const {
-                  bookShadows: _legacyBookShadows,
-                  bookShadowStrength: _legacyBookShadowStrength,
-                  bookShadowTint: _legacyBookShadowTint,
                   borderOverrides: _rawBorderOverrides,
                   shadowOverrides: _rawShadowOverrides,
                   ...patchRest

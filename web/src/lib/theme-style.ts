@@ -371,7 +371,8 @@ export type ChromeStyleSettingKey =
   | 'playerGlassContrast'
   | 'floatingMobileChrome'
   | 'floatingMobileChromeShape'
-  | 'floatingMobileChromeCompact';
+  | 'floatingMobileChromeCompact'
+  | 'pageAmbientBackdrop';
 
 export type ChromeStyleSettings = Pick<ThemeStyleSettings, ChromeStyleSettingKey>;
 
@@ -420,6 +421,7 @@ const CHROME_STYLE_SETTING_KEYS: ReadonlyArray<ChromeStyleSettingKey> = [
   'floatingMobileChrome',
   'floatingMobileChromeShape',
   'floatingMobileChromeCompact',
+  'pageAmbientBackdrop',
 ];
 
 function pickChromeStyleSettings(source: ThemeStyleSettings): ChromeStyleSettings {
@@ -468,6 +470,7 @@ function pickChromeStyleSettings(source: ThemeStyleSettings): ChromeStyleSetting
     floatingMobileChrome: source.floatingMobileChrome,
     floatingMobileChromeShape: source.floatingMobileChromeShape,
     floatingMobileChromeCompact: source.floatingMobileChromeCompact,
+    pageAmbientBackdrop: source.pageAmbientBackdrop,
   };
 }
 
@@ -485,6 +488,7 @@ export const DEFAULT_CLASSIC_CHROME_STYLE: ChromeStyleSettings = {
   headerChromeStyle: 'classic',
   playerChromeStyle: 'classic',
   bottomChromeStyle: 'classic',
+  pageAmbientBackdrop: false,
 };
 
 export const DEFAULT_CLASSIC_SOLID_CHROME_STYLE: ChromeStyleSettings = {
@@ -500,6 +504,7 @@ export const DEFAULT_CLASSIC_HIDDEN_CHROME_STYLE: ChromeStyleSettings = {
   classicTopHeaderBackdrop: 'hidden',
   classicStickyHeaderBackdrop: 'hidden',
   classicBottomBackdrop: 'hidden',
+  pageAmbientBackdrop: true,
 };
 
 export type ChromeStyleDefaultsPreset = 'glass' | 'classic' | 'classic-solid' | 'classic-hidden';
@@ -769,19 +774,6 @@ export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | 
         }
       }
       out.shadowOverrides = cleaned;
-    }
-  } else {
-    // Migrate legacy v1.46.0 bookShadow* fields into cards + covers overrides
-    const legacyBook = normalizeComponentShadowOverride({
-      shadows: obj.bookShadows,
-      shadowStrength: obj.bookShadowStrength,
-      shadowTint: obj.bookShadowTint,
-    });
-    if (legacyBook) {
-      out.shadowOverrides = {
-        cards: { ...legacyBook },
-        covers: { ...legacyBook },
-      };
     }
   }
   if (isValidRadiusPreset(obj.radius)) {

@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.15',
+    date: '2026-12-19',
+    title: 'Phase 4 Performance Polish',
+    changes: [
+      'Skip redundant onStart() download snapshot refresh when offline sync queue is empty',
+      'Parallelize background shell asset prefetch (Semaphore 4) and skip black scrim overdraw when player sheet is fully expanded',
+    ],
+  },
+  {
     version: '1.15.14',
     date: '2026-12-19',
     title: 'Fix Baseline Profile Rule Syntax',

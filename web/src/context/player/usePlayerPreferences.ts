@@ -37,7 +37,6 @@ import {
   normalizeFavoriteVisualThemes,
   normalizeSavedCustomVisualThemes,
   normalizeVisualTheme,
-  readStoredFavoriteVisualThemes,
   resolveCircadianThemeId,
   writeStoredFavoriteVisualThemes,
 } from '../../lib/themes';
@@ -72,8 +71,6 @@ import {
   writeStoredAppearanceSyncMode,
   writeStoredPreferences,
 } from './preferences';
-
-const FAVORITE_THEMES_MIGRATED_KEY = 'audiobook_favorite_themes_migrated';
 
 export interface UsePlayerPreferencesParams {
   audioRef: MutableRefObject<HTMLAudioElement | null>;
@@ -225,23 +222,8 @@ export function usePlayerPreferences({
         .then((serverPrefs) => {
           if (!active || prefsVersionRef.current !== versionAtStart) return;
           setRemotePreferencesSnapshot(serverPrefs);
-          let alreadyMigrated = false;
-          try {
-            alreadyMigrated = localStorage.getItem(FAVORITE_THEMES_MIGRATED_KEY) === '1';
-          } catch {
-            alreadyMigrated = true;
-          }
-          const legacyFavorites = alreadyMigrated ? [] : readStoredFavoriteVisualThemes();
-          const shouldMigrateLegacyFavorites =
-            !alreadyMigrated &&
-            legacyFavorites.length > 0 &&
-            Array.isArray(serverPrefs.favoriteThemes) &&
-            serverPrefs.favoriteThemes.length === 0;
-          const effectiveServerPrefs = shouldMigrateLegacyFavorites
-            ? { ...serverPrefs, favoriteThemes: legacyFavorites }
-            : serverPrefs;
           const normalized = resolveServerPreferencesForClient(
-            effectiveServerPrefs,
+            serverPrefs,
             prefsRef.current,
             isNativeAndroid(),
             appearanceSyncModeRef.current
@@ -253,16 +235,6 @@ export function usePlayerPreferences({
             JSON.stringify(toNativeBridgePreferencesPayload(normalized))
           );
           hydrateDefaultEqFromServerPrefs(serverPrefs);
-          try {
-            localStorage.setItem(FAVORITE_THEMES_MIGRATED_KEY, '1');
-          } catch {
-            // ignore storage errors
-          }
-          if (shouldMigrateLegacyFavorites) {
-            void api.updatePreferences({ favoriteThemes: legacyFavorites }).catch(() => {
-              // Keep local favorites cached if offline
-            });
-          }
         })
         .catch(() => {
           // Keep cached localStorage preferences if offline or transient error

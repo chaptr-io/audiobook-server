@@ -35,6 +35,7 @@ export interface RecordActivityParams {
   targetLabel?: string | null;
   details?: Record<string, unknown> | null;
   createdAt?: string;
+  emitEvent?: boolean;
 }
 
 export interface ActivityLogEntry {
@@ -118,7 +119,9 @@ export function recordActivity(
     };
 
     db.insert(activityLog).values(row).run();
-    activeEventBus?.emitActivityLogged();
+    if (params.emitEvent !== false) {
+      activeEventBus?.emitActivityLogged();
+    }
     return mapRow(row);
   } catch (err) {
     console.error('Failed to record activity log entry:', err);

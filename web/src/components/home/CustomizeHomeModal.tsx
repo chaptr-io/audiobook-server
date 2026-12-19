@@ -197,7 +197,7 @@ export function CustomizeHomeModal({
         onClose={onClose}
         disableClose={Boolean(unpinTarget)}
         ariaLabelledBy="customize-home-title"
-        panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
+        panelClassName="max-h-[min(100%,40rem)] max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
       >
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">

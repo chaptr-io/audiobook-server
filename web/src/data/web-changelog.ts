@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.50.3',
+    date: '2026-12-19',
+    title: 'Phase 4 Performance Polish',
+    changes: [
+      'Server: Fold scanner missing-book history writes into markMissingTx, cache bookHistoryEnabled per scan, and pass bookMeta to skip redundant lookups',
+    ],
+  },
+  {
     version: '1.50.2',
     date: '2026-12-19',
     title: 'Phase 3 Performance Polish',

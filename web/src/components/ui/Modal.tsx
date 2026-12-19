@@ -89,6 +89,8 @@ export function Modal({
       ? 'modal-sheet-backdrop-safe items-end justify-center sm:items-center'
       : 'modal-backdrop-safe items-center justify-center';
 
+  const hasCustomMaxHeight = /(?:^|\s)max-h-/.test(panelClassName);
+
   const content = (
     <dialog
       ref={dialogRef}
@@ -114,7 +116,7 @@ export function Modal({
       }}
     >
       <div
-        className={`ui-modal-panel flex max-h-full w-full flex-col overflow-hidden ${panelClassName}`.trim()}
+        className={`ui-modal-panel flex ${hasCustomMaxHeight ? '' : 'max-h-full '}w-full flex-col overflow-hidden ${panelClassName}`.trim()}
         onPointerDown={(e) => e.stopPropagation()}
       >
         {children}

@@ -136,6 +136,26 @@ export function useHomeShelfData({
     [resolvedLayout]
   );
 
+  const seriesVisible = useMemo(
+    () => resolvedLayout.some((item) => item.id === 'series' && item.visible),
+    [resolvedLayout]
+  );
+
+  const upNextVisible = useMemo(
+    () => resolvedLayout.some((item) => item.id === 'up_next_series' && item.visible),
+    [resolvedLayout]
+  );
+
+  const shortListensVisible = useMemo(
+    () => resolvedLayout.some((item) => item.id === 'short_listens' && item.visible),
+    [resolvedLayout]
+  );
+
+  const recentlyFinishedVisible = useMemo(
+    () => resolvedLayout.some((item) => item.id === 'recently_finished' && item.visible),
+    [resolvedLayout]
+  );
+
   const bookById = useMemo(() => {
     const map = new Map<string, BookSummary>();
     for (const b of books) map.set(b.id, b);
@@ -262,8 +282,19 @@ export function useHomeShelfData({
     upNextInSeries: localUpNextInSeries,
     upNextTotalCount: localUpNextTotalCount,
   } = useMemo(() => {
-    const inProgressIds = new Set(inProgressBooks.map((b) => b.id));
-    const upNext = computeUpNextInSeries(seriesList, bookById, inProgressIds);
+    const needLocalUpNext = (upNextVisible && !upNextAllLibraries) || shortListensVisible;
+    const inProgressIds = needLocalUpNext ? new Set(inProgressBooks.map((b) => b.id)) : undefined;
+    const upNext = needLocalUpNext
+      ? computeUpNextInSeries(seriesList, bookById, inProgressIds)
+      : [];
+
+    if (!seriesVisible) {
+      return {
+        enrichedHomeSeries: [] as EnrichedHomeSeries[],
+        upNextInSeries: upNext.slice(0, 12),
+        upNextTotalCount: upNext.length,
+      };
+    }
 
     const ownedSeriesList = seriesList.filter((s) => s.bookCount > 0);
     const enriched: EnrichedHomeSeries[] = ownedSeriesList.map((s) => {
@@ -383,7 +414,16 @@ export function useHomeShelfData({
       upNextInSeries: upNext.slice(0, 12),
       upNextTotalCount: upNext.length,
     };
-  }, [bookById, inProgressBooks, seriesList, seriesShuffleSeed]);
+  }, [
+    bookById,
+    inProgressBooks,
+    seriesList,
+    seriesShuffleSeed,
+    seriesVisible,
+    shortListensVisible,
+    upNextAllLibraries,
+    upNextVisible,
+  ]);
 
   const { upNextInSeries, upNextTotalCount } = useMemo(() => {
     if (!upNextAllLibraries || !allLibrariesUpNext) {
@@ -406,6 +446,7 @@ export function useHomeShelfData({
   }, [books, recentlyAddedAllLibraries, allLibrariesRecentlyAdded]);
 
   const shortListens = useMemo(() => {
+    if (!shortListensVisible) return [];
     const upNextIds = new Set(upNextInSeries.map((u) => u.book.id));
     return unreadBooks
       .filter(
@@ -413,9 +454,10 @@ export function useHomeShelfData({
       )
       .sort((a, b) => a.durationSec - b.durationSec)
       .slice(0, 16);
-  }, [unreadBooks, upNextInSeries]);
+  }, [shortListensVisible, unreadBooks, upNextInSeries]);
 
   const recentlyFinished = useMemo(() => {
+    if (!recentlyFinishedVisible) return [];
     return books
       .filter((b) => b.progress?.isFinished)
       .sort((a, b) => {
@@ -424,7 +466,7 @@ export function useHomeShelfData({
         return keyB.localeCompare(keyA);
       })
       .slice(0, 12);
-  }, [books]);
+  }, [books, recentlyFinishedVisible]);
 
   // Deduplicated ordered list of all books visible on Home (for Shift+Click and Select All)
   const homeVisibleBooks = useMemo(() => {

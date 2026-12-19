@@ -1,16 +1,6 @@
-import {
-  ArrowRight,
-  BookOpen,
-  Check,
-  CheckCircle2,
-  Clock,
-  Pause,
-  Play,
-  Shuffle,
-} from 'lucide-react';
+import { ArrowRight, Check, Clock, Headphones, Pause, Play, Shuffle } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { usePageAmbientState } from '../../context/PageAmbientContext';
 import { prefetchBookDetail } from '../../lib/book-prefetch';
 import { formatDuration, formatRelativeTime } from '../../lib/format';
 import { LibraryIcon } from '../../lib/library-icons';
@@ -57,8 +47,6 @@ export function HomeHeroSection({
   onQuickPlay,
   onSurpriseMe,
 }: HomeHeroSectionProps) {
-  const { active: pageAmbientActive } = usePageAmbientState();
-
   const heroCanSelect = Boolean(heroBook);
   const heroSelectionLocked = selectionMode && heroCanSelect;
 
@@ -76,41 +64,59 @@ export function HomeHeroSection({
   if (!heroBook || !heroMetrics) {
     /* Ready to Listen Library Spotlight when nothing is in progress */
     return (
-      <section className="theme-card-elevation relative flex flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-stone-800/80 bg-gradient-to-br from-stone-900/90 via-stone-900/60 to-amber-950/20 p-4 sm:gap-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
-              <LibraryIcon name={activeLibrary.icon} className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-400/90">
-                Ready for your next listen
-              </p>
-              <h2 className="mt-0.5 text-2xl font-bold tracking-tight text-stone-50">
-                {activeLibrary.name}
-              </h2>
-            </div>
+      <section className="group flex flex-col justify-between gap-4 rounded-2xl border border-stone-800/80 bg-stone-900 p-5 transition hover:border-amber-500/40">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <LibraryIcon name={activeLibrary.icon} className="h-4 w-4 shrink-0 text-amber-400" />
+            <h3 className="truncate text-xs font-semibold uppercase tracking-wider text-stone-300">
+              Ready to Listen
+            </h3>
           </div>
+          <Link
+            to={paths.books}
+            className="group/link inline-flex shrink-0 items-center gap-1 text-xs font-medium text-stone-400 transition hover:text-amber-300"
+          >
+            Library
+            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/link:translate-x-0.5" />
+          </Link>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs text-stone-400">
-            <span className="rounded-lg bg-stone-950/70 px-2.5 py-1 ring-1 ring-stone-800">
-              <strong className="font-semibold text-stone-200">{booksCount}</strong>{' '}
-              {booksCount === 1 ? 'book' : 'books'}
-            </span>
-            {totalLibraryDurationSec > 0 && (
-              <span className="rounded-lg bg-stone-950/70 px-2.5 py-1 ring-1 ring-stone-800">
-                <strong className="font-semibold text-stone-200">
-                  {formatDuration(totalLibraryDurationSec)}
-                </strong>{' '}
-                total
-              </span>
-            )}
-            {finishedCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 theme-accent-2-pill">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                {finishedCount} finished
-              </span>
-            )}
+        <div className="space-y-3">
+          <h2 className="text-xl font-bold tracking-tight text-stone-50 sm:text-2xl">
+            {activeLibrary.name}
+          </h2>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                Books
+              </p>
+              <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-stone-100">
+                {booksCount}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                Total
+              </p>
+              <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-stone-100">
+                {totalLibraryDurationSec > 0 ? formatDuration(totalLibraryDurationSec) : '0m'}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                Finished
+              </p>
+              <p
+                className={`mt-0.5 text-sm font-bold tabular-nums ${
+                  finishedCount > 0 ? 'theme-accent-2-text' : 'text-stone-100'
+                }`}
+              >
+                {finishedCount}
+              </p>
+            </div>
           </div>
         </div>
 
@@ -118,17 +124,17 @@ export function HomeHeroSection({
           <button
             type="button"
             onClick={onSurpriseMe}
-            className="inline-flex h-11 items-center gap-2 rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 sm:h-12"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-amber-500 px-4 text-sm font-semibold text-stone-950 transition hover:bg-amber-400"
           >
-            <Shuffle className="h-[18px] w-[18px]" />
-            {unreadCount > 0 ? 'Surprise Me (Random Unread)' : 'Pick a Random Book'}
+            <Shuffle className="h-4 w-4" />
+            {unreadCount > 0 ? 'Surprise Me' : 'Pick a Random Book'}
           </button>
           <Link
             to={paths.books}
-            className="m3-btn-morph inline-flex h-11 items-center gap-1.5 rounded-full bg-stone-900/90 px-5 text-sm font-medium text-stone-200 hover:bg-stone-800 sm:h-12"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-stone-800/80 bg-stone-950/60 px-4 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:text-amber-300"
           >
             Browse Full Library
-            <ArrowRight className="h-4 w-4" />
+            <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       </section>
@@ -160,16 +166,12 @@ export function HomeHeroSection({
     <section
       onClick={handleHeroSectionClick}
       {...heroLongPressHandlers}
-      className={`group/hero relative isolate overflow-hidden rounded-2xl border transition-colors ${
-        pageAmbientActive
-          ? 'ambient-glass-hero theme-card-elevation bg-stone-900/60'
-          : 'theme-card-elevation bg-stone-900/60'
-      } ${
+      className={`group/hero relative isolate flex flex-col justify-between gap-4 overflow-hidden rounded-2xl border bg-stone-900 p-5 transition ${
         isSelected
           ? 'cursor-pointer select-none border-amber-400/80 ring-1 ring-amber-400/40'
           : heroSelectionLocked
             ? 'cursor-pointer select-none border-stone-800/80 hover:border-amber-500/45'
-            : 'border-stone-800/80'
+            : 'border-stone-800/80 hover:border-amber-500/40'
       }`}
     >
       {isSelected && (
@@ -179,13 +181,49 @@ export function HomeHeroSection({
         />
       )}
 
-      <div className="relative z-10 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3.5 p-4 sm:grid-rows-[auto_auto_auto] sm:gap-x-6 sm:gap-y-3.5 sm:p-6">
+      {/* Top header row matching Listening Pulse */}
+      <div className="relative z-10 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Headphones className="h-4 w-4 shrink-0 text-amber-400" />
+          <h3 className="truncate text-xs font-semibold uppercase tracking-wider text-stone-300">
+            {heroIsPlaying ? 'Now Playing' : 'Continue Listening'}
+          </h3>
+          {heroLastPlayed && (
+            <span className="hidden truncate text-[11px] text-stone-500 sm:inline">
+              · {formatRelativeTime(heroLastPlayed)}
+            </span>
+          )}
+        </div>
+
+        <Link
+          to={`/books/${heroBook.id}`}
+          state={{ bookSummary: heroBook }}
+          onPointerDown={() => {
+            if (!heroSelectionLocked) prefetchBookDetail(heroBook.id);
+          }}
+          onFocus={() => {
+            if (!heroSelectionLocked) prefetchBookDetail(heroBook.id);
+          }}
+          onClick={handleHeroLinkClick}
+          tabIndex={heroSelectionLocked ? -1 : undefined}
+          aria-disabled={heroSelectionLocked || undefined}
+          className={`group/link inline-flex shrink-0 items-center gap-1 text-xs font-medium text-stone-400 transition ${
+            heroSelectionLocked ? 'pointer-events-none opacity-45' : 'hover:text-amber-300'
+          }`}
+        >
+          Details
+          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/link:translate-x-0.5" />
+        </Link>
+      </div>
+
+      {/* Main body: cover + metadata + inset metric tiles */}
+      <div className="relative z-10 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3.5 sm:grid-rows-[auto_auto_auto] sm:gap-x-5">
         {/* Cover */}
         <div
-          className={`group/cover theme-cover-shadow relative isolate h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-stone-950 transition [-webkit-touch-callout:none] select-none sm:row-span-3 sm:h-44 sm:w-44 sm:self-center ${
+          className={`group/cover theme-cover-shadow relative isolate h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-stone-950 transition [-webkit-touch-callout:none] select-none sm:row-span-3 sm:h-40 sm:w-40 sm:self-center ${
             isSelected
               ? 'ring-2 ring-amber-400'
-              : 'ring-1 ring-stone-700/60 hover:ring-amber-400/50'
+              : 'ring-1 ring-stone-800/80 hover:ring-amber-400/50'
           }`}
         >
           <Link
@@ -245,14 +283,12 @@ export function HomeHeroSection({
           <SeriesSequenceBadge sequence={heroSequence} />
         </div>
 
-        {/* Header details (beside cover on mobile & desktop) */}
-        <div className="min-w-0 space-y-1.5 self-center sm:col-start-2">
+        {/* Title, author, series */}
+        <div className="min-w-0 space-y-1 self-center sm:col-start-2">
           {heroLastPlayed && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-              <span className="text-stone-400">
-                Last played {formatRelativeTime(heroLastPlayed)}
-              </span>
-            </div>
+            <p className="text-[11px] text-stone-500 sm:hidden">
+              Last played {formatRelativeTime(heroLastPlayed)}
+            </p>
           )}
 
           <Link
@@ -267,26 +303,26 @@ export function HomeHeroSection({
             onClick={handleHeroLinkClick}
             className="block"
           >
-            <h2 className="line-clamp-2 text-lg font-bold leading-snug tracking-tight text-stone-50 transition hover:text-amber-300 sm:text-2xl">
+            <h2 className="line-clamp-2 text-lg font-bold leading-snug tracking-tight text-stone-50 transition hover:text-amber-300 sm:text-xl">
               {heroBook.title}
             </h2>
           </Link>
 
-          <div className="flex flex-col items-start gap-1.5 text-sm leading-snug text-stone-300 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1.5">
+          <div className="flex flex-col items-start gap-1 text-xs leading-snug text-stone-400 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1 sm:text-sm">
             {heroPrimaryAuthor ? (
               <Link
                 to={paths.authorDetail(heroPrimaryAuthor.id)}
                 onClick={handleHeroLinkClick}
                 tabIndex={heroSelectionLocked ? -1 : undefined}
                 aria-disabled={heroSelectionLocked || undefined}
-                className={`max-w-full truncate transition ${
+                className={`max-w-full truncate text-stone-300 transition ${
                   heroSelectionLocked ? 'pointer-events-none opacity-60' : 'hover:text-amber-300'
                 }`}
               >
                 {heroBook.author ?? heroPrimaryAuthor.name}
               </Link>
             ) : heroBook.author ? (
-              <span className="max-w-full truncate">{heroBook.author}</span>
+              <span className="max-w-full truncate text-stone-300">{heroBook.author}</span>
             ) : null}
 
             {heroPrimarySeries && (
@@ -297,7 +333,7 @@ export function HomeHeroSection({
                   onClick={handleHeroLinkClick}
                   tabIndex={heroSelectionLocked ? -1 : undefined}
                   aria-disabled={heroSelectionLocked || undefined}
-                  className={`inline-flex max-w-full items-center gap-1 truncate rounded-md bg-stone-800/80 px-2 py-0.5 text-xs font-medium text-stone-300 ring-1 ring-stone-700/70 transition ${
+                  className={`inline-flex max-w-full items-center gap-1 truncate rounded-md border border-stone-800/80 bg-stone-950/60 px-2 py-0.5 text-xs font-medium text-stone-300 transition ${
                     heroSelectionLocked
                       ? 'pointer-events-none opacity-60'
                       : 'hover:border-amber-500/40 hover:text-amber-300'
@@ -315,79 +351,70 @@ export function HomeHeroSection({
           </div>
         </div>
 
-        {/* Progress bar + remaining time */}
-        <div className="col-span-2 space-y-1.5 sm:col-span-1 sm:col-start-2">
-          <div className="h-2 w-full overflow-hidden rounded-full bg-stone-800/90">
+        {/* Inset metric tiles + sleek progress bar (Listening Pulse style) */}
+        <div className="col-span-2 space-y-2 sm:col-span-1 sm:col-start-2">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                Progress
+              </p>
+              <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-stone-100">
+                {heroMetrics.pct}%
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                Listened
+              </p>
+              <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-stone-100">
+                {formatDuration(heroMetrics.posSec)}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                Remaining
+              </p>
+              <p className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate text-sm font-bold tabular-nums text-amber-300">
+                <Clock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span className="truncate">
+                  {heroMetrics.remainingSec > 0 ? formatDuration(heroMetrics.remainingSec) : '0m'}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800/80">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300 transition-all duration-300"
+              className="h-full rounded-full bg-amber-400 transition-all duration-300"
               style={{ width: `${heroMetrics.pct}%` }}
             />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="tabular-nums text-stone-400">
-              {heroMetrics.pct}% complete
-              {heroMetrics.durationSec > 0 && (
-                <>
-                  {' '}
-                  · {formatDuration(heroMetrics.posSec)} / {formatDuration(heroMetrics.durationSec)}
-                </>
-              )}
-            </span>
-            {heroMetrics.remainingSec > 0 && (
-              <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-amber-300">
-                <Clock className="h-3.5 w-3.5" />
-                {formatDuration(heroMetrics.remainingSec)} left
-              </span>
-            )}
           </div>
         </div>
 
         {/* Primary CTA row */}
-        <div className="col-span-2 flex flex-wrap items-center gap-2.5 pt-0.5 sm:col-span-1 sm:col-start-2">
+        <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:col-start-2">
           <button
             type="button"
             disabled={heroSelectionLocked}
             onClick={() => onQuickPlay(heroBook)}
-            className={`inline-flex h-11 items-center gap-2 rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 sm:h-12 ${
+            className={`inline-flex h-10 items-center gap-2 rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 ${
               heroSelectionLocked ? 'pointer-events-none opacity-45' : ''
             }`}
           >
             {heroIsPlaying ? (
               <>
-                <Pause className="h-[18px] w-[18px] fill-current" />
+                <Pause className="h-4 w-4 fill-current" />
                 Pause
               </>
             ) : (
               <>
-                <Play className="h-[18px] w-[18px] fill-current" />
+                <Play className="h-4 w-4 fill-current" />
                 Resume
               </>
             )}
           </button>
-
-          <Link
-            to={`/books/${heroBook.id}`}
-            state={{ bookSummary: heroBook }}
-            onPointerDown={() => {
-              if (!heroSelectionLocked) prefetchBookDetail(heroBook.id);
-            }}
-            onFocus={() => {
-              if (!heroSelectionLocked) prefetchBookDetail(heroBook.id);
-            }}
-            onClick={handleHeroLinkClick}
-            tabIndex={heroSelectionLocked ? -1 : undefined}
-            aria-disabled={heroSelectionLocked || undefined}
-            title="Details"
-            aria-label="Details"
-            className={`m3-btn-morph inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-full bg-stone-900/90 text-sm font-medium text-stone-200 sm:h-12 sm:w-auto sm:px-5 ${
-              heroSelectionLocked
-                ? 'pointer-events-none opacity-45'
-                : 'hover:bg-stone-800 hover:text-stone-50'
-            }`}
-          >
-            <BookOpen className="h-[18px] w-[18px] text-stone-400" />
-            <span className="hidden sm:inline">Details</span>
-          </Link>
 
           {unreadCount > 0 && (
             <button
@@ -395,14 +422,14 @@ export function HomeHeroSection({
               disabled={heroSelectionLocked}
               onClick={onSurpriseMe}
               title="Open a random unread audiobook"
-              className={`m3-btn-morph ml-auto inline-flex h-11 items-center gap-1.5 rounded-full bg-stone-900/80 px-4 text-xs font-medium text-stone-300 sm:h-12 ${
+              className={`ml-auto inline-flex h-10 items-center gap-1.5 rounded-full border border-stone-800/80 bg-stone-950/60 px-3.5 text-xs font-medium text-stone-300 transition ${
                 heroSelectionLocked
                   ? 'pointer-events-none opacity-45'
-                  : 'hover:bg-stone-800 hover:text-amber-300'
+                  : 'hover:border-amber-500/40 hover:text-amber-300'
               }`}
             >
-              <Shuffle className="h-4 w-4" />
-              <span className="hidden sm:inline">Surprise Me</span>
+              <Shuffle className="h-3.5 w-3.5" />
+              <span>Surprise Me</span>
             </button>
           )}
         </div>

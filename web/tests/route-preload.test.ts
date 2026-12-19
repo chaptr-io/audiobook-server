@@ -12,6 +12,7 @@ import {
 
 function createCountingTargets() {
   const counts: Record<keyof RoutePreloadTargets, number> = {
+    home: 0,
     library: 0,
     authors: 0,
     browseViews: 0,
@@ -31,6 +32,7 @@ function createCountingTargets() {
     });
 
   const targets: RoutePreloadTargets = {
+    home: make('home'),
     library: make('library'),
     authors: make('authors'),
     browseViews: make('browseViews'),
@@ -104,12 +106,13 @@ describe('createMemoizedLoader', () => {
 });
 
 describe('createRoutePreloader', () => {
-  it('preloads matching chunks by nav key and leaves home as a no-op', () => {
+  it('preloads matching chunks by nav key including lazy-loaded home', () => {
     const { counts, targets } = createCountingTargets();
     const { preloadNavRoute } = createRoutePreloader(targets);
 
     preloadNavRoute('home');
-    expect(Object.values(counts).every((c) => c === 0)).toBe(true);
+    preloadNavRoute('home');
+    expect(counts.home).toBe(1);
 
     preloadNavRoute('library');
     preloadNavRoute('library');

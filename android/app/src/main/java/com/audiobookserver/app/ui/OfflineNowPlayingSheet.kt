@@ -304,9 +304,12 @@ fun OfflineNowPlayingSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val a = PlayerSheetVisuals.scrimAlpha(motionState.progress)
-                    if (a > 0f) {
-                        drawRect(Color.Black.copy(alpha = a))
+                    val p = motionState.progress
+                    if (p < 0.999f) {
+                        val a = PlayerSheetVisuals.scrimAlpha(p)
+                        if (a > 0f) {
+                            drawRect(Color.Black.copy(alpha = a))
+                        }
                     }
                 },
         )

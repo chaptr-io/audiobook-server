@@ -163,7 +163,6 @@ declare global {
     __onAudiobookNativeState?: (snapshot: NativePlayerStateSnapshot) => void;
     __onAudiobookNativeRefreshResult?: (requestId: string, ok: boolean, status?: string) => void;
     __onAudiobookNativeAuthExpired?: () => void;
-    // COMPAT(android < 1.15.9): older APKs push full download snapshots on every 400ms tick.
     __onAudiobookNativeDownloads?: (snapshot: NativeDownloadsSnapshot) => void;
     __onAudiobookNativeDownloadProgress?: (update: NativeDownloadProgressUpdate) => void;
     __onAudiobookNativeExpandPlayer?: (payload?: { bookId?: string | null }) => void;

@@ -43,6 +43,7 @@ import {
   type BookChapterSnapshot,
   type BookHistoryChange,
   chaptersSnapshotsEqual,
+  getBookHistoryEnabled,
   recordBookDiff,
   recordBookHistory,
 } from '../book-history';
@@ -262,6 +263,7 @@ export async function runScanSingleLibrary(
   }
 
   try {
+    const bookHistoryEnabled = getBookHistoryEnabled(deps.db);
     const existingBooks = deps.db.select().from(books).where(eq(books.libraryId, library.id)).all();
     const existingBookIds = existingBooks.map((b) => b.id);
     const existingTracks = queryInChunks(existingBookIds, (chunk) =>
@@ -1581,6 +1583,10 @@ export async function runScanSingleLibrary(
           changes: addChanges,
           scanRunId: runId,
           recordIfEmpty: true,
+          historyEnabled: bookHistoryEnabled,
+          bookMeta: addedBook
+            ? { title: addedBook.title, author: addedBook.author, libraryId: addedBook.libraryId }
+            : undefined,
         });
       } else if (beforeBook && anyChanged) {
         const afterBook = deps.db.select().from(books).where(eq(books.id, bookId)).get();
@@ -1625,6 +1631,7 @@ export async function runScanSingleLibrary(
             scanRunId: runId,
             recordIfEmpty: true,
             extraChanges,
+            historyEnabled: bookHistoryEnabled,
           });
         }
       }
@@ -1816,6 +1823,18 @@ export async function runScanSingleLibrary(
             })
             .run();
           markedMissingBooks.push(b);
+          if (bookHistoryEnabled) {
+            recordBookDiff(deps.db, {
+              before: b,
+              after: { ...b, missingAt: nowIso, updatedAt: nowIso },
+              action: 'scan_missing',
+              source: 'scanner',
+              scanRunId: runId,
+              recordIfEmpty: true,
+              historyEnabled: true,
+              emitEvent: false,
+            });
+          }
           booksMissing++;
         }
       }
@@ -1824,18 +1843,8 @@ export async function runScanSingleLibrary(
       }
     });
     markMissingTx();
-    for (const b of markedMissingBooks) {
-      const afterMissing = deps.db.select().from(books).where(eq(books.id, b.id)).get();
-      if (afterMissing) {
-        recordBookDiff(deps.db, {
-          before: b,
-          after: afterMissing,
-          action: 'scan_missing',
-          source: 'scanner',
-          scanRunId: runId,
-          recordIfEmpty: true,
-        });
-      }
+    if (markedMissingBooks.length > 0 && bookHistoryEnabled) {
+      deps.events?.emitActivityLogged();
     }
 
     return {

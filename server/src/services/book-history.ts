@@ -2,6 +2,7 @@ import { count, countDistinct, desc, eq } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import { type Book, type BookHistoryRow, bookHistory, books } from '../db/schema';
 import { getBookHistoryEnabled } from '../lib/app-settings';
+export { getBookHistoryEnabled };
 import { generateId } from '../lib/crypto';
 import { parseStringListJson } from '../lib/metadata-utils';
 import { recordActivity } from './activity-log';
@@ -480,13 +481,16 @@ export interface RecordBookHistoryParams {
   scanRunId?: string | null;
   recordIfEmpty?: boolean;
   createdAt?: string;
+  historyEnabled?: boolean;
+  emitEvent?: boolean;
+  bookMeta?: { title: string; author: string | null; libraryId: string | null };
 }
 
 export function recordBookHistory(
   db: AppDatabase,
   params: RecordBookHistoryParams
 ): BookHistoryRow | null {
-  if (!getBookHistoryEnabled(db)) {
+  if (!(params.historyEnabled ?? getBookHistoryEnabled(db))) {
     return null;
   }
 
@@ -510,11 +514,13 @@ export function recordBookHistory(
 
   db.insert(bookHistory).values(row).run();
 
-  const bookRow = db
-    .select({ title: books.title, author: books.author, libraryId: books.libraryId })
-    .from(books)
-    .where(eq(books.id, params.bookId))
-    .get();
+  const bookRow =
+    params.bookMeta ??
+    db
+      .select({ title: books.title, author: books.author, libraryId: books.libraryId })
+      .from(books)
+      .where(eq(books.id, params.bookId))
+      .get();
   const bookTitle = bookRow?.title ?? null;
   recordActivity(db, {
     category: params.action === 'convert' ? 'convert' : 'book',
@@ -535,6 +541,7 @@ export function recordBookHistory(
       changes,
     },
     createdAt: row.createdAt,
+    emitEvent: params.emitEvent,
   });
 
   return row;
@@ -552,9 +559,11 @@ export function recordBookDiff(
     scanRunId?: string | null;
     recordIfEmpty?: boolean;
     extraChanges?: BookHistoryChange[];
+    historyEnabled?: boolean;
+    emitEvent?: boolean;
   }
 ): BookHistoryRow | null {
-  if (!getBookHistoryEnabled(db)) {
+  if (!(params.historyEnabled ?? getBookHistoryEnabled(db))) {
     return null;
   }
 
@@ -571,6 +580,13 @@ export function recordBookDiff(
     actor: params.actor,
     scanRunId: params.scanRunId,
     recordIfEmpty: params.recordIfEmpty,
+    historyEnabled: true,
+    emitEvent: params.emitEvent,
+    bookMeta: {
+      title: params.after.title,
+      author: params.after.author,
+      libraryId: params.after.libraryId,
+    },
   });
 }
 

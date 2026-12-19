@@ -41,6 +41,7 @@ export function createMemoizedLoader<T>(
   };
 }
 
+export const loadHomePage = createMemoizedLoader(() => import('../pages/HomePage'));
 export const loadBrowseViews = createMemoizedLoader(
   () => import('../components/library/BrowseViews')
 );
@@ -64,6 +65,7 @@ export const loadAddSeriesPage = createMemoizedLoader(() => import('../pages/Add
 export const loadStatsPage = createMemoizedLoader(() => import('../pages/StatsPage'));
 
 export interface RoutePreloadTargets {
+  home?: () => Promise<unknown>;
   library: () => Promise<unknown>;
   authors: () => Promise<unknown>;
   browseViews: () => Promise<unknown>;
@@ -77,6 +79,7 @@ export interface RoutePreloadTargets {
 }
 
 const DEFAULT_PRELOAD_TARGETS: RoutePreloadTargets = {
+  home: loadHomePage,
   library: loadLibraryPage,
   authors: loadAuthorsPage,
   browseViews: loadBrowseViews,
@@ -105,6 +108,7 @@ export function createRoutePreloader(targets: RoutePreloadTargets = DEFAULT_PREL
   const preloadNavRoute = (key: NavPageKey): void => {
     switch (key) {
       case 'home':
+        if (targets.home) safeCall(targets.home);
         return;
       case 'library':
         safeCall(targets.library);
