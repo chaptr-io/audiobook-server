@@ -1,3 +1,4 @@
+import { FilterOptionList } from './FilterOptionList';
 import {
   ArrowDown,
   ArrowUp,
@@ -1493,125 +1494,35 @@ export function LibraryFilterPopover({
               )}
 
               {activeCategory === 'rating' && ratingOptions && onSelectRating && (
-                <div className="py-1">
-                  {ratingOptions.map((item) => {
-                    const isSelected = selectedRating === item.value;
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => {
-                          onSelectRating(isSelected ? null : item.value);
-                          setOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                          isSelected
-                            ? 'bg-amber-500/12 font-medium text-amber-300'
-                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5">
-                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                          </span>
-                          <span>{item.label}</span>
-                        </span>
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                            isSelected
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : item.count > 0
-                                ? 'bg-stone-800 text-stone-300'
-                                : 'bg-stone-900 text-stone-600'
-                          }`}
-                        >
-                          {item.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <FilterOptionList
+                  options={ratingOptions}
+                  selectedValue={selectedRating}
+                  onSelect={(value, isSelected) => {
+                    onSelectRating(isSelected ? null : value);
+                    setOpen(false);
+                  }}
+                />
               )}
 
               {activeCategory === 'type' && typeOptions && onSelectType && (
-                <div className="py-1">
-                  {typeOptions.map((item) => {
-                    const isSelected = selectedType === item.value;
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => {
-                          onSelectType(isSelected ? 'all' : item.value);
-                          setOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                          isSelected
-                            ? 'bg-amber-500/12 font-medium text-amber-300'
-                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5">
-                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                          </span>
-                          <span>{item.label}</span>
-                        </span>
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                            isSelected
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : item.count > 0
-                                ? 'bg-stone-800 text-stone-300'
-                                : 'bg-stone-900 text-stone-600'
-                          }`}
-                        >
-                          {item.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <FilterOptionList
+                  options={typeOptions}
+                  selectedValue={selectedType === 'all' ? null : selectedType}
+                  onSelect={(value, isSelected) => {
+                    onSelectType(isSelected ? 'all' : value);
+                    setOpen(false);
+                  }}
+                />
               )}
               {activeCategory === 'status' && statusOptions && onSelectStatus && (
-                <div className="py-1">
-                  {statusOptions.map((item) => {
-                    const isSelected = selectedStatus === item.value;
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => {
-                          onSelectStatus(isSelected ? 'all' : item.value);
-                          setOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                          isSelected
-                            ? 'bg-amber-500/12 font-medium text-amber-300'
-                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5">
-                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                          </span>
-                          <span>{item.label}</span>
-                        </span>
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                            isSelected
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : item.count > 0
-                                ? 'bg-stone-800 text-stone-300'
-                                : 'bg-stone-900 text-stone-600'
-                          }`}
-                        >
-                          {item.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <FilterOptionList
+                  options={statusOptions}
+                  selectedValue={selectedStatus === 'all' ? null : selectedStatus}
+                  onSelect={(value, isSelected) => {
+                    onSelectStatus(isSelected ? 'all' : value);
+                    setOpen(false);
+                  }}
+                />
               )}
               {activeCategory === 'author' &&
                 renderValueList(authors, selectedAuthor, onSelectAuthor, 'No matching authors.')}
@@ -1627,84 +1538,24 @@ export function LibraryFilterPopover({
                   'No matching narrators.'
                 )}
               {activeCategory === 'match' && (
-                <div className="py-1">
-                  {matchOptions.map((item) => {
-                    const isSelected = selectedMatch === item.value;
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => {
-                          onSelectMatch(isSelected ? null : item.value);
-                          setOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                          isSelected
-                            ? 'bg-amber-500/12 font-medium text-amber-300'
-                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5">
-                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                          </span>
-                          <span>{item.label}</span>
-                        </span>
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                            isSelected
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : item.count > 0
-                                ? 'bg-stone-800 text-stone-300'
-                                : 'bg-stone-900 text-stone-600'
-                          }`}
-                        >
-                          {item.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <FilterOptionList
+                  options={matchOptions}
+                  selectedValue={selectedMatch}
+                  onSelect={(value, isSelected) => {
+                    onSelectMatch(isSelected ? null : value);
+                    setOpen(false);
+                  }}
+                />
               )}
               {activeCategory === 'organization' && (
-                <div className="py-1">
-                  {organizationOptions.map((item) => {
-                    const isSelected = selectedOrganization === item.value;
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => {
-                          onSelectOrganization(isSelected ? null : item.value);
-                          setOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                          isSelected
-                            ? 'bg-amber-500/12 font-medium text-amber-300'
-                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5">
-                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                          </span>
-                          <span>{item.label}</span>
-                        </span>
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                            isSelected
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : item.count > 0
-                                ? 'bg-stone-800 text-stone-300'
-                                : 'bg-stone-900 text-stone-600'
-                          }`}
-                        >
-                          {item.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <FilterOptionList
+                  options={organizationOptions}
+                  selectedValue={selectedOrganization}
+                  onSelect={(value, isSelected) => {
+                    onSelectOrganization(isSelected ? null : value);
+                    setOpen(false);
+                  }}
+                />
               )}
               {activeCategory === 'fileMetadata' &&
                 (() => {
@@ -1713,44 +1564,14 @@ export function LibraryFilterPopover({
                   const totalBooksCount = fileMetadataOptions.reduce((sum, o) => sum + o.count, 0);
                   return (
                     <div>
-                      <div className="py-1">
-                        {fileMetadataOptions.map((item) => {
-                          const isSelected = selectedFileMetadata === item.value;
-                          return (
-                            <button
-                              key={item.value}
-                              type="button"
-                              onClick={() => {
-                                onSelectFileMetadata(isSelected ? null : item.value);
-                                setOpen(false);
-                              }}
-                              className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                                isSelected
-                                  ? 'bg-amber-500/12 font-medium text-amber-300'
-                                  : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                              }`}
-                            >
-                              <span className="flex items-center gap-1.5">
-                                <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                                  {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                                </span>
-                                <span>{item.label}</span>
-                              </span>
-                              <span
-                                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                                  isSelected
-                                    ? 'bg-amber-500/20 text-amber-300'
-                                    : item.count > 0
-                                      ? 'bg-stone-800 text-stone-300'
-                                      : 'bg-stone-900 text-stone-600'
-                                }`}
-                              >
-                                {item.count}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <FilterOptionList
+                        options={fileMetadataOptions}
+                        selectedValue={selectedFileMetadata}
+                        onSelect={(value, isSelected) => {
+                          onSelectFileMetadata(isSelected ? null : value);
+                          setOpen(false);
+                        }}
+                      />
                       {onCheckFileMetadata && totalBooksCount > 0 && (
                         <div className="space-y-1.5 border-t border-stone-800/80 bg-stone-950/40 p-2.5">
                           {uncheckedCount > 0 && (
@@ -1850,44 +1671,14 @@ export function LibraryFilterPopover({
                 </div>
               )}
               {activeCategory === 'issue' && (
-                <div className="py-1">
-                  {issues.map((item) => {
-                    const isSelected = selectedIssue === item.value;
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => {
-                          onSelectIssue(isSelected ? null : item.value);
-                          setOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                          isSelected
-                            ? 'bg-amber-500/12 font-medium text-amber-300'
-                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5">
-                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                          </span>
-                          <span>{item.label}</span>
-                        </span>
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                            isSelected
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : item.count > 0
-                                ? 'bg-stone-800 text-stone-300'
-                                : 'bg-stone-900 text-stone-600'
-                          }`}
-                        >
-                          {item.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <FilterOptionList
+                  options={issues}
+                  selectedValue={selectedIssue}
+                  onSelect={(value, isSelected) => {
+                    onSelectIssue(isSelected ? null : value);
+                    setOpen(false);
+                  }}
+                />
               )}
             </>
           )}
