@@ -1378,12 +1378,12 @@ export function createBookRoutes(deps: AppDependencies) {
     return c.json({ versions }, 200);
   });
 
-  router.post('/:id/versions/:versionId/promote', requireAdmin, (c) => {
+  router.post('/:id/versions/:versionId/promote', requireAdmin, async (c) => {
     const auth = c.get('auth');
     const id = c.req.param('id');
     const versionId = c.req.param('versionId');
     try {
-      const version = promoteVersionToPrimary(deps.db, id, versionId, {
+      const version = await promoteVersionToPrimary(deps.db, id, versionId, {
         userId: auth.userId,
         username: auth.username,
       });
@@ -1393,12 +1393,12 @@ export function createBookRoutes(deps: AppDependencies) {
     }
   });
 
-  router.delete('/:id/versions/:versionId', requireAdmin, (c) => {
+  router.delete('/:id/versions/:versionId', requireAdmin, async (c) => {
     const auth = c.get('auth');
     const id = c.req.param('id');
     const versionId = c.req.param('versionId');
     try {
-      const version = trashBookVersion(deps.db, id, versionId, {
+      const version = await trashBookVersion(deps.db, id, versionId, {
         userId: auth.userId,
         username: auth.username,
       });
@@ -1408,12 +1408,12 @@ export function createBookRoutes(deps: AppDependencies) {
     }
   });
 
-  router.post('/:id/versions/:versionId/restore', requireAdmin, (c) => {
+  router.post('/:id/versions/:versionId/restore', requireAdmin, async (c) => {
     const auth = c.get('auth');
     const id = c.req.param('id');
     const versionId = c.req.param('versionId');
     try {
-      const version = restoreBookVersion(deps.db, id, versionId, {
+      const version = await restoreBookVersion(deps.db, id, versionId, {
         userId: auth.userId,
         username: auth.username,
       });

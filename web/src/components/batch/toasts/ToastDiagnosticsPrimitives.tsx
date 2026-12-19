@@ -4,7 +4,7 @@ import { formatClock } from '../../../lib/format';
 import type { BatchConvertTelemetry } from '../../../types/api';
 
 export function getToastCardClassName(): string {
-  return 'overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95';
+  return 'shrink-0 overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95';
 }
 
 export function formatDurationMs(ms: number): string {

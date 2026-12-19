@@ -38,6 +38,7 @@ function hydrateMissingBook(
     seriesName: entry.seriesName,
     authorId: entry.authorId,
     authorName: entry.authorName,
+    trackedBookId: entry.trackedBookId ?? null,
     subtitle: entry.book.subtitle ?? null,
     narrators: entry.book.narrators ?? [],
   };

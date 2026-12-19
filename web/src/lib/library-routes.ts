@@ -49,6 +49,10 @@ export function libraryPaths(libraryId: string | null | undefined) {
       books: '/library',
       series: '/library?type=series',
       seriesWithParams: (params?: Record<string, string>) => buildSeriesUrl('/library', params),
+      addNew: '/add',
+      addBook: '/add?tab=books',
+      addSeries: '/add?tab=series',
+      trackedBookDetail: (id: string) => `/tracked-books/${id}`,
       seriesDetail: (id: string) => `/series/${id}`,
       authors: '/authors',
       authorDetail: (id: string) => `/authors/${id}`,
@@ -64,6 +68,10 @@ export function libraryPaths(libraryId: string | null | undefined) {
     books: `${base}/books`,
     series: `${base}/books?type=series`,
     seriesWithParams: (params?: Record<string, string>) => buildSeriesUrl(`${base}/books`, params),
+    addNew: `${base}/add`,
+    addBook: `${base}/add?tab=books`,
+    addSeries: `${base}/add?tab=series`,
+    trackedBookDetail: (id: string) => `/tracked-books/${id}`,
     seriesDetail: (id: string) => `${base}/series/${id}`,
     authors: `${base}/authors`,
     authorDetail: (id: string) => `${base}/authors/${id}`,
@@ -145,8 +153,11 @@ export function getActiveNavKey(
     normalized === '/library' ||
     normalized === '/books' ||
     normalized.startsWith('/books/') ||
+    normalized.startsWith('/tracked-books/') ||
     normalized === '/series' ||
-    normalized.startsWith('/series/')
+    normalized.startsWith('/series/') ||
+    normalized === '/add' ||
+    /^\/library\/[^/]+\/add$/.test(normalized)
   ) {
     return 'library';
   }

@@ -66,9 +66,10 @@ describe('ToastDiagnosticsPrimitives helpers', () => {
     expect(prevYearFormatted!.full).toBe(`Started ${prevYearDate.toLocaleString()}`);
   });
 
-  it('omits nested backdrop-blur and popover shadow on tray toast cards', () => {
+  it('keeps tray cards non-shrinking and omits nested backdrop-blur and popover shadow', () => {
     const cardClass = getToastCardClassName();
 
+    expect(cardClass).toContain('shrink-0');
     expect(cardClass).not.toContain('backdrop-blur-xl');
     expect(cardClass).not.toContain('theme-popover-shadow');
   });

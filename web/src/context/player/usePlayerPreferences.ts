@@ -18,11 +18,20 @@ import {
   normalizeEqPreset,
 } from '../../lib/audio-eq';
 import { type CoverAmbientPalette, extractCoverPaletteFromUrl } from '../../lib/cover-palette';
-import { normalizeCustomSearchLinks, writeStoredCustomSearchLinks } from '../../lib/external-links';
+import {
+  normalizeCustomSearchLinks,
+  normalizeSearchLinksLayout,
+  writeStoredCustomSearchLinks,
+  writeStoredSearchLinksLayout,
+} from '../../lib/external-links';
 import { getNativeBridge, isNativeAndroid } from '../../lib/native-bridge';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import { clampSmartRewindMaxSec } from '../../lib/smart-rewind';
-import { normalizeThemeStyle } from '../../lib/theme-style';
+import {
+  BORDER_PRESET_STRENGTH,
+  normalizeThemeStyle,
+  SHADOW_PRESET_STRENGTH,
+} from '../../lib/theme-style';
 import {
   applyVisualTheme,
   normalizeFavoriteVisualThemes,
@@ -433,10 +442,24 @@ export function usePlayerPreferences({
         sanitizedPatch.themeStyle = normalizeThemeStyle({
           ...prefsRef.current.themeStyle,
           ...patch.themeStyle,
+          ...(patch.themeStyle.borders !== undefined &&
+          patch.themeStyle.borderStrength === undefined
+            ? { borderStrength: BORDER_PRESET_STRENGTH[patch.themeStyle.borders] }
+            : {}),
+          ...(patch.themeStyle.shadows !== undefined &&
+          patch.themeStyle.shadowStrength === undefined
+            ? { shadowStrength: SHADOW_PRESET_STRENGTH[patch.themeStyle.shadows] }
+            : {}),
         });
       }
       if (patch.customSearchLinks !== undefined) {
         sanitizedPatch.customSearchLinks = normalizeCustomSearchLinks(patch.customSearchLinks);
+      }
+      if (patch.searchLinksLayout !== undefined) {
+        sanitizedPatch.searchLinksLayout =
+          patch.searchLinksLayout === null
+            ? null
+            : normalizeSearchLinksLayout(patch.searchLinksLayout);
       }
       if (patch.searchAllLibraries !== undefined) {
         sanitizedPatch.searchAllLibraries = Boolean(patch.searchAllLibraries);
@@ -539,6 +562,10 @@ export function usePlayerPreferences({
   useEffect(() => {
     writeStoredCustomSearchLinks(prefs.customSearchLinks);
   }, [prefs.customSearchLinks]);
+
+  useEffect(() => {
+    writeStoredSearchLinksLayout(prefs.searchLinksLayout);
+  }, [prefs.searchLinksLayout]);
 
   useEffect(() => {
     writeStoredFavoriteVisualThemes(prefs.favoriteThemes);

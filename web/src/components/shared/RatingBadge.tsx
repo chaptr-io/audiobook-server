@@ -14,6 +14,10 @@ export interface RatingBadgeProps {
   showSource?: boolean;
   /** Optional suffix after the score (e.g. "avg (5 books)"). */
   suffix?: string;
+  /** Render the parenthesized count after `suffix` instead of immediately after the score. */
+  countAfterSuffix?: boolean;
+  /** Optional singular/plural unit label rendered inside the parentheses and tooltip (e.g. ['review', 'reviews']). */
+  countUnit?: readonly [singular: string, plural: string];
   className?: string;
 }
 
@@ -24,6 +28,8 @@ export function RatingBadge({
   compact = false,
   showSource = false,
   suffix,
+  countAfterSuffix = false,
+  countUnit,
   className = '',
 }: RatingBadgeProps) {
   if (typeof rating !== 'number' || !Number.isFinite(rating) || rating <= 0) {
@@ -31,19 +37,39 @@ export function RatingBadge({
   }
 
   const formattedScore = rating.toFixed(1);
-  const formattedCount =
+  const validRatingCount =
     typeof ratingCount === 'number' && Number.isFinite(ratingCount) && ratingCount > 0
-      ? formatRatingCount(ratingCount)
+      ? ratingCount
+      : null;
+  const formattedCount = validRatingCount !== null ? formatRatingCount(validRatingCount) : null;
+  const countUnitLabel =
+    validRatingCount !== null && countUnit
+      ? validRatingCount === 1
+        ? countUnit[0]
+        : countUnit[1]
+      : null;
+  const countDisplay =
+    formattedCount !== null
+      ? countUnitLabel
+        ? `(${formattedCount} ${countUnitLabel})`
+        : `(${formattedCount})`
       : null;
   const sourceLabel = ratingSource ? formatMatchSourceLabel(ratingSource) : null;
 
   const titleParts = [`${rating.toFixed(2).replace(/0$/, '')} / 5`];
-  if (typeof ratingCount === 'number' && ratingCount > 0) {
-    titleParts.push(`${ratingCount.toLocaleString()} ratings`);
+  if (validRatingCount !== null) {
+    titleParts.push(`${validRatingCount.toLocaleString()} ${countUnitLabel ?? 'ratings'}`);
   }
   if (sourceLabel) {
     titleParts.push(sourceLabel);
   }
+
+  const countNode = countDisplay ? (
+    <span className={compact ? 'text-stone-400' : 'text-xs text-stone-400'}>{countDisplay}</span>
+  ) : null;
+  const suffixNode = suffix ? (
+    <span className={compact ? 'text-stone-400' : 'text-xs text-stone-400'}>{suffix}</span>
+  ) : null;
 
   return (
     <span
@@ -57,13 +83,16 @@ export function RatingBadge({
         aria-hidden="true"
       />
       <span className="font-semibold text-stone-100">{formattedScore}</span>
-      {formattedCount && (
-        <span className={compact ? 'text-stone-400' : 'text-xs text-stone-400'}>
-          ({formattedCount})
-        </span>
-      )}
-      {suffix && (
-        <span className={compact ? 'text-stone-400' : 'text-xs text-stone-400'}>{suffix}</span>
+      {countAfterSuffix ? (
+        <>
+          {suffixNode}
+          {countNode}
+        </>
+      ) : (
+        <>
+          {countNode}
+          {suffixNode}
+        </>
       )}
       {showSource && sourceLabel && <span className="text-xs text-stone-400">· {sourceLabel}</span>}
     </span>

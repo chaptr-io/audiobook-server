@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  buildAllLibrariesReleaseInputs,
   buildReleaseWindowEntries,
   groupReleaseEntriesBySeries,
   loadReleaseViewSettings,
@@ -63,7 +64,6 @@ describe('buildReleaseWindowEntries', () => {
           },
         },
       ],
-      authorMissing: [],
       pastDays: 30,
       futureDays: 90,
       sourceFilter: 'missing',
@@ -107,7 +107,6 @@ describe('buildReleaseWindowEntries', () => {
           },
         },
       ],
-      authorMissing: [],
       pastDays: 30,
       futureDays: 90,
       sourceFilter: 'missing',
@@ -121,7 +120,7 @@ describe('buildReleaseWindowEntries', () => {
     expect(res.recent[0]?.kind === 'missing' && res.recent[0].isUnmonitored).toBe(true);
   });
 
-  it('propagates libraryNames for owned, series-missing, and author-missing entries', () => {
+  it('propagates libraryNames for owned, series-missing, and tracked book entries', () => {
     const res = buildReleaseWindowEntries({
       books: [
         {
@@ -164,39 +163,38 @@ describe('buildReleaseWindowEntries', () => {
           },
         },
       ],
-      authorMissing: [
+      trackedBooks: [
         {
-          authorId: 'a2',
-          authorName: 'John Smith',
-          authorHref: '/authors/a2',
-          libraryNames: ['Fantasy'],
-          entry: {
-            key: 'asin:B003',
-            seriesName: null,
-            missing: {
-              key: 'asin:B003',
-              source: 'audible',
-              title: 'Author Upcoming Book',
-              sequence: null,
-              sequenceSort: null,
-              authorLabel: 'John Smith',
-              publishedYear: 2026,
-              publishedDate: '2026-07-10',
-              durationSec: 36000,
-              coverUrl: null,
-              asin: 'B003',
-              audibleUrl: 'https://www.audible.com/pd/B003',
-              audibleTld: 'com',
-              customSearchLinks: [],
-              isUpcoming: true,
-              isUnmonitored: false,
-            },
-          },
+          id: 'tb-1',
+          libraryId: 'lib-2',
+          title: 'Tracked Upcoming Book',
+          subtitle: null,
+          authors: ['John Smith'],
+          narrators: [],
+          seriesName: null,
+          seriesSequence: null,
+          existingSeriesId: null,
+          description: null,
+          publishedDate: '2026-07-10',
+          publishedYear: 2026,
+          durationSec: 36000,
+          coverUrl: null,
+          asin: 'B003',
+          isbn: null,
+          audibleUrl: 'https://www.audible.com/pd/B003',
+          region: 'us',
+          source: 'audible',
+          externalId: 'B003',
+          rating: null,
+          ratingCount: null,
+          isUpcoming: true,
+          createdAt: '2026-06-01T00:00:00.000Z',
+          updatedAt: '2026-06-01T00:00:00.000Z',
         },
       ],
       pastDays: 30,
       futureDays: 90,
-      libraryNamesById: { 'lib-1': 'Main Library' },
+      libraryNamesById: { 'lib-1': 'Main Library', 'lib-2': 'Fantasy' },
       todayIso,
     });
 
@@ -205,6 +203,71 @@ describe('buildReleaseWindowEntries', () => {
     expect(res.recent[1]?.libraryNames).toEqual(['Sci-Fi', 'LitRPG']);
     expect(res.upcoming).toHaveLength(1);
     expect(res.upcoming[0]?.libraryNames).toEqual(['Fantasy']);
+  });
+
+  it('buildAllLibrariesReleaseInputs ignores legacy cached authorMissing entries while preserving seriesMissing and libraryNames', () => {
+    const result = buildAllLibrariesReleaseInputs(
+      {
+        books: [],
+        seriesMissing: [
+          {
+            seriesId: 's1',
+            seriesName: 'Owned Series',
+            libraryIds: ['lib-1'],
+            items: [
+              {
+                asin: 'B0SER001',
+                title: 'Series Book 2',
+                subtitle: null,
+                authors: ['Jane Doe'],
+                narrators: [],
+                sequence: '2',
+                coverUrl: null,
+                publishedDate: '2026-06-10',
+                durationSec: 36000,
+                region: 'us',
+                audibleUrl: 'https://www.audible.com/pd/B0SER001',
+              },
+            ],
+          },
+        ],
+        authorMissing: [
+          {
+            authorId: 'a1',
+            authorName: 'Jane Doe',
+            libraryIds: ['lib-1'],
+            items: [
+              {
+                asin: 'B0AUTH001',
+                title: 'Unadded Author Book',
+                subtitle: null,
+                authors: ['Jane Doe'],
+                narrators: [],
+                sequence: '1',
+                seriesName: 'Unadded Series',
+                coverUrl: null,
+                publishedDate: '2026-06-12',
+                durationSec: 30000,
+                region: 'us',
+                audibleUrl: 'https://www.audible.com/pd/B0AUTH001',
+              },
+            ],
+          },
+        ],
+        libraryNames: { 'lib-1': 'Sci-Fi' },
+      },
+      {
+        libraryId: 'lib-1',
+        audibleRegion: 'us',
+        customSearchLinks: [],
+      }
+    );
+
+    expect(Object.keys(result)).toEqual(['seriesMissing']);
+    expect(result.seriesMissing).toHaveLength(1);
+    expect(result.seriesMissing[0]?.seriesName).toBe('Owned Series');
+    expect(result.seriesMissing[0]?.libraryNames).toEqual(['Sci-Fi']);
+    expect(result.seriesMissing[0]?.missing.asin).toBe('B0SER001');
   });
 });
 

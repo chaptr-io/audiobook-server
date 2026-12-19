@@ -60,6 +60,7 @@ export const loadLibraryPage = createMemoizedLoader(() => import('../pages/Libra
 export const loadSearchResultsPage = createMemoizedLoader(
   () => import('../pages/SearchResultsPage')
 );
+export const loadAddSeriesPage = createMemoizedLoader(() => import('../pages/AddSeriesPage'));
 export const loadStatsPage = createMemoizedLoader(() => import('../pages/StatsPage'));
 
 export interface RoutePreloadTargets {

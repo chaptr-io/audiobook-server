@@ -17,6 +17,7 @@ import {
   libraryFolders,
   progress,
   series,
+  trackedBooks,
   tracks,
   unmonitoredMissingBooks,
   userHardcoverBooks,
@@ -875,5 +876,156 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
     expect(newOnlyRes.status).toBe(502);
     const errBody = (await newOnlyRes.json()) as { error: string };
     expect(errBody.error).toContain('older version');
+  });
+
+  it('round-trip syncs 0-book tracked series across servers in merge and overwrite modes', async () => {
+    const srcCtx = makeCtx();
+    const dstCtx = makeCtx();
+
+    const srcAdmin = (await registerUser(srcCtx.app, 'admin', 'AdminPass123!')).body;
+    const dstAdmin = (await registerUser(dstCtx.app, 'admin', 'AdminPass123!')).body;
+    const now = new Date().toISOString();
+
+    const srcLibId = '00000000-0000-4000-8000-000000000911';
+    const dstLibId = '00000000-0000-4000-8000-000000000912';
+    srcCtx.deps.db
+      .insert(libraries)
+      .values({ id: srcLibId, name: 'Fantasy', createdAt: now, updatedAt: now })
+      .run();
+    dstCtx.deps.db
+      .insert(libraries)
+      .values({ id: dstLibId, name: 'Fantasy', createdAt: now, updatedAt: now })
+      .run();
+
+    srcCtx.deps.db
+      .insert(series)
+      .values({
+        id: '00000000-0000-4000-8000-000000000921',
+        name: 'The Stormlight Archive',
+        nameLower: 'the stormlight archive',
+        tracked: true,
+        trackedLibraryId: srcLibId,
+        trackedAuthorHint: 'Brandon Sanderson',
+        audibleCheckedAt: now,
+        audibleCheckedRegion: 'us',
+        audibleMissingCount: 1,
+        audibleMissingJson: JSON.stringify([
+          {
+            asin: 'B003ZWFO7E',
+            title: 'The Way of Kings',
+            authors: ['Brandon Sanderson'],
+            narrators: ['Michael Kramer'],
+            sequence: '1',
+            publishedDate: '2010-08-31',
+          },
+        ]),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const snapshot = exportUserData(srcCtx.deps, srcAdmin.user.id, {
+      categories: ['missingAndUpcoming'],
+    });
+    expect(snapshot.missingAndUpcoming?.series).toHaveLength(1);
+    expect(snapshot.missingAndUpcoming?.series[0]?.tracked).toBe(true);
+    expect(snapshot.missingAndUpcoming?.series[0]?.trackedLibraryName).toBe('Fantasy');
+
+    // Merge import creates the 0-book tracked series and resolves library by name
+    const mergeRes = importUserData(dstCtx.deps, dstAdmin.user.id, snapshot, {
+      mode: 'merge',
+      categories: ['missingAndUpcoming'],
+    });
+    expect(mergeRes.stats.missingAndUpcoming.created).toBe(1);
+    const dstRow = dstCtx.deps.db
+      .select()
+      .from(series)
+      .where(eq(series.nameLower, 'the stormlight archive'))
+      .get();
+    expect(dstRow).toBeDefined();
+    expect(dstRow?.tracked).toBe(true);
+    expect(dstRow?.trackedLibraryId).toBe(dstLibId);
+    expect(dstRow?.trackedAuthorHint).toBe('Brandon Sanderson');
+    expect(dstRow?.audibleMissingCount).toBe(1);
+
+    // Overwrite import updates author hint cleanly
+    const updatedSnapshot = structuredClone(snapshot);
+    updatedSnapshot.missingAndUpcoming!.series[0]!.trackedAuthorHint = 'B. Sanderson';
+    const overwriteRes = importUserData(dstCtx.deps, dstAdmin.user.id, updatedSnapshot, {
+      mode: 'overwrite',
+      categories: ['missingAndUpcoming'],
+    });
+    expect(overwriteRes.stats.missingAndUpcoming.updated).toBe(1);
+    const updatedDstRow = dstCtx.deps.db
+      .select()
+      .from(series)
+      .where(eq(series.nameLower, 'the stormlight archive'))
+      .get();
+    expect(updatedDstRow?.trackedAuthorHint).toBe('B. Sanderson');
+  });
+
+  it('round-trips tracked standalone and single series books under missingAndUpcoming', async () => {
+    const srcCtx = makeCtx();
+    const dstCtx = makeCtx();
+
+    const srcAdmin = (await registerUser(srcCtx.app, 'admin', 'AdminPass123!')).body;
+    const dstAdmin = (await registerUser(dstCtx.app, 'admin', 'AdminPass123!')).body;
+
+    const now = '2026-12-18T12:00:00.000Z';
+    const srcLibId = '00000000-0000-4000-8000-000000000911';
+    const dstLibId = '00000000-0000-4000-8000-000000000912';
+    srcCtx.deps.db
+      .insert(libraries)
+      .values({ id: srcLibId, name: 'Sci-Fi', createdAt: now, updatedAt: now })
+      .run();
+    dstCtx.deps.db
+      .insert(libraries)
+      .values({ id: dstLibId, name: 'Sci-Fi', createdAt: now, updatedAt: now })
+      .run();
+
+    srcCtx.deps.db
+      .insert(trackedBooks)
+      .values({
+        id: '00000000-0000-4000-8000-000000000921',
+        libraryId: srcLibId,
+        title: 'Project Hail Mary',
+        subtitle: null,
+        authorsJson: JSON.stringify(['Andy Weir']),
+        narratorsJson: JSON.stringify(['Ray Porter']),
+        seriesName: null,
+        seriesSequence: null,
+        description: null,
+        publishedDate: '2021-05-04',
+        publishedYear: 2021,
+        durationSec: 58200,
+        coverUrl: 'https://m.media-amazon.com/images/phm.jpg',
+        asin: 'B08G9PRS1K',
+        isbn: null,
+        audibleUrl: 'https://www.audible.com/pd/B08G9PRS1K',
+        region: 'us',
+        source: 'audible',
+        externalId: 'B08G9PRS1K',
+        rating: 4.9,
+        ratingCount: 120000,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const snapshot = exportUserData(srcCtx.deps, srcAdmin.user.id, {
+      categories: ['missingAndUpcoming'],
+    });
+    expect(snapshot.missingAndUpcoming?.trackedBooks).toHaveLength(1);
+    expect(snapshot.missingAndUpcoming?.trackedBooks?.[0]?.libraryName).toBe('Sci-Fi');
+
+    const mergeRes = importUserData(dstCtx.deps, dstAdmin.user.id, snapshot, {
+      mode: 'merge',
+      categories: ['missingAndUpcoming'],
+    });
+    expect(mergeRes.stats.missingAndUpcoming.created).toBe(1);
+    const dstTracked = dstCtx.deps.db.select().from(trackedBooks).all();
+    expect(dstTracked).toHaveLength(1);
+    expect(dstTracked[0]?.title).toBe('Project Hail Mary');
+    expect(dstTracked[0]?.libraryId).toBe(dstLibId);
   });
 });

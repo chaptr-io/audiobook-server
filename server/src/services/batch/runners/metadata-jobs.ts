@@ -43,6 +43,7 @@ import {
   type BatchSyncSidecarsOptions,
   type SyncSidecarsScope,
 } from '../types';
+import { buildItemDetails, formatBatchBytes, formatBatchDuration } from '../result-details';
 import { createThrottledLibraryNotifier } from '../throttled-library-notify';
 import type { BatchJobHost } from './host';
 
@@ -113,10 +114,57 @@ export function startBatchEmbed(
               return {
                 status: 'failed',
                 message: finalEmbed?.error ?? 'Metadata embed failed',
+                details: buildItemDetails([
+                  book.relativePath && {
+                    label: 'Path',
+                    value: book.relativePath,
+                    mono: true,
+                    fullWidth: true,
+                  },
+                ]),
               };
             }
 
-            return { status: 'succeeded', message: 'Metadata embedded' };
+            const embedStartMs = Date.parse(finalEmbed.startedAt);
+            const embedEndMs = finalEmbed.finishedAt ? Date.parse(finalEmbed.finishedAt) : NaN;
+            const embedElapsedSec =
+              Number.isFinite(embedStartMs) && Number.isFinite(embedEndMs)
+                ? Math.max(0, (embedEndMs - embedStartMs) / 1000)
+                : 0;
+            return {
+              status: 'succeeded',
+              message: 'Metadata embedded',
+              details: buildItemDetails([
+                finalEmbed.totalTracks > 0 && {
+                  label: 'Tracks',
+                  value: String(finalEmbed.totalTracks),
+                },
+                {
+                  label: 'Cover',
+                  value: itemOptions.embedCover
+                    ? book.coverPath
+                      ? 'Embedded'
+                      : 'No cover'
+                    : 'Skipped',
+                },
+                finalEmbed.totalBytes != null &&
+                  finalEmbed.totalBytes > 0 && {
+                    label: 'Size',
+                    value: formatBatchBytes(finalEmbed.totalBytes),
+                    mono: true,
+                  },
+                embedElapsedSec >= 1 && {
+                  label: 'Duration',
+                  value: formatBatchDuration(embedElapsedSec),
+                },
+                book.relativePath && {
+                  label: 'Path',
+                  value: book.relativePath,
+                  mono: true,
+                  fullWidth: true,
+                },
+              ]),
+            };
           } finally {
             unsubscribe();
           }
@@ -168,6 +216,29 @@ export function startBatchRescan(
               res.tracksScanned > 0
                 ? `Re-scanned ${res.tracksScanned} track${res.tracksScanned === 1 ? '' : 's'}`
                 : 'Checked (no changes)',
+            details: buildItemDetails([
+              {
+                label: 'Result',
+                value: res.status === 'updated' ? 'Updated' : 'Unchanged',
+                tone: res.status === 'updated' ? 'positive' : 'default',
+              },
+              { label: 'Tracks scanned', value: String(res.tracksScanned) },
+              {
+                label: 'Cover',
+                value: res.coverRefreshed ? 'Refreshed' : 'Unchanged',
+                tone: res.coverRefreshed ? 'positive' : 'default',
+              },
+              {
+                label: 'Metadata re-read',
+                value: itemOptions.rescanMetadata ? 'Yes' : 'No',
+              },
+              book.relativePath && {
+                label: 'Path',
+                value: book.relativePath,
+                mono: true,
+                fullWidth: true,
+              },
+            ]),
           };
         },
         'scan',
@@ -237,6 +308,28 @@ export function startBatchImportFileMetadata(
           return {
             status: 'succeeded',
             message: parts.length > 0 ? parts.join(', ') : 'Metadata imported',
+            details: buildItemDetails([
+              res.fieldsUpdated.length > 0 && {
+                label: 'Fields updated',
+                value: res.fieldsUpdated.join(', '),
+                fullWidth: true,
+              },
+              {
+                label: 'Cover',
+                value: res.coverUpdated ? 'Updated' : 'Unchanged',
+                tone: res.coverUpdated ? 'positive' : 'default',
+              },
+              res.sidecarWritten && {
+                label: 'Sidecar',
+                value: 'Wrote metadata.json',
+              },
+              book.relativePath && {
+                label: 'Path',
+                value: book.relativePath,
+                mono: true,
+                fullWidth: true,
+              },
+            ]),
           };
         },
         'book_updated',
@@ -349,7 +442,28 @@ export function startBatchSyncSidecars(
               const loudnessInSync = areSidecarLoudnessEqual(existing.loudness, bookLoudness);
 
               if (matchInSync && loudnessInSync) {
-                return { status: 'skipped', message: 'metadata.json already up to date' };
+                return {
+                  status: 'skipped',
+                  message: 'metadata.json already up to date',
+                  details: buildItemDetails([
+                    { label: 'Scope', value: itemOptions.scope },
+                    {
+                      label: 'Match',
+                      value: bookMatched ? formatMatchSourceLabel(book.matchedSource) : 'Unmatched',
+                    },
+                    bookLoudness && {
+                      label: 'Loudness',
+                      value: `${bookLoudness.integratedLufs.toFixed(1)} LUFS`,
+                      mono: true,
+                    },
+                    book.relativePath && {
+                      label: 'Path',
+                      value: book.relativePath,
+                      mono: true,
+                      fullWidth: true,
+                    },
+                  ]),
+                };
               }
             }
           }
@@ -406,6 +520,24 @@ export function startBatchSyncSidecars(
               details.length > 0
                 ? `Wrote metadata.json (${details.join(' • ')})`
                 : 'Wrote metadata.json',
+            details: buildItemDetails([
+              { label: 'Scope', value: itemOptions.scope },
+              {
+                label: 'Match',
+                value: bookMatched ? formatMatchSourceLabel(book.matchedSource) : 'Unmatched',
+              },
+              bookLoudness && {
+                label: 'Loudness',
+                value: `${bookLoudness.integratedLufs.toFixed(1)} LUFS`,
+                mono: true,
+              },
+              book.relativePath && {
+                label: 'Path',
+                value: book.relativePath,
+                mono: true,
+                fullWidth: true,
+              },
+            ]),
           };
         },
         'book_updated',
@@ -482,6 +614,23 @@ export function startBatchAnalyzeLoudness(
                   title,
                   status: 'skipped',
                   message: `${book.loudnessI.toFixed(1)} LUFS (already analyzed)`,
+                  details: buildItemDetails([
+                    {
+                      label: 'Integrated',
+                      value: `${book.loudnessI.toFixed(1)} LUFS`,
+                      mono: true,
+                    },
+                    book.loudnessTp != null && {
+                      label: 'True peak',
+                      value: `${book.loudnessTp.toFixed(1)} dBTP`,
+                      mono: true,
+                    },
+                    book.loudnessLra != null && {
+                      label: 'Range (LRA)',
+                      value: `${book.loudnessLra.toFixed(1)} LU`,
+                      mono: true,
+                    },
+                  ]),
                 };
               } else {
                 host.events.emitBatchProgress(current);
@@ -586,25 +735,50 @@ export function startBatchAnalyzeLoudness(
                         bookRootDir,
                         book.relativePath
                       );
-                      if (sidecarPath) {
-                        writeSidecarLoudness(sidecarPath, {
-                          integratedLufs: measurement.integratedLufs,
-                          truePeakDb: measurement.truePeakDb,
-                          lra: measurement.lra,
-                          analyzedAt: nowIso,
-                        });
-                      }
+                      const sidecarUpdated = sidecarPath
+                        ? writeSidecarLoudness(sidecarPath, {
+                            integratedLufs: measurement.integratedLufs,
+                            truePeakDb: measurement.truePeakDb,
+                            lra: measurement.lra,
+                            analyzedAt: nowIso,
+                          })
+                        : false;
 
                       host.events.emitLibraryUpdated(
                         'book_updated',
                         book.id,
                         book.libraryId ?? undefined
                       );
+                      const loudnessDetails = buildItemDetails([
+                        {
+                          label: 'Integrated',
+                          value: `${measurement.integratedLufs.toFixed(1)} LUFS`,
+                          mono: true,
+                        },
+                        {
+                          label: 'True peak',
+                          value: `${measurement.truePeakDb.toFixed(1)} dBTP`,
+                          mono: true,
+                        },
+                        measurement.lra != null && {
+                          label: 'Range (LRA)',
+                          value: `${measurement.lra.toFixed(1)} LU`,
+                          mono: true,
+                        },
+                        { label: 'Tracks', value: String(activeTracks.length) },
+                        book.loudnessI != null && {
+                          label: 'Previous',
+                          value: `${book.loudnessI.toFixed(1)} LUFS`,
+                          mono: true,
+                        },
+                        sidecarUpdated && { label: 'Sidecar', value: 'Updated' },
+                      ]);
                       itemResult = {
                         bookId,
                         title,
                         status: 'succeeded',
                         message: `${measurement.integratedLufs.toFixed(1)} LUFS (peak ${measurement.truePeakDb.toFixed(1)} dB)`,
+                        ...(loudnessDetails ? { details: loudnessDetails } : {}),
                       };
                     }
                   }
@@ -846,11 +1020,38 @@ export function startBatchCheckFileMetadata(
                         ? 'In sync'
                         : `${status.diffCount} ${status.diffCount === 1 ? 'diff' : 'diffs'}: ${status.diffFields.slice(0, 4).join(', ')}${status.diffFields.length > 4 ? '…' : ''}`;
 
+                      const coverDesc = snapshot.cover?.exists
+                        ? snapshot.cover.width && snapshot.cover.height
+                          ? `Present (${snapshot.cover.width}×${snapshot.cover.height})`
+                          : 'Present'
+                        : 'None';
+                      const checkDetails = buildItemDetails([
+                        {
+                          label: 'Sync state',
+                          value: status.synced
+                            ? 'In sync'
+                            : `${status.diffCount ?? status.diffFields.length} diff(s)`,
+                          tone: status.synced ? 'positive' : 'warning',
+                        },
+                        status.diffFields.length > 0 && {
+                          label: 'Differing fields',
+                          value: status.diffFields.join(', '),
+                          fullWidth: true,
+                        },
+                        { label: 'Embedded cover', value: coverDesc },
+                        {
+                          label: 'File',
+                          value: primaryTrack.filename,
+                          mono: true,
+                          fullWidth: true,
+                        },
+                      ]);
                       itemResult = {
                         bookId,
                         title,
                         status: 'succeeded',
                         message: diffMsg,
+                        ...(checkDetails ? { details: checkDetails } : {}),
                       };
                     }
                   }
@@ -1007,12 +1208,34 @@ export function startDetectSilenceJob(
       done.currentBookTitle = null;
       host.clearJobTelemetry(done);
       done.percent = 100;
+      const thresholdParts: string[] = [];
+      if (options.noiseDb !== undefined) thresholdParts.push(`${options.noiseDb} dB`);
+      if (options.minSilenceSec !== undefined)
+        thresholdParts.push(`≥${options.minSilenceSec}s gap`);
+      if (options.minChapterSec !== undefined)
+        thresholdParts.push(`≥${options.minChapterSec}s chapter`);
+      const silenceDetails = buildItemDetails([
+        { label: 'Chapters detected', value: String(result.chapters.length) },
+        { label: 'Silence gaps', value: String(result.silenceCount) },
+        result.durationSec > 0 && {
+          label: 'Duration',
+          value: formatBatchDuration(result.durationSec),
+        },
+        { label: 'Tracks', value: String(trackInputs.length) },
+        thresholdParts.length > 0 && {
+          label: 'Thresholds',
+          value: thresholdParts.join(' · '),
+          mono: true,
+          fullWidth: true,
+        },
+      ]);
       done.results = [
         {
           bookId,
           title: bookTitle,
           status: 'succeeded',
           message: `Detected ${result.chapters.length} chapter${result.chapters.length === 1 ? '' : 's'} from ${result.silenceCount} silence gap${result.silenceCount === 1 ? '' : 's'}`,
+          ...(silenceDetails ? { details: silenceDetails } : {}),
         },
       ];
       done.finishedAt = new Date().toISOString();

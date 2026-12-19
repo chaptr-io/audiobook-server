@@ -6,6 +6,7 @@ import type { ConvertTarget } from '../../lib/convert-route';
 import { libraryPaths } from '../../lib/library-routes';
 import type { OrganizeTarget } from '../../lib/organize-route';
 import {
+  loadAddSeriesPage,
   loadAdminPage,
   loadAuthorDetailPage,
   loadAuthorsPage,
@@ -16,13 +17,13 @@ import {
   loadHistoryPage,
   loadInboxPage,
   loadIssuesPage,
-  loadLibraryPage,
   loadNotesPage,
   loadSearchResultsPage,
   loadSettingsPage,
   loadStatsPage,
   loadThemesPage,
 } from '../../lib/route-preload';
+import { LibraryPage } from '../../pages/LibraryPage';
 import type {
   AndroidApkInfo,
   AudibleRegion,
@@ -36,6 +37,7 @@ import type {
   NarratorSummary,
   Progress,
   SeriesSummary,
+  TrackedBookSummary,
   User,
 } from '../../types/api';
 import type { PreparedInboxUploadFile } from '../admin/InboxUploadModal';
@@ -73,10 +75,10 @@ const IssuesPage = lazy(() => loadIssuesPage().then((m) => ({ default: m.IssuesP
 const InboxPage = lazy(() => loadInboxPage().then((m) => ({ default: m.InboxPage })));
 const HistoryPage = lazy(() => loadHistoryPage().then((m) => ({ default: m.HistoryPage })));
 const AdminPage = lazy(() => loadAdminPage().then((m) => ({ default: m.AdminPage })));
-const LibraryPage = lazy(() => loadLibraryPage().then((m) => ({ default: m.LibraryPage })));
 const SearchResultsPage = lazy(() =>
   loadSearchResultsPage().then((m) => ({ default: m.SearchResultsPage }))
 );
+const AddSeriesPage = lazy(() => loadAddSeriesPage().then((m) => ({ default: m.AddSeriesPage })));
 const StatsPage = lazy(() => loadStatsPage().then((m) => ({ default: m.StatsPage })));
 const CollectionsPage = lazy(() =>
   import('../../pages/CollectionsPage').then((m) => ({ default: m.CollectionsPage }))
@@ -103,6 +105,8 @@ export interface WorkspaceRoutesProps {
   seriesList: SeriesSummary[];
   authorsList: AuthorSummary[];
   narratorsList: NarratorSummary[];
+  trackedBooks?: TrackedBookSummary[];
+  onRemoveTrackedBook?: (id: string) => Promise<void> | void;
   missingBooks: MissingBookSummary[];
   orphanedMissingTracks: number;
   booksWithMissingTracks: BookWithMissingTracks[];
@@ -191,6 +195,8 @@ export function WorkspaceRoutes({
   seriesList,
   authorsList,
   narratorsList,
+  trackedBooks = [],
+  onRemoveTrackedBook,
   missingBooks,
   orphanedMissingTracks,
   booksWithMissingTracks,
@@ -288,9 +294,12 @@ export function WorkspaceRoutes({
           <LibraryPage
             books={books}
             seriesList={seriesList}
+            trackedBooks={trackedBooks}
+            onRemoveTrackedBook={onRemoveTrackedBook}
             libraryId={activeLibraryId}
             libraryName={activeLibrary?.name ?? null}
             isAdmin={isAdmin}
+            allowMissingInLibrary
             onBatchJobStarted={onBatchJobStarted}
             coverVersions={coverVersions}
             activeBookId={player.book?.id ?? null}
@@ -320,6 +329,7 @@ export function WorkspaceRoutes({
           <SearchResultsPage
             libraryId={activeLibraryId}
             libraries={libraries}
+            isAdmin={isAdmin}
             refreshKey={refreshKey}
             searchAllLibraries={player.searchAllLibraries}
             onToggleSearchAllLibraries={(enabled) =>
@@ -329,6 +339,8 @@ export function WorkspaceRoutes({
             seriesList={seriesList}
             authorsList={authorsList}
             narratorsList={narratorsList}
+            trackedBooks={trackedBooks}
+            onRemoveTrackedBook={onRemoveTrackedBook}
             coverVersions={coverVersions}
           />
         }
@@ -376,7 +388,102 @@ export function WorkspaceRoutes({
             onBookUpdated={onBookUpdated}
             onBookPurged={onBookPurged}
             onProgressChanged={onProgressChanged}
+            onEntityUpdated={onEntityUpdated}
           />
+        }
+      />
+      <Route
+        path="/tracked-books/:id"
+        element={
+          <BookDetailPage
+            trackedBookMode
+            activeLibraryId={activeLibraryId}
+            libraries={libraries}
+            coverVersions={coverVersions}
+            refreshKey={refreshKey}
+            embedJobs={embedJobs}
+            onEmbedJobUpdate={onEmbedJobUpdate}
+            onBookUpdated={onBookUpdated}
+            onProgressChanged={onProgressChanged}
+            onEntityUpdated={onEntityUpdated}
+          />
+        }
+      />
+      <Route
+        path="/library/:libraryId/tracked-books/:id"
+        element={
+          <BookDetailPage
+            trackedBookMode
+            activeLibraryId={activeLibraryId}
+            libraries={libraries}
+            coverVersions={coverVersions}
+            refreshKey={refreshKey}
+            embedJobs={embedJobs}
+            onEmbedJobUpdate={onEmbedJobUpdate}
+            onBookUpdated={onBookUpdated}
+            onProgressChanged={onProgressChanged}
+            onEntityUpdated={onEntityUpdated}
+          />
+        }
+      />
+
+      {/* Add New Tracked Books & Series (Admin only) */}
+      <Route
+        path="/library/:libraryId/add"
+        element={
+          isAdmin ? (
+            <AddSeriesPage
+              activeLibraryId={activeLibraryId}
+              libraries={libraries}
+              onSeriesChanged={onEntityUpdated}
+            />
+          ) : (
+            <Navigate to={paths.books} replace />
+          )
+        }
+      />
+      <Route
+        path="/add"
+        element={
+          isAdmin ? (
+            <AddSeriesPage
+              activeLibraryId={activeLibraryId}
+              libraries={libraries}
+              onSeriesChanged={onEntityUpdated}
+            />
+          ) : (
+            <Navigate to={paths.books} replace />
+          )
+        }
+      />
+      <Route
+        path="/library/:libraryId/series/add"
+        element={
+          isAdmin ? (
+            <AddSeriesPage
+              activeLibraryId={activeLibraryId}
+              libraries={libraries}
+              defaultTab="series"
+              onSeriesChanged={onEntityUpdated}
+            />
+          ) : (
+            <Navigate to={paths.series} replace />
+          )
+        }
+      />
+      <Route
+        path="/series/add"
+        element={
+          isAdmin ? (
+            <AddSeriesPage
+              activeLibraryId={activeLibraryId}
+              libraries={libraries}
+              defaultTab="series"
+              onSeriesChanged={onEntityUpdated}
+            />
+          ) : (
+            <Navigate to={paths.series} replace />
+          )
         }
       />
 
@@ -389,6 +496,7 @@ export function WorkspaceRoutes({
             coverVersions={coverVersions}
             refreshKey={refreshKey}
             onEntityUpdated={onEntityUpdated}
+            onRemoveTrackedBook={onRemoveTrackedBook}
             selection={bookSelection}
             selectionBatchActions={selectionBatchActions}
             runningQuickMatchSeriesIds={runningQuickMatchSeriesIds}
@@ -614,6 +722,7 @@ export function WorkspaceRoutes({
             customThemes={player.customThemes}
             appearanceSyncMode={player.appearanceSyncMode}
             customSearchLinks={player.customSearchLinks}
+            searchLinksLayout={player.searchLinksLayout}
             onUpdatePreferences={player.updatePreferences}
             onBatchJobStarted={onBatchJobStarted}
           />

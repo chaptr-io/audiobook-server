@@ -175,6 +175,31 @@ export interface MutagenTagPayload {
   coverPath: string | null;
 }
 
+/**
+ * Resolves the cover image path to embed into audio files.
+ * Always prefers the authoritative database cover (`book.coverPath` in `coversDir`)
+ * so embedded cover art matches `Database Metadata` even if a stale sidecar `cover.jpg`
+ * exists in the book folder, falling back to the sidecar cover only when no DB cover exists.
+ */
+export function resolveEmbedCoverPath(params: {
+  coversDir?: string | null;
+  bookCoverPath?: string | null;
+  bookRootDir: string;
+  bookRelativePath: string;
+}): string | null {
+  if (params.bookCoverPath && params.coversDir) {
+    const candidate = resolveCoverPath(params.coversDir, params.bookCoverPath);
+    if (candidate && existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  const sidecarCover = findExistingSidecarCoverPath(params.bookRootDir, params.bookRelativePath);
+  if (sidecarCover && existsSync(sidecarCover)) {
+    return sidecarCover;
+  }
+  return null;
+}
+
 export function buildMutagenTagPayload(params: {
   filePath: string;
   ext: string;
@@ -556,6 +581,8 @@ export type CancelEmbedOutcome =
   | { outcome: 'cancelling'; job: EmbedJobState }
   | { outcome: 'cancelled'; job: EmbedJobState };
 
+const MAX_RETAINED_EMBED_JOBS = 50;
+
 export class MetadataEmbedder {
   private readonly jobs = new Map<string, EmbedJobState>();
   private readonly activePromises = new Map<string, Promise<EmbedJobState>>();
@@ -680,6 +707,7 @@ export class MetadataEmbedder {
     };
 
     this.jobs.set(bookId, initialJob);
+    this.trimOldJobs();
     this.events.emitEmbedProgress(initialJob);
 
     const controller = new AbortController();
@@ -709,10 +737,24 @@ export class MetadataEmbedder {
       if (this.activePromises.get(bookId) === promise) {
         this.activePromises.delete(bookId);
       }
+      this.trimOldJobs();
     });
 
     this.activePromises.set(bookId, promise);
     return { status: 'started', job: { ...initialJob } };
+  }
+
+  private trimOldJobs(): void {
+    if (this.jobs.size <= MAX_RETAINED_EMBED_JOBS) return;
+    const finished = Array.from(this.jobs.values())
+      .filter((job) => job.status !== 'running')
+      .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    while (this.jobs.size > MAX_RETAINED_EMBED_JOBS && finished.length > 0) {
+      const oldest = finished.shift();
+      if (oldest) {
+        this.jobs.delete(oldest.bookId);
+      }
+    }
   }
 
   private updateJob(bookId: string, patch: Partial<EmbedJobState>, emit = true): EmbedJobState {
@@ -745,19 +787,14 @@ export class MetadataEmbedder {
           : [];
 
     const bookRootDir = getBookRootDir(this.db, this.config, book);
-    let coverAbsPath: string | null = null;
-    if (embedCover) {
-      // Prefer full-res sidecar cover alongside the book if present, falling back to cached DB cover
-      const sidecarCover = findExistingSidecarCoverPath(bookRootDir, book.relativePath);
-      if (sidecarCover && existsSync(sidecarCover)) {
-        coverAbsPath = sidecarCover;
-      } else if (book.coverPath) {
-        const candidate = resolveCoverPath(this.config.coversDir, book.coverPath);
-        if (candidate && existsSync(candidate)) {
-          coverAbsPath = candidate;
-        }
-      }
-    }
+    const coverAbsPath = embedCover
+      ? resolveEmbedCoverPath({
+          coversDir: this.config.coversDir,
+          bookCoverPath: book.coverPath,
+          bookRootDir,
+          bookRelativePath: book.relativePath,
+        })
+      : null;
 
     const expectedDbSnapshot = buildDatabaseMetadataSnapshot(
       book,

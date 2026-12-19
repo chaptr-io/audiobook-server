@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -133,7 +134,7 @@ fun ThumbOnlyScrubber(
     val waveStrokeWidthPx = with(density) { 3.dp.toPx() }
     val waveMaxAmplitudePx = with(density) { 2.2.dp.toPx() }
     val waveLengthPx = with(density) { 24.dp.toPx() }
-    val waveStepPx = with(density) { 2.dp.toPx() }
+    val waveStepPx = with(density) { 3.dp.toPx() }
     val handleGapPx = with(density) { 5.dp.toPx() }
     val handleWidthNormalPx = with(density) { 4.dp.toPx() }
     val handleWidthDraggingPx = with(density) { 5.dp.toPx() }
@@ -146,7 +147,7 @@ fun ThumbOnlyScrubber(
     val fraction = (displayValue / safeMax).coerceIn(0f, 1f)
     val showWave = ThumbOnlyScrubberMath.shouldShowWavyTrack(isPlaying, locked, fraction)
 
-    val waveAmpFactor by animateFloatAsState(
+    val waveAmpFactorState = animateFloatAsState(
         targetValue = if (showWave) 1f else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -154,7 +155,7 @@ fun ThumbOnlyScrubber(
         ),
         label = "scrubberWaveAmp",
     )
-    val wavePhase = if (showWave) {
+    val wavePhaseState: State<Float>? = if (showWave) {
         val infiniteTransition = rememberInfiniteTransition(label = "scrubberWavePhase")
         infiniteTransition.animateFloat(
             initialValue = 0f,
@@ -164,9 +165,9 @@ fun ThumbOnlyScrubber(
                 repeatMode = RepeatMode.Restart,
             ),
             label = "scrubberWavePhaseValue",
-        ).value
+        )
     } else {
-        0f
+        null
     }
     val wavePath = remember { Path() }
 
@@ -275,6 +276,8 @@ fun ThumbOnlyScrubber(
 
             // Active left track (wavy sine-wave path when playing & unlocked, flat pill when paused/locked)
             if (activeEndX > 0f) {
+                val waveAmpFactor = waveAmpFactorState.value
+                val wavePhase = wavePhaseState?.value ?: 0f
                 val activeColor = if (locked) accentColor.copy(alpha = 0.5f) else accentColor
                 if (waveAmpFactor > 0.04f && activeEndX > waveStrokeWidthPx) {
                     val amp = waveMaxAmplitudePx * waveAmpFactor

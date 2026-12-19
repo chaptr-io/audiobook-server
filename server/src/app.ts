@@ -108,6 +108,7 @@ export function createApp(deps: AppDependencies) {
       return;
     }
 
+    const SYNC_GZIP_MAX_BYTES = 64 * 1024;
     // Hono's c.json() omits Content-Length; buffer JSON responses without Content-Length so
     // tiny payloads (< 1 KB) skip gzip overhead instead of allocating a CompressionStream.
     if (!Number.isFinite(contentLength) && contentType.includes('application/json')) {
@@ -122,17 +123,29 @@ export function createApp(deps: AppDependencies) {
         });
         return;
       }
-      const compressed = Bun.gzipSync(rawBytes);
       const headers = new Headers(res.headers);
       headers.set('Content-Encoding', 'gzip');
-      headers.set('Content-Length', String(compressed.byteLength));
       const vary = headers.get('Vary');
       if (!vary) {
         headers.set('Vary', 'Accept-Encoding');
       } else if (!vary.toLowerCase().includes('accept-encoding')) {
         headers.set('Vary', `${vary}, Accept-Encoding`);
       }
-      c.res = new Response(compressed, {
+      if (rawBytes.byteLength <= SYNC_GZIP_MAX_BYTES) {
+        const compressed = Bun.gzipSync(rawBytes);
+        headers.set('Content-Length', String(compressed.byteLength));
+        c.res = new Response(compressed, {
+          status: res.status,
+          statusText: res.statusText,
+          headers,
+        });
+        return;
+      }
+      headers.delete('Content-Length');
+      const compressedStream = new Response(rawBytes).body!.pipeThrough(
+        new CompressionStream('gzip')
+      );
+      c.res = new Response(compressedStream, {
         status: res.status,
         statusText: res.statusText,
         headers,

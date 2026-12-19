@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { MissingSeriesBookCard } from '../src/components/library/MissingSeriesBookCard';
+import { SEARCH_LINKS_LAYOUT_STORAGE_KEY } from '../src/lib/external-links';
 import type { MissingSeriesBookItem } from '../src/lib/series-missing';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
@@ -93,11 +94,12 @@ describe('MissingSeriesBookCard search links popover', () => {
 
   afterEach(() => {
     cleanup();
+    localStorage.removeItem(SEARCH_LINKS_LAYOUT_STORAGE_KEY);
     dom.cleanup();
   });
 
-  it('opens the search links menu in top-layer fixed mode so scroll shelves cannot clip it', () => {
-    const { getByRole } = render(
+  it('opens the search links menu in top-layer fixed mode with default presets, custom links, and Customize links shortcut', () => {
+    const { getByRole, getAllByRole } = render(
       <MemoryRouter>
         <MissingSeriesBookCard
           item={{
@@ -122,5 +124,90 @@ describe('MissingSeriesBookCard search links popover', () => {
     expect(menu.getAttribute('popover')).toBe('manual');
     expect(menu.style.position).toBe('fixed');
     expect(menu.style.margin).toBe('0px');
+
+    const menuItems = getAllByRole('menuitem');
+    expect(menuItems.map((el) => el.textContent?.trim())).toEqual([
+      'Audible',
+      'Goodreads',
+      'The StoryGraph',
+      'Hardcover',
+      'Amazon',
+      'abb',
+      'ext.to',
+      'Customize links',
+    ]);
+    expect(menuItems[menuItems.length - 1]?.getAttribute('href')).toBe(
+      '/settings?tab=search-links'
+    );
+  });
+
+  it('respects stored searchLinksLayout order and disabled presets', () => {
+    localStorage.setItem(
+      SEARCH_LINKS_LAYOUT_STORAGE_KEY,
+      JSON.stringify([
+        { id: 'custom:ext', enabled: true },
+        { id: 'audible', enabled: true },
+        { id: 'goodreads', enabled: false },
+        { id: 'storygraph', enabled: false },
+        { id: 'hardcover', enabled: true },
+        { id: 'amazon', enabled: false },
+        { id: 'custom:abb', enabled: true },
+      ])
+    );
+
+    const { getByRole, getAllByRole } = render(
+      <MemoryRouter>
+        <MissingSeriesBookCard
+          item={{
+            ...sampleMissing,
+            customSearchLinks: [
+              { id: 'abb', label: 'abb', href: 'https://example.com/abb' },
+              { id: 'ext', label: 'ext.to', href: 'https://example.com/ext' },
+            ],
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(getByRole('button', { name: `Search links for ${sampleMissing.title}` }));
+    const menuItems = getAllByRole('menuitem');
+    expect(menuItems.map((el) => el.textContent?.trim())).toEqual([
+      'ext.to',
+      'Audible',
+      'Hardcover',
+      'abb',
+      'Customize links',
+    ]);
+  });
+
+  it('shows empty state with Customize links when all links are disabled', () => {
+    localStorage.setItem(
+      SEARCH_LINKS_LAYOUT_STORAGE_KEY,
+      JSON.stringify([
+        { id: 'audible', enabled: false },
+        { id: 'goodreads', enabled: false },
+        { id: 'storygraph', enabled: false },
+        { id: 'hardcover', enabled: false },
+        { id: 'amazon', enabled: false },
+        { id: 'custom:abb', enabled: false },
+      ])
+    );
+
+    const { getByRole, getAllByRole, getByText } = render(
+      <MemoryRouter>
+        <MissingSeriesBookCard
+          item={{
+            ...sampleMissing,
+            customSearchLinks: [{ id: 'abb', label: 'abb', href: 'https://example.com/abb' }],
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(getByRole('button', { name: `Search links for ${sampleMissing.title}` }));
+    expect(getByText('No search links enabled.')).toBeTruthy();
+    const menuItems = getAllByRole('menuitem');
+    expect(menuItems).toHaveLength(1);
+    expect(menuItems[0]?.getAttribute('href')).toBe('/settings?tab=search-links');
   });
 });

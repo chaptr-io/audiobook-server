@@ -46,7 +46,7 @@ import {
   type SavedCustomVisualTheme,
   type VisualThemeId,
 } from '../lib/themes';
-import type { BatchJob, CustomSearchLink, Session } from '../types/api';
+import type { BatchJob, CustomSearchLink, SearchLinkLayoutItem, Session } from '../types/api';
 
 const PAGE_TRANSITION_PRESETS = [0, 150, 300, 600, 1000, 1300, 1500, 2000];
 
@@ -95,6 +95,7 @@ export interface SettingsPageProps {
   customThemes: SavedCustomVisualTheme[];
   appearanceSyncMode: AppearanceSyncMode;
   customSearchLinks: CustomSearchLink[];
+  searchLinksLayout: SearchLinkLayoutItem[] | null;
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
   onBatchJobStarted?: (job: BatchJob) => void;
 }
@@ -157,6 +158,7 @@ export function SettingsPage({
   customThemes,
   appearanceSyncMode,
   customSearchLinks,
+  searchLinksLayout,
   onUpdatePreferences,
   onBatchJobStarted,
 }: SettingsPageProps) {
@@ -386,7 +388,8 @@ export function SettingsPage({
         ) : activeTab === 'search-links' ? (
           <CustomSearchLinksSection
             links={customSearchLinks}
-            onChange={(links) => onUpdatePreferences({ customSearchLinks: links })}
+            layout={searchLinksLayout}
+            onChange={onUpdatePreferences}
           />
         ) : activeTab === 'hardcover' ? (
           <HardcoverSettingsTab />

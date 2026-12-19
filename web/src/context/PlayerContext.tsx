@@ -1763,6 +1763,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       appearanceSyncMode,
       remotePreferencesSnapshot,
       customSearchLinks: prefs.customSearchLinks,
+      searchLinksLayout: prefs.searchLinksLayout,
       searchAllLibraries: prefs.searchAllLibraries,
       homeLayout: prefs.homeLayout,
       bookmarks,
@@ -1876,6 +1877,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       appearanceSyncMode,
       remotePreferencesSnapshot,
       prefs.customSearchLinks,
+      prefs.searchLinksLayout,
       prefs.searchAllLibraries,
       prefs.homeLayout,
       prefs.rewindSec,
@@ -2110,6 +2112,10 @@ export function usePlayerState(): PlayerStateContextValue {
   const ctx = useContext(PlayerStateContext);
   if (!ctx) throw new Error('usePlayerState must be used within PlayerProvider');
   return ctx;
+}
+
+export function useOptionalPlayerState(): PlayerStateContextValue | null {
+  return useContext(PlayerStateContext);
 }
 
 export function usePlayerTime(): PlayerTimeContextValue {

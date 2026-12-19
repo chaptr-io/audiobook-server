@@ -111,7 +111,14 @@ import {
 } from './merge-entities';
 import type { BookHistoryActor } from './book-history';
 import type { MetadataEmbedder } from './embedder';
-import type { BatchJobItemResult, BatchJobKind, BatchJobState, EventBus } from './events';
+import {
+  type BatchJobItemResult,
+  type BatchJobKind,
+  type BatchJobState,
+  cloneBatchJobItemResult,
+  type EventBus,
+} from './events';
+import type { BatchWorkerOutcome } from './batch/runners/host';
 import { getUserHardcoverToken, type HardcoverSyncService } from './hardcover-sync';
 import {
   type InboxDeleteItemInput,
@@ -142,6 +149,9 @@ export {
 
 const MAX_RETAINED_JOBS = 20;
 const MAX_PERSISTED_JOB_RESULTS = 100;
+const MAX_IN_MEMORY_JOB_RESULTS = 500;
+const PERSIST_BATCH_ITEM_INTERVAL = 25;
+const PERSIST_BATCH_TIME_INTERVAL_MS = 1_500;
 const TELEMETRY_EMIT_INTERVAL_MS = 200;
 
 const JOB_KIND_WAITING_LABELS: Record<BatchJobKind, string> = {
@@ -214,6 +224,9 @@ export class BatchJobManager {
   private readonly retryPayloads = new Map<string, BatchJobRetryPayload>();
   private readonly pauseStates = new Map<string, BatchJobPauseState>();
   private readonly lastPersistedCompletedBooks = new Map<string, number>();
+  private readonly lastPersistedAtMs = new Map<string, number>();
+  private readonly succeededBookIds = new Map<string, Set<string>>();
+  private readonly syncedResultCount = new Map<string, number>();
   private pendingResumeContext: {
     existingJobId: string;
     queue: BatchQueueItem<unknown>[];
@@ -871,6 +884,46 @@ export class BatchJobManager {
     return job.status === 'paused' && this.pauseStates.has(job.jobId);
   }
 
+  private syncAndCapJobResults(job: BatchJobState): Set<string> {
+    let succeededSet = this.succeededBookIds.get(job.jobId);
+    if (!succeededSet) {
+      succeededSet = new Set<string>();
+      this.succeededBookIds.set(job.jobId, succeededSet);
+    }
+    const prevCount = this.syncedResultCount.get(job.jobId) ?? 0;
+    const startIdx = prevCount <= job.results.length ? prevCount : 0;
+    for (let i = startIdx; i < job.results.length; i++) {
+      const result = job.results[i];
+      if (result && result.status === 'succeeded') {
+        succeededSet.add(result.bookId);
+      }
+    }
+    if (job.results.length > MAX_IN_MEMORY_JOB_RESULTS) {
+      job.results.splice(0, job.results.length - MAX_IN_MEMORY_JOB_RESULTS);
+    }
+    this.syncedResultCount.set(job.jobId, job.results.length);
+    return succeededSet;
+  }
+
+  private persistJobSnapshotIfDue(job: BatchJobState): void {
+    this.syncAndCapJobResults(job);
+    if (!isBatchJobActive(job.status)) {
+      this.persistJobSnapshot(job);
+      return;
+    }
+    const lastCompleted = this.lastPersistedCompletedBooks.get(job.jobId);
+    const lastAtMs = this.lastPersistedAtMs.get(job.jobId) ?? 0;
+    const nowMs = Date.now();
+    const shouldPersist =
+      lastCompleted === undefined ||
+      lastCompleted === 0 ||
+      job.completedBooks - lastCompleted >= PERSIST_BATCH_ITEM_INTERVAL ||
+      nowMs - lastAtMs >= PERSIST_BATCH_TIME_INTERVAL_MS;
+    if (shouldPersist) {
+      this.persistJobSnapshot(job);
+    }
+  }
+
   private emitBatchProgress(job: BatchJobState): void {
     job.canRetry = this.isJobRetryable(job);
     job.canPause = this.isJobPausable(job);
@@ -879,7 +932,7 @@ export class BatchJobManager {
       isBatchJobActive(job.status) &&
       job.completedBooks !== this.lastPersistedCompletedBooks.get(job.jobId)
     ) {
-      this.persistJobSnapshot(job);
+      this.persistJobSnapshotIfDue(job);
     }
     this.events.emitBatchProgress(job);
   }
@@ -1428,6 +1481,7 @@ export class BatchJobManager {
         if (finalJob && !isBatchJobActive(finalJob.status)) {
           this.persistJobSnapshot(finalJob);
           this.lastPersistedCompletedBooks.delete(job.jobId);
+          this.lastPersistedAtMs.delete(job.jobId);
           this.prunePersistedJobs();
         }
         if (options.resolveExternal) {
@@ -1594,7 +1648,7 @@ export class BatchJobManager {
       seriesRow: Series | undefined,
       signal: AbortSignal,
       options: TOptions
-    ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
+    ) => Promise<BatchWorkerOutcome>,
     signal: AbortSignal
   ): Promise<BatchJobState> {
     try {
@@ -1651,6 +1705,7 @@ export class BatchJobManager {
             title,
             status: outcome.status,
             message: outcome.message,
+            ...(outcome.details && outcome.details.length > 0 ? { details: outcome.details } : {}),
           };
         } catch (err) {
           if (isAbortError(err) || signal.aborted) {
@@ -1677,7 +1732,7 @@ export class BatchJobManager {
           next.failedCount++;
         }
         next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
-        this.persistJobSnapshot(next);
+        this.persistJobSnapshotIfDue(next);
         emitThrottled(next, i === queue.length - 1);
 
         if (signal.aborted) {
@@ -1734,7 +1789,7 @@ export class BatchJobManager {
       author: Author | undefined,
       signal: AbortSignal,
       options: TOptions
-    ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
+    ) => Promise<BatchWorkerOutcome>,
     signal: AbortSignal
   ): Promise<BatchJobState> {
     try {
@@ -1795,6 +1850,7 @@ export class BatchJobManager {
             title,
             status: outcome.status,
             message: outcome.message,
+            ...(outcome.details && outcome.details.length > 0 ? { details: outcome.details } : {}),
           };
         } catch (err) {
           if (isAbortError(err) || signal.aborted) {
@@ -1821,7 +1877,7 @@ export class BatchJobManager {
           next.failedCount++;
         }
         next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
-        this.persistJobSnapshot(next);
+        this.persistJobSnapshotIfDue(next);
         emitThrottled(next, i === queue.length - 1);
 
         if (signal.aborted) {
@@ -2021,6 +2077,7 @@ export class BatchJobManager {
           parsed.canResume = this.isJobResumable(parsed);
         }
         this.jobs.set(parsed.jobId, parsed);
+        this.syncAndCapJobResults(parsed);
       }
     } catch {
       // Ignore if batch_jobs table does not exist in isolated unit tests
@@ -2029,6 +2086,7 @@ export class BatchJobManager {
 
   private persistJobSnapshot(job: BatchJobState): void {
     try {
+      const succeededIds = this.syncAndCapJobResults(job);
       const resultsSlice =
         job.results.length > MAX_PERSISTED_JOB_RESULTS
           ? job.results.slice(-MAX_PERSISTED_JOB_RESULTS)
@@ -2043,16 +2101,10 @@ export class BatchJobManager {
             ? { ...job.convertTelemetry }
             : null
           : null,
-        results: resultsSlice.map((r) => ({ ...r })),
+        results: resultsSlice.map(cloneBatchJobItemResult),
       };
       const stateJson = JSON.stringify(snapshot);
       const rawRetryPayload = this.retryPayloads.get(snapshot.jobId);
-      const succeededIds = new Set<string>();
-      for (const result of job.results) {
-        if (result.status === 'succeeded') {
-          succeededIds.add(result.bookId);
-        }
-      }
       const retryPayload =
         rawRetryPayload && succeededIds.size > 0
           ? pruneSucceededFromRetryPayload(rawRetryPayload, succeededIds)
@@ -2085,6 +2137,7 @@ export class BatchJobManager {
         })
         .run();
       this.lastPersistedCompletedBooks.set(snapshot.jobId, snapshot.completedBooks);
+      this.lastPersistedAtMs.set(snapshot.jobId, Date.now());
     } catch {
       // Never fail a batch job if persistence encounters an error
     }
@@ -2127,6 +2180,9 @@ export class BatchJobManager {
         this.retryPayloads.delete(oldest.jobId);
         this.pauseStates.delete(oldest.jobId);
         this.lastPersistedCompletedBooks.delete(oldest.jobId);
+        this.lastPersistedAtMs.delete(oldest.jobId);
+        this.succeededBookIds.delete(oldest.jobId);
+        this.syncedResultCount.delete(oldest.jobId);
         if (this.latestInboxScanJobId === oldest.jobId) {
           this.latestInboxScanJobId = null;
         }
@@ -2145,7 +2201,7 @@ export class BatchJobManager {
       canPause: this.isJobPausable(job),
       canResume: this.isJobResumable(job),
       convertTelemetry: job.convertTelemetry ? { ...job.convertTelemetry } : null,
-      results: resultsSlice.map((r) => ({ ...r })),
+      results: resultsSlice.map(cloneBatchJobItemResult),
     };
   }
 
@@ -2157,20 +2213,24 @@ export class BatchJobManager {
       book: Book | undefined,
       signal: AbortSignal,
       options: TOptions
-    ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
+    ) => Promise<BatchWorkerOutcome>,
     completionReason: 'book_updated' | 'scan',
     signal: AbortSignal,
     options?: { notifyPerItem?: boolean }
   ): Promise<BatchJobState> {
     try {
       const booksById = new Map<string, Book>();
-      for (let offset = 0; offset < queue.length; offset += 200) {
-        const chunkIds = queue.slice(offset, offset + 200).map((item) => item.id);
-        if (chunkIds.length === 0) continue;
+      const BOOK_PRELOAD_CHUNK_SIZE = 100;
+      const loadBooksChunk = (startIdx: number) => {
+        booksById.clear();
+        const chunkIds = queue
+          .slice(startIdx, startIdx + BOOK_PRELOAD_CHUNK_SIZE)
+          .map((item) => item.id);
+        if (chunkIds.length === 0) return;
         for (const row of this.db.select().from(books).where(inArray(books.id, chunkIds)).all()) {
           booksById.set(row.id, row);
         }
-      }
+      };
 
       let cancelled = false;
       const libraryNotifier = createThrottledLibraryNotifier((reason, bId, lId) =>
@@ -2189,6 +2249,9 @@ export class BatchJobManager {
         if (signal.aborted) {
           cancelled = true;
           break;
+        }
+        if (i % BOOK_PRELOAD_CHUNK_SIZE === 0) {
+          loadBooksChunk(i);
         }
 
         const item = queue[i]!;
@@ -2216,6 +2279,7 @@ export class BatchJobManager {
             title,
             status: outcome.status,
             message: outcome.message,
+            ...(outcome.details && outcome.details.length > 0 ? { details: outcome.details } : {}),
           };
         } catch (err) {
           if (isAbortError(err) || signal.aborted) {
@@ -2238,7 +2302,7 @@ export class BatchJobManager {
         else if (itemResult.status === 'skipped') next.skippedCount++;
         else next.failedCount++;
         next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
-        this.persistJobSnapshot(next);
+        this.persistJobSnapshotIfDue(next);
         emitThrottled(next, i === queue.length - 1);
 
         if (

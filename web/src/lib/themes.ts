@@ -5,6 +5,7 @@ import {
   buildThemeStyleCssVars,
   type ChameleonMode,
   normalizeThemeStyleOverride,
+  resolveComponentShadow,
   type ResolvedSurfaceEffect,
   resolveEffectiveThemeStyle,
   THEME_STYLE_CSS_VAR_KEYS,
@@ -922,8 +923,8 @@ export function applyVisualTheme(
     // Apply surface & elevation style overrides
     const effectiveBorderMode =
       effectiveStyle.borderStrength <= 0 ? 'none' : effectiveStyle.borders;
-    const effectiveShadowMode =
-      effectiveStyle.shadowStrength <= 0 ? 'none' : effectiveStyle.shadows;
+    const toolbarShadow = resolveComponentShadow(effectiveStyle, 'toolbars');
+    const effectiveShadowMode = toolbarShadow.shadowStrength <= 0 ? 'none' : toolbarShadow.shadows;
 
     if (effectiveBorderMode === 'default') {
       delete root.dataset.borders;

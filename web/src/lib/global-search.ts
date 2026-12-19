@@ -5,6 +5,7 @@ import type {
   CustomSearchLink,
   NarratorSummary,
   SeriesSummary,
+  TrackedBookSummary,
 } from '../types/api';
 import {
   buildCustomSearchUrl,
@@ -24,6 +25,7 @@ export interface GlobalSearchInput {
   seriesList: SeriesSummary[];
   authorsList: AuthorSummary[];
   narratorsList: NarratorSummary[];
+  trackedBooks?: TrackedBookSummary[];
 }
 
 export interface GlobalSearchOptions {
@@ -40,6 +42,7 @@ export interface GlobalSearchMissingBook {
   seriesName: string | null;
   authorId: string | null;
   authorName: string | null;
+  trackedBookId?: string | null;
   subtitle: string | null;
   narrators: string[];
 }
@@ -340,6 +343,75 @@ function searchMissingAndUpcomingBooks(
         authorName: author.name,
         fallbackKeyPrefix: `search-missing-author-${author.id}`,
       });
+    }
+  }
+
+  // 3. Tracked standalone & single series books
+  for (const tb of input.trackedBooks ?? []) {
+    const matchedSeries = tb.seriesName ? seriesByName.get(normalize(tb.seriesName)) : undefined;
+    const resolvedSeriesName = matchedSeries?.name ?? tb.seriesName ?? null;
+    const asin = tb.asin?.trim() || null;
+    const asinKey = asin ? asin.toLowerCase() : null;
+    if (asinKey && (ownedAsins.has(asinKey) || seenAsins.has(asinKey))) continue;
+    const titleNorm = normalize(tb.title);
+    const subtitleNorm = normalize(tb.subtitle);
+    const authorNorm = normalize(tb.authors.join(', '));
+    const narratorNorm = tb.narrators.map(normalize).join(' ');
+    const seriesNorm = normalize(resolvedSeriesName);
+    const asinNorm = asinKey ?? '';
+    const pubDateNorm = normalize(tb.publishedDate);
+    const haystack = `${titleNorm} ${subtitleNorm} ${authorNorm} ${narratorNorm} ${seriesNorm} ${asinNorm} ${pubDateNorm}`;
+    if (!matchesAllTokens(haystack, tokens)) continue;
+    if (asinKey) seenAsins.add(asinKey);
+
+    const score =
+      Math.max(
+        scoreFieldMatch(titleNorm, fullQuery, tokens, 100),
+        scoreFieldMatch(subtitleNorm, fullQuery, tokens, 65),
+        scoreFieldMatch(seriesNorm, fullQuery, tokens, 55),
+        scoreFieldMatch(authorNorm, fullQuery, tokens, 50),
+        scoreFieldMatch(narratorNorm, fullQuery, tokens, 40),
+        scoreFieldMatch(asinNorm, fullQuery, tokens, 80),
+        scoreFieldMatch(pubDateNorm, fullQuery, tokens, 30)
+      ) || 1;
+
+    const key = `search-tracked-book-${tb.id}`;
+    const item = buildMissingSearchItem(
+      {
+        asin: asin ?? '',
+        title: tb.title,
+        subtitle: tb.subtitle,
+        authors: tb.authors,
+        narrators: tb.narrators,
+        sequence: tb.seriesSequence,
+        coverUrl: tb.coverUrl,
+        publishedDate: tb.publishedDate,
+        durationSec: tb.durationSec,
+        rating: tb.rating,
+        ratingCount: tb.ratingCount,
+        region: tb.region,
+        audibleUrl: tb.audibleUrl ?? '',
+      },
+      key,
+      resolvedSeriesName,
+      getCustomSearchLinks(),
+      todayIso
+    );
+    const entry: GlobalSearchMissingBook = {
+      key,
+      item,
+      seriesId: matchedSeries?.id ?? tb.existingSeriesId ?? null,
+      seriesName: resolvedSeriesName,
+      authorId: null,
+      authorName: tb.authors[0] ?? null,
+      trackedBookId: tb.id,
+      subtitle: tb.subtitle ?? null,
+      narrators: tb.narrators,
+    };
+    if (item.isUpcoming) {
+      matchedUpcoming.push({ entry, score });
+    } else {
+      matchedMissing.push({ entry, score });
     }
   }
 

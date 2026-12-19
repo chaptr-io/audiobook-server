@@ -1,6 +1,8 @@
-import { AlertCircle, ChevronRight, Loader2, PlusCircle, RefreshCw } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import type { ScanBookAction, ScanChangedBook } from '../../types/api';
+import { AlertCircle, Loader2, PlusCircle, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { formatHistoryChangeDisplay, getHistoryFieldLabel } from '../../lib/book-history-format';
+import type { BatchJobItemDetail, ScanBookAction, ScanChangedBook } from '../../types/api';
+import { ExpandableTaskItemRow } from './toasts/ExpandableTaskItemRow';
 
 export type ScanActionFilter = 'all' | ScanBookAction;
 
@@ -16,6 +18,7 @@ interface ScanChangedBooksListProps {
   truncated?: boolean;
   canLoadAll?: boolean;
   onLoadAll?: () => void;
+  onNavigate?: () => void;
   emptyWhenNoItemsText?: string;
   variant?: 'toast' | 'panel';
 }
@@ -32,15 +35,31 @@ export function ScanChangedBooksList({
   truncated = false,
   canLoadAll = false,
   onLoadAll,
+  onNavigate,
   emptyWhenNoItemsText = 'No books in this category.',
   variant = 'toast',
 }: ScanChangedBooksListProps) {
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  const toggleItem = (key: string) => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   const totalChanges = booksAdded + booksUpdated + booksMissing;
   const activeCategoryCount =
     (booksAdded > 0 ? 1 : 0) + (booksUpdated > 0 ? 1 : 0) + (booksMissing > 0 ? 1 : 0);
   const hasMultipleCategories = activeCategoryCount > 1;
+  const keyedItems = items.map((item, origIdx) => ({
+    item,
+    rowKey: `${item.action}-${item.bookId ?? item.title}-${origIdx}`,
+  }));
   const filteredItems =
-    activeFilter === 'all' ? items : items.filter((item) => item.action === activeFilter);
+    activeFilter === 'all'
+      ? keyedItems
+      : keyedItems.filter(({ item }) => item.action === activeFilter);
 
   const isPanel = variant === 'panel';
   const containerClass = isPanel
@@ -48,9 +67,8 @@ export function ScanChangedBooksList({
     : 'border-t border-stone-800 bg-stone-950/75';
   const pillTextClass = isPanel ? 'text-[11px]' : 'text-[10px]';
   const scrollClass = isPanel
-    ? 'max-h-80 overflow-y-auto px-3.5 pt-2.5 pb-4'
-    : 'max-h-56 overflow-y-auto px-3.5 pt-2.5 pb-5';
-  const subTextClass = isPanel ? 'text-[11px]' : 'text-[10px]';
+    ? 'thin-scrollbar max-h-80 overflow-y-auto px-3.5 pt-2.5 pb-4'
+    : 'thin-scrollbar max-h-56 overflow-y-auto px-3.5 pt-2.5 pb-5';
 
   const showLoadingState = isPanel ? isLoading : isLoading && filteredItems.length === 0;
   const showInlineErrorState = isPanel
@@ -144,86 +162,100 @@ export function ScanChangedBooksList({
           </p>
         ) : (
           <ul className={`${isPanel ? 'space-y-2 text-xs' : 'space-y-1'}`}>
-            {filteredItems.map((item, idx) => {
+            {filteredItems.map(({ item, rowKey }) => {
               const badgeClass =
                 item.action === 'updated'
                   ? 'bg-amber-500/15 text-amber-400'
                   : item.action === 'added'
                     ? 'theme-accent-2-pill'
                     : 'bg-rose-500/15 text-rose-400';
+              const actionLabel =
+                item.action === 'added'
+                  ? 'Added'
+                  : item.action === 'updated'
+                    ? 'Updated'
+                    : 'Missing';
+              const details: BatchJobItemDetail[] = [
+                {
+                  label: 'Action',
+                  value: actionLabel,
+                  tone:
+                    item.action === 'added'
+                      ? 'positive'
+                      : item.action === 'updated'
+                        ? 'warning'
+                        : 'danger',
+                },
+                ...(item.author ? [{ label: 'Author', value: item.author }] : []),
+                ...(item.reasons.length > 0
+                  ? [{ label: 'Reasons', value: item.reasons.join(' · '), fullWidth: true }]
+                  : []),
+              ];
+              const previewText =
+                item.reasons.length > 0 ? item.reasons.join(' · ') : (item.author ?? undefined);
 
-              const rowBody = (
-                <>
-                  <span
-                    className={`mt-0.5 flex shrink-0 items-center justify-center ${
-                      isPanel ? 'h-7 w-7 rounded-lg' : 'h-5 w-5 rounded-md'
-                    } ${badgeClass}`}
-                  >
-                    {item.action === 'updated' ? (
+              return (
+                <ExpandableTaskItemRow
+                  key={rowKey}
+                  icon={
+                    item.action === 'updated' ? (
                       <RefreshCw className={isPanel ? 'h-3.5 w-3.5' : 'h-3 w-3'} />
                     ) : item.action === 'added' ? (
                       <PlusCircle className={isPanel ? 'h-3.5 w-3.5' : 'h-3 w-3'} />
                     ) : (
                       <AlertCircle className={isPanel ? 'h-3.5 w-3.5' : 'h-3 w-3'} />
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        title={item.author ? `${item.title} — ${item.author}` : item.title}
-                        className="truncate text-xs font-medium text-stone-100 group-hover:text-amber-300"
-                      >
-                        {item.title}
-                      </span>
-                      {activeFilter === 'all' && hasMultipleCategories && (
-                        <span
-                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium capitalize ${badgeClass}`}
-                        >
-                          {item.action}
-                        </span>
-                      )}
-                    </div>
-                    {item.reasons.length > 0 ? (
-                      <div className={`mt-0.5 ${subTextClass} leading-snug text-stone-400`}>
-                        {item.reasons.join(' · ')}
+                    )
+                  }
+                  iconClassName={badgeClass}
+                  title={item.title}
+                  entityLabel="Book"
+                  statusLabel={
+                    activeFilter === 'all' && hasMultipleCategories ? actionLabel : undefined
+                  }
+                  statusBadgeClassName={badgeClass}
+                  previewText={previewText}
+                  message={null}
+                  details={details}
+                  href={item.bookId ? `/books/${encodeURIComponent(item.bookId)}` : null}
+                  linkLabel="View Book"
+                  onNavigate={onNavigate}
+                  isExpanded={expandedKeys.has(rowKey)}
+                  onToggle={() => toggleItem(rowKey)}
+                  compact={!isPanel}
+                >
+                  {item.changes && item.changes.length > 0 && (
+                    <div className="space-y-1 border-t border-stone-800/60 pt-1.5">
+                      <div className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                        Field changes
                       </div>
-                    ) : item.author ? (
-                      <div className={`mt-0.5 truncate ${subTextClass} text-stone-400`}>
-                        {item.author}
-                      </div>
-                    ) : null}
-                  </div>
-                  {item.bookId && (
-                    <ChevronRight className="h-4 w-4 shrink-0 self-center text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
-                  )}
-                </>
-              );
-
-              return (
-                <li key={`${item.action}-${item.bookId ?? item.title}-${idx}`}>
-                  {item.bookId ? (
-                    <Link
-                      to={`/books/${encodeURIComponent(item.bookId)}`}
-                      className={`group flex items-start border border-stone-800/80 bg-stone-900/60 transition hover:border-amber-500/40 hover:bg-stone-800/70 active:bg-stone-800 ${
-                        isPanel
-                          ? 'min-h-[44px] gap-2.5 rounded-xl px-3 py-2.5'
-                          : 'gap-2 rounded-lg px-2.5 py-1.5'
-                      }`}
-                    >
-                      {rowBody}
-                    </Link>
-                  ) : (
-                    <div
-                      className={`flex items-start border border-stone-800/70 bg-stone-900/40 ${
-                        isPanel
-                          ? 'min-h-[44px] gap-2.5 rounded-xl px-3 py-2.5'
-                          : 'gap-2 rounded-lg px-2.5 py-1.5'
-                      }`}
-                    >
-                      {rowBody}
+                      <ul className="space-y-1">
+                        {item.changes.map((change, cIdx) => {
+                          const formatted = formatHistoryChangeDisplay(change);
+                          return (
+                            <li
+                              key={`${change.field}-${cIdx}`}
+                              className="break-words text-[11px] leading-snug text-stone-300"
+                            >
+                              <span className="font-medium text-stone-400">
+                                {getHistoryFieldLabel(change.field)}:
+                              </span>{' '}
+                              {formatted.kind === 'detail' ? (
+                                <span className="text-stone-200">{formatted.value}</span>
+                              ) : (
+                                <>
+                                  <span className="text-stone-500 line-through">
+                                    {formatted.before}
+                                  </span>{' '}
+                                  → <span className="text-stone-200">{formatted.after}</span>
+                                </>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
                     </div>
                   )}
-                </li>
+                </ExpandableTaskItemRow>
               );
             })}
           </ul>

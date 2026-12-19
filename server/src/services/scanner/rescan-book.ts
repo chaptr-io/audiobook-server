@@ -5,33 +5,23 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, chapters, libraries, type Track, tracks } from '../../db/schema';
-import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
-import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
-import {
-  createAbortError,
-  extractAndResizeCover,
-  isAbortError,
-  type ProbeResult,
-} from '../../lib/ffprobe';
+import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshotFromProbe,
   isCachedFileMetadataFresh,
   parseCachedFileMetadataSnapshot,
   serializeCachedFileMetadataSnapshot,
 } from '../../lib/file-metadata-sync';
-import { extractEmbeddedCoverBytes, inspectImageFile } from '../../lib/image-info';
+import { extractEmbeddedCoverBytes } from '../../lib/image-info';
 import { compareTracks } from '../../lib/natural-sort';
-import { isInsideRoot, resolveCoverPath } from '../../lib/path-safety';
-import { toCoverHashToken } from '../../lib/serializers';
+import { isInsideRoot } from '../../lib/path-safety';
 import { isStandaloneFileBook } from '../../lib/series-folder';
 import {
   readSidecarMetadataAsync,
   resolveSidecarMetadataPath,
   type SidecarMetadata,
-  syncCachedCoverMtime,
-  writeSidecarCoverFromBytesOrCache,
 } from '../../lib/sidecar';
 import { isInternalTempName } from '../../lib/temp-names';
 import {
@@ -48,11 +38,8 @@ import {
   resolveCanonicalBookEntities,
   syncBookRelations,
 } from '../relations';
-import {
-  findExternalCover,
-  resolveBookMetadata,
-  resolveEffectiveChaptersForBook,
-} from './metadata-resolver';
+import { refreshBookCover } from './cover-refresh';
+import { resolveBookMetadata, resolveEffectiveChaptersForBook } from './metadata-resolver';
 import { reconcileUnseenTracks } from './reconcile-unseen-tracks';
 import type { RescanBookProgressUpdate, RescanBookResult } from './types';
 import {
@@ -460,48 +447,25 @@ export async function rescanSingleBook(
   const usePathFallback = parentLibrary?.usePathFallback ?? true;
 
   // Refresh cover art
-  let coverPath = book.coverPath;
-  let coverMime = book.coverMime;
-  let coverHash = book.coverHash;
-  let coverPaletteJson = book.coverPaletteJson;
-  let coverRefreshed = false;
-
-  const cachedCoverAbsPath = resolveCoverPath(ctx.config.coversDir, coverPath);
-  const cachedCoverFile = cachedCoverAbsPath ? Bun.file(cachedCoverAbsPath) : null;
-  const coverFileOnDisk = cachedCoverFile ? await cachedCoverFile.exists() : false;
-  const externalCover = findExternalCover(group, group.imagesByDir);
-  const embeddedTrack = trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover);
-  const coverSource = externalCover ?? embeddedTrack?.prep.file.absPath ?? null;
-
-  if (coverSource && (!coverFileOnDisk || anyProbed || rescanMetadata)) {
-    const coverFilename = `${book.id}.jpg`;
-    const destPath = join(ctx.config.coversDir, coverFilename);
-    const ok = await extractAndResizeCover(coverSource, destPath);
-    if (ok) {
-      if (externalCover && coverSource === externalCover) {
-        syncCachedCoverMtime(destPath, externalCover);
-      } else {
-        writeSidecarCoverFromBytesOrCache({
-          audiobooksDir: group.folderFullPath,
-          bookRelativePath: group.bookRelPath,
-          cachedCoverPath: destPath,
-        });
-      }
-      invalidateCoverThumbnail(ctx.config.coversDir, book.id);
-      const cachedMeta = inspectImageFile(destPath);
-      coverPath = coverFilename;
-      coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
-      coverHash = toCoverHashToken(cachedMeta?.sha256);
-      coverPaletteJson = await extractCoverPaletteJsonFromFile(destPath);
-      coverRefreshed = true;
-    }
-  } else if (!externalCover && coverFileOnDisk && cachedCoverAbsPath) {
-    writeSidecarCoverFromBytesOrCache({
-      audiobooksDir: group.folderFullPath,
-      bookRelativePath: group.bookRelPath,
-      cachedCoverPath: cachedCoverAbsPath,
+  const embeddedCoverTrackAbsPath =
+    trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover)?.prep.file.absPath ?? null;
+  const { coverPath, coverMime, coverHash, coverPaletteJson, coverRefreshed } =
+    await refreshBookCover({
+      coversDir: ctx.config.coversDir,
+      bookId: book.id,
+      group,
+      existingCover: {
+        coverPath: book.coverPath,
+        coverMime: book.coverMime,
+        coverHash: book.coverHash,
+        coverPaletteJson: book.coverPaletteJson,
+      },
+      embeddedCoverTrackAbsPath,
+      anyProbed,
+      forceCheck: rescanMetadata,
+      signal,
+      abortMessage: 'Re-scan cancelled',
     });
-  }
 
   let fileMetadataJson: string | null = null;
   const primaryTrackPayload = trackPayloads[0] ?? null;

@@ -368,6 +368,25 @@ export const SectionChromeStyleSchema = z.enum(['glass', 'classic', 'solid']);
 export const HeaderBackdropModeSchema = z.enum(['translucent', 'solid', 'hidden']);
 export const BarBackdropModeSchema = z.enum(['translucent', 'solid']);
 
+export const ComponentShadowOverrideSchema = z
+  .object({
+    shadows: ShadowStylePresetSchema.optional(),
+    shadowStrength: z.number().int().min(0).max(200).optional(),
+    shadowTint: ShadowTintSchema.optional(),
+  })
+  .openapi('ComponentShadowOverride');
+
+export const ShadowComponentOverridesSchema = z
+  .object({
+    cards: ComponentShadowOverrideSchema.optional(),
+    covers: ComponentShadowOverrideSchema.optional(),
+    modals: ComponentShadowOverrideSchema.optional(),
+    popovers: ComponentShadowOverrideSchema.optional(),
+    sheets: ComponentShadowOverrideSchema.optional(),
+    toolbars: ComponentShadowOverrideSchema.optional(),
+  })
+  .openapi('ShadowComponentOverrides');
+
 export const ThemeStyleSchema = z
   .object({
     borders: BorderStylePresetSchema,
@@ -375,6 +394,10 @@ export const ThemeStyleSchema = z
     shadows: ShadowStylePresetSchema,
     shadowStrength: z.number().int().min(0).max(200),
     shadowTint: ShadowTintSchema,
+    shadowOverrides: ShadowComponentOverridesSchema.nullable().optional(),
+    bookShadows: ShadowStylePresetSchema.optional(),
+    bookShadowStrength: z.number().int().min(0).max(200).optional(),
+    bookShadowTint: ShadowTintSchema.optional(),
     radius: RadiusStylePresetSchema,
     ambientGlow: z.number().int().min(0).max(150),
     pageAmbientBackdrop: z.boolean().optional(),
@@ -476,6 +499,13 @@ export const CustomSearchLinkSchema = z
   })
   .openapi('CustomSearchLink');
 
+export const SearchLinkLayoutItemSchema = z
+  .object({
+    id: z.string().min(1).max(80),
+    enabled: z.boolean(),
+  })
+  .openapi('SearchLinkLayoutItem');
+
 export const HomeSectionItemSchema = z
   .object({
     id: z.string().min(1).max(120),
@@ -526,6 +556,7 @@ export const PlayerPreferencesSchema = z
     autoNormalizeEnabled: z.boolean(),
     drcEnabled: z.boolean(),
     customSearchLinks: z.array(CustomSearchLinkSchema),
+    searchLinksLayout: z.array(SearchLinkLayoutItemSchema).max(30).nullable(),
     searchAllLibraries: z.boolean(),
     dailyGoalMinutes: z.number().int().min(0).max(600),
     annualBooksGoal: z.number().int().min(0).max(500),

@@ -271,8 +271,22 @@ class VisualThemeTest {
         assertEquals(0.5f, subtleResolved.border.alpha, 0.01f)
 
         val malformedResolved = VisualThemes.resolve("oled-black", null, "not-json")
-        assertEquals(VisualThemes.OledBlack.border, malformedResolved.border)
-        assertEquals("default", malformedResolved.style.borders)
+        assertEquals(0.5f, malformedResolved.border.alpha, 0.01f)
+        assertEquals("subtle", malformedResolved.style.borders)
+        assertEquals(50, malformedResolved.style.borderStrength)
+        assertEquals("subtle", malformedResolved.style.shadows)
+        assertEquals(45, malformedResolved.style.shadowStrength)
+
+        val standardResolved = VisualThemes.resolve(
+            "oled-black",
+            null,
+            """{"borders":"default","shadows":"default"}""",
+        )
+        assertEquals(VisualThemes.OledBlack.border, standardResolved.border)
+        assertEquals("default", standardResolved.style.borders)
+        assertEquals(100, standardResolved.style.borderStrength)
+        assertEquals("default", standardResolved.style.shadows)
+        assertEquals(100, standardResolved.style.shadowStrength)
     }
 
     @Test

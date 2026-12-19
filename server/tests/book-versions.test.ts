@@ -111,7 +111,7 @@ describe('book-versions service', () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it('creates primary version, supports promote, trash, non-destructive restore, and purge', () => {
+  it('creates primary version, supports promote, trash, non-destructive restore, and purge', async () => {
     const primaryId = ensurePrimaryVersionForBook(db, 'book-1');
     expect(primaryId).toBeTruthy();
 
@@ -172,31 +172,31 @@ describe('book-versions service', () => {
     });
 
     // Promote M4B to Primary -> MP3s move to .versions/<primaryId>/, M4B moves to book folder
-    const promoted = promoteVersionToPrimary(db, 'book-1', 'ver-m4b');
+    const promoted = await promoteVersionToPrimary(db, 'book-1', 'ver-m4b');
     expect(promoted.isPrimary).toBe(true);
     expect(existsSync(join(tempDir, 'Author/My Book/My Book.m4b'))).toBe(true);
     expect(existsSync(join(tempDir, `Author/My Book/.versions/${primaryId}/01.mp3`))).toBe(true);
 
     // Trash MP3 version -> moves to .recycle-bin/
-    const trashed = trashBookVersion(db, 'book-1', primaryId!);
+    const trashed = await trashBookVersion(db, 'book-1', primaryId!);
     expect(trashed.trashedAt).toBeTruthy();
     expect(trashed.trashedRecycleDir).toBeTruthy();
     expect(existsSync(join(tempDir, trashed.trashedRecycleDir!, '01.mp3'))).toBe(true);
 
     // Cannot trash the last remaining active version
-    expect(() => trashBookVersion(db, 'book-1', 'ver-m4b')).toThrow(
+    await expect(trashBookVersion(db, 'book-1', 'ver-m4b')).rejects.toThrow(
       'Cannot delete the only remaining version'
     );
 
     // Restore MP3 version non-destructively -> lands back in .versions/<primaryId>/ as alternate
-    const restored = restoreBookVersion(db, 'book-1', primaryId!);
+    const restored = await restoreBookVersion(db, 'book-1', primaryId!);
     expect(restored.trashedAt).toBeNull();
     expect(restored.isPrimary).toBe(false);
     expect(existsSync(join(tempDir, `Author/My Book/.versions/${primaryId}/01.mp3`))).toBe(true);
     expect(existsSync(join(tempDir, 'Author/My Book/My Book.m4b'))).toBe(true);
 
     // Trash again and verify cross-book purge is rejected before permanently purging
-    trashBookVersion(db, 'book-1', primaryId!);
+    await trashBookVersion(db, 'book-1', primaryId!);
     expect(() => purgeBookVersion(db, primaryId!, undefined, 'other-book-id')).toThrow(
       'Recycled version not found'
     );

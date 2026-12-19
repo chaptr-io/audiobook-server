@@ -26,7 +26,9 @@ import {
 } from '../../lib/sidecar';
 import { ORG_DIR_TMP_PREFIX, ORG_TRACK_TMP_PREFIX } from '../../lib/temp-names';
 import { recordBookDiff } from '../book-history';
+import { buildItemDetails } from '../batch/result-details';
 import type { MetadataEmbedder } from '../embedder';
+import type { BatchJobItemResult } from '../events';
 import {
   cleanupEmptyAncestorDirs,
   ensureAncestorDirCasing,
@@ -877,6 +879,34 @@ export async function executeSingleBookMove(deps: {
  * temporary staging to break path-swap cycles, reporting per-book progress and
  * honoring AbortSignal cancellation between units of work.
  */
+function buildOrganizeItemDetails(item: OrganizeBookPlanItem) {
+  return buildItemDetails([
+    item.currentRelativePath && {
+      label: 'From',
+      value: item.currentRelativePath,
+      mono: true,
+      fullWidth: true,
+    },
+    item.targetRelativePath && {
+      label: 'To',
+      value: item.targetRelativePath,
+      mono: true,
+      fullWidth: true,
+    },
+    item.libraryChanged && { label: 'Library move', value: 'Yes' },
+    item.trackRenameCount > 0 && {
+      label: 'Tracks renamed',
+      value: String(item.trackRenameCount),
+    },
+    item.warnings.length > 0 && {
+      label: 'Warnings',
+      value: item.warnings.join('; '),
+      tone: 'warning',
+      fullWidth: true,
+    },
+  ]);
+}
+
 export async function executeOrganizePlan(params: {
   db: AppDatabase;
   sqlite: Database;
@@ -887,12 +917,7 @@ export async function executeOrganizePlan(params: {
   signal?: AbortSignal;
   onStartBook: (bookId: string, title: string) => void;
   onBookProgress?: (bookId: string, update: OrganizeBookProgressUpdate) => void;
-  onFinishBook: (result: {
-    bookId: string;
-    title: string;
-    status: 'succeeded' | 'skipped' | 'failed';
-    message?: string;
-  }) => void;
+  onFinishBook: (result: BatchJobItemResult) => void;
 }): Promise<{ cancelled: boolean; succeededCount: number; modifiedLibraryIds: Set<string> }> {
   const {
     db,
@@ -932,12 +957,14 @@ export async function executeOrganizePlan(params: {
           pathsOverlapCaseInsensitive(item.targetRelativePath, d.currentRelativePath)
       );
       if (blockedByDeselected) {
+        const orgDetails = buildOrganizeItemDetails(item);
         onStartBook(item.bookId, item.title);
         onFinishBook({
           bookId: item.bookId,
           title: item.title,
           status: 'skipped',
           message: `Skipped: destination occupied by deselected book "${blockedByDeselected.title}"`,
+          ...(orgDetails ? { details: orgDetails } : {}),
         });
       } else {
         filtered.push(item);
@@ -1120,11 +1147,13 @@ export async function executeOrganizePlan(params: {
         if (item.libraryId) modifiedLibraryIds.add(item.libraryId);
         if (item.targetLibraryId) modifiedLibraryIds.add(item.targetLibraryId);
       }
+      const orgDetails = buildOrganizeItemDetails(item);
       onFinishBook({
         bookId: item.bookId,
         title: item.title,
         status: outcome.status,
         message: outcome.message,
+        ...(orgDetails ? { details: orgDetails } : {}),
       });
       return outcome.status === 'succeeded';
     } catch (err) {
@@ -1132,11 +1161,13 @@ export async function executeOrganizePlan(params: {
         cancelled = true;
         return false;
       }
+      const orgDetails = buildOrganizeItemDetails(item);
       onFinishBook({
         bookId: item.bookId,
         title: item.title,
         status: 'failed',
         message: err instanceof Error ? err.message : String(err),
+        ...(orgDetails ? { details: orgDetails } : {}),
       });
       return false;
     }
@@ -1230,12 +1261,14 @@ export async function executeOrganizePlan(params: {
     } catch (err) {
       // Failed to stage cycle breaker — mark it failed and skip cycle release
       processed.add(cycleBreaker.bookId);
+      const cycleDetails = buildOrganizeItemDetails(cycleBreaker);
       onStartBook(cycleBreaker.bookId, cycleBreaker.title);
       onFinishBook({
         bookId: cycleBreaker.bookId,
         title: cycleBreaker.title,
         status: 'failed',
         message: err instanceof Error ? err.message : String(err),
+        ...(cycleDetails ? { details: cycleDetails } : {}),
       });
       for (const depId of dependents.get(cycleBreaker.bookId) ?? []) {
         const nextDeg = (inDegree.get(depId) ?? 1) - 1;

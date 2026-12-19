@@ -3,7 +3,6 @@ import {
   Ban,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   FileAudio,
   Loader2,
@@ -11,17 +10,17 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { memo } from 'react';
-import { Link } from 'react-router-dom';
+import { memo, useState } from 'react';
 import { formatByteProgress, formatClock, formatTransferRate } from '../../../lib/format';
 import { isEmbedRunning } from '../../../lib/toast-stack';
-import type { EmbedJob } from '../../../types/api';
+import type { BatchJobItemDetail, EmbedJob } from '../../../types/api';
 import {
   EMBED_STORAGE_WAIT_THRESHOLD_SEC,
   formatEmbedRunningSubtitle,
   getEmbedStageLabel,
   isEmbedWaitingForFirstByte,
 } from '../batch-toast-utils';
+import { ExpandableTaskItemRow } from './ExpandableTaskItemRow';
 import {
   computeByteEtaSec,
   DiagnosticsHeaderRow,
@@ -57,6 +56,7 @@ export const EmbedToastCard = memo(function EmbedToastCard({
   onDismissEmbed,
   onNavigate,
 }: EmbedToastCardProps) {
+  const [isItemExpanded, setIsItemExpanded] = useState(false);
   const isRunning = isEmbedRunning(embed.status);
   const isCancelled = embed.status === 'cancelled';
   const isFailed = embed.status === 'failed';
@@ -255,13 +255,20 @@ export const EmbedToastCard = memo(function EmbedToastCard({
             />
           </div>
 
-          <Link
-            to={`/books/${encodeURIComponent(embed.bookId)}`}
-            onClick={() => onNavigate?.()}
-            className="group flex items-start gap-2 rounded-lg border border-stone-800/80 bg-stone-900/60 px-2.5 py-1.5 transition hover:border-amber-500/40 hover:bg-stone-800/70 active:bg-stone-800"
-          >
-            <span
-              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${
+          <ul className="space-y-1">
+            <ExpandableTaskItemRow
+              icon={
+                isRunning ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : isFailed ? (
+                  <AlertCircle className="h-3 w-3" />
+                ) : isCancelled ? (
+                  <Ban className="h-3 w-3" />
+                ) : (
+                  <CheckCircle2 className="h-3 w-3" />
+                )
+              }
+              iconClassName={
                 isRunning
                   ? 'bg-amber-500/15 text-amber-400'
                   : isFailed
@@ -269,54 +276,58 @@ export const EmbedToastCard = memo(function EmbedToastCard({
                     : isCancelled
                       ? 'bg-stone-800 text-stone-400'
                       : 'theme-accent-2-pill'
-              }`}
-            >
-              {isRunning ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : isFailed ? (
-                <AlertCircle className="h-3 w-3" />
-              ) : isCancelled ? (
-                <Ban className="h-3 w-3" />
-              ) : (
-                <CheckCircle2 className="h-3 w-3" />
-              )}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate text-xs font-medium text-stone-100 group-hover:text-amber-300">
-                  {embed.bookTitle}
-                </span>
-                <span className="shrink-0 rounded bg-stone-800/90 px-1 py-px text-[9px] font-medium text-stone-400">
-                  Book
-                </span>
-                <span
-                  className={`shrink-0 rounded px-1 py-px text-[9px] font-medium ${
-                    isRunning
-                      ? 'bg-amber-500/15 text-amber-300'
-                      : isFailed
-                        ? 'bg-rose-500/15 text-rose-300'
-                        : isCancelled
-                          ? 'bg-stone-800 text-stone-400'
-                          : 'theme-accent-2-pill'
-                  }`}
-                >
-                  {isRunning
-                    ? isCancelling
-                      ? 'Stopping'
-                      : 'Embedding'
-                    : isFailed
-                      ? 'Failed'
-                      : isCancelled
-                        ? 'Cancelled'
-                        : 'Embedded'}
-                </span>
-              </div>
-              <p className="mt-0.5 truncate text-[11px] leading-tight text-stone-400">
-                {isFailed && embed.error ? embed.error : subtitle}
-              </p>
-            </div>
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 self-center text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
-          </Link>
+              }
+              title={embed.bookTitle}
+              entityLabel="Book"
+              statusLabel={
+                isRunning
+                  ? isCancelling
+                    ? 'Stopping'
+                    : 'Embedding'
+                  : isFailed
+                    ? 'Failed'
+                    : isCancelled
+                      ? 'Cancelled'
+                      : 'Embedded'
+              }
+              statusBadgeClassName={
+                isRunning
+                  ? 'bg-amber-500/15 text-amber-300'
+                  : isFailed
+                    ? 'bg-rose-500/15 text-rose-300'
+                    : isCancelled
+                      ? 'bg-stone-800 text-stone-400'
+                      : 'theme-accent-2-pill'
+              }
+              previewText={isFailed && embed.error ? embed.error : subtitle}
+              message={isFailed && embed.error ? embed.error : subtitle}
+              messageTone={isFailed ? 'danger' : 'default'}
+              details={
+                [
+                  {
+                    label: 'Tracks',
+                    value: `${embed.currentTrack} / ${Math.max(1, embed.totalTracks)}`,
+                  },
+                  { label: 'Status', value: stageLabel },
+                  ...(byteProgressText
+                    ? [{ label: 'Transferred', value: byteProgressText, mono: true }]
+                    : []),
+                  ...(elapsedSec > 0
+                    ? [{ label: 'Duration', value: formatClock(elapsedSec), mono: true }]
+                    : []),
+                  ...(embed.trackFilename
+                    ? [{ label: 'File', value: embed.trackFilename, mono: true, fullWidth: true }]
+                    : []),
+                ] satisfies BatchJobItemDetail[]
+              }
+              href={`/books/${encodeURIComponent(embed.bookId)}`}
+              linkLabel="View Book"
+              onNavigate={onNavigate}
+              isExpanded={isItemExpanded}
+              onToggle={() => setIsItemExpanded((prev) => !prev)}
+              compact
+            />
+          </ul>
         </div>
       )}
     </div>

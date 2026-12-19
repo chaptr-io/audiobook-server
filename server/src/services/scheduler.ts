@@ -1034,11 +1034,27 @@ export class TaskScheduler {
       .innerJoin(books, bookJoinCond)
       .all();
 
+    const trackedCond = libraryId
+      ? and(eq(series.tracked, true), eq(series.trackedLibraryId, libraryId))
+      : eq(series.tracked, true);
+    const trackedRows = this.deps.db
+      .select({ id: series.id, audibleCheckedAt: series.audibleCheckedAt })
+      .from(series)
+      .where(trackedCond)
+      .all();
+
+    const byId = new Map<string, { id: string; audibleCheckedAt: string | null }>();
+    for (const r of rows) byId.set(r.id, r);
+    for (const r of trackedRows) {
+      if (!byId.has(r.id)) byId.set(r.id, r);
+    }
+    const mergedRows = Array.from(byId.values());
+
     if (cutoffMs === null) {
-      return rows.map((r) => r.id);
+      return mergedRows.map((r) => r.id);
     }
 
-    return rows
+    return mergedRows
       .filter((r) => {
         if (!r.audibleCheckedAt) return true;
         const checkedMs = Date.parse(r.audibleCheckedAt);

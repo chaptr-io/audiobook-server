@@ -53,6 +53,7 @@ import {
   syncBookRelations,
 } from '../../relations';
 import { pickBestAudnexusAuthorMatch } from '../author-match';
+import { buildItemDetails, formatTruncatedList } from '../result-details';
 import {
   type BatchMatchAuthorsOptions,
   type BatchQuickMatchOptions,
@@ -126,11 +127,25 @@ export function startBatchQuickMatch(
           return {
             status: 'skipped',
             message: detail ? `Already matched (${detail})` : 'Already matched',
+            details: buildItemDetails([
+              sourceLabel && { label: 'Existing source', value: sourceLabel },
+              book.asin && { label: 'ASIN', value: book.asin, mono: true },
+            ]),
           };
         }
 
         if (skipIfAsin && book.asin && book.asin.trim().length > 0) {
-          return { status: 'skipped', message: `Already has ASIN (${book.asin})` };
+          return {
+            status: 'skipped',
+            message: `Already has ASIN (${book.asin})`,
+            details: buildItemDetails([
+              { label: 'ASIN', value: book.asin, mono: true },
+              book.matchedSource && {
+                label: 'Existing source',
+                value: formatMatchSourceLabel(book.matchedSource),
+              },
+            ]),
+          };
         }
 
         const existingRel = loadBookRelationsMap(host.db, [bookId]).get(bookId);
@@ -179,7 +194,7 @@ export function startBatchQuickMatch(
 
         const fetchFn = host.getFetchFn();
         const autoMatchSettings = getAutoMatchSettings(host.db);
-        const { match } = await runAutoMatchForBook({
+        const { match, confidence } = await runAutoMatchForBook({
           input: matchInput,
           region,
           fetchFn,
@@ -212,6 +227,15 @@ export function startBatchQuickMatch(
               provider === 'audible'
                 ? 'No confident Audible match found'
                 : 'No confident match found across providers',
+            details: buildItemDetails([
+              { label: 'Provider', value: provider },
+              { label: 'Region', value: region.toUpperCase() },
+              confidence != null && {
+                label: 'Best score',
+                value: `${Math.round(confidence)}%`,
+                tone: 'warning',
+              },
+            ]),
           };
         }
 
@@ -474,9 +498,45 @@ export function startBatchQuickMatch(
           await sleepAbortable(150, jobSignal);
         }
 
+        const firstSeries = match.seriesList?.[0];
+        const seriesText = firstSeries
+          ? firstSeries.sequence
+            ? `${firstSeries.name} #${firstSeries.sequence}`
+            : firstSeries.name
+          : null;
         return {
           status: 'succeeded',
           message: `Matched "${match.title}" (${match.asin})`,
+          details: buildItemDetails([
+            { label: 'Matched', value: match.title, fullWidth: true },
+            {
+              label: 'Provider',
+              value: `${formatMatchSourceLabel(match.source)}${region ? ` (${region.toUpperCase()})` : ''}`,
+            },
+            (match.asin || match.externalId) && {
+              label: 'ID',
+              value: match.asin || match.externalId || '',
+              mono: true,
+            },
+            confidence != null && {
+              label: 'Confidence',
+              value: `${Math.round(confidence)}%`,
+              tone: 'positive',
+            },
+            match.authors &&
+              match.authors.length > 0 && {
+                label: 'Authors',
+                value: match.authors.join(', '),
+              },
+            seriesText && { label: 'Series', value: seriesText },
+            match.rating != null &&
+              match.rating > 0 && {
+                label: 'Rating',
+                value: `${match.rating.toFixed(1)}★${match.ratingCount ? ` (${match.ratingCount.toLocaleString()})` : ''}`,
+              },
+            { label: 'Cover', value: remoteCover ? 'Updated' : 'Unchanged' },
+            writeSidecar && { label: 'Sidecar', value: 'Wrote metadata.json' },
+          ]),
         };
       },
       'book_updated',
@@ -569,7 +629,13 @@ export function startBatchCheckSeriesAudible(
             seriesRow.audibleCheckedAt &&
             seriesRow.audibleCheckedRegion === itemOptions.region
           ) {
-            return { status: 'skipped', message: 'Already checked' };
+            return {
+              status: 'skipped',
+              message: 'Already checked',
+              details: buildItemDetails([
+                { label: 'Region', value: itemOptions.region.toUpperCase() },
+              ]),
+            };
           }
 
           const ownedRows = host.db
@@ -592,7 +658,7 @@ export function startBatchCheckSeriesAudible(
             .where(eq(bookSeries.seriesId, seriesId))
             .all();
 
-          if (ownedRows.length === 0) {
+          if (ownedRows.length === 0 && !seriesRow.tracked) {
             return { status: 'skipped', message: 'No books in series' };
           }
 
@@ -608,6 +674,9 @@ export function startBatchCheckSeriesAudible(
               bestCount = count;
               primaryAuthor = name;
             }
+          }
+          if (!primaryAuthor && seriesRow.trackedAuthorHint?.trim()) {
+            primaryAuthor = seriesRow.trackedAuthorHint.trim();
           }
 
           const preferredLanguage = inferPreferredLanguage(
@@ -681,9 +750,38 @@ export function startBatchCheckSeriesAudible(
               ? ` · ${ratingsUpdated} ${ratingsUpdated === 1 ? 'rating' : 'ratings'} updated`
               : '';
 
+          const unreleasedCount = Math.max(0, missing.length - releasedCount);
           return {
             status: 'succeeded',
             message: `${missingMsg}${ratingMsg}`,
+            details: buildItemDetails([
+              { label: 'Region', value: itemOptions.region.toUpperCase() },
+              {
+                label: 'Catalog',
+                value: `${ownedRows.length} owned · ${audibleBooks.length} on Audible`,
+              },
+              {
+                label: 'Missing (released)',
+                value: String(releasedCount),
+                tone: releasedCount > 0 ? 'warning' : 'positive',
+              },
+              unreleasedCount > 0 && {
+                label: 'Upcoming',
+                value: String(unreleasedCount),
+              },
+              ratingsUpdated > 0 && {
+                label: 'Ratings updated',
+                value: String(ratingsUpdated),
+              },
+              missing.length > 0 && {
+                label: 'Missing titles',
+                value: formatTruncatedList(
+                  missing.map((m) => m.title),
+                  5
+                ),
+                fullWidth: true,
+              },
+            ]),
           };
         },
         signal
@@ -721,7 +819,13 @@ export function startBatchCheckAuthorsAudible(
             authorRow.audibleCheckedAt &&
             authorRow.audibleCheckedRegion === itemOptions.region
           ) {
-            return { status: 'skipped', message: 'Already checked' };
+            return {
+              status: 'skipped',
+              message: 'Already checked',
+              details: buildItemDetails([
+                { label: 'Region', value: itemOptions.region.toUpperCase() },
+              ]),
+            };
           }
 
           const ownedRows = host.db
@@ -802,12 +906,37 @@ export function startBatchCheckAuthorsAudible(
             .where(eq(authors.id, authorId))
             .run();
 
+          const unreleasedAuthorCount = Math.max(0, missing.length - releasedCount);
           return {
             status: 'succeeded',
             message:
               releasedCount > 0
                 ? `${releasedCount} missing released ${releasedCount === 1 ? 'book' : 'books'}`
                 : 'Up to date',
+            details: buildItemDetails([
+              { label: 'Region', value: itemOptions.region.toUpperCase() },
+              {
+                label: 'Catalog',
+                value: `${ownedRows.length} owned · ${audibleBooks.length} on Audible`,
+              },
+              {
+                label: 'Missing (released)',
+                value: String(releasedCount),
+                tone: releasedCount > 0 ? 'warning' : 'positive',
+              },
+              unreleasedAuthorCount > 0 && {
+                label: 'Upcoming',
+                value: String(unreleasedAuthorCount),
+              },
+              missing.length > 0 && {
+                label: 'Missing titles',
+                value: formatTruncatedList(
+                  missing.map((m) => m.title),
+                  5
+                ),
+                fullWidth: true,
+              },
+            ]),
           };
         },
         signal
@@ -956,6 +1085,26 @@ export function startBatchMatchAuthors(
           return {
             status: 'succeeded',
             message: `Updated ${parts.join(' & ')} (${match.asin})`,
+            details: buildItemDetails([
+              { label: 'ASIN', value: match.asin, mono: true },
+              { label: 'Region', value: region.toUpperCase() },
+              {
+                label: 'Photo',
+                value: imageUpdated ? 'Updated' : imageError ? 'Failed' : 'Unchanged',
+                tone: imageUpdated ? 'positive' : imageError ? 'warning' : 'default',
+              },
+              {
+                label: 'Bio',
+                value: bioUpdated ? 'Updated' : 'Unchanged',
+                tone: bioUpdated ? 'positive' : 'default',
+              },
+              imageError && {
+                label: 'Warning',
+                value: imageError,
+                tone: 'warning',
+                fullWidth: true,
+              },
+            ]),
           };
         },
         signal

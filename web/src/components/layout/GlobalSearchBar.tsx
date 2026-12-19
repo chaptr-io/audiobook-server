@@ -6,6 +6,7 @@ import {
   Layers,
   Loader2,
   Mic,
+  PlusCircle,
   Search,
   UserRound,
 } from 'lucide-react';
@@ -26,7 +27,7 @@ import {
   searchLibraryEntities,
 } from '../../lib/global-search';
 import { libraryPaths } from '../../lib/library-routes';
-import { loadSearchResultsPage } from '../../lib/route-preload';
+import { loadAddSeriesPage, loadSearchResultsPage } from '../../lib/route-preload';
 import { buildLibraryNameMap } from '../../lib/useAllLibrariesSearchData';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { mapServerSearchToGlobalResults, useServerSearch } from '../../lib/useServerSearch';
@@ -37,6 +38,7 @@ import type {
   LibrarySummary,
   NarratorSummary,
   SeriesSummary,
+  TrackedBookSummary,
 } from '../../types/api';
 import { BookCover } from '../library/BookCover';
 import { ClearableInput, type ClearableInputElement } from '../ui/ClearableInput';
@@ -77,6 +79,7 @@ interface DropdownEntry {
 export interface GlobalSearchBarProps {
   activeLibraryId: string | null;
   libraries?: LibrarySummary[];
+  isAdmin?: boolean;
   refreshKey?: number;
   searchAllLibraries?: boolean;
   onToggleSearchAllLibraries?: (enabled: boolean) => void;
@@ -84,6 +87,7 @@ export interface GlobalSearchBarProps {
   seriesList: SeriesSummary[];
   authorsList: AuthorSummary[];
   narratorsList: NarratorSummary[];
+  trackedBooks?: TrackedBookSummary[];
   coverVersions: Record<string, number>;
   autoFocusMobile?: boolean;
   onCloseMobile?: () => void;
@@ -92,6 +96,7 @@ export interface GlobalSearchBarProps {
 export function GlobalSearchBar({
   activeLibraryId,
   libraries = [],
+  isAdmin = false,
   refreshKey = 0,
   searchAllLibraries = false,
   onToggleSearchAllLibraries,
@@ -99,6 +104,7 @@ export function GlobalSearchBar({
   seriesList,
   authorsList,
   narratorsList,
+  trackedBooks = [],
   coverVersions,
   autoFocusMobile = false,
   onCloseMobile,
@@ -221,6 +227,7 @@ export function GlobalSearchBar({
         seriesList,
         authorsList,
         narratorsList,
+        trackedBooks,
       },
       deferredQuery,
       {
@@ -228,7 +235,16 @@ export function GlobalSearchBar({
         unmonitoredKeys,
       }
     );
-  }, [authorsList, books, deferredQuery, narratorsList, seriesList, showDropdown, unmonitoredKeys]);
+  }, [
+    authorsList,
+    books,
+    deferredQuery,
+    narratorsList,
+    seriesList,
+    showDropdown,
+    trackedBooks,
+    unmonitoredKeys,
+  ]);
 
   const results = mappedServerSearch ? mappedServerSearch.results : localResults;
   const allLibrariesLoading = isSearchingAllLibraries && serverSearchLoading;
@@ -273,6 +289,7 @@ export function GlobalSearchBar({
   }, [closeDropdown, location.pathname, location.search]);
 
   const searchResultsUrl = `${paths.search}?q=${encodeURIComponent(trimmedQuery)}`;
+  const addNewUrl = `${paths.addNew}?q=${encodeURIComponent(trimmedQuery)}`;
 
   const resolveSeriesHref = useCallback(
     (seriesId: string): string => {
@@ -306,6 +323,7 @@ export function GlobalSearchBar({
 
   const resolveMissingEntryHref = useCallback(
     (entry: GlobalSearchMissingBook): string => {
+      if (entry.trackedBookId) return `/tracked-books/${entry.trackedBookId}`;
       if (entry.seriesId) return resolveSeriesHref(entry.seriesId);
       if (entry.authorId) return resolveAuthorHref(entry.authorId);
       return searchResultsUrl;
@@ -338,8 +356,13 @@ export function GlobalSearchBar({
     if (results.totalCount > 0) {
       items.push({ key: 'see-all', to: searchResultsUrl });
     }
+    if (isAdmin) {
+      items.push({ key: 'add-new', to: addNewUrl });
+    }
     return items;
   }, [
+    addNewUrl,
+    isAdmin,
     resolveAuthorHref,
     resolveMissingEntryHref,
     resolveNarratorHref,
@@ -506,11 +529,45 @@ export function GlobalSearchBar({
           )}
 
           {trimmedQuery.length === 0 ? null : results.totalCount === 0 ? (
-            <div className="px-4 py-6 text-center">
-              <p className="text-sm font-medium text-stone-300">No matches for “{trimmedQuery}”</p>
-              <p className="mt-1 text-xs text-stone-500">
-                Try a different title, author, series, narrator, or tag.
-              </p>
+            <div className="divide-y divide-stone-800/70">
+              <div className="px-4 py-6 text-center">
+                <p className="text-sm font-medium text-stone-300">
+                  No matches for “{trimmedQuery}”
+                </p>
+                <p className="mt-1 text-xs text-stone-500">
+                  Try a different title, author, series, narrator, or tag.
+                </p>
+              </div>
+              {isAdmin &&
+                (() => {
+                  const addIdx = runningIndex++;
+                  const addActive = addIdx === highlightedIndex;
+                  return (
+                    <div className="p-1.5">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={addActive}
+                        onMouseEnter={() => {
+                          setHighlightedIndex(addIdx);
+                          void loadAddSeriesPage().catch(() => {});
+                        }}
+                        onClick={() => navigateToResult(addNewUrl)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-medium transition ${
+                          addActive
+                            ? 'bg-amber-500/20 text-amber-200'
+                            : 'text-amber-400 hover:bg-stone-900 hover:text-amber-300'
+                        }`}
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-2">
+                          <PlusCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span className="truncate">Add new “{trimmedQuery}”</span>
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })()}
             </div>
           ) : (
             <div className="divide-y divide-stone-800/70">
@@ -890,12 +947,12 @@ export function GlobalSearchBar({
                 </div>
               )}
 
-              {/* See all results footer */}
-              {(() => {
-                const idx = runningIndex++;
-                const active = idx === highlightedIndex;
-                return (
-                  <div className="p-1.5">
+              {/* See all results & Add new series footer */}
+              <div className="space-y-0.5 p-1.5">
+                {(() => {
+                  const idx = runningIndex++;
+                  const active = idx === highlightedIndex;
+                  return (
                     <button
                       type="button"
                       role="option"
@@ -914,9 +971,40 @@ export function GlobalSearchBar({
                       </span>
                       <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     </button>
-                  </div>
-                );
-              })()}
+                  );
+                })()}
+                {isAdmin &&
+                  (() => {
+                    const addIdx = runningIndex++;
+                    const addActive = addIdx === highlightedIndex;
+                    return (
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={addActive}
+                        onMouseEnter={() => {
+                          setHighlightedIndex(addIdx);
+                          void loadAddSeriesPage().catch(() => {});
+                        }}
+                        onClick={() => navigateToResult(addNewUrl)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                          addActive
+                            ? 'bg-amber-500/20 text-amber-200'
+                            : 'text-stone-300 hover:bg-stone-900 hover:text-amber-300'
+                        }`}
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-2">
+                          <PlusCircle
+                            className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">Add new “{trimmedQuery}”</span>
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      </button>
+                    );
+                  })()}
+              </div>
             </div>
           )}
         </div>

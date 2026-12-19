@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { books, tracks } from '../src/db/schema';
+import { convertBookAudio } from '../src/services/audio-converter';
 import {
   areSequentialBookPartFiles,
   type WalkDirentLike,
@@ -1952,5 +1955,249 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     expect(lastEvent?.percent).toBe(100);
     expect(lastEvent?.activeBooksCount).toBe(0);
     expect(lastEvent?.recentBooksCount).toBe(8);
+  });
+
+  it('does not report Cover refreshed when audio is modified and cover.jpg is unchanged or re-touched with identical bytes', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+
+    const bookDir = join(ctx.audiobooksDir, 'Author Cover', 'Stable Cover Book');
+    const audioPath = join(bookDir, '01.mp3');
+    const coverPath = join(bookDir, 'cover.jpg');
+    await createMp3Fixture(audioPath, {
+      durationSec: 1.0,
+      title: 'Part 1',
+      album: 'Stable Cover Book',
+      artist: 'Author Cover',
+    });
+    await createCoverImage(coverPath, 'green');
+
+    const scan1 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { booksAdded: number; booksUpdated: number };
+    expect(scan1.booksAdded).toBe(1);
+    expect(scan1.booksUpdated).toBe(0);
+
+    const bookBefore = ctx.deps.db.select().from(books).get()!;
+    expect(bookBefore.coverHash).toBeTruthy();
+
+    // 1. Touch audio file mtime with unchanged cover.jpg -> Audio file modified only
+    const bumpedAudio = new Date(Date.now() + 2000);
+    utimesSync(audioPath, bumpedAudio, bumpedAudio);
+
+    const scan2 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { id: string; booksUpdated: number };
+    expect(scan2.booksUpdated).toBe(1);
+
+    const items2 = (await (
+      await ctx.app.request(`/api/admin/scan/${scan2.id}/items`, { headers: authHeaders })
+    ).json()) as { items: Array<{ reasons: string[] }> };
+    expect(items2.items).toHaveLength(1);
+    expect(items2.items[0]!.reasons).toContain('Audio file modified');
+    expect(items2.items[0]!.reasons).not.toContain('Cover refreshed');
+    expect(
+      ctx.deps.db.select().from(books).where(eq(books.id, bookBefore.id)).get()?.coverHash
+    ).toBe(bookBefore.coverHash);
+
+    // 2. Touch cover.jpg mtime with identical image bytes -> no update, and follow-up scan stays clean
+    const bumpedCover = new Date(Date.now() + 6000);
+    utimesSync(coverPath, bumpedCover, bumpedCover);
+
+    const scan3 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { booksUpdated: number };
+    expect(scan3.booksUpdated).toBe(0);
+
+    const scan4 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { booksUpdated: number };
+    expect(scan4.booksUpdated).toBe(0);
+  });
+
+  it('reports Cover refreshed on audio modification without cover.jpg only when embedded cover art actually changes', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+
+    const m4bPath = join(ctx.audiobooksDir, 'EmbeddedCover.m4b');
+    const sidecarPath = join(ctx.audiobooksDir, 'EmbeddedCover.jpg');
+    await createM4bWithChaptersAndCover(m4bPath, ctx.rootDir, {
+      title: 'Embedded Cover Book',
+      artist: 'Author Embedded',
+      chapters: [{ title: 'Chapter 1', startMs: 0, endMs: 2000 }],
+      includeCover: true,
+    });
+
+    const scan1 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { booksAdded: number };
+    expect(scan1.booksAdded).toBe(1);
+
+    const bookBefore = ctx.deps.db.select().from(books).get()!;
+    expect(bookBefore.coverHash).toBeTruthy();
+
+    // Remove auto-written sidecar cover and touch .m4b (same embedded cover bytes)
+    rmSync(sidecarPath, { force: true });
+    const touchedMtime = new Date(Date.now() + 2000);
+    utimesSync(m4bPath, touchedMtime, touchedMtime);
+
+    const scan2 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { id: string; booksUpdated: number };
+    expect(scan2.booksUpdated).toBe(1);
+
+    const items2 = (await (
+      await ctx.app.request(`/api/admin/scan/${scan2.id}/items`, { headers: authHeaders })
+    ).json()) as { items: Array<{ reasons: string[] }> };
+    expect(items2.items[0]!.reasons).toContain('Audio file modified');
+    expect(items2.items[0]!.reasons).not.toContain('Cover refreshed');
+    expect(
+      ctx.deps.db.select().from(books).where(eq(books.id, bookBefore.id)).get()?.coverHash
+    ).toBe(bookBefore.coverHash);
+
+    // Remove sidecar cover again and replace .m4b with a different embedded cover color
+    rmSync(sidecarPath, { force: true });
+    const blueCoverPath = join(ctx.rootDir, 'blue-embedded-cover.jpg');
+    await createCoverImage(blueCoverPath, 'blue');
+    const remuxProc = Bun.spawn(
+      [
+        'ffmpeg',
+        '-y',
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=330:duration=2',
+        '-i',
+        blueCoverPath,
+        '-map',
+        '0:a',
+        '-map',
+        '1:v',
+        '-metadata',
+        'title=Embedded Cover Book',
+        '-metadata',
+        'album=Embedded Cover Book',
+        '-metadata',
+        'artist=Author Embedded',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '64k',
+        '-c:v',
+        'mjpeg',
+        '-disposition:v:0',
+        'attached_pic',
+        '-f',
+        'ipod',
+        m4bPath,
+      ],
+      { stdout: 'pipe', stderr: 'pipe' }
+    );
+    const [stderr, exitCode] = await Promise.all([
+      new Response(remuxProc.stderr).text(),
+      remuxProc.exited,
+    ]);
+    if (exitCode !== 0) {
+      throw new Error(`ffmpeg remux failed (exit ${exitCode}): ${stderr}`);
+    }
+    const replacedMtime = new Date(Date.now() + 5000);
+    utimesSync(m4bPath, replacedMtime, replacedMtime);
+
+    const scan3 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { id: string; booksUpdated: number };
+    expect(scan3.booksUpdated).toBe(1);
+
+    const items3 = (await (
+      await ctx.app.request(`/api/admin/scan/${scan3.id}/items`, { headers: authHeaders })
+    ).json()) as { items: Array<{ reasons: string[] }> };
+    expect(items3.items[0]!.reasons).toContain('Audio file modified');
+    expect(items3.items[0]!.reasons).toContain('Cover refreshed');
+    const bookAfter = ctx.deps.db.select().from(books).where(eq(books.id, bookBefore.id)).get()!;
+    expect(bookAfter.coverHash).toBeTruthy();
+    expect(bookAfter.coverHash).not.toBe(bookBefore.coverHash);
+  });
+
+  it('rescanBook reports coverRefreshed only when cover content actually changes', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+
+    const bookDir = join(ctx.audiobooksDir, 'Author Rescan', 'Cover Check Book');
+    const coverPath = join(bookDir, 'cover.jpg');
+    await createMp3Fixture(join(bookDir, '01.mp3'), {
+      durationSec: 1.0,
+      title: 'Part 1',
+      album: 'Cover Check Book',
+      artist: 'Author Rescan',
+    });
+    await createCoverImage(coverPath, 'green');
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders });
+    const bookBefore = ctx.deps.db.select().from(books).get()!;
+
+    const unchangedRes = await ctx.deps.scanner.rescanBook(bookBefore.id, { rescanMetadata: true });
+    expect(unchangedRes.ok).toBe(true);
+    expect(unchangedRes.coverRefreshed).toBe(false);
+
+    await createCoverImage(coverPath, 'purple');
+    const bumpedCover = new Date(Date.now() + 5000);
+    utimesSync(coverPath, bumpedCover, bumpedCover);
+
+    const changedRes = await ctx.deps.scanner.rescanBook(bookBefore.id, { rescanMetadata: true });
+    expect(changedRes.ok).toBe(true);
+    expect(changedRes.coverRefreshed).toBe(true);
+
+    const bookAfter = ctx.deps.db.select().from(books).where(eq(books.id, bookBefore.id)).get()!;
+    expect(bookAfter.coverHash).toBeTruthy();
+    expect(bookAfter.coverHash).not.toBe(bookBefore.coverHash);
+  });
+
+  it('reports zero updates on immediate scan after convertBookAudio', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+
+    const bookDir = join(ctx.audiobooksDir, 'Author Convert', 'Convert Clean Book');
+    await createMp3Fixture(join(bookDir, '01.mp3'), {
+      durationSec: 1.0,
+      title: 'Chapter 1',
+      album: 'Convert Clean Book',
+      artist: 'Author Convert',
+    });
+    await createCoverImage(join(bookDir, 'cover.jpg'), 'green');
+
+    const scan1 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { booksAdded: number };
+    expect(scan1.booksAdded).toBe(1);
+
+    const book = ctx.deps.db.select().from(books).get()!;
+    const convertRes = await convertBookAudio(ctx.deps.db, book.id, {
+      format: 'opus',
+      bitrate: '32k',
+      mono: true,
+      originalHandling: 'recycle',
+      coversDir: ctx.config.coversDir,
+    });
+
+    const outputAbsPath = join(ctx.audiobooksDir, convertRes.outputRelativePath);
+    const expectedMtimeMs = Math.trunc(statSync(outputAbsPath).mtimeMs);
+    const convertedTrack = ctx.deps.db
+      .select()
+      .from(tracks)
+      .where(eq(tracks.versionId, convertRes.versionId))
+      .get()!;
+    expect(convertedTrack.mtimeMs).toBe(expectedMtimeMs);
+
+    const scan2 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { booksAdded: number; booksUpdated: number };
+    expect(scan2.booksAdded).toBe(0);
+    expect(scan2.booksUpdated).toBe(0);
   });
 });

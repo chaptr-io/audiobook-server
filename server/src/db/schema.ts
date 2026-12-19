@@ -453,21 +453,30 @@ export const bookNarrators = sqliteTable(
   ]
 );
 
-export const series = sqliteTable('series', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  nameLower: text('name_lower').notNull().unique(),
-  description: text('description'),
-  audibleMissingCount: integer('audible_missing_count'),
-  audibleMissingJson: text('audible_missing_json'),
-  audibleCheckedAt: text('audible_checked_at'),
-  audibleCheckedRegion: text('audible_checked_region'),
-  ignoreMissingReleased: integer('ignore_missing_released', { mode: 'boolean' })
-    .notNull()
-    .default(false),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-});
+export const series = sqliteTable(
+  'series',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    nameLower: text('name_lower').notNull().unique(),
+    description: text('description'),
+    audibleMissingCount: integer('audible_missing_count'),
+    audibleMissingJson: text('audible_missing_json'),
+    audibleCheckedAt: text('audible_checked_at'),
+    audibleCheckedRegion: text('audible_checked_region'),
+    ignoreMissingReleased: integer('ignore_missing_released', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    tracked: integer('tracked', { mode: 'boolean' }).notNull().default(false),
+    trackedLibraryId: text('tracked_library_id').references(() => libraries.id, {
+      onDelete: 'set null',
+    }),
+    trackedAuthorHint: text('tracked_author_hint'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_series_tracked_library').on(table.tracked, table.trackedLibraryId)]
+);
 
 export const unmonitoredMissingBooks = sqliteTable(
   'unmonitored_missing_books',
@@ -482,6 +491,41 @@ export const unmonitoredMissingBooks = sqliteTable(
     createdAt: text('created_at').notNull(),
   },
   (table) => [index('idx_unmonitored_missing_books_series_id').on(table.seriesId)]
+);
+
+export const trackedBooks = sqliteTable(
+  'tracked_books',
+  {
+    id: text('id').primaryKey(),
+    libraryId: text('library_id').references(() => libraries.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    subtitle: text('subtitle'),
+    authorsJson: text('authors_json').notNull().default('[]'),
+    narratorsJson: text('narrators_json').notNull().default('[]'),
+    seriesName: text('series_name'),
+    seriesSequence: text('series_sequence'),
+    description: text('description'),
+    publishedDate: text('published_date'),
+    publishedYear: integer('published_year'),
+    durationSec: real('duration_sec'),
+    coverUrl: text('cover_url'),
+    asin: text('asin'),
+    isbn: text('isbn'),
+    audibleUrl: text('audible_url'),
+    region: text('region').notNull().default('us'),
+    source: text('source', { enum: ['audible', 'hardcover', 'manual'] })
+      .notNull()
+      .default('audible'),
+    externalId: text('external_id'),
+    rating: real('rating'),
+    ratingCount: integer('rating_count'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_tracked_books_library_id').on(table.libraryId),
+    index('idx_tracked_books_asin').on(table.asin),
+  ]
 );
 
 export const bookSeries = sqliteTable(
@@ -656,6 +700,7 @@ export const userPreferences = sqliteTable('user_preferences', {
     .default(true),
   drcEnabled: integer('drc_enabled', { mode: 'boolean' }).notNull().default(false),
   customSearchLinks: text('custom_search_links').notNull().default('[]'),
+  searchLinksLayout: text('search_links_layout'),
   searchAllLibraries: integer('search_all_libraries', { mode: 'boolean' }).notNull().default(false),
   dailyGoalMinutes: integer('daily_goal_minutes').notNull().default(30),
   annualBooksGoal: integer('annual_books_goal').notNull().default(0),
@@ -1082,3 +1127,5 @@ export type ScanRunItem = typeof scanRunItems.$inferSelect;
 export type Author = typeof authors.$inferSelect;
 export type Narrator = typeof narrators.$inferSelect;
 export type Series = typeof series.$inferSelect;
+export type TrackedBookRow = typeof trackedBooks.$inferSelect;
+export type NewTrackedBookRow = typeof trackedBooks.$inferInsert;

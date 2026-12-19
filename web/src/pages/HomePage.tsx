@@ -69,7 +69,6 @@ import { libraryPaths } from '../lib/library-routes';
 import { getBookProgressMetrics } from '../lib/progress';
 import {
   buildAllLibrariesReleaseInputs,
-  buildAuthorReleaseInputsFromAuthors,
   buildReleaseWindowEntries,
   buildSeriesReleaseInputsFromSeriesList,
   loadReleaseViewSettings,
@@ -84,13 +83,13 @@ import { getBookLastPlayedKey } from '../lib/sort';
 import { computeUpNextInSeries, type UpNextSeriesBook } from '../lib/up-next';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import type {
-  AuthorSummary,
   BookSummary,
   CollectionSummary,
   HomeSectionItem,
   LibrarySummary,
   ScanProgress,
   SeriesSummary,
+  TrackedBookSummary,
   UserStatsResponse,
 } from '../types/api';
 
@@ -151,6 +150,8 @@ interface HomePageProps {
   activeLibraryId: string | null;
   books: BookSummary[];
   seriesList: SeriesSummary[];
+  trackedBooks?: TrackedBookSummary[];
+  onRemoveTrackedBook?: (id: string) => Promise<void> | void;
   missingCount: number;
   isAdmin: boolean;
   quickScanning: boolean;
@@ -205,6 +206,8 @@ export function HomePage({
   activeLibraryId,
   books,
   seriesList,
+  trackedBooks = [],
+  onRemoveTrackedBook,
   missingCount,
   isAdmin,
   quickScanning,
@@ -273,8 +276,6 @@ export function HomePage({
   const [releaseFutureDays, setReleaseFutureDays] = useState<UpcomingReleaseWindowDays>(
     () => loadReleaseViewSettings().futureDays
   );
-  const [authorsForReleases, setAuthorsForReleases] = useState<AuthorSummary[] | null>(null);
-  const loadedAuthorsLibraryIdRef = useRef<string | null>(null);
   const [allLibrariesReleaseWindow, setAllLibrariesReleaseWindow] =
     useState<ReleaseWindowApiResponse | null>(() => {
       const settings = loadReleaseViewSettings();
@@ -389,6 +390,11 @@ export function HomePage({
     allLibrariesUpNext,
     allLibrariesRecentlyAdded,
   });
+
+  const ownedSeriesCount = useMemo(
+    () => seriesList.filter((s) => s.bookCount > 0).length,
+    [seriesList]
+  );
 
   const ambientCover = useMemo(() => {
     const sourceBook = heroBook?.coverUrl
@@ -542,32 +548,6 @@ export function HomePage({
     (upcomingReleasesVisible && upcomingReleasesAllLibraries);
 
   useEffect(() => {
-    if (!needsCurrentLibraryReleases || !startupReady || !activeLibraryId) {
-      return;
-    }
-    if (loadedAuthorsLibraryIdRef.current !== activeLibraryId) {
-      setAuthorsForReleases(null);
-    } else if (refreshKey === 0) {
-      return;
-    }
-    let active = true;
-    api
-      .listAuthors(undefined, activeLibraryId)
-      .then((res) => {
-        if (!active) return;
-        loadedAuthorsLibraryIdRef.current = activeLibraryId;
-        setAuthorsForReleases(res.items);
-      })
-      .catch(() => {
-        if (!active) return;
-        setAuthorsForReleases((prev) => prev ?? []);
-      });
-    return () => {
-      active = false;
-    };
-  }, [needsCurrentLibraryReleases, startupReady, activeLibraryId, refreshKey]);
-
-  useEffect(() => {
     if (!needsAllLibrariesReleases || !startupReady) return;
     const cached = readCachedHomeAllReleaseWindow(releasePastDays, releaseFutureDays);
     if (cached) {
@@ -601,16 +581,12 @@ export function HomePage({
       audibleRegion,
       customSearchLinks,
     });
-    const authorMissing = authorsForReleases
-      ? buildAuthorReleaseInputsFromAuthors(authorsForReleases, {
-          libraryId: activeLibraryId,
-          customSearchLinks,
-        })
-      : [];
     return buildReleaseWindowEntries({
       books,
       seriesMissing,
-      authorMissing,
+      trackedBooks,
+      customSearchLinks,
+      libraryId: activeLibraryId,
       pastDays: releasePastDays,
       futureDays: releaseFutureDays,
       sourceFilter: 'all',
@@ -620,10 +596,10 @@ export function HomePage({
   }, [
     needsCurrentLibraryReleases,
     seriesList,
+    trackedBooks,
     activeLibraryId,
     audibleRegion,
     customSearchLinks,
-    authorsForReleases,
     books,
     releasePastDays,
     releaseFutureDays,
@@ -634,18 +610,17 @@ export function HomePage({
     if (!needsAllLibrariesReleases || !allLibrariesReleaseWindow) {
       return { recent: [] as ReleaseEntry[], upcoming: [] as ReleaseEntry[] };
     }
-    const { seriesMissing, authorMissing } = buildAllLibrariesReleaseInputs(
-      allLibrariesReleaseWindow,
-      {
-        libraryId: activeLibraryId,
-        audibleRegion,
-        customSearchLinks,
-      }
-    );
+    const { seriesMissing } = buildAllLibrariesReleaseInputs(allLibrariesReleaseWindow, {
+      libraryId: activeLibraryId,
+      audibleRegion,
+      customSearchLinks,
+    });
     return buildReleaseWindowEntries({
       books: allLibrariesReleaseWindow.books,
       seriesMissing,
-      authorMissing,
+      trackedBooks: allLibrariesReleaseWindow.trackedBooks ?? [],
+      customSearchLinks,
+      libraryId: activeLibraryId,
       pastDays: releasePastDays,
       futureDays: releaseFutureDays,
       sourceFilter: 'all',
@@ -845,12 +820,19 @@ export function HomePage({
       <div key={entry.key} data-shelf-item className="shrink-0" style={shelfCardStyle}>
         <MissingSeriesBookCard
           item={entry.missing}
+          bookHref={entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined}
           seriesId={entry.seriesId}
           seriesName={entry.seriesName ?? undefined}
           seriesHref={entry.seriesHref ?? undefined}
           libraryLabel={libraryLabel}
+          trackedBookId={entry.trackedBookId ?? null}
+          onRemoveTrackedBook={
+            isAdmin && onRemoveTrackedBook && entry.trackedBookId
+              ? (id) => void onRemoveTrackedBook(id)
+              : undefined
+          }
           onToggleUnmonitor={
-            isAdmin
+            isAdmin && !entry.trackedBookId
               ? () =>
                   void toggleUnmonitor(entry.missing, {
                     seriesId: entry.seriesId,
@@ -1117,7 +1099,7 @@ export function HomePage({
           layoutKey={cardSizePx}
           action={
             <div className="flex items-center gap-3">
-              {seriesList.length > 1 && (
+              {ownedSeriesCount > 1 && (
                 <button
                   type="button"
                   onClick={() => setSeriesShuffleSeed(createRandomSeed())}
@@ -1133,7 +1115,7 @@ export function HomePage({
                 to={paths.seriesWithParams({ groupSeries: 'true' })}
                 className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300"
               >
-                View all ({seriesList.length})
+                View all ({ownedSeriesCount})
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>

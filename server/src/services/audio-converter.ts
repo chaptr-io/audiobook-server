@@ -1,13 +1,6 @@
 import { spawn } from 'node:child_process';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFile, mkdir, rename, unlink } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
@@ -21,8 +14,7 @@ import {
   serializeCachedFileMetadataSnapshot,
 } from '../lib/file-metadata-sync';
 import { copyFileWithProgress } from '../lib/file-transfer';
-import { findExistingSidecarCoverPath } from '../lib/image-info';
-import { isInsideRoot, resolveCoverPath, resolvePathInsideRoot } from '../lib/path-safety';
+import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { type BookHistoryActor, recordBookHistory } from './book-history';
 import {
   computeOverallPositionForTrack,
@@ -34,7 +26,7 @@ import {
   resolveBookVersion,
   toPosixRel,
 } from './book-versions';
-import { buildMutagenTagPayload, runMutagenTag } from './embedder';
+import { buildMutagenTagPayload, resolveEmbedCoverPath, runMutagenTag } from './embedder';
 import type { BatchConvertTelemetry } from './events';
 import { resolveOrganizedSingleTrackFilename } from './organizer';
 import { RECYCLE_BIN_DIR_NAME } from './recycle-bin';
@@ -670,15 +662,20 @@ function toPosixRelative(rootDir: string, absPath: string): string {
   return sep === '/' ? rel : rel.split(sep).join(posix.sep);
 }
 
-function moveFileSafe(src: string, dest: string): void {
-  mkdirSync(dirname(dest), { recursive: true });
+async function moveFileSafe(src: string, dest: string): Promise<void> {
+  await mkdir(dirname(dest), { recursive: true });
   try {
-    renameSync(src, dest);
+    await rename(src, dest);
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
-      cpSync(src, dest, { force: true });
-      rmSync(src, { force: true });
+      try {
+        await copyFile(src, dest);
+      } catch (copyErr) {
+        await unlink(dest).catch(() => {});
+        throw copyErr;
+      }
+      await unlink(src);
     } else {
       throw err;
     }
@@ -1460,16 +1457,12 @@ export async function convertBookAudio(
               ? [{ name: book.series, sequence: book.seriesIndex ?? null }]
               : [];
 
-        let coverAbsPath: string | null = null;
-        const sidecarCover = findExistingSidecarCoverPath(folder.fullPath, book.relativePath);
-        if (sidecarCover && existsSync(sidecarCover)) {
-          coverAbsPath = sidecarCover;
-        } else if (book.coverPath && opts.coversDir) {
-          const candidate = resolveCoverPath(opts.coversDir, book.coverPath);
-          if (candidate && existsSync(candidate)) {
-            coverAbsPath = candidate;
-          }
-        }
+        const coverAbsPath = resolveEmbedCoverPath({
+          coversDir: opts.coversDir,
+          bookCoverPath: book.coverPath,
+          bookRootDir: folder.fullPath,
+          bookRelativePath: book.relativePath,
+        });
 
         const tagPayload = buildMutagenTagPayload({
           filePath: tempOutPath,
@@ -1610,7 +1603,7 @@ export async function convertBookAudio(
           const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
           const destRecycle = resolvePathInsideRoot(recycleAbsDir, safeSubRel);
           if (!destRecycle) throw new Error(`Unsafe recycle destination: ${safeSubRel}`);
-          moveFileSafe(t.absPath, destRecycle);
+          await moveFileSafe(t.absPath, destRecycle);
           sourceTrackPathUpdates.push({
             trackId: t.id,
             newRelPath: toPosixRel(folder.fullPath, destRecycle),
@@ -1638,7 +1631,7 @@ export async function convertBookAudio(
           const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
           const destAlt = resolvePathInsideRoot(altOrigDir.absDir, safeSubRel);
           if (!destAlt) throw new Error(`Unsafe alternate destination: ${safeSubRel}`);
-          moveFileSafe(t.absPath, destAlt);
+          await moveFileSafe(t.absPath, destAlt);
           sourceTrackPathUpdates.push({
             trackId: t.id,
             newRelPath: toPosixRel(folder.fullPath, destAlt),
@@ -1648,12 +1641,13 @@ export async function convertBookAudio(
     }
 
     if (collidingWithSource) {
-      renameSync(stagedDestAbs, destAbsPath);
+      await rename(stagedDestAbs, destAbsPath);
     }
 
     // Probe the newly written file for accurate duration/codec/bitrate/chapters
     const probed = await probeAudioFile(destAbsPath).catch(() => null);
     const finalStat = statSync(destAbsPath);
+    const finalMtimeMs = Math.trunc(finalStat.mtimeMs);
     const finalDurationSec =
       probed && probed.durationSec > 0 ? probed.durationSec : totalDurationSec;
     const outputRelativePath = toPosixRelative(folder.fullPath, destAbsPath);
@@ -1687,7 +1681,7 @@ export async function convertBookAudio(
             durationSec: finalDurationSec,
             bitrate: finalBitrate,
             sizeBytes: finalStat.size,
-            mtimeMs: Math.round(finalStat.mtimeMs),
+            mtimeMs: finalMtimeMs,
           },
           isSingleFile: true,
           signal: opts.signal,
@@ -1766,7 +1760,7 @@ export async function convertBookAudio(
           filename: destFilename,
           title: book.title,
           sizeBytes: finalStat.size,
-          mtimeMs: Math.round(finalStat.mtimeMs),
+          mtimeMs: finalMtimeMs,
           durationSec: finalDurationSec,
           fingerprint: finalFingerprint,
           mimeType: finalMime,

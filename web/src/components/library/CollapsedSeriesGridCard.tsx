@@ -41,15 +41,27 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
   const someSelected = selectionState === 'some';
   const progress = getSeriesProgressSummary(group.books);
   const targetUrl = group.seriesId ? paths.seriesDetail(group.seriesId) : paths.series;
-  const resolvedMetaLine = metaLine ?? progress.activeProgressLabel;
+  const isTrackedEmpty = Boolean(group.tracked && group.books.length === 0);
+  const trackedEmptyMetaLine = (() => {
+    if (!isTrackedEmpty) return null;
+    const parts: string[] = [];
+    if (group.missingCount && group.missingCount > 0) {
+      parts.push(`${group.missingCount} missing`);
+    }
+    if (group.upcomingCount && group.upcomingCount > 0) {
+      parts.push(`${group.upcomingCount} upcoming`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : null;
+  })();
+  const resolvedMetaLine = metaLine ?? progress.activeProgressLabel ?? trackedEmptyMetaLine;
 
   const longPressHandlers = useLongPress({
-    enabled: !selectionMode,
+    enabled: !selectionMode && !isTrackedEmpty,
     onLongPress: () => onToggleSelectBooks(group.books),
   });
 
   const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (selectionMode || e.shiftKey) {
+    if (!isTrackedEmpty && (selectionMode || e.shiftKey)) {
       e.preventDefault();
       onToggleSelectBooks(group.books);
     }
@@ -83,46 +95,54 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
         />
 
         {/* Select all books in series checkbox */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onToggleSelectBooks(group.books);
-          }}
-          aria-label={
-            allSelected
-              ? `Deselect all books in ${group.name}`
-              : `Select all books in ${group.name}`
-          }
-          aria-pressed={allSelected}
-          title={
-            allSelected
-              ? `Deselect ${group.books.length} books in series`
-              : `Select all ${group.books.length} books in series`
-          }
-          className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition ${
-            allSelected
-              ? 'border-amber-300 bg-amber-400 text-stone-950 opacity-100 shadow-md shadow-black/60'
-              : someSelected
-                ? 'border-amber-400 bg-stone-950/85 text-amber-300 opacity-100'
-                : selectionMode
-                  ? 'border-stone-300/80 bg-stone-950/75 text-transparent opacity-100 hover:border-amber-400 hover:bg-stone-900/90'
-                  : 'border-stone-300/80 bg-stone-950/75 text-transparent opacity-0 hover:border-amber-400 hover:bg-stone-900/90 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:pointer-events-none'
-          }`}
-        >
-          {someSelected ? (
-            <Minus className="h-3.5 w-3.5 stroke-[3]" />
-          ) : (
-            <Check className="h-3.5 w-3.5 stroke-[3]" />
-          )}
-        </button>
+        {!isTrackedEmpty && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleSelectBooks(group.books);
+            }}
+            aria-label={
+              allSelected
+                ? `Deselect all books in ${group.name}`
+                : `Select all books in ${group.name}`
+            }
+            aria-pressed={allSelected}
+            title={
+              allSelected
+                ? `Deselect ${group.books.length} books in series`
+                : `Select all ${group.books.length} books in series`
+            }
+            className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+              allSelected
+                ? 'border-amber-300 bg-amber-400 text-stone-950 opacity-100 shadow-md shadow-black/60'
+                : someSelected
+                  ? 'border-amber-400 bg-stone-950/85 text-amber-300 opacity-100'
+                  : selectionMode
+                    ? 'border-stone-300/80 bg-stone-950/75 text-transparent opacity-100 hover:border-amber-400 hover:bg-stone-900/90'
+                    : 'border-stone-300/80 bg-stone-950/75 text-transparent opacity-0 hover:border-amber-400 hover:bg-stone-900/90 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:pointer-events-none'
+            }`}
+          >
+            {someSelected ? (
+              <Minus className="h-3.5 w-3.5 stroke-[3]" />
+            ) : (
+              <Check className="h-3.5 w-3.5 stroke-[3]" />
+            )}
+          </button>
+        )}
 
-        {/* Series book count badge */}
-        <SeriesBookCountBadge
-          count={group.books.length}
-          className="pointer-events-none absolute right-1.5 top-1.5 z-20 @[160px]:right-2 @[160px]:top-2"
-        />
+        {/* Series book count or Tracked badge */}
+        {isTrackedEmpty ? (
+          <span className="pointer-events-none absolute right-1.5 top-1.5 z-20 rounded-full border border-amber-500/50 bg-stone-950/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300 shadow @[160px]:right-2 @[160px]:top-2">
+            Tracked
+          </span>
+        ) : (
+          <SeriesBookCountBadge
+            count={group.books.length}
+            className="pointer-events-none absolute right-1.5 top-1.5 z-20 @[160px]:right-2 @[160px]:top-2"
+          />
+        )}
 
         {isActiveSeries ? (
           <div
@@ -170,7 +190,11 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
           }`}
         >
           {group.author ? `${group.author} · ` : ''}
-          {group.books.length === 1 ? '1 book' : `${group.books.length} books`}
+          {isTrackedEmpty
+            ? 'Tracked · 0 in library'
+            : group.books.length === 1
+              ? '1 book'
+              : `${group.books.length} books`}
         </p>
         {resolvedMetaLine && (
           <p className="mt-0.5 line-clamp-1 text-[11px] font-medium text-amber-400/80">

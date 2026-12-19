@@ -14,6 +14,7 @@ import {
   buildGoodreadsSeriesUrl,
   buildHardcoverBookUrl,
   buildHardcoverSeriesUrl,
+  buildMissingBookExternalLinks,
   buildSeriesExternalLinks,
   buildSeriesSearchQuery,
   buildStoryGraphBookUrl,
@@ -23,11 +24,16 @@ import {
   cleanShortBookTitle,
   extractAuthorFirstName,
   extractAuthorLastName,
+  getDefaultSearchLinksLayout,
   getPrimaryAuthor,
+  isDefaultSearchLinksLayout,
   isValidAudibleRegion,
   isValidCustomSearchUrlTemplate,
   normalizeAsin,
   normalizeCustomSearchLinks,
+  normalizeSearchLinksLayout,
+  resolveSearchLinksLayout,
+  syncCustomLinksOrderWithLayout,
 } from '../src/lib/external-links';
 
 describe('external-links', () => {
@@ -494,5 +500,182 @@ describe('external-links', () => {
     expect(links.find((l) => l.id === 'custom:cat')?.href).toBe(
       'https://catalog.example.org/?s=the+expanse+corey'
     );
+  });
+
+  it('normalizes, resolves, and detects default search links layouts', () => {
+    expect(normalizeSearchLinksLayout(null)).toBeNull();
+    expect(normalizeSearchLinksLayout('not-json')).toBeNull();
+    expect(
+      normalizeSearchLinksLayout([
+        { id: 'custom:abb', enabled: true },
+        { id: 'audible', enabled: true },
+        { id: 'goodreads', enabled: false },
+        { id: 'unknown-site', enabled: true },
+        { id: 'audible', enabled: false },
+        { id: 'custom:', enabled: true },
+      ])
+    ).toEqual([
+      { id: 'custom:abb', enabled: true },
+      { id: 'audible', enabled: true },
+      { id: 'goodreads', enabled: false },
+    ]);
+
+    const customLinks = [
+      { id: 'abb', label: 'abb', urlTemplate: 'https://abb.example.org/?s={title}' },
+      { id: 'ext', label: 'ext.to', urlTemplate: 'https://ext.example.org/?q={title}' },
+    ];
+
+    const defaults = getDefaultSearchLinksLayout(customLinks);
+    expect(defaults.map((d) => d.id)).toEqual([
+      'audible',
+      'goodreads',
+      'storygraph',
+      'hardcover',
+      'amazon',
+      'custom:abb',
+      'custom:ext',
+    ]);
+    expect(isDefaultSearchLinksLayout(defaults, customLinks)).toBe(true);
+
+    const resolved = resolveSearchLinksLayout(
+      [
+        { id: 'custom:ext', enabled: true },
+        { id: 'audible', enabled: true },
+        { id: 'goodreads', enabled: false },
+        { id: 'custom:removed', enabled: true },
+      ],
+      customLinks
+    );
+    expect(resolved).toEqual([
+      { id: 'custom:ext', enabled: true },
+      { id: 'audible', enabled: true },
+      { id: 'goodreads', enabled: false },
+      { id: 'storygraph', enabled: true },
+      { id: 'hardcover', enabled: true },
+      { id: 'amazon', enabled: true },
+      { id: 'custom:abb', enabled: true },
+    ]);
+    expect(isDefaultSearchLinksLayout(resolved, customLinks)).toBe(false);
+
+    expect(syncCustomLinksOrderWithLayout(customLinks, resolved).map((c) => c.id)).toEqual([
+      'ext',
+      'abb',
+    ]);
+  });
+
+  it('applies searchLinksLayout order and visibility to book and series external links', () => {
+    const customLinks = [
+      { id: 'abb', label: 'abb', urlTemplate: 'https://abb.example.org/?s={title}' },
+      { id: 'ext', label: 'ext.to', urlTemplate: 'https://ext.example.org/?q={title}' },
+    ];
+    const layout = [
+      { id: 'custom:abb', enabled: true },
+      { id: 'hardcover', enabled: true },
+      { id: 'audible', enabled: true },
+      { id: 'goodreads', enabled: false },
+      { id: 'storygraph', enabled: false },
+      { id: 'amazon', enabled: false },
+      { id: 'custom:ext', enabled: false },
+    ];
+
+    const bookLinks = buildBookExternalLinks(
+      { title: 'Dune', author: 'Frank Herbert' },
+      'us',
+      customLinks,
+      layout
+    );
+    expect(bookLinks.map((l) => l.id)).toEqual(['custom:abb', 'hardcover', 'audible']);
+
+    const seriesLinks = buildSeriesExternalLinks(
+      { name: 'Dune', author: 'Frank Herbert' },
+      'us',
+      customLinks,
+      layout
+    );
+    expect(seriesLinks.map((l) => l.id)).toEqual(['custom:abb', 'hardcover', 'audible']);
+  });
+
+  it('builds ordered missing-book external links for Audible and gap entries', () => {
+    const audibleLinks = buildMissingBookExternalLinks(
+      {
+        title: 'The First Peacemaker',
+        authorLabel: 'Jeffrey Kafer',
+        asin: 'B0TEST1234',
+        source: 'audible',
+        audibleUrl: 'https://www.audible.com/pd/B0TEST1234',
+        audibleTld: 'com',
+        customSearchLinks: [
+          { id: 'abb', label: 'abb', href: 'https://abb.example.org/?s=peacemaker' },
+          { id: 'ext', label: 'ext.to', href: 'https://ext.example.org/?q=peacemaker' },
+        ],
+      },
+      {
+        region: 'us',
+        searchLinksLayout: [
+          { id: 'custom:abb', enabled: true },
+          { id: 'audible', enabled: true },
+          { id: 'goodreads', enabled: false },
+          { id: 'storygraph', enabled: false },
+          { id: 'hardcover', enabled: true },
+          { id: 'amazon', enabled: false },
+          { id: 'custom:ext', enabled: false },
+        ],
+      }
+    );
+    expect(audibleLinks.map((l) => l.id)).toEqual(['custom:abb', 'audible', 'hardcover']);
+    expect(audibleLinks[1]?.href).toBe('https://www.audible.com/pd/B0TEST1234');
+    expect(audibleLinks[1]?.kind).toBe('direct');
+    expect(audibleLinks[2]?.href).toBe(
+      'https://hardcover.app/search?q=The%20First%20Peacemaker%20Jeffrey%20Kafer'
+    );
+
+    const gapLinks = buildMissingBookExternalLinks(
+      {
+        title: 'Book #3',
+        authorLabel: 'Brandon Sanderson',
+        sequence: '3',
+        source: 'gap',
+        audibleUrl: 'https://www.audible.com/search?keywords=Stormlight',
+        audibleTld: 'com',
+        customSearchLinks: [],
+      },
+      {
+        region: 'us',
+        seriesName: 'The Stormlight Archive Series',
+        searchLinksLayout: [
+          { id: 'goodreads', enabled: true },
+          { id: 'audible', enabled: false },
+          { id: 'storygraph', enabled: false },
+          { id: 'hardcover', enabled: false },
+          { id: 'amazon', enabled: false },
+        ],
+      }
+    );
+    expect(gapLinks).toHaveLength(1);
+    expect(gapLinks[0]?.href).toBe(
+      'https://www.goodreads.com/search?q=The%20Stormlight%20Archive%20Book%203%20Brandon%20Sanderson'
+    );
+  });
+
+  it('returns empty array when all links are disabled', () => {
+    const links = buildMissingBookExternalLinks(
+      {
+        title: 'Dune',
+        source: 'audible',
+        audibleUrl: 'https://www.audible.com/pd/B0TEST1234',
+        customSearchLinks: [{ id: 'abb', label: 'abb', href: 'https://abb.example.org/?s=dune' }],
+      },
+      {
+        searchLinksLayout: [
+          { id: 'audible', enabled: false },
+          { id: 'goodreads', enabled: false },
+          { id: 'storygraph', enabled: false },
+          { id: 'hardcover', enabled: false },
+          { id: 'amazon', enabled: false },
+          { id: 'custom:abb', enabled: false },
+        ],
+      }
+    );
+    expect(links).toEqual([]);
   });
 });

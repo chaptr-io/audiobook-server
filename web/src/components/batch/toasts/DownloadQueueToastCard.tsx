@@ -2,7 +2,6 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   Clock,
   Download,
@@ -16,6 +15,8 @@ import { Link } from 'react-router-dom';
 import { useDownloadProgressMap } from '../../../context/DownloadsContext';
 import { applyDownloadProgressMap, type DownloadToastSummary } from '../../../lib/download-toast';
 import { formatByteProgress, formatTransferRate } from '../../../lib/format';
+import type { BatchJobItemDetail } from '../../../types/api';
+import { ExpandableTaskItemRow } from './ExpandableTaskItemRow';
 import {
   computeByteEtaSec,
   DiagnosticsHeaderRow,
@@ -50,6 +51,15 @@ export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
   onNavigate,
 }: DownloadQueueToastCardProps) {
   const [downloadFilter, setDownloadFilter] = useState<DownloadItemFilter>('all');
+  const [expandedBookIds, setExpandedBookIds] = useState<Set<string>>(() => new Set());
+  const toggleBookExpanded = (bookId: string) => {
+    setExpandedBookIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(bookId)) next.delete(bookId);
+      else next.add(bookId);
+      return next;
+    });
+  };
   const progressMap = useDownloadProgressMap();
   const downloadSummary = useMemo(
     () => applyDownloadProgressMap(baseDownloadSummary, progressMap) ?? baseDownloadSummary,
@@ -337,7 +347,7 @@ export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
                   )}
                 </div>
               )}
-              <div className="max-h-60 overflow-y-auto px-3 pt-2.5 pb-4">
+              <div className="thin-scrollbar max-h-60 overflow-y-auto px-3 pt-2.5 pb-4">
                 <ul className="space-y-2">
                   {filteredDlItems.map((item) => {
                     const isItemActive =
@@ -360,50 +370,58 @@ export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
                             ? 'bg-rose-500/15 text-rose-400'
                             : 'bg-stone-800 text-stone-400';
 
-                    return (
-                      <li
-                        key={item.bookId}
-                        className="flex min-h-[44px] items-center gap-1 rounded-xl border border-stone-800/80 bg-stone-900/60 pr-1.5 transition hover:border-amber-500/40 hover:bg-stone-800/70"
-                      >
-                        <Link
-                          to={`/books/${encodeURIComponent(item.bookId)}`}
-                          onClick={() => onNavigate?.()}
-                          className="group flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5"
-                          title={item.title}
-                        >
-                          <span
-                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${iconBadgeClass}`}
-                          >
-                            {item.status === 'downloading' || item.status === 'saving' ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : item.status === 'queued' ? (
-                              <Clock className="h-3.5 w-3.5" />
-                            ) : item.status === 'downloaded' ? (
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                            ) : (
-                              <AlertCircle className="h-3.5 w-3.5" />
-                            )}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <span className="block truncate text-xs font-medium text-stone-100 group-hover:text-amber-300">
-                              {item.title}
-                            </span>
-                            <div className="mt-0.5 truncate tabular-nums text-[11px] text-stone-400">
-                              {item.status === 'downloading'
-                                ? `${itemPct}%${itemBytesText ? ` · ${itemBytesText}` : ''}${itemSpeedText ? ` · ${itemSpeedText}` : ''}`
-                                : item.status === 'saving'
-                                  ? 'Saving to device…'
-                                  : item.status === 'queued'
-                                    ? 'Queued'
-                                    : item.status === 'downloaded'
-                                      ? 'Downloaded'
-                                      : (item.error ?? 'Download failed')}
-                            </div>
-                          </div>
-                          <ChevronRight className="h-4 w-4 shrink-0 self-center text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
-                        </Link>
-
-                        <div className="flex shrink-0 items-center gap-1">
+                    const statusLabel =
+                      item.status === 'downloading'
+                        ? `${itemPct}%`
+                        : item.status === 'saving'
+                          ? 'Saving'
+                          : item.status === 'queued'
+                            ? 'Queued'
+                            : item.status === 'downloaded'
+                              ? 'Done'
+                              : 'Failed';
+                    const previewText =
+                      item.status === 'downloading'
+                        ? `${itemPct}%${itemBytesText ? ` · ${itemBytesText}` : ''}${itemSpeedText ? ` · ${itemSpeedText}` : ''}`
+                        : item.status === 'saving'
+                          ? 'Saving to device…'
+                          : item.status === 'queued'
+                            ? 'Queued'
+                            : item.status === 'downloaded'
+                              ? 'Downloaded'
+                              : (item.error ?? 'Download failed');
+                    const details: BatchJobItemDetail[] = [
+                      {
+                        label: 'Status',
+                        value:
+                          item.status === 'saving'
+                            ? 'Saving to device'
+                            : item.status === 'downloaded'
+                              ? 'Downloaded'
+                              : item.status === 'downloading'
+                                ? 'Downloading'
+                                : item.status === 'queued'
+                                  ? 'Queued'
+                                  : 'Failed',
+                        tone:
+                          item.status === 'downloaded'
+                            ? 'positive'
+                            : item.status === 'failed'
+                              ? 'danger'
+                              : 'default',
+                      },
+                      { label: 'Progress', value: `${itemPct}%`, mono: true },
+                      ...(itemBytesText
+                        ? [{ label: 'Size', value: itemBytesText, mono: true }]
+                        : []),
+                      ...(itemSpeedText
+                        ? [{ label: 'Speed', value: itemSpeedText, mono: true }]
+                        : []),
+                    ];
+                    const trailingActions =
+                      (isItemActive && onCancelDownload) ||
+                      (item.status === 'failed' && onRetryDownload) ? (
+                        <>
                           {isItemActive && onCancelDownload && (
                             <button
                               type="button"
@@ -426,8 +444,42 @@ export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
                               <RotateCcw className="h-3.5 w-3.5" />
                             </button>
                           )}
-                        </div>
-                      </li>
+                        </>
+                      ) : undefined;
+
+                    return (
+                      <ExpandableTaskItemRow
+                        key={item.bookId}
+                        icon={
+                          item.status === 'downloading' || item.status === 'saving' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : item.status === 'queued' ? (
+                            <Clock className="h-3.5 w-3.5" />
+                          ) : item.status === 'downloaded' ? (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          ) : (
+                            <AlertCircle className="h-3.5 w-3.5" />
+                          )
+                        }
+                        iconClassName={iconBadgeClass}
+                        title={item.title}
+                        entityLabel="Book"
+                        statusLabel={statusLabel}
+                        statusBadgeClassName={iconBadgeClass}
+                        previewText={previewText}
+                        message={
+                          item.status === 'failed' ? (item.error ?? 'Download failed') : null
+                        }
+                        messageTone={item.status === 'failed' ? 'danger' : 'default'}
+                        details={details}
+                        href={`/books/${encodeURIComponent(item.bookId)}`}
+                        linkLabel="View Book"
+                        onNavigate={onNavigate}
+                        trailingSlot={trailingActions}
+                        isExpanded={expandedBookIds.has(item.bookId)}
+                        onToggle={() => toggleBookExpanded(item.bookId)}
+                        compact={false}
+                      />
                     );
                   })}
                 </ul>

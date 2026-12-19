@@ -217,7 +217,7 @@ describe('convertBookAudio and promoteVersionToPrimary for folder-based single-f
     expect(updatedBook.isSingleFile).toBe(true);
 
     // Promoting the original version back to primary must also keep everything inside the book folder
-    promoteVersionToPrimary(conn.db, 'book-1', result.sourceVersionId);
+    await promoteVersionToPrimary(conn.db, 'book-1', result.sourceVersionId);
 
     expect(existsSync(join(libraryRoot, trackRel))).toBe(true);
     expect(existsSync(join(libraryRoot, seriesRel, filename))).toBe(false);

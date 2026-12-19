@@ -11,6 +11,7 @@ import {
   chapters,
   libraries,
   series,
+  trackedBooks,
   tracks,
   unmonitoredMissingBooks,
   userHardcoverBooks,
@@ -24,6 +25,7 @@ import {
   filterMissingAudibleSeriesBooks,
 } from '../lib/audible/missing-books';
 import { mapBookChaptersToTracks } from '../lib/chapters';
+import { buildTitleAuthorKey, normalizeAsinKey, normalizeIsbnKey } from '../lib/book-discovery';
 import { generateId } from '../lib/crypto';
 import type { AppDependencies } from '../types';
 import { loadBookRelationsMap, syncBookRelations } from './relations';
@@ -277,10 +279,18 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
     const seriesRows = deps.db.select().from(series).all();
     const authorRows = deps.db.select().from(authors).all();
     const unmonitoredRows = deps.db.select().from(unmonitoredMissingBooks).all();
+    const trackedBookRows = deps.db.select().from(trackedBooks).all();
+    const libraryNameById = new Map(
+      deps.db
+        .select({ id: libraries.id, name: libraries.name })
+        .from(libraries)
+        .all()
+        .map((l) => [l.id, l.name])
+    );
 
     const exportedSeries: PortableSeriesMissing[] = [];
     for (const s of seriesRows) {
-      if (s.audibleCheckedAt || s.ignoreMissingReleased) {
+      if (s.audibleCheckedAt || s.ignoreMissingReleased || s.tracked) {
         exportedSeries.push({
           name: s.name,
           nameLower: s.nameLower,
@@ -289,6 +299,11 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
           audibleCheckedAt: s.audibleCheckedAt ?? null,
           audibleCheckedRegion: s.audibleCheckedRegion ?? null,
           ignoreMissingReleased: Boolean(s.ignoreMissingReleased),
+          tracked: Boolean(s.tracked),
+          trackedLibraryName: s.trackedLibraryId
+            ? (libraryNameById.get(s.trackedLibraryId) ?? null)
+            : null,
+          trackedAuthorHint: s.trackedAuthorHint ?? null,
           updatedAt: s.updatedAt,
         });
       }
@@ -321,6 +336,48 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         authorLabel: u.authorLabel ?? null,
         createdAt: u.createdAt,
       })),
+      trackedBooks: trackedBookRows.map((tb) => {
+        let tbAuthors: string[] = [];
+        let tbNarrators: string[] = [];
+        try {
+          const parsedA = JSON.parse(tb.authorsJson);
+          if (Array.isArray(parsedA))
+            tbAuthors = parsedA.filter((x): x is string => typeof x === 'string');
+        } catch {
+          // ignore
+        }
+        try {
+          const parsedN = JSON.parse(tb.narratorsJson);
+          if (Array.isArray(parsedN))
+            tbNarrators = parsedN.filter((x): x is string => typeof x === 'string');
+        } catch {
+          // ignore
+        }
+        return {
+          title: tb.title,
+          subtitle: tb.subtitle ?? null,
+          authors: tbAuthors,
+          narrators: tbNarrators,
+          seriesName: tb.seriesName ?? null,
+          seriesSequence: tb.seriesSequence ?? null,
+          description: tb.description ?? null,
+          publishedDate: tb.publishedDate ?? null,
+          publishedYear: tb.publishedYear ?? null,
+          durationSec: tb.durationSec ?? null,
+          coverUrl: tb.coverUrl ?? null,
+          asin: tb.asin ?? null,
+          isbn: tb.isbn ?? null,
+          audibleUrl: tb.audibleUrl ?? null,
+          region: tb.region,
+          source: tb.source,
+          externalId: tb.externalId ?? null,
+          rating: tb.rating ?? null,
+          ratingCount: tb.ratingCount ?? null,
+          libraryName: tb.libraryId ? (libraryNameById.get(tb.libraryId) ?? null) : null,
+          createdAt: tb.createdAt,
+          updatedAt: tb.updatedAt,
+        };
+      }),
     };
   }
 
@@ -990,6 +1047,13 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
   if (categorySet.has('missingAndUpcoming') && snapshot.missingAndUpcoming) {
     const localSeriesRows = deps.db.select().from(series).all();
     const seriesByNameLower = new Map(localSeriesRows.map((s) => [s.nameLower, s]));
+    const localLibraryIdByNameLower = new Map(
+      deps.db
+        .select({ id: libraries.id, name: libraries.name })
+        .from(libraries)
+        .all()
+        .map((l) => [l.name.trim().toLowerCase(), l.id])
+    );
 
     // Preload owned books per series for local re-filtering
     const seriesOwnedMap = new Map<
@@ -1020,8 +1084,51 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
 
     for (const srcSeries of snapshot.missingAndUpcoming.series) {
       const target = seriesByNameLower.get(srcSeries.nameLower);
+      const resolvedTrackedLibraryId = srcSeries.trackedLibraryName
+        ? (localLibraryIdByNameLower.get(srcSeries.trackedLibraryName.trim().toLowerCase()) ?? null)
+        : null;
+
       if (!target) {
-        stats.missingAndUpcoming.unmatched++;
+        if (!srcSeries.tracked) {
+          stats.missingAndUpcoming.unmatched++;
+          continue;
+        }
+
+        const newId = generateId();
+        const nowIso = new Date().toISOString();
+        const createdAt = srcSeries.updatedAt || nowIso;
+        stats.missingAndUpcoming.created++;
+        pushChange({
+          category: 'missingAndUpcoming',
+          action: 'created',
+          label: `Series: ${srcSeries.name}`,
+          detail: 'Added tracked series',
+        });
+
+        if (!dryRun) {
+          deps.db
+            .insert(series)
+            .values({
+              id: newId,
+              name: srcSeries.name,
+              nameLower: srcSeries.nameLower,
+              audibleMissingCount: srcSeries.audibleMissingCount ?? null,
+              audibleMissingJson: srcSeries.audibleMissingJson ?? null,
+              audibleCheckedAt: srcSeries.audibleCheckedAt ?? null,
+              audibleCheckedRegion: srcSeries.audibleCheckedRegion ?? null,
+              ignoreMissingReleased: Boolean(srcSeries.ignoreMissingReleased),
+              tracked: true,
+              trackedLibraryId: resolvedTrackedLibraryId,
+              trackedAuthorHint: srcSeries.trackedAuthorHint ?? null,
+              createdAt,
+              updatedAt: srcSeries.updatedAt || nowIso,
+            })
+            .run();
+          const inserted = deps.db.select().from(series).where(eq(series.id, newId)).get();
+          if (inserted) {
+            seriesByNameLower.set(inserted.nameLower, inserted);
+          }
+        }
         continue;
       }
 
@@ -1038,7 +1145,30 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
       const shouldUpdateIgnore =
         ignoreDiffers && (mode === 'overwrite' || srcUpdatedMs > dstUpdatedMs);
 
-      if (!shouldUpdateCheck && !shouldUpdateIgnore) {
+      const nextTrackedCandidate = Boolean(srcSeries.tracked);
+      const trackedDiffers = Boolean(target.tracked) !== nextTrackedCandidate;
+      const shouldUpdateTracked =
+        trackedDiffers &&
+        (mode === 'overwrite' ||
+          (nextTrackedCandidate && !target.tracked) ||
+          srcUpdatedMs > dstUpdatedMs);
+      const nextAuthorHintCandidate = srcSeries.trackedAuthorHint ?? null;
+      const shouldUpdateAuthorHint =
+        Boolean(nextAuthorHintCandidate) &&
+        target.trackedAuthorHint !== nextAuthorHintCandidate &&
+        (mode === 'overwrite' || !target.trackedAuthorHint || srcUpdatedMs > dstUpdatedMs);
+      const shouldUpdateTrackedLib =
+        Boolean(resolvedTrackedLibraryId) &&
+        target.trackedLibraryId !== resolvedTrackedLibraryId &&
+        (mode === 'overwrite' || !target.trackedLibraryId || srcUpdatedMs > dstUpdatedMs);
+
+      if (
+        !shouldUpdateCheck &&
+        !shouldUpdateIgnore &&
+        !shouldUpdateTracked &&
+        !shouldUpdateAuthorHint &&
+        !shouldUpdateTrackedLib
+      ) {
         stats.missingAndUpcoming.skipped++;
         continue;
       }
@@ -1104,6 +1234,13 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             audibleCheckedAt: nextCheckedAt,
             audibleCheckedRegion: nextRegion,
             ignoreMissingReleased: nextIgnore,
+            tracked: shouldUpdateTracked ? nextTrackedCandidate : Boolean(target.tracked),
+            trackedLibraryId: shouldUpdateTrackedLib
+              ? resolvedTrackedLibraryId
+              : target.trackedLibraryId,
+            trackedAuthorHint: shouldUpdateAuthorHint
+              ? nextAuthorHintCandidate
+              : target.trackedAuthorHint,
             updatedAt: nextUpdatedAt,
           })
           .where(eq(series.id, target.id))
@@ -1265,6 +1402,132 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         }
       } else {
         stats.missingAndUpcoming.skipped++;
+      }
+    }
+
+    // Tracked standalone & single series books
+    const existingTrackedBooks = deps.db.select().from(trackedBooks).all();
+    const matchExistingTracked = (src: {
+      asin?: string | null;
+      isbn?: string | null;
+      externalId?: string | null;
+      title: string;
+      authors: string[];
+    }) => {
+      const asinKey = normalizeAsinKey(src.asin);
+      const isbnKey = normalizeIsbnKey(src.isbn);
+      const extKey = src.externalId?.trim() || null;
+      const taKey = buildTitleAuthorKey(src.title, src.authors[0]);
+      return existingTrackedBooks.find((row) => {
+        if (asinKey && normalizeAsinKey(row.asin) === asinKey) return true;
+        if (isbnKey && normalizeIsbnKey(row.isbn) === isbnKey) return true;
+        if (extKey && row.externalId && row.externalId.trim() === extKey) return true;
+        if (taKey) {
+          let rowFirstAuthor: string | null = null;
+          try {
+            const parsed = JSON.parse(row.authorsJson);
+            if (Array.isArray(parsed) && typeof parsed[0] === 'string') {
+              rowFirstAuthor = parsed[0];
+            }
+          } catch {
+            // ignore
+          }
+          const rowTa = buildTitleAuthorKey(row.title, rowFirstAuthor);
+          if (rowTa && rowTa === taKey) return true;
+        }
+        return false;
+      });
+    };
+
+    for (const srcTb of snapshot.missingAndUpcoming.trackedBooks ?? []) {
+      const targetLibId = srcTb.libraryName
+        ? (localLibraryIdByNameLower.get(srcTb.libraryName.trim().toLowerCase()) ?? null)
+        : null;
+      const existing = matchExistingTracked(srcTb);
+
+      if (!existing) {
+        stats.missingAndUpcoming.created++;
+        pushChange({
+          category: 'missingAndUpcoming',
+          action: 'created',
+          label: `Tracked Book: ${srcTb.title}`,
+          detail: srcTb.seriesName
+            ? `${srcTb.seriesName}${srcTb.seriesSequence ? ` #${srcTb.seriesSequence}` : ''}`
+            : 'Tracked standalone book',
+        });
+        if (!dryRun) {
+          const inserted = {
+            id: generateId(),
+            libraryId: targetLibId,
+            title: srcTb.title,
+            subtitle: srcTb.subtitle ?? null,
+            authorsJson: JSON.stringify(srcTb.authors),
+            narratorsJson: JSON.stringify(srcTb.narrators),
+            seriesName: srcTb.seriesName ?? null,
+            seriesSequence: srcTb.seriesSequence ?? null,
+            description: srcTb.description ?? null,
+            publishedDate: srcTb.publishedDate ?? null,
+            publishedYear: srcTb.publishedYear ?? null,
+            durationSec: srcTb.durationSec ?? null,
+            coverUrl: srcTb.coverUrl ?? null,
+            asin: srcTb.asin ?? null,
+            isbn: srcTb.isbn ?? null,
+            audibleUrl: srcTb.audibleUrl ?? null,
+            region: srcTb.region || 'us',
+            source: srcTb.source || 'audible',
+            externalId: srcTb.externalId ?? null,
+            rating: srcTb.rating ?? null,
+            ratingCount: srcTb.ratingCount ?? null,
+            createdAt: srcTb.createdAt,
+            updatedAt: srcTb.updatedAt,
+          };
+          deps.db.insert(trackedBooks).values(inserted).run();
+          existingTrackedBooks.push(inserted);
+        }
+      } else {
+        const srcMs = parseIsoMs(srcTb.updatedAt);
+        const dstMs = parseIsoMs(existing.updatedAt);
+        const shouldUpdate = mode === 'overwrite' || srcMs > dstMs;
+        if (shouldUpdate) {
+          stats.missingAndUpcoming.updated++;
+          pushChange({
+            category: 'missingAndUpcoming',
+            action: 'updated',
+            label: `Tracked Book: ${srcTb.title}`,
+            detail: 'Updated tracked book metadata',
+          });
+          if (!dryRun) {
+            deps.db
+              .update(trackedBooks)
+              .set({
+                libraryId: targetLibId ?? existing.libraryId,
+                title: srcTb.title,
+                subtitle: srcTb.subtitle ?? null,
+                authorsJson: JSON.stringify(srcTb.authors),
+                narratorsJson: JSON.stringify(srcTb.narrators),
+                seriesName: srcTb.seriesName ?? null,
+                seriesSequence: srcTb.seriesSequence ?? null,
+                description: srcTb.description ?? null,
+                publishedDate: srcTb.publishedDate ?? null,
+                publishedYear: srcTb.publishedYear ?? null,
+                durationSec: srcTb.durationSec ?? null,
+                coverUrl: srcTb.coverUrl ?? null,
+                asin: srcTb.asin ?? null,
+                isbn: srcTb.isbn ?? null,
+                audibleUrl: srcTb.audibleUrl ?? null,
+                region: srcTb.region || existing.region,
+                source: srcTb.source || existing.source,
+                externalId: srcTb.externalId ?? null,
+                rating: srcTb.rating ?? null,
+                ratingCount: srcTb.ratingCount ?? null,
+                updatedAt: mode === 'merge' ? srcTb.updatedAt : nowIso,
+              })
+              .where(eq(trackedBooks.id, existing.id))
+              .run();
+          }
+        } else {
+          stats.missingAndUpcoming.skipped++;
+        }
       }
     }
   }

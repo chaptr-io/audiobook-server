@@ -350,7 +350,18 @@ describe('user-data-sync service & routes', () => {
         defaultVolumeBoostDb: 3,
         autoNormalizeEnabled: true,
         drcEnabled: true,
-        customSearchLinks: '[]',
+        customSearchLinks: JSON.stringify([
+          {
+            id: 'cat',
+            label: 'Catalog',
+            urlTemplate: 'https://catalog.example.org/?q={title}',
+          },
+        ]),
+        searchLinksLayout: JSON.stringify([
+          { id: 'custom:cat', enabled: true },
+          { id: 'audible', enabled: true },
+          { id: 'goodreads', enabled: false },
+        ]),
         searchAllLibraries: true,
         dailyGoalMinutes: 45,
         annualBooksGoal: 24,
@@ -545,8 +556,30 @@ describe('user-data-sync service & routes', () => {
     expect(prodPrefs?.theme).toBe('warm-stone');
     expect(prodPrefs?.rewindSec).toBe(20);
     expect(prodPrefs?.homeLayout).toContain(`collection:${prodCol!.id}`);
+    expect(JSON.parse(prodPrefs?.searchLinksLayout ?? 'null')).toEqual([
+      { id: 'custom:cat', enabled: true },
+      { id: 'audible', enabled: true },
+      { id: 'goodreads', enabled: false },
+    ]);
 
-    // 3. Re-importing in merge mode is 100% idempotent (0 created/updated)
+    // 3. Re-importing in overwrite mode preserves searchLinksLayout too
+    const overwriteRes = importUserData(prodCtx.deps, prodUserId, snapshot, {
+      mode: 'overwrite',
+      dryRun: false,
+    });
+    expect(overwriteRes.stats.preferences.updated).toBe(1);
+    const prodPrefsAfterOverwrite = prodCtx.deps.db
+      .select()
+      .from(userPreferences)
+      .where(eq(userPreferences.userId, prodUserId))
+      .get();
+    expect(JSON.parse(prodPrefsAfterOverwrite?.searchLinksLayout ?? 'null')).toEqual([
+      { id: 'custom:cat', enabled: true },
+      { id: 'audible', enabled: true },
+      { id: 'goodreads', enabled: false },
+    ]);
+
+    // 4. Re-importing in merge mode is 100% idempotent (0 created/updated)
     const secondRun = importUserData(prodCtx.deps, prodUserId, snapshot, {
       mode: 'merge',
       dryRun: false,
@@ -1232,5 +1265,84 @@ describe('user-data-sync service & routes', () => {
 
     const duneCrossChapChange = res2.changes?.find((c) => c.label === 'Dune');
     expect(duneCrossChapChange?.detail).toBe('5:00 (Chapter 1) → 12:30 (Chapter 2)');
+  });
+
+  it('round-trips per-component shadowOverrides themeStyle across merge and overwrite sync', async () => {
+    const srcCtx = createTestContext();
+    const dstCtx = createTestContext();
+    const srcUser = await registerUser(srcCtx.app, 'srcshadow', 'password1234', 'Browser');
+    const dstUser = await registerUser(dstCtx.app, 'dstshadow', 'password1234', 'Browser');
+    const srcUserId = srcUser.body.user.id;
+    const dstUserId = dstUser.body.user.id;
+
+    try {
+      const stylePayload = {
+        borders: 'subtle',
+        borderStrength: 50,
+        shadows: 'none',
+        shadowStrength: 0,
+        shadowTint: 'default',
+        shadowOverrides: {
+          cards: { shadows: 'dramatic', shadowStrength: 165, shadowTint: '#22d3ee' },
+          modals: { shadows: 'default', shadowStrength: 100, shadowTint: 'accent' },
+        },
+        radius: 'sharp',
+        ambientGlow: 100,
+      };
+      const patchRes = await srcCtx.app.request('/api/preferences', {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${srcUser.body.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ themeStyle: stylePayload }),
+      });
+      expect(patchRes.status).toBe(200);
+
+      const snapshot = exportUserData(srcCtx.deps, srcUserId);
+
+      // Merge into empty destination
+      importUserData(dstCtx.deps, dstUserId, snapshot, {
+        mode: 'merge',
+        categories: ['preferences'],
+      });
+      const mergedRes = await dstCtx.app.request('/api/preferences', {
+        headers: { Authorization: `Bearer ${dstUser.body.accessToken}` },
+      });
+      expect(mergedRes.status).toBe(200);
+      expect(await mergedRes.json()).toMatchObject({
+        themeStyle: stylePayload,
+      });
+
+      // Mutate destination, then overwrite from snapshot
+      await dstCtx.app.request('/api/preferences', {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${dstUser.body.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          themeStyle: {
+            shadows: 'dramatic',
+            shadowStrength: 165,
+            shadowOverrides: {},
+          },
+        }),
+      });
+      importUserData(dstCtx.deps, dstUserId, snapshot, {
+        mode: 'overwrite',
+        categories: ['preferences'],
+      });
+      const overwrittenRes = await dstCtx.app.request('/api/preferences', {
+        headers: { Authorization: `Bearer ${dstUser.body.accessToken}` },
+      });
+      expect(overwrittenRes.status).toBe(200);
+      expect(await overwrittenRes.json()).toMatchObject({
+        themeStyle: stylePayload,
+      });
+    } finally {
+      srcCtx.cleanup();
+      dstCtx.cleanup();
+    }
   });
 });

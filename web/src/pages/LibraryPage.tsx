@@ -1,4 +1,4 @@
-import { BookDashed, ExternalLink, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { BookDashed, Eye, EyeOff, Loader2 } from 'lucide-react';
 import {
   type CSSProperties,
   type MouseEvent,
@@ -24,6 +24,7 @@ import {
   type CustomManageMenuConfig,
   LibraryToolbar,
 } from '../components/library/LibraryToolbar';
+import { MissingBookInlineLinks } from '../components/library/MissingBookSearchLinksMenu';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
 import { RecentUpcomingReleasesView } from '../components/library/RecentUpcomingReleasesView';
 import { useLibraryFiltering } from '../components/library/useLibraryFiltering';
@@ -47,14 +48,15 @@ import {
   getMissingSeriesMetaLine,
   getSeriesSortMetaLine,
   type LibraryDisplayEntry,
+  type MissingBookEntry,
+  normalizeMissingPublishedSortKey,
   type SingleBookEntry,
   shouldFlattenSingleBookSeries,
 } from '../lib/library-display';
+import { matchesBookRatingFilter } from '../lib/library-filters';
 import { libraryPaths, parseGroupSeriesParam } from '../lib/library-routes';
 import {
-  type AuthorMissingReleaseInput,
   buildAllLibrariesReleaseInputs,
-  buildAuthorReleaseInputsFromAuthors,
   loadReleaseViewSettings,
   type ReleaseLibraryScope,
   type ReleaseWindowApiResponse,
@@ -77,13 +79,7 @@ import {
   useContainerWidth,
   useWindowVirtualizer,
 } from '../lib/useWindowVirtualizer';
-import type {
-  AudibleMissingBook,
-  AuthorSummary,
-  BatchJob,
-  BookSummary,
-  SeriesSummary,
-} from '../types/api';
+import type { BatchJob, BookSummary, SeriesSummary, TrackedBookSummary } from '../types/api';
 
 type LibraryViewMode = 'grid' | 'list';
 
@@ -130,6 +126,8 @@ export function getSelectedGroupedSeriesIds(
 interface LibraryPageProps {
   books: BookSummary[];
   seriesList: SeriesSummary[];
+  trackedBooks?: TrackedBookSummary[];
+  onRemoveTrackedBook?: (id: string) => Promise<void> | void;
   libraryId: string | null;
   libraryName?: string | null;
   search?: string;
@@ -160,11 +158,14 @@ interface LibraryPageProps {
   authorMissingActions?: AuthorMissingActions;
   onBatchJobStarted?: (job: BatchJob) => void;
   emptyMessage?: string;
+  allowMissingInLibrary?: boolean;
 }
 
 export function LibraryPage({
   books,
   seriesList,
+  trackedBooks = [],
+  onRemoveTrackedBook,
   libraryId,
   libraryName = null,
   search = '',
@@ -193,6 +194,7 @@ export function LibraryPage({
   authorMissingActions,
   onBatchJobStarted,
   emptyMessage = 'No audiobooks match your current filter.',
+  allowMissingInLibrary = false,
 }: LibraryPageProps) {
   const paths = useMemo(() => libraryPaths(libraryId), [libraryId]);
   const downloads = useDownloads();
@@ -225,6 +227,24 @@ export function LibraryPage({
       return true;
     }
   });
+
+  const showMissingStorageKey = `${storageKeyPrefix}_show_missing`;
+  const [showMissingInLibrary, setShowMissingInLibrary] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(showMissingStorageKey) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const effectiveShowMissing = allowMissingInLibrary && showMissingInLibrary;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(showMissingStorageKey, String(showMissingInLibrary));
+    } catch {
+      // ignore storage errors
+    }
+  }, [showMissingInLibrary, showMissingStorageKey]);
 
   useEffect(() => {
     const paramValue = parseGroupSeriesParam(searchParams);
@@ -266,12 +286,14 @@ export function LibraryPage({
     seriesUpcomingReleaseDates,
     allMissingReleasedBooks,
     allUpcomingBooks,
+    allMonitoredMissingEntries,
     totalUnmonitoredMissingCount,
     isShowingRecentUpcoming,
     isShowingMissingBooks,
     activeMissingPool,
     filteredMissingBooks,
     groupedMissingSeries,
+    ungroupedMissingBooks,
     selectedType,
     selectedRating,
     selectedAuthor,
@@ -321,6 +343,7 @@ export function LibraryPage({
   } = useLibraryFiltering({
     books,
     seriesList,
+    trackedBooks,
     libraryId,
     search,
     isAdmin,
@@ -334,7 +357,22 @@ export function LibraryPage({
     paths,
     unmonitoredKeys,
     showUnmonitoredMissing,
+    showMissingInLibrary: effectiveShowMissing,
   });
+
+  const [removingTrackedBookId, setRemovingTrackedBookId] = useState<string | null>(null);
+  const handleRemoveTrackedBook = useCallback(
+    async (id: string) => {
+      if (!onRemoveTrackedBook || removingTrackedBookId) return;
+      setRemovingTrackedBookId(id);
+      try {
+        await onRemoveTrackedBook(id);
+      } finally {
+        setRemovingTrackedBookId(null);
+      }
+    },
+    [onRemoveTrackedBook, removingTrackedBookId]
+  );
 
   // Persisted settings for Recent & Upcoming Releases
   const [releaseLibraryScope, setReleaseLibraryScope] = useState<ReleaseLibraryScope>(
@@ -359,34 +397,9 @@ export function LibraryPage({
     saveReleaseViewSettings({ futureDays: days });
   }, []);
 
-  // Lazily fetch authors (for author-level Audible missing/upcoming books) only when Recent & Upcoming is active
-  const [authorsForReleases, setAuthorsForReleases] = useState<AuthorSummary[] | null>(null);
-  const loadedAuthorsLibraryIdRef = useRef<string | null>(null);
-
   // Lazily fetch windowed all-libraries releases when libraryScope === 'all'
   const [allLibrariesReleaseWindow, setAllLibrariesReleaseWindow] =
     useState<ReleaseWindowApiResponse | null>(null);
-
-  useEffect(() => {
-    if (!isShowingRecentUpcoming || !libraryId || releaseLibraryScope !== 'current') return;
-    if (loadedAuthorsLibraryIdRef.current === libraryId) return;
-    let cancelled = false;
-    api
-      .listAuthors(libraryId)
-      .then((res) => {
-        if (cancelled) return;
-        loadedAuthorsLibraryIdRef.current = libraryId;
-        setAuthorsForReleases(res.items);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        loadedAuthorsLibraryIdRef.current = libraryId;
-        setAuthorsForReleases([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isShowingRecentUpcoming, libraryId, releaseLibraryScope]);
 
   useEffect(() => {
     if (!isShowingRecentUpcoming || releaseLibraryScope !== 'all') return;
@@ -437,32 +450,26 @@ export function LibraryPage({
     if (releaseLibraryScope === 'all') {
       return allLibrariesReleaseInputs?.seriesMissing ?? [];
     }
-    return [...allMissingReleasedBooks, ...allUpcomingBooks];
+    const out: SeriesMissingReleaseInput[] = [];
+    for (const entry of [...allMissingReleasedBooks, ...allUpcomingBooks]) {
+      if (entry.trackedBookId || !entry.seriesId || !entry.seriesName || !entry.seriesHref) {
+        continue;
+      }
+      out.push({
+        key: entry.key,
+        seriesId: entry.seriesId,
+        seriesName: entry.seriesName,
+        seriesHref: entry.seriesHref,
+        missing: entry.missing,
+      });
+    }
+    return out;
   }, [
     isShowingRecentUpcoming,
     releaseLibraryScope,
     allLibrariesReleaseInputs,
     allMissingReleasedBooks,
     allUpcomingBooks,
-  ]);
-
-  const authorReleaseInputs = useMemo<AuthorMissingReleaseInput[]>(() => {
-    if (!isShowingRecentUpcoming) return [];
-    if (releaseLibraryScope === 'all') {
-      return allLibrariesReleaseInputs?.authorMissing ?? [];
-    }
-    if (!authorsForReleases) return [];
-    return buildAuthorReleaseInputsFromAuthors(authorsForReleases, {
-      libraryId: libraryId ?? null,
-      customSearchLinks,
-    });
-  }, [
-    isShowingRecentUpcoming,
-    releaseLibraryScope,
-    allLibrariesReleaseInputs,
-    authorsForReleases,
-    libraryId,
-    customSearchLinks,
   ]);
 
   const handleToggleShowUnmonitored = useCallback(() => {
@@ -512,21 +519,241 @@ export function LibraryPage({
   // Build display list (series collapsed alongside standalone books, or flat individual books)
   const displayEntries: LibraryDisplayEntry[] = useMemo(() => {
     if (isShowingRecentUpcoming) return [];
-    if (!groupSeries) {
-      return filteredBooks.map((book) => ({ kind: 'book', key: book.id, book }));
+
+    const canIncludeMissingInMainView =
+      effectiveShowMissing &&
+      !selectedIssue &&
+      statusFilter === 'all' &&
+      !selectedGenre &&
+      !selectedTag &&
+      !selectedMatch &&
+      !selectedOrganization &&
+      !selectedFileMetadata &&
+      selectedCodecs.length === 0;
+
+    const searchLower = search.trim().toLowerCase();
+    const authorFilterLower = selectedAuthor.trim().toLowerCase();
+    const narratorFilterLower = selectedNarrator.trim().toLowerCase();
+
+    const monitoredEntries: MissingBookEntry[] = allMonitoredMissingEntries.map((entry) => ({
+      kind: 'missing',
+      key: entry.key,
+      seriesId: entry.seriesId,
+      seriesName: entry.seriesName,
+      seriesHref: entry.seriesHref,
+      seriesBookCount: entry.seriesBookCount,
+      seriesMissingCount: entry.seriesMissingCount,
+      trackedBookId: entry.trackedBookId,
+      createdAt: entry.createdAt,
+      missing: entry.missing,
+    }));
+
+    const monitoredMissingBySeriesId = new Map<string, MissingBookEntry[]>();
+    for (const entry of monitoredEntries) {
+      if (!entry.seriesId) continue;
+      const list = monitoredMissingBySeriesId.get(entry.seriesId);
+      if (list) list.push(entry);
+      else monitoredMissingBySeriesId.set(entry.seriesId, [entry]);
     }
 
-    const missingBooksBySeriesId = new Map<string, AudibleMissingBook[]>();
-    for (const s of seriesList) {
-      if (s.audibleMissingBooks && s.audibleMissingBooks.length > 0) {
-        const monitored = s.audibleMissingBooks.filter(
-          (b) => !unmonitoredKeys.has(`asin:${b.asin}`)
+    const matchesMissingEntryFilters = (entry: MissingBookEntry): boolean => {
+      const hasSeries = Boolean(entry.seriesId || entry.seriesName);
+      if (selectedType === 'series' && !hasSeries) return false;
+      if (selectedType === 'standalone' && hasSeries) return false;
+      if (
+        selectedRating &&
+        !matchesBookRatingFilter({ rating: entry.missing.rating }, selectedRating)
+      ) {
+        return false;
+      }
+      if (authorFilterLower) {
+        const authors = (entry.missing.authorLabel ?? '')
+          .split(/,\s*/)
+          .map((a) => a.trim().toLowerCase())
+          .filter(Boolean);
+        const matchesAuthor =
+          (entry.missing.authorLabel ?? '').trim().toLowerCase() === authorFilterLower ||
+          authors.includes(authorFilterLower);
+        if (!matchesAuthor) return false;
+      }
+      if (narratorFilterLower) {
+        const matchesNarrator = Boolean(
+          entry.missing.narrators?.some((n) => n.trim().toLowerCase() === narratorFilterLower)
         );
-        if (monitored.length > 0) {
-          missingBooksBySeriesId.set(s.id, monitored);
+        if (!matchesNarrator) return false;
+      }
+      if (searchLower) {
+        const hay = [
+          entry.missing.title,
+          entry.missing.authorLabel ?? '',
+          entry.seriesName ?? '',
+          entry.missing.asin ?? '',
+          (entry.missing.narrators ?? []).join(' '),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(searchLower)) return false;
+      }
+      return true;
+    };
+
+    const dedupeMissingEntries = (entries: MissingBookEntry[]): MissingBookEntry[] => {
+      const out: MissingBookEntry[] = [];
+      const indexByAsin = new Map<string, number>();
+      for (const entry of entries) {
+        const asin = entry.missing.asin?.trim().toUpperCase();
+        if (!asin) {
+          out.push(entry);
+          continue;
+        }
+        const existingIdx = indexByAsin.get(asin);
+        if (existingIdx === undefined) {
+          indexByAsin.set(asin, out.length);
+          out.push(entry);
+        } else if (!out[existingIdx]!.trackedBookId && entry.trackedBookId) {
+          out[existingIdx] = entry;
         }
       }
+      return out;
+    };
+
+    const buildEmptyTrackedSeriesEntry = (
+      s: SeriesSummary,
+      seriesMissingEntries: MissingBookEntry[]
+    ): LibraryDisplayEntry | null => {
+      const derivedAuthor =
+        s.trackedAuthorHint?.trim() ||
+        seriesMissingEntries.find((m) => m.missing.authorLabel?.trim())?.missing.authorLabel ||
+        null;
+
+      if (searchLower) {
+        const hayParts = [s.name, derivedAuthor ?? ''];
+        for (const m of seriesMissingEntries) {
+          hayParts.push(m.missing.title, m.missing.authorLabel ?? '');
+        }
+        if (!hayParts.join(' ').toLowerCase().includes(searchLower)) return null;
+      }
+      if (authorFilterLower) {
+        const authorMatches =
+          derivedAuthor?.toLowerCase() === authorFilterLower ||
+          seriesMissingEntries.some((m) =>
+            (m.missing.authorLabel ?? '')
+              .split(/,\s*/)
+              .some((a) => a.trim().toLowerCase() === authorFilterLower)
+          );
+        if (!authorMatches) return null;
+      }
+      if (narratorFilterLower) {
+        const narratorMatches = seriesMissingEntries.some((m) =>
+          m.missing.narrators?.some((n) => n.trim().toLowerCase() === narratorFilterLower)
+        );
+        if (!narratorMatches) return null;
+      }
+
+      const { avgRating, weightedRating, totalRatingCount } = computeSeriesRatingStats(
+        [],
+        seriesMissingEntries.map((e) => e.missing)
+      );
+      if (selectedRating && !matchesBookRatingFilter({ rating: avgRating }, selectedRating)) {
+        return null;
+      }
+
+      let minPublishedKey: string | null = null;
+      let maxPublishedKey: string | null = null;
+      let missingCount = 0;
+      let upcomingCount = 0;
+      for (const m of seriesMissingEntries) {
+        if (m.missing.isUpcoming) upcomingCount++;
+        else missingCount++;
+        const pub = normalizeMissingPublishedSortKey(
+          m.missing.publishedDate,
+          m.missing.publishedYear
+        );
+        if (pub) {
+          if (!minPublishedKey || pub < minPublishedKey) minPublishedKey = pub;
+          if (!maxPublishedKey || pub > maxPublishedKey) maxPublishedKey = pub;
+        }
+      }
+
+      const coverBooks = buildCollapsedSeriesCoverBooks(
+        [],
+        seriesMissingEntries.map((e) => ({
+          asin: e.missing.asin,
+          key: e.key,
+          title: e.missing.title,
+          coverUrl: e.missing.coverUrl,
+          authorLabel: e.missing.authorLabel,
+          sequence: e.missing.sequence,
+        }))
+      );
+
+      return {
+        kind: 'series',
+        key: `series:${s.id}`,
+        seriesId: s.id,
+        name: s.name,
+        author: derivedAuthor,
+        tracked: true,
+        books: [],
+        coverBooks,
+        missingItems: seriesMissingEntries.length > 0 ? seriesMissingEntries : undefined,
+        missingCount,
+        upcomingCount,
+        completedCount: 0,
+        totalDurationSec: 0,
+        totalSizeBytes: 0,
+        minCreatedAt: s.createdAt,
+        maxCreatedAt: s.createdAt,
+        minPublishedKey,
+        maxPublishedKey,
+        maxLastPlayedKey: null,
+        avgRating,
+        weightedRating,
+        totalRatingCount,
+      };
+    };
+
+    if (!groupSeries) {
+      const flatBooks: LibraryDisplayEntry[] = filteredBooks.map((book) => ({
+        kind: 'book',
+        key: book.id,
+        book,
+      }));
+      if (!canIncludeMissingInMainView) {
+        return flatBooks;
+      }
+
+      const combined: LibraryDisplayEntry[] = [
+        ...flatBooks,
+        ...dedupeMissingEntries(monitoredEntries.filter(matchesMissingEntryFilters)),
+      ];
+
+      if (selectedType !== 'standalone') {
+        for (const s of seriesList) {
+          if (!s.tracked || s.bookCount > 0) continue;
+          const seriesMissing = monitoredMissingBySeriesId.get(s.id) ?? [];
+          if (seriesMissing.length > 0) continue;
+          const emptySeriesEntry = buildEmptyTrackedSeriesEntry(s, []);
+          if (emptySeriesEntry) combined.push(emptySeriesEntry);
+        }
+      }
+
+      combined.sort((a, b) =>
+        compareDisplayEntries(
+          a,
+          b,
+          sort,
+          sortDir,
+          seriesBookCounts,
+          seriesMissingReleasedCounts,
+          seriesUpcomingReleaseDates,
+          ratingPrior
+        )
+      );
+      return combined;
     }
+
+    const includeMissingForSeries = !allowMissingInLibrary || showMissingInLibrary;
 
     const groups = new Map<string, { id: string | null; name: string; books: BookSummary[] }>();
     const standalone: SingleBookEntry[] = [];
@@ -553,8 +780,9 @@ export function LibraryPage({
     const combined: LibraryDisplayEntry[] = [...standalone];
 
     for (const [key, g] of groups.entries()) {
-      const missingBooks = g.id ? missingBooksBySeriesId.get(g.id) : undefined;
-      const hasMissingBooks = (missingBooks?.length ?? 0) > 0;
+      const seriesMissingEntries =
+        g.id && includeMissingForSeries ? (monitoredMissingBySeriesId.get(g.id) ?? []) : [];
+      const hasMissingBooks = seriesMissingEntries.length > 0;
       // In default "All" view, 1-book series render directly as a book card to avoid an extra click,
       // unless the series has monitored missing books (so it groups as a series card linking to SeriesDetailView).
       // When explicitly filtered to "Series" or sorting by "Missing Released Books",
@@ -610,11 +838,28 @@ export function LibraryPage({
             ? `${authorList[0]} +${authorList.length - 1}`
             : null;
 
+      let missingCount = 0;
+      let upcomingCount = 0;
+      for (const m of seriesMissingEntries) {
+        if (m.missing.isUpcoming) upcomingCount++;
+        else missingCount++;
+      }
+
       const { avgRating, weightedRating, totalRatingCount } = computeSeriesRatingStats(
         ordered,
-        missingBooks
+        seriesMissingEntries.map((e) => e.missing)
       );
-      const coverBooks = buildCollapsedSeriesCoverBooks(ordered, missingBooks);
+      const coverBooks = buildCollapsedSeriesCoverBooks(
+        ordered,
+        seriesMissingEntries.map((e) => ({
+          asin: e.missing.asin,
+          key: e.key,
+          title: e.missing.title,
+          coverUrl: e.missing.coverUrl,
+          authorLabel: e.missing.authorLabel,
+          sequence: e.missing.sequence,
+        }))
+      );
 
       combined.push({
         kind: 'series',
@@ -624,6 +869,12 @@ export function LibraryPage({
         author: authorLabel,
         books: ordered,
         coverBooks,
+        missingItems:
+          canIncludeMissingInMainView && seriesMissingEntries.length > 0
+            ? seriesMissingEntries
+            : undefined,
+        missingCount: canIncludeMissingInMainView ? missingCount : undefined,
+        upcomingCount: canIncludeMissingInMainView ? upcomingCount : undefined,
         completedCount,
         totalDurationSec,
         totalSizeBytes,
@@ -636,6 +887,34 @@ export function LibraryPage({
         weightedRating,
         totalRatingCount,
       });
+    }
+
+    if (canIncludeMissingInMainView) {
+      const representedSeriesIds = new Set<string>();
+      for (const entry of combined) {
+        if (entry.kind === 'series' && entry.seriesId) {
+          representedSeriesIds.add(entry.seriesId);
+        }
+      }
+
+      if (selectedType !== 'standalone') {
+        for (const s of seriesList) {
+          if (!s.tracked || s.bookCount > 0 || representedSeriesIds.has(s.id)) continue;
+          const seriesMissing = monitoredMissingBySeriesId.get(s.id) ?? [];
+          const emptyEntry = buildEmptyTrackedSeriesEntry(s, seriesMissing);
+          if (emptyEntry) {
+            combined.push(emptyEntry);
+            representedSeriesIds.add(s.id);
+          }
+        }
+      }
+
+      const standaloneOrUnrepresented = monitoredEntries.filter(
+        (entry) =>
+          (!entry.seriesId || !representedSeriesIds.has(entry.seriesId)) &&
+          matchesMissingEntryFilters(entry)
+      );
+      combined.push(...dedupeMissingEntries(standaloneOrUnrepresented));
     }
 
     combined.sort((a, b) =>
@@ -652,19 +931,34 @@ export function LibraryPage({
     );
     return combined;
   }, [
+    allMonitoredMissingEntries,
+    allowMissingInLibrary,
+    effectiveShowMissing,
     filteredBooks,
     groupSeries,
     isShowingRecentUpcoming,
     ratingPrior,
+    search,
+    selectedAuthor,
+    selectedCodecs.length,
+    selectedFileMetadata,
+    selectedGenre,
+    selectedIssue,
+    selectedMatch,
+    selectedNarrator,
+    selectedOrganization,
+    selectedRating,
+    selectedTag,
     selectedType,
     seriesBookCounts,
     seriesIdByName,
     seriesList,
     seriesMissingReleasedCounts,
     seriesUpcomingReleaseDates,
+    showMissingInLibrary,
     sort,
     sortDir,
-    unmonitoredKeys,
+    statusFilter,
   ]);
 
   useEffect(() => {
@@ -698,19 +992,55 @@ export function LibraryPage({
     for (const entry of displayEntries) {
       if (entry.kind === 'book') {
         rows.push({ kind: 'book', key: entry.key, book: entry.book, indented: false });
+      } else if (entry.kind === 'missing') {
+        rows.push({ kind: 'missing', key: entry.key, entry, indented: false });
       } else {
         const isExpanded = autoExpandListSeries
           ? !collapsedSeriesOverrides.has(entry.key)
           : expandedSeriesKeys.has(entry.key);
         rows.push({ kind: 'series', key: entry.key, group: entry, isExpanded });
         if (isExpanded) {
-          for (const book of entry.books) {
-            rows.push({
-              kind: 'book',
-              key: `${entry.key}:${book.id}`,
-              book,
-              indented: true,
-            });
+          const seriesMissing = entry.missingItems ?? [];
+          if (seriesMissing.length > 0) {
+            const mergedChildren: Array<{
+              seq: string | null;
+              title: string;
+              row: LibraryListRow;
+            }> = [
+              ...entry.books.map((book) => ({
+                seq: getBookPrimarySeries(book).sequence,
+                title: book.title,
+                row: {
+                  kind: 'book' as const,
+                  key: `${entry.key}:${book.id}`,
+                  book,
+                  indented: true,
+                },
+              })),
+              ...seriesMissing.map((missingEntry) => ({
+                seq: missingEntry.missing.sequence,
+                title: missingEntry.missing.title,
+                row: {
+                  kind: 'missing' as const,
+                  key: `${entry.key}:${missingEntry.key}`,
+                  entry: missingEntry,
+                  indented: true,
+                },
+              })),
+            ];
+            mergedChildren.sort((a, b) => compareSeriesSequence(a.seq, b.seq, a.title, b.title));
+            for (const child of mergedChildren) {
+              rows.push(child.row);
+            }
+          } else {
+            for (const book of entry.books) {
+              rows.push({
+                kind: 'book',
+                key: `${entry.key}:${book.id}`,
+                book,
+                indented: true,
+              });
+            }
           }
         }
       }
@@ -746,8 +1076,8 @@ export function LibraryPage({
   );
   const gridRowCount = Math.ceil(displayEntries.length / columnCount);
 
-  const gridResetKey = `${sort}:${sortDir}:${groupSeries ? 1 : 0}:${columnCount}:${displayEntries.length}:${displayEntries[0]?.key ?? ''}`;
-  const listResetKey = `${sort}:${sortDir}:${groupSeries ? 1 : 0}:${listRows.length}:${listRows[0]?.key ?? ''}`;
+  const gridResetKey = `${sort}:${sortDir}:${groupSeries ? 1 : 0}:${showMissingInLibrary ? 1 : 0}:${columnCount}:${displayEntries.length}:${displayEntries[0]?.key ?? ''}`;
+  const listResetKey = `${sort}:${sortDir}:${groupSeries ? 1 : 0}:${showMissingInLibrary ? 1 : 0}:${listRows.length}:${listRows[0]?.key ?? ''}`;
 
   const gridVirtual = useWindowVirtualizer({
     count: viewMode === 'grid' && displayEntries.length > 0 ? gridRowCount : 0,
@@ -875,6 +1205,15 @@ export function LibraryPage({
         groupSeries={groupSeries}
         hasCollapsibleSeries={hasCollapsibleSeries}
         onToggleGroupSeries={() => setGroupSeries((prev) => !prev)}
+        showMissing={showMissingInLibrary}
+        hasMissingOrTrackedItems={
+          allowMissingInLibrary &&
+          (allMonitoredMissingEntries.length > 0 ||
+            seriesList.some((s) => s.tracked && s.bookCount === 0))
+        }
+        onToggleShowMissing={
+          allowMissingInLibrary ? () => setShowMissingInLibrary((prev) => !prev) : undefined
+        }
         isShowingMissingBooks={isShowingMissingBooks}
         filteredMissingCount={filteredMissingBooks.length}
         groupedMissingSeriesCount={groupedMissingSeries.length}
@@ -937,7 +1276,15 @@ export function LibraryPage({
         <RecentUpcomingReleasesView
           books={releaseLibraryScope === 'all' ? (allLibrariesReleaseWindow?.books ?? []) : books}
           seriesMissing={seriesReleaseInputs}
-          authorMissing={authorReleaseInputs}
+          trackedBooks={
+            releaseLibraryScope === 'all'
+              ? (allLibrariesReleaseWindow?.trackedBooks ?? [])
+              : trackedBooks
+          }
+          libraryId={libraryId}
+          customSearchLinks={customSearchLinks}
+          removingTrackedBookId={removingTrackedBookId}
+          onRemoveTrackedBook={isAdmin && onRemoveTrackedBook ? handleRemoveTrackedBook : undefined}
           libraryNamesById={
             releaseLibraryScope === 'all' ? allLibrariesReleaseWindow?.libraryNames : undefined
           }
@@ -1002,8 +1349,9 @@ export function LibraryPage({
               style={gridStyle}
               className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--book-card-size),1fr))]"
             >
-              {groupSeries
-                ? groupedMissingSeries.map((item, idx) => (
+              {groupSeries ? (
+                <>
+                  {groupedMissingSeries.map((item, idx) => (
                     <CollapsedSeriesGridCard
                       key={item.seriesGroup.key}
                       group={item.seriesGroup}
@@ -1020,29 +1368,66 @@ export function LibraryPage({
                       isPlaying={isPlaying}
                       priority={idx < 10}
                     />
-                  ))
-                : filteredMissingBooks.map((entry) => {
-                    const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, entry.seriesId);
-                    return (
-                      <MissingSeriesBookCard
-                        key={entry.key}
-                        item={entry.missing}
-                        seriesName={entry.seriesName}
-                        seriesHref={entry.seriesHref}
-                        isUnmonitored={Boolean(entry.missing.isUnmonitored)}
-                        togglingUnmonitor={togglingKey === unmonitorKey}
-                        onToggleUnmonitor={
-                          isAdmin
-                            ? () =>
-                                void toggleUnmonitor(entry.missing, {
-                                  seriesId: entry.seriesId,
-                                  seriesName: entry.seriesName,
-                                })
-                            : undefined
-                        }
-                      />
-                    );
-                  })}
+                  ))}
+                  {ungroupedMissingBooks.map((entry) => (
+                    <MissingSeriesBookCard
+                      key={entry.key}
+                      item={entry.missing}
+                      bookHref={
+                        entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
+                      }
+                      seriesName={entry.seriesName ?? undefined}
+                      seriesHref={entry.seriesHref ?? undefined}
+                      trackedBookId={entry.trackedBookId ?? null}
+                      removingTrackedBook={
+                        Boolean(entry.trackedBookId) &&
+                        removingTrackedBookId === entry.trackedBookId
+                      }
+                      onRemoveTrackedBook={
+                        isAdmin && onRemoveTrackedBook && entry.trackedBookId
+                          ? () => void handleRemoveTrackedBook(entry.trackedBookId!)
+                          : undefined
+                      }
+                    />
+                  ))}
+                </>
+              ) : (
+                filteredMissingBooks.map((entry) => {
+                  const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, entry.seriesId);
+                  return (
+                    <MissingSeriesBookCard
+                      key={entry.key}
+                      item={entry.missing}
+                      bookHref={
+                        entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
+                      }
+                      seriesName={entry.seriesName ?? undefined}
+                      seriesHref={entry.seriesHref ?? undefined}
+                      trackedBookId={entry.trackedBookId ?? null}
+                      removingTrackedBook={
+                        Boolean(entry.trackedBookId) &&
+                        removingTrackedBookId === entry.trackedBookId
+                      }
+                      onRemoveTrackedBook={
+                        isAdmin && onRemoveTrackedBook && entry.trackedBookId
+                          ? () => void handleRemoveTrackedBook(entry.trackedBookId!)
+                          : undefined
+                      }
+                      isUnmonitored={Boolean(entry.missing.isUnmonitored)}
+                      togglingUnmonitor={togglingKey === unmonitorKey}
+                      onToggleUnmonitor={
+                        isAdmin && !entry.trackedBookId
+                          ? () =>
+                              void toggleUnmonitor(entry.missing, {
+                                seriesId: entry.seriesId,
+                                seriesName: entry.seriesName,
+                              })
+                          : undefined
+                      }
+                    />
+                  );
+                })
+              )}
             </div>
           </div>
         ) : groupSeries ? (
@@ -1131,14 +1516,23 @@ export function LibraryPage({
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <a
-                              href={missing.audibleUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="line-clamp-1 text-sm font-medium text-stone-100 hover:text-amber-300"
-                            >
-                              {missing.title}
-                            </a>
+                            {entry.trackedBookId ? (
+                              <Link
+                                to={`/tracked-books/${entry.trackedBookId}`}
+                                className="line-clamp-1 text-sm font-medium text-stone-100 hover:text-amber-300"
+                              >
+                                {missing.title}
+                              </Link>
+                            ) : (
+                              <a
+                                href={missing.audibleUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="line-clamp-1 text-sm font-medium text-stone-100 hover:text-amber-300"
+                              >
+                                {missing.title}
+                              </a>
+                            )}
                             {missing.authorLabel && (
                               <p className="truncate text-xs text-stone-400 sm:hidden">
                                 {missing.authorLabel}
@@ -1152,12 +1546,20 @@ export function LibraryPage({
                       </td>
                       <td className="max-w-[200px] px-3 py-2.5 text-xs text-stone-300">
                         <div className="flex items-center gap-1.5">
-                          <Link
-                            to={entry.seriesHref}
-                            className="line-clamp-1 text-amber-400/90 hover:text-amber-300"
-                          >
-                            {entry.seriesName}
-                          </Link>
+                          {entry.seriesName && entry.seriesHref ? (
+                            <Link
+                              to={entry.seriesHref}
+                              className="line-clamp-1 text-amber-400/90 hover:text-amber-300"
+                            >
+                              {entry.seriesName}
+                            </Link>
+                          ) : entry.seriesName ? (
+                            <span className="line-clamp-1 text-amber-400/90">
+                              {entry.seriesName}
+                            </span>
+                          ) : (
+                            <span className="text-stone-500">Standalone</span>
+                          )}
                           {missing.sequence && (
                             <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
                               #{missing.sequence}
@@ -1173,29 +1575,13 @@ export function LibraryPage({
                           ? formatDuration(missing.durationSec)
                           : '—'}
                       </td>
-                      <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <a
-                            href={missing.audibleUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-stone-950/80 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition hover:border-amber-400 hover:bg-amber-500/15 hover:text-amber-200"
-                          >
-                            <span>Audible</span>
-                            <ExternalLink className="h-3 w-3 shrink-0" />
-                          </a>
-                          {missing.customSearchLinks.map((custom) => (
-                            <a
-                              key={custom.id}
-                              href={custom.href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex max-w-[7.5rem] items-center gap-1 rounded-full border border-stone-700 bg-stone-950/80 px-2.5 py-1 text-[11px] font-semibold text-stone-200 transition hover:border-stone-500 hover:bg-stone-800 hover:text-stone-50"
-                            >
-                              <span className="truncate">{custom.label}</span>
-                              <ExternalLink className="h-3 w-3 shrink-0" />
-                            </a>
-                          ))}
+                      <td className="py-2.5 pl-3 pr-4 text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <MissingBookInlineLinks
+                            item={missing}
+                            seriesName={entry.seriesName}
+                            align="end"
+                          />
                           {isAdmin &&
                             (() => {
                               const unmonitorKey = getMissingBookUnmonitorKey(
@@ -1318,6 +1704,49 @@ export function LibraryPage({
                             );
                           }
 
+                          if (entry.kind === 'missing') {
+                            const unmonitorKey = getMissingBookUnmonitorKey(
+                              entry.missing,
+                              entry.seriesId
+                            );
+                            return (
+                              <MissingSeriesBookCard
+                                key={entry.key}
+                                compact={compactCards}
+                                item={entry.missing}
+                                bookHref={
+                                  entry.trackedBookId
+                                    ? `/tracked-books/${entry.trackedBookId}`
+                                    : undefined
+                                }
+                                seriesId={entry.seriesId}
+                                seriesName={entry.seriesName ?? undefined}
+                                seriesHref={entry.seriesHref ?? undefined}
+                                trackedBookId={entry.trackedBookId ?? null}
+                                removingTrackedBook={
+                                  Boolean(entry.trackedBookId) &&
+                                  removingTrackedBookId === entry.trackedBookId
+                                }
+                                onRemoveTrackedBook={
+                                  isAdmin && onRemoveTrackedBook && entry.trackedBookId
+                                    ? () => void handleRemoveTrackedBook(entry.trackedBookId!)
+                                    : undefined
+                                }
+                                isUnmonitored={Boolean(entry.missing.isUnmonitored)}
+                                togglingUnmonitor={togglingKey === unmonitorKey}
+                                onToggleUnmonitor={
+                                  isAdmin && !entry.trackedBookId
+                                    ? () =>
+                                        void toggleUnmonitor(entry.missing, {
+                                          seriesId: entry.seriesId,
+                                          seriesName: entry.seriesName,
+                                        })
+                                    : undefined
+                                }
+                              />
+                            );
+                          }
+
                           const book = entry.book;
                           return (
                             <BookCard
@@ -1364,6 +1793,23 @@ export function LibraryPage({
                 onToggleSelect={onToggleSelect}
                 onToggleSelectBooks={onToggleSelectBooks}
                 onToggleSeriesExpanded={handleToggleSeriesExpanded}
+                isAdmin={isAdmin}
+                togglingKey={togglingKey}
+                removingTrackedBookId={removingTrackedBookId}
+                onToggleUnmonitor={
+                  isAdmin
+                    ? (item, meta) => {
+                        void toggleUnmonitor(item, meta);
+                      }
+                    : undefined
+                }
+                onRemoveTrackedBook={
+                  isAdmin && onRemoveTrackedBook
+                    ? (id) => {
+                        void handleRemoveTrackedBook(id);
+                      }
+                    : undefined
+                }
               />
             )}
           </div>

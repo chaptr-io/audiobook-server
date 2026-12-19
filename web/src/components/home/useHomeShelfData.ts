@@ -265,7 +265,8 @@ export function useHomeShelfData({
     const inProgressIds = new Set(inProgressBooks.map((b) => b.id));
     const upNext = computeUpNextInSeries(seriesList, bookById, inProgressIds);
 
-    const enriched: EnrichedHomeSeries[] = seriesList.map((s) => {
+    const ownedSeriesList = seriesList.filter((s) => s.bookCount > 0);
+    const enriched: EnrichedHomeSeries[] = ownedSeriesList.map((s) => {
       const fullBooks: BookSummary[] = [];
       let completedCount = 0;
       let inProgressCount = 0;

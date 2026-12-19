@@ -86,6 +86,7 @@ export function InboxPage({
 }: InboxPageProps) {
   const {
     customSearchLinks,
+    searchLinksLayout,
     updatePreferences,
     isPlaying: isMainPlayerPlaying,
     togglePlay: toggleMainPlayerPlay,
@@ -1025,6 +1026,7 @@ export function InboxPage({
             defaultAudibleRegion={config?.audibleRegion}
             linksRegionOverride={linksRegionOverride}
             customSearchLinks={customSearchLinks}
+            searchLinksLayout={searchLinksLayout}
             tracksExpanded={expandedTracksById.has(item.id)}
             seriesEditSession={seriesEditSession}
             previewItemId={previewItemId}

@@ -8,6 +8,7 @@ import {
 } from '../../../lib/audible';
 import { searchExternalMetadataProvider } from '../../../lib/metadata-providers';
 import type { BatchJobState } from '../../events';
+import { buildItemDetails } from '../result-details';
 import { type BatchRefreshRatingsOptions, sleepAbortable } from '../types';
 import type { BatchJobHost } from './host';
 
@@ -102,7 +103,14 @@ export function startBatchRefreshRatings(
           return { status: 'failed', message: 'Book not found' };
         }
         if (onlyMissing && book.rating != null && book.rating > 0) {
-          return { status: 'skipped', message: 'Already has rating' };
+          return {
+            status: 'skipped',
+            message: 'Already has rating',
+            details: buildItemDetails([
+              { label: 'Current rating', value: `${book.rating.toFixed(1)}★` },
+              book.ratingSource && { label: 'Source', value: book.ratingSource },
+            ]),
+          };
         }
 
         const asin = cleanString(book.asin);
@@ -133,11 +141,21 @@ export function startBatchRefreshRatings(
           book.ratingCount === resolved.ratingCount &&
           book.ratingSource === resolved.ratingSource;
 
+        const identifierLabel = asin ? `ASIN ${asin}` : isbn ? `ISBN ${isbn}` : null;
         if (unchanged) {
           host.db.update(books).set({ ratingCheckedAt: nowIso }).where(eq(books.id, bookId)).run();
           return {
             status: 'skipped',
             message: `Unchanged (${resolved.rating.toFixed(1)}★)`,
+            details: buildItemDetails([
+              { label: 'Current rating', value: `${resolved.rating.toFixed(1)}★` },
+              resolved.ratingCount != null && {
+                label: 'Reviews',
+                value: resolved.ratingCount.toLocaleString(),
+              },
+              { label: 'Source', value: resolved.ratingSource },
+              identifierLabel && { label: 'Identifier', value: identifierLabel, mono: true },
+            ]),
           };
         }
 
@@ -158,6 +176,19 @@ export function startBatchRefreshRatings(
         return {
           status: 'succeeded',
           message: `${resolved.rating.toFixed(1)}★${countSuffix} · ${resolved.ratingSource}`,
+          details: buildItemDetails([
+            { label: 'Rating', value: `${resolved.rating.toFixed(1)}★`, tone: 'positive' },
+            resolved.ratingCount != null && {
+              label: 'Reviews',
+              value: resolved.ratingCount.toLocaleString(),
+            },
+            { label: 'Source', value: resolved.ratingSource },
+            book.rating != null && {
+              label: 'Previous',
+              value: `${book.rating.toFixed(1)}★`,
+            },
+            identifierLabel && { label: 'Identifier', value: identifierLabel, mono: true },
+          ]),
         };
       },
       'book_updated',

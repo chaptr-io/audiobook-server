@@ -13,6 +13,7 @@ import {
   SectionChromeStyleSchema,
   FloatingMobileChromeShapeSchema,
   CustomSearchLinkSchema,
+  SearchLinkLayoutItemSchema,
   EqBandsSchema,
   EqPresetSchema,
   ErrorSchema,
@@ -39,6 +40,7 @@ export type ThemeStyle = z.infer<typeof ThemeStyleSchema>;
 export type ThemeStyleOverride = z.infer<typeof ThemeStyleOverrideSchema>;
 export type EqPreset = z.infer<typeof EqPresetSchema>;
 export type CustomSearchLink = z.infer<typeof CustomSearchLinkSchema>;
+export type SearchLinkLayoutItem = z.infer<typeof SearchLinkLayoutItemSchema>;
 export type HomeSectionItem = z.infer<typeof HomeSectionItemSchema>;
 
 const VALID_TONE_PRESETS = new Set<string>(TonePresetSchema.options);
@@ -50,12 +52,41 @@ const VALID_EQ_PRESETS = new Set<string>(EqPresetSchema.options);
 const DEFAULT_EQ_BANDS: number[] = [0, 0, 0, 0, 0];
 const DEFAULT_CUSTOM_SEARCH_LINKS: CustomSearchLink[] = [];
 const DEFAULT_CUSTOM_THEMES: SavedCustomVisualTheme[] = [];
+const BORDER_PRESET_STRENGTH: Record<z.infer<typeof BorderStylePresetSchema>, number> = {
+  none: 0,
+  minimal: 100,
+  subtle: 50,
+  default: 100,
+};
+const SHADOW_PRESET_STRENGTH: Record<z.infer<typeof ShadowStylePresetSchema>, number> = {
+  none: 0,
+  subtle: 45,
+  default: 100,
+  dramatic: 165,
+};
+const SHADOW_COMPONENT_KEYS = [
+  'cards',
+  'covers',
+  'modals',
+  'popovers',
+  'sheets',
+  'toolbars',
+] as const;
+type ShadowComponentKey = (typeof SHADOW_COMPONENT_KEYS)[number];
+type ComponentShadowOverride = {
+  shadows?: z.infer<typeof ShadowStylePresetSchema>;
+  shadowStrength?: number;
+  shadowTint?: string;
+};
+type ShadowComponentOverrides = Partial<Record<ShadowComponentKey, ComponentShadowOverride>>;
+
 const DEFAULT_THEME_STYLE: ThemeStyle = {
-  borders: 'default',
-  borderStrength: 100,
-  shadows: 'default',
-  shadowStrength: 100,
+  borders: 'subtle',
+  borderStrength: 50,
+  shadows: 'subtle',
+  shadowStrength: 45,
   shadowTint: 'default',
+  shadowOverrides: {},
   radius: 'default',
   ambientGlow: 100,
   pageAmbientBackdrop: true,
@@ -116,6 +147,14 @@ const DEFAULT_THEME_STYLE: ThemeStyle = {
   circadianNightStartHour: 19,
 };
 const MAX_CUSTOM_SEARCH_LINKS = 10;
+const MAX_SEARCH_LINKS_LAYOUT_ITEMS = 30;
+const VALID_SEARCH_LINK_PRESETS = new Set<string>([
+  'audible',
+  'goodreads',
+  'storygraph',
+  'hardcover',
+  'amazon',
+]);
 const MAX_HOME_LAYOUT_ITEMS = 60;
 const VALID_HOME_BUILTIN_SECTIONS = new Set<string>([
   'hero',
@@ -214,6 +253,7 @@ const DEFAULT_PLAYER_PREFERENCES = {
   autoNormalizeEnabled: true,
   drcEnabled: false,
   customSearchLinks: [...DEFAULT_CUSTOM_SEARCH_LINKS],
+  searchLinksLayout: null as SearchLinkLayoutItem[] | null,
   searchAllLibraries: false,
   dailyGoalMinutes: 30,
   annualBooksGoal: 0,
@@ -334,6 +374,87 @@ function normalizeShadowTint(raw: unknown): ThemeStyle['shadowTint'] | undefined
   return undefined;
 }
 
+function normalizeComponentShadowOverride(raw: unknown): ComponentShadowOverride | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: ComponentShadowOverride = {};
+  const shadows = ShadowStylePresetSchema.safeParse(obj.shadows);
+  if (shadows.success) {
+    out.shadows = shadows.data;
+  }
+  if (typeof obj.shadowStrength === 'number' && Number.isFinite(obj.shadowStrength)) {
+    out.shadowStrength = Math.max(0, Math.min(200, Math.round(obj.shadowStrength)));
+  } else if (out.shadows !== undefined) {
+    out.shadowStrength = SHADOW_PRESET_STRENGTH[out.shadows];
+  }
+  const tint = normalizeShadowTint(obj.shadowTint);
+  if (tint !== undefined) {
+    out.shadowTint = tint;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function pruneShadowOverrides(
+  overrides: ShadowComponentOverrides | null | undefined,
+  master: {
+    shadows: z.infer<typeof ShadowStylePresetSchema>;
+    shadowStrength: number;
+    shadowTint: string;
+  }
+): ShadowComponentOverrides {
+  if (!overrides || typeof overrides !== 'object') return {};
+  const cleaned: ShadowComponentOverrides = {};
+  for (const key of SHADOW_COMPONENT_KEYS) {
+    const ov = overrides[key];
+    if (!ov) continue;
+    const entry: ComponentShadowOverride = {};
+    const ovShadows = ov.shadows;
+    const ovStrength =
+      ov.shadowStrength !== undefined
+        ? ov.shadowStrength
+        : ovShadows !== undefined
+          ? SHADOW_PRESET_STRENGTH[ovShadows]
+          : undefined;
+    if (
+      (ovShadows !== undefined && ovShadows !== master.shadows) ||
+      (ovStrength !== undefined && ovStrength !== master.shadowStrength)
+    ) {
+      if (ovShadows !== undefined) entry.shadows = ovShadows;
+      if (ovStrength !== undefined) entry.shadowStrength = ovStrength;
+    }
+    if (ov.shadowTint !== undefined && ov.shadowTint !== master.shadowTint) {
+      entry.shadowTint = ov.shadowTint;
+    }
+    if (Object.keys(entry).length > 0) {
+      cleaned[key] = entry;
+    }
+  }
+  return cleaned;
+}
+
+function applyShadowOverridesPatch(
+  existingOverrides: ShadowComponentOverrides | null | undefined,
+  patch: ThemeStyleOverride
+): ShadowComponentOverrides {
+  if (patch.shadowOverrides !== undefined) {
+    return patch.shadowOverrides === null ? {} : patch.shadowOverrides;
+  }
+  const legacyBook = normalizeComponentShadowOverride({
+    shadows: patch.bookShadows,
+    shadowStrength: patch.bookShadowStrength,
+    shadowTint: patch.bookShadowTint,
+  });
+  if (legacyBook) {
+    const base = existingOverrides ?? {};
+    return {
+      ...base,
+      cards: { ...base.cards, ...legacyBook },
+      covers: { ...base.covers, ...legacyBook },
+    };
+  }
+  return existingOverrides ?? {};
+}
+
 function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefined {
   let parsed: unknown = raw;
   if (typeof parsed === 'string') {
@@ -355,6 +476,9 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   if (typeof obj.borderStrength === 'number' && Number.isFinite(obj.borderStrength)) {
     out.borderStrength = Math.max(0, Math.min(150, Math.round(obj.borderStrength)));
   }
+  if (out.borders !== undefined && out.borderStrength === undefined) {
+    out.borderStrength = BORDER_PRESET_STRENGTH[out.borders];
+  }
   const shadows = ShadowStylePresetSchema.safeParse(obj.shadows);
   if (shadows.success) {
     out.shadows = shadows.data;
@@ -362,9 +486,39 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   if (typeof obj.shadowStrength === 'number' && Number.isFinite(obj.shadowStrength)) {
     out.shadowStrength = Math.max(0, Math.min(200, Math.round(obj.shadowStrength)));
   }
+  if (out.shadows !== undefined && out.shadowStrength === undefined) {
+    out.shadowStrength = SHADOW_PRESET_STRENGTH[out.shadows];
+  }
   const shadowTint = normalizeShadowTint(obj.shadowTint);
   if (shadowTint !== undefined) {
     out.shadowTint = shadowTint;
+  }
+  if ('shadowOverrides' in obj) {
+    if (obj.shadowOverrides === null) {
+      out.shadowOverrides = {};
+    } else if (obj.shadowOverrides && typeof obj.shadowOverrides === 'object') {
+      const rawOverrides = obj.shadowOverrides as Record<string, unknown>;
+      const cleaned: ShadowComponentOverrides = {};
+      for (const key of SHADOW_COMPONENT_KEYS) {
+        const entry = normalizeComponentShadowOverride(rawOverrides[key]);
+        if (entry) {
+          cleaned[key] = entry;
+        }
+      }
+      out.shadowOverrides = cleaned;
+    }
+  } else {
+    const legacyBook = normalizeComponentShadowOverride({
+      shadows: obj.bookShadows,
+      shadowStrength: obj.bookShadowStrength,
+      shadowTint: obj.bookShadowTint,
+    });
+    if (legacyBook) {
+      out.shadowOverrides = {
+        cards: { ...legacyBook },
+        covers: { ...legacyBook },
+      };
+    }
   }
   const radius = RadiusStylePresetSchema.safeParse(obj.radius);
   if (radius.success) {
@@ -607,10 +761,12 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
 
 function normalizeThemeStyle(raw: unknown): ThemeStyle {
   const override = normalizeThemeStyleOverride(raw);
-  return {
+  const merged: ThemeStyle = {
     ...DEFAULT_THEME_STYLE,
     ...override,
   };
+  merged.shadowOverrides = pruneShadowOverrides(merged.shadowOverrides, merged);
+  return merged;
 }
 
 function normalizeCustomThemes(raw: unknown): SavedCustomVisualTheme[] {
@@ -733,6 +889,47 @@ function normalizeCustomSearchLinks(raw: unknown): CustomSearchLink[] {
   return result;
 }
 
+function normalizeSearchLinksLayout(
+  raw: unknown,
+  validCustomIds?: ReadonlySet<string>
+): SearchLinkLayoutItem[] | null {
+  if (raw === null || raw === undefined) return null;
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === 'null') return null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(parsed)) return null;
+
+  const seen = new Set<string>();
+  const result: SearchLinkLayoutItem[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    const isPreset = VALID_SEARCH_LINK_PRESETS.has(id);
+    const isValidCustom =
+      id.startsWith('custom:') &&
+      id.length > 7 &&
+      id.length <= 71 &&
+      (validCustomIds === undefined || validCustomIds.has(id.slice(7)));
+    if (!isPreset && !isValidCustom) continue;
+    seen.add(id);
+    result.push({
+      id,
+      enabled: typeof rec.enabled === 'boolean' ? rec.enabled : true,
+    });
+    if (result.length >= MAX_SEARCH_LINKS_LAYOUT_ITEMS) break;
+  }
+  return result.length > 0 ? result : null;
+}
+
 export function serializePreferences(row: UserPreference | undefined) {
   if (!row) {
     return {
@@ -776,6 +973,7 @@ export function serializePreferences(row: UserPreference | undefined) {
       autoNormalizeEnabled: DEFAULT_PLAYER_PREFERENCES.autoNormalizeEnabled,
       drcEnabled: DEFAULT_PLAYER_PREFERENCES.drcEnabled,
       customSearchLinks: [...DEFAULT_CUSTOM_SEARCH_LINKS],
+      searchLinksLayout: null,
       searchAllLibraries: DEFAULT_PLAYER_PREFERENCES.searchAllLibraries,
       dailyGoalMinutes: DEFAULT_PLAYER_PREFERENCES.dailyGoalMinutes,
       annualBooksGoal: DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
@@ -785,6 +983,8 @@ export function serializePreferences(row: UserPreference | undefined) {
   }
   const normalizedCustomThemes = normalizeCustomThemes(row.customThemes);
   const normalizedTheme = normalizeTheme(row.theme);
+  const normalizedCustomSearchLinks = normalizeCustomSearchLinks(row.customSearchLinks);
+  const validCustomIds = new Set(normalizedCustomSearchLinks.map((c) => c.id));
   return {
     useChapterTrack: row.useChapterTrack,
     showChapterSkipButtons: Boolean(row.showChapterSkipButtons),
@@ -842,7 +1042,8 @@ export function serializePreferences(row: UserPreference | undefined) {
       row.drcEnabled === undefined
         ? DEFAULT_PLAYER_PREFERENCES.drcEnabled
         : Boolean(row.drcEnabled),
-    customSearchLinks: normalizeCustomSearchLinks(row.customSearchLinks),
+    customSearchLinks: normalizedCustomSearchLinks,
+    searchLinksLayout: normalizeSearchLinksLayout(row.searchLinksLayout, validCustomIds),
     searchAllLibraries: Boolean(row.searchAllLibraries),
     dailyGoalMinutes:
       typeof row.dailyGoalMinutes === 'number' && Number.isFinite(row.dailyGoalMinutes)
@@ -899,6 +1100,11 @@ export const UpdatePreferencesBodySchema = z
     autoNormalizeEnabled: z.boolean().optional(),
     drcEnabled: z.boolean().optional(),
     customSearchLinks: z.array(CustomSearchLinkSchema).max(MAX_CUSTOM_SEARCH_LINKS).optional(),
+    searchLinksLayout: z
+      .array(SearchLinkLayoutItemSchema)
+      .max(MAX_SEARCH_LINKS_LAYOUT_ITEMS)
+      .nullable()
+      .optional(),
     searchAllLibraries: z.boolean().optional(),
     dailyGoalMinutes: z.number().int().min(0).max(600).optional(),
     annualBooksGoal: z.number().int().min(0).max(500).optional(),
@@ -960,6 +1166,12 @@ export function buildPreferencesRow(
   body: UpdatePreferencesBody,
   nowIso: string
 ): UserPreference {
+  const normalizedCustomSearchLinks =
+    body.customSearchLinks !== undefined
+      ? normalizeCustomSearchLinks(body.customSearchLinks)
+      : existing
+        ? normalizeCustomSearchLinks(existing.customSearchLinks)
+        : DEFAULT_CUSTOM_SEARCH_LINKS;
   return {
     userId,
     useChapterTrack:
@@ -1099,14 +1311,28 @@ export function buildPreferencesRow(
           : []
     ),
     themeStyle: JSON.stringify(
-      body.themeStyle !== undefined
-        ? normalizeThemeStyle({
-            ...(existing ? normalizeThemeStyle(existing.themeStyle) : DEFAULT_THEME_STYLE),
-            ...body.themeStyle,
-          })
-        : existing
-          ? normalizeThemeStyle(existing.themeStyle)
-          : DEFAULT_THEME_STYLE
+      (() => {
+        const base = existing ? normalizeThemeStyle(existing.themeStyle) : DEFAULT_THEME_STYLE;
+        if (body.themeStyle === undefined) return base;
+        const {
+          bookShadows: _legacyBookShadows,
+          bookShadowStrength: _legacyBookShadowStrength,
+          bookShadowTint: _legacyBookShadowTint,
+          shadowOverrides: _rawShadowOverrides,
+          ...patchRest
+        } = body.themeStyle;
+        return normalizeThemeStyle({
+          ...base,
+          ...patchRest,
+          ...(body.themeStyle.borders !== undefined && body.themeStyle.borderStrength === undefined
+            ? { borderStrength: BORDER_PRESET_STRENGTH[body.themeStyle.borders] }
+            : {}),
+          ...(body.themeStyle.shadows !== undefined && body.themeStyle.shadowStrength === undefined
+            ? { shadowStrength: SHADOW_PRESET_STRENGTH[body.themeStyle.shadows] }
+            : {}),
+          shadowOverrides: applyShadowOverridesPatch(base.shadowOverrides, body.themeStyle),
+        });
+      })()
     ),
     androidTheme:
       body.androidTheme !== undefined
@@ -1121,14 +1347,36 @@ export function buildPreferencesRow(
         ? body.androidThemeStyle === null
           ? null
           : JSON.stringify(
-              normalizeThemeStyle({
-                ...(existing?.androidThemeStyle
+              (() => {
+                const base = existing?.androidThemeStyle
                   ? normalizeThemeStyle(existing.androidThemeStyle)
                   : existing
                     ? normalizeThemeStyle(existing.themeStyle)
-                    : DEFAULT_THEME_STYLE),
-                ...body.androidThemeStyle,
-              })
+                    : DEFAULT_THEME_STYLE;
+                const {
+                  bookShadows: _legacyBookShadows,
+                  bookShadowStrength: _legacyBookShadowStrength,
+                  bookShadowTint: _legacyBookShadowTint,
+                  shadowOverrides: _rawShadowOverrides,
+                  ...patchRest
+                } = body.androidThemeStyle;
+                return normalizeThemeStyle({
+                  ...base,
+                  ...patchRest,
+                  ...(body.androidThemeStyle.borders !== undefined &&
+                  body.androidThemeStyle.borderStrength === undefined
+                    ? { borderStrength: BORDER_PRESET_STRENGTH[body.androidThemeStyle.borders] }
+                    : {}),
+                  ...(body.androidThemeStyle.shadows !== undefined &&
+                  body.androidThemeStyle.shadowStrength === undefined
+                    ? { shadowStrength: SHADOW_PRESET_STRENGTH[body.androidThemeStyle.shadows] }
+                    : {}),
+                  shadowOverrides: applyShadowOverridesPatch(
+                    base.shadowOverrides,
+                    body.androidThemeStyle
+                  ),
+                });
+              })()
             )
         : (existing?.androidThemeStyle ?? null),
     eqPreset:
@@ -1165,13 +1413,18 @@ export function buildPreferencesRow(
     drcEnabled:
       body.drcEnabled ??
       (existing ? Boolean(existing.drcEnabled) : DEFAULT_PLAYER_PREFERENCES.drcEnabled),
-    customSearchLinks: JSON.stringify(
-      body.customSearchLinks !== undefined
-        ? normalizeCustomSearchLinks(body.customSearchLinks)
-        : existing
-          ? normalizeCustomSearchLinks(existing.customSearchLinks)
-          : DEFAULT_CUSTOM_SEARCH_LINKS
-    ),
+    customSearchLinks: JSON.stringify(normalizedCustomSearchLinks),
+    searchLinksLayout: (() => {
+      const validCustomIds = new Set(normalizedCustomSearchLinks.map((c) => c.id));
+      const rawLayout =
+        body.searchLinksLayout !== undefined
+          ? body.searchLinksLayout
+          : existing
+            ? existing.searchLinksLayout
+            : null;
+      const normalized = normalizeSearchLinksLayout(rawLayout, validCustomIds);
+      return normalized ? JSON.stringify(normalized) : null;
+    })(),
     searchAllLibraries:
       body.searchAllLibraries ??
       (existing
@@ -1280,6 +1533,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           autoNormalizeEnabled: nextRow.autoNormalizeEnabled,
           drcEnabled: nextRow.drcEnabled,
           customSearchLinks: nextRow.customSearchLinks,
+          searchLinksLayout: nextRow.searchLinksLayout,
           searchAllLibraries: nextRow.searchAllLibraries,
           dailyGoalMinutes: nextRow.dailyGoalMinutes,
           annualBooksGoal: nextRow.annualBooksGoal,

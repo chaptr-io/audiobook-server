@@ -7,6 +7,7 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -125,6 +126,40 @@ fun shouldPauseOnTogglePlay(
 
 internal const val MAX_SEARCH_CACHE_ENTRIES = 50
 
+internal fun resolveExoPlayerWakeMode(allLocalFiles: Boolean): Int =
+    if (allLocalFiles) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK
+
+internal fun computeShakeWakeLockTimeoutMs(remainingSleepSec: Int?): Long =
+    remainingSleepSec?.let { (it.toLong() + 120L) * 1000L } ?: (10L * 60L * 1000L)
+
+internal data class CachedServicePrefs(
+    val defaultPlaybackRate: Float,
+    val volumeBoostDb: Int,
+    val defaultVolumeBoostDb: Int,
+    val autoNormalizeEnabled: Boolean,
+    val defaultAutoNormalizeEnabled: Boolean,
+    val drcEnabled: Boolean,
+    val defaultDrcEnabled: Boolean,
+    val eqPreset: String,
+    val eqBands: List<Float>,
+    val defaultEqPreset: String,
+    val defaultEqBands: List<Float>,
+    val rewindSec: Int,
+    val forwardSec: Int,
+    val longRewindSec: Int,
+    val longForwardSec: Int,
+    val useChapterTrack: Boolean,
+    val shakeToResetSleepTimer: Boolean,
+    val shakeToResetWindowSec: Int,
+    val sleepTimerWarningToneEnabled: Boolean,
+    val sleepTimerWarningLeadSec: Int,
+    val sleepTimerWarningTonePreset: String,
+    val sleepTimerWarningToneLoudness: Int?,
+    val sleepTimerWarningToneDuckPercent: Int,
+    val sleepTimerFadeOutEnabled: Boolean,
+    val sleepTimerFadeOutSec: Int,
+)
+
 @OptIn(UnstableApi::class)
 class AudiobookMediaService : MediaLibraryService() {
 
@@ -186,6 +221,56 @@ class AudiobookMediaService : MediaLibraryService() {
     internal var isResuming: Boolean = false
     internal var playbackGeneration: Long = 0L
     internal var tickerJob: Job? = null
+    internal var servicePrefs: SharedPreferences? = null
+    @Volatile
+    private var prefsDirty: Boolean = true
+    private var cachedPrefs: CachedServicePrefs? = null
+    private val prefsChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        prefsDirty = true
+    }
+
+    internal fun getCachedServicePrefs(): CachedServicePrefs {
+        val current = cachedPrefs
+        if (!prefsDirty && current != null) return current
+        val store = app.serverConfigStore
+        val next = CachedServicePrefs(
+            defaultPlaybackRate = store.defaultPlaybackRate,
+            volumeBoostDb = store.volumeBoostDb,
+            defaultVolumeBoostDb = store.defaultVolumeBoostDb,
+            autoNormalizeEnabled = store.autoNormalizeEnabled,
+            defaultAutoNormalizeEnabled = store.defaultAutoNormalizeEnabled,
+            drcEnabled = store.drcEnabled,
+            defaultDrcEnabled = store.defaultDrcEnabled,
+            eqPreset = store.eqPreset,
+            eqBands = parseEqBands(store.eqBandsJson),
+            defaultEqPreset = store.defaultEqPreset,
+            defaultEqBands = parseEqBands(store.defaultEqBandsJson),
+            rewindSec = store.rewindSec,
+            forwardSec = store.forwardSec,
+            longRewindSec = store.longRewindSec,
+            longForwardSec = store.longForwardSec,
+            useChapterTrack = store.useChapterTrack,
+            shakeToResetSleepTimer = store.shakeToResetSleepTimer,
+            shakeToResetWindowSec = store.shakeToResetWindowSec,
+            sleepTimerWarningToneEnabled = store.sleepTimerWarningToneEnabled,
+            sleepTimerWarningLeadSec = store.sleepTimerWarningLeadSec,
+            sleepTimerWarningTonePreset = store.sleepTimerWarningTonePreset,
+            sleepTimerWarningToneLoudness = store.sleepTimerWarningToneLoudness,
+            sleepTimerWarningToneDuckPercent = store.sleepTimerWarningToneDuckPercent,
+            sleepTimerFadeOutEnabled = store.sleepTimerFadeOutEnabled,
+            sleepTimerFadeOutSec = store.sleepTimerFadeOutSec,
+        )
+        cachedPrefs = next
+        prefsDirty = false
+        return next
+    }
+
+    internal fun syncPlayerWakeMode(mediaItems: List<MediaItem>) {
+        val allLocal = mediaItems.isNotEmpty() && mediaItems.all {
+            it.localConfiguration?.uri?.scheme == "file"
+        }
+        player.setWakeMode(resolveExoPlayerWakeMode(allLocal))
+    }
     internal var recoveryJob: Job? = null
     internal var remoteSyncJob: Job? = null
     internal var resumeJob: Job? = null
@@ -206,6 +291,9 @@ class AudiobookMediaService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         app = application as AudiobookApplication
+        servicePrefs = getSharedPreferences("audiobook_server_config", Context.MODE_PRIVATE).also {
+            it.registerOnSharedPreferenceChangeListener(prefsChangeListener)
+        }
         browseTree = AutoBrowseTree(app.apiClient, app.downloadStore)
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
@@ -329,7 +417,6 @@ class AudiobookMediaService : MediaLibraryService() {
             .build()
 
         player.addListener(PlayerListener())
-        startTicker()
         refreshPreferencesFromServer()
     }
 
@@ -340,7 +427,9 @@ class AudiobookMediaService : MediaLibraryService() {
         app.downloadManager.onDownloadCompleted = null
         shakeDetector.stop()
         cancelPendingSyncAndResume()
-        tickerJob?.cancel()
+        stopTicker()
+        servicePrefs?.unregisterOnSharedPreferenceChangeListener(prefsChangeListener)
+        servicePrefs = null
         recoveryJob?.cancel()
         networkRecoveryJob?.cancel()
         networkRecoveryJob = null
@@ -737,7 +826,7 @@ class AudiobookMediaService : MediaLibraryService() {
             windowSec = app.serverConfigStore.shakeToResetWindowSec,
         )
         if (shouldListen) {
-            shakeDetector.start()
+            shakeDetector.start(computeShakeWakeLockTimeoutMs(sleepTimer.remainingSeconds()))
         } else {
             shakeDetector.stop()
         }
@@ -922,8 +1011,13 @@ class AudiobookMediaService : MediaLibraryService() {
             forwardSec = app.serverConfigStore.forwardSec,
         )
 
-    internal fun startTicker() {
+    internal fun stopTicker() {
         tickerJob?.cancel()
+        tickerJob = null
+    }
+
+    internal fun startTicker() {
+        if (tickerJob?.isActive == true) return
         tickerJob = serviceScope.launch {
             while (isActive) {
                 delay(500L)
@@ -939,17 +1033,17 @@ class AudiobookMediaService : MediaLibraryService() {
                     val activeChap = timeline.chapters.getOrNull(activeChapIdx)
                     val activeChapId = activeChap?.id
 
-                    val store = app.serverConfigStore
+                    val prefs = getCachedServicePrefs()
                     val tick = sleepCoordinator.onTick(
                         isPlaying = player.isPlaying,
-                        shakeEnabled = store.shakeToResetSleepTimer,
-                        shakeWindowSec = store.shakeToResetWindowSec,
+                        shakeEnabled = prefs.shakeToResetSleepTimer,
+                        shakeWindowSec = prefs.shakeToResetWindowSec,
                         warningConfig = SleepAndShakeCoordinator.WarningConfig(
-                            enabled = store.sleepTimerWarningToneEnabled,
-                            leadSec = store.sleepTimerWarningLeadSec,
-                            preset = store.sleepTimerWarningTonePreset,
-                            loudness = store.sleepTimerWarningToneLoudness,
-                            duckPercent = store.sleepTimerWarningToneDuckPercent,
+                            enabled = prefs.sleepTimerWarningToneEnabled,
+                            leadSec = prefs.sleepTimerWarningLeadSec,
+                            preset = prefs.sleepTimerWarningTonePreset,
+                            loudness = prefs.sleepTimerWarningToneLoudness,
+                            duckPercent = prefs.sleepTimerWarningToneDuckPercent,
                         ),
                         playbackSpeed = player.playbackParameters.speed,
                         activeChapterId = activeChapId,
@@ -959,12 +1053,16 @@ class AudiobookMediaService : MediaLibraryService() {
                         playerDurationMs = player.duration,
                         positionSec = posSec,
                         fadeOutConfig = SleepAndShakeCoordinator.FadeOutConfig(
-                            enabled = store.sleepTimerFadeOutEnabled,
-                            durationSec = store.sleepTimerFadeOutSec,
+                            enabled = prefs.sleepTimerFadeOutEnabled,
+                            durationSec = prefs.sleepTimerFadeOutSec,
                         ),
                     )
                     if (player.isPlaying && sleepTimer.state is SleepTimerState.Minutes) {
-                        if (tick.shouldListenForShake) shakeDetector.start() else shakeDetector.stop()
+                        if (tick.shouldListenForShake) {
+                            shakeDetector.start(computeShakeWakeLockTimeoutMs(sleepTimer.remainingSeconds()))
+                        } else {
+                            shakeDetector.stop()
+                        }
                     }
                     tick.warningTone?.let { tone ->
                         recordPositionHistory("sleep_timer_warning")
@@ -1153,6 +1251,7 @@ class AudiobookMediaService : MediaLibraryService() {
 
             val safeStartSec = max(0.0, startSec)
             recordValidPlaybackPosition(targetIdx, safeStartSec)
+            syncPlayerWakeMode(mediaItems)
             player.setMediaItems(mediaItems, targetIdx, (safeStartSec * 1000.0).toLong())
             player.prepare()
             if (autoplay) {
@@ -1201,7 +1300,13 @@ class AudiobookMediaService : MediaLibraryService() {
                 localProgressUpdatedAtMs = System.currentTimeMillis()
                 progressSync.onPlayStarted(book.id, overallPos)
                 reportPlaybackEvent("play_started")
+                startTicker()
             } else {
+                stopTicker()
+                if (sleepFadeMultiplier != 1.0f) {
+                    sleepFadeMultiplier = 1.0f
+                    applyEffectivePlayerVolume()
+                }
                 progressSync.onPaused()
                 if (book != null) {
                     if (sleepTimerExpiredJustNow) {

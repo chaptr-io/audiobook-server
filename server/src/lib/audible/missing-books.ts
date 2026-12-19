@@ -276,7 +276,7 @@ export function isBoxSetOrComboBook(item: {
   return BOX_SET_TITLE_PATTERNS.some((pattern) => pattern.test(text));
 }
 
-function parseSequenceSortValue(sequence: string | null): number {
+export function parseSequenceSortValue(sequence: string | null): number {
   if (!sequence) return Number.POSITIVE_INFINITY;
   const cleaned = sequence
     .trim()

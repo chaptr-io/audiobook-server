@@ -175,6 +175,11 @@ export interface CustomSearchLink {
   urlTemplate: string;
 }
 
+export interface SearchLinkLayoutItem {
+  id: string;
+  enabled: boolean;
+}
+
 export interface HomeSectionItem {
   id: string;
   visible: boolean;
@@ -222,6 +227,7 @@ export interface PlayerPreferences {
   autoNormalizeEnabled?: boolean;
   drcEnabled?: boolean;
   customSearchLinks?: CustomSearchLink[];
+  searchLinksLayout?: SearchLinkLayoutItem[] | null;
   searchAllLibraries?: boolean;
   dailyGoalMinutes?: number;
   annualBooksGoal?: number;

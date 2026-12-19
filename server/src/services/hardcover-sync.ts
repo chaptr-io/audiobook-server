@@ -29,6 +29,8 @@ import {
   computeSingleProgressTrackOffset,
 } from '../lib/progress-offset';
 import { recordActivity } from './activity-log';
+import { buildItemDetails, formatBatchDuration } from './batch/result-details';
+import type { BatchJobItemResult } from './events';
 
 const HARDCOVER_TOKEN_PURPOSE = 'hardcover-token';
 
@@ -135,12 +137,7 @@ export interface HardcoverBulkProgressUpdate {
   currentBookId: string | null;
   currentBookTitle: string | null;
   stage: string;
-  itemResult?: {
-    bookId: string;
-    title: string;
-    status: 'succeeded' | 'skipped' | 'failed';
-    message?: string;
-  };
+  itemResult?: BatchJobItemResult;
 }
 
 function buildHardcoverUrl(slug: string | null, bookId: number): string {
@@ -1045,12 +1042,7 @@ export class HardcoverSyncService {
     let skippedCount = 0;
     let failedCount = 0;
     let cancelled = false;
-    const itemResults: Array<{
-      bookId: string;
-      title: string;
-      status: 'succeeded' | 'skipped' | 'failed';
-      message?: string;
-    }> = [];
+    const itemResults: BatchJobItemResult[] = [];
 
     opts?.onProgress?.({
       completedBooks: 0,
@@ -1117,12 +1109,32 @@ export class HardcoverSyncService {
       else if (result.status === 'skipped') skippedCount++;
       else failedCount++;
 
-      itemResults.push({
+      const overallSec = Math.max(0, (offsets.get(row.bookId) ?? 0) + row.progress.positionSec);
+      const progressText = row.progress.isFinished
+        ? 'Finished'
+        : row.durationSec > 0
+          ? `${Math.min(100, Math.round((overallSec / row.durationSec) * 100))}% (${formatBatchDuration(overallSec)} / ${formatBatchDuration(row.durationSec)})`
+          : formatBatchDuration(overallSec);
+      const itemDetails = buildItemDetails([
+        result.mapping?.hardcoverTitle && {
+          label: 'Hardcover book',
+          value: result.mapping.hardcoverTitle,
+          fullWidth: true,
+        },
+        result.mapping?.matchMethod && {
+          label: 'Match method',
+          value: result.mapping.matchMethod,
+        },
+        { label: 'Progress', value: progressText },
+      ]);
+      const builtItemResult: BatchJobItemResult = {
         bookId: row.bookId,
         title: row.title,
         status: result.status,
         message: result.message,
-      });
+        ...(itemDetails ? { details: itemDetails } : {}),
+      };
+      itemResults.push(builtItemResult);
 
       opts?.onProgress?.({
         completedBooks,
@@ -1133,12 +1145,7 @@ export class HardcoverSyncService {
         currentBookId: row.bookId,
         currentBookTitle: row.title,
         stage: `Synced ${completedBooks}/${totalBooks}`,
-        itemResult: {
-          bookId: row.bookId,
-          title: row.title,
-          status: result.status,
-          message: result.message,
-        },
+        itemResult: builtItemResult,
       });
     }
 

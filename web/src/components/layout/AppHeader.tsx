@@ -9,6 +9,7 @@ import type {
   LibrarySummary,
   NarratorSummary,
   SeriesSummary,
+  TrackedBookSummary,
   User,
 } from '../../types/api';
 import { GlobalSearchBar } from './GlobalSearchBar';
@@ -26,6 +27,7 @@ export interface AppHeaderProps {
   seriesList: SeriesSummary[];
   authorsList: AuthorSummary[];
   narratorsList: NarratorSummary[];
+  trackedBooks?: TrackedBookSummary[];
   coverVersions: Record<string, number>;
   refreshKey?: number;
   searchAllLibraries?: boolean;
@@ -72,6 +74,7 @@ export function AppHeader({
   seriesList,
   authorsList,
   narratorsList,
+  trackedBooks,
   coverVersions,
   refreshKey = 0,
   searchAllLibraries = false,
@@ -187,6 +190,7 @@ export function AppHeader({
           <GlobalSearchBar
             activeLibraryId={activeLibrary?.id ?? null}
             libraries={libraries}
+            isAdmin={isAdmin}
             refreshKey={refreshKey}
             searchAllLibraries={searchAllLibraries}
             onToggleSearchAllLibraries={onToggleSearchAllLibraries}
@@ -194,6 +198,7 @@ export function AppHeader({
             seriesList={seriesList}
             authorsList={authorsList}
             narratorsList={narratorsList}
+            trackedBooks={trackedBooks}
             coverVersions={coverVersions}
             autoFocusMobile={autoFocusMobileSearch}
             onCloseMobile={onCloseMobileSearch}

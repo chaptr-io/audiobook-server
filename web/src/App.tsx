@@ -88,9 +88,9 @@ import { useBatchActions } from './lib/useBatchActions';
 import { useBookSelection } from './lib/useBookSelection';
 import { useElementHeightVar } from './lib/useElementHeightVar';
 import { useScanActions } from './lib/useScanActions';
+import { HomePage } from './pages/HomePage';
 import type { BookSummary, EmbedJob, LibrarySummary, ScanProgress } from './types/api';
 
-const loadHomePage = createMemoizedLoader(() => import('./pages/HomePage'));
 const loadAuthScreen = createMemoizedLoader(() => import('./components/auth/AuthScreen'));
 const loadBatchJobToast = createMemoizedLoader(() => import('./components/batch/BatchJobToast'));
 const loadSeriesDownloadModal = createMemoizedLoader(
@@ -104,7 +104,6 @@ const loadReloadDiagnosticToast = createMemoizedLoader(
   () => import('./components/ui/ReloadDiagnosticToast')
 );
 
-const HomePage = lazy(() => loadHomePage().then((m) => ({ default: m.HomePage })));
 const AuthScreen = lazy(() => loadAuthScreen().then((m) => ({ default: m.AuthScreen })));
 const BatchJobToast = lazy(() => loadBatchJobToast().then((m) => ({ default: m.BatchJobToast })));
 const SeriesDownloadModal = lazy(() =>
@@ -311,6 +310,8 @@ function LibraryWorkspace() {
     setAuthorsList,
     narratorsList,
     setNarratorsList,
+    trackedBooks,
+    setTrackedBooks,
     missingBooks,
     orphanedMissingTracks,
     booksWithMissingTracks,
@@ -878,6 +879,15 @@ function LibraryWorkspace() {
     onLoadScanItems: isAdmin ? handleLoadScanItems : undefined,
   };
 
+  const handleRemoveTrackedBook = useCallback(
+    async (trackedBookId: string) => {
+      await api.deleteTrackedBook(trackedBookId);
+      setTrackedBooks((prev) => prev.filter((item) => item.id !== trackedBookId));
+      bumpRefreshKey();
+    },
+    [bumpRefreshKey, setTrackedBooks]
+  );
+
   const homeElement = (
     <HomePage
       libraries={libraries}
@@ -885,6 +895,8 @@ function LibraryWorkspace() {
       activeLibraryId={activeLibraryId}
       books={books}
       seriesList={seriesList}
+      trackedBooks={trackedBooks}
+      onRemoveTrackedBook={isAdmin ? handleRemoveTrackedBook : undefined}
       missingCount={issuesCount}
       isAdmin={isAdmin}
       quickScanning={quickScanning}
@@ -916,7 +928,7 @@ function LibraryWorkspace() {
   const sidebarCounts = useMemo(
     () => ({
       books: books.length,
-      series: seriesList.length,
+      series: seriesList.filter((s) => s.bookCount > 0).length,
       authors: authorsList.length,
       downloads: downloads.downloadedCount,
       inbox: inboxCount,
@@ -924,7 +936,7 @@ function LibraryWorkspace() {
     }),
     [
       books.length,
-      seriesList.length,
+      seriesList,
       authorsList.length,
       downloads.downloadedCount,
       inboxCount,
@@ -962,6 +974,7 @@ function LibraryWorkspace() {
               seriesList={seriesList}
               authorsList={authorsList}
               narratorsList={narratorsList}
+              trackedBooks={trackedBooks}
               coverVersions={coverVersions}
               refreshKey={refreshKey}
               searchAllLibraries={player.searchAllLibraries}
@@ -1168,6 +1181,8 @@ function LibraryWorkspace() {
                         seriesList={seriesList}
                         authorsList={authorsList}
                         narratorsList={narratorsList}
+                        trackedBooks={trackedBooks}
+                        onRemoveTrackedBook={isAdmin ? handleRemoveTrackedBook : undefined}
                         missingBooks={missingBooks}
                         orphanedMissingTracks={orphanedMissingTracks}
                         booksWithMissingTracks={booksWithMissingTracks}

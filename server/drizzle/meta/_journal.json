@@ -617,6 +617,27 @@
       "when": 1798349600000,
       "tag": "0088_drop_app_icon",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "6",
+      "when": 1798436000000,
+      "tag": "0089_tracked_series",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "6",
+      "when": 1798522400000,
+      "tag": "0090_tracked_books",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "6",
+      "when": 1798608800000,
+      "tag": "0091_search_links_layout",
+      "breakpoints": true
     }
   ]
 }

@@ -11,6 +11,7 @@ import {
   chapters,
   narrators,
   series,
+  trackedBooks,
   tracks,
   unmonitoredMissingBooks,
 } from '../db/schema';
@@ -21,6 +22,7 @@ import {
   filterMissingAudibleAuthorBooks,
   filterMissingAudibleSeriesBooks,
 } from '../lib/audible';
+import { buildTitleAuthorKey, normalizeAsinKey, normalizeIsbnKey } from '../lib/book-discovery';
 import { generateId } from '../lib/crypto';
 import { normalizeAuthorNames, normalizeAuthorRole } from '../lib/metadata-utils';
 import { naturalCompare } from '../lib/natural-sort';
@@ -234,6 +236,37 @@ function upsertSeries(
   return { id, name, renamed: false };
 }
 
+export interface CanonicalEntityCache {
+  authors: Map<string, string>;
+  narrators: Map<string, string>;
+  series: Map<string, string>;
+}
+
+export function loadCanonicalEntityCache(db: AppDatabase): CanonicalEntityCache {
+  const authorMap = new Map<string, string>();
+  for (const row of db
+    .select({ name: authors.name, nameLower: authors.nameLower })
+    .from(authors)
+    .all()) {
+    authorMap.set(row.nameLower, row.name);
+  }
+  const narratorMap = new Map<string, string>();
+  for (const row of db
+    .select({ name: narrators.name, nameLower: narrators.nameLower })
+    .from(narrators)
+    .all()) {
+    narratorMap.set(row.nameLower, row.name);
+  }
+  const seriesMap = new Map<string, string>();
+  for (const row of db
+    .select({ name: series.name, nameLower: series.nameLower })
+    .from(series)
+    .all()) {
+    seriesMap.set(row.nameLower, row.name);
+  }
+  return { authors: authorMap, narrators: narratorMap, series: seriesMap };
+}
+
 /**
  * Resolves author, narrator, and series names against any existing canonical
  * entities in the database (case-insensitive via `name_lower`), without mutating
@@ -246,7 +279,8 @@ export function resolveCanonicalBookEntities(
     authors: string[];
     narrators: string[];
     series: SeriesEntryInput[];
-  }
+  },
+  cache?: CanonicalEntityCache
 ): {
   authors: string[];
   authorSummary: string | null;
@@ -262,29 +296,40 @@ export function resolveCanonicalBookEntities(
 
   const canonicalAuthors = cleanAuthors.map((rawName) => {
     const name = normalizeEntityTypography(rawName);
+    const key = name.toLowerCase();
+    if (cache) return cache.authors.get(key) ?? name;
     const existing = db
       .select({ name: authors.name })
       .from(authors)
-      .where(eq(authors.nameLower, name.toLowerCase()))
+      .where(eq(authors.nameLower, key))
       .get();
     return existing ? existing.name : name;
   });
 
   const canonicalNarrators = cleanNarrators.map((rawName) => {
     const name = normalizeEntityTypography(rawName);
+    const key = name.toLowerCase();
+    if (cache) return cache.narrators.get(key) ?? name;
     const existing = db
       .select({ name: narrators.name })
       .from(narrators)
-      .where(eq(narrators.nameLower, name.toLowerCase()))
+      .where(eq(narrators.nameLower, key))
       .get();
     return existing ? existing.name : name;
   });
 
   const canonicalSeries = cleanSeries.map((entry) => {
+    const key = entry.name.toLowerCase();
+    if (cache) {
+      return {
+        name: cache.series.get(key) ?? entry.name,
+        sequence: entry.sequence,
+      };
+    }
     const existing = db
       .select({ name: series.name })
       .from(series)
-      .where(eq(series.nameLower, entry.name.toLowerCase()))
+      .where(eq(series.nameLower, key))
       .get();
     return {
       name: existing ? existing.name : entry.name,
@@ -387,6 +432,7 @@ export function syncBookRelations(
   if (insertedAuthorIds.length > 0) {
     reconcileAuthorAudibleMissing(db, insertedAuthorIds);
   }
+  reconcileTrackedBooksForOwnedBook(db, bookId);
 
   // If any shared entity's casing changed, keep sibling books' denormalized summaries in sync
   const updatedSiblingBookIds: string[] = [];
@@ -573,7 +619,8 @@ export function reconcileAuthorAudibleMissing(db: AppDatabase, authorIds: Iterab
 }
 
 /**
- * Reconciles cached Audible missing books for all series linked to `bookId`.
+ * Reconciles cached Audible missing books for all series linked to `bookId`,
+ * and removes any manually tracked single book that now matches `bookId`.
  */
 export function reconcileBookSeriesAudibleMissing(db: AppDatabase, bookId: string): void {
   const rows = db
@@ -586,6 +633,64 @@ export function reconcileBookSeriesAudibleMissing(db: AppDatabase, bookId: strin
       db,
       rows.map((r) => r.seriesId)
     );
+  }
+  reconcileTrackedBooksForOwnedBook(db, bookId);
+}
+
+/**
+ * Removes any `tracked_books` entries fulfilled by the owned (non-missing, non-trashed) book `bookId`.
+ */
+export function reconcileTrackedBooksForOwnedBook(db: AppDatabase, bookId: string): void {
+  const owned = db
+    .select({
+      id: books.id,
+      asin: books.asin,
+      isbn: books.isbn,
+      title: books.title,
+      author: books.author,
+    })
+    .from(books)
+    .where(and(eq(books.id, bookId), isNull(books.missingAt), isNull(books.trashedAt)))
+    .get();
+  if (!owned) return;
+
+  const trackedRows = db.select().from(trackedBooks).all();
+  if (trackedRows.length === 0) return;
+
+  const ownedAsin = normalizeAsinKey(owned.asin);
+  const ownedIsbn = normalizeIsbnKey(owned.isbn);
+  const ownedFirstAuthor = owned.author?.split(/[,;]+/)[0]?.trim() || null;
+  const ownedTaKey = buildTitleAuthorKey(owned.title, ownedFirstAuthor);
+
+  const idsToDelete: string[] = [];
+  for (const row of trackedRows) {
+    if (ownedAsin && normalizeAsinKey(row.asin) === ownedAsin) {
+      idsToDelete.push(row.id);
+      continue;
+    }
+    if (ownedIsbn && normalizeIsbnKey(row.isbn) === ownedIsbn) {
+      idsToDelete.push(row.id);
+      continue;
+    }
+    if (ownedTaKey) {
+      let rowFirstAuthor: string | null = null;
+      try {
+        const parsed = JSON.parse(row.authorsJson);
+        if (Array.isArray(parsed) && typeof parsed[0] === 'string') {
+          rowFirstAuthor = parsed[0];
+        }
+      } catch {
+        // ignore malformed json
+      }
+      const rowTaKey = buildTitleAuthorKey(row.title, rowFirstAuthor);
+      if (rowTaKey && rowTaKey === ownedTaKey) {
+        idsToDelete.push(row.id);
+      }
+    }
+  }
+
+  if (idsToDelete.length > 0) {
+    db.delete(trackedBooks).where(inArray(trackedBooks.id, idsToDelete)).run();
   }
 }
 
@@ -611,7 +716,10 @@ export function cleanupOrphanedEntities(db: AppDatabase): void {
 
   db.delete(series)
     .where(
-      sql`NOT EXISTS (SELECT 1 FROM ${bookSeries} WHERE ${bookSeries.seriesId} = ${series.id})`
+      and(
+        eq(series.tracked, false),
+        sql`NOT EXISTS (SELECT 1 FROM ${bookSeries} WHERE ${bookSeries.seriesId} = ${series.id})`
+      )
     )
     .run();
 }
@@ -685,8 +793,10 @@ export function loadPrimaryAudioCodecMap(
  */
 export function loadBookRelationsMap(
   db: AppDatabase,
-  bookIds?: string[]
+  bookIds?: string[],
+  options?: { includeMediaStats?: boolean }
 ): Map<string, BookRelationsDTO> {
+  const includeMediaStats = options?.includeMediaStats ?? true;
   const result = new Map<string, BookRelationsDTO>();
   if (bookIds && bookIds.length === 0) return result;
 
@@ -793,6 +903,10 @@ export function loadBookRelationsMap(
 
   for (const r of seriesRows) {
     ensure(r.bookId).seriesList.push({ id: r.id, name: r.name, sequence: r.sequence });
+  }
+
+  if (!includeMediaStats) {
+    return result;
   }
 
   const primaryTrackCond = or(

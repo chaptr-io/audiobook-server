@@ -219,7 +219,7 @@ describe('book-history tracking', () => {
     ]);
   });
 
-  test('moveBooksToRecycleBin and restoreRecycledBooks record trash and restore history entries', () => {
+  test('moveBooksToRecycleBin and restoreRecycledBooks record trash and restore history entries', async () => {
     const now = new Date().toISOString();
     const audiobooksDir = join(tempDir, 'audiobooks');
     const bookDir = join(audiobooksDir, 'Brandon Sanderson/The Way of Kings');
@@ -254,7 +254,10 @@ describe('book-history tracking', () => {
     const trashRes = moveBooksToRecycleBin(deps, [book.id], 'u-1', 'admin');
     expect(trashRes.trashedCount).toBe(1);
 
-    const restoreRes = restoreRecycledBooks(deps, [book.id], { userId: 'u-1', username: 'admin' });
+    const restoreRes = await restoreRecycledBooks(deps, [book.id], {
+      userId: 'u-1',
+      username: 'admin',
+    });
     expect(restoreRes.restoredCount).toBe(1);
 
     const rows = conn.db.select().from(bookHistory).where(eq(bookHistory.bookId, book.id)).all();

@@ -5,6 +5,7 @@ import type {
   BookSummary,
   CustomSearchLink,
   SeriesSummary,
+  TrackedBookSummary,
 } from '../types/api';
 import {
   buildAudibleSeriesBookSearchUrl,
@@ -30,6 +31,7 @@ export interface MissingSeriesBookItem {
   sequenceSort: number;
   title: string;
   authorLabel: string | null;
+  narrators?: string[];
   coverUrl: string | null;
   publishedDate: string | null;
   publishedYear: number | null;
@@ -41,6 +43,7 @@ export interface MissingSeriesBookItem {
   customSearchLinks: MissingBookCustomLink[];
   source: 'gap' | 'audible';
   asin: string | null;
+  trackedBookId?: string | null;
   isUpcoming: boolean;
   isUnmonitored?: boolean;
 }
@@ -110,6 +113,7 @@ export function buildAuthorMissingBookItems(
         sequenceSort: seqNum,
         title: book.title,
         authorLabel: book.authors.length > 0 ? book.authors.join(', ') : null,
+        narrators: book.narrators,
         coverUrl: book.coverUrl,
         publishedDate: book.publishedDate ?? null,
         publishedYear: parsePublishedYear(book.publishedDate),
@@ -146,6 +150,53 @@ export function buildAuthorMissingBookItems(
     });
   }
   return results;
+}
+
+export function buildTrackedBookMissingItem(
+  tracked: TrackedBookSummary,
+  customSearchLinks: CustomSearchLink[] = readStoredCustomSearchLinks(),
+  todayIso?: string
+): MissingSeriesBookItem {
+  const shortTitle = cleanShortBookTitle(tracked.title);
+  const cleanedSeries = tracked.seriesName ? cleanSeriesSearchName(tracked.seriesName) : '';
+  const primaryAuthor = tracked.authors[0] ?? '';
+  const itemCustomLinks: MissingBookCustomLink[] = customSearchLinks.map((custom) => ({
+    id: custom.id,
+    label: custom.label,
+    href: buildCustomSearchUrl(custom.urlTemplate, {
+      title: shortTitle,
+      author: primaryAuthor,
+      series: cleanedSeries,
+      sequence: tracked.seriesSequence ?? '',
+    }),
+  }));
+  const tld = getAudibleTldForRegion(tracked.region);
+  const fallbackSearchUrl = `https://www.audible.${tld}/search?keywords=${encodeURIComponent(
+    [tracked.title, primaryAuthor].filter(Boolean).join(' ')
+  )}`;
+
+  return {
+    key: `tracked-book-${tracked.id}`,
+    sequence: tracked.seriesSequence ?? null,
+    sequenceSort: parseSequenceSortNumber(tracked.seriesSequence),
+    title: tracked.title,
+    authorLabel: tracked.authors.length > 0 ? tracked.authors.join(', ') : null,
+    narrators: tracked.narrators,
+    coverUrl: tracked.coverUrl ?? null,
+    publishedDate: tracked.publishedDate ?? null,
+    publishedYear: tracked.publishedYear ?? parsePublishedYear(tracked.publishedDate),
+    durationSec: tracked.durationSec ?? null,
+    rating: tracked.rating ?? null,
+    ratingCount: tracked.ratingCount ?? null,
+    audibleUrl: tracked.audibleUrl || fallbackSearchUrl,
+    audibleTld: tld,
+    customSearchLinks: itemCustomLinks,
+    source: tracked.asin ? 'audible' : 'gap',
+    asin: tracked.asin ?? null,
+    trackedBookId: tracked.id,
+    isUpcoming: isUpcomingRelease(tracked.publishedDate, todayIso),
+    isUnmonitored: false,
+  };
 }
 
 export type SeriesGridItem =
@@ -235,6 +286,7 @@ export function mergeSeriesBooksWithMissing(
         sequenceSort: seqNum,
         title: book.title,
         authorLabel: book.authors.length > 0 ? book.authors.join(', ') : null,
+        narrators: book.narrators,
         coverUrl: book.coverUrl,
         publishedDate: book.publishedDate ?? null,
         publishedYear: parsePublishedYear(book.publishedDate),

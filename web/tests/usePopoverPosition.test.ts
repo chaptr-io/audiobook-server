@@ -24,6 +24,25 @@ function VisualViewportPopoverHarness() {
   );
 }
 
+function InnerScrollPopoverHarness() {
+  const anchorRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const style = usePopoverPosition({
+    open: true,
+    anchorRef,
+    panelRef,
+  });
+  return createElement(
+    'div',
+    { ref: anchorRef, 'data-testid': 'anchor' },
+    createElement(
+      'div',
+      { ref: panelRef, 'data-testid': 'panel', style },
+      createElement('div', { 'data-testid': 'inner-scroll' }, 'Scrollable content')
+    )
+  );
+}
+
 describe('computePopoverVerticalLayout', () => {
   it('flips upward when active audio player leaves insufficient space below', () => {
     const layout = computePopoverVerticalLayout({
@@ -214,6 +233,29 @@ describe('computePopoverVerticalLayout', () => {
     expect(spaceConstrained.maxHeight).toBe(226);
   });
 
+  it('expands a header-anchored popover down to the player bar when maxHeightCap is omitted', () => {
+    const layout = computePopoverVerticalLayout({
+      viewportHeight: 900,
+      anchorTop: 12,
+      anchorBottom: 48,
+      naturalHeight: 1400,
+      side: 'bottom',
+      offset: 6,
+      viewportMargin: 8,
+      insets: {
+        safeTop: 0,
+        safeBottom: 0,
+        headerHeight: 65,
+        mobileNavHeight: 0,
+        bottomNavHeight: 0,
+        playerHeight: 92,
+      },
+    });
+
+    expect(layout.chosenSide).toBe('bottom');
+    expect(layout.maxHeight).toBe(900 - 92 - 48 - 6 - 8);
+  });
+
   it('preserves side=top for player-docked triggers and caps below top header', () => {
     const layout = computePopoverVerticalLayout({
       viewportHeight: 400,
@@ -334,6 +376,58 @@ describe('usePopoverPosition keyboard chrome handling', () => {
       document.documentElement.style.removeProperty('--native-bottom-chrome-height');
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: origInnerHeight });
       window.matchMedia = origMatchMedia;
+      window.requestAnimationFrame = origRaf;
+    }
+  });
+
+  it('restores scrolled descendant scrollTop when recompute temporarily clears panel maxHeight', () => {
+    const origRaf = window.requestAnimationFrame;
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    }) as typeof window.requestAnimationFrame;
+
+    try {
+      const { getByTestId } = render(createElement(InnerScrollPopoverHarness));
+      const panel = getByTestId('panel');
+      const inner = getByTestId('inner-scroll');
+
+      let currentScrollTop = 180;
+      Object.defineProperty(inner, 'scrollTop', {
+        configurable: true,
+        get: () => currentScrollTop,
+        set: (value: number) => {
+          currentScrollTop = value;
+        },
+      });
+
+      const realStyle = panel.style;
+      let sawUnconstrainedClamp = false;
+      const proxiedStyle = new Proxy(realStyle, {
+        get(target, prop, receiver) {
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+        set(target, prop, value, receiver) {
+          if (prop === 'maxHeight' && value === 'none') {
+            sawUnconstrainedClamp = true;
+            currentScrollTop = 0;
+          }
+          return Reflect.set(target, prop, value, receiver);
+        },
+      });
+      Object.defineProperty(panel, 'style', {
+        configurable: true,
+        get: () => proxiedStyle,
+      });
+
+      act(() => {
+        window.dispatchEvent(new window.Event('resize'));
+      });
+
+      expect(sawUnconstrainedClamp).toBe(true);
+      expect(inner.scrollTop).toBe(180);
+    } finally {
       window.requestAnimationFrame = origRaf;
     }
   });

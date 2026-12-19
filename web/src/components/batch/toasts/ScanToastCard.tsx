@@ -35,6 +35,7 @@ interface ScanToastCardProps {
   onCancelScan?: (runId: string) => void;
   onRetryScan?: (scan: ScanProgress) => void;
   onDismissScan?: (runId: string) => void;
+  onNavigate?: () => void;
 }
 
 export const ScanToastCard = memo(function ScanToastCard({
@@ -54,6 +55,7 @@ export const ScanToastCard = memo(function ScanToastCard({
   onCancelScan,
   onRetryScan,
   onDismissScan,
+  onNavigate,
 }: ScanToastCardProps) {
   const running = isScanRunning(scan.phase);
   const isCancelled = scan.phase === 'cancelled';
@@ -365,6 +367,7 @@ export const ScanToastCard = memo(function ScanToastCard({
             truncated={scan.changedBooksTruncated}
             canLoadAll={isAdmin && hasLoadScanItems}
             onLoadAll={() => onLoadAllItems(scan.runId)}
+            onNavigate={onNavigate}
             variant="toast"
           />
         ))}

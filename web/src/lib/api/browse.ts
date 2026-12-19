@@ -7,14 +7,24 @@ import type {
   AuthorDetail,
   AuthorSummary,
   BatchJob,
+  BookDiscoveryProvider,
   BookSummary,
+  CreateTrackedBookPayload,
+  CreateTrackedBookResponse,
+  DiscoverBooksResponse,
+  DiscoverSeriesResponse,
   NarratorDetail,
   NarratorSummary,
   SeriesAudibleMissingResponse,
   SeriesDetail,
+  SeriesDiscoveryProvider,
   SeriesSummary,
+  TrackedBookSummary,
+  TrackSeriesPayload,
+  TrackSeriesResponse,
   UnmonitoredMissingBook,
   UnmonitoredMissingBooksResponse,
+  UpdateTrackedBookPayload,
 } from '../../types/api';
 import { apiRequest } from './client';
 import { getCachedApiRequest } from './route-cache';
@@ -25,6 +35,7 @@ export const browseApi = {
     if (search) qs.set('search', search);
     if (libraryId) qs.set('libraryId', libraryId);
     qs.set('compact', 'true');
+    qs.set('includeTracked', 'true');
     const q = qs.toString();
     const url = `/api/series${q ? `?${q}` : ''}`;
     return getCachedApiRequest(
@@ -33,6 +44,29 @@ export const browseApi = {
       { signal }
     );
   },
+  discoverSeries: (options: {
+    q: string;
+    region?: AudibleRegion;
+    providers?: SeriesDiscoveryProvider[];
+    signal?: AbortSignal;
+  }) => {
+    const qs = new URLSearchParams();
+    qs.set('q', options.q);
+    if (options.region) qs.set('region', options.region);
+    if (options.providers && options.providers.length > 0) {
+      qs.set('providers', options.providers.join(','));
+    }
+    return apiRequest<DiscoverSeriesResponse>(
+      `/api/series/discover?${qs.toString()}`,
+      options.signal ? { signal: options.signal } : {}
+    );
+  },
+  trackSeries: (payload: TrackSeriesPayload) =>
+    apiRequest<TrackSeriesResponse>('/api/series/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   getSeries: (id: string, libraryId?: string) => {
     const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
     return apiRequest<SeriesDetail>(`/api/series/${id}${qs}`);
@@ -63,13 +97,23 @@ export const browseApi = {
     }),
   updateSeries: (
     id: string,
-    data: { name?: string; description?: string | null; ignoreMissingReleased?: boolean }
+    data: {
+      name?: string;
+      description?: string | null;
+      ignoreMissingReleased?: boolean;
+      tracked?: boolean;
+      trackedLibraryId?: string | null;
+      trackedAuthorHint?: string | null;
+    }
   ) =>
     apiRequest<{
       id: string;
       name: string;
       description: string | null;
       ignoreMissingReleased: boolean;
+      tracked: boolean;
+      trackedLibraryId: string | null;
+      trackedAuthorHint: string | null;
     }>(`/api/series/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -292,6 +336,52 @@ export const browseApi = {
       method: 'DELETE',
     }),
 
+  listTrackedBooks: (libraryId?: string, signal?: AbortSignal) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
+    return apiRequest<{ items: TrackedBookSummary[] }>(
+      `/api/tracked-books${qs}`,
+      signal ? { signal } : {}
+    );
+  },
+  discoverBooks: (options: {
+    q: string;
+    region?: AudibleRegion;
+    providers?: BookDiscoveryProvider[];
+    signal?: AbortSignal;
+  }) => {
+    const qs = new URLSearchParams();
+    qs.set('q', options.q);
+    if (options.region) qs.set('region', options.region);
+    if (options.providers && options.providers.length > 0) {
+      qs.set('providers', options.providers.join(','));
+    }
+    return apiRequest<DiscoverBooksResponse>(
+      `/api/tracked-books/discover?${qs.toString()}`,
+      options.signal ? { signal: options.signal } : {}
+    );
+  },
+  createTrackedBook: (payload: CreateTrackedBookPayload) =>
+    apiRequest<CreateTrackedBookResponse>('/api/tracked-books', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  getTrackedBook: (id: string, signal?: AbortSignal) =>
+    apiRequest<TrackedBookSummary>(
+      `/api/tracked-books/${encodeURIComponent(id)}`,
+      signal ? { signal } : {}
+    ),
+  updateTrackedBook: (id: string, payload: UpdateTrackedBookPayload) =>
+    apiRequest<TrackedBookSummary>(`/api/tracked-books/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  deleteTrackedBook: (id: string) =>
+    apiRequest<{ deleted: boolean }>(`/api/tracked-books/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
   getReleaseWindow: (
     params: {
       pastDays: 30 | 90 | 180;
@@ -322,6 +412,7 @@ export const browseApi = {
             libraryIds: string[];
             items: AudibleAuthorMissingBook[];
           }>;
+          trackedBooks?: TrackedBookSummary[];
           libraryNames: Record<string, string>;
         }>(url, signal ? { signal } : {}),
       { signal }

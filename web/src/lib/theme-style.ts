@@ -139,12 +139,38 @@ function isValidBarBackdropMode(value: unknown): value is BarBackdropMode {
   return value === 'translucent' || value === 'solid';
 }
 
+export type ShadowComponentKey = 'cards' | 'covers' | 'modals' | 'popovers' | 'sheets' | 'toolbars';
+
+export const SHADOW_COMPONENT_KEYS: ReadonlyArray<ShadowComponentKey> = [
+  'cards',
+  'covers',
+  'modals',
+  'popovers',
+  'sheets',
+  'toolbars',
+];
+
+export interface ComponentShadowOverride {
+  shadows?: ShadowStylePreset;
+  shadowStrength?: number;
+  shadowTint?: ShadowTintMode;
+}
+
+export type ShadowComponentOverrides = Partial<Record<ShadowComponentKey, ComponentShadowOverride>>;
+
+export interface ResolvedComponentShadow {
+  shadows: ShadowStylePreset;
+  shadowStrength: number;
+  shadowTint: ShadowTintMode;
+}
+
 export interface ThemeStyleSettings {
   borders: BorderStylePreset;
   borderStrength: number;
   shadows: ShadowStylePreset;
   shadowStrength: number;
   shadowTint: ShadowTintMode;
+  shadowOverrides: ShadowComponentOverrides;
   radius: RadiusStylePreset;
   ambientGlow: number;
   pageAmbientBackdrop: boolean;
@@ -210,11 +236,12 @@ export type ThemeStyleOverride = Partial<ThemeStyleSettings>;
 export const THEME_STYLE_STORAGE_KEY = 'audiobook_visual_theme_style';
 
 export const DEFAULT_THEME_STYLE: ThemeStyleSettings = {
-  borders: 'default',
-  borderStrength: 100,
-  shadows: 'default',
-  shadowStrength: 100,
+  borders: 'subtle',
+  borderStrength: 50,
+  shadows: 'subtle',
+  shadowStrength: 45,
   shadowTint: 'default',
+  shadowOverrides: {},
   radius: 'default',
   ambientGlow: 100,
   pageAmbientBackdrop: true,
@@ -541,6 +568,75 @@ export function normalizeShadowTint(value: unknown): ShadowTintMode | undefined 
   return undefined;
 }
 
+function normalizeComponentShadowOverride(raw: unknown): ComponentShadowOverride | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: ComponentShadowOverride = {};
+  if (isValidShadowPreset(obj.shadows)) {
+    out.shadows = obj.shadows;
+  }
+  if (typeof obj.shadowStrength === 'number' && Number.isFinite(obj.shadowStrength)) {
+    out.shadowStrength = Math.max(0, Math.min(200, Math.round(obj.shadowStrength)));
+  } else if (out.shadows !== undefined) {
+    out.shadowStrength = SHADOW_PRESET_STRENGTH[out.shadows];
+  }
+  const tint = normalizeShadowTint(obj.shadowTint);
+  if (tint !== undefined) {
+    out.shadowTint = tint;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function resolveComponentShadow(
+  style: Pick<ThemeStyleSettings, 'shadows' | 'shadowStrength' | 'shadowTint' | 'shadowOverrides'>,
+  key: ShadowComponentKey
+): ResolvedComponentShadow {
+  const ov = style.shadowOverrides?.[key];
+  const shadows = ov?.shadows ?? style.shadows;
+  const shadowStrength =
+    ov?.shadowStrength !== undefined
+      ? ov.shadowStrength
+      : ov?.shadows !== undefined
+        ? SHADOW_PRESET_STRENGTH[ov.shadows]
+        : style.shadowStrength;
+  const shadowTint = ov?.shadowTint ?? style.shadowTint;
+  return { shadows, shadowStrength, shadowTint };
+}
+
+export function pruneShadowOverrides(
+  overrides: ShadowComponentOverrides | undefined,
+  master: ResolvedComponentShadow
+): ShadowComponentOverrides {
+  if (!overrides) return {};
+  const cleaned: ShadowComponentOverrides = {};
+  for (const key of SHADOW_COMPONENT_KEYS) {
+    const ov = overrides[key];
+    if (!ov) continue;
+    const entry: ComponentShadowOverride = {};
+    const ovShadows = ov.shadows;
+    const ovStrength =
+      ov.shadowStrength !== undefined
+        ? ov.shadowStrength
+        : ovShadows !== undefined
+          ? SHADOW_PRESET_STRENGTH[ovShadows]
+          : undefined;
+    if (
+      (ovShadows !== undefined && ovShadows !== master.shadows) ||
+      (ovStrength !== undefined && ovStrength !== master.shadowStrength)
+    ) {
+      if (ovShadows !== undefined) entry.shadows = ovShadows;
+      if (ovStrength !== undefined) entry.shadowStrength = ovStrength;
+    }
+    if (ov.shadowTint !== undefined && ov.shadowTint !== master.shadowTint) {
+      entry.shadowTint = ov.shadowTint;
+    }
+    if (Object.keys(entry).length > 0) {
+      cleaned[key] = entry;
+    }
+  }
+  return cleaned;
+}
+
 export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefined {
   let parsed: unknown = raw;
   if (typeof parsed === 'string') {
@@ -562,15 +658,49 @@ export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | 
   if (typeof obj.borderStrength === 'number' && Number.isFinite(obj.borderStrength)) {
     out.borderStrength = Math.max(0, Math.min(150, Math.round(obj.borderStrength)));
   }
+  if (out.borders !== undefined && out.borderStrength === undefined) {
+    out.borderStrength = BORDER_PRESET_STRENGTH[out.borders];
+  }
   if (isValidShadowPreset(obj.shadows)) {
     out.shadows = obj.shadows;
   }
   if (typeof obj.shadowStrength === 'number' && Number.isFinite(obj.shadowStrength)) {
     out.shadowStrength = Math.max(0, Math.min(200, Math.round(obj.shadowStrength)));
   }
+  if (out.shadows !== undefined && out.shadowStrength === undefined) {
+    out.shadowStrength = SHADOW_PRESET_STRENGTH[out.shadows];
+  }
   const shadowTint = normalizeShadowTint(obj.shadowTint);
   if (shadowTint !== undefined) {
     out.shadowTint = shadowTint;
+  }
+  if ('shadowOverrides' in obj) {
+    if (obj.shadowOverrides === null) {
+      out.shadowOverrides = {};
+    } else if (obj.shadowOverrides && typeof obj.shadowOverrides === 'object') {
+      const rawOverrides = obj.shadowOverrides as Record<string, unknown>;
+      const cleaned: ShadowComponentOverrides = {};
+      for (const key of SHADOW_COMPONENT_KEYS) {
+        const entry = normalizeComponentShadowOverride(rawOverrides[key]);
+        if (entry) {
+          cleaned[key] = entry;
+        }
+      }
+      out.shadowOverrides = cleaned;
+    }
+  } else {
+    // Migrate legacy v1.46.0 bookShadow* fields into cards + covers overrides
+    const legacyBook = normalizeComponentShadowOverride({
+      shadows: obj.bookShadows,
+      shadowStrength: obj.bookShadowStrength,
+      shadowTint: obj.bookShadowTint,
+    });
+    if (legacyBook) {
+      out.shadowOverrides = {
+        cards: { ...legacyBook },
+        covers: { ...legacyBook },
+      };
+    }
   }
   if (isValidRadiusPreset(obj.radius)) {
     out.radius = obj.radius;
@@ -795,10 +925,12 @@ export function normalizeThemeStyle(
   fallback: ThemeStyleSettings = DEFAULT_THEME_STYLE
 ): ThemeStyleSettings {
   const override = normalizeThemeStyleOverride(raw);
-  return {
+  const merged: ThemeStyleSettings = {
     ...fallback,
     ...override,
   };
+  merged.shadowOverrides = pruneShadowOverrides(merged.shadowOverrides, merged);
+  return merged;
 }
 
 export function resolveEffectiveThemeStyle(
@@ -809,10 +941,12 @@ export function resolveEffectiveThemeStyle(
   if (!customOverride) return base;
   const normalizedOverride = normalizeThemeStyleOverride(customOverride);
   if (!normalizedOverride) return base;
-  return {
+  const merged: ThemeStyleSettings = {
     ...base,
     ...normalizedOverride,
   };
+  merged.shadowOverrides = pruneShadowOverrides(merged.shadowOverrides, merged);
+  return merged;
 }
 
 export function isDefaultThemeStyle(style: ThemeStyleSettings): boolean {
@@ -822,6 +956,7 @@ export function isDefaultThemeStyle(style: ThemeStyleSettings): boolean {
     style.shadows === DEFAULT_THEME_STYLE.shadows &&
     style.shadowStrength === DEFAULT_THEME_STYLE.shadowStrength &&
     style.shadowTint === DEFAULT_THEME_STYLE.shadowTint &&
+    Object.keys(style.shadowOverrides).length === 0 &&
     style.radius === DEFAULT_THEME_STYLE.radius &&
     style.ambientGlow === DEFAULT_THEME_STYLE.ambientGlow &&
     style.pageAmbientBackdrop === DEFAULT_THEME_STYLE.pageAmbientBackdrop &&
@@ -1019,63 +1154,136 @@ export function buildThemeStyleCssVars(
   }
 
   // 2. Shadows
-  const shadowsCustomized =
-    style.shadows !== 'default' || style.shadowStrength !== 100 || style.shadowTint !== 'default';
+  const edgeRing = rimDisabled
+    ? ''
+    : `, 0 0 0 1px rgba(${rimRgb}, ${fmtAlpha((isLight ? 0.06 : 0.08) * Math.min(1.2, style.borderStrength / 100))})`;
+  const sheetEdge = rimDisabled
+    ? ''
+    : `, inset 0 1px 0 rgba(${isLight ? '255, 255, 255' : '255, 255, 255'}, ${fmtAlpha(isLight ? 0.7 : 0.07)})`;
 
-  if (shadowsCustomized) {
-    const strength =
-      style.shadows === 'none' ? 0 : Math.max(0, Math.min(2, style.shadowStrength / 100));
-    if (strength <= 0) {
+  const resolveShadowMetrics = (
+    preset: ShadowStylePreset,
+    rawStrength: number,
+    tint: ShadowTintMode
+  ) => {
+    const strength = preset === 'none' ? 0 : Math.max(0, Math.min(2, rawStrength / 100));
+    if (strength <= 0) return null;
+    const isTinted = tint !== 'default';
+    const [r, g, b] = isTinted
+      ? parseRgb(tint === 'accent' ? accentHex : tint)
+      : isLight
+        ? [15, 23, 42]
+        : [0, 0, 0];
+    const rgb = `${r}, ${g}, ${b}`;
+    const sizeScale = 0.65 + 0.35 * strength;
+    const tintAlphaMultiplier = isTinted ? (isLight ? 1.45 : 0.58) : 1;
+    const alphaScale = strength * tintAlphaMultiplier;
+    return { rgb, sizeScale, alphaScale };
+  };
+
+  const resolveCustomizedMetrics = (key: ShadowComponentKey) => {
+    const resolved = resolveComponentShadow(style, key);
+    if (
+      resolved.shadows === 'default' &&
+      resolved.shadowStrength === 100 &&
+      resolved.shadowTint === 'default'
+    ) {
+      return { customized: false as const, metrics: null };
+    }
+    return {
+      customized: true as const,
+      metrics: resolveShadowMetrics(resolved.shadows, resolved.shadowStrength, resolved.shadowTint),
+    };
+  };
+
+  // 2a. Cards
+  const cardsShadow = resolveCustomizedMetrics('cards');
+  if (cardsShadow.customized) {
+    if (!cardsShadow.metrics) {
       vars['--theme-card-shadow'] = 'none';
       vars['--theme-card-shadow-hover'] = 'none';
-      vars['--theme-sheet-shadow'] = 'none';
-      vars['--theme-cover-shadow'] = 'none';
-      vars['--theme-modal-shadow'] = 'none';
-      vars['--theme-popover-shadow'] = 'none';
-      vars['--theme-toolbar-shadow'] = 'none';
     } else {
-      const isTinted = style.shadowTint !== 'default';
-      const [r, g, b] = isTinted
-        ? parseRgb(style.shadowTint === 'accent' ? accentHex : style.shadowTint)
-        : isLight
-          ? [15, 23, 42]
-          : [0, 0, 0];
-      const rgb = `${r}, ${g}, ${b}`;
-      const sizeScale = 0.65 + 0.35 * strength;
-      const tintAlphaMultiplier = isTinted ? (isLight ? 1.45 : 0.58) : 1;
-      const alphaScale = strength * tintAlphaMultiplier;
-      const edgeRing = rimDisabled
-        ? ''
-        : `, 0 0 0 1px rgba(${rimRgb}, ${fmtAlpha((isLight ? 0.06 : 0.08) * Math.min(1.2, style.borderStrength / 100))})`;
-      const sheetEdge = rimDisabled
-        ? ''
-        : `, inset 0 1px 0 rgba(${isLight ? '255, 255, 255' : '255, 255, 255'}, ${fmtAlpha(isLight ? 0.7 : 0.07)})`;
-
+      const { rgb, sizeScale, alphaScale } = cardsShadow.metrics;
       const cardA1 = (isLight ? 0.14 : 0.72) * alphaScale;
       const cardA2 = (isLight ? 0.08 : 0.52) * alphaScale;
       const cardHoverA1 = (isLight ? 0.2 : 0.82) * alphaScale;
       const cardHoverA2 = (isLight ? 0.1 : 0.58) * alphaScale;
-      const sheetA1 = (isLight ? 0.1 : 0.78) * alphaScale;
-      const coverA1 = (isLight ? 0.22 : 0.82) * alphaScale;
-      const coverA2 = (isLight ? 0.12 : 0.6) * alphaScale;
-      const modalA1 = (isLight ? 0.24 : 0.85) * alphaScale;
-      const modalA2 = (isLight ? 0.12 : 0.65) * alphaScale;
-      const popoverA1 = (isLight ? 0.18 : 0.82) * alphaScale;
-      const popoverA2 = (isLight ? 0.1 : 0.6) * alphaScale;
-      const toolbarA1 = (isLight ? 0.1 : 0.65) * alphaScale;
 
       vars['--theme-card-shadow'] =
         `0 ${fmtPx(10 * sizeScale)} ${fmtPx(24 * sizeScale)} ${fmtPx(-6 * sizeScale)} rgba(${rgb}, ${fmtAlpha(cardA1)}), 0 ${fmtPx(4 * sizeScale)} ${fmtPx(10 * sizeScale)} ${fmtPx(-2 * sizeScale)} rgba(${rgb}, ${fmtAlpha(cardA2)})`;
       vars['--theme-card-shadow-hover'] =
         `0 ${fmtPx(16 * sizeScale)} ${fmtPx(32 * sizeScale)} ${fmtPx(-6 * sizeScale)} rgba(${rgb}, ${fmtAlpha(cardHoverA1)}), 0 ${fmtPx(6 * sizeScale)} ${fmtPx(14 * sizeScale)} ${fmtPx(-2 * sizeScale)} rgba(${rgb}, ${fmtAlpha(cardHoverA2)})`;
-      vars['--theme-sheet-shadow'] =
-        `0 ${fmtPx(-14 * sizeScale)} ${fmtPx(36 * sizeScale)} ${fmtPx(-4 * sizeScale)} rgba(${rgb}, ${fmtAlpha(sheetA1)})${sheetEdge}`;
+    }
+  }
+
+  // 2b. Covers
+  const coversShadow = resolveCustomizedMetrics('covers');
+  if (coversShadow.customized) {
+    if (!coversShadow.metrics) {
+      vars['--theme-cover-shadow'] = 'none';
+    } else {
+      const { rgb, sizeScale, alphaScale } = coversShadow.metrics;
+      const coverA1 = (isLight ? 0.22 : 0.82) * alphaScale;
+      const coverA2 = (isLight ? 0.12 : 0.6) * alphaScale;
+
       vars['--theme-cover-shadow'] =
         `0 ${fmtPx(24 * sizeScale)} ${fmtPx(54 * sizeScale)} ${fmtPx(-8 * sizeScale)} rgba(${rgb}, ${fmtAlpha(coverA1)}), 0 ${fmtPx(10 * sizeScale)} ${fmtPx(24 * sizeScale)} ${fmtPx(-4 * sizeScale)} rgba(${rgb}, ${fmtAlpha(coverA2)})${edgeRing}`;
+    }
+  }
+
+  // 2c. Modals & dialogs
+  const modalsShadow = resolveCustomizedMetrics('modals');
+  if (modalsShadow.customized) {
+    if (!modalsShadow.metrics) {
+      vars['--theme-modal-shadow'] = 'none';
+    } else {
+      const { rgb, sizeScale, alphaScale } = modalsShadow.metrics;
+      const modalA1 = (isLight ? 0.24 : 0.85) * alphaScale;
+      const modalA2 = (isLight ? 0.12 : 0.65) * alphaScale;
+
       vars['--theme-modal-shadow'] =
         `0 ${fmtPx(28 * sizeScale)} ${fmtPx(62 * sizeScale)} ${fmtPx(-12 * sizeScale)} rgba(${rgb}, ${fmtAlpha(modalA1)}), 0 ${fmtPx(12 * sizeScale)} ${fmtPx(28 * sizeScale)} ${fmtPx(-8 * sizeScale)} rgba(${rgb}, ${fmtAlpha(modalA2)})${edgeRing}`;
+    }
+  }
+
+  // 2d. Menus, popovers & toasts
+  const popoversShadow = resolveCustomizedMetrics('popovers');
+  if (popoversShadow.customized) {
+    if (!popoversShadow.metrics) {
+      vars['--theme-popover-shadow'] = 'none';
+    } else {
+      const { rgb, sizeScale, alphaScale } = popoversShadow.metrics;
+      const popoverA1 = (isLight ? 0.18 : 0.82) * alphaScale;
+      const popoverA2 = (isLight ? 0.1 : 0.6) * alphaScale;
+
       vars['--theme-popover-shadow'] =
         `0 ${fmtPx(20 * sizeScale)} ${fmtPx(44 * sizeScale)} ${fmtPx(-8 * sizeScale)} rgba(${rgb}, ${fmtAlpha(popoverA1)}), 0 ${fmtPx(8 * sizeScale)} ${fmtPx(18 * sizeScale)} ${fmtPx(-4 * sizeScale)} rgba(${rgb}, ${fmtAlpha(popoverA2)})${edgeRing}`;
+    }
+  }
+
+  // 2e. Player & sheets
+  const sheetsShadow = resolveCustomizedMetrics('sheets');
+  if (sheetsShadow.customized) {
+    if (!sheetsShadow.metrics) {
+      vars['--theme-sheet-shadow'] = 'none';
+    } else {
+      const { rgb, sizeScale, alphaScale } = sheetsShadow.metrics;
+      const sheetA1 = (isLight ? 0.1 : 0.78) * alphaScale;
+
+      vars['--theme-sheet-shadow'] =
+        `0 ${fmtPx(-14 * sizeScale)} ${fmtPx(36 * sizeScale)} ${fmtPx(-4 * sizeScale)} rgba(${rgb}, ${fmtAlpha(sheetA1)})${sheetEdge}`;
+    }
+  }
+
+  // 2f. Toolbars & headers
+  const toolbarsShadow = resolveCustomizedMetrics('toolbars');
+  if (toolbarsShadow.customized) {
+    if (!toolbarsShadow.metrics) {
+      vars['--theme-toolbar-shadow'] = 'none';
+    } else {
+      const { rgb, sizeScale, alphaScale } = toolbarsShadow.metrics;
+      const toolbarA1 = (isLight ? 0.1 : 0.65) * alphaScale;
+
       vars['--theme-toolbar-shadow'] =
         `0 ${fmtPx(10 * sizeScale)} ${fmtPx(24 * sizeScale)} ${fmtPx(-8 * sizeScale)} rgba(${rgb}, ${fmtAlpha(toolbarA1)})`;
     }
@@ -1225,32 +1433,37 @@ export function buildThemeStyleCssVars(
 
 export function getThemeStyleSummaryParts(style: ThemeStyleSettings): string[] {
   const parts: string[] = [];
-  if (style.borders !== 'default') {
+  if (style.borders !== DEFAULT_THEME_STYLE.borders) {
     parts.push(
       style.borders === 'none'
         ? 'No borders'
         : style.borders === 'minimal'
           ? 'Minimal borders'
-          : 'Subtle borders'
+          : 'Standard borders'
     );
-  } else if (style.borderStrength !== 100) {
+  } else if (style.borderStrength !== DEFAULT_THEME_STYLE.borderStrength) {
     parts.push(`Borders ${style.borderStrength}%`);
   }
 
-  if (style.shadows !== 'default') {
+  if (style.shadows !== DEFAULT_THEME_STYLE.shadows) {
     parts.push(
       style.shadows === 'none'
         ? 'No shadows'
-        : style.shadows === 'subtle'
-          ? 'Subtle shadows'
+        : style.shadows === 'default'
+          ? 'Standard shadows'
           : 'Dramatic shadows'
     );
-  } else if (style.shadowStrength !== 100) {
+  } else if (style.shadowStrength !== DEFAULT_THEME_STYLE.shadowStrength) {
     parts.push(`Shadows ${style.shadowStrength}%`);
   }
 
   if (style.shadowTint !== 'default' && style.shadows !== 'none' && style.shadowStrength > 0) {
     parts.push(style.shadowTint === 'accent' ? 'Accent glow' : 'Tinted shadow');
+  }
+
+  const shadowOverrideCount = Object.keys(style.shadowOverrides).length;
+  if (shadowOverrideCount > 0) {
+    parts.push(`Custom shadows (${shadowOverrideCount})`);
   }
 
   if (style.radius !== 'default') {

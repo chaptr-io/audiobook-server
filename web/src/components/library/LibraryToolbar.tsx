@@ -4,13 +4,14 @@ import {
   FolderSync,
   Loader2,
   Pencil,
+  PlusCircle,
   RefreshCw,
   Search,
   Sparkles,
   UserRound,
   X,
 } from 'lucide-react';
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { stepCardSize } from '../../lib/card-size';
@@ -99,6 +100,9 @@ interface LibraryToolbarProps {
   groupSeries: boolean;
   hasCollapsibleSeries: boolean;
   onToggleGroupSeries: () => void;
+  showMissing?: boolean;
+  hasMissingOrTrackedItems?: boolean;
+  onToggleShowMissing?: () => void;
   // Header counts
   isShowingMissingBooks: boolean;
   filteredMissingCount: number;
@@ -187,6 +191,9 @@ export function LibraryToolbar({
   groupSeries,
   hasCollapsibleSeries,
   onToggleGroupSeries,
+  showMissing,
+  hasMissingOrTrackedItems = false,
+  onToggleShowMissing,
   isShowingMissingBooks,
   filteredMissingCount,
   groupedMissingSeriesCount,
@@ -300,6 +307,65 @@ export function LibraryToolbar({
 
   const showManageMenu = customManageMenu !== null;
 
+  const filterStatusOptions = useMemo(
+    () =>
+      !isShowingMissingBooks && totalBookCount > 0
+        ? statusPills
+            .filter((p) => p.key !== 'all')
+            .map((p) => ({ value: p.key, label: p.label, count: p.count }))
+        : undefined,
+    [isShowingMissingBooks, statusPills, totalBookCount]
+  );
+
+  const handleSelectAuthor = useCallback(
+    (v: string | null) => onUpdateQueryParam('author', v),
+    [onUpdateQueryParam]
+  );
+  const handleSelectGenre = useCallback(
+    (v: string | null) => onUpdateQueryParam('genre', v),
+    [onUpdateQueryParam]
+  );
+  const handleSelectTag = useCallback(
+    (v: string | null) => onUpdateQueryParam('tag', v),
+    [onUpdateQueryParam]
+  );
+  const handleSelectNarrator = useCallback(
+    (v: string | null) => onUpdateQueryParam('narrator', v),
+    [onUpdateQueryParam]
+  );
+  const handleSelectMatch = useCallback(
+    (v: string | null) => onUpdateQueryParam('matched', v),
+    [onUpdateQueryParam]
+  );
+  const handleSelectOrganization = useCallback(
+    (v: string | null) => onUpdateQueryParam('organized', v),
+    [onUpdateQueryParam]
+  );
+  const handleSelectFileMetadata = useCallback(
+    (v: string | null) => onUpdateQueryParam('file_meta', v),
+    [onUpdateQueryParam]
+  );
+  const handleSelectIssue = useCallback(
+    (v: string | null) => onUpdateQueryParam('issue', v),
+    [onUpdateQueryParam]
+  );
+  const handleSelectStatus = useCallback(
+    (v: string) => onUpdateQueryParam('filter', v),
+    [onUpdateQueryParam]
+  );
+  const handleSelectType = useCallback(
+    (v: string) => onUpdateQueryParam('type', v),
+    [onUpdateQueryParam]
+  );
+  const handleSelectRating = useCallback(
+    (v: string | null) => onUpdateQueryParam('rating', v),
+    [onUpdateQueryParam]
+  );
+  const handleClearAllFilters = useCallback(() => {
+    onClearSecondaryFilters();
+    if (statusFilter !== 'all') onUpdateQueryParam('filter', 'all');
+  }, [onClearSecondaryFilters, onUpdateQueryParam, statusFilter]);
+
   return (
     <>
       <PageHeader
@@ -330,6 +396,13 @@ export function LibraryToolbar({
                       onToggle: onToggleGroupSeries,
                     }
                   : undefined,
+                showMissing:
+                  onToggleShowMissing && !isShowingMissingBooks
+                    ? {
+                        enabled: Boolean(showMissing),
+                        onToggle: onToggleShowMissing,
+                      }
+                    : undefined,
               }}
               sort={{
                 options: sortOptions,
@@ -357,38 +430,35 @@ export function LibraryToolbar({
               selectedIssue={selectedIssue}
               isAdmin={isAdmin}
               isCheckingFileMetadata={isCheckingFileMetadata}
-              onSelectAuthor={(v) => onUpdateQueryParam('author', v)}
-              onSelectGenre={(v) => onUpdateQueryParam('genre', v)}
-              onSelectTag={(v) => onUpdateQueryParam('tag', v)}
-              onSelectNarrator={(v) => onUpdateQueryParam('narrator', v)}
-              onSelectMatch={(v) => onUpdateQueryParam('matched', v)}
-              onSelectOrganization={(v) => onUpdateQueryParam('organized', v)}
-              onSelectFileMetadata={(v) => onUpdateQueryParam('file_meta', v)}
+              onSelectAuthor={handleSelectAuthor}
+              onSelectGenre={handleSelectGenre}
+              onSelectTag={handleSelectTag}
+              onSelectNarrator={handleSelectNarrator}
+              onSelectMatch={handleSelectMatch}
+              onSelectOrganization={handleSelectOrganization}
+              onSelectFileMetadata={handleSelectFileMetadata}
               onToggleCodec={onToggleCodec}
               onClearCodecs={onClearCodecs}
-              onSelectIssue={(v) => onUpdateQueryParam('issue', v)}
+              onSelectIssue={handleSelectIssue}
               onCheckFileMetadata={onCheckFileMetadata}
-              statusOptions={
-                !isShowingMissingBooks && totalBookCount > 0
-                  ? statusPills
-                      .filter((p) => p.key !== 'all')
-                      .map((p) => ({ value: p.key, label: p.label, count: p.count }))
+              statusOptions={filterStatusOptions}
+              selectedStatus={statusFilter}
+              onSelectStatus={handleSelectStatus}
+              typeOptions={
+                !isShowingMissingBooks && (totalBookCount > 0 || hasMissingOrTrackedItems)
+                  ? typeOptions
                   : undefined
               }
-              selectedStatus={statusFilter}
-              onSelectStatus={(v) => onUpdateQueryParam('filter', v)}
-              typeOptions={!isShowingMissingBooks && totalBookCount > 0 ? typeOptions : undefined}
               selectedType={selectedType}
-              onSelectType={(v) => onUpdateQueryParam('type', v)}
+              onSelectType={handleSelectType}
               ratingOptions={
-                !isShowingMissingBooks && totalBookCount > 0 ? ratingOptions : undefined
+                !isShowingMissingBooks && (totalBookCount > 0 || hasMissingOrTrackedItems)
+                  ? ratingOptions
+                  : undefined
               }
               selectedRating={selectedRating}
-              onSelectRating={(v) => onUpdateQueryParam('rating', v)}
-              onClearAll={() => {
-                onClearSecondaryFilters();
-                if (statusFilter !== 'all') onUpdateQueryParam('filter', 'all');
-              }}
+              onSelectRating={handleSelectRating}
+              onClearAll={handleClearAllFilters}
             />
 
             {/* Manage dropdown: switches to batch selection actions when items are selected */}
@@ -650,6 +720,29 @@ export function LibraryToolbar({
                             </span>
                           </span>
                         </button>
+                        {isAdmin && (
+                          <Link
+                            to={paths.addNew}
+                            role="menuitem"
+                            onClick={() => setManageMenuOpen(false)}
+                            className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                            >
+                              <PlusCircle className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                Add New
+                              </span>
+                              <span className="block truncate text-[11px] text-stone-400">
+                                Search providers &amp; track books or series
+                              </span>
+                            </span>
+                          </Link>
+                        )}
                         {isAdmin && seriesCount > 0 && (
                           <>
                             <ToolbarMenuSection label="Metadata & Matching" />

@@ -264,6 +264,9 @@ export const SeriesSummarySchema = z
     audibleCheckedRegion: z.string().nullable(),
     audibleMissingBooks: z.array(AudibleMissingBookSchema).nullable(),
     ignoreMissingReleased: z.boolean(),
+    tracked: z.boolean().optional(),
+    trackedLibraryId: z.string().uuid().nullable().optional(),
+    trackedAuthorHint: z.string().nullable().optional(),
     hasSplitFolders: z.boolean().optional(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
@@ -273,6 +276,51 @@ export const SeriesSummarySchema = z
     books: z.array(PreviewBookSchema),
   })
   .openapi('SeriesSummary');
+
+export const AudibleRegionSchema = z.enum([
+  'us',
+  'uk',
+  'ca',
+  'au',
+  'de',
+  'fr',
+  'es',
+  'it',
+  'in',
+  'jp',
+]);
+
+export const TrackedBookSourceSchema = z.enum(['audible', 'hardcover', 'manual']);
+
+export const TrackedBookSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    libraryId: z.string().uuid().nullable(),
+    title: z.string(),
+    subtitle: z.string().nullable(),
+    authors: z.array(z.string()),
+    narrators: z.array(z.string()),
+    seriesName: z.string().nullable(),
+    seriesSequence: z.string().nullable(),
+    existingSeriesId: z.string().uuid().nullable(),
+    description: z.string().nullable(),
+    publishedDate: z.string().nullable(),
+    publishedYear: z.number().int().nullable(),
+    durationSec: z.number().nonnegative().nullable(),
+    coverUrl: z.string().nullable(),
+    asin: z.string().nullable(),
+    isbn: z.string().nullable(),
+    audibleUrl: z.string().nullable(),
+    region: AudibleRegionSchema,
+    source: TrackedBookSourceSchema,
+    externalId: z.string().nullable(),
+    rating: z.number().min(0).max(5).nullable(),
+    ratingCount: z.number().int().nonnegative().nullable(),
+    isUpcoming: z.boolean(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .openapi('TrackedBookSummary');
 
 export const SeriesDetailSchema = z
   .object({
@@ -286,6 +334,9 @@ export const SeriesDetailSchema = z
     audibleCheckedRegion: z.string().nullable(),
     audibleMissingBooks: z.array(AudibleMissingBookSchema).nullable(),
     ignoreMissingReleased: z.boolean(),
+    tracked: z.boolean().optional(),
+    trackedLibraryId: z.string().uuid().nullable().optional(),
+    trackedAuthorHint: z.string().nullable().optional(),
     bookCount: z.number().int(),
     completedCount: z.number().int(),
     totalDurationSec: z.number().nonnegative(),
@@ -297,6 +348,7 @@ export const SeriesDetailSchema = z
         audioCodec: z.string().nullable().optional(),
       })
     ),
+    trackedBooks: z.array(TrackedBookSummarySchema).optional(),
   })
   .openapi('SeriesDetail');
 
@@ -543,18 +595,81 @@ export const MetadataSourcesResponseSchema = z
   })
   .openapi('MetadataSourcesResponse');
 
-export const AudibleRegionSchema = z.enum([
-  'us',
-  'uk',
-  'ca',
-  'au',
-  'de',
-  'fr',
-  'es',
-  'it',
-  'in',
-  'jp',
-]);
+export const SeriesDiscoveryProviderSchema = z.enum(['audible', 'hardcover']);
+
+export const DiscoverSeriesBookSchema = z.object({
+  title: z.string(),
+  sequence: z.string().nullable(),
+  publishedDate: z.string().nullable(),
+  coverUrl: z.string().nullable(),
+  asin: z.string().nullable(),
+  audibleUrl: z.string().nullable(),
+  isUpcoming: z.boolean(),
+  authors: z.array(z.string()),
+  narrators: z.array(z.string()),
+  source: SeriesDiscoveryProviderSchema,
+});
+
+export const DiscoverySuggestionMatchTypeSchema = z.enum(['rule', 'series', 'author', 'genre']);
+
+export const DiscoverSeriesCandidateSchema = z
+  .object({
+    key: z.string(),
+    name: z.string(),
+    primaryAuthor: z.string().nullable(),
+    authors: z.array(z.string()),
+    narrators: z.array(z.string()),
+    description: z.string().nullable(),
+    providers: z.array(SeriesDiscoveryProviderSchema),
+    bookCount: z.number().int().nonnegative(),
+    releasedCount: z.number().int().nonnegative(),
+    upcomingCount: z.number().int().nonnegative(),
+    coverUrls: z.array(z.string()),
+    books: z.array(DiscoverSeriesBookSchema),
+    genres: z.array(z.string()),
+    tags: z.array(z.string()),
+    existingSeriesId: z.string().uuid().nullable(),
+    existingBookCount: z.number().int().nonnegative(),
+    existingTracked: z.boolean(),
+    existingTrackedLibraryId: z.string().uuid().nullable(),
+    suggestedLibraryId: z.string().uuid().nullable(),
+    suggestionReason: z.string().nullable(),
+    suggestionMatchType: DiscoverySuggestionMatchTypeSchema.nullable(),
+  })
+  .openapi('DiscoverSeriesCandidate');
+
+export const DiscoverSeriesResponseSchema = z
+  .object({
+    query: z.string(),
+    region: AudibleRegionSchema,
+    hasHardcover: z.boolean(),
+    candidates: z.array(DiscoverSeriesCandidateSchema),
+    providerErrors: z.array(
+      z.object({
+        provider: SeriesDiscoveryProviderSchema,
+        message: z.string(),
+      })
+    ),
+  })
+  .openapi('DiscoverSeriesResponse');
+
+export const TrackSeriesRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(300),
+    authorHint: z.string().trim().max(300).nullable().optional(),
+    description: z.string().max(10000).nullable().optional(),
+    libraryId: z.string().uuid().nullable().optional(),
+    region: AudibleRegionSchema.optional().default('us'),
+  })
+  .openapi('TrackSeriesRequest');
+
+export const TrackSeriesResponseSchema = z
+  .object({
+    series: SeriesDetailSchema,
+    created: z.boolean(),
+    audibleWarning: z.string().nullable(),
+  })
+  .openapi('TrackSeriesResponse');
 
 export const AudibleSeriesMissingBookSchema = z
   .object({
@@ -791,6 +906,16 @@ export const OrganizePlanSchema = z
   })
   .openapi('OrganizePlan');
 
+export const BatchJobItemDetailSchema = z
+  .object({
+    label: z.string(),
+    value: z.string(),
+    mono: z.boolean().optional(),
+    tone: z.enum(['default', 'positive', 'warning', 'danger']).optional(),
+    fullWidth: z.boolean().optional(),
+  })
+  .openapi('BatchJobItemDetail');
+
 export const BatchJobItemResultSchema = z
   .object({
     bookId: z.string().uuid(),
@@ -798,6 +923,7 @@ export const BatchJobItemResultSchema = z
     title: z.string(),
     status: z.enum(['succeeded', 'skipped', 'failed']),
     message: z.string().optional(),
+    details: z.array(BatchJobItemDetailSchema).optional(),
   })
   .openapi('BatchJobItemResult');
 
@@ -899,3 +1025,119 @@ export const UpdateBookMetadataSchema = z
     writeSidecar: z.boolean().optional().default(true),
   })
   .openapi('UpdateBookMetadataRequest');
+
+export const BookDiscoveryProviderSchema = z.enum(['audible', 'hardcover']);
+
+export const UpdateTrackedBookRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(500).optional(),
+    subtitle: z.string().trim().max(500).nullable().optional(),
+    authors: z.array(z.string().trim().min(1).max(200)).optional(),
+    narrators: z.array(z.string().trim().min(1).max(200)).optional(),
+    seriesName: z.string().trim().max(300).nullable().optional(),
+    seriesSequence: z.string().trim().max(64).nullable().optional(),
+    description: z.string().max(10000).nullable().optional(),
+    publishedDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}(-\d{2}(-\d{2})?)?$/, 'Use YYYY-MM-DD, YYYY-MM, or YYYY format')
+      .nullable()
+      .optional(),
+    publishedYear: z.number().int().min(1000).max(2999).nullable().optional(),
+    durationSec: z.number().nonnegative().nullable().optional(),
+    coverUrl: z.string().url().max(2000).nullable().optional(),
+    asin: z.string().trim().max(64).nullable().optional(),
+    isbn: z.string().trim().max(64).nullable().optional(),
+    audibleUrl: z.string().url().max(2000).nullable().optional(),
+    region: AudibleRegionSchema.optional(),
+    libraryId: z.string().uuid().nullable().optional(),
+  })
+  .openapi('UpdateTrackedBookRequest');
+
+export const DiscoverBookCandidateSchema = z
+  .object({
+    key: z.string(),
+    title: z.string(),
+    subtitle: z.string().nullable(),
+    authors: z.array(z.string()),
+    narrators: z.array(z.string()),
+    seriesName: z.string().nullable(),
+    seriesSequence: z.string().nullable(),
+    description: z.string().nullable(),
+    publishedDate: z.string().nullable(),
+    publishedYear: z.number().int().nullable(),
+    durationSec: z.number().nonnegative().nullable(),
+    coverUrl: z.string().nullable(),
+    asin: z.string().nullable(),
+    isbn: z.string().nullable(),
+    audibleUrl: z.string().nullable(),
+    region: AudibleRegionSchema,
+    source: BookDiscoveryProviderSchema,
+    providers: z.array(BookDiscoveryProviderSchema),
+    externalId: z.string().nullable(),
+    rating: z.number().min(0).max(5).nullable(),
+    ratingCount: z.number().int().nonnegative().nullable(),
+    isUpcoming: z.boolean(),
+    genres: z.array(z.string()),
+    tags: z.array(z.string()),
+    alreadyOwnedBookId: z.string().uuid().nullable(),
+    alreadyTrackedBookId: z.string().uuid().nullable(),
+    alreadyTrackedBookLibraryId: z.string().uuid().nullable(),
+    existingSeriesId: z.string().uuid().nullable(),
+    suggestedLibraryId: z.string().uuid().nullable(),
+    suggestionReason: z.string().nullable(),
+    suggestionMatchType: DiscoverySuggestionMatchTypeSchema.nullable(),
+  })
+  .openapi('DiscoverBookCandidate');
+
+export const DiscoverBooksResponseSchema = z
+  .object({
+    query: z.string(),
+    region: AudibleRegionSchema,
+    hasHardcover: z.boolean(),
+    candidates: z.array(DiscoverBookCandidateSchema),
+    providerErrors: z.array(
+      z.object({
+        provider: BookDiscoveryProviderSchema,
+        message: z.string(),
+      })
+    ),
+  })
+  .openapi('DiscoverBooksResponse');
+
+export const CreateTrackedBookRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(500),
+    subtitle: z.string().trim().max(500).nullable().optional(),
+    authors: z.array(z.string().trim().min(1).max(200)).optional().default([]),
+    narrators: z.array(z.string().trim().min(1).max(200)).optional().default([]),
+    seriesName: z.string().trim().max(300).nullable().optional(),
+    seriesSequence: z.string().trim().max(64).nullable().optional(),
+    description: z.string().max(10000).nullable().optional(),
+    publishedDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}(-\d{2}(-\d{2})?)?$/, 'Use YYYY-MM-DD, YYYY-MM, or YYYY format')
+      .nullable()
+      .optional(),
+    publishedYear: z.number().int().min(1000).max(2999).nullable().optional(),
+    durationSec: z.number().nonnegative().nullable().optional(),
+    coverUrl: z.string().url().max(2000).nullable().optional(),
+    asin: z.string().trim().max(64).nullable().optional(),
+    isbn: z.string().trim().max(64).nullable().optional(),
+    audibleUrl: z.string().url().max(2000).nullable().optional(),
+    region: AudibleRegionSchema.optional().default('us'),
+    source: TrackedBookSourceSchema.optional().default('audible'),
+    externalId: z.string().trim().max(200).nullable().optional(),
+    rating: z.number().min(0).max(5).nullable().optional(),
+    ratingCount: z.number().int().nonnegative().nullable().optional(),
+    libraryId: z.string().uuid().nullable().optional(),
+  })
+  .openapi('CreateTrackedBookRequest');
+
+export const CreateTrackedBookResponseSchema = z
+  .object({
+    book: TrackedBookSummarySchema,
+    alreadyTracked: z.boolean(),
+  })
+  .openapi('CreateTrackedBookResponse');

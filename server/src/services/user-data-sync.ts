@@ -1132,6 +1132,7 @@ export function importUserData(
                 autoNormalizeEnabled: nextRow.autoNormalizeEnabled,
                 drcEnabled: nextRow.drcEnabled,
                 customSearchLinks: nextRow.customSearchLinks,
+                searchLinksLayout: nextRow.searchLinksLayout,
                 searchAllLibraries: nextRow.searchAllLibraries,
                 dailyGoalMinutes: nextRow.dailyGoalMinutes,
                 annualBooksGoal: nextRow.annualBooksGoal,

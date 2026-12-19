@@ -223,4 +223,67 @@ describe('DownloadQueueToastCard', () => {
     fireEvent.click(scope.getByTitle('Cancel download'));
     expect(onCancelDownload).toHaveBeenCalledWith('b-active');
   });
+
+  it('expands multiple download rows to show details and View Book link without firing trailing actions', () => {
+    const onCancelDownload = mock(() => {});
+    const onRetryDownload = mock(() => {});
+    const onNavigate = mock(() => {});
+
+    const items = [
+      makeItem({
+        bookId: 'b-fail',
+        title: 'Book Failed',
+        status: 'failed',
+        bytesDownloaded: 2_000_000,
+        totalBytes: 10_000_000,
+        percent: 20,
+        error: 'Network timeout while reading chunk 4',
+      }),
+      makeItem({
+        bookId: 'b-active',
+        title: 'Book Active',
+        status: 'downloading',
+        bytesDownloaded: 4_000_000,
+        totalBytes: 10_000_000,
+        percent: 40,
+      }),
+    ];
+
+    const { container } = render(
+      <MemoryRouter>
+        <DownloadQueueToastCard
+          downloadSummary={makeSummary({ items, isRunning: true })}
+          isExpanded={true}
+          onToggleExpand={mock(() => {})}
+          onCollapse={mock(() => {})}
+          onCancelDownload={onCancelDownload}
+          onRetryDownload={onRetryDownload}
+          onNavigate={onNavigate}
+        />
+      </MemoryRouter>
+    );
+
+    const scope = within(container);
+    const failedToggle = scope.getByRole('button', { name: /Book Failed/i, expanded: false });
+    const activeToggle = scope.getByRole('button', { name: /Book Active/i, expanded: false });
+
+    fireEvent.click(failedToggle);
+    fireEvent.click(activeToggle);
+    expect(failedToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(activeToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(scope.getByText('Network timeout while reading chunk 4')).toBeTruthy();
+
+    // Trailing Cancel/Retry stay outside the toggle button and don't collapse rows
+    fireEvent.click(scope.getByTitle('Retry download'));
+    fireEvent.click(scope.getByTitle('Cancel download'));
+    expect(onRetryDownload).toHaveBeenCalledWith('b-fail');
+    expect(onCancelDownload).toHaveBeenCalledWith('b-active');
+    expect(failedToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(activeToggle.getAttribute('aria-expanded')).toBe('true');
+
+    const links = scope.getAllByRole('link', { name: 'View Book' });
+    expect(links).toHaveLength(2);
+    fireEvent.click(links[0]!);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
 });

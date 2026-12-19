@@ -1,4 +1,9 @@
-import { normalizeCustomSearchLinks, readStoredCustomSearchLinks } from '../../lib/external-links';
+import {
+  normalizeCustomSearchLinks,
+  normalizeSearchLinksLayout,
+  readStoredCustomSearchLinks,
+  readStoredSearchLinksLayout,
+} from '../../lib/external-links';
 import { HOME_ALL_LIBRARIES_SECTION_IDS } from '../../lib/home-layout';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
@@ -41,6 +46,7 @@ import type {
   HomeSectionItem,
   PlayerPreferences,
   Progress,
+  SearchLinkLayoutItem,
   ShakeIntensity,
   SingleTonePreset,
   SleepTimerKind,
@@ -179,6 +185,7 @@ export interface StoredPlayerPreferences {
   favoriteThemes: VisualThemeId[];
   themeStyle: ThemeStyleSettings;
   customSearchLinks: CustomSearchLink[];
+  searchLinksLayout: SearchLinkLayoutItem[] | null;
   searchAllLibraries: boolean;
   homeLayout: HomeSectionItem[] | null;
 }
@@ -222,6 +229,7 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   favoriteThemes: [],
   themeStyle: { ...DEFAULT_THEME_STYLE },
   customSearchLinks: [],
+  searchLinksLayout: null,
   searchAllLibraries: false,
   homeLayout: null,
 };
@@ -387,6 +395,10 @@ export function normalizePreferences(
       raw.customSearchLinks !== undefined
         ? normalizeCustomSearchLinks(raw.customSearchLinks)
         : readStoredCustomSearchLinks(),
+    searchLinksLayout:
+      raw.searchLinksLayout !== undefined
+        ? normalizeSearchLinksLayout(raw.searchLinksLayout)
+        : readStoredSearchLinksLayout(),
     searchAllLibraries: Boolean(raw.searchAllLibraries),
     homeLayout: Array.isArray(raw.homeLayout)
       ? raw.homeLayout
@@ -438,6 +450,7 @@ export function readStoredPreferences(
     favoriteThemes: readStoredFavoriteVisualThemes(storage),
     themeStyle: readStoredThemeStyle(storage),
     customSearchLinks: readStoredCustomSearchLinks(),
+    searchLinksLayout: readStoredSearchLinksLayout(),
   });
   if (!storage) return fallback();
   try {

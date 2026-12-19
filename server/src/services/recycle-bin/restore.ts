@@ -19,11 +19,11 @@ import {
 } from './helpers';
 import { RECYCLE_BIN_DIR_NAME, type RecycleRestoreResult } from './types';
 
-export function restoreRecycledBooks(
+export async function restoreRecycledBooks(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
   bookIds: string[],
   actor: BookHistoryActor | null = null
-): RecycleRestoreResult {
+): Promise<RecycleRestoreResult> {
   const uniqueIds = Array.from(new Set(bookIds));
   if (uniqueIds.length === 0) {
     return { restoredCount: 0, restoredBookIds: [], conflicts: [], warnings: [] };
@@ -307,7 +307,7 @@ export function restoreRecycledBooks(
 
   for (const { version, bookTitle } of targetVersions) {
     try {
-      restoreBookVersion(deps.db, version.bookId, version.id, actor ?? undefined);
+      await restoreBookVersion(deps.db, version.bookId, version.id, actor ?? undefined);
       restoredBookIds.push(version.id);
       restoredVersionCount++;
     } catch (err) {

@@ -5,6 +5,7 @@ import { registerAuthorBrowseRoutes } from './browse/authors';
 import { registerNarratorBrowseRoutes } from './browse/narrators';
 import { registerReleaseBrowseRoutes } from './browse/releases';
 import { registerSeriesBrowseRoutes } from './browse/series';
+import { registerTrackedBookBrowseRoutes } from './browse/tracked-books';
 
 export function createBrowseRoutes(deps: AppDependencies) {
   const router = new OpenAPIHono<HonoEnv>();
@@ -13,6 +14,8 @@ export function createBrowseRoutes(deps: AppDependencies) {
   // Scope auth strictly to browse paths so sibling /api/openapi.json & /api/docs remain public
   for (const p of [
     '/series',
+    '/series/discover',
+    '/series/track',
     '/series/batch/check-audible',
     '/series/:id',
     '/series/:id/audible-missing',
@@ -33,10 +36,22 @@ export function createBrowseRoutes(deps: AppDependencies) {
     '/narrators/:id',
     '/missing-books/unmonitored',
     '/missing-books/unmonitored/:key',
+    '/tracked-books',
+    '/tracked-books/discover',
+    '/tracked-books/:id',
     '/releases/window',
   ]) {
     router.use(p, requireAuth);
   }
+  router.use('/tracked-books', async (c, next) => {
+    if (c.req.method === 'POST') return requireAdmin(c, next);
+    return next();
+  });
+  router.use('/tracked-books/:id', async (c, next) => {
+    if (c.req.method === 'PATCH' || c.req.method === 'DELETE') return requireAdmin(c, next);
+    return next();
+  });
+  router.use('/tracked-books/discover', requireAdmin);
   router.use('/missing-books/unmonitored', async (c, next) => {
     if (c.req.method === 'POST') return requireAdmin(c, next);
     return next();
@@ -53,6 +68,8 @@ export function createBrowseRoutes(deps: AppDependencies) {
       return next();
     });
   }
+  router.use('/series/discover', requireAdmin);
+  router.use('/series/track', requireAdmin);
   router.use('/series/batch/check-audible', requireAdmin);
   router.use('/authors/audnexus/search', requireAdmin);
   router.use('/authors/batch/match', requireAdmin);
@@ -74,6 +91,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
   registerAuthorBrowseRoutes(router, deps);
   registerNarratorBrowseRoutes(router, deps);
   registerReleaseBrowseRoutes(router, deps);
+  registerTrackedBookBrowseRoutes(router, deps);
 
   return router;
 }

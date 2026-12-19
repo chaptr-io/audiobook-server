@@ -269,7 +269,11 @@ describe('ChangelogPage API pagination', () => {
     const { fetchMock, requestedUrls } = createChangelogApiFetchMock();
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const webTarget = WEB_CHANGELOG[25]!;
+    const webTarget =
+      WEB_CHANGELOG.slice(CHANGELOG_PAGE_SIZE).find(
+        (entry) =>
+          WEB_CHANGELOG.filter((other) => other.version.includes(entry.version)).length === 1
+      ) ?? WEB_CHANGELOG[25]!;
     const androidTarget = ANDROID_CHANGELOG[15]!;
 
     const { container, getByLabelText, getByRole, getByTestId, getByText } = render(

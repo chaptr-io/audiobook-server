@@ -1,4 +1,4 @@
-import { BookDashed, ChevronDown, ChevronRight, ExternalLink, EyeOff } from 'lucide-react';
+import { BookDashed, ChevronDown, ChevronRight, EyeOff } from 'lucide-react';
 import { type CSSProperties, Fragment, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
@@ -8,6 +8,7 @@ import {
   getMissingBookUnmonitorKey,
   type MissingSeriesBookItem,
 } from '../../lib/series-missing';
+import { MissingBookInlineLinks } from './MissingBookSearchLinksMenu';
 import { MissingSeriesBookCard } from './MissingSeriesBookCard';
 
 interface AuthorMissingBooksSectionProps {
@@ -30,40 +31,14 @@ interface AuthorMissingBooksSectionProps {
 
 function MissingBookFindLinks({
   item,
+  seriesName,
   align = 'start',
 }: {
   item: MissingSeriesBookItem;
+  seriesName?: string | null;
   align?: 'start' | 'end';
 }) {
-  return (
-    <div
-      className={`flex flex-wrap items-center gap-1.5 ${
-        align === 'end' ? 'justify-end' : 'justify-start'
-      }`}
-    >
-      <a
-        href={item.audibleUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/40 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
-      >
-        <span>Audible</span>
-        <ExternalLink className="h-3 w-3 shrink-0" />
-      </a>
-      {item.customSearchLinks.map((custom) => (
-        <a
-          key={custom.id}
-          href={custom.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex max-w-[8rem] items-center gap-1 whitespace-nowrap rounded-full border border-stone-600/70 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-stone-200 transition hover:border-stone-400 hover:bg-stone-800 hover:text-stone-50"
-        >
-          <span className="truncate">{custom.label}</span>
-          <ExternalLink className="h-3 w-3 shrink-0" />
-        </a>
-      ))}
-    </div>
-  );
+  return <MissingBookInlineLinks item={item} seriesName={seriesName} align={align} />;
 }
 
 export function AuthorMissingBooksSection({
@@ -466,7 +441,10 @@ export function AuthorMissingBooksSection({
                               )}
                             </div>
                             <div className="mt-2">
-                              <MissingBookFindLinks item={entry.missing} />
+                              <MissingBookFindLinks
+                                item={entry.missing}
+                                seriesName={entry.seriesName}
+                              />
                             </div>
                           </div>
                         );
@@ -509,7 +487,7 @@ export function AuthorMissingBooksSection({
                     )}
                   </div>
                   <div className="mt-2">
-                    <MissingBookFindLinks item={entry.missing} />
+                    <MissingBookFindLinks item={entry.missing} seriesName={entry.seriesName} />
                   </div>
                 </div>
               );
@@ -596,7 +574,11 @@ export function AuthorMissingBooksSection({
                                 : '—'}
                             </td>
                             <td className="py-2 pl-3 pr-4 text-right">
-                              <MissingBookFindLinks item={entry.missing} align="end" />
+                              <MissingBookFindLinks
+                                item={entry.missing}
+                                seriesName={entry.seriesName}
+                                align="end"
+                              />
                             </td>
                           </tr>
                         );
@@ -635,7 +617,11 @@ export function AuthorMissingBooksSection({
                       {entry.missing.durationSec ? formatDuration(entry.missing.durationSec) : '—'}
                     </td>
                     <td className="py-2.5 pl-3 pr-4 text-right">
-                      <MissingBookFindLinks item={entry.missing} align="end" />
+                      <MissingBookFindLinks
+                        item={entry.missing}
+                        seriesName={entry.seriesName}
+                        align="end"
+                      />
                     </td>
                   </tr>
                 );

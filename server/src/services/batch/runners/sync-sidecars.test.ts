@@ -193,6 +193,20 @@ describe('BatchJobManager.startBatchSyncSidecars', () => {
     expect(messiahSidecar?.chapters).toEqual([{ title: 'Chapter 1', startSec: 0, endSec: 600 }]);
 
     expect(existsSync(join(rootDir, 'Author/Unmatched Book/metadata.json'))).toBe(false);
+
+    const duneResult = done.results.find((r) => r.bookId === 'book-missing-sidecar');
+    expect(duneResult?.details).toEqual([
+      { label: 'Scope', value: 'matched' },
+      { label: 'Match', value: 'Audible' },
+      { label: 'Path', value: 'Author/Dune', mono: true, fullWidth: true },
+    ]);
+    const upToDateResult = done.results.find((r) => r.bookId === 'book-up-to-date');
+    expect(upToDateResult?.status).toBe('skipped');
+    expect(upToDateResult?.details).toEqual([
+      { label: 'Scope', value: 'matched' },
+      { label: 'Match', value: 'Audible' },
+      { label: 'Path', value: 'Author/Children of Dune', mono: true, fullWidth: true },
+    ]);
   });
 
   test('writes sidecars for unmatched books when onlyMatched=false and overwrites when skipUpToDate=false', async () => {

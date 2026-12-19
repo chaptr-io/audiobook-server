@@ -43,6 +43,7 @@ describe('theme surface & elevation style helpers', () => {
       shadows: 'dramatic',
       shadowStrength: 0,
       shadowTint: '#aabbcc',
+      shadowOverrides: {},
       radius: 'rounded',
       ambientGlow: 150,
       pageAmbientBackdrop: true,
@@ -128,10 +129,112 @@ describe('theme surface & elevation style helpers', () => {
     expect(merged.radius).toBe('sharp');
   });
 
-  test('buildThemeStyleCssVars returns empty map for default style', () => {
+  test('derives preset strengths for partial borders and shadows overrides', () => {
+    expect(normalizeThemeStyleOverride({ borders: 'default' })).toEqual({
+      borders: 'default',
+      borderStrength: 100,
+    });
+    expect(normalizeThemeStyleOverride({ shadows: 'dramatic' })).toEqual({
+      shadows: 'dramatic',
+      shadowStrength: 165,
+    });
+    expect(normalizeThemeStyleOverride({ bookShadows: 'dramatic' })).toEqual({
+      shadowOverrides: {
+        cards: { shadows: 'dramatic', shadowStrength: 165 },
+        covers: { shadows: 'dramatic', shadowStrength: 165 },
+      },
+    });
+    expect(
+      normalizeThemeStyle({
+        shadows: 'dramatic',
+        shadowOverrides: {
+          cards: { shadows: 'dramatic', shadowStrength: 165 },
+          modals: { shadows: 'none' },
+        },
+      }).shadowOverrides
+    ).toEqual({
+      modals: { shadows: 'none', shadowStrength: 0 },
+    });
+    expect(normalizeThemeStyleOverride({ borders: 'subtle', borderStrength: 70 })).toEqual({
+      borders: 'subtle',
+      borderStrength: 70,
+    });
+  });
+
+  test('buildThemeStyleCssVars emits subtle vars for default style and empty map for Standard', () => {
+    expect(DEFAULT_THEME_STYLE.borders).toBe('subtle');
+    expect(DEFAULT_THEME_STYLE.borderStrength).toBe(50);
+    expect(DEFAULT_THEME_STYLE.shadows).toBe('subtle');
+    expect(DEFAULT_THEME_STYLE.shadowStrength).toBe(45);
+    expect(DEFAULT_THEME_STYLE.shadowOverrides).toEqual({});
     expect(isDefaultThemeStyle(DEFAULT_THEME_STYLE)).toBe(true);
-    expect(buildThemeStyleCssVars(DEFAULT_THEME_STYLE, 'dark', '#fbbf24')).toEqual({});
-    expect(buildThemeStyleCssVars(DEFAULT_THEME_STYLE, 'light', '#2563eb')).toEqual({});
+
+    const subtleDarkVars = buildThemeStyleCssVars(DEFAULT_THEME_STYLE, 'dark', '#fbbf24');
+    expect(subtleDarkVars['--theme-border-override']).toContain('50%');
+    expect(subtleDarkVars['--theme-card-shadow']).toBeDefined();
+    expect(subtleDarkVars['--theme-modal-shadow']).toBeDefined();
+
+    const subtleLightVars = buildThemeStyleCssVars(DEFAULT_THEME_STYLE, 'light', '#2563eb');
+    expect(subtleLightVars['--theme-border-override']).toContain('50%');
+    expect(subtleLightVars['--theme-card-shadow']).toBeDefined();
+    expect(subtleLightVars['--theme-modal-shadow']).toBeDefined();
+
+    const standardStyle = {
+      ...DEFAULT_THEME_STYLE,
+      borders: 'default' as const,
+      borderStrength: 100,
+      shadows: 'default' as const,
+      shadowStrength: 100,
+      shadowOverrides: {},
+    };
+    expect(buildThemeStyleCssVars(standardStyle, 'dark', '#fbbf24')).toEqual({});
+    expect(buildThemeStyleCssVars(standardStyle, 'light', '#2563eb')).toEqual({});
+  });
+
+  test('buildThemeStyleCssVars resolves all 6 shadow components independently', () => {
+    const vars = buildThemeStyleCssVars(
+      {
+        ...DEFAULT_THEME_STYLE,
+        shadows: 'none',
+        shadowStrength: 0,
+        shadowOverrides: {
+          cards: { shadows: 'dramatic', shadowStrength: 165, shadowTint: 'accent' },
+          covers: { shadows: 'subtle', shadowStrength: 45 },
+          modals: { shadows: 'dramatic', shadowStrength: 165, shadowTint: '#ff0088' },
+          popovers: { shadows: 'subtle', shadowStrength: 45, shadowTint: '#22d3ee' },
+          sheets: { shadows: 'default', shadowStrength: 100 },
+          toolbars: { shadows: 'none', shadowStrength: 0 },
+        },
+      },
+      'dark',
+      '#10b981'
+    );
+    expect(vars['--theme-card-shadow']).toContain('rgba(16, 185, 129,');
+    expect(vars['--theme-card-shadow-hover']).toContain('rgba(16, 185, 129,');
+    expect(vars['--theme-cover-shadow']).toContain('rgba(0, 0, 0,');
+    expect(vars['--theme-modal-shadow']).toContain('rgba(255, 0, 136,');
+    expect(vars['--theme-popover-shadow']).toContain('rgba(34, 211, 238,');
+    expect(vars['--theme-sheet-shadow']).toBeUndefined();
+    expect(vars['--theme-toolbar-shadow']).toBe('none');
+
+    const coverOnlyVars = buildThemeStyleCssVars(
+      {
+        ...DEFAULT_THEME_STYLE,
+        shadows: 'none',
+        shadowStrength: 0,
+        shadowOverrides: {
+          covers: { shadows: 'dramatic', shadowStrength: 165, shadowTint: '#aa55ff' },
+        },
+      },
+      'dark',
+      '#10b981'
+    );
+    expect(coverOnlyVars['--theme-cover-shadow']).toContain('rgba(170, 85, 255,');
+    expect(coverOnlyVars['--theme-card-shadow']).toBe('none');
+    expect(coverOnlyVars['--theme-modal-shadow']).toBe('none');
+    expect(coverOnlyVars['--theme-popover-shadow']).toBe('none');
+    expect(coverOnlyVars['--theme-sheet-shadow']).toBe('none');
+    expect(coverOnlyVars['--theme-toolbar-shadow']).toBe('none');
   });
 
   test('buildThemeStyleCssVars disables rims for minimal/none borders and shadows for none', () => {
@@ -141,6 +244,7 @@ describe('theme surface & elevation style helpers', () => {
         borders: 'minimal',
         shadows: 'none',
         shadowStrength: 0,
+        shadowOverrides: {},
         ambientGlow: 0,
       },
       'dark',
@@ -163,6 +267,7 @@ describe('theme surface & elevation style helpers', () => {
         shadows: 'dramatic',
         shadowStrength: 165,
         shadowTint: 'accent',
+        shadowOverrides: {},
       },
       'dark',
       '#22d3ee'
@@ -177,6 +282,7 @@ describe('theme surface & elevation style helpers', () => {
         ...DEFAULT_THEME_STYLE,
         borderStrength: 135,
         shadowTint: '#ff0088',
+        shadowOverrides: {},
       },
       'light',
       '#2563eb'
@@ -211,6 +317,15 @@ describe('theme surface & elevation style helpers', () => {
   test('getThemeStyleSummary and getThemeStyleSummaryParts format readable badge labels', () => {
     expect(getThemeStyleSummaryParts(DEFAULT_THEME_STYLE)).toEqual([]);
     expect(getThemeStyleSummary(DEFAULT_THEME_STYLE)).toBe('Default');
+    expect(
+      getThemeStyleSummaryParts({
+        ...DEFAULT_THEME_STYLE,
+        borders: 'default',
+        borderStrength: 100,
+        shadows: 'default',
+        shadowStrength: 100,
+      })
+    ).toEqual(['Standard borders', 'Standard shadows']);
     const customStyle = {
       ...DEFAULT_THEME_STYLE,
       borders: 'none' as const,
@@ -229,6 +344,15 @@ describe('theme surface & elevation style helpers', () => {
     expect(getThemeStyleSummary(customStyle)).toBe(
       'No borders · Dramatic shadows · Accent glow · Sharp corners'
     );
+    expect(
+      getThemeStyleSummaryParts({
+        ...DEFAULT_THEME_STYLE,
+        shadowOverrides: {
+          cards: { shadows: 'dramatic', shadowStrength: 165 },
+          modals: { shadowTint: 'accent' },
+        },
+      })
+    ).toEqual(['Custom shadows (2)']);
   });
 
   test('normalizes and summarizes chromeStyle presets', () => {

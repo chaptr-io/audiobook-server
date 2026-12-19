@@ -249,6 +249,9 @@ export const PortableSeriesMissingSchema = z.object({
   audibleCheckedAt: z.string().nullable().optional().default(null),
   audibleCheckedRegion: z.string().nullable().optional().default(null),
   ignoreMissingReleased: z.boolean().optional().default(false),
+  tracked: z.boolean().optional().default(false),
+  trackedLibraryName: z.string().nullable().optional().default(null),
+  trackedAuthorHint: z.string().nullable().optional().default(null),
   updatedAt: z.string().min(1),
 });
 export type PortableSeriesMissing = z.infer<typeof PortableSeriesMissingSchema>;
@@ -275,10 +278,37 @@ export const PortableUnmonitoredMissingBookSchema = z.object({
 });
 export type PortableUnmonitoredMissingBook = z.infer<typeof PortableUnmonitoredMissingBookSchema>;
 
+export const PortableTrackedBookSchema = z.object({
+  title: z.string().min(1),
+  subtitle: z.string().nullable().optional().default(null),
+  authors: z.array(z.string()).default([]),
+  narrators: z.array(z.string()).default([]),
+  seriesName: z.string().nullable().optional().default(null),
+  seriesSequence: z.string().nullable().optional().default(null),
+  description: z.string().nullable().optional().default(null),
+  publishedDate: z.string().nullable().optional().default(null),
+  publishedYear: z.number().int().nullable().optional().default(null),
+  durationSec: z.number().nonnegative().nullable().optional().default(null),
+  coverUrl: z.string().nullable().optional().default(null),
+  asin: z.string().nullable().optional().default(null),
+  isbn: z.string().nullable().optional().default(null),
+  audibleUrl: z.string().nullable().optional().default(null),
+  region: z.string().default('us'),
+  source: z.enum(['audible', 'hardcover', 'manual']).default('audible'),
+  externalId: z.string().nullable().optional().default(null),
+  rating: z.number().min(0).max(5).nullable().optional().default(null),
+  ratingCount: z.number().int().nonnegative().nullable().optional().default(null),
+  libraryName: z.string().nullable().optional().default(null),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+});
+export type PortableTrackedBook = z.infer<typeof PortableTrackedBookSchema>;
+
 export const PortableMissingAndUpcomingSchema = z.object({
   series: z.array(PortableSeriesMissingSchema).default([]),
   authors: z.array(PortableAuthorMissingSchema).default([]),
   unmonitored: z.array(PortableUnmonitoredMissingBookSchema).default([]),
+  trackedBooks: z.array(PortableTrackedBookSchema).default([]),
 });
 export type PortableMissingAndUpcoming = z.infer<typeof PortableMissingAndUpcomingSchema>;
 

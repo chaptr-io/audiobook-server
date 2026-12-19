@@ -47,6 +47,7 @@ import type { BrowseDisplayConfig } from '../ui/BrowseViewMenu';
 import { ClearableInput } from '../ui/ClearableInput';
 import type { SortDropdownOption } from '../ui/SortDropdown';
 import { ToolbarDisplaySection } from '../ui/ToolbarDisplaySection';
+import { type FilterSearchCategoryInput, searchFilterCategories } from './libraryFilterSearch';
 
 export {
   isValidLibraryFileMetadataFilter,
@@ -77,6 +78,10 @@ export interface FilterOptionCount {
 
 export interface LibraryViewDisplayConfig extends BrowseDisplayConfig {
   groupSeries?: {
+    enabled: boolean;
+    onToggle: () => void;
+  };
+  showMissing?: {
     enabled: boolean;
     onToggle: () => void;
   };
@@ -215,10 +220,12 @@ export function LibraryFilterPopover({
   const [open, setOpen] = useState(false);
   const [activeCategory, setActiveCategory] = useState<PopoverSubView | null>(null);
   const [query, setQuery] = useState('');
+  const [filterQuery, setFilterQuery] = useState('');
   const hasViewControls = Boolean(display || sort);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const filterSearchInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
   const categories = useMemo<CategoryMeta[]>(() => {
     const list: CategoryMeta[] = [];
@@ -510,24 +517,23 @@ export function LibraryFilterPopover({
     align: 'right',
     side: 'bottom',
     offset: 6,
-    recomputeKey: `${activeCategory ?? 'root'}:${activeCount}:${query.length}`,
+    recomputeKey: `${activeCategory ?? 'root'}:${activeCount}:${query.length}:${filterQuery.length}`,
   });
 
+  const isFilterMenuOpen =
+    open &&
+    (activeCategory === 'filters' ||
+      (!hasViewControls && activeCategory === null && categories.length > 0));
+
   const isSearchableCategory =
-    activeCategory !== null &&
-    activeCategory !== 'sort' &&
-    activeCategory !== 'filters' &&
-    activeCategory !== 'type' &&
-    activeCategory !== 'status' &&
-    activeCategory !== 'rating' &&
-    activeCategory !== 'issue' &&
-    activeCategory !== 'match' &&
-    activeCategory !== 'organization' &&
-    activeCategory !== 'fileMetadata';
+    activeCategory === 'author' ||
+    activeCategory === 'genre' ||
+    activeCategory === 'tag' ||
+    activeCategory === 'narrator';
 
   // Prevent mobile browser / Android WebView IME auto-scroll from shifting the page body
-  // behind the popover whenever the category search input opens the virtual keyboard.
-  useLockWindowScrollOnKeyboard(open && isSearchableCategory, panelRef);
+  // behind the popover whenever a filter search input opens the virtual keyboard.
+  useLockWindowScrollOnKeyboard(open && (isSearchableCategory || isFilterMenuOpen), panelRef);
 
   // Close on outside pointer down or Escape
   useEffect(() => {
@@ -540,11 +546,16 @@ export function LibraryFilterPopover({
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (isFilterMenuOpen && filterQuery.length > 0) {
+          setFilterQuery('');
+          return;
+        }
         if (activeCategory !== null) {
           if (hasViewControls && activeCategory !== 'sort' && activeCategory !== 'filters') {
             setActiveCategory('filters');
           } else {
             setActiveCategory(null);
+            setFilterQuery('');
           }
           setQuery('');
         } else {
@@ -559,22 +570,287 @@ export function LibraryFilterPopover({
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [activeCategory, hasViewControls, open]);
+  }, [activeCategory, filterQuery, hasViewControls, isFilterMenuOpen, open]);
 
-  // Auto-focus search input on pointer-fine (desktop) devices when opening a searchable category.
+  // Auto-focus search input on pointer-fine (desktop) devices when opening a searchable view.
   // Skip on coarse-pointer (touch/mobile) devices so tapping a category doesn't immediately pop up
   // the soft keyboard and obscure the filter list.
   useEffect(() => {
-    if (open && isSearchableCategory) {
-      const isCoarsePointer =
-        typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-      if (isCoarsePointer) return;
-      const id = window.setTimeout(() => {
-        searchInputRef.current?.focus({ preventScroll: true });
-      }, 0);
-      return () => window.clearTimeout(id);
+    if (!open || (!isSearchableCategory && !isFilterMenuOpen)) return;
+    const isCoarsePointer =
+      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    if (isCoarsePointer) return;
+    const targetRef = isSearchableCategory ? searchInputRef : filterSearchInputRef;
+    const id = window.setTimeout(() => {
+      targetRef.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [isFilterMenuOpen, isSearchableCategory, open]);
+
+  const searchableCategories = useMemo<FilterSearchCategoryInput<FilterCategory>[]>(() => {
+    if (!open) return [];
+    const list: FilterSearchCategoryInput<FilterCategory>[] = [];
+    if (typeOptions && typeOptions.length > 0 && onSelectType) {
+      list.push({
+        key: 'type',
+        label: 'Type',
+        pluralLabel: 'types',
+        options: typeOptions.map((item) => {
+          const isSelected = selectedType === item.value;
+          return {
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected,
+            onSelect: () => onSelectType(isSelected ? 'all' : item.value),
+          };
+        }),
+      });
     }
-  }, [isSearchableCategory, open]);
+    if (statusOptions && statusOptions.length > 0 && onSelectStatus) {
+      list.push({
+        key: 'status',
+        label: 'Status',
+        pluralLabel: 'statuses',
+        options: statusOptions.map((item) => {
+          const isSelected = selectedStatus === item.value;
+          return {
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected,
+            onSelect: () => onSelectStatus(isSelected ? 'all' : item.value),
+          };
+        }),
+      });
+    }
+    if (ratingOptions && ratingOptions.length > 0 && onSelectRating) {
+      list.push({
+        key: 'rating',
+        label: 'Rating',
+        pluralLabel: 'ratings',
+        options: ratingOptions.map((item) => {
+          const isSelected = selectedRating === item.value;
+          return {
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected,
+            onSelect: () => onSelectRating(isSelected ? null : item.value),
+          };
+        }),
+      });
+    }
+    if (authors.length > 0) {
+      list.push({
+        key: 'author',
+        label: 'Author',
+        pluralLabel: 'authors',
+        searchableSubmenu: true,
+        options: authors.map((item) => {
+          const isSelected = selectedAuthor.toLowerCase() === item.value.toLowerCase();
+          return {
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected,
+            onSelect: () => onSelectAuthor(isSelected ? null : item.value),
+          };
+        }),
+      });
+    }
+    if (narrators.length > 0) {
+      list.push({
+        key: 'narrator',
+        label: 'Narrator',
+        pluralLabel: 'narrators',
+        searchableSubmenu: true,
+        options: narrators.map((item) => {
+          const isSelected = selectedNarrator.toLowerCase() === item.value.toLowerCase();
+          return {
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected,
+            onSelect: () => onSelectNarrator(isSelected ? null : item.value),
+          };
+        }),
+      });
+    }
+    if (genres.length > 0) {
+      list.push({
+        key: 'genre',
+        label: 'Genre',
+        pluralLabel: 'genres',
+        searchableSubmenu: true,
+        options: genres.map((item) => {
+          const isSelected = selectedGenre.toLowerCase() === item.value.toLowerCase();
+          return {
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected,
+            onSelect: () => onSelectGenre(isSelected ? null : item.value),
+          };
+        }),
+      });
+    }
+    if (tags.length > 0) {
+      list.push({
+        key: 'tag',
+        label: 'Tag',
+        pluralLabel: 'tags',
+        prefix: '#',
+        searchableSubmenu: true,
+        options: tags.map((item) => {
+          const isSelected = selectedTag.toLowerCase() === item.value.toLowerCase();
+          return {
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected,
+            onSelect: () => onSelectTag(isSelected ? null : item.value),
+          };
+        }),
+      });
+    }
+    if (isAdmin) {
+      if (matchOptions.length > 0) {
+        list.push({
+          key: 'match',
+          label: 'Match Status',
+          pluralLabel: 'statuses',
+          options: matchOptions.map((item) => {
+            const isSelected = selectedMatch === item.value;
+            return {
+              value: item.value,
+              label: item.label,
+              count: item.count,
+              isSelected,
+              onSelect: () => onSelectMatch(isSelected ? null : item.value),
+            };
+          }),
+        });
+      }
+      if (organizationOptions.length > 0) {
+        list.push({
+          key: 'organization',
+          label: 'Organization',
+          pluralLabel: 'statuses',
+          options: organizationOptions.map((item) => {
+            const isSelected = selectedOrganization === item.value;
+            return {
+              value: item.value,
+              label: item.label,
+              count: item.count,
+              isSelected,
+              onSelect: () => onSelectOrganization(isSelected ? null : item.value),
+            };
+          }),
+        });
+      }
+      if (fileMetadataOptions.length > 0) {
+        list.push({
+          key: 'fileMetadata',
+          label: 'File Metadata',
+          pluralLabel: 'statuses',
+          options: fileMetadataOptions.map((item) => {
+            const isSelected = selectedFileMetadata === item.value;
+            return {
+              value: item.value,
+              label: item.label,
+              count: item.count,
+              isSelected,
+              onSelect: () => onSelectFileMetadata(isSelected ? null : item.value),
+            };
+          }),
+        });
+      }
+      if (onToggleCodec && codecOptions.length > 0) {
+        list.push({
+          key: 'codec',
+          label: 'Audio Encoding',
+          pluralLabel: 'codecs',
+          multiSelect: true,
+          options: codecOptions.map((item) => {
+            const isSelected = selectedCodecs.includes(item.value);
+            return {
+              value: item.value,
+              label: item.label,
+              count: item.count,
+              isSelected,
+              onSelect: () => onToggleCodec(item.value),
+            };
+          }),
+        });
+      }
+      if (issues.length > 0) {
+        list.push({
+          key: 'issue',
+          label: 'Metadata',
+          pluralLabel: 'issues',
+          options: issues.map((item) => {
+            const isSelected = selectedIssue === item.value;
+            return {
+              value: item.value,
+              label: item.label,
+              count: item.count,
+              isSelected,
+              onSelect: () => onSelectIssue(isSelected ? null : item.value),
+            };
+          }),
+        });
+      }
+    }
+    return list;
+  }, [
+    authors,
+    codecOptions,
+    fileMetadataOptions,
+    genres,
+    isAdmin,
+    issues,
+    matchOptions,
+    narrators,
+    onSelectAuthor,
+    onSelectFileMetadata,
+    onSelectGenre,
+    onSelectIssue,
+    onSelectMatch,
+    onSelectNarrator,
+    onSelectOrganization,
+    onSelectRating,
+    onSelectStatus,
+    onSelectTag,
+    onSelectType,
+    onToggleCodec,
+    open,
+    organizationOptions,
+    ratingOptions,
+    selectedAuthor,
+    selectedCodecs,
+    selectedFileMetadata,
+    selectedGenre,
+    selectedIssue,
+    selectedMatch,
+    selectedNarrator,
+    selectedOrganization,
+    selectedRating,
+    selectedStatus,
+    selectedTag,
+    selectedType,
+    statusOptions,
+    tags,
+    typeOptions,
+  ]);
+
+  const filterSearchGroups = useMemo(
+    () =>
+      open && filterQuery.trim().length > 0
+        ? searchFilterCategories(searchableCategories, filterQuery)
+        : [],
+    [filterQuery, open, searchableCategories]
+  );
 
   if (!hasViewControls && categories.length === 0) return null;
 
@@ -588,6 +864,7 @@ export function LibraryFilterPopover({
       return;
     }
     setQuery('');
+    setFilterQuery('');
     if (
       !hasViewControls &&
       singleActiveFilter &&
@@ -664,58 +941,196 @@ export function LibraryFilterPopover({
     );
   };
 
-  const renderFilterCategoriesList = () => (
-    <>
-      <button
-        type="button"
-        onClick={() => {
-          onClearAll();
-          setOpen(false);
-        }}
-        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-          activeCount === 0
-            ? 'bg-amber-500/12 font-medium text-amber-300'
-            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-        }`}
-      >
-        <span className="flex items-center gap-1.5">
-          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-            {activeCount === 0 && <Check className="h-3.5 w-3.5 text-amber-400" />}
-          </span>
-          <span>All Books</span>
-        </span>
-      </button>
+  const renderFilterCategoriesList = () => {
+    const hasFilterQuery = filterQuery.trim().length > 0;
+    return (
+      <>
+        <div className="shrink-0 border-b border-stone-800/80 p-2">
+          <ClearableInput
+            ref={filterSearchInputRef}
+            type="text"
+            clearSize="sm"
+            value={filterQuery}
+            onChange={(e) => setFilterQuery(e.target.value)}
+            onClear={() => setFilterQuery('')}
+            clearLabel="Clear filter search"
+            placeholder="Search filters…"
+            leftAdornment={
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+            }
+            className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
+          />
+        </div>
 
-      <div className="my-1 border-t border-stone-800/80" />
-
-      {categories.map((cat) => (
-        <button
-          key={cat.key}
-          type="button"
-          onClick={() => {
-            setActiveCategory(cat.key);
-            setQuery('');
-          }}
-          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="font-medium">{cat.label}</span>
-            {cat.activeValue && (
-              <span className="truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                {cat.activeValue}
+        {hasFilterQuery ? (
+          filterSearchGroups.length === 0 ? (
+            <p className="px-3 py-6 text-center text-xs text-stone-500">No matching filters.</p>
+          ) : (
+            <div className="min-h-0 max-h-80 overflow-y-auto overscroll-contain py-1">
+              {filterSearchGroups.map((group) => (
+                <div
+                  key={group.key}
+                  className="border-b border-stone-800/60 pb-1 last:border-b-0 last:pb-0"
+                >
+                  <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                    {group.label}
+                  </div>
+                  {group.items.map((item) =>
+                    group.multiSelect ? (
+                      <button
+                        key={item.value}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={item.isSelected}
+                        onClick={() => item.onSelect()}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
+                          item.isSelected
+                            ? 'bg-amber-500/12 font-medium text-amber-300'
+                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border transition ${
+                              item.isSelected
+                                ? 'border-amber-400 bg-amber-500/20 text-amber-300'
+                                : 'border-stone-600 bg-stone-900/60'
+                            }`}
+                          >
+                            {item.isSelected && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                          </span>
+                          <span className="truncate">
+                            {group.prefix}
+                            {item.label}
+                          </span>
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
+                            item.isSelected
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : item.count > 0
+                                ? 'bg-stone-800 text-stone-400'
+                                : 'bg-stone-900 text-stone-600'
+                          }`}
+                        >
+                          {item.count}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => {
+                          item.onSelect();
+                          setOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
+                          item.isSelected
+                            ? 'bg-amber-500/12 font-medium text-amber-300'
+                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                            {item.isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                          </span>
+                          <span className="truncate">
+                            {group.prefix}
+                            {item.label}
+                          </span>
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
+                            item.isSelected
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : item.count > 0
+                                ? 'bg-stone-800 text-stone-400'
+                                : 'bg-stone-900 text-stone-600'
+                          }`}
+                        >
+                          {item.count}
+                        </span>
+                      </button>
+                    )
+                  )}
+                  {group.totalMatches > group.items.length && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveCategory(group.key);
+                        setQuery(
+                          group.searchableSubmenu && !group.matchedByCategoryName
+                            ? filterQuery.trim()
+                            : ''
+                        );
+                      }}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[11px] font-medium text-amber-400 transition hover:bg-stone-800 hover:text-amber-300"
+                    >
+                      <span>
+                        View all {group.totalMatches} in {group.label}
+                      </span>
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )
+        ) : (
+          <div className="py-1">
+            <button
+              type="button"
+              onClick={() => {
+                onClearAll();
+                setOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                activeCount === 0
+                  ? 'bg-amber-500/12 font-medium text-amber-300'
+                  : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                  {activeCount === 0 && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                </span>
+                <span>All Books</span>
               </span>
-            )}
-          </span>
-          <span className="flex shrink-0 items-center gap-1.5 text-stone-400">
-            {!cat.activeValue && cat.count > 0 && (
-              <span className="text-[10px] text-stone-500">{cat.count}</span>
-            )}
-            <ChevronRight className="h-3.5 w-3.5" />
-          </span>
-        </button>
-      ))}
-    </>
-  );
+            </button>
+
+            <div className="my-1 border-t border-stone-800/80" />
+
+            {categories.map((cat) => (
+              <button
+                key={cat.key}
+                type="button"
+                onClick={() => {
+                  setActiveCategory(cat.key);
+                  setQuery('');
+                }}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="font-medium">{cat.label}</span>
+                  {cat.activeValue && (
+                    <span className="truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                      {cat.activeValue}
+                    </span>
+                  )}
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5 text-stone-400">
+                  {!cat.activeValue && cat.count > 0 && (
+                    <span className="text-[10px] text-stone-500">{cat.count}</span>
+                  )}
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  };
 
   return (
     <div ref={containerRef} className="relative shrink-0">
@@ -825,84 +1240,88 @@ export function LibraryFilterPopover({
           className="absolute z-40 flex w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl sm:w-80"
         >
           {activeCategory === null ? (
-            /* Level 1: Display, Sort & Filter Menu */
-            <div className="py-1">
-              {display && (
-                <>
-                  <ToolbarDisplaySection
-                    viewMode={display.viewMode}
-                    onViewModeChange={display.onViewModeChange}
-                    cardSizePx={display.cardSizePx}
-                    canShrink={display.canShrink}
-                    canGrow={display.canGrow}
-                    onShrink={display.onShrink}
-                    onGrow={display.onGrow}
-                    itemLabel={display.itemLabel}
-                    groupSeries={display.groupSeries}
-                  />
-                  {(sort || categories.length > 0) && (
-                    <div className="my-1 border-t border-stone-800/80" />
-                  )}
-                </>
-              )}
+            hasViewControls ? (
+              /* Level 1: Display, Sort & Filter Menu */
+              <div className="py-1">
+                {display && (
+                  <>
+                    <ToolbarDisplaySection
+                      viewMode={display.viewMode}
+                      onViewModeChange={display.onViewModeChange}
+                      cardSizePx={display.cardSizePx}
+                      canShrink={display.canShrink}
+                      canGrow={display.canGrow}
+                      onShrink={display.onShrink}
+                      onGrow={display.onGrow}
+                      itemLabel={display.itemLabel}
+                      groupSeries={display.groupSeries}
+                      showMissing={display.showMissing}
+                    />
+                    {(sort || categories.length > 0) && (
+                      <div className="my-1 border-t border-stone-800/80" />
+                    )}
+                  </>
+                )}
 
-              {sort && (
-                <>
+                {sort && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveCategory('sort');
+                        setQuery('');
+                      }}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="font-medium">Sort</span>
+                        {activeSortOption && (
+                          <span className="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                            {sort.direction === 'asc' ? (
+                              <ArrowUp className="h-2.5 w-2.5 shrink-0" />
+                            ) : (
+                              <ArrowDown className="h-2.5 w-2.5 shrink-0" />
+                            )}
+                            <span className="truncate">{activeSortOption.label}</span>
+                          </span>
+                        )}
+                      </span>
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                    </button>
+                    {categories.length > 0 && <div className="my-1 border-t border-stone-800/80" />}
+                  </>
+                )}
+
+                {categories.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveCategory('sort');
+                      setActiveCategory('filters');
                       setQuery('');
+                      setFilterQuery('');
                     }}
                     className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <span className="font-medium">Sort</span>
-                      {activeSortOption && (
-                        <span className="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                          {sort.direction === 'asc' ? (
-                            <ArrowUp className="h-2.5 w-2.5 shrink-0" />
-                          ) : (
-                            <ArrowDown className="h-2.5 w-2.5 shrink-0" />
-                          )}
-                          <span className="truncate">{activeSortOption.label}</span>
+                      <span className="font-medium">Filter</span>
+                      {activeCount > 0 && (
+                        <span className="truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          {singleActiveFilter ? singleActiveFilter.label : `${activeCount} active`}
                         </span>
                       )}
                     </span>
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                    <span className="flex shrink-0 items-center gap-1.5 text-stone-400">
+                      {activeCount === 0 && (
+                        <span className="text-[11px] text-stone-500">All Books</span>
+                      )}
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                    </span>
                   </button>
-                  {categories.length > 0 && <div className="my-1 border-t border-stone-800/80" />}
-                </>
-              )}
-
-              {categories.length > 0 && hasViewControls && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveCategory('filters');
-                    setQuery('');
-                  }}
-                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="font-medium">Filter</span>
-                    {activeCount > 0 && (
-                      <span className="truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                        {singleActiveFilter ? singleActiveFilter.label : `${activeCount} active`}
-                      </span>
-                    )}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1.5 text-stone-400">
-                    {activeCount === 0 && (
-                      <span className="text-[11px] text-stone-500">All Books</span>
-                    )}
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-                  </span>
-                </button>
-              )}
-
-              {categories.length > 0 && !hasViewControls && renderFilterCategoriesList()}
-            </div>
+                )}
+              </div>
+            ) : (
+              categories.length > 0 && renderFilterCategoriesList()
+            )
           ) : (
             /* Level 2 / 3: Sort, Filter categories, or Category Drill-down */
             <>
@@ -918,6 +1337,7 @@ export function LibraryFilterPopover({
                       setActiveCategory('filters');
                     } else {
                       setActiveCategory(null);
+                      setFilterQuery('');
                     }
                     setQuery('');
                   }}
@@ -1027,9 +1447,7 @@ export function LibraryFilterPopover({
                 )}
 
               {/* Filter categories submenu */}
-              {activeCategory === 'filters' && (
-                <div className="py-1">{renderFilterCategoriesList()}</div>
-              )}
+              {activeCategory === 'filters' && renderFilterCategoriesList()}
 
               {/* Options list */}
               {activeCategory === 'sort' && sort && (

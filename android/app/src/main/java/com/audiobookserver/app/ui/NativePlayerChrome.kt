@@ -228,6 +228,49 @@ internal fun shouldShowResumeSnapshot(
     return bitmapWidth == containerWidth && bitmapHeight == containerHeight
 }
 
+internal fun shouldPushPlayerStateToWebView(
+    prev: NativePlayerStateSnapshot?,
+    next: NativePlayerStateSnapshot,
+    elapsedMs: Long,
+    minPositionOnlyIntervalMs: Long = 1000L,
+): Boolean {
+    if (prev == null) return true
+    if (elapsedMs >= minPositionOnlyIntervalMs) return true
+    if (next.progress != null) return true
+    if (kotlin.math.abs(next.currentTime - prev.currentTime) > 1.5) return true
+    if (next.sleepRemainingSec != prev.sleepRemainingSec && next.sleepRemainingSec == 0) return true
+    return prev.bookId != next.bookId ||
+        prev.trackIndex != next.trackIndex ||
+        prev.trackId != next.trackId ||
+        prev.duration != next.duration ||
+        prev.isPlaying != next.isPlaying ||
+        prev.isBuffering != next.isBuffering ||
+        prev.playbackRate != next.playbackRate ||
+        prev.defaultPlaybackRate != next.defaultPlaybackRate ||
+        prev.volumeBoostDb != next.volumeBoostDb ||
+        prev.defaultVolumeBoostDb != next.defaultVolumeBoostDb ||
+        prev.autoNormalizeEnabled != next.autoNormalizeEnabled ||
+        prev.defaultAutoNormalizeEnabled != next.defaultAutoNormalizeEnabled ||
+        prev.drcEnabled != next.drcEnabled ||
+        prev.defaultDrcEnabled != next.defaultDrcEnabled ||
+        prev.bookLoudnessLufs != next.bookLoudnessLufs ||
+        prev.eqPreset != next.eqPreset ||
+        prev.eqBands != next.eqBands ||
+        prev.defaultEqPreset != next.defaultEqPreset ||
+        prev.defaultEqBands != next.defaultEqBands ||
+        prev.sleepTimerKind != next.sleepTimerKind ||
+        prev.sleepDurationSec != next.sleepDurationSec ||
+        prev.rewindSec != next.rewindSec ||
+        prev.forwardSec != next.forwardSec ||
+        prev.longRewindSec != next.longRewindSec ||
+        prev.longForwardSec != next.longForwardSec ||
+        prev.useChapterTrack != next.useChapterTrack ||
+        prev.isPlayingLocal != next.isPlayingLocal ||
+        prev.bookmarkReturnOverallSec != next.bookmarkReturnOverallSec ||
+        prev.bookmarkReturnTitle != next.bookmarkReturnTitle ||
+        prev.playbackError != next.playbackError
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NativeMiniPlayer(

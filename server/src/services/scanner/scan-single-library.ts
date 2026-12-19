@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, resolve } from 'node:path';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
@@ -18,37 +18,25 @@ import {
   tracks,
 } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
-import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
-import {
-  createAbortError,
-  extractAndResizeCover,
-  isAbortError,
-  type ProbeResult,
-} from '../../lib/ffprobe';
+import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshotFromProbe,
   isCachedFileMetadataFresh,
   parseCachedFileMetadataSnapshot,
   serializeCachedFileMetadataSnapshot,
 } from '../../lib/file-metadata-sync';
-import { extractEmbeddedCoverBytes, inspectImageFile } from '../../lib/image-info';
+import { extractEmbeddedCoverBytes } from '../../lib/image-info';
 import { serializeStringListJson } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
 import { resolveCoverPath } from '../../lib/path-safety';
-import {
-  type SerializedBookSummary,
-  serializeBookSummary,
-  toCoverHashToken,
-} from '../../lib/serializers';
+import { type SerializedBookSummary, serializeBookSummary } from '../../lib/serializers';
 import {
   readSidecarMetadataAsync,
   resolveSidecarMetadataPath,
   type SidecarMetadata,
-  syncCachedCoverMtime,
-  writeSidecarCoverFromBytesOrCache,
 } from '../../lib/sidecar';
 import {
   type BookChapterSnapshot,
@@ -67,19 +55,17 @@ import type {
   ScanRecentBookState,
 } from '../events';
 import { getTrackRootDir } from '../libraries';
-import { evaluateBooksOrganizationStatus } from '../organizer';
 import { restoreArchivedUserDataForBook } from '../progress-archive';
 import {
+  type BookRelationsDTO,
   cleanupOrphanedEntities,
   loadBookRelationsMap,
+  loadCanonicalEntityCache,
   resolveCanonicalBookEntities,
   syncBookRelations,
 } from '../relations';
-import {
-  findExternalCover,
-  resolveBookMetadata,
-  resolveEffectiveChaptersForBook,
-} from './metadata-resolver';
+import { refreshBookCover } from './cover-refresh';
+import { resolveBookMetadata, resolveEffectiveChaptersForBook } from './metadata-resolver';
 import { reconcileUnseenTracks } from './reconcile-unseen-tracks';
 import {
   type ActiveScanEntry,
@@ -468,6 +454,14 @@ export async function runScanSingleLibrary(
       if (crossMatch.book.libraryId) {
         crossLibraryBookSourceLib.set(crossMatch.book.id, crossMatch.book.libraryId);
       }
+      if (!existingRelationsMap.has(crossMatch.book.id)) {
+        const crossRel = loadBookRelationsMap(deps.db, [crossMatch.book.id], {
+          includeMediaStats: false,
+        }).get(crossMatch.book.id);
+        if (crossRel) {
+          existingRelationsMap.set(crossMatch.book.id, crossRel);
+        }
+      }
       const hasProg = deps.db
         .select({ bookId: progress.bookId })
         .from(progress)
@@ -483,7 +477,11 @@ export async function runScanSingleLibrary(
     const seenBookIds = new Set<string>();
     const seenTrackIds = new Set<string>();
     const claimedTrackIds = new Set<string>();
-    const existingRelationsMap = loadBookRelationsMap(deps.db);
+    const existingRelationsMap =
+      existingBookIds.length > 0
+        ? loadBookRelationsMap(deps.db, existingBookIds, { includeMediaStats: false })
+        : new Map<string, BookRelationsDTO>();
+    const canonicalEntityCache = loadCanonicalEntityCache(deps.db);
 
     const totalBooks = bookGroups.length;
     const totalTracks = allAudioFiles.length;
@@ -962,101 +960,46 @@ export async function runScanSingleLibrary(
       };
 
       const coverTask = async (): Promise<void> => {
-        const cachedCoverAbsPath = resolveCoverPath(deps.config.coversDir, coverPath);
-        const cachedCoverFile = cachedCoverAbsPath ? Bun.file(cachedCoverAbsPath) : null;
-        const coverFileOnDisk = cachedCoverFile ? await cachedCoverFile.exists() : false;
-
-        const externalCover = findExternalCover(group, group.imagesByDir);
-        let externalCoverIsNewer = false;
-        let externalCoverMtimeMs: number | undefined;
-        if (externalCover) {
-          if (!coverFileOnDisk || !cachedCoverAbsPath) {
-            externalCoverIsNewer = true;
-          } else {
-            try {
-              externalCoverMtimeMs = (await stat(externalCover)).mtimeMs;
-              const cachedMtime = statSync(cachedCoverAbsPath).mtimeMs;
-              if (externalCoverMtimeMs > cachedMtime) {
-                externalCoverIsNewer = true;
+        const embeddedCoverTrackAbsPath =
+          trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover)?.prep.file.absPath ?? null;
+        const result = await refreshBookCover({
+          coversDir: deps.config.coversDir,
+          bookId,
+          group,
+          existingCover: {
+            coverPath,
+            coverMime,
+            coverHash,
+            coverPaletteJson,
+          },
+          embeddedCoverTrackAbsPath,
+          anyProbed,
+          mergedIntoFolderBook,
+          getPreExtractedBytes: (coverSource) =>
+            primaryTrackPayload && coverSource === primaryTrackPayload.prep.file.absPath
+              ? getPrimaryEmbeddedCoverBytes()
+              : Promise.resolve(null),
+          runExtract: (fn) => probeLimiter.run(fn, workerSignal, bookIdx),
+          signal: workerSignal,
+          abortMessage: 'Library scan cancelled',
+          onSidecarWritten: (writtenSidecar) => {
+            if (!group.isSingleFile) {
+              try {
+                dirMtimeByPathKey.set(
+                  pathKey(group.folderId, group.bookRelPath),
+                  Math.trunc(statSync(dirname(writtenSidecar)).mtimeMs)
+                );
+              } catch {
+                // ignore stat error
               }
-            } catch {
-              // ignore stat error
             }
-          }
-        }
-
-        const shouldRefreshCover =
-          !coverFileOnDisk || anyProbed || mergedIntoFolderBook || externalCoverIsNewer;
-
-        if (shouldRefreshCover) {
-          const embeddedTrack = trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover);
-          const coverSource = externalCover ?? embeddedTrack?.prep.file.absPath ?? null;
-
-          if (coverSource) {
-            if (workerSignal.aborted) {
-              throw createAbortError('Library scan cancelled');
-            }
-            const coverFilename = `${bookId}.jpg`;
-            const destPath = join(deps.config.coversDir, coverFilename);
-            const preExtractedBytes =
-              primaryTrackPayload && coverSource === primaryTrackPayload.prep.file.absPath
-                ? await getPrimaryEmbeddedCoverBytes()
-                : null;
-            const ok = await probeLimiter.run(
-              () => extractAndResizeCover(coverSource, destPath, workerSignal, preExtractedBytes),
-              workerSignal,
-              bookIdx
-            );
-            if (ok) {
-              if (externalCover && coverSource === externalCover) {
-                if (externalCoverMtimeMs === undefined) {
-                  externalCoverMtimeMs = (await stat(externalCover).catch(() => null))?.mtimeMs;
-                }
-                syncCachedCoverMtime(destPath, externalCover, externalCoverMtimeMs);
-              } else {
-                const writtenSidecar = writeSidecarCoverFromBytesOrCache({
-                  audiobooksDir: group.folderFullPath,
-                  bookRelativePath: group.bookRelPath,
-                  rawBytes: preExtractedBytes,
-                  cachedCoverPath: destPath,
-                });
-                if (writtenSidecar && !group.isSingleFile) {
-                  try {
-                    dirMtimeByPathKey.set(
-                      pathKey(group.folderId, group.bookRelPath),
-                      statSync(dirname(writtenSidecar)).mtimeMs
-                    );
-                  } catch {
-                    // ignore stat error
-                  }
-                }
-              }
-              invalidateCoverThumbnail(deps.config.coversDir, bookId);
-              const cachedMeta = inspectImageFile(destPath);
-              coverPath = coverFilename;
-              coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
-              coverHash = toCoverHashToken(cachedMeta?.sha256);
-              coverPaletteJson = await extractCoverPaletteJsonFromFile(destPath);
-              coverRefreshed = true;
-            }
-          }
-        } else if (!externalCover && coverFileOnDisk && cachedCoverAbsPath) {
-          const writtenSidecar = writeSidecarCoverFromBytesOrCache({
-            audiobooksDir: group.folderFullPath,
-            bookRelativePath: group.bookRelPath,
-            cachedCoverPath: cachedCoverAbsPath,
-          });
-          if (writtenSidecar && !group.isSingleFile) {
-            try {
-              dirMtimeByPathKey.set(
-                pathKey(group.folderId, group.bookRelPath),
-                statSync(dirname(writtenSidecar)).mtimeMs
-              );
-            } catch {
-              // ignore stat error
-            }
-          }
-        }
+          },
+        });
+        coverPath = result.coverPath;
+        coverMime = result.coverMime;
+        coverHash = result.coverHash;
+        coverPaletteJson = result.coverPaletteJson;
+        coverRefreshed = result.coverRefreshed;
       };
 
       const primaryTrackFileMetaTask = async (): Promise<string | null> => {
@@ -1118,11 +1061,15 @@ export async function runScanSingleLibrary(
         isNewBook,
         usePathFallback,
       });
-      const canonicalEntities = resolveCanonicalBookEntities(deps.db, {
-        authors: resolvedMeta.finalAuthors,
-        narrators: resolvedMeta.finalNarrators,
-        series: resolvedMeta.finalSeriesList,
-      });
+      const canonicalEntities = resolveCanonicalBookEntities(
+        deps.db,
+        {
+          authors: resolvedMeta.finalAuthors,
+          narrators: resolvedMeta.finalNarrators,
+          series: resolvedMeta.finalSeriesList,
+        },
+        canonicalEntityCache
+      );
       const {
         finalTitle,
         finalSubtitle,
@@ -1308,6 +1255,8 @@ export async function runScanSingleLibrary(
         targetBook!.relativePath === group.bookRelPath &&
         targetBook!.scanCacheJson === nextScanCacheJson &&
         targetBook!.fileMetadataJson === fileMetadataJson &&
+        targetBook!.coverHash === coverHash &&
+        targetBook!.coverPaletteJson === coverPaletteJson &&
         trackPayloads.every((tp, idx) => {
           const existing = tp.prep.existingTrack;
           return (
@@ -1425,6 +1374,24 @@ export async function runScanSingleLibrary(
             },
             bookNowIso
           );
+          for (const authorName of finalAuthors) {
+            const key = authorName.toLowerCase();
+            if (!canonicalEntityCache.authors.has(key)) {
+              canonicalEntityCache.authors.set(key, authorName);
+            }
+          }
+          for (const narratorName of finalNarrators) {
+            const key = narratorName.toLowerCase();
+            if (!canonicalEntityCache.narrators.has(key)) {
+              canonicalEntityCache.narrators.set(key, narratorName);
+            }
+          }
+          for (const seriesEntry of finalSeriesList) {
+            const key = seriesEntry.name.toLowerCase();
+            if (!canonicalEntityCache.series.has(key)) {
+              canonicalEntityCache.series.set(key, seriesEntry.name);
+            }
+          }
         }
 
         for (let idx = 0; idx < trackPayloads.length; idx++) {
@@ -1704,15 +1671,12 @@ export async function runScanSingleLibrary(
       if (sidecar !== null) sidecarsRead++;
 
       let flushedBooksThisStep = false;
-      if (deps.events && (isNewBook || anyChanged)) {
+      if (deps.events && deps.events.subscriberCount() > 0 && (isNewBook || anyChanged)) {
         const savedBook = deps.db.select().from(books).where(eq(books.id, bookId)).get();
         if (savedBook) {
           const savedRelMap = loadBookRelationsMap(deps.db, [bookId]);
           const savedRel = savedRelMap.get(bookId);
-          const orgStatusMap = evaluateBooksOrganizationStatus(deps.db, [savedBook], savedRelMap);
-          pendingBooks.push(
-            serializeBookSummary(savedBook, null, savedRel, orgStatusMap.get(bookId) ?? null)
-          );
+          pendingBooks.push(serializeBookSummary(savedBook, null, savedRel, null));
           if (coverRefreshed) {
             pendingCoverRefreshedIds.push(bookId);
           }

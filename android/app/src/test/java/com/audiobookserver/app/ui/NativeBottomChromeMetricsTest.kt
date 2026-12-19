@@ -293,4 +293,42 @@ class NativeBottomChromeMetricsTest {
         assertEquals(0f, hiddenNav.barSurfaceColor.alpha, 0.001f)
         assertEquals(0f, hiddenNav.topBorderColor.alpha, 0.001f)
     }
+
+    @Test
+    fun `throttles position-only WebView player state pushes while pushing state changes immediately`() {
+        val base = com.audiobookserver.app.data.NativePlayerStateSnapshot(
+            bookId = "book-1",
+            trackId = "track-1",
+            currentTime = 10.0,
+            duration = 600.0,
+            isPlaying = true,
+            sleepRemainingSec = 300,
+        )
+        assertTrue(shouldPushPlayerStateToWebView(prev = null, next = base, elapsedMs = 0L))
+
+        val ticked500ms = base.copy(currentTime = 10.5, sleepRemainingSec = 299)
+        assertFalse(shouldPushPlayerStateToWebView(prev = base, next = ticked500ms, elapsedMs = 500L))
+        assertTrue(shouldPushPlayerStateToWebView(prev = base, next = ticked500ms, elapsedMs = 1000L))
+
+        // Immediate push on pause, seek jump, sleep expiry, or explicit progress payload
+        assertTrue(shouldPushPlayerStateToWebView(prev = base, next = base.copy(isPlaying = false), elapsedMs = 100L))
+        assertTrue(shouldPushPlayerStateToWebView(prev = base, next = base.copy(currentTime = 25.0), elapsedMs = 100L))
+        assertTrue(shouldPushPlayerStateToWebView(prev = base, next = base.copy(sleepRemainingSec = 0), elapsedMs = 100L))
+        assertTrue(
+            shouldPushPlayerStateToWebView(
+                prev = base,
+                next = base.copy(
+                    progress = com.audiobookserver.app.data.ProgressDto(
+                        bookId = "book-1",
+                        trackId = "track-1",
+                        positionSec = 10.5,
+                        isFinished = false,
+                        clientUpdatedAt = "2026-12-19T00:00:00Z",
+                        serverUpdatedAt = "2026-12-19T00:00:00Z",
+                    ),
+                ),
+                elapsedMs = 100L,
+            ),
+        )
+    }
 }

@@ -1,4 +1,4 @@
-import { Layers } from 'lucide-react';
+import { BookDashed, Layers } from 'lucide-react';
 import { CardSizeStepper } from './CardSizeStepper';
 import { ViewModeToggle } from './ViewModeToggle';
 
@@ -15,6 +15,10 @@ interface ToolbarDisplaySectionProps {
     enabled: boolean;
     onToggle: () => void;
   };
+  showMissing?: {
+    enabled: boolean;
+    onToggle: () => void;
+  };
 }
 
 export function ToolbarDisplaySection({
@@ -27,6 +31,7 @@ export function ToolbarDisplaySection({
   onGrow,
   itemLabel,
   groupSeries,
+  showMissing,
 }: ToolbarDisplaySectionProps) {
   return (
     <div className="space-y-1.5 px-3 py-1.5">
@@ -72,6 +77,43 @@ export function ToolbarDisplaySection({
             itemLabel={itemLabel}
           />
         </div>
+      )}
+      {showMissing && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showMissing.enabled}
+          aria-label="Show Missing"
+          title={
+            showMissing.enabled
+              ? 'Showing missing books and 0-book tracked series (click to hide)'
+              : 'Hiding missing books and 0-book tracked series (click to show)'
+          }
+          onClick={showMissing.onToggle}
+          className="flex w-full items-center justify-between gap-2 rounded-lg py-1 text-left text-xs text-stone-300 transition hover:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            <BookDashed
+              className={`h-3.5 w-3.5 shrink-0 ${showMissing.enabled ? 'text-amber-400' : 'text-stone-500'}`}
+            />
+            <span className="truncate text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+              Show Missing
+            </span>
+          </span>
+          <span
+            className={`relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full border transition-colors ${
+              showMissing.enabled
+                ? 'border-amber-400/60 bg-amber-500'
+                : 'border-stone-700 bg-stone-800'
+            }`}
+          >
+            <span
+              className={`inline-block h-3 w-3 transform rounded-full transition-transform ${
+                showMissing.enabled ? 'translate-x-4 bg-stone-950' : 'translate-x-0.5 bg-stone-400'
+              }`}
+            />
+          </span>
+        </button>
       )}
     </div>
   );

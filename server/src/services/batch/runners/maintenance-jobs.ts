@@ -11,6 +11,7 @@ import {
 } from '../../backup';
 import type { BatchJobState } from '../../events';
 import type { HardcoverSyncService } from '../../hardcover-sync';
+import { buildItemDetails, formatBatchBytes } from '../result-details';
 import { type BatchJobHost, MAX_RETAINED_INBOX_SCANS } from './host';
 
 export function startHardcoverSync(
@@ -164,12 +165,46 @@ export function startBackupJob(
         done.currentBookTitle = null;
         host.clearJobTelemetry(done);
         done.percent = 100;
+        const backupManifest = result.backup.manifest;
+        const backupDetails = buildItemDetails([
+          {
+            label: 'Archive size',
+            value: formatBatchBytes(result.backup.sizeBytes),
+            mono: true,
+          },
+          backupManifest && {
+            label: 'Database',
+            value: formatBatchBytes(backupManifest.dbSizeBytes),
+            mono: true,
+          },
+          {
+            label: 'Covers',
+            value: result.backup.includeCovers
+              ? backupManifest
+                ? backupManifest.coversSizeBytes != null
+                  ? `${backupManifest.coverCount} (${formatBatchBytes(backupManifest.coversSizeBytes)})`
+                  : String(backupManifest.coverCount)
+                : 'Included'
+              : 'Excluded',
+          },
+          backupManifest && {
+            label: 'Contents',
+            value: `${backupManifest.stats.books} books · ${backupManifest.stats.tracks} tracks · ${backupManifest.stats.users} users`,
+            fullWidth: true,
+          },
+          result.prunedCount > 0 && {
+            label: 'Pruned old',
+            value: String(result.prunedCount),
+          },
+          { label: 'Trigger', value: result.backup.trigger },
+        ]);
         done.results = [
           {
             bookId: result.backup.filename,
             title: result.backup.filename,
             status: 'succeeded',
             message: detailParts.join(' • '),
+            ...(backupDetails ? { details: backupDetails } : {}),
           },
         ];
         done.finishedAt = new Date().toISOString();
@@ -277,12 +312,33 @@ export function startBackupRestoreJob(
         done.currentBookTitle = null;
         host.clearJobTelemetry(done);
         done.percent = 100;
+        const stagedManifest = result.stagedManifest;
+        const restoreDetails = buildItemDetails([
+          {
+            label: 'Safety backup',
+            value: result.safetyBackupFilename,
+            mono: true,
+            fullWidth: true,
+          },
+          stagedManifest && {
+            label: 'Snapshot',
+            value: `${stagedManifest.stats.books} books · ${stagedManifest.stats.tracks} tracks · ${stagedManifest.stats.users} users`,
+            fullWidth: true,
+          },
+          { label: 'Covers', value: String(result.coverCount) },
+          { label: 'Sessions', value: result.clearSessions ? 'Cleared' : 'Preserved' },
+          {
+            label: 'Server restart',
+            value: result.restarting ? 'Restarting automatically' : 'Manual restart required',
+          },
+        ]);
         done.results = [
           {
             bookId: label,
             title: label,
             status: 'succeeded',
             message: `Safety backup: ${result.safetyBackupFilename}`,
+            ...(restoreDetails ? { details: restoreDetails } : {}),
           },
         ];
         done.finishedAt = new Date().toISOString();

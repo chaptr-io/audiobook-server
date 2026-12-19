@@ -182,11 +182,84 @@
     var globalStyle = rawStyle ? JSON.parse(rawStyle) : null;
     var customStyle = parsedCustom && parsedCustom.style && typeof parsedCustom.style === 'object' ? parsedCustom.style : null;
     var mergedStyle = Object.assign({}, globalStyle || {}, customStyle || {});
-    var bMode = mergedStyle.borderStrength === 0 ? 'none' : mergedStyle.borders;
+    if (customStyle && customStyle.borders !== undefined && customStyle.borderStrength === undefined) {
+      delete mergedStyle.borderStrength;
+    }
+    if (customStyle && customStyle.shadows !== undefined && customStyle.shadowStrength === undefined) {
+      delete mergedStyle.shadowStrength;
+    }
+    var rawBMode = mergedStyle.borders !== undefined ? mergedStyle.borders : 'subtle';
+    var bStrength =
+      typeof mergedStyle.borderStrength === 'number'
+        ? mergedStyle.borderStrength
+        : rawBMode === 'none'
+          ? 0
+          : rawBMode === 'subtle'
+            ? 50
+            : 100;
+    var bMode = bStrength <= 0 ? 'none' : rawBMode;
     if (bMode === 'subtle' || bMode === 'minimal' || bMode === 'none') {
       root.dataset.borders = bMode;
     }
-    var sMode = mergedStyle.shadowStrength === 0 ? 'none' : mergedStyle.shadows;
+    if ((bMode === 'default' || bMode === 'subtle') && bStrength !== 100) {
+      root.dataset.borderStrength = 'custom';
+      if (bStrength < 100) {
+        var pct = Math.max(8, Math.min(99, Math.round(bStrength)));
+        var strongPct = Math.min(100, Math.round(pct * 1.15));
+        root.style.setProperty(
+          '--theme-border-override',
+          'color-mix(in oklab, var(--color-stone-800) ' + pct + '%, transparent)'
+        );
+        root.style.setProperty(
+          '--theme-border-override-strong',
+          'color-mix(in oklab, var(--color-stone-700) ' + strongPct + '%, transparent)'
+        );
+      } else {
+        var boostPct = Math.min(60, Math.round((bStrength - 100) * 1.1));
+        root.style.setProperty(
+          '--theme-border-override',
+          'color-mix(in oklab, var(--color-stone-800), var(--color-stone-500) ' + boostPct + '%)'
+        );
+        root.style.setProperty(
+          '--theme-border-override-strong',
+          'color-mix(in oklab, var(--color-stone-700), var(--color-stone-400) ' + boostPct + '%)'
+        );
+      }
+    }
+    var toolbarOverride =
+      mergedStyle.shadowOverrides &&
+      typeof mergedStyle.shadowOverrides === 'object' &&
+      mergedStyle.shadowOverrides.toolbars &&
+      typeof mergedStyle.shadowOverrides.toolbars === 'object'
+        ? mergedStyle.shadowOverrides.toolbars
+        : null;
+    var rawSMode =
+      toolbarOverride && toolbarOverride.shadows !== undefined
+        ? toolbarOverride.shadows
+        : mergedStyle.shadows !== undefined
+          ? mergedStyle.shadows
+          : 'subtle';
+    var sStrength =
+      toolbarOverride && typeof toolbarOverride.shadowStrength === 'number'
+        ? toolbarOverride.shadowStrength
+        : toolbarOverride && toolbarOverride.shadows !== undefined
+          ? rawSMode === 'none'
+            ? 0
+            : rawSMode === 'subtle'
+              ? 45
+              : rawSMode === 'dramatic'
+                ? 165
+                : 100
+          : typeof mergedStyle.shadowStrength === 'number'
+            ? mergedStyle.shadowStrength
+            : rawSMode === 'none'
+              ? 0
+              : rawSMode === 'subtle'
+                ? 45
+                : rawSMode === 'dramatic'
+                  ? 165
+                  : 100;
+    var sMode = sStrength <= 0 ? 'none' : rawSMode;
     if (sMode === 'none' || sMode === 'subtle' || sMode === 'dramatic') {
       root.dataset.shadows = sMode;
     }

@@ -2,15 +2,14 @@ import type {
   AudibleAuthorMissingBook,
   AudibleMissingBook,
   AudibleRegion,
-  AuthorSummary,
   BookSummary,
   CustomSearchLink,
   SeriesSummary,
+  TrackedBookSummary,
 } from '../types/api';
 import { libraryPaths } from './library-routes';
 import {
-  type AuthorMissingBookEntry,
-  buildAuthorMissingBookItems,
+  buildTrackedBookMissingItem,
   getMissingBookUnmonitorKey,
   type MissingSeriesBookItem,
   mergeSeriesBooksWithMissing,
@@ -118,14 +117,6 @@ export interface SeriesMissingReleaseInput {
   missing: MissingSeriesBookItem;
 }
 
-export interface AuthorMissingReleaseInput {
-  authorId: string;
-  authorName: string;
-  authorHref: string;
-  libraryNames?: string[];
-  entry: AuthorMissingBookEntry;
-}
-
 export interface ReleaseWindowApiResponse {
   books: BookSummary[];
   seriesMissing: Array<{
@@ -140,6 +131,7 @@ export interface ReleaseWindowApiResponse {
     libraryIds: string[];
     items: AudibleAuthorMissingBook[];
   }>;
+  trackedBooks?: TrackedBookSummary[];
   libraryNames: Record<string, string>;
 }
 
@@ -185,34 +177,6 @@ export function buildSeriesReleaseInputsFromSeriesList(
   return results;
 }
 
-export function buildAuthorReleaseInputsFromAuthors(
-  authors: readonly AuthorSummary[],
-  options: {
-    libraryId: string | null;
-    customSearchLinks: CustomSearchLink[];
-  }
-): AuthorMissingReleaseInput[] {
-  const { libraryId, customSearchLinks } = options;
-  const paths = libraryPaths(libraryId);
-  const results: AuthorMissingReleaseInput[] = [];
-  for (const author of authors) {
-    if (!author.audibleMissingBooks || author.audibleMissingBooks.length === 0) continue;
-    const items = buildAuthorMissingBookItems(author.audibleMissingBooks, customSearchLinks, {
-      includeUnmonitored: true,
-    });
-    const authorHref = paths.authorDetail(author.id);
-    for (const entry of items) {
-      results.push({
-        authorId: author.id,
-        authorName: author.name,
-        authorHref,
-        entry,
-      });
-    }
-  }
-  return results;
-}
-
 export function buildAllLibrariesReleaseInputs(
   releaseWindow: ReleaseWindowApiResponse,
   options: {
@@ -222,7 +186,6 @@ export function buildAllLibrariesReleaseInputs(
   }
 ): {
   seriesMissing: SeriesMissingReleaseInput[];
-  authorMissing: AuthorMissingReleaseInput[];
 } {
   const { libraryId, audibleRegion, customSearchLinks } = options;
   const seriesMissing: SeriesMissingReleaseInput[] = [];
@@ -258,32 +221,7 @@ export function buildAllLibrariesReleaseInputs(
     }
   }
 
-  const authorMissing: AuthorMissingReleaseInput[] = [];
-  for (const author of releaseWindow.authorMissing) {
-    if (author.items.length === 0) continue;
-    const items = buildAuthorMissingBookItems(author.items, customSearchLinks, {
-      includeUnmonitored: true,
-    });
-    const targetLibraryId =
-      libraryId && author.libraryIds.includes(libraryId)
-        ? libraryId
-        : (author.libraryIds[0] ?? libraryId);
-    const authorHref = libraryPaths(targetLibraryId).authorDetail(author.authorId);
-    const authorLibNames = author.libraryIds
-      .map((id) => releaseWindow.libraryNames[id])
-      .filter((name): name is string => Boolean(name));
-    for (const entry of items) {
-      authorMissing.push({
-        authorId: author.authorId,
-        authorName: author.authorName,
-        authorHref,
-        libraryNames: authorLibNames,
-        entry,
-      });
-    }
-  }
-
-  return { seriesMissing, authorMissing };
+  return { seriesMissing };
 }
 
 export type ReleaseEntry =
@@ -311,6 +249,7 @@ export type ReleaseEntry =
       seriesHref: string | null;
       asin: string | null;
       libraryNames: string[];
+      trackedBookId?: string | null;
       isUnmonitored: boolean;
       missing: MissingSeriesBookItem;
     };
@@ -363,7 +302,9 @@ function normalizeDedupText(value: string | null | undefined): string {
 export interface BuildReleaseWindowOptions {
   books: readonly BookSummary[];
   seriesMissing: readonly SeriesMissingReleaseInput[];
-  authorMissing: readonly AuthorMissingReleaseInput[];
+  trackedBooks?: readonly TrackedBookSummary[];
+  customSearchLinks?: CustomSearchLink[];
+  libraryId?: string | null;
   pastDays: ReleaseWindowDays;
   futureDays: UpcomingReleaseWindowDays;
   sourceFilter?: ReleaseSourceFilter;
@@ -378,7 +319,9 @@ export interface BuildReleaseWindowOptions {
 export function buildReleaseWindowEntries({
   books,
   seriesMissing,
-  authorMissing,
+  trackedBooks = [],
+  customSearchLinks,
+  libraryId = null,
   pastDays,
   futureDays,
   sourceFilter = 'all',
@@ -521,54 +464,47 @@ export function buildReleaseWindowEntries({
       });
     }
 
-    // 3. Author missing / upcoming books
-    for (const item of authorMissing) {
-      const { missing } = item.entry;
-      const normalizedAsin = missing.asin?.trim().toUpperCase() || null;
-      const authorLabel = missing.authorLabel ?? item.authorName;
-      const titleAuthorKey = `${normalizeDedupText(missing.title)}|${normalizeDedupText(authorLabel)}`;
+    // 3. Tracked standalone & single series books
+    for (const tb of trackedBooks) {
+      const normalizedAsin = tb.asin?.trim().toUpperCase() || null;
+      const authorLabel = tb.authors.length > 0 ? tb.authors.join(', ') : null;
+      const titleAuthorKey = `${normalizeDedupText(tb.title)}|${normalizeDedupText(authorLabel)}`;
       if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
       if (titleAuthorKey !== '|' && seenTitleAuthor.has(titleAuthorKey)) continue;
 
       if (normalizedAsin) seenAsins.add(normalizedAsin);
       if (titleAuthorKey !== '|') seenTitleAuthor.add(titleAuthorKey);
 
-      const iso = normalizeReleaseIsoDate(missing.publishedDate);
+      const iso = normalizeReleaseIsoDate(tb.publishedDate);
       if (!iso) continue;
       const daysFromToday = diffDaysFast(iso);
       if (!isInWindow(daysFromToday)) continue;
 
-      if (!matchesFilters(missing.title, authorLabel, item.entry.seriesName)) continue;
+      if (!matchesFilters(tb.title, authorLabel, tb.seriesName)) continue;
 
-      const isUnmonitored = unmonitoredKeys
-        ? unmonitoredKeys.has(getMissingBookUnmonitorKey(missing, null))
-        : Boolean(missing.isUnmonitored);
-
-      if (isUnmonitored) {
-        unmonitoredInWindowCount++;
-        if (!includeUnmonitored) continue;
-      }
+      const missingItem = buildTrackedBookMissingItem(tb, customSearchLinks, todayIso);
+      const targetLibId = tb.libraryId ?? libraryId;
+      const seriesHref = tb.existingSeriesId
+        ? libraryPaths(targetLibId).seriesDetail(tb.existingSeriesId)
+        : null;
+      const tbLibName =
+        tb.libraryId && libraryNamesById ? libraryNamesById[tb.libraryId] : undefined;
 
       pushIfInWindow({
         kind: 'missing',
-        key: `author:${item.authorId}:${item.entry.key}`,
+        key: `tracked-book:${tb.id}`,
         publishedDate: iso,
         daysFromToday,
-        title: missing.title,
+        title: tb.title,
         authorLabel,
-        seriesId: null,
-        seriesName: item.entry.seriesName,
-        seriesHref: item.authorHref,
+        seriesId: tb.existingSeriesId ?? null,
+        seriesName: tb.seriesName ?? null,
+        seriesHref,
         asin: normalizedAsin,
-        libraryNames: item.libraryNames ?? [],
-        isUnmonitored,
-        missing:
-          missing.authorLabel === authorLabel
-            ? missing
-            : {
-                ...missing,
-                authorLabel,
-              },
+        libraryNames: tbLibName ? [tbLibName] : [],
+        trackedBookId: tb.id,
+        isUnmonitored: false,
+        missing: missingItem,
       });
     }
   }

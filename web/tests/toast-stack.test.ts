@@ -6,6 +6,7 @@ import {
 } from '../src/components/batch/batch-toast-utils';
 import {
   formatItemRate,
+  getBatchJobDetailLinkLabel,
   getBatchJobEntityLabel,
   getBatchJobItemHref,
   getBatchJobPrimaryTarget,
@@ -916,6 +917,34 @@ describe('backup batch job toast helpers', () => {
         status: 'succeeded',
       })
     ).toBeNull();
+    expect(
+      getBatchJobItemHref('backup_restore', 'audiobook-backup-20261206-manual.tar.gz')
+    ).toBeNull();
+    expect(getBatchJobEntityLabel('backup_restore')).toBeNull();
+    expect(
+      getBatchJobResultHref('recycle_restore', {
+        bookId: 'recycled-1',
+        importedBookId: 'book-restored-1',
+        status: 'succeeded',
+      })
+    ).toBe('/books/book-restored-1');
+    expect(
+      getBatchJobResultHref('recycle_restore', {
+        bookId: 'recycled-inbox-1',
+        status: 'succeeded',
+      })
+    ).toBeNull();
+    expect(
+      getBatchJobResultHref('recycle_restore', {
+        bookId: 'recycled-1',
+        importedBookId: 'book-restored-1',
+        status: 'failed',
+      })
+    ).toBeNull();
+    expect(getBatchJobDetailLinkLabel('quick_match')).toBe('View Book');
+    expect(getBatchJobDetailLinkLabel('match_authors')).toBe('View Author');
+    expect(getBatchJobDetailLinkLabel('merge_narrators')).toBe('View Narrator');
+    expect(getBatchJobDetailLinkLabel('check_series_audible')).toBe('View Series');
   });
 });
 
@@ -1001,6 +1030,46 @@ describe('isServerBackedBatchJob and mergeBatchJobUpdate polish', () => {
       results: terminalExisting.results.map((r) => ({ ...r })),
     });
     expect(mergeBatchJobUpdate(terminalExisting, terminalClone)).toBe(terminalExisting);
+
+    // Changing item.details must return the incoming snapshot instead of existing
+    const withDetails = makeBatchJob({
+      ...existing,
+      results: [
+        {
+          bookId: 'book-1',
+          importedBookId: 'lib-1',
+          title: 'Book 1',
+          status: 'succeeded',
+          details: [{ label: 'Size', value: '10 MB', mono: true }],
+        },
+      ],
+    });
+    const withUpdatedDetails = makeBatchJob({
+      ...withDetails,
+      results: [
+        {
+          bookId: 'book-1',
+          importedBookId: 'lib-1',
+          title: 'Book 1',
+          status: 'succeeded',
+          details: [{ label: 'Size', value: '12 MB', mono: true }],
+        },
+      ],
+    });
+    const withIdenticalDetails = makeBatchJob({
+      ...withDetails,
+      results: [
+        {
+          bookId: 'book-1',
+          importedBookId: 'lib-1',
+          title: 'Book 1',
+          status: 'succeeded',
+          details: [{ label: 'Size', value: '10 MB', mono: true }],
+        },
+      ],
+    });
+    expect(mergeBatchJobUpdate(withDetails, withIdenticalDetails)).toBe(withDetails);
+    expect(mergeBatchJobUpdate(withDetails, withUpdatedDetails)).toBe(withUpdatedDetails);
   });
 
   it('ignores an out-of-order active snapshot with stage: null when existing already has a live stage', () => {

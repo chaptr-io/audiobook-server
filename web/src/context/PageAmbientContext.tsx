@@ -47,6 +47,8 @@ interface PageAmbientProviderProps {
   children: ReactNode;
 }
 
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
 export function PageAmbientProvider({
   enabled,
   intensity = 100,
@@ -60,21 +62,32 @@ export function PageAmbientProvider({
     palette: null,
   });
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
       return;
     }
     const root = document.documentElement;
     let rafId: number | null = null;
     let lastProgressStr: string | null = null;
+    let lastScrolled: boolean | null = null;
     const apply = () => {
       rafId = null;
       const scrollY = window.scrollY;
       const progress = Math.max(0, Math.min(1, scrollY / STICKY_HEADER_SCROLL_FADE_PX));
       const nextStr = progress.toFixed(3);
-      if (nextStr === lastProgressStr) return;
-      lastProgressStr = nextStr;
-      root.style.setProperty('--ambient-scroll-progress', nextStr);
+      if (nextStr !== lastProgressStr) {
+        lastProgressStr = nextStr;
+        root.style.setProperty('--ambient-scroll-progress', nextStr);
+      }
+      const isScrolled = scrollY > 0;
+      if (isScrolled !== lastScrolled) {
+        lastScrolled = isScrolled;
+        if (isScrolled) {
+          root.dataset.pageScrolled = 'true';
+        } else {
+          delete root.dataset.pageScrolled;
+        }
+      }
     };
     const onScroll = () => {
       if (rafId === null) {
@@ -90,6 +103,7 @@ export function PageAmbientProvider({
         window.cancelAnimationFrame(rafId);
       }
       root.style.removeProperty('--ambient-scroll-progress');
+      delete root.dataset.pageScrolled;
     };
   }, []);
 
@@ -175,8 +189,6 @@ export function usePageAmbientState(): {
     active: enabled && Boolean(coverSrc),
   };
 }
-
-const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 /**
  * Registers the current page's cover image URL (and optional server-precomputed

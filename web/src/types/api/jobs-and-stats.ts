@@ -397,12 +397,21 @@ export interface OrganizeRequestInput {
   bookOverrides?: Record<string, OrganizeBookOverride>;
 }
 
+export interface BatchJobItemDetail {
+  label: string;
+  value: string;
+  mono?: boolean;
+  tone?: 'default' | 'positive' | 'warning' | 'danger';
+  fullWidth?: boolean;
+}
+
 export interface BatchJobItemResult {
   bookId: string;
   importedBookId?: string;
   title: string;
   status: 'succeeded' | 'skipped' | 'failed';
   message?: string;
+  details?: BatchJobItemDetail[];
 }
 
 export interface BatchConvertTelemetry {

@@ -30,6 +30,7 @@ import type {
   CustomSearchLink,
   InboxStagedItem,
   LibrarySummary,
+  SearchLinkLayoutItem,
 } from '../../types/api';
 import { BookExternalLinksMenu } from '../library/BookExternalLinksMenu';
 import { BookFileCardHeader } from '../shared/BookFileCardHeader';
@@ -52,6 +53,7 @@ interface InboxStagedItemCardProps {
   defaultAudibleRegion: AudibleRegion | undefined;
   linksRegionOverride: AudibleRegion | null;
   customSearchLinks: CustomSearchLink[];
+  searchLinksLayout?: SearchLinkLayoutItem[] | null;
   tracksExpanded: boolean;
   seriesEditSession: SeriesEditSession | null;
   previewItemId: string | null;
@@ -88,6 +90,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   defaultAudibleRegion,
   linksRegionOverride,
   customSearchLinks,
+  searchLinksLayout,
   tracksExpanded,
   seriesEditSession,
   previewItemId,
@@ -328,6 +331,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
               region={itemLinksRegion}
               onRegionChange={onLinksRegionChange}
               customSearchLinks={customSearchLinks}
+              searchLinksLayout={searchLinksLayout}
               onCustomSearchLinksChange={onCustomSearchLinksChange}
               align="right"
               size="xs"

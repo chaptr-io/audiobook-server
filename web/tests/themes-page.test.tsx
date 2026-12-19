@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { ChromeStyleControls } from '../src/components/settings/ChromeStyleControls';
+import { ThemeStyleControls } from '../src/components/settings/ThemeStyleControls';
 import { applyChromeStyleDefaults, DEFAULT_THEME_STYLE } from '../src/lib/theme-style';
 import { DEFAULT_VISUAL_THEME } from '../src/lib/themes';
 import { ThemesPage } from '../src/pages/ThemesPage';
@@ -34,6 +35,9 @@ describe('ThemesPage', () => {
     expect(html).toContain('Surface &amp; Style');
     expect(html).toContain('Chrome Style');
     expect(html).toContain('Color Theme');
+    expect(html.indexOf('Appearance Sync')).toBeLessThan(html.indexOf('Color Theme'));
+    expect(html.indexOf('Color Theme')).toBeLessThan(html.indexOf('Surface &amp; Style'));
+    expect(html.indexOf('Surface &amp; Style')).toBeLessThan(html.indexOf('Chrome Style'));
     expect(html).toContain(
       'Cozy charcoal stone with warm amber accents. Theme and style are saved locally on this device; favorites and custom themes sync across your account.'
     );
@@ -68,5 +72,61 @@ describe('ThemesPage', () => {
     expect(classicHiddenHtml).toContain('Classic Translucent');
     expect(classicHiddenHtml).toContain('Classic Solid');
     expect(classicHiddenHtml).toContain('Classic Hidden');
+  });
+
+  it('renders master Shadows card with collapsible Customize per component drawer and Reset state', () => {
+    const defaultHtml = renderToStaticMarkup(
+      <ThemeStyleControls
+        idPrefix="test-default"
+        value={DEFAULT_THEME_STYLE}
+        accentHex="#fbbf24"
+        onChange={() => {}}
+      />
+    );
+    expect(defaultHtml).toContain('Shadows');
+    expect(defaultHtml).toContain('Customize per component');
+    expect(defaultHtml).toContain('Standard');
+    expect(defaultHtml).not.toContain('title="Reset borders to default"');
+    expect(defaultHtml).not.toContain('title="Reset shadows to default"');
+    expect(defaultHtml).not.toContain('customized</span>');
+    expect(defaultHtml).toMatch(/aria-expanded="false"[^>]*>[\s\S]*?Customize per component/);
+    expect(defaultHtml).toMatch(/aria-checked="true"[^>]*>Subtle<\/button>/);
+
+    const customHtml = renderToStaticMarkup(
+      <ThemeStyleControls
+        idPrefix="test-custom"
+        value={{
+          ...DEFAULT_THEME_STYLE,
+          shadowOverrides: {
+            cards: { shadows: 'dramatic', shadowStrength: 165 },
+            modals: { shadowTint: 'accent' },
+          },
+        }}
+        accentHex="#fbbf24"
+        onChange={() => {}}
+      />
+    );
+    expect(customHtml).toContain('title="Reset shadows to default"');
+    expect(customHtml).toContain('>Custom</span>');
+    expect(customHtml).toContain('2 customized');
+
+    const standardHtml = renderToStaticMarkup(
+      <ThemeStyleControls
+        idPrefix="test-standard"
+        value={{
+          ...DEFAULT_THEME_STYLE,
+          borders: 'default',
+          borderStrength: 100,
+          shadows: 'default',
+          shadowStrength: 100,
+          shadowOverrides: {},
+        }}
+        accentHex="#fbbf24"
+        onChange={() => {}}
+      />
+    );
+    expect(standardHtml).toContain('title="Reset borders to default"');
+    expect(standardHtml).toContain('title="Reset shadows to default"');
+    expect(standardHtml).toContain('>Standard</span>');
   });
 });

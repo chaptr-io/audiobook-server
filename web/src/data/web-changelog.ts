@@ -7,6 +7,133 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.49.6',
+    date: '2026-12-19',
+    title: 'Performance & resource optimizations',
+    changes: [
+      'Eliminated scroll-frame sessionStorage thrashing on Android WebView and closed-filter recomputations in Library',
+      'Optimized library scans, batch job persistence, async audio file moves, large JSON compression, and embed job memory',
+    ],
+  },
+  {
+    version: '1.49.5',
+    date: '2026-12-19',
+    title: 'Show total reviews on series avg rating',
+    changes: [
+      'Show the total review count in parentheses after the book count on the series Avg Rating row',
+    ],
+  },
+  {
+    version: '1.49.4',
+    date: '2026-12-19',
+    title: 'Exclude unadded author books from releases',
+    changes: [
+      'Only show missing and upcoming releases from owned series, tracked series, and tracked books in Recently Released and Upcoming Releases',
+    ],
+  },
+  {
+    version: '1.49.3',
+    date: '2026-12-19',
+    title: 'Fix Tasks popup scrolling & scrollbar',
+    changes: [
+      'Fixed task cards squishing instead of scrolling when many tasks pile up in the Tasks popup',
+      'Added a themed thin scrollbar, scroll-edge fade cue, and scroll position preservation during live task updates',
+    ],
+  },
+  {
+    version: '1.49.2',
+    date: '2026-12-19',
+    title: 'Require concrete library for tracked items',
+    changes: [
+      'Removed the All libraries option from Tracked Series and Tracked Book editors so tracked items always belong to a specific library',
+    ],
+  },
+  {
+    version: '1.49.1',
+    date: '2026-12-19',
+    title: 'Fix tracked series library update',
+    changes: [
+      'Update the displayed library, active route, and caches immediately when changing a tracked series library and saving',
+    ],
+  },
+  {
+    version: '1.49.0',
+    date: '2026-12-19',
+    title: 'Auto-detect target library on Add New',
+    changes: [
+      'Added automatic per-item library suggestions on Add New using Audible and Hardcover genres, routing rules, and existing library history',
+      'Added inline per-card library selectors and genre badges so destination libraries are always visible and overridable before tracking',
+    ],
+  },
+  {
+    version: '1.48.0',
+    date: '2026-12-19',
+    title: 'Customizable Search Links & Presets',
+    changes: [
+      'Added a Customize links shortcut to missing and upcoming book search link menus',
+      'Added enable/disable toggles and unified drag/arrow ordering for built-in presets (Audible, Goodreads, The StoryGraph, Hardcover, Amazon) and custom search links in Settings',
+    ],
+  },
+  {
+    version: '1.47.0',
+    date: '2026-12-19',
+    title: 'Expandable Batch Job Item Details',
+    changes: [
+      'Click any completed, skipped, or failed item in background tasks or activity history to expand full unwrapped details, structured per-item stats, and a detail page link',
+      'Multiple items can stay expanded simultaneously across all 28 batch job types, library scans, metadata embeds, downloads, and uploads',
+    ],
+  },
+  {
+    version: '1.46.0',
+    date: '2026-12-19',
+    title: 'Per-Component Shadows',
+    changes: [
+      'Added collapsible per-component shadow controls under Shadows in Surface & Style (Cards, Covers, Modals & dialogs, Menus/popovers/toasts, Player & sheets, and Toolbars & headers), each with independent intensity presets and Shadow tint.',
+    ],
+  },
+  {
+    version: '1.45.2',
+    date: '2026-12-19',
+    title: 'Fix Spurious Scan Updates After Convert',
+    changes: [
+      'Store truncated track mtimeMs during audio conversion so converted books are not flagged as modified on the next scan.',
+      'Skip redundant cover refreshes when cover.jpg is unchanged or extracted cover art matches the existing cached cover hash.',
+    ],
+  },
+  {
+    version: '1.45.1',
+    date: '2026-12-19',
+    title: 'Themes Panel Order',
+    changes: ['Move Color Theme above Surface & Style on the Themes page.'],
+  },
+  {
+    version: '1.45.0',
+    date: '2026-12-19',
+    title: 'Show Missing Books & 0-Book Series in Library',
+    changes: [
+      'Show missing/upcoming books, tracked books, and 0-book tracked series directly on the Library page by default (grouped inside series cards when Group Series is on and inline when off), with a Show Missing toggle in the View menu',
+    ],
+  },
+  {
+    version: '1.44.1',
+    date: '2026-12-19',
+    title: 'Subtle Default Borders & Shadows',
+    changes: [
+      'Default borders and shadows to Subtle across themes and relabel the full-strength preset to Standard.',
+      'Hide the desktop sidebar right divider and top/sticky header borders when Borders is set to None, Minimal, or Subtle.',
+    ],
+  },
+  {
+    version: '1.44.0',
+    date: '2026-12-18',
+    title: 'Add & Track New Books and Series',
+    changes: [
+      "Added *arr-style 'Add new book' and 'Add new series' actions in global search, Search Results, and Library Manage opening a unified Add New page (Books & Series tabs) searching Audible and Hardcover",
+      'Track standalone books or individual books within a series without tracking the whole series; tracked books open in Book Detail (with inline edit, remove, and external search links), merge into matching Series Detail pages, appear in Missing Released Books, Recent & Upcoming Releases, Home release shelves, and Global Search, auto-clear once acquired, and sync across servers',
+      'Tracked 0-book series persist across library scans, populate Missing and Recent & Upcoming releases, appear in Type → Series and Search, participate in scheduled/batch Audible checks, and sync across servers',
+    ],
+  },
+  {
     version: '1.43.6',
     date: '2026-12-18',
     title: 'Cross-version progress mapping',

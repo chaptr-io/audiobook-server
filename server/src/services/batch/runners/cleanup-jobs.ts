@@ -21,6 +21,7 @@ import {
   resolveTrackRootDirFromMap,
 } from '../../libraries';
 import { archiveBooksUserData } from '../../progress-archive';
+import { buildItemDetails, formatBatchBytes } from '../result-details';
 import {
   emptyRecycleBin,
   listRecycledBooks,
@@ -160,11 +161,31 @@ export function startBatchDeleteJob(
                   sortedOtherActiveBookPaths: sortedNonSelectedPaths,
                 }
               );
+              const deleteDetails = buildItemDetails([
+                { label: 'Mode', value: 'Recycle Bin' },
+                res.filesMovedCount > 0 && {
+                  label: 'Files moved',
+                  value: String(res.filesMovedCount),
+                },
+                book.relativePath && {
+                  label: 'Path',
+                  value: book.relativePath,
+                  mono: true,
+                  fullWidth: true,
+                },
+                res.warnings.length > 0 && {
+                  label: 'Warnings',
+                  value: res.warnings.join('; '),
+                  tone: 'warning',
+                  fullWidth: true,
+                },
+              ]);
               itemResult = {
                 bookId: book.id,
                 title: book.title,
                 status: res.trashedCount > 0 ? 'succeeded' : 'skipped',
                 message: res.warnings[0] ?? 'Moved to Recycle Bin',
+                ...(deleteDetails ? { details: deleteDetails } : {}),
               };
             } else {
               const warnings: string[] = [];
@@ -246,6 +267,24 @@ export function startBatchDeleteJob(
               }
               invalidateCoverThumbnail(host.config.coversDir, book.id);
 
+              const deleteDetails = buildItemDetails([
+                {
+                  label: 'Mode',
+                  value: mode === 'delete_files' ? 'Delete files & DB' : 'Database only',
+                },
+                book.relativePath && {
+                  label: 'Path',
+                  value: book.relativePath,
+                  mono: true,
+                  fullWidth: true,
+                },
+                warnings.length > 0 && {
+                  label: 'Warnings',
+                  value: warnings.join('; '),
+                  tone: 'warning',
+                  fullWidth: true,
+                },
+              ]);
               itemResult = {
                 bookId: book.id,
                 title: book.title,
@@ -255,6 +294,7 @@ export function startBatchDeleteJob(
                   (mode === 'delete_files'
                     ? 'Deleted from disk & database'
                     : 'Removed from library'),
+                ...(deleteDetails ? { details: deleteDetails } : {}),
               };
             }
           } catch (err) {
@@ -355,17 +395,46 @@ export function startRecycleRestoreJob(
 
           let itemResult: BatchJobItemResult;
           try {
-            const res = restoreRecycledBooks(
+            const res = await restoreRecycledBooks(
               { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
               [id],
               actor
             );
+            const restoreDetails = buildItemDetails([
+              recycledItem?.source && { label: 'Source', value: recycledItem.source },
+              recycledItem?.libraryName && { label: 'Library', value: recycledItem.libraryName },
+              recycledItem?.versionLabel && { label: 'Version', value: recycledItem.versionLabel },
+              recycledItem?.sizeBytes != null &&
+                recycledItem.sizeBytes > 0 && {
+                  label: 'Size',
+                  value: formatBatchBytes(recycledItem.sizeBytes),
+                  mono: true,
+                },
+              recycledItem?.originalRelativePath && {
+                label: 'Original path',
+                value: recycledItem.originalRelativePath,
+                mono: true,
+                fullWidth: true,
+              },
+              res.warnings.length > 0 && {
+                label: 'Warnings',
+                value: res.warnings.join('; '),
+                tone: 'warning',
+                fullWidth: true,
+              },
+            ]);
             if (res.restoredCount > 0) {
+              const restoredLibraryBookId =
+                recycledItem?.source !== 'inbox'
+                  ? (res.restoredBookIds[0] ?? resolvedBookId)
+                  : undefined;
               itemResult = {
                 bookId: resolvedBookId,
+                ...(restoredLibraryBookId ? { importedBookId: restoredLibraryBookId } : {}),
                 title,
                 status: 'succeeded',
                 message: 'Restored',
+                ...(restoreDetails ? { details: restoreDetails } : {}),
               };
             } else if (res.conflicts.length > 0) {
               itemResult = {
@@ -373,6 +442,7 @@ export function startRecycleRestoreJob(
                 title,
                 status: 'failed',
                 message: res.conflicts[0]!.reason,
+                ...(restoreDetails ? { details: restoreDetails } : {}),
               };
             } else {
               itemResult = {
@@ -380,6 +450,7 @@ export function startRecycleRestoreJob(
                 title,
                 status: 'skipped',
                 message: res.warnings[0] ?? 'Not found in Recycle Bin',
+                ...(restoreDetails ? { details: restoreDetails } : {}),
               };
             }
           } catch (err) {
@@ -453,6 +524,7 @@ export function startRecycleDeleteJob(
           { db: host.db },
           { libraryId: options.libraryId, source: options.source }
         );
+        const itemById = new Map(listed.items.map((item) => [item.id, item]));
         const titleById = new Map(
           listed.items.map((item) => [
             item.id,
@@ -501,11 +573,40 @@ export function startRecycleDeleteJob(
               { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
               [id]
             );
+            const recycled = itemById.get(id);
+            const purgeDetails = buildItemDetails([
+              recycled?.source && { label: 'Source', value: recycled.source },
+              recycled?.libraryName && { label: 'Library', value: recycled.libraryName },
+              recycled?.sizeBytes != null &&
+                recycled.sizeBytes > 0 && {
+                  label: 'Size freed',
+                  value: formatBatchBytes(recycled.sizeBytes),
+                  mono: true,
+                  tone: 'positive',
+                },
+              res.filesDeletedCount > 0 && {
+                label: 'Files deleted',
+                value: String(res.filesDeletedCount),
+              },
+              recycled?.originalRelativePath && {
+                label: 'Original path',
+                value: recycled.originalRelativePath,
+                mono: true,
+                fullWidth: true,
+              },
+              res.warnings.length > 0 && {
+                label: 'Warnings',
+                value: res.warnings.join('; '),
+                tone: 'warning',
+                fullWidth: true,
+              },
+            ]);
             itemResult = {
               bookId: id,
               title,
               status: res.deletedCount > 0 ? 'succeeded' : 'skipped',
               message: res.warnings[0] ?? 'Permanently deleted',
+              ...(purgeDetails ? { details: purgeDetails } : {}),
             };
           } catch (err) {
             itemResult = {
@@ -610,6 +711,23 @@ export function startInboxDeleteJob(
               mode: options.mode,
               actorUserId: options.actorUserId ?? null,
             });
+            const inboxDeleteDetails = buildItemDetails([
+              {
+                label: 'Mode',
+                value: options.mode === 'recycle_bin' ? 'Recycle Bin' : 'Permanent delete',
+              },
+              {
+                label: 'Kind',
+                value: item.sourceKind === 'folder' ? 'Folder' : 'File',
+              },
+              item.author && { label: 'Author', value: item.author },
+              relPath && {
+                label: 'Path',
+                value: relPath,
+                mono: true,
+                fullWidth: true,
+              },
+            ]);
             if (res.deletedPaths.length > 0) {
               deletedPaths.push(...res.deletedPaths);
               itemResult = {
@@ -618,6 +736,7 @@ export function startInboxDeleteJob(
                 status: 'succeeded',
                 message:
                   options.mode === 'recycle_bin' ? 'Moved to Recycle Bin' : 'Deleted from inbox',
+                ...(inboxDeleteDetails ? { details: inboxDeleteDetails } : {}),
               };
             } else {
               itemResult = {
@@ -625,6 +744,7 @@ export function startInboxDeleteJob(
                 title: label,
                 status: 'skipped',
                 message: 'Item not found in inbox',
+                ...(inboxDeleteDetails ? { details: inboxDeleteDetails } : {}),
               };
             }
           } catch (err) {
@@ -722,6 +842,11 @@ export function startPruneMissingJob(host: BatchJobHost, libraryId?: string): Ba
         done.currentBookTitle = null;
         host.clearJobTelemetry(done);
         done.percent = 100;
+        const pruneDetails = buildItemDetails([
+          { label: 'Books purged', value: String(res.booksPruned) },
+          { label: 'Orphaned tracks', value: String(res.tracksPruned) },
+          { label: 'Scope', value: libraryId ?? 'All libraries' },
+        ]);
         done.results = [
           {
             bookId: libraryId ?? 'all',
@@ -730,6 +855,7 @@ export function startPruneMissingJob(host: BatchJobHost, libraryId?: string): Ba
                 ? `Purged ${res.booksPruned} missing ${res.booksPruned === 1 ? 'book' : 'books'}${res.tracksPruned > 0 ? ` and ${res.tracksPruned} orphaned ${res.tracksPruned === 1 ? 'track' : 'tracks'}` : ''}`
                 : 'No missing items to purge',
             status: 'succeeded',
+            ...(pruneDetails ? { details: pruneDetails } : {}),
           },
         ];
         done.finishedAt = new Date().toISOString();

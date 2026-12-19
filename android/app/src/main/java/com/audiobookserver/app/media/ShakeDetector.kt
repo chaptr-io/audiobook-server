@@ -182,17 +182,24 @@ class AndroidShakeDetector(
         logic.setIntensity(intensity)
     }
 
-    fun start() {
+    fun start(timeoutMs: Long = DEFAULT_WAKE_LOCK_TIMEOUT_MS) {
         if (running || accelerometer == null || sensorManager == null) return
         running = true
         logic.reset()
-        runCatching { wakeLock?.acquire(4L * 60L * 60L * 1000L) }
+        val safeTimeoutMs = timeoutMs.coerceIn(MIN_WAKE_LOCK_TIMEOUT_MS, DEFAULT_WAKE_LOCK_TIMEOUT_MS)
+        runCatching { wakeLock?.acquire(safeTimeoutMs) }
         sensorManager.registerListener(
             this,
             accelerometer,
             SensorManager.SENSOR_DELAY_UI,
-            0,
+            SENSOR_BATCH_LATENCY_US,
         )
+    }
+
+    companion object {
+        internal const val MIN_WAKE_LOCK_TIMEOUT_MS = 60_000L
+        internal const val DEFAULT_WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
+        private const val SENSOR_BATCH_LATENCY_US = 100_000
     }
 
     fun stop() {

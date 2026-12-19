@@ -129,6 +129,7 @@ internal fun AudiobookMediaService.switchActiveBookToStreaming(bookId: String) {
     val streamingItems = buildMediaItemsForBook(book, base)
     if (streamingItems.isEmpty()) return
 
+    syncPlayerWakeMode(streamingItems)
     player.setMediaItems(streamingItems, currentIdx, currentPosMs)
     player.prepare()
     if (wasPlaying) {
@@ -149,6 +150,7 @@ internal fun AudiobookMediaService.switchActiveBookToLocal(bookId: String) {
     val localItems = buildMediaItemsForBook(book, app.apiClient.baseUrl())
     if (localItems.isEmpty()) return
 
+    syncPlayerWakeMode(localItems)
     player.setMediaItems(localItems, currentIdx, currentPosMs)
     player.prepare()
     if (wasPlaying) {

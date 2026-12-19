@@ -2,7 +2,6 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   FileText,
   Info,
@@ -12,11 +11,12 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatByteProgress, formatClock, formatTransferRate } from '../../../lib/format';
 import {
   formatItemRate,
+  getBatchJobDetailLinkLabel,
   getBatchJobEntityLabel,
   getBatchJobItemHref,
   getBatchJobPrimaryTarget,
@@ -37,6 +37,7 @@ import {
   JobIcon,
 } from '../batch-toast-utils';
 import { ConvertDiagnosticsGrid, formatConvertCollapsedTelemetry } from './ConvertDiagnosticsPanel';
+import { ExpandableTaskItemRow } from './ExpandableTaskItemRow';
 import {
   computeByteEtaSec,
   computeConvertEtaSec,
@@ -55,6 +56,7 @@ const RESULTS_OVERSCAN = 6;
 const RESULT_ROW_GAP = 4;
 const RESULT_ROW_HEIGHT_COMPACT = 36;
 const RESULT_ROW_HEIGHT_WITH_MESSAGE = 52;
+const EXPANDED_ROW_FALLBACK_HEIGHT = 136;
 const VIRTUALIZE_THRESHOLD = 40;
 const EMPTY_OFFSETS: number[] = [];
 
@@ -91,6 +93,9 @@ interface BatchJobResultRowProps {
   jobKind: BatchJob['kind'];
   entityLabel: string | null;
   libraryId: string | null;
+  isExpanded: boolean;
+  onToggle: (bookId: string) => void;
+  onHeightChange?: (bookId: string, height: number) => void;
   onNavigate?: () => void;
   style?: React.CSSProperties;
 }
@@ -100,10 +105,14 @@ const BatchJobResultRow = memo(function BatchJobResultRow({
   jobKind,
   entityLabel,
   libraryId,
+  isExpanded,
+  onToggle,
+  onHeightChange,
   onNavigate,
   style,
 }: BatchJobResultRowProps) {
   const itemHref = getBatchJobResultHref(jobKind, item, libraryId);
+  const linkLabel = getBatchJobDetailLinkLabel(jobKind);
   const statusLabel =
     item.status === 'succeeded' ? 'Succeeded' : item.status === 'failed' ? 'Failed' : 'Skipped';
   const statusBadgeClass =
@@ -119,70 +128,51 @@ const BatchJobResultRow = memo(function BatchJobResultRow({
         ? 'bg-rose-500/15 text-rose-400'
         : 'bg-stone-800 text-stone-400';
 
-  const rowContent = (
-    <>
-      <span
-        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${iconBadgeClass}`}
-      >
-        {item.status === 'succeeded' ? (
+  const handleToggle = useCallback(() => {
+    onToggle(item.bookId);
+  }, [onToggle, item.bookId]);
+
+  const handleHeightChange = useCallback(
+    (height: number) => {
+      onHeightChange?.(item.bookId, height);
+    },
+    [onHeightChange, item.bookId]
+  );
+
+  return (
+    <ExpandableTaskItemRow
+      icon={
+        item.status === 'succeeded' ? (
           <CheckCircle2 className="h-3 w-3" />
         ) : item.status === 'failed' ? (
           <AlertCircle className="h-3 w-3" />
         ) : (
           <span className="h-1.5 w-1.5 rounded-full bg-current" />
-        )}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate text-xs font-medium text-stone-100 group-hover:text-amber-300">
-            {item.title}
-          </span>
-          {entityLabel && (
-            <span className="shrink-0 rounded bg-stone-800/90 px-1 py-px text-[9px] font-medium text-stone-400">
-              {entityLabel}
-            </span>
-          )}
-          <span
-            className={`shrink-0 rounded px-1 py-px text-[9px] font-medium ${statusBadgeClass}`}
-          >
-            {statusLabel}
-          </span>
-        </div>
-        {item.message && (
-          <p
-            className="mt-0.5 truncate text-[11px] leading-tight text-stone-400"
-            title={item.message}
-          >
-            {item.message}
-          </p>
-        )}
-      </div>
-      {itemHref && (
-        <ChevronRight className="h-3.5 w-3.5 shrink-0 self-center text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
-      )}
-    </>
-  );
-
-  return (
-    <li style={style}>
-      {itemHref ? (
-        <Link
-          to={itemHref}
-          onClick={() => onNavigate?.()}
-          className="group flex h-full items-center gap-2 overflow-hidden rounded-lg border border-stone-800/80 bg-stone-900/60 px-2.5 py-1.5 transition hover:border-amber-500/40 hover:bg-stone-800/70 active:bg-stone-800"
-        >
-          {rowContent}
-        </Link>
-      ) : (
-        <div className="flex h-full items-center gap-2 overflow-hidden rounded-lg border border-stone-800/70 bg-stone-900/40 px-2.5 py-1.5">
-          {rowContent}
-        </div>
-      )}
-    </li>
+        )
+      }
+      iconClassName={iconBadgeClass}
+      title={item.title}
+      entityLabel={entityLabel}
+      statusLabel={statusLabel}
+      statusBadgeClassName={statusBadgeClass}
+      previewText={item.message}
+      message={item.message}
+      messageTone={item.status === 'failed' ? 'danger' : 'default'}
+      details={item.details}
+      href={itemHref}
+      linkLabel={linkLabel}
+      onNavigate={onNavigate}
+      isExpanded={isExpanded}
+      onToggle={handleToggle}
+      onHeightChange={onHeightChange ? handleHeightChange : undefined}
+      compact
+      style={style}
+    />
   );
 });
 
 interface BatchJobResultsListProps {
+  jobId: string;
   items: BatchJobResultItem[];
   jobKind: BatchJob['kind'];
   entityLabel: string | null;
@@ -192,6 +182,7 @@ interface BatchJobResultsListProps {
 }
 
 const BatchJobResultsList = memo(function BatchJobResultsList({
+  jobId,
   items,
   jobKind,
   entityLabel,
@@ -201,6 +192,44 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
 }: BatchJobResultsListProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const shouldVirtualize = items.length > VIRTUALIZE_THRESHOLD;
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({});
+
+  const prevJobIdRef = useRef(jobId);
+  useEffect(() => {
+    if (prevJobIdRef.current === jobId) return;
+    prevJobIdRef.current = jobId;
+    setExpandedIds(new Set());
+    setMeasuredHeights({});
+  }, [jobId]);
+
+  const handleToggleItem = useCallback((bookId: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(bookId)) {
+        next.delete(bookId);
+      } else {
+        next.add(bookId);
+      }
+      return next;
+    });
+    setMeasuredHeights((prev) => {
+      if (!(bookId in prev)) return prev;
+      const next = { ...prev };
+      delete next[bookId];
+      return next;
+    });
+  }, []);
+
+  const handleHeightChange = useCallback((bookId: string, height: number) => {
+    const rounded = Math.ceil(height);
+    if (rounded <= 0) return;
+    setMeasuredHeights((prev) => {
+      const existing = prev[bookId];
+      if (existing !== undefined && Math.abs(existing - rounded) <= 1) return prev;
+      return { ...prev, [bookId]: rounded };
+    });
+  }, []);
 
   const { offsets, totalHeight } = useMemo(() => {
     if (!shouldVirtualize) {
@@ -209,15 +238,18 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
     const nextOffsets = new Array<number>(items.length + 1);
     let y = 0;
     for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
       nextOffsets[i] = y;
-      const rowHeight = items[i]?.message
-        ? RESULT_ROW_HEIGHT_WITH_MESSAGE
-        : RESULT_ROW_HEIGHT_COMPACT;
+      const rowHeight = expandedIds.has(item.bookId)
+        ? (measuredHeights[item.bookId] ?? EXPANDED_ROW_FALLBACK_HEIGHT)
+        : item.message
+          ? RESULT_ROW_HEIGHT_WITH_MESSAGE
+          : RESULT_ROW_HEIGHT_COMPACT;
       y += rowHeight + RESULT_ROW_GAP;
     }
     nextOffsets[items.length] = y;
     return { offsets: nextOffsets, totalHeight: Math.max(0, y - RESULT_ROW_GAP) };
-  }, [items, shouldVirtualize]);
+  }, [items, shouldVirtualize, expandedIds, measuredHeights]);
 
   const [range, setRange] = useState<{ start: number; end: number }>(() =>
     shouldVirtualize
@@ -227,7 +259,7 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
 
   const prevResetKeyRef = useRef(resetKey);
 
-  // Reset scroll position only when the job or active filter changes, not on live progress updates.
+  // Reset scroll position only when the job or active filter changes, not on live progress updates or expansion.
   useEffect(() => {
     if (prevResetKeyRef.current === resetKey) return;
     prevResetKeyRef.current = resetKey;
@@ -235,7 +267,7 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
     if (el) el.scrollTop = 0;
   }, [resetKey]);
 
-  // Keep the virtualized window synced with the current scroll position when items or filter update.
+  // Keep the virtualized window synced with the current scroll position when items, filter, or expanded heights update.
   useEffect(() => {
     if (!shouldVirtualize) return;
     const el = scrollRef.current;
@@ -260,7 +292,7 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
 
   if (!shouldVirtualize) {
     return (
-      <div ref={scrollRef} className="max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5">
+      <div ref={scrollRef} className="thin-scrollbar max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5">
         <ul className="space-y-1">
           {items.map((item) => (
             <BatchJobResultRow
@@ -269,6 +301,8 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
               jobKind={jobKind}
               entityLabel={entityLabel}
               libraryId={libraryId}
+              isExpanded={expandedIds.has(item.bookId)}
+              onToggle={handleToggleItem}
               onNavigate={onNavigate}
             />
           ))}
@@ -285,12 +319,13 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
     <div
       ref={scrollRef}
       onScroll={handleScroll}
-      className="max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5"
+      className="thin-scrollbar max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5"
     >
       <ul className="relative" style={{ height: totalHeight }}>
         {visibleItems.map((item, idx) => {
           const index = start + idx;
           const top = offsets[index] ?? 0;
+          const isRowExpanded = expandedIds.has(item.bookId);
           const height = (offsets[index + 1] ?? top) - top - RESULT_ROW_GAP;
           return (
             <BatchJobResultRow
@@ -299,14 +334,26 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
               jobKind={jobKind}
               entityLabel={entityLabel}
               libraryId={libraryId}
+              isExpanded={isRowExpanded}
+              onToggle={handleToggleItem}
+              onHeightChange={isRowExpanded ? handleHeightChange : undefined}
               onNavigate={onNavigate}
-              style={{
-                position: 'absolute',
-                top,
-                left: 0,
-                right: 0,
-                height,
-              }}
+              style={
+                isRowExpanded
+                  ? {
+                      position: 'absolute',
+                      top,
+                      left: 0,
+                      right: 0,
+                    }
+                  : {
+                      position: 'absolute',
+                      top,
+                      left: 0,
+                      right: 0,
+                      height,
+                    }
+              }
             />
           );
         })}
@@ -1164,6 +1211,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                     </div>
                   )}
                   <BatchJobResultsList
+                    jobId={job.jobId}
                     items={filteredResults}
                     jobKind={job.kind}
                     entityLabel={entityLabel}

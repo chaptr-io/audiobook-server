@@ -234,6 +234,12 @@ export function usePopoverPosition({
 
         // Measure unconstrained natural dimensions (respecting viewport maxWidth)
         const prevScrollTop = panelEl.scrollTop;
+        const savedDescendantScrollTops: Array<[Element, number]> = [];
+        for (const el of panelEl.querySelectorAll('*')) {
+          if (el.scrollTop > 0) {
+            savedDescendantScrollTops.push([el, el.scrollTop]);
+          }
+        }
         panelEl.style.maxWidth = `${maxWidth}px`;
         panelEl.style.maxHeight = 'none';
 
@@ -315,6 +321,9 @@ export function usePopoverPosition({
 
         panelEl.style.maxHeight = `${maxHeight}px`;
         panelEl.scrollTop = prevScrollTop;
+        for (const [el, scrollTop] of savedDescendantScrollTops) {
+          el.scrollTop = scrollTop;
+        }
         const scrollMask = measureScrollMask(panelEl, true);
 
         const nextStyle: CSSProperties = topLayer

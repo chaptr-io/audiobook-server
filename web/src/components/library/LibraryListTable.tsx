@@ -1,20 +1,30 @@
 import {
   ArrowDown,
   ArrowUp,
+  BookDashed,
+  CalendarClock,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  EyeOff,
   Layers,
+  Loader2,
   Minus,
+  Trash2,
 } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { prefetchBookDetail } from '../../lib/book-prefetch';
 import { formatBytes, formatDuration } from '../../lib/format';
-import { type CollapsedSeriesGroup, getSeriesProgressSummary } from '../../lib/library-display';
+import {
+  type CollapsedSeriesGroup,
+  getSeriesProgressSummary,
+  type MissingBookEntry,
+} from '../../lib/library-display';
 import type { libraryPaths } from '../../lib/library-routes';
 import { getBookProgressPct, isBookFinished, isBookInProgress } from '../../lib/progress';
+import { getMissingBookUnmonitorKey, type MissingSeriesBookItem } from '../../lib/series-missing';
 import { getBookPrimarySeries, type LibrarySort, type SortDirection } from '../../lib/sort';
 import { useLongPress } from '../../lib/useLongPress';
 import type { BookSummary } from '../../types/api';
@@ -24,6 +34,7 @@ import { SeriesBookCountBadge, SeriesCoverGrid } from './SeriesCard';
 
 export type LibraryListRow =
   | { kind: 'book'; key: string; book: BookSummary; indented: boolean }
+  | { kind: 'missing'; key: string; entry: MissingBookEntry; indented: boolean }
   | { kind: 'series'; key: string; group: CollapsedSeriesGroup; isExpanded: boolean };
 
 interface LibraryListTableProps {
@@ -49,6 +60,14 @@ interface LibraryListTableProps {
   onToggleSelect: (book: BookSummary, orderedBooks: BookSummary[], shiftKey: boolean) => void;
   onToggleSelectBooks: (books: BookSummary[]) => void;
   onToggleSeriesExpanded: (seriesKey: string) => void;
+  isAdmin?: boolean;
+  togglingKey?: string | null;
+  removingTrackedBookId?: string | null;
+  onToggleUnmonitor?: (
+    item: MissingSeriesBookItem,
+    meta: { seriesId: string | null; seriesName: string | null }
+  ) => void;
+  onRemoveTrackedBook?: (id: string) => void;
 }
 
 function LibraryListBookRow({
@@ -301,6 +320,244 @@ function LibraryListBookRow({
   );
 }
 
+function LibraryListMissingBookRow({
+  entry,
+  sort,
+  checkboxCellClass,
+  indented,
+  isAdmin,
+  togglingKey,
+  removingTrackedBookId,
+  onToggleUnmonitor,
+  onRemoveTrackedBook,
+}: {
+  entry: MissingBookEntry;
+  sort: LibrarySort;
+  checkboxCellClass: string;
+  indented: boolean;
+  isAdmin?: boolean;
+  togglingKey?: string | null;
+  removingTrackedBookId?: string | null;
+  onToggleUnmonitor?: (
+    item: MissingSeriesBookItem,
+    meta: { seriesId: string | null; seriesName: string | null }
+  ) => void;
+  onRemoveTrackedBook?: (id: string) => void;
+}) {
+  const { missing } = entry;
+  const isUpcoming = missing.isUpcoming;
+  const trackedBookId = entry.trackedBookId ?? missing.trackedBookId ?? null;
+  const statusLabel = isUpcoming ? 'Upcoming' : trackedBookId ? 'Tracked' : 'Missing';
+  const unmonitorKey = getMissingBookUnmonitorKey(missing, entry.seriesId);
+  const isTogglingUnmonitor = togglingKey === unmonitorKey;
+  const isRemoving = Boolean(trackedBookId) && removingTrackedBookId === trackedBookId;
+  const internalHref = trackedBookId ? `/tracked-books/${trackedBookId}` : entry.seriesHref;
+
+  const thumbnailContent = missing.coverUrl ? (
+    <img
+      src={missing.coverUrl}
+      alt={missing.title}
+      loading="lazy"
+      decoding="async"
+      className="h-full w-full object-cover opacity-65 saturate-50"
+    />
+  ) : (
+    <div
+      className={`flex h-full w-full items-center justify-center ${
+        isUpcoming ? 'theme-accent-2-text' : 'text-amber-400/75'
+      }`}
+    >
+      {isUpcoming ? <CalendarClock className="h-4 w-4" /> : <BookDashed className="h-4 w-4" />}
+    </div>
+  );
+
+  return (
+    <tr
+      className={`scroll-mt-24 border-b border-stone-800/70 transition last:border-b-0 ${
+        indented ? 'bg-stone-950/50 hover:bg-stone-900/70' : 'bg-stone-950/25 hover:bg-stone-900/60'
+      }`}
+    >
+      {/* Checkbox slot */}
+      <td className={checkboxCellClass} />
+
+      {/* Cover + Title */}
+      <td className={`py-2.5 pr-3 ${indented ? 'pl-6' : 'pl-3.5 sm:pl-2'}`}>
+        <div className="flex min-w-0 items-center gap-3">
+          {internalHref ? (
+            <Link
+              to={internalHref}
+              aria-label={`Open ${missing.title}`}
+              className="relative block h-11 w-11 shrink-0 overflow-hidden rounded border border-dashed border-amber-500/40 bg-stone-950/80 shadow"
+            >
+              {thumbnailContent}
+            </Link>
+          ) : (
+            <a
+              href={missing.audibleUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`View ${missing.title} on Audible`}
+              className="relative block h-11 w-11 shrink-0 overflow-hidden rounded border border-dashed border-amber-500/40 bg-stone-950/80 shadow"
+            >
+              {thumbnailContent}
+            </a>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1.5">
+              {missing.sequence && (
+                <span
+                  className={`shrink-0 rounded-full bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-300/90 ${
+                    indented ? '' : 'lg:hidden'
+                  }`}
+                >
+                  #{missing.sequence}
+                </span>
+              )}
+              {internalHref ? (
+                <Link
+                  to={internalHref}
+                  className="block min-w-0 truncate text-sm font-medium text-stone-200 hover:text-amber-300"
+                >
+                  {missing.title}
+                </Link>
+              ) : (
+                <a
+                  href={missing.audibleUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block min-w-0 truncate text-sm font-medium text-stone-200 hover:text-amber-300"
+                >
+                  {missing.title}
+                </a>
+              )}
+            </div>
+            <div className="mt-0.5 flex min-w-0 items-center gap-x-1.5 text-[11px] text-stone-400">
+              {missing.authorLabel && (
+                <span className="truncate sm:hidden">{missing.authorLabel}</span>
+              )}
+              <span
+                className={
+                  isUpcoming ? 'theme-accent-2-text md:hidden' : 'text-amber-300/90 md:hidden'
+                }
+              >
+                {statusLabel}
+              </span>
+            </div>
+          </div>
+        </div>
+      </td>
+
+      {/* Author */}
+      <td className="hidden max-w-[180px] px-3 py-2.5 text-xs text-stone-300 sm:table-cell">
+        {missing.authorLabel ? (
+          <span className="line-clamp-1">{missing.authorLabel}</span>
+        ) : (
+          <span className="text-stone-600">—</span>
+        )}
+      </td>
+
+      {/* Series */}
+      <td className="hidden max-w-[190px] px-3 py-2.5 text-xs text-stone-400 lg:table-cell">
+        {entry.seriesName ? (
+          <div className="flex items-center gap-1.5">
+            {entry.seriesHref ? (
+              <Link
+                to={entry.seriesHref}
+                className="line-clamp-1 text-amber-400/90 hover:text-amber-300"
+              >
+                {entry.seriesName}
+              </Link>
+            ) : (
+              <span className="line-clamp-1 text-amber-400/90">{entry.seriesName}</span>
+            )}
+            {missing.sequence && (
+              <span className="shrink-0 rounded-full bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
+                #{missing.sequence}
+              </span>
+            )}
+          </div>
+        ) : (
+          <span className="text-stone-600">—</span>
+        )}
+      </td>
+
+      {/* Published Year */}
+      <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-stone-400 xl:table-cell">
+        {missing.publishedYear ?? <span className="text-stone-600">—</span>}
+      </td>
+
+      {/* Size */}
+      <td
+        className={`whitespace-nowrap py-2.5 pl-2 pr-3 text-right text-xs tabular-nums text-stone-600 ${
+          sort === 'size' ? 'table-cell' : 'hidden xl:table-cell'
+        }`}
+      >
+        —
+      </td>
+
+      {/* Length */}
+      <td className="whitespace-nowrap py-2.5 pl-2 pr-3 text-right text-xs tabular-nums text-stone-400">
+        {missing.durationSec && missing.durationSec > 0 ? formatDuration(missing.durationSec) : '—'}
+      </td>
+
+      {/* Status / Actions */}
+      <td className="hidden w-32 py-2.5 pl-3 pr-4 md:table-cell">
+        <div className="flex items-center justify-between gap-1">
+          <span
+            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${
+              isUpcoming
+                ? 'theme-accent-2-pill'
+                : 'border border-amber-500/40 bg-amber-500/10 text-amber-300'
+            }`}
+          >
+            {statusLabel}
+          </span>
+          {isAdmin && trackedBookId && onRemoveTrackedBook ? (
+            <button
+              type="button"
+              disabled={isRemoving}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemoveTrackedBook(trackedBookId);
+              }}
+              aria-label={`Remove tracked book ${missing.title}`}
+              title="Remove tracked book"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-stone-700/70 bg-stone-900/80 text-stone-400 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+            >
+              {isRemoving ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Trash2 className="h-3 w-3" />
+              )}
+            </button>
+          ) : isAdmin && !trackedBookId && onToggleUnmonitor ? (
+            <button
+              type="button"
+              disabled={isTogglingUnmonitor}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleUnmonitor(missing, {
+                  seriesId: entry.seriesId,
+                  seriesName: entry.seriesName,
+                });
+              }}
+              aria-label={`Unmonitor ${missing.title}`}
+              title="Unmonitor this missing book"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-stone-700/70 bg-stone-900/80 text-stone-400 transition hover:border-stone-500 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+            >
+              {isTogglingUnmonitor ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <EyeOff className="h-3 w-3" />
+              )}
+            </button>
+          ) : null}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 function LibraryListSeriesRow({
   entry,
   isExpanded,
@@ -334,9 +591,26 @@ function LibraryListSeriesRow({
 }) {
   const progress = getSeriesProgressSummary(entry.books);
   const targetUrl = entry.seriesId ? paths.seriesDetail(entry.seriesId) : paths.series;
+  const isTrackedEmpty = Boolean(entry.tracked && entry.books.length === 0);
+  const missingItemsCount = entry.missingItems?.length ?? 0;
+  const canExpand = entry.books.length + missingItemsCount > 0;
+
+  const missingSubtitleParts: string[] = [];
+  if (entry.missingCount && entry.missingCount > 0) {
+    missingSubtitleParts.push(`${entry.missingCount} missing`);
+  }
+  if (entry.upcomingCount && entry.upcomingCount > 0) {
+    missingSubtitleParts.push(`${entry.upcomingCount} upcoming`);
+  }
+  const subtitleText = isTrackedEmpty
+    ? ['Tracked · 0 in library', ...missingSubtitleParts].join(' · ')
+    : [
+        `Series · ${entry.books.length === 1 ? '1 book' : `${entry.books.length} books`}`,
+        ...missingSubtitleParts,
+      ].join(' · ');
 
   const longPressHandlers = useLongPress({
-    enabled: !selectionMode,
+    enabled: !selectionMode && !isTrackedEmpty,
     onLongPress: () => onToggleSelectBooks(entry.books),
   });
 
@@ -344,67 +618,75 @@ function LibraryListSeriesRow({
     <tr
       {...longPressHandlers}
       onClick={() => {
-        if (selectionMode) {
+        if (!isTrackedEmpty && selectionMode) {
           onToggleSelectBooks(entry.books);
-        } else {
+        } else if (canExpand) {
           onToggleSeriesExpanded(entry.key);
         }
       }}
-      className={`cursor-pointer scroll-mt-24 select-none border-b border-stone-800/70 transition [-webkit-touch-callout:none] last:border-b-0 ${
+      className={`${canExpand || (!isTrackedEmpty && selectionMode) ? 'cursor-pointer ' : ''}scroll-mt-24 select-none border-b border-stone-800/70 transition [-webkit-touch-callout:none] last:border-b-0 ${
         allSelected ? 'bg-amber-500/10' : 'bg-stone-900/40 hover:bg-stone-900/80'
       }`}
     >
       <td className={checkboxCellClass}>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleSelectBooks(entry.books);
-          }}
-          aria-label={
-            allSelected
-              ? `Deselect all books in ${entry.name}`
-              : `Select all books in ${entry.name}`
-          }
-          className={`flex h-5 w-5 items-center justify-center rounded-md border transition ${
-            allSelected
-              ? 'border-amber-400 bg-amber-400 text-stone-950'
-              : someSelected
-                ? 'border-amber-400 bg-stone-900 text-amber-400'
-                : 'border-stone-700 bg-stone-900 text-transparent hover:border-amber-400'
-          }`}
-        >
-          {someSelected ? (
-            <Minus className="h-3 w-3 stroke-[3]" />
-          ) : (
-            <Check className="h-3 w-3 stroke-[3]" />
-          )}
-        </button>
-      </td>
-      <td className={`py-2.5 pr-3 ${selectionMode ? 'pl-2' : 'pl-2.5 sm:pl-2'}`}>
-        <div className="flex min-w-0 items-center gap-2.5">
+        {isTrackedEmpty ? (
+          <span className="inline-block h-5 w-5" aria-hidden="true" />
+        ) : (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onToggleSeriesExpanded(entry.key);
+              onToggleSelectBooks(entry.books);
             }}
-            aria-expanded={isExpanded}
-            aria-label={isExpanded ? 'Collapse series' : 'Expand series'}
-            className="shrink-0 rounded-md p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+            aria-label={
+              allSelected
+                ? `Deselect all books in ${entry.name}`
+                : `Select all books in ${entry.name}`
+            }
+            className={`flex h-5 w-5 items-center justify-center rounded-md border transition ${
+              allSelected
+                ? 'border-amber-400 bg-amber-400 text-stone-950'
+                : someSelected
+                  ? 'border-amber-400 bg-stone-900 text-amber-400'
+                  : 'border-stone-700 bg-stone-900 text-transparent hover:border-amber-400'
+            }`}
           >
-            {isExpanded ? (
-              <ChevronDown className="h-4 w-4" />
+            {someSelected ? (
+              <Minus className="h-3 w-3 stroke-[3]" />
             ) : (
-              <ChevronRight className="h-4 w-4" />
+              <Check className="h-3 w-3 stroke-[3]" />
             )}
           </button>
+        )}
+      </td>
+      <td className={`py-2.5 pr-3 ${selectionMode ? 'pl-2' : 'pl-2.5 sm:pl-2'}`}>
+        <div className="flex min-w-0 items-center gap-2.5">
+          {canExpand ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSeriesExpanded(entry.key);
+              }}
+              aria-expanded={isExpanded}
+              aria-label={isExpanded ? 'Collapse series' : 'Expand series'}
+              className="shrink-0 rounded-md p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+            >
+              {isExpanded ? (
+                <ChevronDown className="h-4 w-4" />
+              ) : (
+                <ChevronRight className="h-4 w-4" />
+              )}
+            </button>
+          ) : (
+            <span className="h-6 w-6 shrink-0" aria-hidden="true" />
+          )}
           <Link
             to={targetUrl}
             aria-label={`Open ${entry.name} series`}
             onClick={(e) => {
               e.stopPropagation();
-              if (selectionMode || e.shiftKey) {
+              if (!isTrackedEmpty && (selectionMode || e.shiftKey)) {
                 e.preventDefault();
                 onToggleSelectBooks(entry.books);
               }
@@ -412,16 +694,22 @@ function LibraryListSeriesRow({
             className="relative block h-11 w-11 shrink-0 overflow-hidden bg-stone-950 shadow ring-1 ring-amber-500/30 transition hover:ring-amber-400"
           >
             <SeriesCoverGrid
-              books={entry.books}
+              books={entry.coverBooks ?? entry.books}
               coverVersions={coverVersions}
               compact
               priority={priority}
             />
-            <SeriesBookCountBadge
-              count={entry.books.length}
-              size="xs"
-              className="pointer-events-none absolute bottom-0.5 right-0.5"
-            />
+            {isTrackedEmpty ? (
+              <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded-full border border-amber-500/40 bg-stone-950/90 px-1 py-0.2 text-[8px] font-semibold uppercase tracking-wide text-amber-300">
+                T
+              </span>
+            ) : (
+              <SeriesBookCountBadge
+                count={entry.books.length}
+                size="xs"
+                className="pointer-events-none absolute bottom-0.5 right-0.5"
+              />
+            )}
           </Link>
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
@@ -429,7 +717,7 @@ function LibraryListSeriesRow({
                 to={targetUrl}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (selectionMode || e.shiftKey) {
+                  if (!isTrackedEmpty && (selectionMode || e.shiftKey)) {
                     e.preventDefault();
                     onToggleSelectBooks(entry.books);
                   }
@@ -445,9 +733,7 @@ function LibraryListSeriesRow({
                 </span>
               )}
             </div>
-            <p className="mt-0.5 truncate text-[11px] text-stone-400">
-              Series · {entry.books.length === 1 ? '1 book' : `${entry.books.length} books`}
-            </p>
+            <p className="mt-0.5 truncate text-[11px] text-stone-400">{subtitleText}</p>
           </div>
         </div>
       </td>
@@ -455,7 +741,13 @@ function LibraryListSeriesRow({
         <span className="line-clamp-1">{entry.author ?? '—'}</span>
       </td>
       <td className="hidden px-3 py-2.5 lg:table-cell">
-        <SeriesBookCountBadge count={entry.books.length} surface="inline" />
+        {isTrackedEmpty ? (
+          <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+            Tracked
+          </span>
+        ) : (
+          <SeriesBookCountBadge count={entry.books.length} surface="inline" />
+        )}
       </td>
       <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-stone-400 xl:table-cell">
         {entry.minPublishedKey && entry.maxPublishedKey
@@ -475,7 +767,11 @@ function LibraryListSeriesRow({
         {entry.totalDurationSec > 0 ? formatDuration(entry.totalDurationSec) : '—'}
       </td>
       <td className="hidden w-32 py-2.5 pl-3 pr-4 md:table-cell">
-        {progress.isComplete ? (
+        {isTrackedEmpty ? (
+          <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+            Tracked
+          </span>
+        ) : progress.isComplete ? (
           <span className="theme-accent-2-pill inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">
             <CheckCircle2 className="h-3 w-3" />
             Complete
@@ -521,6 +817,11 @@ export function LibraryListTable({
   onToggleSelect,
   onToggleSelectBooks,
   onToggleSeriesExpanded,
+  isAdmin = false,
+  togglingKey = null,
+  removingTrackedBookId = null,
+  onToggleUnmonitor,
+  onRemoveTrackedBook,
 }: LibraryListTableProps) {
   const checkboxCellClass = selectionMode
     ? 'w-10 py-2.5 pl-3 pr-1'
@@ -635,8 +936,26 @@ export function LibraryListTable({
               );
             }
 
+            if (row.kind === 'missing') {
+              return (
+                <LibraryListMissingBookRow
+                  key={row.key}
+                  entry={row.entry}
+                  sort={sort}
+                  checkboxCellClass={checkboxCellClass}
+                  indented={row.indented}
+                  isAdmin={isAdmin}
+                  togglingKey={togglingKey}
+                  removingTrackedBookId={removingTrackedBookId}
+                  onToggleUnmonitor={onToggleUnmonitor}
+                  onRemoveTrackedBook={onRemoveTrackedBook}
+                />
+              );
+            }
+
             const entry = row.group;
-            const allSelected = entry.books.every((b) => selectedIds.has(b.id));
+            const allSelected =
+              entry.books.length > 0 && entry.books.every((b) => selectedIds.has(b.id));
             const someSelected = !allSelected && entry.books.some((b) => selectedIds.has(b.id));
             const isActiveSeries = Boolean(
               activeBookId && entry.books.some((b) => b.id === activeBookId)

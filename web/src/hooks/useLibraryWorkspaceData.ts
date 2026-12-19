@@ -16,6 +16,10 @@ import {
 } from '../lib/home-cache';
 import { readCachedLibraries, writeCachedLibraries } from '../lib/library-cache';
 import {
+  readCachedFullLibrarySnapshot,
+  writeCachedFullLibrarySnapshot,
+} from '../lib/library-snapshot-idb';
+import {
   extractLibraryIdFromPath,
   extractLibrarySection,
   libraryPaths,
@@ -35,6 +39,7 @@ import type {
   Progress,
   ScanProgress,
   SeriesSummary,
+  TrackedBookSummary,
 } from '../types/api';
 
 const ACTIVE_LIBRARY_STORAGE_KEY = 'audiobook_active_library_id';
@@ -148,6 +153,7 @@ export function useLibraryWorkspaceData({
   const [narratorsList, setNarratorsList] = useState<NarratorSummary[]>(
     () => initialBrowseLists?.narrators ?? []
   );
+  const [trackedBooks, setTrackedBooks] = useState<TrackedBookSummary[]>([]);
   const [missingBooks, setMissingBooks] = useState<MissingBookSummary[]>([]);
   const [orphanedMissingTracks, setOrphanedMissingTracks] = useState(0);
   const [booksWithMissingTracks, setBooksWithMissingTracks] = useState<BookWithMissingTracks[]>([]);
@@ -166,6 +172,7 @@ export function useLibraryWorkspaceData({
   const [coverVersions, setCoverVersions] = useState<Record<string, number>>({});
 
   const loadedLibraryIdRef = useRef<string | null>(initialHomeSnapshot?.libraryId ?? null);
+  const hasFullLibraryDataRef = useRef<boolean>(initialHomeSnapshot?.isFullLibrary ?? false);
   const loadLibrariesRequestIdRef = useRef(0);
   const loadAllRequestIdRef = useRef(0);
   const loadAllAbortRef = useRef<AbortController | null>(null);
@@ -296,8 +303,13 @@ export function useLibraryWorkspaceData({
     void loadLibraries();
   }, [loadLibraries]);
 
+  // Only defer loadAll until librariesLoaded resolves when no activeLibraryId is known yet.
+  // Keeping librariesLoaded out of loadAll's deps avoids aborting and restarting an in-flight
+  // initial fetch for an already-known URL/stored library once GET /api/libraries completes.
+  const shouldWaitForLibraries = !librariesLoaded && !activeLibraryId;
+
   const loadAll = useCallback(async () => {
-    if (!librariesLoaded && !activeLibraryId) return;
+    if (shouldWaitForLibraries) return;
 
     loadAllAbortRef.current?.abort();
     const requestId = ++loadAllRequestIdRef.current;
@@ -306,11 +318,13 @@ export function useLibraryWorkspaceData({
       loadAllAbortRef.current = null;
       loadedLibraryIdRef.current = null;
       setLoadedLibraryId(null);
+      hasFullLibraryDataRef.current = false;
       setHasFullLibraryData(false);
       setBooks([]);
       setSeriesList([]);
       setAuthorsList([]);
       setNarratorsList([]);
+      setTrackedBooks([]);
       setMissingBooks([]);
       setOrphanedMissingTracks(0);
       setError(null);
@@ -333,19 +347,46 @@ export function useLibraryWorkspaceData({
         setSeriesList(cached.seriesList);
         loadedLibraryIdRef.current = cached.libraryId;
         setLoadedLibraryId(cached.libraryId);
+        hasFullLibraryDataRef.current = cached.isFullLibrary;
         setHasFullLibraryData(cached.isFullLibrary);
       } else {
         setBooks([]);
         setSeriesList([]);
+        hasFullLibraryDataRef.current = false;
         setHasFullLibraryData(false);
       }
       const cachedBrowse = readCachedBrowseLists(targetLibraryId);
       setAuthorsList(cachedBrowse?.authors ?? []);
       setNarratorsList(cachedBrowse?.narrators ?? []);
+      setTrackedBooks([]);
       setMissingBooks([]);
       setOrphanedMissingTracks(0);
     } else {
       clearApiRouteCache();
+    }
+
+    let networkCompleted = false;
+    if (!hasFullLibraryDataRef.current) {
+      void readCachedFullLibrarySnapshot(targetLibraryId).then((idbSnapshot) => {
+        if (
+          !idbSnapshot ||
+          networkCompleted ||
+          requestId !== loadAllRequestIdRef.current ||
+          controller.signal.aborted
+        ) {
+          return;
+        }
+        setBooks(idbSnapshot.books);
+        setSeriesList(idbSnapshot.seriesList);
+        if (Array.isArray(idbSnapshot.trackedBooks)) {
+          setTrackedBooks(idbSnapshot.trackedBooks);
+        }
+        loadedLibraryIdRef.current = idbSnapshot.libraryId;
+        setLoadedLibraryId(idbSnapshot.libraryId);
+        hasFullLibraryDataRef.current = true;
+        setHasFullLibraryData(true);
+        setLoading(false);
+      });
     }
 
     setError(null);
@@ -423,6 +464,7 @@ export function useLibraryWorkspaceData({
       if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
         return;
       }
+      networkCompleted = true;
       hasOrgStatusRef.current = !isAdmin;
       const isSameLibraryReload = loadedLibraryIdRef.current === targetLibraryId;
       setBooks((prev) =>
@@ -439,12 +481,24 @@ export function useLibraryWorkspaceData({
       setSeriesList(seriesRes.items);
       loadedLibraryIdRef.current = targetLibraryId;
       setLoadedLibraryId(targetLibraryId);
+      hasFullLibraryDataRef.current = true;
       setHasFullLibraryData(true);
       setLoading(false);
       setStartupReady(true);
+      let latestTrackedBooks: TrackedBookSummary[] | undefined;
+      const scheduleFullSnapshot = () => {
+        if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+        void writeCachedFullLibrarySnapshot(
+          targetLibraryId,
+          booksRes.items,
+          seriesRes.items,
+          latestTrackedBooks
+        );
+      };
       const scheduleSnapshot = () => {
         if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
         writeCachedHomeSnapshot(targetLibraryId, booksRes.items, seriesRes.items);
+        scheduleFullSnapshot();
       };
       if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
         window.requestIdleCallback(scheduleSnapshot, { timeout: 1500 });
@@ -459,6 +513,20 @@ export function useLibraryWorkspaceData({
       // (unless already started in parallel for an active /authors or /narrators route).
       if (!prioritizeAuthors) startAuthorsFetch();
       if (!prioritizeNarrators) startNarratorsFetch();
+
+      api
+        .listTrackedBooks(targetLibraryId, controller.signal)
+        .then((trackedRes) => {
+          if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+          latestTrackedBooks = trackedRes.items;
+          setTrackedBooks(trackedRes.items);
+          if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+            window.requestIdleCallback(scheduleFullSnapshot, { timeout: 1500 });
+          } else {
+            setTimeout(scheduleFullSnapshot, 0);
+          }
+        })
+        .catch(() => {});
 
       if (isAdmin) {
         api
@@ -495,7 +563,7 @@ export function useLibraryWorkspaceData({
         setStartupReady(true);
       }
     }
-  }, [activeLibraryId, isAdmin, librariesLoaded]);
+  }, [activeLibraryId, isAdmin, shouldWaitForLibraries]);
 
   loadAllRef.current = loadAll;
 
@@ -825,6 +893,8 @@ export function useLibraryWorkspaceData({
     setAuthorsList,
     narratorsList,
     setNarratorsList,
+    trackedBooks,
+    setTrackedBooks,
     missingBooks,
     orphanedMissingTracks,
     booksWithMissingTracks,

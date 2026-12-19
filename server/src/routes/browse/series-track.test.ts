@@ -1,0 +1,488 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { eq } from 'drizzle-orm';
+import { createTestContext, registerUser, type TestContext } from '../../../tests/helpers/test-app';
+import { books, libraries, series } from '../../db/schema';
+import type { FetchLike } from '../../lib/audible';
+import { cleanupOrphanedEntities, syncBookRelations } from '../../services/relations';
+
+function mockAudibleProductsResponse(products: unknown[]): Response {
+  return new Response(JSON.stringify({ products }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+describe('Tracked Series Discovery & Lifecycle', () => {
+  let ctx: TestContext;
+
+  afterEach(() => {
+    ctx?.cleanup();
+  });
+
+  it('requires admin role for discover and track endpoints', async () => {
+    ctx = createTestContext();
+    await registerUser(ctx.app, 'admin');
+    const regular = await registerUser(ctx.app, 'listener');
+
+    const discRes = await ctx.app.request('/api/series/discover?q=Cradle', {
+      headers: { Authorization: `Bearer ${regular.body.accessToken}` },
+    });
+    expect(discRes.status).toBe(403);
+
+    const trackRes = await ctx.app.request('/api/series/track', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${regular.body.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Cradle' }),
+    });
+    expect(trackRes.status).toBe(403);
+  });
+
+  it('discovers series, tracks 0-book series, respects includeTracked & library scoping, survives cleanup, and graduates when Book 1 is imported', async () => {
+    const fetchFn: FetchLike = async () =>
+      mockAudibleProductsResponse([
+        {
+          asin: 'B08V8B2CGV',
+          title: 'Dungeon Crawler Carl',
+          authors: [{ name: 'Matt Dinniman' }],
+          narrators: [{ name: 'Jeff Hays' }],
+          language: 'english',
+          release_date: '2026-12-01',
+          product_images: { '500': 'https://m.media-amazon.com/images/dcc1.jpg' },
+          series: [{ title: 'Dungeon Crawler Carl', sequence: '1' }],
+        },
+        {
+          asin: 'B09FUT0008',
+          title: 'Dungeon Crawler Carl Book 8',
+          authors: [{ name: 'Matt Dinniman' }],
+          narrators: [{ name: 'Jeff Hays' }],
+          language: 'english',
+          release_date: '2027-06-15',
+          product_images: { '500': 'https://m.media-amazon.com/images/dcc8.jpg' },
+          series: [{ title: 'Dungeon Crawler Carl', sequence: '8' }],
+        },
+      ]);
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+
+    const libAId = '00000000-0000-4000-8000-000000000701';
+    const libBId = '00000000-0000-4000-8000-000000000702';
+    ctx.deps.db
+      .insert(libraries)
+      .values([
+        { id: libAId, name: 'Main Audiobooks', createdAt: now, updatedAt: now },
+        { id: libBId, name: 'Kids', createdAt: now, updatedAt: now },
+      ])
+      .run();
+
+    // 1. Discover series
+    const discRes = await ctx.app.request('/api/series/discover?q=Dungeon%20Crawler%20Carl', {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(discRes.status).toBe(200);
+    const discBody = (await discRes.json()) as {
+      candidates: Array<{
+        name: string;
+        primaryAuthor: string | null;
+        existingSeriesId: string | null;
+        bookCount: number;
+      }>;
+    };
+    expect(discBody.candidates).toHaveLength(1);
+    expect(discBody.candidates[0]!.name).toBe('Dungeon Crawler Carl');
+    expect(discBody.candidates[0]!.primaryAuthor).toBe('Matt Dinniman');
+    expect(discBody.candidates[0]!.existingSeriesId).toBeNull();
+
+    // 2. Track the discovered series in Library A
+    const trackRes = await ctx.app.request('/api/series/track', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${admin.body.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'Dungeon Crawler Carl',
+        authorHint: 'Matt Dinniman',
+        libraryId: libAId,
+        region: 'us',
+      }),
+    });
+    expect(trackRes.status).toBe(201);
+    const trackBody = (await trackRes.json()) as {
+      created: boolean;
+      audibleWarning: string | null;
+      series: {
+        id: string;
+        name: string;
+        tracked: boolean;
+        trackedLibraryId: string | null;
+        trackedAuthorHint: string | null;
+        bookCount: number;
+        audibleMissingCount: number | null;
+        audibleMissingBooks: Array<{ asin: string; title: string }> | null;
+      };
+    };
+    expect(trackBody.created).toBe(true);
+    expect(trackBody.audibleWarning).toBeNull();
+    expect(trackBody.series.tracked).toBe(true);
+    expect(trackBody.series.trackedLibraryId).toBe(libAId);
+    expect(trackBody.series.trackedAuthorHint).toBe('Matt Dinniman');
+    expect(trackBody.series.bookCount).toBe(0);
+    expect(trackBody.series.audibleMissingBooks?.length).toBe(2);
+    const seriesId = trackBody.series.id;
+
+    // 3. Re-discovering now annotates existingSeriesId + existingTracked
+    const discAgainRes = await ctx.app.request('/api/series/discover?q=Dungeon%20Crawler%20Carl', {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    const discAgainBody = (await discAgainRes.json()) as {
+      candidates: Array<{ existingSeriesId: string | null; existingTracked: boolean }>;
+    };
+    expect(discAgainBody.candidates[0]!.existingSeriesId).toBe(seriesId);
+    expect(discAgainBody.candidates[0]!.existingTracked).toBe(true);
+
+    // 4. Orphan cleanup preserves 0-book tracked series
+    cleanupOrphanedEntities(ctx.deps.db);
+    const stillExists = ctx.deps.db.select().from(series).where(eq(series.id, seriesId)).get();
+    expect(stillExists).toBeDefined();
+
+    // 5. GET /api/series omits 0-book tracked series by default (Android Auto safety)
+    const defaultListRes = await ctx.app.request('/api/series', {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    const defaultList = (await defaultListRes.json()) as { items: Array<{ id: string }> };
+    expect(defaultList.items).toHaveLength(0);
+
+    // 6. GET /api/series?includeTracked=true scopes by libraryId
+    const libAListRes = await ctx.app.request(
+      `/api/series?includeTracked=true&libraryId=${libAId}`,
+      {
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      }
+    );
+    const libAList = (await libAListRes.json()) as {
+      items: Array<{ id: string; tracked?: boolean; bookCount: number }>;
+    };
+    expect(libAList.items).toHaveLength(1);
+    expect(libAList.items[0]!.id).toBe(seriesId);
+    expect(libAList.items[0]!.tracked).toBe(true);
+    expect(libAList.items[0]!.bookCount).toBe(0);
+
+    const libBListRes = await ctx.app.request(
+      `/api/series?includeTracked=true&libraryId=${libBId}`,
+      {
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      }
+    );
+    const libBList = (await libBListRes.json()) as { items: Array<{ id: string }> };
+    expect(libBList.items).toHaveLength(0);
+
+    // 7. GET /api/releases/window includes tracked 0-book series releases
+    const relRes = await ctx.app.request(
+      `/api/releases/window?pastDays=180&futureDays=all&libraryId=${libAId}`,
+      { headers: { Authorization: `Bearer ${admin.body.accessToken}` } }
+    );
+    expect(relRes.status).toBe(200);
+    const relBody = (await relRes.json()) as {
+      seriesMissing: Array<{ seriesId: string; items: Array<{ asin: string }> }>;
+    };
+    expect(relBody.seriesMissing.some((s) => s.seriesId === seriesId)).toBe(true);
+
+    // 8. GET /api/search finds the tracked series and its missing books
+    const searchRes = await ctx.app.request(`/api/search?q=Crawler&libraryId=${libAId}`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(searchRes.status).toBe(200);
+    const searchBody = (await searchRes.json()) as {
+      series: Array<{ id: string; tracked?: boolean }>;
+      missingBooks: Array<{ seriesId: string | null }>;
+      upcomingBooks: Array<{ seriesId: string | null }>;
+    };
+    expect(searchBody.series.some((s) => s.id === seriesId && s.tracked)).toBe(true);
+    expect(searchBody.missingBooks.length + searchBody.upcomingBooks.length).toBeGreaterThanOrEqual(
+      1
+    );
+
+    // 9. Importing Book 1 links to the exact same tracked series row and reconciles missing books
+    const book1Id = '00000000-0000-4000-8000-000000000799';
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: book1Id,
+        libraryId: libAId,
+        title: 'Dungeon Crawler Carl',
+        author: 'Matt Dinniman',
+        asin: 'B08V8B2CGV',
+        relativePath: 'dcc-1',
+        durationSec: 48000,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    syncBookRelations(ctx.deps.db, book1Id, {
+      authors: ['Matt Dinniman'],
+      narrators: ['Jeff Hays'],
+      series: [{ name: 'Dungeon Crawler Carl', sequence: '1' }],
+    });
+
+    const graduatedRes = await ctx.app.request(`/api/series/${seriesId}`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(graduatedRes.status).toBe(200);
+    const graduated = (await graduatedRes.json()) as {
+      id: string;
+      bookCount: number;
+      audibleMissingBooks: Array<{ asin: string }> | null;
+    };
+    expect(graduated.bookCount).toBe(1);
+    expect(graduated.audibleMissingBooks?.map((b) => b.asin)).toEqual(['B09FUT0008']);
+  });
+
+  it('queues and executes batch Audible check for 0-book tracked series using trackedAuthorHint', async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn: FetchLike = async (input) => {
+      requestedUrls.push(typeof input === 'string' ? input : input.toString());
+      return mockAudibleProductsResponse([
+        {
+          asin: 'B07CRADLE1',
+          title: 'Unsouled',
+          authors: [{ name: 'Will Wight' }],
+          narrators: [{ name: 'Travis Baldree' }],
+          language: 'english',
+          release_date: '2018-09-25',
+          series: [{ title: 'Cradle', sequence: '1' }],
+        },
+      ]);
+    };
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+
+    const libId = '00000000-0000-4000-8000-000000000801';
+    const seriesId = '00000000-0000-4000-8000-000000000802';
+    ctx.deps.db
+      .insert(libraries)
+      .values({ id: libId, name: 'Sci-Fi', createdAt: now, updatedAt: now })
+      .run();
+    ctx.deps.db
+      .insert(series)
+      .values({
+        id: seriesId,
+        name: 'Cradle',
+        nameLower: 'cradle',
+        tracked: true,
+        trackedLibraryId: libId,
+        trackedAuthorHint: 'Will Wight',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const batchRes = await ctx.app.request('/api/series/batch/check-audible', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${admin.body.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ region: 'us', libraryId: libId }),
+    });
+    expect(batchRes.status).toBe(202);
+    const job = (await batchRes.json()) as { id: string };
+
+    // Poll briefly until the in-memory batch job settles
+    for (let i = 0; i < 40; i++) {
+      const current = ctx.deps.batchJobs.getJob(job.id);
+      if (current && (current.status === 'completed' || current.status === 'failed')) {
+        expect(current.status).toBe('completed');
+        expect(current.succeededCount).toBe(1);
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    expect(requestedUrls.some((u) => u.includes('Will+Wight'))).toBe(true);
+    const updated = ctx.deps.db.select().from(series).where(eq(series.id, seriesId)).get();
+    expect(updated?.audibleCheckedAt).toBeTruthy();
+    expect(updated?.audibleMissingCount).toBe(1);
+  });
+
+  it('returns aggregated genres, tags, and library suggestions from /api/series/discover', async () => {
+    const fetchFn: FetchLike = async () =>
+      mockAudibleProductsResponse([
+        {
+          asin: 'B0SCIFI101',
+          title: 'Orbit One',
+          authors: [{ name: 'Nova Author' }],
+          language: 'english',
+          release_date: '2025-01-01',
+          series: [{ title: 'Orbit Saga', sequence: '1' }],
+          category_ladders: [
+            {
+              ladder: [{ name: 'Science Fiction & Fantasy' }, { name: 'Science Fiction' }],
+            },
+          ],
+        },
+        {
+          asin: 'B0SCIFI102',
+          title: 'Orbit Two',
+          authors: [{ name: 'Nova Author' }],
+          language: 'english',
+          release_date: '2026-01-01',
+          series: [{ title: 'Orbit Saga', sequence: '2' }],
+          category_ladders: [
+            {
+              ladder: [
+                { name: 'Science Fiction & Fantasy' },
+                { name: 'Science Fiction' },
+                { name: 'Space Opera' },
+              ],
+            },
+          ],
+        },
+      ]);
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+
+    const scifiLibId = '00000000-0000-4000-8000-000000000911';
+    const litrpgLibId = '00000000-0000-4000-8000-000000000912';
+    ctx.deps.db
+      .insert(libraries)
+      .values([
+        { id: scifiLibId, name: 'scifi', displayOrder: 0, createdAt: now, updatedAt: now },
+        { id: litrpgLibId, name: 'litrpg', displayOrder: 1, createdAt: now, updatedAt: now },
+      ])
+      .run();
+
+    const discRes = await ctx.app.request('/api/series/discover?q=Orbit', {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(discRes.status).toBe(200);
+    const body = (await discRes.json()) as {
+      candidates: Array<{
+        name: string;
+        genres: string[];
+        tags: string[];
+        suggestedLibraryId: string | null;
+        suggestionReason: string | null;
+        suggestionMatchType: string | null;
+      }>;
+    };
+    expect(body.candidates).toHaveLength(1);
+    const cand = body.candidates[0]!;
+    expect(cand.genres).toEqual(['Science Fiction & Fantasy']);
+    expect(cand.tags).toEqual(['Science Fiction', 'Space Opera']);
+    expect(cand.suggestedLibraryId).toBe(scifiLibId);
+    expect(cand.suggestionMatchType).toBe('genre');
+    expect(cand.suggestionReason).toContain('scifi');
+  });
+
+  it('updates trackedLibraryId via PATCH /api/series/:id, moves series across library scopes, supports null, and rejects missing libraries', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+
+    const libAId = '00000000-0000-4000-8000-000000000951';
+    const libBId = '00000000-0000-4000-8000-000000000952';
+    const missingLibId = '00000000-0000-4000-8000-000000000999';
+    const seriesId = '00000000-0000-4000-8000-000000000953';
+
+    ctx.deps.db
+      .insert(libraries)
+      .values([
+        { id: libAId, name: 'litrpg', displayOrder: 0, createdAt: now, updatedAt: now },
+        { id: libBId, name: 'scifi', displayOrder: 1, createdAt: now, updatedAt: now },
+      ])
+      .run();
+
+    ctx.deps.db
+      .insert(series)
+      .values({
+        id: seriesId,
+        name: 'Love, Death + Robots',
+        nameLower: 'love, death + robots',
+        tracked: true,
+        trackedLibraryId: libAId,
+        trackedAuthorHint: 'John Scalzi',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // 1. Reassign from libAId -> libBId
+    const patchRes = await ctx.app.request(`/api/series/${seriesId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ trackedLibraryId: libBId }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patchBody = (await patchRes.json()) as { trackedLibraryId: string | null };
+    expect(patchBody.trackedLibraryId).toBe(libBId);
+
+    const rowAfterMove = ctx.deps.db.select().from(series).where(eq(series.id, seriesId)).get();
+    expect(rowAfterMove?.trackedLibraryId).toBe(libBId);
+
+    const listARes = await ctx.app.request(`/api/series?libraryId=${libAId}&includeTracked=true`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(listARes.status).toBe(200);
+    const listA = (await listARes.json()) as { items: Array<{ id: string }> };
+    expect(listA.items.some((s) => s.id === seriesId)).toBe(false);
+
+    const listBRes = await ctx.app.request(`/api/series?libraryId=${libBId}&includeTracked=true`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(listBRes.status).toBe(200);
+    const listB = (await listBRes.json()) as {
+      items: Array<{ id: string; trackedLibraryId: string | null }>;
+    };
+    expect(listB.items.some((s) => s.id === seriesId && s.trackedLibraryId === libBId)).toBe(true);
+
+    // 2. Clear trackedLibraryId -> null (All libraries for admin)
+    const clearRes = await ctx.app.request(`/api/series/${seriesId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ trackedLibraryId: null }),
+    });
+    expect(clearRes.status).toBe(200);
+    const clearBody = (await clearRes.json()) as { trackedLibraryId: string | null };
+    expect(clearBody.trackedLibraryId).toBeNull();
+
+    const [bothARes, bothBRes] = await Promise.all([
+      ctx.app.request(`/api/series?libraryId=${libAId}&includeTracked=true`, {
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      }),
+      ctx.app.request(`/api/series?libraryId=${libBId}&includeTracked=true`, {
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      }),
+    ]);
+    const bothA = (await bothARes.json()) as { items: Array<{ id: string }> };
+    const bothB = (await bothBRes.json()) as { items: Array<{ id: string }> };
+    expect(bothA.items.some((s) => s.id === seriesId)).toBe(true);
+    expect(bothB.items.some((s) => s.id === seriesId)).toBe(true);
+
+    // 3. Reject non-existent library UUID with 404
+    const missingLibRes = await ctx.app.request(`/api/series/${seriesId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ trackedLibraryId: missingLibId }),
+    });
+    expect(missingLibRes.status).toBe(404);
+    const missingLibBody = (await missingLibRes.json()) as { error: string };
+    expect(missingLibBody.error).toBe('Library not found');
+  });
+});

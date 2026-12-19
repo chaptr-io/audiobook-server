@@ -10,6 +10,7 @@ import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -27,6 +28,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -317,10 +319,15 @@ class MainActivity : ComponentActivity() {
         val themeId by app.serverConfigStore.visualThemeIdFlow.collectAsState()
         val customThemeJson by app.serverConfigStore.customVisualThemeJsonFlow.collectAsState()
         val themeStyleJson by app.serverConfigStore.visualThemeStyleJsonFlow.collectAsState()
-        val theme = VisualThemes.resolve(themeId, customThemeJson, themeStyleJson)
+        val theme = remember(themeId, customThemeJson, themeStyleJson) {
+            VisualThemes.resolve(themeId, customThemeJson, themeStyleJson)
+        }
+        val colorScheme = remember(theme) {
+            theme.toMaterialColorScheme()
+        }
         CompositionLocalProvider(LocalVisualTheme provides theme) {
             MaterialTheme(
-                colorScheme = theme.toMaterialColorScheme(),
+                colorScheme = colorScheme,
                 content = content,
             )
         }
@@ -897,7 +904,20 @@ class MainActivity : ComponentActivity() {
                     val effectiveSnapshot = if (preserveTransient) nativeChromeState.playerSnapshot else snapshot
                     if (isWebViewVisible()) {
                         pendingWebViewStatePush = null
-                        jsBridge.pushState(effectiveSnapshot)
+                        val nowElapsedMs = SystemClock.elapsedRealtime()
+                        if (
+                            shouldPushPlayerStateToWebView(
+                                prev = lastWebViewPushedSnapshot,
+                                next = effectiveSnapshot,
+                                elapsedMs = nowElapsedMs - lastWebViewStatePushElapsedMs,
+                            )
+                        ) {
+                            lastWebViewPushedSnapshot = effectiveSnapshot
+                            lastWebViewStatePushElapsedMs = nowElapsedMs
+                            jsBridge.pushState(effectiveSnapshot)
+                        } else {
+                            pendingWebViewStatePush = effectiveSnapshot
+                        }
                     } else {
                         pendingWebViewStatePush = effectiveSnapshot
                     }
@@ -961,6 +981,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private var pendingWebViewStatePush: NativePlayerStateSnapshot? = null
+    internal var lastWebViewPushedSnapshot: NativePlayerStateSnapshot? = null
+    internal var lastWebViewStatePushElapsedMs: Long = 0L
 
     private fun isWebViewVisible(): Boolean = !nativeChromeState.playerExpanded && !showOfflineLibrary
 
@@ -968,6 +990,8 @@ class MainActivity : ComponentActivity() {
         val pending = pendingWebViewStatePush ?: return
         if (isWebViewVisible()) {
             pendingWebViewStatePush = null
+            lastWebViewPushedSnapshot = pending
+            lastWebViewStatePushElapsedMs = SystemClock.elapsedRealtime()
             jsBridge.pushState(pending)
         }
     }
@@ -1785,6 +1809,16 @@ class MainActivity : ComponentActivity() {
         apkUpdateController.pendingInstallApkUri?.let { outState.putString(STATE_PENDING_INSTALL_APK_URI, it) }
         outState.putBoolean(STATE_OFFLINE_PLAYER_EXPANDED, offlinePlayerExpanded)
         outState.putBoolean(STATE_PLAYER_EXPANDED, nativeChromeState.playerExpanded)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        ) {
+            clearResumeSnapshot()
+        }
     }
 
     override fun onDestroy() {

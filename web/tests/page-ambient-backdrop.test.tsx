@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { PageAmbientBackdropView } from '../src/components/layout/PageAmbientBackdrop';
 import { Sidebar } from '../src/components/layout/Sidebar';
+import { PageAmbientProvider } from '../src/context/PageAmbientContext';
+import { setupDomEnvironment } from './helpers/dom-setup';
 
 describe('PageAmbientBackdropView', () => {
   it('renders full-bleed overlapping washes without narrow desktop max-w caps', () => {
@@ -27,6 +29,12 @@ describe('PageAmbientBackdropView', () => {
     // Vertical scaling via scaleY keeps horizontal full-bleed intact when size < 100%.
     expect(html).toContain('transform:translateY(40px) scaleY(0.75)');
     expect(html).not.toContain('scale(0.75)');
+
+    // Accent wash centers via left-[10%] without an unnecessary transform.
+    const accentMatch = html.match(/data-testid="page-ambient-wash-accent"[^>]*>/);
+    expect(accentMatch).not.toBeNull();
+    expect(accentMatch![0]).toContain('left-[10%]');
+    expect(accentMatch![0]).not.toContain('-translate-x-1/2');
 
     // Uses a theme-bg bottom fade overlay without forcing a GPU-tiled layer, opacity transition,
     // or CSS mask-image (prevents Chromium/WebView partial-damage tile tearing during nav clicks).
@@ -84,6 +92,93 @@ describe('PageAmbientBackdropView', () => {
     expect(html).toContain('rgba(30, 75, 115, 0.46)');
     expect(html).toContain('rgba(64, 132, 185, 0.34)');
     expect(html).not.toContain('transition-opacity');
+  });
+});
+
+describe('PageAmbientProvider data-page-scrolled', () => {
+  it('sets data-page-scrolled on html only when window.scrollY > 0 and cleans up on unmount', async () => {
+    const dom = setupDomEnvironment();
+    const { act, cleanup, render } = await import('@testing-library/react');
+    const rafQueue = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    const origRaf = dom.window.requestAnimationFrame;
+    const origCaf = dom.window.cancelAnimationFrame;
+
+    dom.window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      rafQueue.set(id, cb);
+      return id;
+    }) as typeof window.requestAnimationFrame;
+    dom.window.cancelAnimationFrame = ((id: number) => {
+      rafQueue.delete(id);
+    }) as typeof window.cancelAnimationFrame;
+
+    const flushRaf = () => {
+      const entries = Array.from(rafQueue.entries());
+      rafQueue.clear();
+      for (const [, cb] of entries) {
+        cb(0);
+      }
+    };
+
+    try {
+      Object.defineProperty(dom.window, 'scrollY', {
+        configurable: true,
+        writable: true,
+        value: 0,
+      });
+
+      const { unmount } = render(
+        <PageAmbientProvider enabled={true}>
+          <div>Content</div>
+        </PageAmbientProvider>
+      );
+
+      expect(dom.window.document.documentElement.dataset.pageScrolled).toBeUndefined();
+
+      await act(async () => {
+        Object.defineProperty(dom.window, 'scrollY', {
+          configurable: true,
+          writable: true,
+          value: 42,
+        });
+        dom.window.dispatchEvent(new dom.window.Event('scroll'));
+        flushRaf();
+      });
+
+      expect(dom.window.document.documentElement.dataset.pageScrolled).toBe('true');
+
+      await act(async () => {
+        Object.defineProperty(dom.window, 'scrollY', {
+          configurable: true,
+          writable: true,
+          value: 0,
+        });
+        dom.window.dispatchEvent(new dom.window.Event('scroll'));
+        flushRaf();
+      });
+
+      expect(dom.window.document.documentElement.dataset.pageScrolled).toBeUndefined();
+
+      await act(async () => {
+        Object.defineProperty(dom.window, 'scrollY', {
+          configurable: true,
+          writable: true,
+          value: 20,
+        });
+        dom.window.dispatchEvent(new dom.window.Event('scroll'));
+        flushRaf();
+      });
+
+      expect(dom.window.document.documentElement.dataset.pageScrolled).toBe('true');
+      unmount();
+      expect(dom.window.document.documentElement.dataset.pageScrolled).toBeUndefined();
+    } finally {
+      cleanup();
+      dom.window.requestAnimationFrame = origRaf;
+      dom.window.cancelAnimationFrame = origCaf;
+      dom.cleanup();
+    }
   });
 });
 

@@ -1,6 +1,6 @@
-import type { BatchJobItemResult, BatchJobKind } from '../types/api';
+import type { BatchJobItemDetail, BatchJobItemResult, BatchJobKind } from '../types/api';
 import type { ActivityLogEntry } from './api/activity';
-import { getBatchJobResultHref } from './toast-stack';
+import { getBatchJobDetailLinkLabel, getBatchJobResultHref } from './toast-stack';
 
 export interface HistoryJobResultItem {
   bookId?: string;
@@ -8,6 +8,22 @@ export interface HistoryJobResultItem {
   title?: string;
   status?: string;
   message?: string;
+  details?: BatchJobItemDetail[];
+}
+
+function resolveHistoryJobKind(
+  entry: Pick<ActivityLogEntry, 'action' | 'details'>
+): BatchJobKind | null {
+  const detailsKind = typeof entry.details?.kind === 'string' ? entry.details.kind : null;
+  const actionKind = entry.action.startsWith('batch_') ? entry.action.slice('batch_'.length) : null;
+  return (detailsKind ?? actionKind) as BatchJobKind | null;
+}
+
+export function getHistoryJobResultLinkLabel(
+  entry: Pick<ActivityLogEntry, 'action' | 'details'>
+): string {
+  const kind = resolveHistoryJobKind(entry);
+  return kind ? getBatchJobDetailLinkLabel(kind) : 'View Book';
 }
 
 export function getHistoryEntryTargetHref(
@@ -28,9 +44,7 @@ export function getHistoryJobResultHref(
   entry: Pick<ActivityLogEntry, 'action' | 'details'>,
   item: HistoryJobResultItem
 ): string | null {
-  const detailsKind = typeof entry.details?.kind === 'string' ? entry.details.kind : null;
-  const actionKind = entry.action.startsWith('batch_') ? entry.action.slice('batch_'.length) : null;
-  const kind = (detailsKind ?? actionKind) as BatchJobKind | null;
+  const kind = resolveHistoryJobKind(entry);
 
   if (kind) {
     return getBatchJobResultHref(kind, {

@@ -149,7 +149,7 @@ export function PageAmbientBackdropView({
             {/* Accent wash — softer center-top highlight for depth */}
             <div
               data-testid="page-ambient-wash-accent"
-              className="absolute left-1/2 -top-[22%] h-[420px] w-[80%] -translate-x-1/2 rounded-full"
+              className="absolute left-[10%] -top-[22%] h-[420px] w-[80%] rounded-full"
               style={{
                 background: palette
                   ? `radial-gradient(ellipse closest-side at center, ${toRgbaCss(palette.accent, clampAlpha(0.34 * intensityScale))} 0%, ${toRgbaCss(palette.accent, clampAlpha(0.12 * intensityScale))} 65%, transparent 100%)`

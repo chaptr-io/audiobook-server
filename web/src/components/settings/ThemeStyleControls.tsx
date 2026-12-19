@@ -1,12 +1,17 @@
-import { Info, RotateCcw } from 'lucide-react';
+import { ChevronDown, Info, RotateCcw } from 'lucide-react';
 import { type CSSProperties, useEffect, useState } from 'react';
 import {
   BORDER_PRESET_STRENGTH,
   type BorderStylePreset,
   type ChameleonMode,
   DEFAULT_THEME_STYLE,
+  pruneShadowOverrides,
   type RadiusStylePreset,
+  resolveComponentShadow,
+  SHADOW_COMPONENT_KEYS,
   SHADOW_PRESET_STRENGTH,
+  type ShadowComponentKey,
+  type ShadowComponentOverrides,
   type ShadowStylePreset,
   type ShadowTintMode,
   type SurfaceEffectPreset,
@@ -43,14 +48,14 @@ export interface ThemeStyleControlsProps {
 const BORDER_OPTIONS: ReadonlyArray<{ id: BorderStylePreset; label: string; hint: string }> = [
   { id: 'none', label: 'None', hint: 'Hide all neutral borders' },
   { id: 'minimal', label: 'Minimal', hint: 'Hide card borders, keep inputs & modals' },
-  { id: 'subtle', label: 'Subtle', hint: 'Softer, lower-contrast borders' },
-  { id: 'default', label: 'Default', hint: 'Standard theme borders' },
+  { id: 'subtle', label: 'Subtle', hint: 'Softer, lower-contrast borders (default)' },
+  { id: 'default', label: 'Standard', hint: 'Full-contrast theme borders' },
 ];
 
 const SHADOW_OPTIONS: ReadonlyArray<{ id: ShadowStylePreset; label: string }> = [
   { id: 'none', label: 'None' },
   { id: 'subtle', label: 'Subtle' },
-  { id: 'default', label: 'Default' },
+  { id: 'default', label: 'Standard' },
   { id: 'dramatic', label: 'Dramatic' },
 ];
 
@@ -132,48 +137,64 @@ function buildRangeTrackStyle(value: number, min: number, max: number): CSSPrope
   };
 }
 
-export function ThemeStyleControls({
-  idPrefix,
-  value,
+const SHADOW_COMPONENT_DEFS: ReadonlyArray<{
+  key: ShadowComponentKey;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'cards', label: 'Cards', hint: 'Book, series, author & narrator cards' },
+  { key: 'covers', label: 'Covers', hint: 'Detail, hero & player cover art' },
+  { key: 'modals', label: 'Modals & dialogs', hint: 'Dialog & confirmation panels' },
+  {
+    key: 'popovers',
+    label: 'Menus, popovers & toasts',
+    hint: 'Dropdowns, search, filters & toasts',
+  },
+  { key: 'sheets', label: 'Player & sheets', hint: 'Player bar, mini-player & bottom sheets' },
+  { key: 'toolbars', label: 'Toolbars & headers', hint: 'Sticky headers, toolbars & UI pills' },
+];
+
+function formatShadowLabel(preset: ShadowStylePreset, strength: number): string {
+  if (preset === 'none' || strength <= 0) return 'Off';
+  return SHADOW_OPTIONS.find((opt) => opt.id === preset)?.label ?? preset;
+}
+
+interface ShadowTintPickerProps {
+  tintAriaLabel: string;
+  colorInputId: string;
+  colorInputName: string;
+  hexInputId: string;
+  hexInputName: string;
+  tint: ShadowTintMode;
+  accentHex: string;
+  disabled: boolean;
+  fullWidth?: boolean;
+  onChangeTint: (next: ShadowTintMode, immediate: boolean) => void;
+}
+
+function ShadowTintPicker({
+  tintAriaLabel,
+  colorInputId,
+  colorInputName,
+  hexInputId,
+  hexInputName,
+  tint,
   accentHex,
-  onChange,
-  compact = false,
-  favoriteThemeIds = [],
-}: ThemeStyleControlsProps) {
-  const isCustomTint = value.shadowTint !== 'default' && value.shadowTint !== 'accent';
-  const customTintHex = isCustomTint ? value.shadowTint : accentHex;
+  disabled,
+  fullWidth = false,
+  onChangeTint,
+}: ShadowTintPickerProps) {
+  const isCustomTint = tint !== 'default' && tint !== 'accent';
+  const customTintHex = isCustomTint ? tint : accentHex;
   const [tintHexDraft, setTintHexDraft] = useState<string>(customTintHex);
-  const [showShadowsInfo, setShowShadowsInfo] = useState(false);
 
   useEffect(() => {
     if (isCustomTint) {
-      setTintHexDraft(value.shadowTint);
+      setTintHexDraft(tint);
     }
-  }, [isCustomTint, value.shadowTint]);
+  }, [isCustomTint, tint]);
 
-  const handleBorderPreset = (preset: BorderStylePreset) => {
-    onChange(
-      {
-        ...value,
-        borders: preset,
-        borderStrength: BORDER_PRESET_STRENGTH[preset],
-      },
-      true
-    );
-  };
-
-  const handleShadowPreset = (preset: ShadowStylePreset) => {
-    onChange(
-      {
-        ...value,
-        shadows: preset,
-        shadowStrength: SHADOW_PRESET_STRENGTH[preset],
-      },
-      true
-    );
-  };
-
-  const handleShadowTintMode = (mode: 'default' | 'accent' | 'custom') => {
+  const handleTintMode = (mode: 'default' | 'accent' | 'custom') => {
     const nextTint: ShadowTintMode =
       mode === 'custom'
         ? isValidHexColor(tintHexDraft.trim().toLowerCase())
@@ -183,10 +204,446 @@ export function ThemeStyleControls({
     if (mode === 'custom') {
       setTintHexDraft(nextTint);
     }
+    onChangeTint(nextTint, true);
+  };
+
+  const showCustomInputs = isCustomTint && !disabled;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <div
+        role="radiogroup"
+        aria-label={tintAriaLabel}
+        className={`rounded-lg border border-stone-800 bg-stone-900/80 p-0.5 ${
+          fullWidth && !showCustomInputs ? 'grid w-full grid-cols-3 gap-1' : 'inline-flex'
+        }`}
+      >
+        {(
+          [
+            { id: 'default', label: 'Neutral' },
+            { id: 'accent', label: 'Accent' },
+            { id: 'custom', label: 'Custom' },
+          ] as const
+        ).map((opt) => {
+          const active = opt.id === 'custom' ? isCustomTint : tint === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              disabled={disabled}
+              onClick={() => handleTintMode(opt.id)}
+              className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                active
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'text-stone-400 hover:bg-stone-800/70 hover:text-stone-200'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {showCustomInputs && (
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <input
+            id={colorInputId}
+            name={colorInputName}
+            type="color"
+            aria-label={`${tintAriaLabel} color`}
+            value={customTintHex}
+            onChange={(e) => {
+              const hex = e.target.value.toLowerCase();
+              if (isValidHexColor(hex)) {
+                setTintHexDraft(hex);
+                onChangeTint(hex as `#${string}`, false);
+              }
+            }}
+            className="h-7 w-7 shrink-0 cursor-pointer rounded border border-stone-700 bg-transparent p-0"
+          />
+          <ClearableInput
+            id={hexInputId}
+            name={hexInputName}
+            type="text"
+            clearSize="sm"
+            wrapperClassName="min-w-0 flex-1"
+            aria-label={`${tintAriaLabel} hex`}
+            value={tintHexDraft}
+            maxLength={7}
+            spellCheck={false}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setTintHexDraft(raw);
+              const normalized = raw.trim().toLowerCase();
+              if (isValidHexColor(normalized)) {
+                onChangeTint(normalized as `#${string}`, false);
+              }
+            }}
+            onClear={() => setTintHexDraft('')}
+            onBlur={() => {
+              const normalized = tintHexDraft.trim().toLowerCase();
+              if (!isValidHexColor(normalized)) {
+                setTintHexDraft(customTintHex);
+              }
+            }}
+            className="w-full min-w-0 rounded-md border border-stone-800 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-200 focus:border-amber-500/60 focus:outline-none"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface ComponentShadowRowProps {
+  idPrefix: string;
+  def: (typeof SHADOW_COMPONENT_DEFS)[number];
+  style: ThemeStyleSettings;
+  accentHex: string;
+  onChange: (next: ThemeStyleSettings, immediate?: boolean) => void;
+}
+
+function ComponentShadowRow({
+  idPrefix,
+  def,
+  style,
+  accentHex,
+  onChange,
+}: ComponentShadowRowProps) {
+  const resolved = resolveComponentShadow(style, def.key);
+  const isOverridden = Boolean(style.shadowOverrides[def.key]);
+  const shadowsActive = resolved.shadows !== 'none' && resolved.shadowStrength > 0;
+
+  const updateComponent = (
+    patch: { shadows?: ShadowStylePreset; shadowStrength?: number; shadowTint?: ShadowTintMode },
+    immediate: boolean
+  ) => {
+    const merged: ShadowComponentOverrides = {
+      ...style.shadowOverrides,
+      [def.key]: {
+        ...style.shadowOverrides[def.key],
+        ...patch,
+      },
+    };
+    onChange(
+      {
+        ...style,
+        shadowOverrides: pruneShadowOverrides(merged, style),
+      },
+      immediate
+    );
+  };
+
+  const resetComponent = () => {
+    const { [def.key]: _removed, ...rest } = style.shadowOverrides;
+    onChange({ ...style, shadowOverrides: rest }, true);
+  };
+
+  return (
+    <div className="space-y-2 rounded-lg border border-stone-800/80 bg-stone-900/40 p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-medium text-stone-100">{def.label}</span>
+            {isOverridden && (
+              <span
+                className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+          <p className="truncate text-[11px] text-stone-400">{def.hint}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {isOverridden && (
+            <PanelResetButton
+              title={`Reset ${def.label.toLowerCase()} shadows to master`}
+              onClick={resetComponent}
+            />
+          )}
+          <span className="text-[11px] text-stone-400">
+            {formatShadowLabel(resolved.shadows, resolved.shadowStrength)}
+          </span>
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <div
+          role="radiogroup"
+          aria-label={`${def.label} shadow style`}
+          className="grid grid-cols-4 gap-1 rounded-lg border border-stone-800 bg-stone-950/70 p-0.5"
+        >
+          {SHADOW_OPTIONS.map((opt) => {
+            const active = resolved.shadows === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() =>
+                  updateComponent(
+                    { shadows: opt.id, shadowStrength: SHADOW_PRESET_STRENGTH[opt.id] },
+                    true
+                  )
+                }
+                className={`cursor-pointer rounded-md px-1.5 py-1 text-[11px] font-medium transition ${
+                  active
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'text-stone-400 hover:bg-stone-800/70 hover:text-stone-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <ShadowTintPicker
+          tintAriaLabel={`${def.label} shadow tint`}
+          colorInputId={`${idPrefix}-shadow-${def.key}-tint-color`}
+          colorInputName={`${idPrefix}Shadow${def.key}TintColor`}
+          hexInputId={`${idPrefix}-shadow-${def.key}-tint-hex`}
+          hexInputName={`${idPrefix}Shadow${def.key}TintHex`}
+          tint={resolved.shadowTint}
+          accentHex={accentHex}
+          disabled={!shadowsActive}
+          onChangeTint={(nextTint, immediate) =>
+            updateComponent({ shadowTint: nextTint }, immediate)
+          }
+        />
+      </div>
+    </div>
+  );
+}
+
+interface MasterShadowsCardProps {
+  idPrefix: string;
+  value: ThemeStyleSettings;
+  accentHex: string;
+  onChange: (next: ThemeStyleSettings, immediate?: boolean) => void;
+}
+
+function MasterShadowsCard({ idPrefix, value, accentHex, onChange }: MasterShadowsCardProps) {
+  const [showInfo, setShowInfo] = useState(false);
+  const [showPerComponent, setShowPerComponent] = useState(false);
+
+  const overrideKeys = SHADOW_COMPONENT_KEYS.filter((k) => Boolean(value.shadowOverrides[k]));
+  const overrideCount = overrideKeys.length;
+  const hasPresetOverrides = overrideKeys.some((k) => {
+    const ov = value.shadowOverrides[k];
+    return ov?.shadows !== undefined || ov?.shadowStrength !== undefined;
+  });
+  const masterActive = value.shadows !== 'none' && value.shadowStrength > 0;
+  const isDirty =
+    value.shadows !== DEFAULT_THEME_STYLE.shadows ||
+    value.shadowStrength !== DEFAULT_THEME_STYLE.shadowStrength ||
+    value.shadowTint !== DEFAULT_THEME_STYLE.shadowTint ||
+    overrideCount > 0;
+
+  const handleMasterPreset = (preset: ShadowStylePreset) => {
+    const nextMaster = {
+      shadows: preset,
+      shadowStrength: SHADOW_PRESET_STRENGTH[preset],
+      shadowTint: value.shadowTint,
+    };
+    const stripped: ShadowComponentOverrides = {};
+    for (const key of SHADOW_COMPONENT_KEYS) {
+      const ov = value.shadowOverrides[key];
+      if (ov?.shadowTint !== undefined) {
+        stripped[key] = { shadowTint: ov.shadowTint };
+      }
+    }
+    onChange(
+      {
+        ...value,
+        ...nextMaster,
+        shadowOverrides: pruneShadowOverrides(stripped, nextMaster),
+      },
+      true
+    );
+  };
+
+  const handleMasterTint = (nextTint: ShadowTintMode, immediate: boolean) => {
+    const nextMaster = {
+      shadows: value.shadows,
+      shadowStrength: value.shadowStrength,
+      shadowTint: nextTint,
+    };
+    const stripped: ShadowComponentOverrides = {};
+    for (const key of SHADOW_COMPONENT_KEYS) {
+      const ov = value.shadowOverrides[key];
+      if (!ov) continue;
+      if (ov.shadows !== undefined || ov.shadowStrength !== undefined) {
+        stripped[key] = {
+          ...(ov.shadows !== undefined ? { shadows: ov.shadows } : {}),
+          ...(ov.shadowStrength !== undefined ? { shadowStrength: ov.shadowStrength } : {}),
+        };
+      }
+    }
     onChange(
       {
         ...value,
         shadowTint: nextTint,
+        shadowOverrides: pruneShadowOverrides(stripped, nextMaster),
+      },
+      immediate
+    );
+  };
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3 sm:col-span-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-stone-100">Shadows</span>
+          <button
+            type="button"
+            aria-label="What Shadows affects"
+            aria-expanded={showInfo}
+            onClick={() => setShowInfo((prev) => !prev)}
+            className={`inline-flex h-4 w-4 items-center justify-center rounded-full transition ${
+              showInfo ? 'text-amber-300' : 'text-stone-500 hover:text-stone-200'
+            }`}
+            title="Where shadows are applied"
+          >
+            <Info className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          {isDirty && (
+            <PanelResetButton
+              title="Reset shadows to default"
+              onClick={() =>
+                onChange(
+                  {
+                    ...value,
+                    shadows: DEFAULT_THEME_STYLE.shadows,
+                    shadowStrength: DEFAULT_THEME_STYLE.shadowStrength,
+                    shadowTint: DEFAULT_THEME_STYLE.shadowTint,
+                    shadowOverrides: {},
+                  },
+                  true
+                )
+              }
+            />
+          )}
+          <span className="text-[11px] text-stone-400">
+            {hasPresetOverrides ? 'Custom' : formatShadowLabel(value.shadows, value.shadowStrength)}
+          </span>
+        </div>
+      </div>
+
+      {showInfo && (
+        <p className="rounded-lg border border-stone-800/80 bg-stone-900/70 px-2.5 py-2 text-[11px] leading-relaxed text-stone-300">
+          Controls elevation shadows and tint globally or per component (cards, covers, modals,
+          menus/popovers, player/sheets, and toolbars). Header glass pills and the glass hero card
+          use Specular sheen instead.
+        </p>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
+        <div className="space-y-1.5">
+          <span className="block text-[11px] text-stone-400">Intensity</span>
+          <div
+            role="radiogroup"
+            aria-label="Shadow style"
+            className="grid grid-cols-4 gap-1 rounded-lg border border-stone-800 bg-stone-900/80 p-0.5"
+          >
+            {SHADOW_OPTIONS.map((opt) => {
+              const active = !hasPresetOverrides && value.shadows === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => handleMasterPreset(opt.id)}
+                  className={`cursor-pointer rounded-md px-1.5 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'text-stone-400 hover:bg-stone-800/70 hover:text-stone-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <span className="block text-[11px] text-stone-400">Shadow tint</span>
+          <ShadowTintPicker
+            tintAriaLabel="Shadow tint"
+            colorInputId={`${idPrefix}-shadow-tint-color`}
+            colorInputName={`${idPrefix}ShadowTintColor`}
+            hexInputId={`${idPrefix}-shadow-tint-hex`}
+            hexInputName={`${idPrefix}ShadowTintHex`}
+            tint={value.shadowTint}
+            accentHex={accentHex}
+            disabled={!masterActive && !hasPresetOverrides}
+            fullWidth
+            onChangeTint={handleMasterTint}
+          />
+        </div>
+      </div>
+
+      <div className="border-t border-stone-800/70 pt-2.5">
+        <button
+          type="button"
+          aria-expanded={showPerComponent}
+          onClick={() => setShowPerComponent((prev) => !prev)}
+          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-0.5 text-left text-[11px] font-medium text-stone-300 transition hover:text-stone-100"
+        >
+          <span className="flex items-center gap-2">
+            <span>Customize per component</span>
+            {overrideCount > 0 && (
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                {overrideCount} customized
+              </span>
+            )}
+          </span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-stone-400 transition-transform ${
+              showPerComponent ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        {showPerComponent && (
+          <div className="mt-2.5 space-y-2">
+            {SHADOW_COMPONENT_DEFS.map((def) => (
+              <ComponentShadowRow
+                key={def.key}
+                idPrefix={idPrefix}
+                def={def}
+                style={value}
+                accentHex={accentHex}
+                onChange={onChange}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ThemeStyleControls({
+  idPrefix,
+  value,
+  accentHex,
+  onChange,
+  compact = false,
+  favoriteThemeIds = [],
+}: ThemeStyleControlsProps) {
+  const handleBorderPreset = (preset: BorderStylePreset) => {
+    onChange(
+      {
+        ...value,
+        borders: preset,
+        borderStrength: BORDER_PRESET_STRENGTH[preset],
       },
       true
     );
@@ -201,8 +658,6 @@ export function ThemeStyleControls({
       true
     );
   };
-
-  const shadowsActive = value.shadows !== 'none' && value.shadowStrength > 0;
 
   return (
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
@@ -235,7 +690,7 @@ export function ThemeStyleControls({
                     ? 'Inputs & modals only'
                     : value.borders === 'subtle'
                       ? 'Subtle'
-                      : 'Default'}
+                      : 'Standard'}
               </span>
             </div>
           </div>
@@ -268,171 +723,8 @@ export function ThemeStyleControls({
           </div>
         </div>
 
-        {/* Shadows */}
-        <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-semibold text-stone-100">Shadows</span>
-              <button
-                type="button"
-                aria-label="What Shadows affects"
-                aria-expanded={showShadowsInfo}
-                onClick={() => setShowShadowsInfo((prev) => !prev)}
-                className={`inline-flex h-4 w-4 items-center justify-center rounded-full transition ${
-                  showShadowsInfo ? 'text-amber-300' : 'text-stone-500 hover:text-stone-200'
-                }`}
-                title="Where shadows are applied"
-              >
-                <Info className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
-              {(value.shadows !== DEFAULT_THEME_STYLE.shadows ||
-                value.shadowStrength !== DEFAULT_THEME_STYLE.shadowStrength ||
-                value.shadowTint !== DEFAULT_THEME_STYLE.shadowTint) && (
-                <PanelResetButton
-                  title="Reset shadows to default"
-                  onClick={() =>
-                    onChange(
-                      {
-                        ...value,
-                        shadows: DEFAULT_THEME_STYLE.shadows,
-                        shadowStrength: DEFAULT_THEME_STYLE.shadowStrength,
-                        shadowTint: DEFAULT_THEME_STYLE.shadowTint,
-                      },
-                      true
-                    )
-                  }
-                />
-              )}
-              <span className="text-[11px] capitalize text-stone-400">
-                {shadowsActive ? value.shadows : 'Off'}
-              </span>
-            </div>
-          </div>
-
-          {showShadowsInfo && (
-            <p className="rounded-lg border border-stone-800/80 bg-stone-900/70 px-2.5 py-2 text-[11px] leading-relaxed text-stone-300">
-              Controls elevation shadows and tint on book, series, and author cards, book covers,
-              modals, dropdown menus, toasts, and the mini-player bar. Header glass pills and the
-              glass hero card use Specular sheen instead.
-            </p>
-          )}
-
-          <div
-            role="radiogroup"
-            aria-label="Shadow style"
-            className="grid grid-cols-4 gap-1 rounded-lg border border-stone-800 bg-stone-900/80 p-0.5"
-          >
-            {SHADOW_OPTIONS.map((opt) => {
-              const active = value.shadows === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => handleShadowPreset(opt.id)}
-                  className={`cursor-pointer rounded-md px-1.5 py-1 text-[11px] font-medium transition ${
-                    active
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'text-stone-400 hover:bg-stone-800/70 hover:text-stone-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="space-y-1.5 pt-0.5">
-            <span className="block text-[11px] text-stone-400">Shadow tint</span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div
-                role="radiogroup"
-                aria-label="Shadow tint"
-                className="inline-flex rounded-lg border border-stone-800 bg-stone-900/80 p-0.5"
-              >
-                {(
-                  [
-                    { id: 'default', label: 'Neutral' },
-                    { id: 'accent', label: 'Accent' },
-                    { id: 'custom', label: 'Custom' },
-                  ] as const
-                ).map((opt) => {
-                  const active = opt.id === 'custom' ? isCustomTint : value.shadowTint === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      disabled={!shadowsActive}
-                      onClick={() => handleShadowTintMode(opt.id)}
-                      className={`cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                        active
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'text-stone-400 hover:bg-stone-800/70 hover:text-stone-200'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {isCustomTint && shadowsActive && (
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <input
-                    id={`${idPrefix}-shadow-tint-color`}
-                    name={`${idPrefix}ShadowTintColor`}
-                    type="color"
-                    aria-label="Custom shadow tint color"
-                    value={customTintHex}
-                    onChange={(e) => {
-                      const hex = e.target.value.toLowerCase();
-                      if (isValidHexColor(hex)) {
-                        setTintHexDraft(hex);
-                        onChange({ ...value, shadowTint: hex as `#${string}` }, false);
-                      }
-                    }}
-                    className="h-7 w-7 shrink-0 cursor-pointer rounded border border-stone-700 bg-transparent p-0"
-                  />
-                  <ClearableInput
-                    id={`${idPrefix}-shadow-tint-hex`}
-                    name={`${idPrefix}ShadowTintHex`}
-                    type="text"
-                    clearSize="sm"
-                    wrapperClassName="min-w-0 flex-1"
-                    aria-label="Custom shadow tint hex"
-                    value={tintHexDraft}
-                    maxLength={7}
-                    spellCheck={false}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      setTintHexDraft(raw);
-                      const normalized = raw.trim().toLowerCase();
-                      if (isValidHexColor(normalized)) {
-                        onChange({ ...value, shadowTint: normalized as `#${string}` }, false);
-                      }
-                    }}
-                    onClear={() => setTintHexDraft('')}
-                    onBlur={() => {
-                      const normalized = tintHexDraft.trim().toLowerCase();
-                      if (!isValidHexColor(normalized)) {
-                        setTintHexDraft(customTintHex);
-                      }
-                    }}
-                    className="w-full min-w-0 rounded-md border border-stone-800 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-200 focus:border-amber-500/60 focus:outline-none"
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
         {/* Corner Radius */}
-        <div className="space-y-2 rounded-xl border border-stone-800 bg-stone-950/60 p-3 sm:col-span-2">
+        <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-stone-100">Corners</span>
             <div className="flex items-center gap-2">
@@ -471,6 +763,14 @@ export function ThemeStyleControls({
             })}
           </div>
         </div>
+
+        {/* Master & Per-Component Shadows */}
+        <MasterShadowsCard
+          idPrefix={idPrefix}
+          value={value}
+          accentHex={accentHex}
+          onChange={onChange}
+        />
       </div>
 
       {/* Page Top Glow */}

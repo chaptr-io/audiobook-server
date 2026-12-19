@@ -1,4 +1,4 @@
-import { asc, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import {
   books,
@@ -6,6 +6,7 @@ import {
   type LibraryFolder,
   libraries,
   libraryFolders,
+  series,
 } from '../../db/schema';
 import type { InboxRoutingRule } from '../../lib/app-settings';
 import { parseStringListJson } from '../../lib/metadata-utils';
@@ -13,11 +14,49 @@ import { normalizeForMatch } from '../../lib/path-metadata';
 import { normalizeRelPosix } from '../../lib/path-safety';
 import { loadBookRelationsMap, splitNames } from '../relations';
 import {
+  type DiscoveryLibrarySuggestion,
   type InboxLibrarySuggestion,
   InboxValidationError,
   type LibraryLookupContext,
   type SuggestTargetLibraryMetadata,
 } from './types';
+
+const GENERIC_LIBRARY_NAMES = new Set([
+  'audiobooks',
+  'audiobook',
+  'books',
+  'book',
+  'library',
+  'main',
+  'default',
+  'general',
+  'misc',
+  'miscellaneous',
+  'other',
+  'all',
+]);
+
+const LIBRARY_GENRE_ALIAS_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
+  ['scifi', 'sci fi', 'science fiction'],
+  ['nonfiction', 'non fiction'],
+  ['ya', 'young adult'],
+  ['litrpg', 'gamelit'],
+  ['kids', 'children', 'childrens', 'children s audiobooks'],
+  ['biography', 'biographies', 'memoir', 'memoirs'],
+  ['self help', 'personal development'],
+  ['mystery', 'mysteries'],
+  ['thriller', 'thrillers'],
+  ['classics', 'classic'],
+  ['comics', 'graphic novels'],
+];
+
+const ALIAS_TO_GENRE_GROUP = new Map<string, ReadonlySet<string>>();
+for (const group of LIBRARY_GENRE_ALIAS_GROUPS) {
+  const normalizedSet = new Set(group.map((entry) => normalizeForMatch(entry)).filter(Boolean));
+  for (const key of normalizedSet) {
+    ALIAS_TO_GENRE_GROUP.set(key, normalizedSet);
+  }
+}
 
 export function buildLibraryLookupContext(db: AppDatabase): LibraryLookupContext {
   const orderedLibraries = db
@@ -42,11 +81,32 @@ export function buildLibraryLookupContext(db: AppDatabase): LibraryLookupContext
     foldersByLibraryId.set(f.libraryId, list);
   }
 
-  const activeBooks = db.select().from(books).where(isNull(books.missingAt)).all();
+  const activeBooks = db
+    .select()
+    .from(books)
+    .where(and(isNull(books.missingAt), isNull(books.trashedAt)))
+    .all();
   const relMap = loadBookRelationsMap(
     db,
     activeBooks.map((b) => b.id)
   );
+
+  const trackedSeriesRows = db
+    .select({ name: series.name, trackedLibraryId: series.trackedLibraryId })
+    .from(series)
+    .where(and(eq(series.tracked, true), isNotNull(series.trackedLibraryId)))
+    .all();
+  const trackedSeriesLibraryByNorm = new Map<string, { libraryId: string; displayName: string }>();
+  for (const row of trackedSeriesRows) {
+    if (!row.trackedLibraryId || !libraryById.has(row.trackedLibraryId)) continue;
+    const norm = normalizeForMatch(row.name);
+    if (norm && !trackedSeriesLibraryByNorm.has(norm)) {
+      trackedSeriesLibraryByNorm.set(norm, {
+        libraryId: row.trackedLibraryId,
+        displayName: row.name.trim(),
+      });
+    }
+  }
 
   const activeBookCountByLibId = new Map<string, number>();
   const seriesCountsByNorm = new Map<string, Map<string, { displayName: string; count: number }>>();
@@ -134,15 +194,28 @@ export function buildLibraryLookupContext(db: AppDatabase): LibraryLookupContext
     foldersByLibraryId,
     activeBookCountByLibId,
     seriesCountsByNorm,
+    trackedSeriesLibraryByNorm,
     authorCountsByNorm,
     genreCountsByNorm,
   };
 }
 
+function isLibraryEligible(
+  ctx: LibraryLookupContext,
+  libId: string,
+  requireFolders: boolean
+): boolean {
+  if (!ctx.libraryById.has(libId)) return false;
+  if (!requireFolders) return true;
+  const libFolders = ctx.foldersByLibraryId.get(libId);
+  return Boolean(libFolders && libFolders.length > 0);
+}
+
 function pickWinningLibraryFromCounts(
   counts: Map<string, { displayName: string; count: number }> | undefined,
-  ctx: LibraryLookupContext
-): { libraryId: string; folderId: string; displayName: string } | null {
+  ctx: LibraryLookupContext,
+  requireFolders: boolean
+): { libraryId: string; displayName: string } | null {
   if (!counts || counts.size === 0) return null;
 
   let bestLibId: string | null = null;
@@ -153,8 +226,7 @@ function pickWinningLibraryFromCounts(
   const orderIndex = new Map(ctx.orderedLibraries.map((l, idx) => [l.id, idx]));
 
   for (const [libId, entry] of counts.entries()) {
-    const libFolders = ctx.foldersByLibraryId.get(libId);
-    if (!libFolders || libFolders.length === 0) continue;
+    if (!isLibraryEligible(ctx, libId, requireFolders)) continue;
     const order = orderIndex.get(libId) ?? Number.MAX_SAFE_INTEGER;
     if (entry.count > bestCount || (entry.count === bestCount && order < bestOrder)) {
       bestLibId = libId;
@@ -165,8 +237,208 @@ function pickWinningLibraryFromCounts(
   }
 
   if (!bestLibId) return null;
-  const folderId = ctx.foldersByLibraryId.get(bestLibId)![0]!.id;
-  return { libraryId: bestLibId, folderId, displayName: bestDisplay };
+  return { libraryId: bestLibId, displayName: bestDisplay };
+}
+
+function matchLibraryByNameToGenreTerms(
+  ctx: LibraryLookupContext,
+  candidateTerms: Map<string, string>,
+  eligibleLibIds: string[]
+): DiscoveryLibrarySuggestion | null {
+  if (eligibleLibIds.length < 2 || candidateTerms.size === 0) return null;
+
+  const matchedLibs = new Map<string, string>();
+
+  for (const displayLabel of candidateTerms.values()) {
+    const rawSegments = [displayLabel, ...displayLabel.split(/[,&/]+/)];
+    for (const rawSeg of rawSegments) {
+      const seg = rawSeg.trim();
+      const normSeg = normalizeForMatch(seg);
+      if (!normSeg) continue;
+      const matchKeys = ALIAS_TO_GENRE_GROUP.get(normSeg) ?? new Set([normSeg]);
+
+      for (const libId of eligibleLibIds) {
+        const lib = ctx.libraryById.get(libId);
+        if (!lib) continue;
+        const normLib = normalizeForMatch(lib.name);
+        if (!normLib || GENERIC_LIBRARY_NAMES.has(normLib)) continue;
+        if (matchKeys.has(normLib) && !matchedLibs.has(libId)) {
+          matchedLibs.set(libId, seg);
+        }
+      }
+    }
+  }
+
+  if (matchedLibs.size !== 1) return null;
+  const firstEntry = Array.from(matchedLibs.entries())[0];
+  if (!firstEntry) return null;
+  const [matchedLibId, matchedLabel] = firstEntry;
+  const matchedLib = ctx.libraryById.get(matchedLibId);
+  if (!matchedLib) return null;
+
+  return {
+    libraryId: matchedLib.id,
+    reason: `Matches "${matchedLib.name}" library (${matchedLabel})`,
+    matchType: 'genre',
+  };
+}
+
+function matchLibraryByMetadata(
+  ctx: LibraryLookupContext,
+  routingRules: InboxRoutingRule[],
+  metadata: SuggestTargetLibraryMetadata,
+  opts: { requireFolders: boolean }
+): DiscoveryLibrarySuggestion | null {
+  // 1. Ordered custom routing rules
+  for (const rule of routingRules) {
+    if (!rule.enabled) continue;
+    if (!isLibraryEligible(ctx, rule.libraryId, opts.requireFolders)) continue;
+    if (matchesRoutingRule(rule, metadata)) {
+      return {
+        libraryId: rule.libraryId,
+        reason: `Matches rule: ${rule.field} "${rule.pattern}"`,
+        matchType: 'rule',
+      };
+    }
+  }
+
+  // 2. Existing series match (owned books first, then tracked 0-book series)
+  if (metadata.series) {
+    const normSeries = normalizeForMatch(metadata.series);
+    if (normSeries) {
+      const winner = pickWinningLibraryFromCounts(
+        ctx.seriesCountsByNorm.get(normSeries),
+        ctx,
+        opts.requireFolders
+      );
+      if (winner) {
+        return {
+          libraryId: winner.libraryId,
+          reason: `Matches existing series "${winner.displayName}"`,
+          matchType: 'series',
+        };
+      }
+      const tracked = ctx.trackedSeriesLibraryByNorm.get(normSeries);
+      if (tracked && isLibraryEligible(ctx, tracked.libraryId, opts.requireFolders)) {
+        return {
+          libraryId: tracked.libraryId,
+          reason: `Matches tracked series "${tracked.displayName}"`,
+          matchType: 'series',
+        };
+      }
+    }
+  }
+
+  // 3. Existing author match
+  for (const authorName of metadata.authors) {
+    const normAuthor = normalizeForMatch(authorName);
+    if (!normAuthor) continue;
+    const winner = pickWinningLibraryFromCounts(
+      ctx.authorCountsByNorm.get(normAuthor),
+      ctx,
+      opts.requireFolders
+    );
+    if (winner) {
+      return {
+        libraryId: winner.libraryId,
+        reason: `Matches existing author "${winner.displayName}"`,
+        matchType: 'author',
+      };
+    }
+  }
+
+  const candidateTerms = new Map<string, string>();
+  for (const rawTerm of [...(metadata.genres ?? []), ...(metadata.tags ?? [])]) {
+    const norm = normalizeForMatch(rawTerm);
+    if (norm && !candidateTerms.has(norm)) {
+      candidateTerms.set(norm, rawTerm.trim());
+    }
+  }
+
+  const eligibleLibIds = ctx.orderedLibraries
+    .filter((lib) => isLibraryEligible(ctx, lib.id, opts.requireFolders))
+    .map((lib) => lib.id);
+
+  // 4. Automatic genre/tag affinity for brand-new authors across 2+ populated libraries
+  const populatedLibIds = eligibleLibIds.filter(
+    (libId) => (ctx.activeBookCountByLibId.get(libId) ?? 0) > 0
+  );
+
+  if (populatedLibIds.length >= 2 && candidateTerms.size > 0) {
+    const uniform = 1 / populatedLibIds.length;
+    const scoresByLib = new Map<string, number>();
+    const topTermsByLib = new Map<string, Array<{ label: string; weight: number }>>();
+
+    for (const [normTerm, displayLabel] of candidateTerms.entries()) {
+      const countsByLib = ctx.genreCountsByNorm.get(normTerm);
+      if (!countsByLib) continue;
+
+      const propByLib = new Map<string, { prop: number; count: number; label: string }>();
+      let totalProp = 0;
+      for (const libId of populatedLibIds) {
+        const entry = countsByLib.get(libId);
+        const totalInLib = ctx.activeBookCountByLibId.get(libId) ?? 0;
+        if (!entry || entry.count <= 0 || totalInLib <= 0) continue;
+        const prop = entry.count / totalInLib;
+        totalProp += prop;
+        propByLib.set(libId, {
+          prop,
+          count: entry.count,
+          label: entry.displayName || displayLabel,
+        });
+      }
+
+      if (totalProp <= 0) continue;
+
+      for (const [libId, info] of propByLib.entries()) {
+        const share = info.prop / totalProp;
+        if (share <= uniform) continue;
+        const contrib = (share - uniform) * Math.log2(1 + info.count);
+        scoresByLib.set(libId, (scoresByLib.get(libId) ?? 0) + contrib);
+        const list = topTermsByLib.get(libId) ?? [];
+        list.push({ label: info.label, weight: contrib });
+        topTermsByLib.set(libId, list);
+      }
+    }
+
+    if (scoresByLib.size > 0) {
+      const orderIndex = new Map(ctx.orderedLibraries.map((l, idx) => [l.id, idx]));
+      const ranked = Array.from(scoresByLib.entries()).sort((a, b) => {
+        if (b[1] !== a[1]) return b[1] - a[1];
+        return (
+          (orderIndex.get(a[0]) ?? Number.MAX_SAFE_INTEGER) -
+          (orderIndex.get(b[0]) ?? Number.MAX_SAFE_INTEGER)
+        );
+      });
+      const [bestLibId, bestScore] = ranked[0]!;
+      const secondBestScore = ranked[1]?.[1] ?? 0;
+      if (bestScore > 0.15 && (secondBestScore === 0 || bestScore >= secondBestScore * 1.35)) {
+        const bestLib = ctx.libraryById.get(bestLibId);
+        const topLabels = (topTermsByLib.get(bestLibId) ?? [])
+          .sort((a, b) => b.weight - a.weight)
+          .map((t) => t.label)
+          .slice(0, 2);
+        const detail = topLabels.length > 0 ? ` (${topLabels.join(', ')})` : '';
+        return {
+          libraryId: bestLibId,
+          reason: `Matches ${bestLib?.name ?? 'library'} genres${detail}`,
+          matchType: 'genre',
+        };
+      }
+    }
+  }
+
+  // 5. Exact library-name ↔ genre/tag fallback (e.g. empty/new libraries like "scifi")
+  return matchLibraryByNameToGenreTerms(ctx, candidateTerms, eligibleLibIds);
+}
+
+export function suggestLibraryForDiscovery(
+  ctx: LibraryLookupContext,
+  routingRules: InboxRoutingRule[],
+  metadata: SuggestTargetLibraryMetadata
+): DiscoveryLibrarySuggestion | null {
+  if (ctx.orderedLibraries.length <= 1) return null;
+  return matchLibraryByMetadata(ctx, routingRules, metadata, { requireFolders: false });
 }
 
 export function getTopLevelInboxSubfolder(relPath: string | null | undefined): string | null {
@@ -246,135 +518,17 @@ export function suggestTargetLibrary(
     }
   }
 
-  // 2. Ordered custom routing rules
-  for (const rule of routingRules) {
-    if (!rule.enabled) continue;
-    const libFolders = ctx.foldersByLibraryId.get(rule.libraryId);
-    if (!libFolders || libFolders.length === 0) continue;
-    if (matchesRoutingRule(rule, metadata)) {
-      return {
-        libraryId: rule.libraryId,
-        folderId: libFolders[0]!.id,
-        reason: `Matches rule: ${rule.field} "${rule.pattern}"`,
-        matchType: 'rule',
-      };
-    }
-  }
-
-  // 3. Existing series match
-  if (metadata.series) {
-    const normSeries = normalizeForMatch(metadata.series);
-    if (normSeries) {
-      const winner = pickWinningLibraryFromCounts(ctx.seriesCountsByNorm.get(normSeries), ctx);
-      if (winner) {
-        return {
-          libraryId: winner.libraryId,
-          folderId: winner.folderId,
-          reason: `Matches existing series "${winner.displayName}"`,
-          matchType: 'series',
-        };
-      }
-    }
-  }
-
-  // 4. Existing author match
-  for (const authorName of metadata.authors) {
-    const normAuthor = normalizeForMatch(authorName);
-    if (!normAuthor) continue;
-    const winner = pickWinningLibraryFromCounts(ctx.authorCountsByNorm.get(normAuthor), ctx);
-    if (winner) {
-      return {
-        libraryId: winner.libraryId,
-        folderId: winner.folderId,
-        reason: `Matches existing author "${winner.displayName}"`,
-        matchType: 'author',
-      };
-    }
-  }
-
-  // 5. Automatic genre/tag affinity for brand-new authors across 2+ populated libraries
-  const populatedLibIds = ctx.orderedLibraries
-    .filter(
-      (lib) =>
-        (ctx.foldersByLibraryId.get(lib.id)?.length ?? 0) > 0 &&
-        (ctx.activeBookCountByLibId.get(lib.id) ?? 0) > 0
-    )
-    .map((lib) => lib.id);
-
-  if (populatedLibIds.length >= 2) {
-    const candidateTerms = new Map<string, string>();
-    for (const rawTerm of [...(metadata.genres ?? []), ...(metadata.tags ?? [])]) {
-      const norm = normalizeForMatch(rawTerm);
-      if (norm && !candidateTerms.has(norm)) {
-        candidateTerms.set(norm, rawTerm.trim());
-      }
-    }
-
-    if (candidateTerms.size > 0) {
-      const uniform = 1 / populatedLibIds.length;
-      const scoresByLib = new Map<string, number>();
-      const topTermsByLib = new Map<string, Array<{ label: string; weight: number }>>();
-
-      for (const [normTerm, displayLabel] of candidateTerms.entries()) {
-        const countsByLib = ctx.genreCountsByNorm.get(normTerm);
-        if (!countsByLib) continue;
-
-        const propByLib = new Map<string, { prop: number; count: number; label: string }>();
-        let totalProp = 0;
-        for (const libId of populatedLibIds) {
-          const entry = countsByLib.get(libId);
-          const totalInLib = ctx.activeBookCountByLibId.get(libId) ?? 0;
-          if (!entry || entry.count <= 0 || totalInLib <= 0) continue;
-          const prop = entry.count / totalInLib;
-          totalProp += prop;
-          propByLib.set(libId, {
-            prop,
-            count: entry.count,
-            label: entry.displayName || displayLabel,
-          });
-        }
-
-        if (totalProp <= 0) continue;
-
-        for (const [libId, info] of propByLib.entries()) {
-          const share = info.prop / totalProp;
-          if (share <= uniform) continue;
-          const contrib = (share - uniform) * Math.log2(1 + info.count);
-          scoresByLib.set(libId, (scoresByLib.get(libId) ?? 0) + contrib);
-          const list = topTermsByLib.get(libId) ?? [];
-          list.push({ label: info.label, weight: contrib });
-          topTermsByLib.set(libId, list);
-        }
-      }
-
-      if (scoresByLib.size > 0) {
-        const orderIndex = new Map(ctx.orderedLibraries.map((l, idx) => [l.id, idx]));
-        const ranked = Array.from(scoresByLib.entries()).sort((a, b) => {
-          if (b[1] !== a[1]) return b[1] - a[1];
-          return (
-            (orderIndex.get(a[0]) ?? Number.MAX_SAFE_INTEGER) -
-            (orderIndex.get(b[0]) ?? Number.MAX_SAFE_INTEGER)
-          );
-        });
-        const [bestLibId, bestScore] = ranked[0]!;
-        const secondBestScore = ranked[1]?.[1] ?? 0;
-        if (bestScore > 0.15 && (secondBestScore === 0 || bestScore >= secondBestScore * 1.35)) {
-          const bestLib = ctx.libraryById.get(bestLibId);
-          const folderId = ctx.foldersByLibraryId.get(bestLibId)![0]!.id;
-          const topLabels = (topTermsByLib.get(bestLibId) ?? [])
-            .sort((a, b) => b.weight - a.weight)
-            .map((t) => t.label)
-            .slice(0, 2);
-          const detail = topLabels.length > 0 ? ` (${topLabels.join(', ')})` : '';
-          return {
-            libraryId: bestLibId,
-            folderId,
-            reason: `Matches ${bestLib?.name ?? 'library'} genres${detail}`,
-            matchType: 'genre',
-          };
-        }
-      }
-    }
+  // 2-5. Ordered rules, existing/tracked series, existing author, genre affinity, library name
+  const metadataMatch = matchLibraryByMetadata(ctx, routingRules, metadata, {
+    requireFolders: true,
+  });
+  if (metadataMatch) {
+    return {
+      libraryId: metadataMatch.libraryId,
+      folderId: ctx.foldersByLibraryId.get(metadataMatch.libraryId)![0]!.id,
+      reason: metadataMatch.reason,
+      matchType: metadataMatch.matchType,
+    };
   }
 
   // 6. Default library fallback

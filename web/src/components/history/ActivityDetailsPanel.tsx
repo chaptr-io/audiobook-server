@@ -1,4 +1,6 @@
 import {
+  AlertCircle,
+  CheckCircle2,
   Clock,
   Database,
   FolderInput,
@@ -10,7 +12,7 @@ import {
   Shield,
   Sparkles,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ActivityLogEntry } from '../../lib/api/activity';
 import { formatHistoryChangeDisplay, getHistoryFieldLabel } from '../../lib/book-history-format';
@@ -18,9 +20,11 @@ import { formatByteProgress, formatBytes, formatTransferRate } from '../../lib/f
 import {
   getHistoryEntryTargetHref,
   getHistoryJobResultHref,
+  getHistoryJobResultLinkLabel,
   type HistoryJobResultItem,
 } from '../../lib/history-links';
 import type { BookHistoryChange } from '../../types/api';
+import { ExpandableTaskItemRow } from '../batch/toasts/ExpandableTaskItemRow';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ScanActivityDetails } from './ScanActivityDetails';
 import { isUserDataSyncActivity, UserSyncActivityDetails } from './UserSyncActivityDetails';
@@ -220,6 +224,20 @@ function JobResultsList({
     'all'
   );
   const [searchQuery, setSearchQuery] = useState('');
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    setExpandedKeys(new Set());
+  }, [entry.id]);
+
+  const toggleItemExpanded = (key: string) => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const counts = useMemo(() => {
     const c = { succeeded: 0, failed: 0, skipped: 0 };
@@ -238,14 +256,26 @@ function JobResultsList({
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return results.filter((r) => {
-      if (statusFilter !== 'all' && r.status !== statusFilter) return false;
-      if (!q) return true;
-      if (r.title?.toLowerCase().includes(q)) return true;
-      if (r.message?.toLowerCase().includes(q)) return true;
-      if (r.bookId?.toLowerCase().includes(q)) return true;
-      return false;
-    });
+    return results
+      .map((r, origIdx) => ({
+        r,
+        rowKey: `${r.bookId ?? r.title ?? 'item'}-${origIdx}`,
+      }))
+      .filter(({ r }) => {
+        if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+        if (!q) return true;
+        if (r.title?.toLowerCase().includes(q)) return true;
+        if (r.message?.toLowerCase().includes(q)) return true;
+        if (r.bookId?.toLowerCase().includes(q)) return true;
+        if (
+          r.details?.some(
+            (d) => d.label.toLowerCase().includes(q) || d.value.toLowerCase().includes(q)
+          )
+        ) {
+          return true;
+        }
+        return false;
+      });
   }, [results, statusFilter, searchQuery]);
 
   const showControls = distinctStatuses.length > 1 || results.length >= 4;
@@ -319,41 +349,49 @@ function JobResultsList({
           No job items match the current filter.
         </div>
       ) : (
-        <div className="max-h-72 divide-y divide-stone-800/50 overflow-y-auto rounded-lg border border-stone-800/60 bg-stone-950/60 px-2.5 py-1">
-          {filtered.map((r, idx) => {
+        <ul className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-stone-800/60 bg-stone-950/60 p-2">
+          {filtered.map(({ r, rowKey }) => {
             const itemHref = getHistoryJobResultHref(entry, r);
+            const linkLabel = getHistoryJobResultLinkLabel(entry);
             const itemLabel = r.title ?? r.bookId ?? 'Item';
+            const status = r.status ?? 'succeeded';
+            const statusLabel =
+              status === 'succeeded' ? 'Succeeded' : status === 'failed' ? 'Failed' : 'Skipped';
+            const badgeClass =
+              status === 'succeeded'
+                ? 'theme-accent-2-pill'
+                : status === 'failed'
+                  ? 'bg-rose-500/15 text-rose-300'
+                  : 'bg-stone-800 text-stone-400';
             return (
-              <div
-                key={`${r.bookId ?? itemLabel}-${idx}`}
-                className="flex flex-wrap items-center justify-between gap-2 py-1.5"
-              >
-                {itemHref ? (
-                  <Link
-                    to={itemHref}
-                    className="min-w-0 truncate text-amber-300 transition hover:text-amber-200"
-                  >
-                    {itemLabel}
-                  </Link>
-                ) : (
-                  <span className="min-w-0 truncate text-stone-200">{itemLabel}</span>
-                )}
-                <span
-                  className={`shrink-0 text-[11px] ${
-                    r.status === 'failed'
-                      ? 'text-red-300'
-                      : r.status === 'skipped'
-                        ? 'text-stone-400'
-                        : 'text-emerald-300'
-                  }`}
-                >
-                  {r.status}
-                  {r.message ? ` — ${r.message}` : ''}
-                </span>
-              </div>
+              <ExpandableTaskItemRow
+                key={rowKey}
+                icon={
+                  status === 'succeeded' ? (
+                    <CheckCircle2 className="h-3 w-3" />
+                  ) : status === 'failed' ? (
+                    <AlertCircle className="h-3 w-3" />
+                  ) : (
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                  )
+                }
+                iconClassName={badgeClass}
+                title={itemLabel}
+                statusLabel={statusLabel}
+                statusBadgeClassName={badgeClass}
+                previewText={r.message}
+                message={r.message}
+                messageTone={status === 'failed' ? 'danger' : 'default'}
+                details={r.details}
+                href={itemHref}
+                linkLabel={linkLabel}
+                isExpanded={expandedKeys.has(rowKey)}
+                onToggle={() => toggleItemExpanded(rowKey)}
+                compact
+              />
             );
           })}
-        </div>
+        </ul>
       )}
     </div>
   );

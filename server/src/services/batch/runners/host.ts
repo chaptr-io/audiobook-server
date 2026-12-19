@@ -6,7 +6,13 @@ import type { FetchLike } from '../../../lib/audible';
 import type { SilenceDetectResult } from '../../../lib/chapters';
 import type { CreateBackupResult, StageRestoreResult } from '../../backup';
 import type { MetadataEmbedder } from '../../embedder';
-import type { BatchConvertTelemetry, BatchJobKind, BatchJobState, EventBus } from '../../events';
+import type {
+  BatchConvertTelemetry,
+  BatchJobItemDetail,
+  BatchJobKind,
+  BatchJobState,
+  EventBus,
+} from '../../events';
 import type { scanInbox } from '../../inbox';
 import type { LibraryScanner } from '../../scanner';
 import type { BatchJobPauseState } from '../pause-state';
@@ -19,6 +25,12 @@ export const MAX_RETAINED_INBOX_SCANS = 5;
 export interface BatchQueueItem<TOptions> {
   id: string;
   options: TOptions;
+}
+
+export interface BatchWorkerOutcome {
+  status: 'succeeded' | 'skipped' | 'failed';
+  message?: string;
+  details?: BatchJobItemDetail[];
 }
 
 export interface BookTelemetryUpdate {
@@ -92,7 +104,7 @@ export interface BatchJobHost {
       book: Book | undefined,
       signal: AbortSignal,
       options: TOptions
-    ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
+    ) => Promise<BatchWorkerOutcome>,
     completionReason: 'book_updated' | 'scan',
     signal: AbortSignal,
     options?: { notifyPerItem?: boolean }
@@ -105,7 +117,7 @@ export interface BatchJobHost {
       seriesRow: Series | undefined,
       signal: AbortSignal,
       options: TOptions
-    ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
+    ) => Promise<BatchWorkerOutcome>,
     signal: AbortSignal
   ): Promise<BatchJobState>;
   runSequentialAuthorJob<TOptions>(
@@ -116,7 +128,7 @@ export interface BatchJobHost {
       author: Author | undefined,
       signal: AbortSignal,
       options: TOptions
-    ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
+    ) => Promise<BatchWorkerOutcome>,
     signal: AbortSignal
   ): Promise<BatchJobState>;
 }

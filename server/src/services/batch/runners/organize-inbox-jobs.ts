@@ -4,7 +4,7 @@ import { books, tracks } from '../../../db/schema';
 import { getInboxConfig } from '../../../lib/app-settings';
 import type { AudibleRegion } from '../../../lib/audible';
 import { isAbortError } from '../../../lib/ffprobe';
-import { analyzeBookLoudness } from '../../../lib/loudness';
+import { analyzeBookLoudness, type LoudnessMeasurement } from '../../../lib/loudness';
 import { resolvePathInsideRoot } from '../../../lib/path-safety';
 import { resolveSidecarMetadataPath, writeSidecarLoudness } from '../../../lib/sidecar';
 import { recordBookHistory } from '../../book-history';
@@ -20,6 +20,7 @@ import {
 import { recordInboxHistory } from '../../inbox-history';
 import { getBookRootDir, getTrackRootDir } from '../../libraries';
 import { executeOrganizePlan, type InternalOrganizePlan } from '../../organizer';
+import { buildItemDetails, formatBatchBytes, formatBatchDuration } from '../result-details';
 import { type BatchJobHost, type InboxScanResult, MAX_RETAINED_INBOX_SCANS } from './host';
 
 export function pruneInboxScanResultsFromCache(
@@ -251,6 +252,7 @@ export function startInboxImportJob(
               }
             );
             let importedBookId: string | undefined;
+            let analyzedLoudness: LoudnessMeasurement | null = null;
             if (outcome.status === 'succeeded') {
               const active = host.getJobRef(jobId);
               if (active && active.currentBookId === item.id) {
@@ -358,6 +360,7 @@ export function startInboxImportJob(
                       );
 
                       if (measurement) {
+                        analyzedLoudness = measurement;
                         const nowIso = new Date().toISOString();
                         host.db
                           .update(books)
@@ -425,12 +428,59 @@ export function startInboxImportJob(
                 error: outcome.message ?? 'Import failed',
               });
             }
+            const importDetails = buildItemDetails([
+              item.authors.length > 0 && { label: 'Author', value: item.authors.join(', ') },
+              item.series && {
+                label: 'Series',
+                value: item.seriesIndex ? `${item.series} #${item.seriesIndex}` : item.series,
+              },
+              item.trackCount > 0 && { label: 'Tracks', value: String(item.trackCount) },
+              item.sizeBytes > 0 && {
+                label: 'Size',
+                value: formatBatchBytes(item.sizeBytes),
+                mono: true,
+              },
+              item.durationSec > 0 && {
+                label: 'Duration',
+                value: formatBatchDuration(item.durationSec),
+              },
+              item.matchStatus && {
+                label: 'Match',
+                value: item.matchedSource
+                  ? `${item.matchStatus} (${item.matchedSource})`
+                  : item.matchStatus,
+              },
+              analyzedLoudness && {
+                label: 'Loudness',
+                value: `${analyzedLoudness.integratedLufs.toFixed(1)} LUFS`,
+                mono: true,
+              },
+              item.sourceRelativePath && {
+                label: 'Source',
+                value: item.sourceRelativePath,
+                mono: true,
+                fullWidth: true,
+              },
+              outcome.targetRelativePath && {
+                label: 'Destination',
+                value: outcome.targetRelativePath,
+                mono: true,
+                fullWidth: true,
+              },
+              item.warnings.length > 0 && {
+                label: 'Warnings',
+                value: item.warnings.join('; '),
+                tone: 'warning',
+                fullWidth: true,
+              },
+            ]);
             itemResult = {
               bookId: item.id,
               ...(importedBookId ? { importedBookId } : {}),
               title: item.title,
               status: outcome.status,
               message: outcome.message,
+              ...(importDetails ? { details: importDetails } : {}),
             };
           } catch (err) {
             if (isAbortError(err) || signal.aborted) {
@@ -448,11 +498,21 @@ export function startInboxImportJob(
               actorUsername: options.triggeredByUsername ?? null,
               error: errMsg,
             });
+            const failImportDetails = buildItemDetails([
+              item.authors.length > 0 && { label: 'Author', value: item.authors.join(', ') },
+              item.sourceRelativePath && {
+                label: 'Source',
+                value: item.sourceRelativePath,
+                mono: true,
+                fullWidth: true,
+              },
+            ]);
             itemResult = {
               bookId: item.id,
               title: item.title,
               status: 'failed',
               message: errMsg,
+              ...(failImportDetails ? { details: failImportDetails } : {}),
             };
           }
 
@@ -625,12 +685,57 @@ export function startInboxScanJob(
         done.currentBookTitle = null;
         host.clearJobTelemetry(done);
         done.percent = 100;
-        done.results = result.items.map((item) => ({
-          bookId: item.id,
-          title: item.title,
-          status: 'succeeded',
-          message: item.authors.length > 0 ? item.authors.join(', ') : undefined,
-        }));
+        done.results = result.items.map((item) => {
+          const scanDetails = buildItemDetails([
+            item.authors.length > 0 && { label: 'Author', value: item.authors.join(', ') },
+            {
+              label: 'Status',
+              value: item.status === 'conflict' ? 'Conflict' : 'Ready',
+              tone: item.status === 'conflict' ? 'warning' : 'positive',
+            },
+            item.matchStatus && {
+              label: 'Match',
+              value: item.matchedSource
+                ? `${item.matchStatus} (${item.matchedSource})`
+                : item.matchStatus,
+            },
+            item.trackCount > 0 && { label: 'Tracks', value: String(item.trackCount) },
+            item.sizeBytes > 0 && {
+              label: 'Size',
+              value: formatBatchBytes(item.sizeBytes),
+              mono: true,
+            },
+            item.durationSec > 0 && {
+              label: 'Duration',
+              value: formatBatchDuration(item.durationSec),
+            },
+            item.sourceRelativePath && {
+              label: 'Source',
+              value: item.sourceRelativePath,
+              mono: true,
+              fullWidth: true,
+            },
+            item.conflictReason && {
+              label: 'Conflict',
+              value: item.conflictReason,
+              tone: 'warning',
+              fullWidth: true,
+            },
+            item.warnings.length > 0 && {
+              label: 'Warnings',
+              value: item.warnings.join('; '),
+              tone: 'warning',
+              fullWidth: true,
+            },
+          ]);
+          return {
+            bookId: item.id,
+            title: item.title,
+            status: 'succeeded',
+            message: item.authors.length > 0 ? item.authors.join(', ') : undefined,
+            ...(scanDetails ? { details: scanDetails } : {}),
+          };
+        });
         done.finishedAt = new Date().toISOString();
         host.events.emitBatchProgress(done);
         return host.cloneJob(done);

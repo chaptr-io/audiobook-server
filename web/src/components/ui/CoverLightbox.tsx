@@ -115,7 +115,7 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
             onClick={handleOpenOriginalClick}
             aria-label={openExternallyLabel}
             title={openExternallyTitle}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-700/80 bg-stone-900/90 text-stone-300 shadow-lg backdrop-blur transition hover:border-stone-600 hover:bg-stone-800 hover:text-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-700/80 bg-stone-900/90 text-stone-300 shadow-lg transition hover:border-stone-600 hover:bg-stone-800 hover:text-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <ExternalLink className="h-4 w-4" />
           </a>
@@ -125,7 +125,7 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
             onClick={onClose}
             aria-label="Close cover preview"
             title="Close (Esc)"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-700/80 bg-stone-900/90 text-stone-200 shadow-lg backdrop-blur transition hover:border-stone-600 hover:bg-stone-800 hover:text-stone-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-700/80 bg-stone-900/90 text-stone-200 shadow-lg transition hover:border-stone-600 hover:bg-stone-800 hover:text-stone-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <X className="h-5 w-5" />
           </button>

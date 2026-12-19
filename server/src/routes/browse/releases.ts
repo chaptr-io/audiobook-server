@@ -1,12 +1,17 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { authors, bookAuthors, bookSeries, books, libraries, series } from '../../db/schema';
-import { buildAccessibleBooksConditions } from '../../lib/permissions';
+import { bookSeries, books, libraries, series, trackedBooks } from '../../db/schema';
+import { buildAccessibleBooksConditions, canAccessTrackedSeries } from '../../lib/permissions';
 import { loadBookRelationsMap } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { serializeBookSummary } from '../books';
-import { AudibleMissingBookSchema, BookSummarySchema } from '../schemas/library-and-books';
+import {
+  AudibleMissingBookSchema,
+  BookSummarySchema,
+  TrackedBookSummarySchema,
+} from '../schemas/library-and-books';
 import { getUserProgressMap } from './shared';
+import { serializeTrackedBook } from './tracked-books';
 
 const MS_PER_DAY = 86_400_000;
 
@@ -58,6 +63,7 @@ const ReleaseWindowResponseSchema = z.object({
   books: z.array(BookSummarySchema),
   seriesMissing: z.array(ReleaseWindowSeriesItemSchema),
   authorMissing: z.array(ReleaseWindowAuthorItemSchema),
+  trackedBooks: z.array(TrackedBookSummarySchema).optional(),
   libraryNames: z.record(z.string(), z.string()),
 });
 
@@ -65,7 +71,7 @@ const getReleaseWindowRoute = createRoute({
   method: 'get',
   path: '/releases/window',
   tags: ['Browse'],
-  summary: 'Get owned, series-missing, and author-missing releases within a date window',
+  summary: 'Get owned, series-missing, and tracked-book releases within a date window',
   request: { query: releaseWindowQuery },
   responses: {
     200: {
@@ -107,7 +113,10 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
 
     const scope = buildAccessibleBooksConditions(auth, libraryId);
     if (scope.impossible) {
-      return c.json({ books: [], seriesMissing: [], authorMissing: [], libraryNames: {} }, 200);
+      return c.json(
+        { books: [], seriesMissing: [], authorMissing: [], trackedBooks: [], libraryNames: {} },
+        200
+      );
     }
 
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -172,6 +181,8 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         id: series.id,
         name: series.name,
         audibleMissingJson: series.audibleMissingJson,
+        tracked: series.tracked,
+        trackedLibraryId: series.trackedLibraryId,
       })
       .from(series)
       .where(and(isNotNull(series.audibleMissingJson), eq(series.ignoreMissingReleased, false)))
@@ -206,8 +217,13 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       }
 
       for (const s of candidateSeries) {
-        const libIds = seriesLibraryIdsMap.get(s.id);
-        if (!libIds) continue;
+        let libIds = seriesLibraryIdsMap.get(s.id);
+        if (!libIds) {
+          if (!s.tracked || !canAccessTrackedSeries(auth, s.trackedLibraryId, libraryId)) {
+            continue;
+          }
+          libIds = s.trackedLibraryId ? [s.trackedLibraryId] : [];
+        }
         const parsed = parseAudibleMissingJson(s.audibleMissingJson);
         if (parsed.length === 0) continue;
 
@@ -233,70 +249,27 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       }
     }
 
-    // 3. Author missing books in window
-    const candidateAuthors = deps.db
-      .select({
-        id: authors.id,
-        name: authors.name,
-        audibleMissingJson: authors.audibleMissingJson,
-      })
-      .from(authors)
-      .where(isNotNull(authors.audibleMissingJson))
-      .all();
-
-    const authorMissing: Array<{
-      authorId: string;
-      authorName: string;
-      libraryIds: string[];
-      items: RawAudibleMissingBook[];
-    }> = [];
-
-    if (candidateAuthors.length > 0) {
-      const candidateAuthorIds = candidateAuthors.map((a) => a.id);
-      const accessibleAuthorRows = deps.db
-        .selectDistinct({ authorId: bookAuthors.authorId, libraryId: books.libraryId })
-        .from(bookAuthors)
-        .innerJoin(
-          books,
-          and(eq(bookAuthors.bookId, books.id), isNull(books.missingAt), ...scope.conditions)
-        )
-        .where(inArray(bookAuthors.authorId, candidateAuthorIds))
-        .all();
-      const authorLibraryIdsMap = new Map<string, string[]>();
-      for (const r of accessibleAuthorRows) {
-        const list = authorLibraryIdsMap.get(r.authorId);
-        if (list) {
-          if (r.libraryId && !list.includes(r.libraryId)) list.push(r.libraryId);
-        } else {
-          authorLibraryIdsMap.set(r.authorId, r.libraryId ? [r.libraryId] : []);
-        }
-      }
-
-      for (const a of candidateAuthors) {
-        const libIds = authorLibraryIdsMap.get(a.id);
-        if (!libIds) continue;
-        const parsed = parseAudibleMissingJson(a.audibleMissingJson);
-        if (parsed.length === 0) continue;
-
-        const matching: RawAudibleMissingBook[] = [];
-        for (const item of parsed) {
-          if (!isInWindow(item.publishedDate)) continue;
-          const normalizedAsin = item.asin?.trim().toUpperCase() || null;
-          if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
-          const authorLabel = item.authors?.join(', ') || a.name;
-          const titleAuthorKey = `${normalizeDedupText(item.title)}|${normalizeDedupText(authorLabel)}`;
-          if (titleAuthorKey !== '|' && seenTitleAuthor.has(titleAuthorKey)) continue;
-          matching.push(item);
-        }
-
-        if (matching.length > 0) {
-          authorMissing.push({
-            authorId: a.id,
-            authorName: a.name,
-            libraryIds: libIds,
-            items: matching,
-          });
-        }
+    // 3. Tracked standalone & single series books in window
+    const allTrackedRows = deps.db.select().from(trackedBooks).all();
+    const inWindowTrackedBooks: Array<ReturnType<typeof serializeTrackedBook>> = [];
+    if (allTrackedRows.length > 0) {
+      const seriesIdByLower = new Map(
+        deps.db
+          .select({ id: series.id, nameLower: series.nameLower })
+          .from(series)
+          .all()
+          .map((s) => [s.nameLower, s.id])
+      );
+      for (const row of allTrackedRows) {
+        if (!canAccessTrackedSeries(auth, row.libraryId, libraryId)) continue;
+        if (!isInWindow(row.publishedDate)) continue;
+        const normalizedAsin = row.asin?.trim().toUpperCase() || null;
+        if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
+        const serialized = serializeTrackedBook(row, seriesIdByLower, todayIso);
+        const authorLabel = serialized.authors.join(', ') || null;
+        const titleAuthorKey = `${normalizeDedupText(serialized.title)}|${normalizeDedupText(authorLabel)}`;
+        if (titleAuthorKey !== '|' && seenTitleAuthor.has(titleAuthorKey)) continue;
+        inWindowTrackedBooks.push(serialized);
       }
     }
 
@@ -307,8 +280,8 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     for (const s of seriesMissing) {
       for (const id of s.libraryIds) referencedLibraryIds.add(id);
     }
-    for (const a of authorMissing) {
-      for (const id of a.libraryIds) referencedLibraryIds.add(id);
+    for (const t of inWindowTrackedBooks) {
+      if (t.libraryId) referencedLibraryIds.add(t.libraryId);
     }
 
     const libraryNames: Record<string, string> = {};
@@ -327,7 +300,8 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       {
         books: serializedBooks,
         seriesMissing,
-        authorMissing,
+        authorMissing: [],
+        trackedBooks: inWindowTrackedBooks,
         libraryNames,
       },
       200

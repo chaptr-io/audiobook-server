@@ -1,28 +1,23 @@
-import {
-  BookDashed,
-  CalendarClock,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Headphones,
-  Loader2,
-  Search,
-} from 'lucide-react';
-import { memo, useId, useRef, useState } from 'react';
+import { BookDashed, CalendarClock, Eye, EyeOff, Loader2, Trash2 } from 'lucide-react';
+import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
 import type { MissingSeriesBookItem } from '../../lib/series-missing';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import { RatingBadge } from '../shared/RatingBadge';
 import { SeriesSequenceBadge } from './BookCard';
+import { MissingBookSearchLinksMenu } from './MissingBookSearchLinksMenu';
 
 interface MissingSeriesBookCardProps {
   item: MissingSeriesBookItem;
+  compact?: boolean;
+  bookHref?: string;
   seriesId?: string | null;
   seriesName?: string;
   seriesHref?: string;
   libraryLabel?: string;
+  trackedBookId?: string | null;
+  removingTrackedBook?: boolean;
+  onRemoveTrackedBook?: (id: string) => void;
   isUnmonitored?: boolean;
   onToggleUnmonitor?: (
     item: MissingSeriesBookItem,
@@ -33,38 +28,21 @@ interface MissingSeriesBookCardProps {
 
 export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
   item,
+  compact = false,
+  bookHref,
   seriesId = null,
   seriesName,
   seriesHref,
   libraryLabel,
+  trackedBookId = null,
+  removingTrackedBook = false,
+  onRemoveTrackedBook,
   isUnmonitored: isUnmonitoredProp,
   onToggleUnmonitor,
   togglingUnmonitor = false,
 }: MissingSeriesBookCardProps) {
   const [coverFailed, setCoverFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const searchMenuContainerRef = useRef<HTMLDivElement | null>(null);
-  const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const searchPanelRef = useRef<HTMLDivElement | null>(null);
-  const menuId = useId();
-
-  const popoverStyle = usePopoverPosition({
-    open: menuOpen,
-    anchorRef: searchMenuContainerRef,
-    panelRef: searchPanelRef,
-    align: 'right',
-    side: 'bottom',
-    offset: 6,
-    recomputeKey: item.customSearchLinks.length,
-    topLayer: true,
-  });
-
-  usePopoverDismiss({
-    open: menuOpen,
-    containerRef: searchMenuContainerRef,
-    onClose: () => setMenuOpen(false),
-    returnFocusRef: searchTriggerRef,
-  });
 
   const showCover = Boolean(item.coverUrl) && !coverFailed;
   const metaParts: string[] = [];
@@ -120,8 +98,12 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
                 : 'border-amber-500/45 group-hover:border-amber-400/75'
           }`}
         >
-          {seriesHref ? (
-            <Link to={seriesHref} className="block h-full w-full" aria-label={item.title}>
+          {bookHref || seriesHref ? (
+            <Link
+              to={(bookHref ?? seriesHref)!}
+              className="block h-full w-full"
+              aria-label={item.title}
+            >
               {coverContent}
             </Link>
           ) : (
@@ -137,7 +119,13 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
                   : 'border-amber-500/40 text-amber-300'
             }`}
           >
-            {isUnmonitored ? 'Unmonitored' : isUpcoming ? 'Upcoming' : 'Missing'}
+            {isUnmonitored
+              ? 'Unmonitored'
+              : isUpcoming
+                ? 'Upcoming'
+                : trackedBookId
+                  ? 'Tracked'
+                  : 'Missing'}
           </div>
 
           <SeriesSequenceBadge sequence={item.sequence} />
@@ -152,100 +140,23 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
           )}
         </div>
 
-        <div ref={searchMenuContainerRef} className="absolute bottom-2 right-2 z-10">
-          <button
-            ref={searchTriggerRef}
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-controls={menuOpen ? menuId : undefined}
-            aria-label={`Search links for ${item.title}`}
-            title="Search links"
-            onClick={() => setMenuOpen((prev) => !prev)}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow backdrop-blur-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
-              menuOpen
-                ? 'border-amber-500/60 bg-stone-950/95 text-amber-300'
-                : 'border-stone-600/70 bg-stone-950/85 text-stone-200 hover:border-amber-400/70 hover:bg-stone-900 hover:text-amber-200'
-            }`}
-          >
-            <Search className="h-3.5 w-3.5" />
-          </button>
-          {menuOpen && (
-            <div
-              id={menuId}
-              ref={searchPanelRef}
-              popover="manual"
-              role="menu"
-              aria-label={`Search links for ${item.title}`}
-              style={popoverStyle}
-              className="animate-popover-in absolute z-40 m-0 w-52 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
-            >
-              <div className="py-1">
-                <a
-                  role="menuitem"
-                  href={item.audibleUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={
-                    item.source === 'audible'
-                      ? `View ${item.title} on Audible`
-                      : `Search Audible for ${item.title}`
-                  }
-                  onClick={() => setMenuOpen(false)}
-                  className="group/item flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/25"
-                  >
-                    <Headphones className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100 transition group-hover/item:text-amber-200">
-                    Audible
-                  </span>
-                  <ExternalLink
-                    aria-hidden="true"
-                    className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover/item:text-amber-300"
-                  />
-                </a>
-                {item.customSearchLinks.map((custom) => (
-                  <a
-                    key={custom.id}
-                    role="menuitem"
-                    href={custom.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`Search ${custom.label} for ${item.title}`}
-                    onClick={() => setMenuOpen(false)}
-                    className="group/item flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-stone-800 text-stone-300 ring-1 ring-stone-700/80"
-                    >
-                      <Search className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100 transition group-hover/item:text-amber-200">
-                      {custom.label}
-                    </span>
-                    <ExternalLink
-                      aria-hidden="true"
-                      className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover/item:text-amber-300"
-                    />
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        <MissingBookSearchLinksMenu
+          item={item}
+          ariaTargetLabel={item.title}
+          seriesName={seriesName}
+          onOpenChange={setMenuOpen}
+          className="absolute bottom-2 right-2 z-10"
+        />
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 pt-2">
         <div className="flex min-w-0 flex-col">
-          {seriesHref ? (
+          {bookHref || seriesHref ? (
             <Link
-              to={seriesHref}
-              className="line-clamp-2 text-xs font-medium leading-snug text-stone-100 transition hover:text-amber-200 @[160px]:text-sm"
+              to={(bookHref ?? seriesHref)!}
+              className={`line-clamp-2 font-medium leading-snug text-stone-100 transition hover:text-amber-200 ${
+                compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+              }`}
               title={item.title}
             >
               {item.title}
@@ -255,7 +166,9 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
               href={item.audibleUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="line-clamp-2 text-xs font-medium leading-snug text-stone-100 transition hover:text-amber-200 @[160px]:text-sm"
+              className={`line-clamp-2 font-medium leading-snug text-stone-100 transition hover:text-amber-200 ${
+                compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+              }`}
               title={item.title}
             >
               {item.title}
@@ -263,7 +176,9 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
           )}
           {item.authorLabel && (
             <p
-              className="mt-0.5 line-clamp-1 text-[11px] text-stone-400 @[160px]:text-xs"
+              className={`mt-0.5 line-clamp-1 text-stone-400 ${
+                compact ? 'text-[11px]' : 'text-[11px] @[160px]:text-xs'
+              }`}
               title={item.authorLabel}
             >
               {item.authorLabel}
@@ -291,15 +206,30 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
             </div>
           )}
         </div>
-        {(metaLine || onToggleUnmonitor) && (
+        {(metaLine || onToggleUnmonitor || (trackedBookId && onRemoveTrackedBook)) && (
           <div className="flex items-center justify-between gap-1.5">
             <p
               className="min-w-0 flex-1 truncate text-[11px] text-stone-400"
-              title={metaLine || (isUpcoming ? 'Upcoming release' : 'Missing from series')}
+              title={metaLine || (isUpcoming ? 'Upcoming release' : 'Missing from library')}
             >
               {metaLine}
             </p>
-            {onToggleUnmonitor && (
+            {trackedBookId && onRemoveTrackedBook ? (
+              <button
+                type="button"
+                onClick={() => onRemoveTrackedBook(trackedBookId)}
+                disabled={removingTrackedBook}
+                aria-label={`Remove tracked book ${item.title}`}
+                title="Remove tracked book"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-700/70 bg-stone-900/80 text-stone-400 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {removingTrackedBook ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+            ) : onToggleUnmonitor ? (
               <button
                 type="button"
                 onClick={() =>
@@ -327,7 +257,7 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
                   <EyeOff className="h-3.5 w-3.5" />
                 )}
               </button>
-            )}
+            ) : null}
           </div>
         )}
       </div>

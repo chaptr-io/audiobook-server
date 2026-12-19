@@ -1,8 +1,75 @@
-import type { AudibleRegion, CustomSearchLink } from '../types/api';
+import type { AudibleRegion, CustomSearchLink, SearchLinkLayoutItem } from '../types/api';
 
 export const AUDIBLE_REGION_STORAGE_KEY = 'audiobook_audible_region';
 export const CUSTOM_SEARCH_LINKS_STORAGE_KEY = 'audiobook_custom_search_links';
+export const SEARCH_LINKS_LAYOUT_STORAGE_KEY = 'audiobook_search_links_layout';
 export const MAX_CUSTOM_SEARCH_LINKS = 10;
+export const MAX_SEARCH_LINKS_LAYOUT_ITEMS = 30;
+
+export type SearchLinkPresetId = 'audible' | 'goodreads' | 'storygraph' | 'hardcover' | 'amazon';
+
+export interface SearchLinkPresetMeta {
+  id: SearchLinkPresetId;
+  label: string;
+  host: string;
+  description: string;
+  defaultEnabled: boolean;
+}
+
+export const SEARCH_LINK_PRESETS: readonly SearchLinkPresetMeta[] = [
+  {
+    id: 'audible',
+    label: 'Audible',
+    host: 'audible.com',
+    description: 'Direct page when ASIN is known, or storefront search',
+    defaultEnabled: true,
+  },
+  {
+    id: 'goodreads',
+    label: 'Goodreads',
+    host: 'goodreads.com',
+    description: 'Search by title & author',
+    defaultEnabled: true,
+  },
+  {
+    id: 'storygraph',
+    label: 'The StoryGraph',
+    host: 'app.thestorygraph.com',
+    description: 'Search by title & author',
+    defaultEnabled: true,
+  },
+  {
+    id: 'hardcover',
+    label: 'Hardcover',
+    host: 'hardcover.app',
+    description: 'Search by title & author',
+    defaultEnabled: true,
+  },
+  {
+    id: 'amazon',
+    label: 'Amazon',
+    host: 'amazon.com',
+    description: 'Regional Amazon storefront search',
+    defaultEnabled: true,
+  },
+] as const;
+
+const SEARCH_LINK_PRESET_ID_SET = new Set<string>(SEARCH_LINK_PRESETS.map((p) => p.id));
+const CUSTOM_LAYOUT_PREFIX = 'custom:';
+
+export function isSearchLinkPresetId(value: string): value is SearchLinkPresetId {
+  return SEARCH_LINK_PRESET_ID_SET.has(value);
+}
+
+export function makeCustomSearchLinkLayoutId(customId: string): string {
+  return `${CUSTOM_LAYOUT_PREFIX}${customId}`;
+}
+
+export function parseCustomSearchLinkLayoutId(layoutId: string): string | null {
+  if (!layoutId.startsWith(CUSTOM_LAYOUT_PREFIX)) return null;
+  const id = layoutId.slice(CUSTOM_LAYOUT_PREFIX.length);
+  return id.length > 0 ? id : null;
+}
 
 export interface AudibleRegionOption {
   value: AudibleRegion;
@@ -134,6 +201,155 @@ export function writeStoredCustomSearchLinks(links: CustomSearchLink[]): void {
   } catch {
     // ignore storage access errors
   }
+}
+
+export function normalizeSearchLinksLayout(raw: unknown): SearchLinkLayoutItem[] | null {
+  if (raw === null || raw === undefined) return null;
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === 'null') return null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(parsed)) return null;
+
+  const seen = new Set<string>();
+  const result: SearchLinkLayoutItem[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    const isPreset = isSearchLinkPresetId(id);
+    const customId = parseCustomSearchLinkLayoutId(id);
+    const isValidCustom = customId !== null && customId.length <= 64;
+    if (!isPreset && !isValidCustom) continue;
+    seen.add(id);
+    result.push({
+      id,
+      enabled: typeof rec.enabled === 'boolean' ? rec.enabled : true,
+    });
+    if (result.length >= MAX_SEARCH_LINKS_LAYOUT_ITEMS) break;
+  }
+  return result.length > 0 ? result : null;
+}
+
+export function readStoredSearchLinksLayout(): SearchLinkLayoutItem[] | null {
+  try {
+    const raw = localStorage.getItem(SEARCH_LINKS_LAYOUT_STORAGE_KEY);
+    if (!raw) return null;
+    return normalizeSearchLinksLayout(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredSearchLinksLayout(layout: SearchLinkLayoutItem[] | null): void {
+  try {
+    const normalized = normalizeSearchLinksLayout(layout);
+    if (!normalized || normalized.length === 0) {
+      localStorage.removeItem(SEARCH_LINKS_LAYOUT_STORAGE_KEY);
+    } else {
+      localStorage.setItem(SEARCH_LINKS_LAYOUT_STORAGE_KEY, JSON.stringify(normalized));
+    }
+  } catch {
+    // ignore storage access errors
+  }
+}
+
+export function getDefaultSearchLinksLayout(
+  customSearchLinks: readonly Pick<CustomSearchLink, 'id'>[] = []
+): SearchLinkLayoutItem[] {
+  return [
+    ...SEARCH_LINK_PRESETS.map((preset) => ({
+      id: preset.id,
+      enabled: preset.defaultEnabled,
+    })),
+    ...customSearchLinks.map((custom) => ({
+      id: makeCustomSearchLinkLayoutId(custom.id),
+      enabled: true,
+    })),
+  ];
+}
+
+export function resolveSearchLinksLayout(
+  savedLayout: readonly SearchLinkLayoutItem[] | null | undefined,
+  customSearchLinks: readonly Pick<CustomSearchLink, 'id'>[]
+): SearchLinkLayoutItem[] {
+  if (!savedLayout || savedLayout.length === 0) {
+    return getDefaultSearchLinksLayout(customSearchLinks);
+  }
+
+  const validCustomIds = new Set(customSearchLinks.map((c) => c.id));
+  const seen = new Set<string>();
+  const resolved: SearchLinkLayoutItem[] = [];
+
+  for (const item of savedLayout) {
+    if (!item || typeof item.id !== 'string' || seen.has(item.id)) continue;
+    if (isSearchLinkPresetId(item.id)) {
+      seen.add(item.id);
+      resolved.push({ id: item.id, enabled: Boolean(item.enabled) });
+      continue;
+    }
+    const customId = parseCustomSearchLinkLayoutId(item.id);
+    if (customId && validCustomIds.has(customId)) {
+      seen.add(item.id);
+      resolved.push({ id: item.id, enabled: Boolean(item.enabled) });
+    }
+  }
+
+  for (const preset of SEARCH_LINK_PRESETS) {
+    if (!seen.has(preset.id)) {
+      resolved.push({ id: preset.id, enabled: preset.defaultEnabled });
+    }
+  }
+  for (const custom of customSearchLinks) {
+    const layoutId = makeCustomSearchLinkLayoutId(custom.id);
+    if (!seen.has(layoutId)) {
+      resolved.push({ id: layoutId, enabled: true });
+    }
+  }
+
+  return resolved;
+}
+
+export function isDefaultSearchLinksLayout(
+  layout: readonly SearchLinkLayoutItem[],
+  customSearchLinks: readonly Pick<CustomSearchLink, 'id'>[]
+): boolean {
+  const defaults = getDefaultSearchLinksLayout(customSearchLinks);
+  if (layout.length !== defaults.length) return false;
+  return layout.every(
+    (item, idx) => item.id === defaults[idx]!.id && item.enabled === defaults[idx]!.enabled
+  );
+}
+
+export function syncCustomLinksOrderWithLayout(
+  customSearchLinks: readonly CustomSearchLink[],
+  layout: readonly SearchLinkLayoutItem[]
+): CustomSearchLink[] {
+  const byId = new Map(customSearchLinks.map((link) => [link.id, link]));
+  const ordered: CustomSearchLink[] = [];
+  const seen = new Set<string>();
+
+  for (const item of layout) {
+    const customId = parseCustomSearchLinkLayoutId(item.id);
+    if (!customId || seen.has(customId)) continue;
+    const found = byId.get(customId);
+    if (!found) continue;
+    seen.add(customId);
+    ordered.push(found);
+  }
+  for (const link of customSearchLinks) {
+    if (!seen.has(link.id)) {
+      ordered.push(link);
+    }
+  }
+  return ordered;
 }
 
 export function getCustomSearchHost(urlTemplate: string): string | null {
@@ -387,17 +603,79 @@ export function buildAmazonBookUrl(
 export function buildBookExternalLinks(
   book: BookExternalLinkInput,
   region: AudibleRegion = 'us',
-  customSearchLinks: CustomSearchLink[] = []
+  customSearchLinks: CustomSearchLink[] = [],
+  searchLinksLayout: readonly SearchLinkLayoutItem[] | null = null
 ): BookExternalLink[] {
   const audible = buildAudibleBookUrl(book, region);
   const amazon = buildAmazonBookUrl(book, region);
   const shortTitle = cleanShortBookTitle(book.title);
   const primaryAuthor = getPrimaryAuthor(book);
 
-  const customItems: BookExternalLink[] = customSearchLinks.map((custom) => {
+  const byId = new Map<string, BookExternalLink>([
+    [
+      'audible',
+      {
+        id: 'audible',
+        siteId: 'audible',
+        label: 'Audible',
+        href: audible.href,
+        description: audible.asin
+          ? `Direct page · ${audible.asin}`
+          : `Search audible.${audible.tld}`,
+        kind: audible.kind,
+      },
+    ],
+    [
+      'goodreads',
+      {
+        id: 'goodreads',
+        siteId: 'goodreads',
+        label: 'Goodreads',
+        href: buildGoodreadsBookUrl(book),
+        description: 'Search by title & author',
+        kind: 'search',
+      },
+    ],
+    [
+      'storygraph',
+      {
+        id: 'storygraph',
+        siteId: 'storygraph',
+        label: 'The StoryGraph',
+        href: buildStoryGraphBookUrl(book),
+        description: 'Search by title & author',
+        kind: 'search',
+      },
+    ],
+    [
+      'hardcover',
+      {
+        id: 'hardcover',
+        siteId: 'hardcover',
+        label: 'Hardcover',
+        href: buildHardcoverBookUrl(book),
+        description: 'Search by title & author',
+        kind: 'search',
+      },
+    ],
+    [
+      'amazon',
+      {
+        id: 'amazon',
+        siteId: 'amazon',
+        label: 'Amazon',
+        href: amazon.href,
+        description: `Search amazon.${amazon.tld}`,
+        kind: 'search',
+      },
+    ],
+  ]);
+
+  for (const custom of customSearchLinks) {
     const host = getCustomSearchHost(custom.urlTemplate);
-    return {
-      id: `custom:${custom.id}`,
+    const id = makeCustomSearchLinkLayoutId(custom.id);
+    byId.set(id, {
+      id,
       siteId: 'custom',
       label: custom.label,
       href: buildCustomSearchUrl(custom.urlTemplate, {
@@ -406,52 +684,17 @@ export function buildBookExternalLinks(
       }),
       description: host ? `Search ${host}` : 'Custom search',
       kind: 'search',
-    };
-  });
+    });
+  }
 
-  return [
-    {
-      id: 'audible',
-      siteId: 'audible',
-      label: 'Audible',
-      href: audible.href,
-      description: audible.asin ? `Direct page · ${audible.asin}` : `Search audible.${audible.tld}`,
-      kind: audible.kind,
-    },
-    {
-      id: 'goodreads',
-      siteId: 'goodreads',
-      label: 'Goodreads',
-      href: buildGoodreadsBookUrl(book),
-      description: 'Search by title & author',
-      kind: 'search',
-    },
-    {
-      id: 'storygraph',
-      siteId: 'storygraph',
-      label: 'The StoryGraph',
-      href: buildStoryGraphBookUrl(book),
-      description: 'Search by title & author',
-      kind: 'search',
-    },
-    {
-      id: 'hardcover',
-      siteId: 'hardcover',
-      label: 'Hardcover',
-      href: buildHardcoverBookUrl(book),
-      description: 'Search by title & author',
-      kind: 'search',
-    },
-    {
-      id: 'amazon',
-      siteId: 'amazon',
-      label: 'Amazon',
-      href: amazon.href,
-      description: `Search amazon.${amazon.tld}`,
-      kind: 'search',
-    },
-    ...customItems,
-  ];
+  const resolvedLayout = resolveSearchLinksLayout(searchLinksLayout, customSearchLinks);
+  const result: BookExternalLink[] = [];
+  for (const entry of resolvedLayout) {
+    if (!entry.enabled) continue;
+    const item = byId.get(entry.id);
+    if (item) result.push(item);
+  }
+  return result;
 }
 
 export function buildAudibleSeriesUrl(
@@ -522,7 +765,8 @@ export function buildCustomSeriesSearchQuery(
 export function buildSeriesExternalLinks(
   series: SeriesExternalLinkInput,
   region: AudibleRegion = 'us',
-  customSearchLinks: CustomSearchLink[] = []
+  customSearchLinks: CustomSearchLink[] = [],
+  searchLinksLayout: readonly SearchLinkLayoutItem[] | null = null
 ): ExternalLinkItem[] {
   const audible = buildAudibleSeriesUrl(series, region);
   const amazon = buildAmazonSeriesUrl(series, region);
@@ -530,10 +774,69 @@ export function buildSeriesExternalLinks(
   const hasAuthor = Boolean(primaryAuthor);
   const searchDescription = hasAuthor ? 'Search by series & author' : 'Search by series name';
 
-  const customItems: ExternalLinkItem[] = customSearchLinks.map((custom) => {
+  const byId = new Map<string, ExternalLinkItem>([
+    [
+      'audible',
+      {
+        id: 'audible',
+        siteId: 'audible',
+        label: 'Audible',
+        href: audible.href,
+        description: `Search audible.${audible.tld}`,
+        kind: 'search',
+      },
+    ],
+    [
+      'goodreads',
+      {
+        id: 'goodreads',
+        siteId: 'goodreads',
+        label: 'Goodreads',
+        href: buildGoodreadsSeriesUrl(series),
+        description: searchDescription,
+        kind: 'search',
+      },
+    ],
+    [
+      'storygraph',
+      {
+        id: 'storygraph',
+        siteId: 'storygraph',
+        label: 'The StoryGraph',
+        href: buildStoryGraphSeriesUrl(series),
+        description: searchDescription,
+        kind: 'search',
+      },
+    ],
+    [
+      'hardcover',
+      {
+        id: 'hardcover',
+        siteId: 'hardcover',
+        label: 'Hardcover',
+        href: buildHardcoverSeriesUrl(series),
+        description: searchDescription,
+        kind: 'search',
+      },
+    ],
+    [
+      'amazon',
+      {
+        id: 'amazon',
+        siteId: 'amazon',
+        label: 'Amazon',
+        href: amazon.href,
+        description: `Search amazon.${amazon.tld}`,
+        kind: 'search',
+      },
+    ],
+  ]);
+
+  for (const custom of customSearchLinks) {
     const host = getCustomSearchHost(custom.urlTemplate);
-    return {
-      id: `custom:${custom.id}`,
+    const id = makeCustomSearchLinkLayoutId(custom.id);
+    byId.set(id, {
+      id,
       siteId: 'custom',
       label: custom.label,
       href: buildCustomSearchUrl(custom.urlTemplate, {
@@ -542,50 +845,136 @@ export function buildSeriesExternalLinks(
       }),
       description: host ? `Search ${host}` : 'Custom search',
       kind: 'search',
-    };
-  });
+    });
+  }
 
-  return [
-    {
-      id: 'audible',
-      siteId: 'audible',
-      label: 'Audible',
-      href: audible.href,
-      description: `Search audible.${audible.tld}`,
+  const resolvedLayout = resolveSearchLinksLayout(searchLinksLayout, customSearchLinks);
+  const result: ExternalLinkItem[] = [];
+  for (const entry of resolvedLayout) {
+    if (!entry.enabled) continue;
+    const item = byId.get(entry.id);
+    if (item) result.push(item);
+  }
+  return result;
+}
+
+export interface MissingBookExternalLinkInput {
+  title: string;
+  authorLabel?: string | null;
+  sequence?: string | null;
+  asin?: string | null;
+  source?: 'gap' | 'audible';
+  audibleUrl: string;
+  audibleTld?: string;
+  customSearchLinks: ReadonlyArray<{ id: string; label: string; href: string }>;
+}
+
+export function buildMissingBookExternalLinks(
+  item: MissingBookExternalLinkInput,
+  options?: {
+    region?: AudibleRegion;
+    seriesName?: string | null;
+    searchLinksLayout?: readonly SearchLinkLayoutItem[] | null;
+  }
+): ExternalLinkItem[] {
+  const region = options?.region ?? 'us';
+  const cleanedSeries = options?.seriesName?.trim()
+    ? cleanSeriesSearchName(options.seriesName)
+    : '';
+  const gapSeq = item.sequence?.trim().replace(/^#/, '');
+  const bookInput: BookExternalLinkInput =
+    item.source === 'gap' && cleanedSeries
+      ? {
+          title: [cleanedSeries, gapSeq ? `Book ${gapSeq}` : null].filter(Boolean).join(' '),
+          author: item.authorLabel ?? null,
+        }
+      : {
+          title: item.title,
+          author: item.authorLabel ?? null,
+          asin: item.asin ?? null,
+        };
+
+  const amazon = buildAmazonBookUrl(bookInput, region);
+  const audibleTld = item.audibleTld || AUDIBLE_REGION_TLD[region];
+  const byId = new Map<string, ExternalLinkItem>([
+    [
+      'audible',
+      {
+        id: 'audible',
+        siteId: 'audible',
+        label: 'Audible',
+        href: item.audibleUrl,
+        description: item.asin ? `Direct page · ${item.asin}` : `Search audible.${audibleTld}`,
+        kind: item.source === 'audible' && item.asin ? 'direct' : 'search',
+      },
+    ],
+    [
+      'goodreads',
+      {
+        id: 'goodreads',
+        siteId: 'goodreads',
+        label: 'Goodreads',
+        href: buildGoodreadsBookUrl(bookInput),
+        description: 'Search by title & author',
+        kind: 'search',
+      },
+    ],
+    [
+      'storygraph',
+      {
+        id: 'storygraph',
+        siteId: 'storygraph',
+        label: 'The StoryGraph',
+        href: buildStoryGraphBookUrl(bookInput),
+        description: 'Search by title & author',
+        kind: 'search',
+      },
+    ],
+    [
+      'hardcover',
+      {
+        id: 'hardcover',
+        siteId: 'hardcover',
+        label: 'Hardcover',
+        href: buildHardcoverBookUrl(bookInput),
+        description: 'Search by title & author',
+        kind: 'search',
+      },
+    ],
+    [
+      'amazon',
+      {
+        id: 'amazon',
+        siteId: 'amazon',
+        label: 'Amazon',
+        href: amazon.href,
+        description: `Search amazon.${amazon.tld}`,
+        kind: 'search',
+      },
+    ],
+  ]);
+
+  for (const custom of item.customSearchLinks) {
+    const id = makeCustomSearchLinkLayoutId(custom.id);
+    byId.set(id, {
+      id,
+      siteId: 'custom',
+      label: custom.label,
+      href: custom.href,
+      description: 'Custom search',
       kind: 'search',
-    },
-    {
-      id: 'goodreads',
-      siteId: 'goodreads',
-      label: 'Goodreads',
-      href: buildGoodreadsSeriesUrl(series),
-      description: searchDescription,
-      kind: 'search',
-    },
-    {
-      id: 'storygraph',
-      siteId: 'storygraph',
-      label: 'The StoryGraph',
-      href: buildStoryGraphSeriesUrl(series),
-      description: searchDescription,
-      kind: 'search',
-    },
-    {
-      id: 'hardcover',
-      siteId: 'hardcover',
-      label: 'Hardcover',
-      href: buildHardcoverSeriesUrl(series),
-      description: searchDescription,
-      kind: 'search',
-    },
-    {
-      id: 'amazon',
-      siteId: 'amazon',
-      label: 'Amazon',
-      href: amazon.href,
-      description: `Search amazon.${amazon.tld}`,
-      kind: 'search',
-    },
-    ...customItems,
-  ];
+    });
+  }
+
+  const resolvedLayout = resolveSearchLinksLayout(
+    options?.searchLinksLayout,
+    item.customSearchLinks
+  );
+  const result: ExternalLinkItem[] = [];
+  for (const entry of resolvedLayout) {
+    if (!entry.enabled) continue;
+    const link = byId.get(entry.id);
+    if (link) result.push(link);
+  }
+  return result;
 }

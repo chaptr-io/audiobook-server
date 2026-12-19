@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
-import { authors, books, libraries, narrators, series } from '../db/schema';
+import { authors, books, chapters, libraries, narrators, series, tracks } from '../db/schema';
 import type { AudibleSeriesBookItem } from '../lib/audible';
 import {
   cleanupOrphanedEntities,
+  loadBookRelationsMap,
+  loadCanonicalEntityCache,
   reconcileBookSeriesAudibleMissing,
+  resolveCanonicalBookEntities,
   syncBookRelations,
 } from './relations';
 
@@ -304,5 +307,89 @@ describe('reconcileSeriesAudibleMissing / syncBookRelations', () => {
       .all()
       .map((s) => s.name);
     expect(remainingSeries).toEqual(['Active Series']);
+  });
+
+  test('loadBookRelationsMap omits media stats when includeMediaStats is false and resolveCanonicalBookEntities uses cache', () => {
+    const bookId = 'book-rel-stats-1';
+    conn.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: libId,
+        folderId: null,
+        relativePath: 'book-rel-stats-1',
+        title: 'Stats Test Book',
+        durationSec: 600,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(tracks)
+      .values({
+        id: 'track-rel-1',
+        bookId,
+        relativePath: 'book-rel-stats-1/01.mp3',
+        filename: '01.mp3',
+        trackIndex: 0,
+        durationSec: 600,
+        sizeBytes: 4096,
+        mtimeMs: 1000,
+        fingerprint: 'fp-rel-1',
+        mimeType: 'audio/mpeg',
+        codec: 'mp3',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(chapters)
+      .values({
+        id: 'chap-rel-1',
+        bookId,
+        trackId: 'track-rel-1',
+        chapterIndex: 0,
+        title: 'Chapter 1',
+        startSec: 0,
+        endSec: 600,
+      })
+      .run();
+
+    syncBookRelations(conn.db, bookId, {
+      authors: ['Brandon Sanderson'],
+      narrators: ['Michael Kramer'],
+      series: [{ name: 'The Stormlight Archive', sequence: '1' }],
+    });
+
+    const withoutStats = loadBookRelationsMap(conn.db, [bookId], { includeMediaStats: false }).get(
+      bookId
+    );
+    expect(withoutStats?.authors.map((a) => a.name)).toEqual(['Brandon Sanderson']);
+    expect(withoutStats?.narrators.map((n) => n.name)).toEqual(['Michael Kramer']);
+    expect(withoutStats?.seriesList.map((s) => s.name)).toEqual(['The Stormlight Archive']);
+    expect(withoutStats?.sizeBytes).toBe(0);
+    expect(withoutStats?.chapterCount).toBe(0);
+    expect(withoutStats?.audioCodec).toBeNull();
+
+    const withStats = loadBookRelationsMap(conn.db, [bookId]).get(bookId);
+    expect(withStats?.sizeBytes).toBe(4096);
+    expect(withStats?.chapterCount).toBe(1);
+    expect(withStats?.audioCodec).toBe('mp3');
+
+    const cache = loadCanonicalEntityCache(conn.db);
+    const resolved = resolveCanonicalBookEntities(
+      conn.db,
+      {
+        authors: ['brandon sanderson', 'New Author'],
+        narrators: ['michael kramer'],
+        series: [{ name: 'the stormlight archive', sequence: '2' }],
+      },
+      cache
+    );
+    expect(resolved.authors).toEqual(['Brandon Sanderson', 'New Author']);
+    expect(resolved.narrators).toEqual(['Michael Kramer']);
+    expect(resolved.series).toEqual([{ name: 'The Stormlight Archive', sequence: '2' }]);
   });
 });

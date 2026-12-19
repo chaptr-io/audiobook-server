@@ -97,4 +97,46 @@ describe('formatLibraryHeaderCount', () => {
       })
     ).toBe('3 Series (15 books)');
   });
+
+  it('includes missing and tracked series counts when missing entries are present', () => {
+    expect(
+      formatLibraryHeaderCount({
+        groupSeries: true,
+        displayEntries: [{ kind: 'series' }, { kind: 'book' }, { kind: 'missing' }],
+        filteredBookCount: 4,
+        totalBookCount: 4,
+        isFiltered: false,
+      })
+    ).toBe('1 Series · 1 Standalone · 1 Missing (4 books)');
+
+    expect(
+      formatLibraryHeaderCount({
+        groupSeries: true,
+        displayEntries: [{ kind: 'missing' }, { kind: 'missing' }],
+        filteredBookCount: 0,
+        totalBookCount: 0,
+        isFiltered: false,
+      })
+    ).toBe('2 Missing');
+
+    expect(
+      formatLibraryHeaderCount({
+        groupSeries: false,
+        displayEntries: [{ kind: 'book' }, { kind: 'missing' }, { kind: 'series' }],
+        filteredBookCount: 1,
+        totalBookCount: 1,
+        isFiltered: false,
+      })
+    ).toBe('1 Book · 1 Missing · 1 Tracked Series');
+
+    expect(
+      formatLibraryHeaderCount({
+        groupSeries: false,
+        displayEntries: [{ kind: 'missing' }, { kind: 'series' }],
+        filteredBookCount: 0,
+        totalBookCount: 0,
+        isFiltered: false,
+      })
+    ).toBe('1 Missing · 1 Tracked Series');
+  });
 });

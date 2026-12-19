@@ -1,18 +1,7 @@
-import {
-  Book,
-  BookMarked,
-  BookOpen,
-  ChevronDown,
-  ExternalLink,
-  Globe,
-  Headphones,
-  Link2,
-  Plus,
-  Search,
-  ShoppingBag,
-} from 'lucide-react';
-import { type ComponentType, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ExternalLink, Globe, Link2, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useOptionalPlayerState } from '../../context/PlayerContext';
 import {
   AUDIBLE_REGION_OPTIONS,
   buildBookExternalLinks,
@@ -24,13 +13,22 @@ import {
   getPrimaryAuthor,
   isValidAudibleRegion,
   normalizeCustomSearchLinks,
+  parseCustomSearchLinkLayoutId,
   readStoredCustomSearchLinks,
+  readStoredSearchLinksLayout,
+  resolveSearchLinksLayout,
 } from '../../lib/external-links';
 import type { MissingSeriesBookItem } from '../../lib/series-missing';
 import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
-import type { AudibleRegion, BookSummary, CustomSearchLink } from '../../types/api';
+import type {
+  AudibleRegion,
+  BookSummary,
+  CustomSearchLink,
+  SearchLinkLayoutItem,
+} from '../../types/api';
 import { Select } from '../ui/Select';
+import { EXTERNAL_LINK_SITE_VISUALS } from './external-link-visuals';
 
 interface MissingSequenceLink {
   key: string;
@@ -62,6 +60,7 @@ interface BookExternalLinksMenuProps {
   region: AudibleRegion;
   onRegionChange: (region: AudibleRegion) => void;
   customSearchLinks?: CustomSearchLink[];
+  searchLinksLayout?: SearchLinkLayoutItem[] | null;
   onCustomSearchLinksChange?: (links: CustomSearchLink[]) => void;
   align?: 'left' | 'right';
   size?: 'md' | 'sm' | 'xs';
@@ -84,6 +83,7 @@ interface SeriesExternalLinksMenuProps {
   region: AudibleRegion;
   onRegionChange: (region: AudibleRegion) => void;
   customSearchLinks?: CustomSearchLink[];
+  searchLinksLayout?: SearchLinkLayoutItem[] | null;
   onCustomSearchLinksChange?: (links: CustomSearchLink[]) => void;
   align?: 'left' | 'right';
   size?: 'md' | 'sm';
@@ -91,36 +91,6 @@ interface SeriesExternalLinksMenuProps {
   /** Render as a square icon-only button on mobile (< sm) and reveal label + chevron at sm+. */
   iconOnlyOnMobile?: boolean;
 }
-
-const SITE_VISUALS: Record<
-  ExternalLinkSiteId,
-  { icon: ComponentType<{ className?: string }>; badgeClass: string }
-> = {
-  audible: {
-    icon: Headphones,
-    badgeClass: 'bg-orange-500/15 text-orange-400 ring-orange-500/25',
-  },
-  goodreads: {
-    icon: BookOpen,
-    badgeClass: 'bg-amber-500/15 text-amber-300 ring-amber-500/25',
-  },
-  storygraph: {
-    icon: BookMarked,
-    badgeClass: 'bg-teal-500/15 text-teal-300 ring-teal-500/25',
-  },
-  hardcover: {
-    icon: Book,
-    badgeClass: 'bg-indigo-500/15 text-indigo-300 ring-indigo-500/25',
-  },
-  amazon: {
-    icon: ShoppingBag,
-    badgeClass: 'bg-sky-500/15 text-sky-300 ring-sky-500/25',
-  },
-  custom: {
-    icon: Search,
-    badgeClass: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/25',
-  },
-};
 
 export function ExternalLinksMenu({
   links,
@@ -218,7 +188,11 @@ export function ExternalLinksMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label="External links"
-        title="External links (Audible, Goodreads, StoryGraph, Hardcover, Amazon)"
+        title={
+          links.length > 0
+            ? `External links (${links.map((l) => l.label).join(', ')})`
+            : 'External search links'
+        }
         onClick={() => {
           setInstantClose(false);
           setOpen((v) => !v);
@@ -268,46 +242,52 @@ export function ExternalLinksMenu({
           className="absolute z-40 w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
         >
           <div className="py-1.5">
-            {links.map((link) => {
-              const siteKey: ExternalLinkSiteId =
-                link.siteId ??
-                (link.id in SITE_VISUALS ? (link.id as ExternalLinkSiteId) : 'custom');
-              const visual = SITE_VISUALS[siteKey];
-              const Icon = visual.icon;
-              return (
-                <a
-                  key={link.id}
-                  role="menuitem"
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => {
-                    setInstantClose(true);
-                    setOpen(false);
-                  }}
-                  className="group flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${visual.badgeClass}`}
+            {links.length > 0 ? (
+              links.map((link) => {
+                const siteKey: ExternalLinkSiteId =
+                  link.siteId ??
+                  (link.id in EXTERNAL_LINK_SITE_VISUALS
+                    ? (link.id as ExternalLinkSiteId)
+                    : 'custom');
+                const visual = EXTERNAL_LINK_SITE_VISUALS[siteKey];
+                const Icon = visual.icon;
+                return (
+                  <a
+                    key={link.id}
+                    role="menuitem"
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      setInstantClose(true);
+                      setOpen(false);
+                    }}
+                    className="group flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
                   >
-                    <Icon className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                      {link.label}
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${visual.badgeClass}`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
                     </span>
-                    <span className="block truncate text-[11px] text-stone-400">
-                      {link.description}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                        {link.label}
+                      </span>
+                      <span className="block truncate text-[11px] text-stone-400">
+                        {link.description}
+                      </span>
                     </span>
-                  </span>
-                  <ExternalLink
-                    aria-hidden="true"
-                    className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover:text-amber-300"
-                  />
-                </a>
-              );
-            })}
+                    <ExternalLink
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover:text-amber-300"
+                    />
+                  </a>
+                );
+              })
+            ) : (
+              <p className="px-3 py-2.5 text-xs text-stone-400">No search links enabled.</p>
+            )}
           </div>
 
           {missingSequenceLinks && missingSequenceLinks.length > 0 && (
@@ -373,8 +353,8 @@ export function ExternalLinksMenu({
               className="flex w-full items-center justify-between gap-2 rounded-md border border-stone-800 bg-stone-900/80 px-2.5 py-1.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
             >
               <span className="inline-flex items-center gap-1.5">
-                <Plus className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-                Custom search links
+                <SlidersHorizontal className="h-3 w-3 text-amber-400" aria-hidden="true" />
+                Customize search links
               </span>
               {customSearchLinks && customSearchLinks.length > 0 && (
                 <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-400">
@@ -394,12 +374,14 @@ export function BookExternalLinksMenu({
   region,
   onRegionChange,
   customSearchLinks: controlledCustomSearchLinks,
+  searchLinksLayout: controlledSearchLinksLayout,
   align = 'left',
   size = 'md',
   variant = 'default',
   responsiveCompact = false,
   iconOnlyOnMobile = false,
 }: BookExternalLinksMenuProps) {
+  const playerState = useOptionalPlayerState();
   const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
 
   const customSearchLinks =
@@ -407,9 +389,24 @@ export function BookExternalLinksMenu({
       ? normalizeCustomSearchLinks(controlledCustomSearchLinks)
       : localCustomLinks;
 
+  const effectiveSearchLinksLayout =
+    controlledSearchLinksLayout !== undefined
+      ? controlledSearchLinksLayout
+      : playerState
+        ? playerState.searchLinksLayout
+        : readStoredSearchLinksLayout();
+
   const links = useMemo(
-    () => buildBookExternalLinks(book, region, customSearchLinks),
-    [book.title, book.author, book.authors, book.asin, region, customSearchLinks]
+    () => buildBookExternalLinks(book, region, customSearchLinks, effectiveSearchLinksLayout),
+    [
+      book.title,
+      book.author,
+      book.authors,
+      book.asin,
+      region,
+      customSearchLinks,
+      effectiveSearchLinksLayout,
+    ]
   );
 
   return (
@@ -436,11 +433,13 @@ export function SeriesExternalLinksMenu({
   region,
   onRegionChange,
   customSearchLinks: controlledCustomSearchLinks,
+  searchLinksLayout: controlledSearchLinksLayout,
   align = 'right',
   size = 'sm',
   responsiveCompact = false,
   iconOnlyOnMobile = false,
 }: SeriesExternalLinksMenuProps) {
+  const playerState = useOptionalPlayerState();
   const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
 
   const customSearchLinks =
@@ -448,12 +447,36 @@ export function SeriesExternalLinksMenu({
       ? normalizeCustomSearchLinks(controlledCustomSearchLinks)
       : localCustomLinks;
 
+  const effectiveSearchLinksLayout =
+    controlledSearchLinksLayout !== undefined
+      ? controlledSearchLinksLayout
+      : playerState
+        ? playerState.searchLinksLayout
+        : readStoredSearchLinksLayout();
+
   const links = useMemo(
-    () => buildSeriesExternalLinks(series, region, customSearchLinks),
-    [series.name, series.author, series.authors, region, customSearchLinks]
+    () => buildSeriesExternalLinks(series, region, customSearchLinks, effectiveSearchLinksLayout),
+    [
+      series.name,
+      series.author,
+      series.authors,
+      region,
+      customSearchLinks,
+      effectiveSearchLinksLayout,
+    ]
   );
 
-  const firstCustomLink = customSearchLinks[0];
+  const firstCustomLink = useMemo(() => {
+    const resolved = resolveSearchLinksLayout(effectiveSearchLinksLayout, customSearchLinks);
+    for (const entry of resolved) {
+      if (!entry.enabled) continue;
+      const customId = parseCustomSearchLinkLayoutId(entry.id);
+      if (!customId) continue;
+      const found = customSearchLinks.find((link) => link.id === customId);
+      if (found) return found;
+    }
+    return undefined;
+  }, [effectiveSearchLinksLayout, customSearchLinks]);
   const missingSequenceLinks = useMemo<MissingSequenceLink[] | undefined>(() => {
     if (!firstCustomLink) return undefined;
     const cleanedSeries = cleanSeriesSearchName(series.name);

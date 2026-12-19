@@ -264,6 +264,10 @@ export function SchedulesTab({
               title: task.name,
               status: 'succeeded',
               message: 'Started — running in background',
+              details: [
+                { label: 'Schedule', value: task.scheduleDescription || task.cronExpression },
+                { label: 'Outcome', value: 'Running in background' },
+              ],
             },
           ],
           error: null,
@@ -288,7 +292,18 @@ export function SchedulesTab({
           percent: 100,
           startedAt,
           finishedAt,
-          results: [{ bookId: task.id, title: task.name, status: 'failed', message: msg }],
+          results: [
+            {
+              bookId: task.id,
+              title: task.name,
+              status: 'failed',
+              message: msg,
+              details: [
+                { label: 'Schedule', value: task.scheduleDescription || task.cronExpression },
+                { label: 'Outcome', value: 'Failed', tone: 'danger' },
+              ],
+            },
+          ],
           error: msg,
         });
       } else {
@@ -311,7 +326,18 @@ export function SchedulesTab({
           percent: 100,
           startedAt,
           finishedAt,
-          results: [{ bookId: task.id, title: task.name, status: 'succeeded', message: msg }],
+          results: [
+            {
+              bookId: task.id,
+              title: task.name,
+              status: 'succeeded',
+              message: msg,
+              details: [
+                { label: 'Schedule', value: task.scheduleDescription || task.cronExpression },
+                { label: 'Outcome', value: 'Completed', tone: 'positive' },
+              ],
+            },
+          ],
           error: null,
         });
       }
@@ -332,7 +358,18 @@ export function SchedulesTab({
         percent: 0,
         startedAt,
         finishedAt: new Date().toISOString(),
-        results: [{ bookId: task.id, title: task.name, status: 'failed', message: msg }],
+        results: [
+          {
+            bookId: task.id,
+            title: task.name,
+            status: 'failed',
+            message: msg,
+            details: [
+              { label: 'Schedule', value: task.scheduleDescription || task.cronExpression },
+              { label: 'Outcome', value: 'Failed', tone: 'danger' },
+            ],
+          },
+        ],
         error: msg,
       });
     } finally {

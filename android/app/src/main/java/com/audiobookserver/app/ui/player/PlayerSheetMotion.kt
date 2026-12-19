@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -212,8 +213,9 @@ class PlayerSheetMotionState(
     val progress: Float
         get() = progressAnimatable.value
 
-    val isOverlayVisible: Boolean
-        get() = targetExpanded || isDragging || progressAnimatable.value > PLAYER_SHEET_VISIBILITY_EPSILON
+    val isOverlayVisible: Boolean by derivedStateOf {
+        targetExpanded || isDragging || progressAnimatable.value > PLAYER_SHEET_VISIBILITY_EPSILON
+    }
 
     val hasValidCoverMorphGeometry: Boolean
         get() = !miniCoverBoundsInWindow.isEmpty &&

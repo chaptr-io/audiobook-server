@@ -80,6 +80,7 @@ export interface SeriesBooksSectionProps {
     item: MissingSeriesBookItem,
     context?: { seriesId?: string | null; seriesName?: string | null }
   ) => Promise<void> | void;
+  onRemoveTrackedBook?: (trackedBookId: string) => Promise<void> | void;
 }
 
 export function SeriesBooksSection({
@@ -95,6 +96,7 @@ export function SeriesBooksSection({
   isOnline,
   togglingKey,
   onToggleUnmonitor,
+  onRemoveTrackedBook,
 }: SeriesBooksSectionProps) {
   const navigate = useNavigate();
 
@@ -144,14 +146,22 @@ export function SeriesBooksSection({
                   {rowItems.map((item) => {
                     if (item.kind === 'missing') {
                       const unmonitorKey = getMissingBookUnmonitorKey(item.missing, seriesId);
+                      const trackedBookId = item.missing.trackedBookId ?? null;
                       return (
                         <MissingSeriesBookCard
                           key={item.key}
                           item={item.missing}
+                          bookHref={trackedBookId ? `/tracked-books/${trackedBookId}` : undefined}
+                          trackedBookId={trackedBookId}
+                          onRemoveTrackedBook={
+                            isAdmin && isOnline && trackedBookId && onRemoveTrackedBook
+                              ? () => void onRemoveTrackedBook(trackedBookId)
+                              : undefined
+                          }
                           isUnmonitored={Boolean(item.missing.isUnmonitored)}
                           togglingUnmonitor={togglingKey === unmonitorKey}
                           onToggleUnmonitor={
-                            isAdmin && isOnline
+                            isAdmin && isOnline && !trackedBookId
                               ? () =>
                                   void onToggleUnmonitor(item.missing, {
                                     seriesId,
@@ -200,20 +210,42 @@ export function SeriesBooksSection({
                     item.missing.publishedDate,
                     item.missing.publishedYear
                   );
+                  const trackedBookId = item.missing.trackedBookId ?? null;
                   return (
                     <tr
                       key={item.key}
-                      className="border-b border-stone-800/60 bg-stone-950/30 last:border-b-0"
+                      onClick={
+                        trackedBookId
+                          ? () => navigate(`/tracked-books/${trackedBookId}`)
+                          : undefined
+                      }
+                      className={`border-b border-stone-800/60 bg-stone-950/30 last:border-b-0 ${
+                        trackedBookId ? 'cursor-pointer transition hover:bg-stone-900/70' : ''
+                      }`}
                     >
                       <td className="py-2.5 pl-4 pr-2 font-mono text-xs text-amber-300/80">
                         {item.missing.sequence ? `#${item.missing.sequence}` : '—'}
                       </td>
                       <td className="min-w-0 px-3 py-2.5">
-                        <div className="min-w-0 truncate text-sm font-medium text-stone-300">
-                          {item.missing.title}
-                        </div>
+                        {trackedBookId ? (
+                          <Link
+                            to={`/tracked-books/${trackedBookId}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="block min-w-0 truncate text-sm font-medium text-stone-200 hover:text-amber-300"
+                          >
+                            {item.missing.title}
+                          </Link>
+                        ) : (
+                          <div className="min-w-0 truncate text-sm font-medium text-stone-300">
+                            {item.missing.title}
+                          </div>
+                        )}
                         <div className="truncate text-[11px] text-amber-300/80">
-                          {item.missing.isUpcoming ? 'Upcoming' : 'Missing'}
+                          {item.missing.isUpcoming
+                            ? 'Upcoming'
+                            : trackedBookId
+                              ? 'Tracked'
+                              : 'Missing'}
                           {releaseDate ? ` · ${releaseDate}` : ''}
                         </div>
                       </td>

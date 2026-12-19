@@ -5,8 +5,10 @@ import {
   compareDisplayEntries,
   computeSeriesRatingStats,
   getBookSortMetaLine,
+  getDisplayEntryAlphaKey,
   getSeriesSortMetaLine,
   type LibraryDisplayEntry,
+  type MissingBookEntry,
   shouldFlattenSingleBookSeries,
 } from '../src/lib/library-display';
 import type { AudibleMissingBook, BookSummary } from '../src/types/api';
@@ -273,5 +275,145 @@ describe('buildCollapsedSeriesCoverBooks', () => {
       { id: 'owned-3', isMissing: false },
       { id: 'missing:M4', isMissing: true },
     ]);
+  });
+
+  it('accepts tracked/missing cover inputs without ASIN using key fallback', () => {
+    const tiles = buildCollapsedSeriesCoverBooks(
+      [],
+      [
+        {
+          key: 'tracked-book:tb-1',
+          title: 'Untagged Book',
+          coverUrl: 'https://img/tb1.jpg',
+          authorLabel: 'Some Author',
+          sequence: '1',
+        },
+      ]
+    );
+    expect(tiles).toEqual([
+      {
+        id: 'missing:tracked-book:tb-1',
+        title: 'Untagged Book',
+        coverUrl: 'https://img/tb1.jpg',
+        author: 'Some Author',
+        isMissing: true,
+      },
+    ]);
+  });
+});
+
+describe('MissingBookEntry display sorting and alpha keys', () => {
+  function makeMissingEntry(overrides: Partial<MissingBookEntry> = {}): MissingBookEntry {
+    return {
+      kind: 'missing',
+      key: 'missing:1',
+      seriesId: null,
+      seriesName: null,
+      seriesHref: null,
+      seriesBookCount: 0,
+      seriesMissingCount: 1,
+      trackedBookId: null,
+      createdAt: '2026-06-01T00:00:00.000Z',
+      missing: {
+        key: 'missing:1',
+        sequence: null,
+        sequenceSort: Number.POSITIVE_INFINITY,
+        title: 'Gamma Missing',
+        authorLabel: 'Zed Writer',
+        narrators: ['Nar One'],
+        coverUrl: null,
+        publishedDate: '2026-05-01',
+        publishedYear: 2026,
+        durationSec: 7200,
+        rating: 4.9,
+        ratingCount: 500,
+        audibleUrl: 'https://audible.com/pd/B1',
+        audibleTld: 'com',
+        customSearchLinks: [],
+        source: 'audible',
+        asin: 'B1',
+        isUpcoming: false,
+      },
+      ...overrides,
+    };
+  }
+
+  it('derives alpha keys for missing entries by title, author, and last-first author', () => {
+    const entry = makeMissingEntry();
+    expect(getDisplayEntryAlphaKey(entry, 'title')).toBe('Gamma Missing');
+    expect(getDisplayEntryAlphaKey(entry, 'author')).toBe('Zed Writer');
+    expect(getDisplayEntryAlphaKey(entry, 'author_last_first')).toBe('Writer, Zed');
+  });
+
+  it('sorts mixed owned, series, and missing entries across title, author, published, duration, recent, rating, and series_books', () => {
+    const owned: LibraryDisplayEntry = {
+      kind: 'book',
+      key: 'book:b1',
+      book: makeBook({
+        id: 'b1',
+        title: 'Alpha Owned',
+        author: 'Alice Adams',
+        publishedDate: '2025-01-01',
+        durationSec: 3600,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        rating: 4.2,
+        ratingCount: 100,
+        seriesList: [{ id: 's1', name: 'Saga', sequence: '1' }],
+      }),
+    };
+    const missing = makeMissingEntry();
+    const seriesEntry: LibraryDisplayEntry = {
+      kind: 'series',
+      key: 'series:s1',
+      seriesId: 's1',
+      name: 'Beta Series',
+      author: 'Bob Baker',
+      books: [],
+      completedCount: 0,
+      totalDurationSec: 10800,
+      totalSizeBytes: 0,
+      minCreatedAt: '2026-03-01T00:00:00.000Z',
+      maxCreatedAt: '2026-03-01T00:00:00.000Z',
+      minPublishedKey: '2027-01-01',
+      maxPublishedKey: '2027-01-01',
+      maxLastPlayedKey: null,
+      avgRating: 4.5,
+      weightedRating: 4.5,
+      totalRatingCount: 200,
+    };
+
+    const entries: LibraryDisplayEntry[] = [missing, seriesEntry, owned];
+    const prior = { mean: 4.4, weight: 50 };
+    const counts = new Map([['s1', 2]]);
+
+    expect(
+      [...entries].sort((a, b) => compareDisplayEntries(a, b, 'title', 'asc')).map((e) => e.key)
+    ).toEqual(['book:b1', 'series:s1', 'missing:1']);
+    expect(
+      [...entries].sort((a, b) => compareDisplayEntries(a, b, 'author', 'asc')).map((e) => e.key)
+    ).toEqual(['book:b1', 'series:s1', 'missing:1']);
+    expect(
+      [...entries]
+        .sort((a, b) => compareDisplayEntries(a, b, 'published', 'desc'))
+        .map((e) => e.key)
+    ).toEqual(['series:s1', 'missing:1', 'book:b1']);
+    expect(
+      [...entries].sort((a, b) => compareDisplayEntries(a, b, 'duration', 'desc')).map((e) => e.key)
+    ).toEqual(['series:s1', 'missing:1', 'book:b1']);
+    expect(
+      [...entries].sort((a, b) => compareDisplayEntries(a, b, 'recent', 'desc')).map((e) => e.key)
+    ).toEqual(['missing:1', 'series:s1', 'book:b1']);
+    expect(
+      [...entries]
+        .sort((a, b) =>
+          compareDisplayEntries(a, b, 'rating', 'desc', counts, undefined, undefined, prior)
+        )
+        .map((e) => e.key)
+    ).toEqual(['missing:1', 'series:s1', 'book:b1']);
+    expect(
+      [...entries]
+        .sort((a, b) => compareDisplayEntries(a, b, 'series_books', 'desc', counts))
+        .map((e) => e.key)
+    ).toEqual(['book:b1', 'series:s1', 'missing:1']);
   });
 });

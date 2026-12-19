@@ -195,13 +195,29 @@ export type BatchJobKind =
   | 'refresh_ratings'
   | 'scheduled_task';
 
+export interface BatchJobItemDetail {
+  label: string;
+  value: string;
+  mono?: boolean;
+  tone?: 'default' | 'positive' | 'warning' | 'danger';
+  fullWidth?: boolean;
+}
+
 export interface BatchJobItemResult {
   bookId: string;
-  /** For inbox import jobs, the newly indexed library book ID (distinct from the staged item ID in `bookId`). */
+  /** For inbox import and recycle restore jobs, the library book ID (distinct from staged/recycled ID in `bookId`). */
   importedBookId?: string;
   title: string;
   status: 'succeeded' | 'skipped' | 'failed';
   message?: string;
+  details?: BatchJobItemDetail[];
+}
+
+export function cloneBatchJobItemResult(r: BatchJobItemResult): BatchJobItemResult {
+  return {
+    ...r,
+    ...(r.details ? { details: r.details.map((d) => ({ ...d })) } : {}),
+  };
 }
 
 export interface BatchConvertTelemetry {
@@ -462,7 +478,7 @@ export class EventBus {
       job: {
         ...job,
         convertTelemetry: job.convertTelemetry ? { ...job.convertTelemetry } : null,
-        results: resultsSlice.map((r) => ({ ...r })),
+        results: resultsSlice.map(cloneBatchJobItemResult),
       },
     });
   }

@@ -308,6 +308,9 @@ export interface SeriesSummary {
   audibleCheckedRegion: AudibleRegion | null;
   audibleMissingBooks?: AudibleMissingBook[] | null;
   ignoreMissingReleased?: boolean;
+  tracked?: boolean;
+  trackedLibraryId?: string | null;
+  trackedAuthorHint?: string | null;
   hasSplitFolders?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -328,12 +331,205 @@ export interface SeriesDetail {
   audibleCheckedRegion: AudibleRegion | null;
   audibleMissingBooks: AudibleMissingBook[] | null;
   ignoreMissingReleased?: boolean;
+  tracked?: boolean;
+  trackedLibraryId?: string | null;
+  trackedAuthorHint?: string | null;
   bookCount: number;
   completedCount: number;
   totalDurationSec: number;
   commonFolder: FolderLocation | null;
   distinctFolders: FolderLocation[];
   books: Array<BookSummary & { sequence: string | null; audioCodec?: string | null }>;
+  trackedBooks?: TrackedBookSummary[];
+}
+
+export type SeriesDiscoveryProvider = 'audible' | 'hardcover';
+
+export interface DiscoverSeriesBook {
+  title: string;
+  sequence: string | null;
+  publishedDate: string | null;
+  coverUrl: string | null;
+  asin: string | null;
+  audibleUrl: string | null;
+  isUpcoming: boolean;
+  authors: string[];
+  narrators: string[];
+  source: SeriesDiscoveryProvider;
+}
+
+export type DiscoverySuggestionMatchType = 'rule' | 'series' | 'author' | 'genre';
+
+export interface DiscoverSeriesCandidate {
+  key: string;
+  name: string;
+  primaryAuthor: string | null;
+  authors: string[];
+  narrators: string[];
+  description: string | null;
+  providers: SeriesDiscoveryProvider[];
+  bookCount: number;
+  releasedCount: number;
+  upcomingCount: number;
+  coverUrls: string[];
+  books: DiscoverSeriesBook[];
+  genres: string[];
+  tags: string[];
+  existingSeriesId: string | null;
+  existingBookCount: number;
+  existingTracked: boolean;
+  existingTrackedLibraryId: string | null;
+  suggestedLibraryId: string | null;
+  suggestionReason: string | null;
+  suggestionMatchType: DiscoverySuggestionMatchType | null;
+}
+
+export interface DiscoverSeriesResponse {
+  query: string;
+  region: AudibleRegion;
+  hasHardcover: boolean;
+  candidates: DiscoverSeriesCandidate[];
+  providerErrors: Array<{
+    provider: SeriesDiscoveryProvider;
+    message: string;
+  }>;
+}
+
+export interface TrackSeriesPayload {
+  name: string;
+  authorHint?: string | null;
+  description?: string | null;
+  libraryId?: string | null;
+  region?: AudibleRegion;
+}
+
+export interface TrackSeriesResponse {
+  series: SeriesDetail;
+  created: boolean;
+  audibleWarning: string | null;
+}
+
+export type BookDiscoveryProvider = 'audible' | 'hardcover';
+export type TrackedBookSource = 'audible' | 'hardcover' | 'manual';
+
+export interface TrackedBookSummary {
+  id: string;
+  libraryId: string | null;
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  narrators: string[];
+  seriesName: string | null;
+  seriesSequence: string | null;
+  existingSeriesId: string | null;
+  description: string | null;
+  publishedDate: string | null;
+  publishedYear: number | null;
+  durationSec: number | null;
+  coverUrl: string | null;
+  asin: string | null;
+  isbn: string | null;
+  audibleUrl: string | null;
+  region: AudibleRegion;
+  source: TrackedBookSource;
+  externalId: string | null;
+  rating: number | null;
+  ratingCount: number | null;
+  isUpcoming: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DiscoverBookCandidate {
+  key: string;
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  narrators: string[];
+  seriesName: string | null;
+  seriesSequence: string | null;
+  description: string | null;
+  publishedDate: string | null;
+  publishedYear: number | null;
+  durationSec: number | null;
+  coverUrl: string | null;
+  asin: string | null;
+  isbn: string | null;
+  audibleUrl: string | null;
+  region: AudibleRegion;
+  source: BookDiscoveryProvider;
+  providers: BookDiscoveryProvider[];
+  externalId: string | null;
+  rating: number | null;
+  ratingCount: number | null;
+  isUpcoming: boolean;
+  genres: string[];
+  tags: string[];
+  alreadyOwnedBookId: string | null;
+  alreadyTrackedBookId: string | null;
+  alreadyTrackedBookLibraryId: string | null;
+  existingSeriesId: string | null;
+  suggestedLibraryId: string | null;
+  suggestionReason: string | null;
+  suggestionMatchType: DiscoverySuggestionMatchType | null;
+}
+
+export interface DiscoverBooksResponse {
+  query: string;
+  region: AudibleRegion;
+  hasHardcover: boolean;
+  candidates: DiscoverBookCandidate[];
+  providerErrors: Array<{
+    provider: BookDiscoveryProvider;
+    message: string;
+  }>;
+}
+
+export interface CreateTrackedBookPayload {
+  title: string;
+  subtitle?: string | null;
+  authors?: string[];
+  narrators?: string[];
+  seriesName?: string | null;
+  seriesSequence?: string | null;
+  description?: string | null;
+  publishedDate?: string | null;
+  publishedYear?: number | null;
+  durationSec?: number | null;
+  coverUrl?: string | null;
+  asin?: string | null;
+  isbn?: string | null;
+  audibleUrl?: string | null;
+  region?: AudibleRegion;
+  source?: TrackedBookSource;
+  externalId?: string | null;
+  rating?: number | null;
+  ratingCount?: number | null;
+  libraryId?: string | null;
+}
+
+export interface CreateTrackedBookResponse {
+  book: TrackedBookSummary;
+  alreadyTracked: boolean;
+}
+
+export interface UpdateTrackedBookPayload {
+  title?: string;
+  subtitle?: string | null;
+  authors?: string[];
+  narrators?: string[];
+  seriesName?: string | null;
+  seriesSequence?: string | null;
+  description?: string | null;
+  publishedDate?: string | null;
+  publishedYear?: number | null;
+  durationSec?: number | null;
+  coverUrl?: string | null;
+  asin?: string | null;
+  isbn?: string | null;
+  audibleUrl?: string | null;
+  region?: AudibleRegion;
+  libraryId?: string | null;
 }
 
 export interface AudibleMissingBook {
@@ -501,6 +697,7 @@ export interface ServerSearchMissingBookItem {
   authorId: string | null;
   authorName: string | null;
   libraryId: string | null;
+  trackedBookId?: string | null;
   isUpcoming: boolean;
 }
 

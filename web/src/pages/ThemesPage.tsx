@@ -404,27 +404,6 @@ export function ThemesPage({
           onSetMode={onSetAppearanceSyncMode}
         />
 
-        {/* Global Surface & Elevation Controls */}
-        <SettingsPanel title="Surface & Style" bodyClassName="space-y-3 p-4">
-          <p className="text-xs text-stone-400">
-            Borders, shadows, corner radius, and ambient glow for all themes.
-          </p>
-          {activeCustomHasStyleOverride && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-              The active custom theme (<span className="font-semibold">{activeThemeDef.name}</span>)
-              has its own surface override enabled. Edit it below in the Custom tab, or switch it
-              back to global style.
-            </div>
-          )}
-          <ThemeStyleControls
-            idPrefix="global-theme-style"
-            value={globalStyleDraft}
-            accentHex={activeThemeDef.swatch.accent}
-            favoriteThemeIds={favoriteThemes}
-            onChange={(next, immediate) => scheduleGlobalStyleSave(next, immediate)}
-          />
-        </SettingsPanel>
-
         {/* Theme Selection Panel */}
         <SettingsPanel
           title="Color Theme"
@@ -1018,6 +997,27 @@ export function ThemesPage({
               </div>
             </div>
           )}
+        </SettingsPanel>
+
+        {/* Global Surface & Elevation Controls */}
+        <SettingsPanel title="Surface & Style" bodyClassName="space-y-3 p-4">
+          <p className="text-xs text-stone-400">
+            Borders, shadows, corner radius, and ambient glow for all themes.
+          </p>
+          {activeCustomHasStyleOverride && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              The active custom theme (<span className="font-semibold">{activeThemeDef.name}</span>)
+              has its own surface override enabled. Edit it above in the Custom tab, or switch it
+              back to global style.
+            </div>
+          )}
+          <ThemeStyleControls
+            idPrefix="global-theme-style"
+            value={globalStyleDraft}
+            accentHex={activeThemeDef.swatch.accent}
+            favoriteThemeIds={favoriteThemes}
+            onChange={(next, immediate) => scheduleGlobalStyleSave(next, immediate)}
+          />
         </SettingsPanel>
 
         {/* Chrome Style Controls */}

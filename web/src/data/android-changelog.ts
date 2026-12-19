@@ -9,6 +9,23 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.8',
+    date: '2026-12-19',
+    title: 'Player rendering, battery & memory optimizations',
+    changes: [
+      'Eliminated per-frame Compose recompositions during player transitions and wavy scrubber playback',
+      'Stopped idle 500ms background ticker, used local wake mode for offline playback, and halved resume snapshot memory',
+    ],
+  },
+  {
+    version: '1.15.7',
+    date: '2026-12-19',
+    title: 'Subtle Default Borders & Shadows',
+    changes: [
+      'Default native theme fallback to subtle borders and subtle shadows to match Web and Server.',
+    ],
+  },
+  {
     version: '1.15.6',
     date: '2026-12-18',
     title: 'Cross-version progress mapping',

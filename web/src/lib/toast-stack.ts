@@ -1,6 +1,7 @@
 import type {
   BatchConvertTelemetry,
   BatchJob,
+  BatchJobItemDetail,
   BatchJobItemResult,
   BatchJobKind,
   EmbedJob,
@@ -139,6 +140,30 @@ function isConvertTelemetryEqual(
   );
 }
 
+function areBatchJobItemDetailsEqual(
+  a?: readonly BatchJobItemDetail[],
+  b?: readonly BatchJobItemDetail[]
+): boolean {
+  if (a === b) return true;
+  const aLen = a?.length ?? 0;
+  const bLen = b?.length ?? 0;
+  if (aLen !== bLen) return false;
+  for (let i = 0; i < aLen; i++) {
+    const ad = a![i]!;
+    const bd = b![i]!;
+    if (
+      ad.label !== bd.label ||
+      ad.value !== bd.value ||
+      Boolean(ad.mono) !== Boolean(bd.mono) ||
+      (ad.tone ?? 'default') !== (bd.tone ?? 'default') ||
+      Boolean(ad.fullWidth) !== Boolean(bd.fullWidth)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isBatchJobSnapshotEqual(a: BatchJob, b: BatchJob): boolean {
   if (a === b) return true;
   if (
@@ -179,7 +204,8 @@ function isBatchJobSnapshotEqual(a: BatchJob, b: BatchJob): boolean {
       ar.importedBookId !== br.importedBookId ||
       ar.title !== br.title ||
       ar.status !== br.status ||
-      ar.message !== br.message
+      ar.message !== br.message ||
+      !areBatchJobItemDetailsEqual(ar.details, br.details)
     ) {
       return false;
     }
@@ -610,6 +636,8 @@ const NON_NAVIGABLE_BATCH_JOB_KINDS: ReadonlySet<BatchJobKind> = new Set([
   'inbox_scan',
   'inbox_delete',
   'backup',
+  'backup_restore',
+  'recycle_restore',
   'recycle_delete',
   'batch_delete',
   'prune_missing',
@@ -622,8 +650,20 @@ export function getBatchJobEntityLabel(kind: BatchJobKind): string | null {
     return 'Author';
   }
   if (kind === 'merge_narrators') return 'Narrator';
-  if (kind === 'inbox_scan' || kind === 'backup' || kind === 'scheduled_task') return null;
+  if (
+    kind === 'inbox_scan' ||
+    kind === 'backup' ||
+    kind === 'backup_restore' ||
+    kind === 'scheduled_task'
+  ) {
+    return null;
+  }
   return 'Book';
+}
+
+export function getBatchJobDetailLinkLabel(kind: BatchJobKind): string {
+  const entity = getBatchJobEntityLabel(kind);
+  return entity ? `View ${entity}` : 'View Detail';
 }
 
 export function getBatchJobItemHref(
@@ -654,7 +694,7 @@ export function getBatchJobResultHref(
   item: Pick<BatchJobItemResult, 'bookId' | 'importedBookId' | 'status'>,
   libraryId?: string | null
 ): string | null {
-  if (kind === 'import') {
+  if (kind === 'import' || kind === 'recycle_restore') {
     if (item.status !== 'succeeded' || !item.importedBookId) return null;
     return `/books/${encodeURIComponent(item.importedBookId)}`;
   }

@@ -1,26 +1,50 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
-import { type Book, bookSeries, books, libraryFolders, progress, series } from '../../db/schema';
 import {
+  type Book,
+  bookSeries,
+  books,
+  libraries,
+  libraryFolders,
+  progress,
+  series,
+} from '../../db/schema';
+import {
+  countReleasedMissingBooks,
   filterMissingAudibleSeriesBooks,
   inferPreferredLanguage,
   searchAudibleSeriesBooks,
 } from '../../lib/audible';
+import { getInboxConfig } from '../../lib/app-settings';
+import { generateId } from '../../lib/crypto';
 import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import { naturalCompare } from '../../lib/natural-sort';
 import {
   buildAccessibleBooksConditions,
+  canAccessTrackedSeries,
   getAccessScopeEtagKey,
   isContentRestricted,
 } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl } from '../../lib/serializers';
+import {
+  discoverSeriesFromProviders,
+  SERIES_DISCOVERY_PROVIDERS,
+  type SeriesDiscoveryProvider,
+} from '../../lib/series-discovery';
 import { resolveSeriesFolders } from '../../lib/series-folder';
+import { recordActivity } from '../../services/activity-log';
 import { applyAudibleSeriesRatingsToOwnedBooks } from '../../services/batch/runners/audible-jobs';
+import { getUserHardcoverToken } from '../../services/hardcover-sync';
+import {
+  buildLibraryLookupContext,
+  suggestLibraryForDiscovery,
+} from '../../services/inbox/routing';
 import { evaluateBooksOrganizationStatus } from '../../services/organizer';
 import {
   compareSeriesSequence,
   loadBookRelationsMap,
+  normalizeEntityTypography,
   refreshBookSummaries,
 } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
@@ -28,10 +52,13 @@ import { serializeBookSummary } from '../books';
 import {
   AudibleRegionSchema,
   BatchJobSchema,
+  DiscoverSeriesResponseSchema,
   ErrorSchema,
   SeriesAudibleMissingResponseSchema,
   SeriesDetailSchema,
   SeriesSummarySchema,
+  TrackSeriesRequestSchema,
+  TrackSeriesResponseSchema,
 } from '../schemas';
 import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './narrators';
 import {
@@ -41,6 +68,7 @@ import {
   searchQuery,
   syncBookSidecars,
 } from './shared';
+import { loadAccessibleTrackedBooksForSeries } from './tracked-books';
 
 // ─── Series Routes ────────────────────────────────────────────────────────────
 
@@ -53,6 +81,7 @@ const listSeriesRoute = createRoute({
   request: {
     query: searchQuery.extend({
       compact: z.enum(['true', 'false']).optional(),
+      includeTracked: z.enum(['true', 'false']).optional(),
     }),
   },
   responses: {
@@ -64,6 +93,71 @@ const listSeriesRoute = createRoute({
     },
     304: { description: 'Not Modified' },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const discoverSeriesRoute = createRoute({
+  method: 'get',
+  path: '/series/discover',
+  tags: ['Browse'],
+  summary: 'Search external providers (Audible, Hardcover) for series to track (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      q: z.string().trim().min(1).max(300),
+      region: AudibleRegionSchema.optional().default('us'),
+      providers: z.string().trim().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Discovered series candidates',
+      content: { 'application/json': { schema: DiscoverSeriesResponseSchema } },
+    },
+    400: { description: 'Invalid query', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const trackSeriesRoute = createRoute({
+  method: 'post',
+  path: '/series/track',
+  tags: ['Browse'],
+  summary:
+    'Add or mark a series as tracked and check Audible for missing/upcoming books (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: TrackSeriesRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Existing series marked as tracked',
+      content: { 'application/json': { schema: TrackSeriesResponseSchema } },
+    },
+    201: {
+      description: 'New tracked series created',
+      content: { 'application/json': { schema: TrackSeriesResponseSchema } },
+    },
+    400: {
+      description: 'Invalid request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Library not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -167,6 +261,9 @@ const updateSeriesRoute = createRoute({
             name: z.string().trim().min(1).max(300).optional(),
             description: z.string().max(10000).nullable().optional(),
             ignoreMissingReleased: z.boolean().optional(),
+            tracked: z.boolean().optional(),
+            trackedLibraryId: z.string().uuid().nullable().optional(),
+            trackedAuthorHint: z.string().trim().max(300).nullable().optional(),
           }),
         },
       },
@@ -182,6 +279,9 @@ const updateSeriesRoute = createRoute({
             name: z.string(),
             description: z.string().nullable(),
             ignoreMissingReleased: z.boolean(),
+            tracked: z.boolean(),
+            trackedLibraryId: z.string().uuid().nullable(),
+            trackedAuthorHint: z.string().nullable(),
           }),
         },
       },
@@ -312,8 +412,9 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
   router.openapi(listSeriesRoute, (c) => {
     const auth = c.get('auth');
-    const { search, libraryId, compact } = c.req.valid('query');
+    const { search, libraryId, compact, includeTracked } = c.req.valid('query');
     const omitDescriptions = compact === 'true';
+    const wantTracked = includeTracked === 'true';
     const q = search?.toLowerCase() ?? '';
     const scope = buildAccessibleBooksConditions(auth, libraryId);
 
@@ -348,12 +449,13 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       .get();
 
     const etag = computeWeakEtag([
-      'series-v1',
+      'series-v2',
       auth.userId,
       getAccessScopeEtagKey(auth),
       q,
       libraryId,
       omitDescriptions,
+      wantTracked,
       seriesStamp?.count ?? 0,
       seriesStamp?.maxUpdatedAt ?? '',
       linkStamp?.count ?? 0,
@@ -425,7 +527,10 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     for (const s of allSeries) {
       if (q && !s.nameLower.includes(q)) continue;
       const entries = bySeries.get(s.id) ?? [];
-      if (entries.length === 0) continue;
+      if (entries.length === 0) {
+        if (!wantTracked || !s.tracked) continue;
+        if (!canAccessTrackedSeries(auth, s.trackedLibraryId, libraryId)) continue;
+      }
 
       entries.sort((a, b) =>
         compareSeriesSequence(a.sequence, b.sequence, a.book.title, b.book.title)
@@ -490,6 +595,9 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         audibleCheckedRegion: s.audibleCheckedRegion ?? null,
         audibleMissingBooks,
         ignoreMissingReleased: Boolean(s.ignoreMissingReleased),
+        tracked: Boolean(s.tracked),
+        trackedLibraryId: s.trackedLibraryId ?? null,
+        trackedAuthorHint: s.trackedAuthorHint ?? null,
         hasSplitFolders,
         createdAt: s.createdAt,
         updatedAt: s.updatedAt,
@@ -502,6 +610,336 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
     items.sort((a, b) => naturalCompare(a.name, b.name));
     return c.json({ items }, 200);
+  });
+
+  router.openapi(discoverSeriesRoute, async (c) => {
+    const auth = c.get('auth');
+    if (auth.role !== 'admin') {
+      return c.json({ error: 'Admin privileges required' }, 403);
+    }
+    const { q, region, providers: providersParam } = c.req.valid('query');
+    const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
+    const hasHardcover = Boolean(hardcoverToken);
+
+    let requestedProviders: SeriesDiscoveryProvider[] = hasHardcover
+      ? ['audible', 'hardcover']
+      : ['audible'];
+    if (providersParam) {
+      const parsed = providersParam
+        .split(',')
+        .map((p) => p.trim().toLowerCase())
+        .filter((p): p is SeriesDiscoveryProvider =>
+          (SERIES_DISCOVERY_PROVIDERS as readonly string[]).includes(p)
+        );
+      if (parsed.length > 0) {
+        requestedProviders = Array.from(new Set(parsed));
+      }
+    }
+
+    const discovery = await discoverSeriesFromProviders({
+      query: q,
+      region,
+      providers: requestedProviders,
+      hardcoverToken,
+      fetchFn: deps.fetchFn,
+      signal: c.req.raw.signal,
+    });
+
+    const localSeriesRows = deps.db.select().from(series).all();
+    const localBookCounts = new Map<string, number>();
+    const activeLinks = deps.db
+      .select({ seriesId: bookSeries.seriesId })
+      .from(bookSeries)
+      .innerJoin(
+        books,
+        and(eq(bookSeries.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt))
+      )
+      .all();
+    for (const row of activeLinks) {
+      localBookCounts.set(row.seriesId, (localBookCounts.get(row.seriesId) ?? 0) + 1);
+    }
+    const localByNameLower = new Map(localSeriesRows.map((row) => [row.nameLower, row]));
+    const lookupCtx = buildLibraryLookupContext(deps.db);
+    const inboxConfig = getInboxConfig(deps.db, deps.config);
+
+    const candidates = discovery.candidates.map((candidate) => {
+      const normalizedLower = normalizeEntityTypography(candidate.name).toLowerCase();
+      const existing = localByNameLower.get(normalizedLower) ?? null;
+      const { publisher, ...publicCandidate } = candidate;
+      const suggestion = suggestLibraryForDiscovery(lookupCtx, inboxConfig.routingRules, {
+        title: candidate.name,
+        series: candidate.name,
+        authors: candidate.authors,
+        narrators: candidate.narrators,
+        publisher,
+        genres: candidate.genres,
+        tags: candidate.tags,
+      });
+      return {
+        ...publicCandidate,
+        existingSeriesId: existing?.id ?? null,
+        existingBookCount: existing ? (localBookCounts.get(existing.id) ?? 0) : 0,
+        existingTracked: Boolean(existing?.tracked),
+        existingTrackedLibraryId: existing?.trackedLibraryId ?? null,
+        suggestedLibraryId: suggestion?.libraryId ?? null,
+        suggestionReason: suggestion?.reason ?? null,
+        suggestionMatchType: suggestion?.matchType ?? null,
+      };
+    });
+
+    return c.json(
+      {
+        query: q,
+        region,
+        hasHardcover,
+        candidates,
+        providerErrors: discovery.providerErrors,
+      },
+      200
+    );
+  });
+
+  router.openapi(trackSeriesRoute, async (c) => {
+    const auth = c.get('auth');
+    if (auth.role !== 'admin') {
+      return c.json({ error: 'Admin privileges required' }, 403);
+    }
+    const body = c.req.valid('json');
+    const cleanName = normalizeEntityTypography(body.name);
+    if (!cleanName) {
+      return c.json({ error: 'Series name is required' }, 400);
+    }
+    const nameLower = cleanName.toLowerCase();
+    const authorHint = body.authorHint?.trim() || null;
+    const description = body.description?.trim() || null;
+    const targetLibraryId = body.libraryId ?? null;
+    const region = body.region ?? 'us';
+
+    if (targetLibraryId) {
+      const lib = deps.db
+        .select({ id: libraries.id })
+        .from(libraries)
+        .where(eq(libraries.id, targetLibraryId))
+        .get();
+      if (!lib) {
+        return c.json({ error: 'Library not found' }, 404);
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const existing = deps.db.select().from(series).where(eq(series.nameLower, nameLower)).get();
+    let created = false;
+    let seriesId: string;
+
+    if (existing) {
+      seriesId = existing.id;
+      deps.db
+        .update(series)
+        .set({
+          tracked: true,
+          trackedLibraryId: targetLibraryId ?? existing.trackedLibraryId ?? null,
+          trackedAuthorHint: authorHint ?? existing.trackedAuthorHint ?? null,
+          description: existing.description ?? description,
+          updatedAt: nowIso,
+        })
+        .where(eq(series.id, existing.id))
+        .run();
+    } else {
+      created = true;
+      seriesId = generateId();
+      deps.db
+        .insert(series)
+        .values({
+          id: seriesId,
+          name: cleanName,
+          nameLower,
+          description,
+          tracked: true,
+          trackedLibraryId: targetLibraryId,
+          trackedAuthorHint: authorHint,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .run();
+    }
+
+    const ownedRows = deps.db
+      .select({
+        sequence: bookSeries.sequence,
+        book: {
+          id: books.id,
+          title: books.title,
+          asin: books.asin,
+          author: books.author,
+          language: books.language,
+          rating: books.rating,
+        },
+      })
+      .from(bookSeries)
+      .innerJoin(
+        books,
+        and(eq(bookSeries.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt))
+      )
+      .where(eq(bookSeries.seriesId, seriesId))
+      .all();
+
+    let primaryAuthor = authorHint;
+    if (!primaryAuthor && ownedRows.length > 0) {
+      primaryAuthor = ownedRows[0]?.book.author?.split(',')[0]?.trim() || null;
+    }
+    const preferredLanguage = inferPreferredLanguage(
+      ownedRows.map((r) => r.book.language),
+      region
+    );
+
+    let audibleWarning: string | null = null;
+    try {
+      const audibleBooks = await searchAudibleSeriesBooks({
+        seriesName: existing?.name ?? cleanName,
+        author: primaryAuthor,
+        region,
+        language: preferredLanguage,
+        fetchFn: deps.fetchFn,
+        signal: c.req.raw.signal,
+      });
+      const missing = filterMissingAudibleSeriesBooks(
+        audibleBooks,
+        ownedRows.map((r) => ({
+          asin: r.book.asin,
+          sequence: r.sequence,
+          title: r.book.title,
+        }))
+      );
+      const releasedCount = countReleasedMissingBooks(missing);
+      const checkedAt = new Date().toISOString();
+
+      if (ownedRows.length > 0) {
+        applyAudibleSeriesRatingsToOwnedBooks(
+          deps.db,
+          audibleBooks,
+          ownedRows.map((r) => r.book)
+        );
+      }
+
+      deps.db
+        .update(series)
+        .set({
+          audibleMissingCount: releasedCount,
+          audibleMissingJson: JSON.stringify(missing),
+          audibleCheckedAt: checkedAt,
+          audibleCheckedRegion: region,
+          updatedAt: checkedAt,
+        })
+        .where(eq(series.id, seriesId))
+        .run();
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw err;
+      }
+      audibleWarning =
+        err instanceof Error
+          ? `Series tracked, but initial Audible check failed: ${err.message}`
+          : 'Series tracked, but initial Audible check failed';
+    }
+
+    const finalRow = deps.db.select().from(series).where(eq(series.id, seriesId)).get()!;
+    let audibleMissingBooks = null;
+    if (finalRow.audibleMissingJson) {
+      try {
+        const parsed = JSON.parse(finalRow.audibleMissingJson);
+        if (Array.isArray(parsed)) audibleMissingBooks = parsed;
+      } catch {
+        audibleMissingBooks = null;
+      }
+    }
+
+    const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
+    const fullOwnedRows = deps.db
+      .select({ sequence: bookSeries.sequence, book: books })
+      .from(bookSeries)
+      .innerJoin(
+        books,
+        and(eq(bookSeries.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt))
+      )
+      .where(eq(bookSeries.seriesId, seriesId))
+      .all();
+    fullOwnedRows.sort((a, b) =>
+      compareSeriesSequence(a.sequence, b.sequence, a.book.title, b.book.title)
+    );
+    const progressMap = getUserProgressMap(
+      deps,
+      auth.userId,
+      fullOwnedRows.map((r) => r.book.id)
+    );
+    const relMap = loadBookRelationsMap(
+      deps.db,
+      fullOwnedRows.map((r) => r.book.id)
+    );
+    let completedCount = 0;
+    let totalDurationSec = 0;
+    const serializedBooks = fullOwnedRows.map(({ book, sequence }) => {
+      const p = progressMap.get(book.id);
+      if (p?.isFinished) completedCount++;
+      totalDurationSec += book.durationSec;
+      return {
+        ...serializeBookSummary(book, p, relMap.get(book.id)),
+        sequence,
+      };
+    });
+    const fallback = findBookOneFallbackDescription(fullOwnedRows);
+
+    recordActivity(deps.db, {
+      category: 'admin',
+      action: created ? 'series.track' : 'series.track_existing',
+      status: 'completed',
+      summary: created
+        ? `Added tracked series "${finalRow.name}"`
+        : `Enabled tracking for series "${finalRow.name}"`,
+      actorUserId: auth.userId,
+      actorUsername: auth.username,
+      targetType: 'series',
+      targetId: finalRow.id,
+      targetLabel: finalRow.name,
+      details: {
+        libraryId: finalRow.trackedLibraryId,
+        authorHint: finalRow.trackedAuthorHint,
+        region,
+        audibleWarning,
+      },
+    });
+
+    deps.events.emitLibraryUpdated('entity_updated');
+
+    return c.json(
+      {
+        series: {
+          id: finalRow.id,
+          name: finalRow.name,
+          description: finalRow.description,
+          fallbackDescription: fallback.description,
+          fallbackDescriptionBookTitle: fallback.bookTitle,
+          audibleMissingCount: audibleMissingBooks
+            ? countMonitoredReleasedMissingBooks(audibleMissingBooks, unmonitoredKeys)
+            : (finalRow.audibleMissingCount ?? null),
+          audibleCheckedAt: finalRow.audibleCheckedAt ?? null,
+          audibleCheckedRegion: finalRow.audibleCheckedRegion ?? null,
+          audibleMissingBooks,
+          ignoreMissingReleased: Boolean(finalRow.ignoreMissingReleased),
+          tracked: Boolean(finalRow.tracked),
+          trackedLibraryId: finalRow.trackedLibraryId ?? null,
+          trackedAuthorHint: finalRow.trackedAuthorHint ?? null,
+          bookCount: serializedBooks.length,
+          completedCount,
+          totalDurationSec,
+          commonFolder: null,
+          distinctFolders: [],
+          books: serializedBooks,
+        },
+        created,
+        audibleWarning,
+      },
+      created ? 201 : 200
+    );
   });
 
   router.openapi(getSeriesRoute, (c) => {
@@ -529,8 +967,12 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       .where(eq(bookSeries.seriesId, id))
       .all();
 
-    if (rows.length === 0 && isContentRestricted(auth)) {
-      return c.json({ error: 'Series not found' }, 404);
+    if (rows.length === 0) {
+      const allowedEmptyTracked =
+        Boolean(s.tracked) && canAccessTrackedSeries(auth, s.trackedLibraryId, libraryId);
+      if (!allowedEmptyTracked && isContentRestricted(auth)) {
+        return c.json({ error: 'Series not found' }, 404);
+      }
     }
 
     rows.sort((a, b) => compareSeriesSequence(a.sequence, b.sequence, a.book.title, b.book.title));
@@ -614,6 +1056,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     }
 
     const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
+    const seriesTrackedBooks = loadAccessibleTrackedBooksForSeries(deps, auth, s.name, libraryId);
 
     return c.json(
       {
@@ -629,12 +1072,16 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         audibleCheckedRegion: s.audibleCheckedRegion ?? null,
         audibleMissingBooks,
         ignoreMissingReleased: Boolean(s.ignoreMissingReleased),
+        tracked: Boolean(s.tracked),
+        trackedLibraryId: s.trackedLibraryId ?? null,
+        trackedAuthorHint: s.trackedAuthorHint ?? null,
         bookCount: serializedBooks.length,
         completedCount,
         totalDurationSec,
         commonFolder,
         distinctFolders,
         books: serializedBooks,
+        trackedBooks: seriesTrackedBooks,
       },
       200
     );
@@ -675,11 +1122,15 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       .where(eq(bookSeries.seriesId, id))
       .all();
 
-    if (rows.length === 0 && isContentRestricted(auth)) {
-      return c.json({ error: 'Series not found' }, 404);
+    if (rows.length === 0) {
+      const allowedEmptyTracked =
+        Boolean(s.tracked) && canAccessTrackedSeries(auth, s.trackedLibraryId, libraryId);
+      if (!allowedEmptyTracked && isContentRestricted(auth)) {
+        return c.json({ error: 'Series not found' }, 404);
+      }
     }
 
-    // Pick the most common primary author among owned books in the series
+    // Pick the most common primary author among owned books in the series, falling back to trackedAuthorHint
     const authorCounts = new Map<string, number>();
     for (const row of rows) {
       const a = row.book.author?.split(',')[0]?.trim();
@@ -695,6 +1146,9 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         primaryAuthor = name;
       }
     }
+    if (!primaryAuthor && s.trackedAuthorHint?.trim()) {
+      primaryAuthor = s.trackedAuthorHint.trim();
+    }
 
     const preferredLanguage = inferPreferredLanguage(
       rows.map((r) => r.book.language),
@@ -706,6 +1160,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       author: primaryAuthor,
       region,
       language: preferredLanguage,
+      fetchFn: deps.fetchFn,
       signal: c.req.raw.signal,
     });
 
@@ -781,6 +1236,11 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     const requestedSeriesIds = body.seriesIds ? new Set(body.seriesIds) : null;
     const activeSeriesIds = new Set(linkedSeriesRows.map((r) => r.seriesId));
     const allSeries = deps.db.select().from(series).orderBy(asc(series.nameLower)).all();
+    for (const s of allSeries) {
+      if (s.tracked && canAccessTrackedSeries(auth, s.trackedLibraryId, body.libraryId)) {
+        activeSeriesIds.add(s.id);
+      }
+    }
     const targetIds = allSeries
       .filter((s) => activeSeriesIds.has(s.id))
       .filter((s) => (requestedSeriesIds ? requestedSeriesIds.has(s.id) : !s.ignoreMissingReleased))
@@ -823,6 +1283,25 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       body.ignoreMissingReleased !== undefined
         ? body.ignoreMissingReleased
         : Boolean(existing.ignoreMissingReleased);
+    const nextTracked = body.tracked !== undefined ? body.tracked : Boolean(existing.tracked);
+    const nextTrackedLibraryId =
+      body.trackedLibraryId !== undefined
+        ? body.trackedLibraryId
+        : (existing.trackedLibraryId ?? null);
+    if (body.trackedLibraryId) {
+      const lib = deps.db
+        .select({ id: libraries.id })
+        .from(libraries)
+        .where(eq(libraries.id, body.trackedLibraryId))
+        .get();
+      if (!lib) {
+        return c.json({ error: 'Library not found' }, 404);
+      }
+    }
+    const nextTrackedAuthorHint =
+      body.trackedAuthorHint !== undefined
+        ? body.trackedAuthorHint?.trim() || null
+        : (existing.trackedAuthorHint ?? null);
     const nowIso = new Date().toISOString();
     let affectedBookIds: string[] = [];
 
@@ -834,6 +1313,9 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           nameLower: nextLower,
           description: nextDesc,
           ignoreMissingReleased: nextIgnoreMissingReleased,
+          tracked: nextTracked,
+          trackedLibraryId: nextTrackedLibraryId,
+          trackedAuthorHint: nextTrackedAuthorHint,
           updatedAt: nowIso,
         })
         .where(eq(series.id, id))
@@ -864,6 +1346,9 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         name: nextName,
         description: nextDesc,
         ignoreMissingReleased: nextIgnoreMissingReleased,
+        tracked: nextTracked,
+        trackedLibraryId: nextTrackedLibraryId,
+        trackedAuthorHint: nextTrackedAuthorHint,
       },
       200
     );

@@ -45,6 +45,7 @@ import type {
   AuthorRef,
   BookSummary,
   CustomSearchLink,
+  SearchLinkLayoutItem,
   LibrarySummary,
   SeriesDetail,
 } from '../../types/api';
@@ -53,6 +54,7 @@ import { RatingBadge } from '../shared/RatingBadge';
 import { AdminStatusTerm } from '../shared/AdminStatusTerm';
 import { ClearableInput } from '../ui/ClearableInput';
 import { PageHeader } from '../ui/PageHeader';
+import { Select } from '../ui/Select';
 import { SeriesExternalLinksMenu } from './BookExternalLinksMenu';
 import { CollapsibleStatusBookList } from './SeriesBooksSection';
 import { SeriesManageMenu } from './SeriesManageMenu';
@@ -80,6 +82,7 @@ export interface SeriesMetadataHeaderProps {
   audibleRegion: AudibleRegion;
   onAudibleRegionChange: (region: AudibleRegion) => void;
   customSearchLinks: CustomSearchLink[];
+  searchLinksLayout?: SearchLinkLayoutItem[] | null;
   onCustomSearchLinksChange: (links: CustomSearchLink[]) => void;
   audibleChecked: boolean;
   checkingAudible: boolean;
@@ -105,6 +108,10 @@ export interface SeriesMetadataHeaderProps {
   onToggleEdit: () => void;
   name: string;
   onNameChange: (name: string) => void;
+  trackedAuthorHint: string;
+  onTrackedAuthorHintChange: (authorHint: string) => void;
+  trackedLibraryId: string;
+  onTrackedLibraryIdChange: (libraryId: string) => void;
   saving: boolean;
   error: string | null;
   onSave: (e: FormEvent) => void;
@@ -140,6 +147,7 @@ export function SeriesMetadataHeader({
   audibleRegion,
   onAudibleRegionChange,
   customSearchLinks,
+  searchLinksLayout,
   onCustomSearchLinksChange,
   audibleChecked,
   checkingAudible,
@@ -165,6 +173,10 @@ export function SeriesMetadataHeader({
   onToggleEdit,
   name,
   onNameChange,
+  trackedAuthorHint,
+  onTrackedAuthorHintChange,
+  trackedLibraryId,
+  onTrackedLibraryIdChange,
   saving,
   error,
   onSave,
@@ -217,16 +229,41 @@ export function SeriesMetadataHeader({
   }, [isAdmin, detail.distinctFolders, libraries]);
 
   const seriesLibraries = useMemo(() => {
-    if (libraryId) {
-      const current = libraries.find((lib) => lib.id === libraryId);
-      return current ? [current] : [];
-    }
     const ids = new Set<string>();
     for (const book of detail.books) {
       if (book.libraryId) ids.add(book.libraryId);
     }
+    if (ids.size === 0) {
+      if (detail.trackedLibraryId) {
+        ids.add(detail.trackedLibraryId);
+      } else if (libraryId && (detail.books.length > 0 || libraries.length <= 1)) {
+        ids.add(libraryId);
+      }
+    }
     return libraries.filter((lib) => ids.has(lib.id));
-  }, [libraryId, libraries, detail.books]);
+  }, [libraryId, libraries, detail.books, detail.trackedLibraryId]);
+
+  const isUnassignedEmptySeries =
+    detail.books.length === 0 && !detail.trackedLibraryId && libraries.length > 1;
+
+  const distinctTrackedLibrary = useMemo(() => {
+    if (
+      detail.books.length === 0 ||
+      !detail.tracked ||
+      libraries.length <= 1 ||
+      !detail.trackedLibraryId
+    ) {
+      return null;
+    }
+    const ownedIds = new Set<string>();
+    for (const book of detail.books) {
+      if (book.libraryId) ownedIds.add(book.libraryId);
+    }
+    if (ownedIds.has(detail.trackedLibraryId)) {
+      return null;
+    }
+    return libraries.find((lib) => lib.id === detail.trackedLibraryId) ?? null;
+  }, [detail.books, detail.tracked, detail.trackedLibraryId, libraries]);
 
   const bookById = useMemo(() => {
     const map = new Map<string, SeriesDetail['books'][number]>();
@@ -275,9 +312,16 @@ export function SeriesMetadataHeader({
       <PageHeader
         singleRow
         left={
-          <h1 className="line-clamp-2 min-w-0 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1">
-            {detail.name}
-          </h1>
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="line-clamp-2 min-w-0 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1">
+              {detail.name}
+            </h1>
+            {detail.tracked && (
+              <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                Tracked
+              </span>
+            )}
+          </div>
         }
         controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
         controls={
@@ -289,6 +333,7 @@ export function SeriesMetadataHeader({
               region={audibleRegion}
               onRegionChange={onAudibleRegionChange}
               customSearchLinks={customSearchLinks}
+              searchLinksLayout={searchLinksLayout}
               onCustomSearchLinksChange={onCustomSearchLinksChange}
               align="right"
               size="sm"
@@ -372,7 +417,7 @@ export function SeriesMetadataHeader({
         <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Series</dt>
         <dd className="min-w-0 text-stone-200">{detail.name}</dd>
 
-        {seriesAuthors.length > 0 && (
+        {seriesAuthors.length > 0 ? (
           <>
             <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
               {seriesAuthors.length > 1 ? 'Authors' : 'Author'}
@@ -391,7 +436,12 @@ export function SeriesMetadataHeader({
               ))}
             </dd>
           </>
-        )}
+        ) : detail.trackedAuthorHint ? (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Author</dt>
+            <dd className="min-w-0 text-stone-200">{detail.trackedAuthorHint}</dd>
+          </>
+        ) : null}
 
         {seriesBookStatus.narrators.length > 0 && (
           <>
@@ -467,14 +517,20 @@ export function SeriesMetadataHeader({
           )}
         </dd>
 
-        <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-          Total Duration
-        </dt>
-        <dd className="min-w-0 text-stone-200">{formatDurationLong(detail.totalDurationSec)}</dd>
+        {detail.bookCount > 0 && (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              Total Duration
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              {formatDurationLong(detail.totalDurationSec)}
+            </dd>
+          </>
+        )}
 
         {(() => {
           const monitoredMissing = missingBooks.filter((m) => !m.isUnmonitored);
-          const { avgRating, ratedCount } = computeSeriesRatingStats(
+          const { avgRating, ratedCount, totalRatingCount } = computeSeriesRatingStats(
             detail.books,
             monitoredMissing
           );
@@ -487,7 +543,11 @@ export function SeriesMetadataHeader({
               <dd className="min-w-0 text-stone-200">
                 <RatingBadge
                   rating={avgRating}
+                  ratingCount={totalRatingCount > 0 ? totalRatingCount : null}
                   suffix={`across ${ratedCount} ${ratedCount === 1 ? 'book' : 'books'}`}
+                  countAfterSuffix
+                  countUnit={['review', 'reviews']}
+                  className="flex-wrap"
                 />
               </dd>
             </>
@@ -572,27 +632,51 @@ export function SeriesMetadataHeader({
           </>
         )}
 
-        {seriesLibraries.length > 0 && (
+        {(seriesLibraries.length > 0 || isUnassignedEmptySeries) && (
           <>
             <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
               {seriesLibraries.length > 1 ? 'Libraries' : 'Library'}
             </dt>
             <dd className="min-w-0 text-stone-200">
-              {seriesLibraries.map((lib, idx) => (
-                <span key={lib.id}>
-                  <Link
-                    to={libraryPaths(lib.id).books}
-                    className="inline-flex items-center gap-1.5 text-amber-300/90 transition hover:text-amber-200"
-                  >
-                    <LibraryIcon
-                      name={lib.icon}
-                      className="h-3.5 w-3.5 shrink-0 text-amber-400/80"
-                    />
-                    <span>{lib.name}</span>
-                  </Link>
-                  {idx < seriesLibraries.length - 1 && <span className="text-stone-500">, </span>}
-                </span>
-              ))}
+              {seriesLibraries.length > 0 ? (
+                seriesLibraries.map((lib, idx) => (
+                  <span key={lib.id}>
+                    <Link
+                      to={libraryPaths(lib.id).books}
+                      className="inline-flex items-center gap-1.5 text-amber-300/90 transition hover:text-amber-200"
+                    >
+                      <LibraryIcon
+                        name={lib.icon}
+                        className="h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                      />
+                      <span>{lib.name}</span>
+                    </Link>
+                    {idx < seriesLibraries.length - 1 && <span className="text-stone-500">, </span>}
+                  </span>
+                ))
+              ) : (
+                <span className="text-stone-400">Unassigned</span>
+              )}
+            </dd>
+          </>
+        )}
+
+        {distinctTrackedLibrary && (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              Tracked Library
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              <Link
+                to={libraryPaths(distinctTrackedLibrary.id).books}
+                className="inline-flex items-center gap-1.5 text-amber-300/90 transition hover:text-amber-200"
+              >
+                <LibraryIcon
+                  name={distinctTrackedLibrary.icon}
+                  className="h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                />
+                <span>{distinctTrackedLibrary.name}</span>
+              </Link>
             </dd>
           </>
         )}
@@ -1105,6 +1189,50 @@ export function SeriesMetadataHeader({
               className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500"
             />
           </div>
+          {(detail.tracked || detail.bookCount === 0) && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="series-edit-author-hint"
+                  className="mb-1 block text-xs text-stone-400"
+                >
+                  Author Hint (for Audible tracking)
+                </label>
+                <ClearableInput
+                  id="series-edit-author-hint"
+                  name="trackedAuthorHint"
+                  type="text"
+                  value={trackedAuthorHint}
+                  onChange={(e) => onTrackedAuthorHintChange(e.target.value)}
+                  onClear={() => onTrackedAuthorHintChange('')}
+                  clearLabel="Clear author hint"
+                  placeholder="Optional primary author name"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500"
+                />
+              </div>
+              {libraries.length > 1 && (
+                <div>
+                  <label
+                    htmlFor="series-edit-tracked-library"
+                    className="mb-1 block text-xs text-stone-400"
+                  >
+                    Tracked Library
+                  </label>
+                  <Select
+                    id="series-edit-tracked-library"
+                    ariaLabel="Tracked library"
+                    size="md"
+                    placeholder="Select library..."
+                    options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
+                    value={trackedLibraryId}
+                    onChange={onTrackedLibraryIdChange}
+                    className="w-full"
+                    triggerClassName="w-full justify-between"
+                  />
+                </div>
+              )}
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"

@@ -174,4 +174,36 @@ describe('public/theme-init.js cold-start parity', () => {
     expect(coldDom.props.get('--color-stone-100')).toBe('#13241d');
     expect(coldDom.props.get('--color-stone-400')).toBe('#536d61');
   });
+
+  it('defaults cold-start borders and shadows to subtle and respects toolbar overrides and Standard', () => {
+    const defaultDom = runThemeInit(createMockStorage());
+    expect(defaultDom.dataset.borders).toBe('subtle');
+    expect(defaultDom.dataset.borderStrength).toBe('custom');
+    expect(defaultDom.props.get('--theme-border-override')).toContain('50%');
+    expect(defaultDom.dataset.shadows).toBe('subtle');
+
+    const toolbarOverrideDom = runThemeInit(
+      createMockStorage({
+        audiobook_visual_theme_style: JSON.stringify({
+          shadows: 'dramatic',
+          shadowOverrides: {
+            toolbars: { shadows: 'none' },
+          },
+        }),
+      })
+    );
+    expect(toolbarOverrideDom.dataset.shadows).toBe('none');
+
+    const standardDom = runThemeInit(
+      createMockStorage({
+        audiobook_visual_theme_style: JSON.stringify({
+          borders: 'default',
+          shadows: 'default',
+        }),
+      })
+    );
+    expect(standardDom.dataset.borders).toBeUndefined();
+    expect(standardDom.dataset.borderStrength).toBeUndefined();
+    expect(standardDom.dataset.shadows).toBeUndefined();
+  });
 });

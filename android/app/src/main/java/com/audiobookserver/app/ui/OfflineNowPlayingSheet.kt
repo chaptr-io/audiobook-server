@@ -613,7 +613,7 @@ fun OfflineNowPlayingSheet(
                     displayedSec = displayedSec,
                     displayedRemaining = displayedRemaining,
                     scrubberLocked = scrubberLocked,
-                    isPlaying = playerState.isPlaying && !playerState.isBuffering,
+                    isPlaying = playerState.isPlaying && !playerState.isBuffering && motionState.targetExpanded,
                     undoSeekPreviousOverallSec = undoSeekPreviousOverallSec,
                     bookmarkReturnOverallSec = playerState.bookmarkReturnOverallSec,
                     onPreviewChange = { previewVal ->

@@ -385,11 +385,11 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     return c.json(listRecycledBooks(deps, { libraryId, source }), 200);
   });
 
-  router.openapi(restoreRecycleBinRoute, (c) => {
+  router.openapi(restoreRecycleBinRoute, async (c) => {
     const { bookIds } = c.req.valid('json');
     const auth = c.get('auth');
     return c.json(
-      restoreRecycledBooks(
+      await restoreRecycledBooks(
         deps,
         bookIds,
         auth ? { userId: auth.userId, username: auth.username } : null
@@ -649,7 +649,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     return c.json({ total: rows.length, totalSizeBytes, items: rows }, 200);
   });
 
-  router.post('/recycle-bin/versions/:versionId/restore', (c) => {
+  router.post('/recycle-bin/versions/:versionId/restore', async (c) => {
     const auth = c.get('auth');
     const versionId = c.req.param('versionId');
     const version = deps.db.select().from(bookVersions).where(eq(bookVersions.id, versionId)).get();
@@ -657,7 +657,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
       return c.json({ error: 'Recycled version not found' }, 404);
     }
     try {
-      const restored = restoreBookVersion(deps.db, version.bookId, versionId, {
+      const restored = await restoreBookVersion(deps.db, version.bookId, versionId, {
         userId: auth.userId,
         username: auth.username,
       });

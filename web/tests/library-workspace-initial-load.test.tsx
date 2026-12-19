@@ -1,0 +1,339 @@
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { useRef } from 'react';
+import type { NavigateFunction } from 'react-router-dom';
+import type { usePlayerState } from '../src/context/PlayerContext';
+import {
+  useLibraryWorkspaceData,
+  type WorkspaceExternalBridge,
+} from '../src/hooks/useLibraryWorkspaceData';
+import { api } from '../src/lib/api';
+import * as eventsModule from '../src/lib/events';
+import * as librarySnapshotIdb from '../src/lib/library-snapshot-idb';
+import type { BookSummary, LibrarySummary, SeriesSummary } from '../src/types/api';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeBridge(): WorkspaceExternalBridge {
+  return {
+    hasScanningLibraries: () => false,
+    upsertEmbedJob: () => {},
+    refreshRunningEmbedJobs: () => {},
+    syncServerBatchJobs: () => {},
+    refreshRunningScans: () => {},
+    handleScanProgressEvent: () => {},
+    handleBatchProgressEvent: () => {},
+    handleBatchJobsDismissedEvent: () => {},
+    refreshAndroidApk: () => {},
+    applyAndroidApkUpdate: () => {},
+    refreshWebVersion: () => {},
+    refreshInboxCount: () => {},
+  };
+}
+
+function makePlayer(): ReturnType<typeof usePlayerState> {
+  return {
+    book: null,
+    updateActiveBookMetadata: () => {},
+    subscribeProgress: () => () => {},
+    applyRemoteProgress: () => {},
+  } as unknown as ReturnType<typeof usePlayerState>;
+}
+
+const noopNavigate = (() => {}) as unknown as NavigateFunction;
+const noopAsync = async () => {};
+
+function WorkspaceProbe({ pathname }: { pathname: string }) {
+  const bridgeRef = useRef<WorkspaceExternalBridge>(makeBridge());
+  const playerRef = useRef(makePlayer());
+  const data = useLibraryWorkspaceData({
+    isAdmin: false,
+    sessionId: null,
+    pathname,
+    locationState: null,
+    navigate: noopNavigate,
+    player: playerRef.current,
+    logout: noopAsync,
+    refreshUser: noopAsync,
+    bridgeRef,
+  });
+
+  return (
+    <div>
+      <span data-testid="loading">{String(data.loading)}</span>
+      <span data-testid="full">{String(data.hasFullLibraryData)}</span>
+      <span data-testid="libraries-loaded">{String(data.librariesLoaded)}</span>
+      <span data-testid="books-count">{String(data.books.length)}</span>
+      <span data-testid="first-book-title">{data.books[0]?.title ?? ''}</span>
+    </div>
+  );
+}
+
+describe('useLibraryWorkspaceData initial load', () => {
+  let dom: DomTestEnvironment;
+  const spies: Array<{ mockRestore: () => void }> = [];
+
+  beforeEach(() => {
+    dom = setupDomEnvironment();
+    localStorage.clear();
+    spies.push(spyOn(eventsModule, 'subscribeServerEvents').mockImplementation(() => () => {}));
+  });
+
+  afterEach(() => {
+    for (const spy of spies.splice(0)) {
+      spy.mockRestore();
+    }
+    cleanup();
+    dom.cleanup();
+  });
+
+  it('does not abort and restart books/series loading when listLibraries resolves for a known URL library', async () => {
+    const librariesDeferred = createDeferred<{ items: LibrarySummary[] }>();
+    const booksDeferred = createDeferred<{ total: number; items: [] }>();
+    const seriesDeferred = createDeferred<{ items: [] }>();
+    const bookSignals: Array<AbortSignal | undefined> = [];
+    const seriesSignals: Array<AbortSignal | undefined> = [];
+
+    const listLibrariesSpy = spyOn(api, 'listLibraries').mockImplementation(
+      () => librariesDeferred.promise
+    );
+    const listAllBooksSpy = spyOn(api, 'listAllBooks').mockImplementation((_params, signal) => {
+      bookSignals.push(signal);
+      return booksDeferred.promise;
+    });
+    const listSeriesSpy = spyOn(api, 'listSeries').mockImplementation((_search, _libId, signal) => {
+      seriesSignals.push(signal);
+      return seriesDeferred.promise;
+    });
+    const listAuthorsSpy = spyOn(api, 'listAuthors').mockResolvedValue({ items: [] });
+    const listNarratorsSpy = spyOn(api, 'listNarrators').mockResolvedValue({ items: [] });
+    const listTrackedBooksSpy = spyOn(api, 'listTrackedBooks').mockResolvedValue({ items: [] });
+    spies.push(
+      listLibrariesSpy,
+      listAllBooksSpy,
+      listSeriesSpy,
+      listAuthorsSpy,
+      listNarratorsSpy,
+      listTrackedBooksSpy
+    );
+
+    const { getByTestId } = render(<WorkspaceProbe pathname="/library/lib-1/books" />);
+
+    await waitFor(() => {
+      expect(listAllBooksSpy).toHaveBeenCalledTimes(1);
+      expect(listSeriesSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Resolving GET /api/libraries flips librariesLoaded false -> true while books/series are in flight.
+    await act(async () => {
+      librariesDeferred.resolve({
+        items: [
+          {
+            id: 'lib-1',
+            name: 'litrpg',
+            icon: 'sword',
+            bookCount: 300,
+          } as unknown as LibrarySummary,
+        ],
+      });
+      await librariesDeferred.promise;
+    });
+
+    await waitFor(() => {
+      expect(getByTestId('libraries-loaded').textContent).toBe('true');
+    });
+
+    // The in-flight books and series requests must NOT have been aborted or restarted.
+    expect(listAllBooksSpy).toHaveBeenCalledTimes(1);
+    expect(listSeriesSpy).toHaveBeenCalledTimes(1);
+    expect(bookSignals[0]?.aborted).toBe(false);
+    expect(seriesSignals[0]?.aborted).toBe(false);
+
+    await act(async () => {
+      booksDeferred.resolve({ total: 0, items: [] });
+      seriesDeferred.resolve({ items: [] });
+      await Promise.all([booksDeferred.promise, seriesDeferred.promise]);
+    });
+
+    await waitFor(() => {
+      expect(getByTestId('full').textContent).toBe('true');
+      expect(getByTestId('loading').textContent).toBe('false');
+    });
+  });
+
+  it('clears loading state on cold visit to / when server has no libraries', async () => {
+    const librariesDeferred = createDeferred<{ items: LibrarySummary[] }>();
+
+    const listLibrariesSpy = spyOn(api, 'listLibraries').mockImplementation(
+      () => librariesDeferred.promise
+    );
+    const listAllBooksSpy = spyOn(api, 'listAllBooks').mockResolvedValue({ total: 0, items: [] });
+    const listSeriesSpy = spyOn(api, 'listSeries').mockResolvedValue({ items: [] });
+    spies.push(listLibrariesSpy, listAllBooksSpy, listSeriesSpy);
+
+    const { getByTestId } = render(<WorkspaceProbe pathname="/" />);
+
+    expect(getByTestId('loading').textContent).toBe('true');
+    expect(listAllBooksSpy).toHaveBeenCalledTimes(0);
+
+    await act(async () => {
+      librariesDeferred.resolve({ items: [] });
+      await librariesDeferred.promise;
+    });
+
+    await waitFor(() => {
+      expect(getByTestId('libraries-loaded').textContent).toBe('true');
+      expect(getByTestId('loading').textContent).toBe('false');
+    });
+    expect(listAllBooksSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it('hydrates full library data from IndexedDB snapshot before network requests finish', async () => {
+    const idbDeferred = createDeferred<librarySnapshotIdb.FullLibrarySnapshotRecord | null>();
+    const booksDeferred = createDeferred<{ total: number; items: BookSummary[] }>();
+    const seriesDeferred = createDeferred<{ items: SeriesSummary[] }>();
+
+    const readIdbSpy = spyOn(
+      librarySnapshotIdb,
+      'readCachedFullLibrarySnapshot'
+    ).mockImplementation(() => idbDeferred.promise);
+    const writeIdbSpy = spyOn(
+      librarySnapshotIdb,
+      'writeCachedFullLibrarySnapshot'
+    ).mockResolvedValue();
+    const listLibrariesSpy = spyOn(api, 'listLibraries').mockResolvedValue({
+      items: [{ id: 'lib-1', name: 'litrpg' } as unknown as LibrarySummary],
+    });
+    const listAllBooksSpy = spyOn(api, 'listAllBooks').mockImplementation(
+      () => booksDeferred.promise
+    );
+    const listSeriesSpy = spyOn(api, 'listSeries').mockImplementation(() => seriesDeferred.promise);
+    const listAuthorsSpy = spyOn(api, 'listAuthors').mockResolvedValue({ items: [] });
+    const listNarratorsSpy = spyOn(api, 'listNarrators').mockResolvedValue({ items: [] });
+    const listTrackedBooksSpy = spyOn(api, 'listTrackedBooks').mockResolvedValue({ items: [] });
+    spies.push(
+      readIdbSpy,
+      writeIdbSpy,
+      listLibrariesSpy,
+      listAllBooksSpy,
+      listSeriesSpy,
+      listAuthorsSpy,
+      listNarratorsSpy,
+      listTrackedBooksSpy
+    );
+
+    const { getByTestId } = render(<WorkspaceProbe pathname="/library/lib-1/books" />);
+
+    expect(getByTestId('full').textContent).toBe('false');
+    expect(getByTestId('loading').textContent).toBe('true');
+
+    // IndexedDB resolves first while network requests are still pending.
+    await act(async () => {
+      idbDeferred.resolve({
+        libraryId: 'lib-1',
+        books: [{ id: 'b1', title: 'Cached Book' } as unknown as BookSummary],
+        seriesList: [],
+        savedAt: Date.now(),
+      });
+      await idbDeferred.promise;
+    });
+
+    await waitFor(() => {
+      expect(getByTestId('full').textContent).toBe('true');
+      expect(getByTestId('loading').textContent).toBe('false');
+      expect(getByTestId('first-book-title').textContent).toBe('Cached Book');
+    });
+
+    // Fresh network response replaces cached data seamlessly.
+    await act(async () => {
+      booksDeferred.resolve({
+        total: 2,
+        items: [
+          { id: 'b1', title: 'Fresh Book' } as unknown as BookSummary,
+          { id: 'b2', title: 'Second Book' } as unknown as BookSummary,
+        ],
+      });
+      seriesDeferred.resolve({ items: [] });
+      await Promise.all([booksDeferred.promise, seriesDeferred.promise]);
+    });
+
+    await waitFor(() => {
+      expect(getByTestId('books-count').textContent).toBe('2');
+      expect(getByTestId('first-book-title').textContent).toBe('Fresh Book');
+    });
+  });
+
+  it('does not overwrite fresh network data when IndexedDB snapshot resolves late', async () => {
+    const idbDeferred = createDeferred<librarySnapshotIdb.FullLibrarySnapshotRecord | null>();
+    const booksDeferred = createDeferred<{ total: number; items: BookSummary[] }>();
+    const seriesDeferred = createDeferred<{ items: SeriesSummary[] }>();
+
+    const readIdbSpy = spyOn(
+      librarySnapshotIdb,
+      'readCachedFullLibrarySnapshot'
+    ).mockImplementation(() => idbDeferred.promise);
+    const writeIdbSpy = spyOn(
+      librarySnapshotIdb,
+      'writeCachedFullLibrarySnapshot'
+    ).mockResolvedValue();
+    const listLibrariesSpy = spyOn(api, 'listLibraries').mockResolvedValue({
+      items: [{ id: 'lib-1', name: 'litrpg' } as unknown as LibrarySummary],
+    });
+    const listAllBooksSpy = spyOn(api, 'listAllBooks').mockImplementation(
+      () => booksDeferred.promise
+    );
+    const listSeriesSpy = spyOn(api, 'listSeries').mockImplementation(() => seriesDeferred.promise);
+    const listAuthorsSpy = spyOn(api, 'listAuthors').mockResolvedValue({ items: [] });
+    const listNarratorsSpy = spyOn(api, 'listNarrators').mockResolvedValue({ items: [] });
+    const listTrackedBooksSpy = spyOn(api, 'listTrackedBooks').mockResolvedValue({ items: [] });
+    spies.push(
+      readIdbSpy,
+      writeIdbSpy,
+      listLibrariesSpy,
+      listAllBooksSpy,
+      listSeriesSpy,
+      listAuthorsSpy,
+      listNarratorsSpy,
+      listTrackedBooksSpy
+    );
+
+    const { getByTestId } = render(<WorkspaceProbe pathname="/library/lib-1/books" />);
+
+    // Network finishes first.
+    await act(async () => {
+      booksDeferred.resolve({
+        total: 1,
+        items: [{ id: 'b1', title: 'Fresh Network Book' } as unknown as BookSummary],
+      });
+      seriesDeferred.resolve({ items: [] });
+      await Promise.all([booksDeferred.promise, seriesDeferred.promise]);
+    });
+
+    await waitFor(() => {
+      expect(getByTestId('first-book-title').textContent).toBe('Fresh Network Book');
+    });
+
+    // Late IndexedDB snapshot must be ignored.
+    await act(async () => {
+      idbDeferred.resolve({
+        libraryId: 'lib-1',
+        books: [{ id: 'b-old', title: 'Stale Cached Book' } as unknown as BookSummary],
+        seriesList: [],
+        savedAt: Date.now() - 60_000,
+      });
+      await idbDeferred.promise;
+    });
+
+    expect(getByTestId('first-book-title').textContent).toBe('Fresh Network Book');
+    expect(getByTestId('books-count').textContent).toBe('1');
+  });
+});

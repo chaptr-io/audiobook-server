@@ -23,7 +23,7 @@ export function buildFirstListRowIndexByLetter(params: {
   }
   for (let i = 0; i < listRows.length; i++) {
     const row = listRows[i]!;
-    if (row.kind === 'book' && row.indented) continue;
+    if ((row.kind === 'book' || row.kind === 'missing') && row.indented) continue;
     const letter = entryKeyToLetter.get(row.key);
     if (letter && !indexMap.has(letter)) {
       indexMap.set(letter, i);

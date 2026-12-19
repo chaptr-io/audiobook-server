@@ -15,10 +15,10 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class VisualThemeStylePayload(
-    val borders: String = "default",
-    val borderStrength: Int = 100,
-    val shadows: String = "default",
-    val shadowStrength: Int = 100,
+    val borders: String = "subtle",
+    val borderStrength: Int? = null,
+    val shadows: String = "subtle",
+    val shadowStrength: Int? = null,
     val shadowTint: String = "default",
     val radius: String = "default",
     val ambientGlow: Int = 100,
@@ -46,10 +46,10 @@ data class VisualThemeStylePayload(
 
 @Immutable
 data class VisualThemeStyle(
-    val borders: String = "default",
-    val borderStrength: Int = 100,
-    val shadows: String = "default",
-    val shadowStrength: Int = 100,
+    val borders: String = "subtle",
+    val borderStrength: Int = 50,
+    val shadows: String = "subtle",
+    val shadowStrength: Int = 45,
     val shadowTint: String = "default",
     val radius: String = "default",
     val ambientGlow: Int = 100,

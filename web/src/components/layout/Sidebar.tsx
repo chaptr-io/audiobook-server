@@ -181,6 +181,7 @@ function MobileBottomNav({
       '--app-bottom-nav-height',
       'var(--native-bottom-chrome-height, 0px)'
     );
+    let lastPersistedInsetsKey: string | null = null;
     const persistCachedInsets = () => {
       try {
         const rootStyle = document.documentElement.style;
@@ -196,6 +197,9 @@ function MobileBottomNav({
           Number.isFinite(bottomChrome) &&
           bottomChrome > 0
         ) {
+          const nextKey = `${top}|${bottom}|${bottomChrome}`;
+          if (nextKey === lastPersistedInsetsKey) return;
+          lastPersistedInsetsKey = nextKey;
           window.sessionStorage.setItem(
             'audiobook_native_insets',
             JSON.stringify({ top, bottom, bottomChrome })

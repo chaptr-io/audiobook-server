@@ -24,6 +24,7 @@ import { BookLibraryFilesAccordion } from '../components/book-detail/BookLibrary
 import { BookMetadataEditor } from '../components/book-detail/BookMetadataEditor';
 import { BookMetadataGrid } from '../components/book-detail/BookMetadataGrid';
 import { BookVersionsSection } from '../components/book-detail/BookVersionsSection';
+import { TrackedBookDetailView } from '../components/book-detail/TrackedBookDetailView';
 import { useBookDetailFiles } from '../components/book-detail/useBookDetailFiles';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
@@ -63,9 +64,11 @@ import type {
   EmbedJob,
   LibrarySummary,
   Progress,
+  TrackedBookSummary,
 } from '../types/api';
 
 interface BookDetailPageProps {
+  trackedBookMode?: boolean;
   activeLibraryId: string | null;
   libraries: LibrarySummary[];
   coverVersions: Record<string, number>;
@@ -88,6 +91,7 @@ interface BookDetailPageProps {
   onBookUpdated: (book: BookSummary, coverChanged?: boolean) => void;
   onBookPurged?: (title: string) => void;
   onProgressChanged: (progress: Progress) => void;
+  onEntityUpdated?: () => void;
 }
 
 const LazyBookMatchPanel = lazy(() =>
@@ -125,6 +129,7 @@ function CurrentPlaybackClock() {
 }
 
 export function BookDetailPage({
+  trackedBookMode = false,
   activeLibraryId,
   libraries,
   coverVersions,
@@ -147,6 +152,7 @@ export function BookDetailPage({
   onBookUpdated,
   onBookPurged,
   onProgressChanged,
+  onEntityUpdated,
 }: BookDetailPageProps) {
   const { id: bookId } = useParams<{ id: string }>();
   const location = useLocation();
@@ -160,13 +166,23 @@ export function BookDetailPage({
   const initialCachedDetail = bookId
     ? (getCachedDetail<BookDetail>(`book:${bookId}`) ?? null)
     : null;
-  const [detailState, setDetail] = useState<BookDetail | null>(initialCachedDetail);
-  const [loading, setLoading] = useState(!initialCachedDetail);
+  const [detailState, setDetail] = useState<BookDetail | null>(
+    trackedBookMode ? null : initialCachedDetail
+  );
+  const [trackedDetailState, setTrackedDetail] = useState<TrackedBookSummary | null>(null);
+  const [loading, setLoading] = useState(trackedBookMode ? true : !initialCachedDetail);
   const [error, setError] = useState<string | null>(null);
   const [startingLoudness, setStartingLoudness] = useState(false);
 
   // Match detail to current bookId so direct book-to-book navigation never flashes the previous book
-  const detail = detailState && detailState.id === bookId ? detailState : initialCachedDetail;
+  const detail =
+    !trackedBookMode && detailState && detailState.id === bookId
+      ? detailState
+      : trackedBookMode
+        ? null
+        : initialCachedDetail;
+  const trackedDetail =
+    trackedDetailState && trackedDetailState.id === bookId ? trackedDetailState : null;
 
   const routeState = location.state as {
     bookSummary?: BookSummary;
@@ -336,11 +352,17 @@ export function BookDetailPage({
     const cached = getCachedDetail<BookDetail>(`book:${bookId}`);
 
     if (isNewBook) {
-      if (cached) {
+      if (trackedBookMode) {
+        setDetail(null);
+        setTrackedDetail(null);
+        setLoading(true);
+      } else if (cached) {
         setDetail(cached);
+        setTrackedDetail(null);
         setLoading(false);
       } else {
         setDetail(null);
+        setTrackedDetail(null);
         setLoading(true);
       }
       setEditing(isAdmin && shouldOpenEditMetadata);
@@ -359,6 +381,25 @@ export function BookDetailPage({
     }
     setError(null);
 
+    if (trackedBookMode) {
+      api
+        .getTrackedBook(bookId)
+        .then((tb) => {
+          if (!active) return;
+          setTrackedDetail(tb);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setError(err instanceof ApiError ? err.message : 'Tracked book not found');
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
+
     if (!cached) {
       void getOfflineBook(bookId).then((offline) => {
         if (!active || !offline) return;
@@ -374,6 +415,7 @@ export function BookDetailPage({
         if (!active) return;
         setCachedDetail(`book:${bookId}`, data);
         setDetail(data);
+        setTrackedDetail(null);
         downloads.reconcileWithBookDetail(data);
         onBookLoaded?.(data);
       })
@@ -390,6 +432,16 @@ export function BookDetailPage({
         if (cached) {
           return;
         }
+        if (err instanceof ApiError && err.status === 404) {
+          try {
+            const tb = await api.getTrackedBook(bookId);
+            if (!active) return;
+            setTrackedDetail(tb);
+            return;
+          } catch {
+            // Fall through to standard not-found error
+          }
+        }
         setError(err instanceof ApiError ? err.message : 'Failed to load audiobook');
       })
       .finally(() => {
@@ -399,7 +451,7 @@ export function BookDetailPage({
     return () => {
       active = false;
     };
-  }, [bookId, refreshKey, resetFilesState]);
+  }, [bookId, refreshKey, resetFilesState, trackedBookMode]);
 
   useAppRefresh(async () => {
     if (!bookId) return;
@@ -642,8 +694,26 @@ export function BookDetailPage({
     },
   });
 
-  if (loading && !displayBook) {
+  if (loading && !displayBook && !trackedDetail) {
     return <PageLoadingPlaceholder active={true} variant="detail" />;
+  }
+
+  if (trackedDetail) {
+    return (
+      <TrackedBookDetailView
+        book={trackedDetail}
+        activeLibraryId={activeLibraryId}
+        libraries={libraries}
+        isAdmin={isAdmin}
+        onUpdated={(updated) => {
+          setTrackedDetail(updated);
+          onEntityUpdated?.();
+        }}
+        onDeleted={() => {
+          onEntityUpdated?.();
+        }}
+      />
+    );
   }
 
   if (error || !displayBook) {
@@ -741,6 +811,7 @@ export function BookDetailPage({
             region={audibleRegion}
             onRegionChange={handleAudibleRegionChange}
             customSearchLinks={player.customSearchLinks}
+            searchLinksLayout={player.searchLinksLayout}
             onCustomSearchLinksChange={(links) =>
               player.updatePreferences({ customSearchLinks: links })
             }

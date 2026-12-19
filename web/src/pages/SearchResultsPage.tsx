@@ -6,6 +6,7 @@ import {
   Layers,
   Loader2,
   Mic,
+  PlusCircle,
   Search,
   UserRound,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ import type {
   LibrarySummary,
   NarratorSummary,
   SeriesSummary,
+  TrackedBookSummary,
 } from '../types/api';
 
 const SEARCH_CARD_SIZE_STORAGE_KEY = 'audiobook_search_card_size';
@@ -67,6 +69,7 @@ function isValidCategoryTab(value: string | null): value is SearchCategoryTab {
 export interface SearchResultsPageProps {
   libraryId: string | null;
   libraries?: LibrarySummary[];
+  isAdmin?: boolean;
   refreshKey?: number;
   searchAllLibraries?: boolean;
   onToggleSearchAllLibraries?: (enabled: boolean) => void;
@@ -74,12 +77,15 @@ export interface SearchResultsPageProps {
   seriesList: SeriesSummary[];
   authorsList: AuthorSummary[];
   narratorsList: NarratorSummary[];
+  trackedBooks?: TrackedBookSummary[];
+  onRemoveTrackedBook?: (id: string) => Promise<void> | void;
   coverVersions: Record<string, number>;
 }
 
 export function SearchResultsPage({
   libraryId,
   libraries = [],
+  isAdmin = false,
   refreshKey = 0,
   searchAllLibraries = false,
   onToggleSearchAllLibraries,
@@ -87,6 +93,8 @@ export function SearchResultsPage({
   seriesList,
   authorsList,
   narratorsList,
+  trackedBooks = [],
+  onRemoveTrackedBook,
   coverVersions,
 }: SearchResultsPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -145,13 +153,14 @@ export function SearchResultsPage({
           seriesList,
           authorsList,
           narratorsList,
+          trackedBooks,
         },
         query,
         {
           unmonitoredKeys,
         }
       ),
-    [authorsList, books, narratorsList, query, seriesList, unmonitoredKeys]
+    [authorsList, books, narratorsList, query, seriesList, trackedBooks, unmonitoredKeys]
   );
 
   const results = mappedServerSearch ? mappedServerSearch.results : localResults;
@@ -254,6 +263,15 @@ export function SearchResultsPage({
         left={<h1 className="truncate text-lg font-bold text-stone-100">Search</h1>}
         controls={
           <>
+            {isAdmin && query && results.totalCount > 0 && (
+              <Link
+                to={`${libraryPaths(libraryId).addNew}?q=${encodeURIComponent(query)}`}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25 sm:px-3"
+              >
+                <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Add new</span>
+              </Link>
+            )}
             {query && hasCardResults && (
               <CardSizeStepper
                 value={cardSizePx}
@@ -267,7 +285,7 @@ export function SearchResultsPage({
             {canSearchAllLibraries && (
               <label
                 htmlFor="search-results-all-libraries"
-                className={`inline-flex h-9 shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium transition ${
+                className={`inline-flex h-9 shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-medium transition sm:px-3 ${
                   searchAllLibraries
                     ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
                     : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
@@ -352,6 +370,17 @@ export function SearchResultsPage({
           <p className="mt-1 max-w-md text-sm text-stone-400">
             Try searching by title, author, narrator, series, genre, tag, or ASIN/ISBN.
           </p>
+          {isAdmin && (
+            <div className="mt-5 flex justify-center">
+              <Link
+                to={`${libraryPaths(libraryId).addNew}?q=${encodeURIComponent(query)}`}
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+              >
+                <PlusCircle className="h-4 w-4" aria-hidden="true" />
+                <span>Add new “{query}”</span>
+              </Link>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-8">
@@ -470,6 +499,15 @@ export function SearchResultsPage({
                     <MissingSeriesBookCard
                       key={entry.key}
                       item={entry.item}
+                      bookHref={
+                        entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
+                      }
+                      trackedBookId={entry.trackedBookId ?? null}
+                      onRemoveTrackedBook={
+                        isAdmin && onRemoveTrackedBook && entry.trackedBookId
+                          ? () => void onRemoveTrackedBook(entry.trackedBookId!)
+                          : undefined
+                      }
                       seriesName={entry.seriesName ?? undefined}
                       seriesHref={
                         entry.seriesId
@@ -478,11 +516,14 @@ export function SearchResultsPage({
                             )
                           : undefined
                       }
-                      onToggleUnmonitor={() =>
-                        void toggleUnmonitor(entry.item, {
-                          seriesId: entry.seriesId,
-                          seriesName: entry.seriesName,
-                        })
+                      onToggleUnmonitor={
+                        !entry.trackedBookId
+                          ? () =>
+                              void toggleUnmonitor(entry.item, {
+                                seriesId: entry.seriesId,
+                                seriesName: entry.seriesName,
+                              })
+                          : undefined
                       }
                       togglingUnmonitor={togglingKey === unmonitorKey}
                     />
@@ -523,6 +564,15 @@ export function SearchResultsPage({
                     <MissingSeriesBookCard
                       key={entry.key}
                       item={entry.item}
+                      bookHref={
+                        entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
+                      }
+                      trackedBookId={entry.trackedBookId ?? null}
+                      onRemoveTrackedBook={
+                        isAdmin && onRemoveTrackedBook && entry.trackedBookId
+                          ? () => void onRemoveTrackedBook(entry.trackedBookId!)
+                          : undefined
+                      }
                       seriesName={entry.seriesName ?? undefined}
                       seriesHref={
                         entry.seriesId
@@ -531,11 +581,14 @@ export function SearchResultsPage({
                             )
                           : undefined
                       }
-                      onToggleUnmonitor={() =>
-                        void toggleUnmonitor(entry.item, {
-                          seriesId: entry.seriesId,
-                          seriesName: entry.seriesName,
-                        })
+                      onToggleUnmonitor={
+                        !entry.trackedBookId
+                          ? () =>
+                              void toggleUnmonitor(entry.item, {
+                                seriesId: entry.seriesId,
+                                seriesName: entry.seriesName,
+                              })
+                          : undefined
                       }
                       togglingUnmonitor={togglingKey === unmonitorKey}
                     />

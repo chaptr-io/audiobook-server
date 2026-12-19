@@ -332,11 +332,12 @@ describe('Bookmarks & Player Preferences API', () => {
       customThemes: [],
       favoriteThemes: [],
       themeStyle: {
-        borders: 'default',
-        borderStrength: 100,
-        shadows: 'default',
-        shadowStrength: 100,
+        borders: 'subtle',
+        borderStrength: 50,
+        shadows: 'subtle',
+        shadowStrength: 45,
         shadowTint: 'default',
+        shadowOverrides: {},
         radius: 'default',
         ambientGlow: 100,
         pageAmbientBackdrop: true,
@@ -405,6 +406,7 @@ describe('Bookmarks & Player Preferences API', () => {
       autoNormalizeEnabled: true,
       drcEnabled: false,
       customSearchLinks: [],
+      searchLinksLayout: null,
       searchAllLibraries: false,
       dailyGoalMinutes: 30,
       annualBooksGoal: 0,
@@ -802,6 +804,12 @@ describe('Bookmarks & Player Preferences API', () => {
             { id: 'legacy-query', label: 'Legacy', urlTemplate: 'https://example.org/?q={query}' },
             { id: 'no-placeholder', label: 'Static', urlTemplate: 'https://example.org/search' },
           ],
+          searchLinksLayout: [
+            { id: 'custom:cat', enabled: true },
+            { id: 'audible', enabled: true },
+            { id: 'goodreads', enabled: false },
+            { id: 'unknown-preset', enabled: true },
+          ],
         }),
       });
       await ctx.app.request(`/api/books/${bookId}/bookmarks`, {
@@ -833,6 +841,7 @@ describe('Bookmarks & Player Preferences API', () => {
               shakeToResetIntensity: number;
               pageTransitionMs: number;
               customSearchLinks: Array<{ id: string; label: string; urlTemplate: string }>;
+              searchLinksLayout: Array<{ id: string; enabled: boolean }> | null;
             };
           }
         ).preferences
@@ -855,6 +864,11 @@ describe('Bookmarks & Player Preferences API', () => {
             urlTemplate: 'https://search.example.org/?s={author}',
           },
         ],
+        searchLinksLayout: [
+          { id: 'custom:cat', enabled: true },
+          { id: 'audible', enabled: true },
+          { id: 'goodreads', enabled: false },
+        ],
       });
 
       const bmEvents = collected.filter((e) => e.event === 'bookmarks_updated');
@@ -864,6 +878,78 @@ describe('Bookmarks & Player Preferences API', () => {
       abortCtrl.abort();
       reader.releaseLock();
     }
+  });
+
+  it('persists, normalizes, prunes, and resets searchLinksLayout', async () => {
+    ctx = createTestContext();
+    const alice = await registerUser(ctx.app, 'alicelinks', 'password1234', 'Browser');
+    const headers = {
+      Authorization: `Bearer ${alice.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Save custom links and interleaved layout with duplicates and invalid entries
+    const saveRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({
+        customSearchLinks: [
+          { id: 'cat', label: 'Catalog', urlTemplate: 'https://cat.example.org/?q={title}' },
+          { id: 'lib', label: 'Library', urlTemplate: 'https://lib.example.org/?q={title}' },
+        ],
+        searchLinksLayout: [
+          { id: 'custom:cat', enabled: true },
+          { id: 'audible', enabled: true },
+          { id: 'goodreads', enabled: false },
+          { id: 'custom:missing', enabled: true },
+          { id: 'invalid-site', enabled: true },
+          { id: 'audible', enabled: false },
+          { id: 'custom:lib', enabled: false },
+        ],
+      }),
+    });
+    expect(saveRes.status).toBe(200);
+    const saved = (await saveRes.json()) as {
+      searchLinksLayout: Array<{ id: string; enabled: boolean }> | null;
+    };
+    expect(saved.searchLinksLayout).toEqual([
+      { id: 'custom:cat', enabled: true },
+      { id: 'audible', enabled: true },
+      { id: 'goodreads', enabled: false },
+      { id: 'custom:lib', enabled: false },
+    ]);
+
+    // Removing a custom link prunes its entry from searchLinksLayout
+    const pruneRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({
+        customSearchLinks: [
+          { id: 'lib', label: 'Library', urlTemplate: 'https://lib.example.org/?q={title}' },
+        ],
+      }),
+    });
+    expect(pruneRes.status).toBe(200);
+    const pruned = (await pruneRes.json()) as {
+      searchLinksLayout: Array<{ id: string; enabled: boolean }> | null;
+    };
+    expect(pruned.searchLinksLayout).toEqual([
+      { id: 'audible', enabled: true },
+      { id: 'goodreads', enabled: false },
+      { id: 'custom:lib', enabled: false },
+    ]);
+
+    // Explicit null resets layout to defaults
+    const resetRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ searchLinksLayout: null }),
+    });
+    expect(resetRes.status).toBe(200);
+    const reset = (await resetRes.json()) as {
+      searchLinksLayout: Array<{ id: string; enabled: boolean }> | null;
+    };
+    expect(reset.searchLinksLayout).toBeNull();
   });
 
   it('persists and validates global themeStyle and per-custom-theme style overrides', async () => {
@@ -877,11 +963,12 @@ describe('Bookmarks & Player Preferences API', () => {
       await ctx.app.request('/api/preferences', { headers: aliceHeaders })
     ).json()) as { themeStyle: Record<string, unknown> };
     expect(initial.themeStyle).toEqual({
-      borders: 'default',
-      borderStrength: 100,
-      shadows: 'default',
-      shadowStrength: 100,
+      borders: 'subtle',
+      borderStrength: 50,
+      shadows: 'subtle',
+      shadowStrength: 45,
       shadowTint: 'default',
+      shadowOverrides: {},
       radius: 'default',
       ambientGlow: 100,
       pageAmbientBackdrop: true,
@@ -956,6 +1043,22 @@ describe('Bookmarks & Player Preferences API', () => {
     });
     expect(invalidShadowStrength.status).toBe(400);
 
+    const invalidOverrideShadows = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ themeStyle: { shadowOverrides: { cards: { shadows: 'huge' } } } }),
+    });
+    expect(invalidOverrideShadows.status).toBe(400);
+
+    const invalidOverrideStrength = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({
+        themeStyle: { shadowOverrides: { modals: { shadowStrength: 250 } } },
+      }),
+    });
+    expect(invalidOverrideStrength.status).toBe(400);
+
     const patchRes = await ctx.app.request('/api/preferences', {
       method: 'PATCH',
       headers: aliceHeaders,
@@ -966,6 +1069,10 @@ describe('Bookmarks & Player Preferences API', () => {
           shadows: 'dramatic',
           shadowStrength: 165,
           shadowTint: 'accent',
+          shadowOverrides: {
+            cards: { shadows: 'none', shadowStrength: 0, shadowTint: '#112233' },
+            covers: { shadows: 'dramatic', shadowStrength: 165, shadowTint: 'accent' },
+          },
           radius: 'rounded',
           ambientGlow: 75,
           pageAmbientBackdrop: false,
@@ -1030,6 +1137,9 @@ describe('Bookmarks & Player Preferences API', () => {
       shadows: 'dramatic',
       shadowStrength: 165,
       shadowTint: 'accent',
+      shadowOverrides: {
+        cards: { shadows: 'none', shadowStrength: 0, shadowTint: '#112233' },
+      },
       radius: 'rounded',
       ambientGlow: 75,
       pageAmbientBackdrop: false,
@@ -1130,6 +1240,73 @@ describe('Bookmarks & Player Preferences API', () => {
         floatingMobileChromeCompact: true,
         surfaceEffect: 'scanlines',
         surfaceEffectStrength: 120,
+      },
+    });
+
+    // Partial borders/shadows preset patches derive matching strengths
+    const standardBordersRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ themeStyle: { borders: 'default' } }),
+    });
+    expect(standardBordersRes.status).toBe(200);
+    expect(await standardBordersRes.json()).toMatchObject({
+      themeStyle: {
+        borders: 'default',
+        borderStrength: 100,
+        shadows: 'dramatic',
+        shadowStrength: 165,
+      },
+    });
+
+    const standardShadowsRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ themeStyle: { shadows: 'default' } }),
+    });
+    expect(standardShadowsRes.status).toBe(200);
+    expect(await standardShadowsRes.json()).toMatchObject({
+      themeStyle: {
+        borders: 'default',
+        borderStrength: 100,
+        shadows: 'default',
+        shadowStrength: 100,
+        shadowOverrides: {
+          cards: { shadows: 'none', shadowStrength: 0, shadowTint: '#112233' },
+        },
+      },
+    });
+
+    // Clearing shadowOverrides removes all per-component overrides
+    const clearOverridesRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ themeStyle: { shadowOverrides: {} } }),
+    });
+    expect(clearOverridesRes.status).toBe(200);
+    expect(await clearOverridesRes.json()).toMatchObject({
+      themeStyle: {
+        shadows: 'default',
+        shadowStrength: 100,
+        shadowOverrides: {},
+      },
+    });
+
+    // Legacy v1.46.0 bookShadows PATCH migrates into cards + covers overrides
+    const legacyBookRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ themeStyle: { bookShadows: 'dramatic' } }),
+    });
+    expect(legacyBookRes.status).toBe(200);
+    expect(await legacyBookRes.json()).toMatchObject({
+      themeStyle: {
+        shadows: 'default',
+        shadowStrength: 100,
+        shadowOverrides: {
+          cards: { shadows: 'dramatic', shadowStrength: 165 },
+          covers: { shadows: 'dramatic', shadowStrength: 165 },
+        },
       },
     });
   });

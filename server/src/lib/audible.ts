@@ -13,6 +13,8 @@ export {
   isReleasedAudibleBook,
   normalizeAudibleLanguage,
   normalizeSeriesMatchKey,
+  parseSequenceSortValue,
+  REGION_DEFAULT_LANGUAGE,
   searchAudibleAuthorBooks,
   searchAudibleSeriesBooks,
 } from './audible/missing-books';

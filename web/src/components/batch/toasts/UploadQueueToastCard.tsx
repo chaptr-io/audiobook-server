@@ -1,8 +1,21 @@
-import { AlertCircle, Ban, ChevronDown, ChevronUp, Loader2, Square, Upload, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Ban,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Loader2,
+  Square,
+  Upload,
+  X,
+} from 'lucide-react';
 import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatByteProgress, formatTransferRate } from '../../../lib/format';
 import type { InboxUploadToastSummary } from '../../../lib/upload-toast';
+import type { BatchJobItemDetail } from '../../../types/api';
+import { ExpandableTaskItemRow } from './ExpandableTaskItemRow';
 import {
   computeByteEtaSec,
   DiagnosticsHeaderRow,
@@ -29,6 +42,15 @@ export const UploadQueueToastCard = memo(function UploadQueueToastCard({
   onDismissUpload,
 }: UploadQueueToastCardProps) {
   const [uploadFilter, setUploadFilter] = useState<UploadItemFilter>('all');
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const toggleItemExpanded = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const isUpRunning = uploadSummary.isRunning;
   const current = uploadSummary.currentItem;
@@ -320,8 +342,8 @@ export const UploadQueueToastCard = memo(function UploadQueueToastCard({
                   )}
                 </div>
               )}
-              <div className="max-h-52 overflow-y-auto px-3.5 pt-2.5 pb-5">
-                <ul className="space-y-2 text-[11px]">
+              <div className="thin-scrollbar max-h-52 overflow-y-auto px-2 pt-1.5 pb-2.5">
+                <ul className="space-y-1">
                   {filteredUpItems.map((item) => {
                     const itemPct =
                       item.totalBytes > 0
@@ -329,40 +351,64 @@ export const UploadQueueToastCard = memo(function UploadQueueToastCard({
                         : item.status === 'uploaded'
                           ? 100
                           : 0;
+                    const fileLabel = item.relativePath.split('/').pop() || item.relativePath;
+                    const statusLabel =
+                      item.status === 'uploaded'
+                        ? 'Done'
+                        : item.status === 'failed'
+                          ? 'Failed'
+                          : item.status === 'cancelled'
+                            ? 'Cancelled'
+                            : item.status === 'queued'
+                              ? 'Queued'
+                              : `${itemPct}%`;
+                    const iconBadgeClass =
+                      item.status === 'uploaded'
+                        ? 'theme-accent-2-pill'
+                        : item.status === 'failed'
+                          ? 'bg-rose-500/15 text-rose-400'
+                          : item.status === 'cancelled'
+                            ? 'bg-stone-800 text-stone-400'
+                            : 'bg-amber-500/15 text-amber-400';
+                    const sizeText = formatByteProgress(item.bytesUploaded, item.totalBytes);
+                    const details: BatchJobItemDetail[] = [
+                      {
+                        label: 'Path',
+                        value: item.relativePath,
+                        mono: true,
+                        fullWidth: true,
+                      },
+                      ...(sizeText ? [{ label: 'Size', value: sizeText, mono: true }] : []),
+                      { label: 'Progress', value: `${itemPct}%`, mono: true },
+                    ];
                     return (
-                      <li key={item.id} className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-stone-200" title={item.relativePath}>
-                            {item.relativePath}
-                          </div>
-                          {item.error && (
-                            <div className="truncate text-[10px] text-rose-400" title={item.error}>
-                              {item.error}
-                            </div>
-                          )}
-                        </div>
-                        <span
-                          className={`shrink-0 font-mono text-[10px] ${
-                            item.status === 'uploaded'
-                              ? 'theme-accent-2-text'
-                              : item.status === 'failed'
-                                ? 'text-rose-400'
-                                : item.status === 'cancelled'
-                                  ? 'text-stone-500'
-                                  : 'text-amber-300'
-                          }`}
-                        >
-                          {item.status === 'uploaded'
-                            ? 'Done'
-                            : item.status === 'failed'
-                              ? 'Failed'
-                              : item.status === 'cancelled'
-                                ? 'Cancelled'
-                                : item.status === 'queued'
-                                  ? 'Queued'
-                                  : `${itemPct}%`}
-                        </span>
-                      </li>
+                      <ExpandableTaskItemRow
+                        key={item.id}
+                        icon={
+                          item.status === 'uploaded' ? (
+                            <CheckCircle2 className="h-3 w-3" />
+                          ) : item.status === 'failed' ? (
+                            <AlertCircle className="h-3 w-3" />
+                          ) : item.status === 'cancelled' ? (
+                            <Ban className="h-3 w-3" />
+                          ) : item.status === 'queued' ? (
+                            <Clock className="h-3 w-3" />
+                          ) : (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          )
+                        }
+                        iconClassName={iconBadgeClass}
+                        title={fileLabel}
+                        statusLabel={statusLabel}
+                        statusBadgeClassName={iconBadgeClass}
+                        previewText={item.error ?? item.relativePath}
+                        message={item.error ?? null}
+                        messageTone={item.error ? 'danger' : 'default'}
+                        details={details}
+                        isExpanded={expandedIds.has(item.id)}
+                        onToggle={() => toggleItemExpanded(item.id)}
+                        compact
+                      />
                     );
                   })}
                 </ul>

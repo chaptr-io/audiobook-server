@@ -6,6 +6,7 @@ import type { AppDatabase } from '../db';
 import { authors, bookAuthors, bookNarrators, narrators } from '../db/schema';
 import { resolveAuthorImageFullPath, syncBookSidecars } from '../routes/browse/shared';
 import { recordActivity } from './activity-log';
+import { buildItemDetails, formatTruncatedList } from './batch/result-details';
 import type { BatchJobHost } from './batch/runners/host';
 import type { BookHistoryActor } from './book-history';
 import type { BatchJobState } from './events';
@@ -309,12 +310,14 @@ export function startBatchMergeAuthorsJob(
   actor?: BookHistoryActor | null
 ): BatchJobState {
   const targetIds = Array.from(new Set(merges.map((m) => m.targetAuthorId)));
+  const sourceIds = Array.from(new Set(merges.flatMap((m) => m.sourceAuthorIds)));
+  const allAuthorIds = Array.from(new Set([...targetIds, ...sourceIds]));
   const targetNameById = new Map<string, string>();
-  if (targetIds.length > 0) {
+  if (allAuthorIds.length > 0) {
     const rows = host.db
       .select({ id: authors.id, name: authors.name })
       .from(authors)
-      .where(inArray(authors.id, targetIds))
+      .where(inArray(authors.id, allAuthorIds))
       .all();
     for (const row of rows) {
       targetNameById.set(row.id, row.name);
@@ -360,11 +363,24 @@ export function startBatchMergeAuthorsJob(
             const next = host.getJobRef(jobId)!;
             next.completedBooks++;
             next.succeededCount++;
+            const sourceNames = res.mergedAuthorIds
+              .map((id) => targetNameById.get(id))
+              .filter((name): name is string => Boolean(name));
+            const mergeDetails = buildItemDetails([
+              { label: 'Duplicates merged', value: String(res.mergedAuthorIds.length) },
+              { label: 'Books updated', value: String(res.affectedBookCount) },
+              sourceNames.length > 0 && {
+                label: 'Merged from',
+                value: formatTruncatedList(sourceNames, 6),
+                fullWidth: true,
+              },
+            ]);
             next.results.push({
               bookId: res.targetAuthorId,
               title: res.targetAuthorName,
               status: 'succeeded',
               message: `Merged ${res.mergedAuthorIds.length} duplicate ${res.mergedAuthorIds.length === 1 ? 'author' : 'authors'} (${res.affectedBookCount} ${res.affectedBookCount === 1 ? 'book' : 'books'} updated)`,
+              ...(mergeDetails ? { details: mergeDetails } : {}),
             });
             next.percent = Math.round((next.completedBooks / Math.max(1, merges.length)) * 100);
             host.events.emitBatchProgress(next);
@@ -374,11 +390,16 @@ export function startBatchMergeAuthorsJob(
             next.completedBooks++;
             next.failedCount++;
             if (!next.error) next.error = msg;
+            const failDetails = buildItemDetails([
+              { label: 'Target', value: targetName },
+              { label: 'Source count', value: String(group.sourceAuthorIds.length) },
+            ]);
             next.results.push({
               bookId: group.targetAuthorId,
               title: targetName,
               status: 'failed',
               message: msg,
+              ...(failDetails ? { details: failDetails } : {}),
             });
             next.percent = Math.round((next.completedBooks / Math.max(1, merges.length)) * 100);
             host.events.emitBatchProgress(next);
@@ -459,12 +480,14 @@ export function startBatchMergeNarratorsJob(
   actor?: BookHistoryActor | null
 ): BatchJobState {
   const targetIds = Array.from(new Set(merges.map((m) => m.targetNarratorId)));
+  const sourceIds = Array.from(new Set(merges.flatMap((m) => m.sourceNarratorIds)));
+  const allNarratorIds = Array.from(new Set([...targetIds, ...sourceIds]));
   const targetNameById = new Map<string, string>();
-  if (targetIds.length > 0) {
+  if (allNarratorIds.length > 0) {
     const rows = host.db
       .select({ id: narrators.id, name: narrators.name })
       .from(narrators)
-      .where(inArray(narrators.id, targetIds))
+      .where(inArray(narrators.id, allNarratorIds))
       .all();
     for (const row of rows) {
       targetNameById.set(row.id, row.name);
@@ -510,11 +533,24 @@ export function startBatchMergeNarratorsJob(
             const next = host.getJobRef(jobId)!;
             next.completedBooks++;
             next.succeededCount++;
+            const sourceNames = res.mergedNarratorIds
+              .map((id) => targetNameById.get(id))
+              .filter((name): name is string => Boolean(name));
+            const mergeDetails = buildItemDetails([
+              { label: 'Duplicates merged', value: String(res.mergedNarratorIds.length) },
+              { label: 'Books updated', value: String(res.affectedBookCount) },
+              sourceNames.length > 0 && {
+                label: 'Merged from',
+                value: formatTruncatedList(sourceNames, 6),
+                fullWidth: true,
+              },
+            ]);
             next.results.push({
               bookId: res.targetNarratorId,
               title: res.targetNarratorName,
               status: 'succeeded',
               message: `Merged ${res.mergedNarratorIds.length} duplicate ${res.mergedNarratorIds.length === 1 ? 'narrator' : 'narrators'} (${res.affectedBookCount} ${res.affectedBookCount === 1 ? 'book' : 'books'} updated)`,
+              ...(mergeDetails ? { details: mergeDetails } : {}),
             });
             next.percent = Math.round((next.completedBooks / Math.max(1, merges.length)) * 100);
             host.events.emitBatchProgress(next);
@@ -524,11 +560,16 @@ export function startBatchMergeNarratorsJob(
             next.completedBooks++;
             next.failedCount++;
             if (!next.error) next.error = msg;
+            const failDetails = buildItemDetails([
+              { label: 'Target', value: targetName },
+              { label: 'Source count', value: String(group.sourceNarratorIds.length) },
+            ]);
             next.results.push({
               bookId: group.targetNarratorId,
               title: targetName,
               status: 'failed',
               message: msg,
+              ...(failDetails ? { details: failDetails } : {}),
             });
             next.percent = Math.round((next.completedBooks / Math.max(1, merges.length)) * 100);
             host.events.emitBatchProgress(next);

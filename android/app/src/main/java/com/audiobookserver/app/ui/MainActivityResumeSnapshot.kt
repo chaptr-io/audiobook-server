@@ -121,6 +121,10 @@ import java.io.File
 import kotlin.math.ceil
 
 internal fun MainActivity.showResumeSnapshotOverlay(bitmap: Bitmap) {
+    if (bitmap.isRecycled) {
+        clearResumeSnapshot()
+        return
+    }
     val overlay = snapshotOverlayView ?: return
     val targetWidth = if (overlay.width > 0) overlay.width else (webView?.width ?: 0)
     val targetHeight = if (overlay.height > 0) overlay.height else (webView?.height ?: 0)
@@ -144,11 +148,20 @@ internal fun MainActivity.clearResumeSnapshot() {
     dismissSnapshotRunnable?.let { mainHandler.removeCallbacks(it) }
     dismissSnapshotRunnable = null
     snapshotCaptureInFlight = false
+    val oldCaptured = capturedResumeBitmap
+    val oldShown = shownResumeBitmap
     capturedResumeBitmap = null
     shownResumeBitmap = null
     snapshotOverlayView?.apply {
         visibility = View.GONE
         setImageDrawable(null)
+    }
+    // INVARIANT: Do not synchronously recycle `oldShown` on the same UI frame after
+    // `setImageDrawable(null)` because RenderThread may still draw the just-detached
+    // bitmap on that frame and throw `Canvas: trying to use a recycled bitmap`.
+    // On minSdk 26+, detached bitmap pixels are reclaimed by NativeAllocationRegistry.
+    if (oldCaptured != null && oldCaptured !== oldShown && !oldCaptured.isRecycled) {
+        oldCaptured.recycle()
     }
 }
 
@@ -263,7 +276,7 @@ internal fun MainActivity.captureResumeSnapshot(
         return
     }
     val bitmap = runCatching {
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
     }.getOrNull()
     if (bitmap == null) {
         finish()
@@ -285,11 +298,19 @@ internal fun MainActivity.captureResumeSnapshot(
                 if (token == pendingSnapshotToken) {
                     snapshotCaptureInFlight = false
                     if (copyResult == PixelCopy.SUCCESS) {
+                        val previous = capturedResumeBitmap
                         capturedResumeBitmap = bitmap
+                        if (previous != null && previous !== bitmap && previous !== shownResumeBitmap && !previous.isRecycled) {
+                            previous.recycle()
+                        }
                         if (showImmediately || isActivityStopped) {
                             showResumeSnapshotOverlay(bitmap)
                         }
+                    } else if (!bitmap.isRecycled) {
+                        bitmap.recycle()
                     }
+                } else if (!bitmap.isRecycled) {
+                    bitmap.recycle()
                 }
                 finish()
             },
@@ -298,6 +319,9 @@ internal fun MainActivity.captureResumeSnapshot(
     }.onFailure {
         if (token == pendingSnapshotToken) {
             snapshotCaptureInFlight = false
+        }
+        if (!bitmap.isRecycled) {
+            bitmap.recycle()
         }
         finish()
     }

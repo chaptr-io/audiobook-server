@@ -275,6 +275,18 @@ export const SeriesCard = memo(function SeriesCard({
   priority?: boolean;
 }) {
   const paths = libraryPaths(libraryId);
+  const isTrackedEmpty = Boolean(series.tracked && series.bookCount === 0);
+  const coverTiles =
+    series.books.length > 0
+      ? series.books
+      : (series.audibleMissingBooks ?? []).slice(0, 4).map((m) => ({
+          id: `missing:${m.asin}`,
+          title: m.title,
+          coverUrl: m.coverUrl,
+          author: m.authors?.[0] ?? null,
+          isMissing: true,
+        }));
+  const resolvedAuthorLabel = authorLabel ?? (isTrackedEmpty ? series.trackedAuthorHint : null);
   const resolvedCompleted = completedCount ?? series.completedCount;
   const resolvedDuration = totalDurationSec ?? series.totalDurationSec;
   const isComplete = series.bookCount > 0 && resolvedCompleted >= series.bookCount;
@@ -339,7 +351,7 @@ export const SeriesCard = memo(function SeriesCard({
           onClick={handleLinkClick}
           className="block h-full w-full"
         >
-          <SeriesCoverGrid books={series.books} coverVersions={coverVersions} priority={priority} />
+          <SeriesCoverGrid books={coverTiles} coverVersions={coverVersions} priority={priority} />
         </Link>
 
         <div
@@ -388,9 +400,15 @@ export const SeriesCard = memo(function SeriesCard({
           </button>
         )}
 
-        {/* Top-right: book count badge */}
+        {/* Top-right: book count or Tracked badge */}
         <div className="pointer-events-none absolute right-1.5 top-1.5 z-20 flex items-center @[160px]:right-2 @[160px]:top-2">
-          <SeriesBookCountBadge count={series.bookCount} />
+          {isTrackedEmpty ? (
+            <span className="rounded-full border border-amber-500/50 bg-stone-950/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300 shadow">
+              Tracked
+            </span>
+          ) : (
+            <SeriesBookCountBadge count={series.bookCount} />
+          )}
         </div>
 
         {/* Bottom-left: Complete badge */}
@@ -427,13 +445,13 @@ export const SeriesCard = memo(function SeriesCard({
         >
           {series.name}
         </h3>
-        {authorLabel && (
+        {resolvedAuthorLabel && (
           <p
             className={`mt-0.5 line-clamp-1 text-stone-400 ${
               compact ? 'text-[11px]' : 'text-[11px] @[160px]:text-xs'
             }`}
           >
-            {authorLabel}
+            {resolvedAuthorLabel}
           </p>
         )}
         <p
@@ -441,13 +459,19 @@ export const SeriesCard = memo(function SeriesCard({
             compact ? 'text-[11px]' : 'text-[11px] @[160px]:text-xs'
           }`}
         >
-          {series.bookCount} {series.bookCount === 1 ? 'book' : 'books'}
-          {resolvedDuration > 0 && ` · ${formatDuration(resolvedDuration)}`}
-          {resolvedCompleted > 0
-            ? ` · ${resolvedCompleted}/${series.bookCount} finished`
-            : inProgressCount > 0 && pct > 0
-              ? ` · ${pct}%`
-              : ''}
+          {isTrackedEmpty ? (
+            'Tracked · 0 in library'
+          ) : (
+            <>
+              {series.bookCount} {series.bookCount === 1 ? 'book' : 'books'}
+              {resolvedDuration > 0 && ` · ${formatDuration(resolvedDuration)}`}
+              {resolvedCompleted > 0
+                ? ` · ${resolvedCompleted}/${series.bookCount} finished`
+                : inProgressCount > 0 && pct > 0
+                  ? ` · ${pct}%`
+                  : ''}
+            </>
+          )}
         </p>
         {missingLine && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">

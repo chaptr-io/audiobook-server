@@ -179,7 +179,7 @@ describe('recycle-bin service', () => {
     return { bookId, trackId };
   }
 
-  test('moves folder book to .recycle-bin, preserves progress, and restores cleanly', () => {
+  test('moves folder book to .recycle-bin, preserves progress, and restores cleanly', async () => {
     const deps = makeDeps();
     const { bookId } = seedFolderBook('Dune', 'Frank Herbert/Dune');
 
@@ -206,7 +206,7 @@ describe('recycle-bin service', () => {
     expect(prog?.positionSec).toBe(420);
 
     // Restore back to original path
-    const restoreRes = restoreRecycledBooks(deps, [bookId]);
+    const restoreRes = await restoreRecycledBooks(deps, [bookId]);
     expect(restoreRes.restoredCount).toBe(1);
     expect(restoreRes.conflicts.length).toBe(0);
     expect(existsSync(join(audioDir, 'Frank Herbert/Dune/01.mp3'))).toBe(true);
@@ -218,7 +218,7 @@ describe('recycle-bin service', () => {
     expect(activeAfter[0]?.trashedAt).toBeNull();
   });
 
-  test('detects destination conflict on restore when original path is occupied', () => {
+  test('detects destination conflict on restore when original path is occupied', async () => {
     const deps = makeDeps();
     const { bookId } = seedFolderBook('Dune', 'Frank Herbert/Dune');
     moveBooksToRecycleBin(deps, [bookId], userId);
@@ -227,7 +227,7 @@ describe('recycle-bin service', () => {
     mkdirSync(join(audioDir, 'Frank Herbert/Dune'), { recursive: true });
     writeFileSync(join(audioDir, 'Frank Herbert/Dune/new.mp3'), Buffer.alloc(64));
 
-    const restoreRes = restoreRecycledBooks(deps, [bookId]);
+    const restoreRes = await restoreRecycledBooks(deps, [bookId]);
     expect(restoreRes.restoredCount).toBe(0);
     expect(restoreRes.conflicts.length).toBe(1);
     expect(restoreRes.conflicts[0]?.bookId).toBe(bookId);
@@ -366,7 +366,7 @@ describe('recycle-bin service', () => {
     );
 
     // Restore standalone file back to inbox (with sidecar)
-    const restoreFile = restoreRecycledBooks(deps, [fileRecycledId!]);
+    const restoreFile = await restoreRecycledBooks(deps, [fileRecycledId!]);
     expect(restoreFile.restoredCount).toBe(1);
     expect(existsSync(filePath)).toBe(true);
     expect(existsSync(sidecarMetaPath)).toBe(true);
@@ -375,14 +375,14 @@ describe('recycle-bin service', () => {
     // Conflict when restoring folder if destination already exists
     mkdirSync(folderPath, { recursive: true });
     writeFileSync(join(folderPath, 'existing.mp3'), 'x');
-    const conflictRestore = restoreRecycledBooks(deps, [folderRecycledId!]);
+    const conflictRestore = await restoreRecycledBooks(deps, [folderRecycledId!]);
     expect(conflictRestore.restoredCount).toBe(0);
     expect(conflictRestore.conflicts.length).toBe(1);
     expect(conflictRestore.conflicts[0]?.bookId).toBe(folderRecycledId);
 
     // Remove conflict and restore folder cleanly
     rmSync(folderPath, { recursive: true, force: true });
-    const restoreFolder = restoreRecycledBooks(deps, [folderRecycledId!]);
+    const restoreFolder = await restoreRecycledBooks(deps, [folderRecycledId!]);
     expect(restoreFolder.restoredCount).toBe(1);
     expect(existsSync(join(folderPath, '01.mp3'))).toBe(true);
     expect(existsSync(join(folderPath, '02.mp3'))).toBe(true);
@@ -463,7 +463,7 @@ describe('recycle-bin service', () => {
     expect(cover?.bytes.byteLength).toBe(pngBytes.byteLength);
   });
 
-  function seedBookWithTrashedVersion(relDir: string, title: string) {
+  async function seedBookWithTrashedVersion(relDir: string, title: string) {
     const { bookId } = seedFolderBook(title, relDir, 'main.m4b');
     const primaryVersionId = ensurePrimaryVersionForBook(conn.db, bookId);
     if (!primaryVersionId) {
@@ -519,7 +519,7 @@ describe('recycle-bin service', () => {
       })
       .run();
 
-    const trashed = trashBookVersion(conn.db, bookId, altVersionId, {
+    const trashed = await trashBookVersion(conn.db, bookId, altVersionId, {
       userId,
       username: 'admin',
     });
@@ -527,11 +527,11 @@ describe('recycle-bin service', () => {
     return { bookId, primaryVersionId, versionId: altVersionId, trashed };
   }
 
-  test('lists, filters, restores, and deletes recycled audio versions in the Recycle Bin', () => {
+  test('lists, filters, restores, and deletes recycled audio versions in the Recycle Bin', async () => {
     const deps = makeDeps();
     setRecycleBinRetentionDays(conn.db, 30);
 
-    const { bookId, versionId, trashed } = seedBookWithTrashedVersion(
+    const { bookId, versionId, trashed } = await seedBookWithTrashedVersion(
       'Author V/Book With Version',
       'Book With Version'
     );
@@ -572,7 +572,7 @@ describe('recycle-bin service', () => {
     expect(listRecycledBooks(deps, { source: 'inbox' }).total).toBe(0);
 
     // Restore through unified restoreRecycledBooks
-    const restored = restoreRecycledBooks(deps, [versionId], { userId, username: 'admin' });
+    const restored = await restoreRecycledBooks(deps, [versionId], { userId, username: 'admin' });
     expect(restored.restoredCount).toBe(1);
     expect(restored.restoredBookIds).toEqual([versionId]);
     expect(existsSync(recycleDirAbs)).toBe(false);
@@ -584,7 +584,7 @@ describe('recycle-bin service', () => {
     // Trash again, then emptyRecycleBin({ source: 'version' }) purges only versions
     const { bookId: otherBookId } = seedFolderBook('Other Deleted Book', 'Author O/Other Book');
     moveBooksToRecycleBin(deps, [otherBookId], userId, 'admin');
-    const trashedAgain = trashBookVersion(conn.db, bookId, versionId, {
+    const trashedAgain = await trashBookVersion(conn.db, bookId, versionId, {
       userId,
       username: 'admin',
     });
@@ -600,21 +600,27 @@ describe('recycle-bin service', () => {
     expect(listRecycledBooks(deps, { source: 'library' }).total).toBe(1);
   });
 
-  test('guards restoring version while parent book is trashed, cleans up files on parent purge, and expires versions', () => {
+  test('guards restoring version while parent book is trashed, cleans up files on parent purge, and expires versions', async () => {
     const deps = makeDeps();
     setRecycleBinRetentionDays(conn.db, 14);
 
     // 1. Parent book trashed after version was trashed
-    const { bookId, versionId } = seedBookWithTrashedVersion('Author P/Parent Book', 'Parent Book');
+    const { bookId, versionId } = await seedBookWithTrashedVersion(
+      'Author P/Parent Book',
+      'Parent Book'
+    );
     moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
 
-    const blockedRestore = restoreRecycledBooks(deps, [versionId], { userId, username: 'admin' });
+    const blockedRestore = await restoreRecycledBooks(deps, [versionId], {
+      userId,
+      username: 'admin',
+    });
     expect(blockedRestore.restoredCount).toBe(0);
     expect(blockedRestore.conflicts).toHaveLength(1);
     expect(blockedRestore.conflicts[0]?.reason).toContain('Restore the parent audiobook');
 
     // Joint restore of both parent book and version succeeds in one call
-    const jointRestore = restoreRecycledBooks(deps, [versionId, bookId], {
+    const jointRestore = await restoreRecycledBooks(deps, [versionId, bookId], {
       userId,
       username: 'admin',
     });
@@ -623,7 +629,7 @@ describe('recycle-bin service', () => {
     expect(listRecycledBooks(deps).total).toBe(0);
 
     // 2. Permanently deleting a trashed parent book also removes its trashed version files on disk
-    const reTrashedVersion = trashBookVersion(conn.db, bookId, versionId, {
+    const reTrashedVersion = await trashBookVersion(conn.db, bookId, versionId, {
       userId,
       username: 'admin',
     });
@@ -637,7 +643,7 @@ describe('recycle-bin service', () => {
     expect(listRecycledBooks(deps).total).toBe(0);
 
     // 3. Auto-purge deletes expired recycled versions
-    const { versionId: expVersionId, trashed: expTrashed } = seedBookWithTrashedVersion(
+    const { versionId: expVersionId, trashed: expTrashed } = await seedBookWithTrashedVersion(
       'Author E/Expiring Book',
       'Expiring Book'
     );
@@ -658,9 +664,9 @@ describe('recycle-bin service', () => {
     expect(listRecycledBooks(deps).total).toBe(0);
   });
 
-  test('resolves preview stream file and ephemeral playback detail for recycled audio versions', () => {
+  test('resolves preview stream file and ephemeral playback detail for recycled audio versions', async () => {
     const deps = makeDeps();
-    const { bookId, primaryVersionId, versionId } = seedBookWithTrashedVersion(
+    const { bookId, primaryVersionId, versionId } = await seedBookWithTrashedVersion(
       'Author S/Streamable Book',
       'Streamable Book'
     );
@@ -713,7 +719,7 @@ describe('recycle-bin service', () => {
     expect(detail?.chapters[0]?.title).toBe('Opening Chapter');
 
     // After restoring, recycled preview returns null
-    restoreRecycledBooks(deps, [versionId], { userId, username: 'admin' });
+    await restoreRecycledBooks(deps, [versionId], { userId, username: 'admin' });
     expect(resolveRecycledVersionPreviewFile(deps, versionId, 0)).toBeNull();
     expect(getRecycledVersionPlaybackDetail(deps, versionId)).toBeNull();
   });

@@ -33,6 +33,7 @@ import { isBookFinished, isBookInProgress } from '../../lib/progress';
 import { formatAudioCodecLabel } from '../../lib/series-metadata';
 import {
   type AuthorMissingBookEntry,
+  buildTrackedBookMissingItem,
   type MissingSeriesBookItem,
   mergeSeriesBooksWithMissing,
 } from '../../lib/series-missing';
@@ -50,7 +51,13 @@ import {
   type SortDirection,
 } from '../../lib/sort';
 import { computeUpNextInSeries } from '../../lib/up-next';
-import type { AudibleRegion, BookSummary, CustomSearchLink, SeriesSummary } from '../../types/api';
+import type {
+  AudibleRegion,
+  BookSummary,
+  CustomSearchLink,
+  SeriesSummary,
+  TrackedBookSummary,
+} from '../../types/api';
 import {
   type FilterOptionCount,
   isValidLibraryFileMetadataFilter,
@@ -72,17 +79,20 @@ import {
 
 export interface MissingBookPoolEntry {
   key: string;
-  seriesId: string;
-  seriesName: string;
-  seriesHref: string;
+  seriesId: string | null;
+  seriesName: string | null;
+  seriesHref: string | null;
   seriesBookCount: number;
   seriesMissingCount: number;
+  trackedBookId?: string | null;
+  createdAt?: string | null;
   missing: MissingSeriesBookItem;
 }
 
 export interface UseLibraryFilteringOptions {
   books: BookSummary[];
   seriesList: SeriesSummary[];
+  trackedBooks?: TrackedBookSummary[];
   libraryId: string | null;
   search: string;
   isAdmin: boolean;
@@ -96,11 +106,13 @@ export interface UseLibraryFilteringOptions {
   paths: ReturnType<typeof libraryPaths>;
   unmonitoredKeys: Set<string>;
   showUnmonitoredMissing: boolean;
+  showMissingInLibrary?: boolean;
 }
 
 export function useLibraryFiltering({
   books,
   seriesList,
+  trackedBooks = [],
   libraryId,
   search,
   isAdmin,
@@ -114,6 +126,7 @@ export function useLibraryFiltering({
   paths,
   unmonitoredKeys,
   showUnmonitoredMissing,
+  showMissingInLibrary = false,
 }: UseLibraryFilteringOptions) {
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -138,6 +151,7 @@ export function useLibraryFiltering({
     seriesUpcomingReleaseDates,
     allMissingReleasedBooks,
     allUpcomingBooks,
+    allMonitoredMissingEntries,
     totalUnmonitoredMissingCount,
   } = useMemo(() => {
     const counts = new Map<string, number>();
@@ -184,6 +198,7 @@ export function useLibraryFiltering({
       }
 
       const seriesHref = paths.seriesDetail(s.id);
+      const seriesCreatedAt = s.audibleCheckedAt ?? s.createdAt ?? null;
       for (const item of merged.items) {
         if (item.kind !== 'missing') continue;
         const entry: MissingBookPoolEntry = {
@@ -193,6 +208,7 @@ export function useLibraryFiltering({
           seriesHref,
           seriesBookCount: s.bookCount,
           seriesMissingCount: count,
+          createdAt: seriesCreatedAt,
           missing: item.missing,
         };
         if (item.missing.isUpcoming) {
@@ -213,6 +229,76 @@ export function useLibraryFiltering({
       }
     }
 
+    // Merge tracked standalone & single series books (enriching matching series missing entries)
+    if (trackedBooks.length > 0) {
+      const byAsin = new Map<string, { list: MissingBookPoolEntry[]; index: number }>();
+      const byTitleAuthor = new Map<string, { list: MissingBookPoolEntry[]; index: number }>();
+      const normKey = (v: string | null | undefined) =>
+        (v ?? '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+      const indexEntry = (list: MissingBookPoolEntry[], index: number) => {
+        const existing = list[index]!;
+        const asin = existing.missing.asin?.trim().toUpperCase();
+        if (asin && !byAsin.has(asin)) byAsin.set(asin, { list, index });
+        const ta = `${normKey(existing.missing.title)}|${normKey(existing.missing.authorLabel)}`;
+        if (ta !== '|' && !byTitleAuthor.has(ta)) byTitleAuthor.set(ta, { list, index });
+      };
+      for (let i = 0; i < missingItems.length; i++) indexEntry(missingItems, i);
+      for (let i = 0; i < upcomingItems.length; i++) indexEntry(upcomingItems, i);
+      const seriesByNameLower = new Map(seriesList.map((s) => [s.name.trim().toLowerCase(), s]));
+
+      for (const tb of trackedBooks) {
+        const asin = tb.asin?.trim().toUpperCase() || null;
+        const authorLabel = tb.authors.length > 0 ? tb.authors.join(', ') : null;
+        const ta = `${normKey(tb.title)}|${normKey(authorLabel)}`;
+        const match =
+          (asin ? byAsin.get(asin) : undefined) ?? (ta !== '|' ? byTitleAuthor.get(ta) : undefined);
+        if (match) {
+          const existing = match.list[match.index]!;
+          match.list[match.index] = {
+            ...existing,
+            trackedBookId: existing.trackedBookId ?? tb.id,
+            createdAt: tb.createdAt ?? existing.createdAt ?? null,
+            missing: {
+              ...existing.missing,
+              trackedBookId: existing.missing.trackedBookId ?? tb.id,
+              narrators: existing.missing.narrators?.length
+                ? existing.missing.narrators
+                : tb.narrators,
+            },
+          };
+          continue;
+        }
+
+        const missingItem = buildTrackedBookMissingItem(tb, customSearchLinks);
+        const matchedSeries = tb.seriesName
+          ? seriesByNameLower.get(tb.seriesName.trim().toLowerCase())
+          : undefined;
+        const resolvedSeriesId = matchedSeries?.id ?? tb.existingSeriesId ?? null;
+        const resolvedSeriesName = matchedSeries?.name ?? tb.seriesName ?? null;
+        const entry: MissingBookPoolEntry = {
+          key: `tracked-book:${tb.id}`,
+          seriesId: resolvedSeriesId,
+          seriesName: resolvedSeriesName,
+          seriesHref: resolvedSeriesId ? paths.seriesDetail(resolvedSeriesId) : null,
+          seriesBookCount: matchedSeries?.bookCount ?? 0,
+          seriesMissingCount: 1,
+          trackedBookId: tb.id,
+          createdAt: tb.createdAt ?? null,
+          missing: missingItem,
+        };
+        if (missingItem.isUpcoming) {
+          upcomingItems.push(entry);
+          indexEntry(upcomingItems, upcomingItems.length - 1);
+        } else {
+          missingItems.push(entry);
+          indexEntry(missingItems, missingItems.length - 1);
+        }
+      }
+    }
+
     upcomingItems.sort((a, b) => {
       const da = a.missing.publishedDate ?? '9999-12-31';
       const db = b.missing.publishedDate ?? '9999-12-31';
@@ -220,15 +306,21 @@ export function useLibraryFiltering({
       return a.missing.title.localeCompare(b.missing.title);
     });
 
+    const monitoredEntries = [...missingItems, ...upcomingItems].filter(
+      (entry) => !entry.missing.isUnmonitored
+    );
+
     return {
       seriesMissingReleasedCounts: counts,
       seriesUpcomingReleaseDates: upcomingDates,
       allMissingReleasedBooks: missingItems,
       allUpcomingBooks: upcomingItems,
+      allMonitoredMissingEntries: monitoredEntries,
       totalUnmonitoredMissingCount: unmonitoredTotal,
     };
   }, [
     seriesList,
+    trackedBooks,
     books,
     audibleRegion,
     customSearchLinks,
@@ -598,6 +690,50 @@ export function useLibraryFiltering({
       }
     }
 
+    if (showMissingInLibrary) {
+      for (const s of seriesList) {
+        if (!s.tracked || s.bookCount > 0) continue;
+        distinctSeriesKeys.add(s.id);
+        const hintAuthor = s.trackedAuthorHint?.trim();
+        if (hintAuthor) {
+          const key = hintAuthor.toLowerCase();
+          const existing = authorMap.get(key);
+          if (existing) existing.count++;
+          else authorMap.set(key, { label: hintAuthor, count: 1 });
+        }
+      }
+
+      for (const entry of allMonitoredMissingEntries) {
+        if (!entry.seriesId && !entry.seriesName) {
+          standaloneCount++;
+        }
+        const seenA = new Set<string>();
+        const authorNames = (entry.missing.authorLabel ?? '')
+          .split(/,\s*/)
+          .map((a) => a.trim())
+          .filter(Boolean);
+        for (const a of authorNames) {
+          const key = a.toLowerCase();
+          if (!key || seenA.has(key)) continue;
+          seenA.add(key);
+          const existing = authorMap.get(key);
+          if (existing) existing.count++;
+          else authorMap.set(key, { label: a, count: 1 });
+        }
+
+        const seenN = new Set<string>();
+        for (const n of entry.missing.narrators ?? []) {
+          const cleaned = n.trim();
+          const key = cleaned.toLowerCase();
+          if (!key || seenN.has(key)) continue;
+          seenN.add(key);
+          const existing = narratorMap.get(key);
+          if (existing) existing.count++;
+          else narratorMap.set(key, { label: cleaned, count: 1 });
+        }
+      }
+    }
+
     const toSortedList = (m: Map<string, { label: string; count: number }>): FilterOptionCount[] =>
       Array.from(m.values())
         .map((v) => ({ value: v.label, label: v.label, count: v.count }))
@@ -721,7 +857,14 @@ export function useLibraryFiltering({
         },
       ],
     };
-  }, [books, allMissingReleasedBooks.length, seriesIssueSets]);
+  }, [
+    books,
+    allMissingReleasedBooks.length,
+    allMonitoredMissingEntries,
+    seriesIssueSets,
+    seriesList,
+    showMissingInLibrary,
+  ]);
 
   const selectedAuthorId = selectedAuthor
     ? (authorIdByName.get(selectedAuthor.trim().toLowerCase()) ?? null)
@@ -744,7 +887,7 @@ export function useLibraryFiltering({
       }
       if (!q) return true;
       const haystack =
-        `${entry.missing.title} ${entry.missing.authorLabel ?? ''} ${entry.seriesName} ${entry.missing.asin ?? ''}`.toLowerCase();
+        `${entry.missing.title} ${entry.missing.authorLabel ?? ''} ${entry.seriesName ?? ''} ${entry.missing.asin ?? ''}`.toLowerCase();
       return haystack.includes(q);
     });
 
@@ -784,7 +927,7 @@ export function useLibraryFiltering({
         }
       }
 
-      const seriesCmp = naturalCompare(a.seriesName, b.seriesName);
+      const seriesCmp = naturalCompare(a.seriesName ?? '', b.seriesName ?? '');
       if (seriesCmp !== 0) return seriesCmp;
       if (a.missing.sequenceSort !== b.missing.sequenceSort) {
         return a.missing.sequenceSort - b.missing.sequenceSort;
@@ -971,6 +1114,10 @@ export function useLibraryFiltering({
   }, [seriesList]);
 
   const hasCollapsibleSeries = useMemo(() => {
+    if (showMissingInLibrary) {
+      if (seriesList.some((s) => s.tracked && s.bookCount === 0)) return true;
+      if (allMonitoredMissingEntries.some((entry) => Boolean(entry.seriesId))) return true;
+    }
     const counts = new Map<string, number>();
     for (const b of books) {
       const primary = getBookPrimarySeries(b);
@@ -989,7 +1136,14 @@ export function useLibraryFiltering({
       counts.set(key, next);
     }
     return false;
-  }, [books, authorMissingBooks, seriesIdByName]);
+  }, [
+    books,
+    authorMissingBooks,
+    seriesIdByName,
+    showMissingInLibrary,
+    seriesList,
+    allMonitoredMissingEntries,
+  ]);
 
   // Auto-expand collapsed series in List view when searching or triaging book-level filters
   const autoExpandListSeries = Boolean(
@@ -1004,15 +1158,36 @@ export function useLibraryFiltering({
       selectedIssue !== 'sequence_gaps')
   );
 
-  const groupedMissingSeries = useMemo(() => {
-    if (!isShowingMissingBooks) return [];
-    return groupAndSortMissingBooksBySeries(
-      filteredMissingBooks,
-      books,
-      sort,
-      sortDir,
-      ratingPrior
-    );
+  const { groupedMissingSeries, ungroupedMissingBooks } = useMemo(() => {
+    if (!isShowingMissingBooks) {
+      return { groupedMissingSeries: [], ungroupedMissingBooks: [] as MissingBookPoolEntry[] };
+    }
+    const seriesEntries: Array<
+      MissingBookPoolEntry & { seriesId: string; seriesName: string; seriesHref: string }
+    > = [];
+    const ungrouped: MissingBookPoolEntry[] = [];
+    for (const entry of filteredMissingBooks) {
+      if (entry.seriesId && entry.seriesName && entry.seriesHref) {
+        seriesEntries.push({
+          ...entry,
+          seriesId: entry.seriesId,
+          seriesName: entry.seriesName,
+          seriesHref: entry.seriesHref,
+        });
+      } else {
+        ungrouped.push(entry);
+      }
+    }
+    return {
+      groupedMissingSeries: groupAndSortMissingBooksBySeries(
+        seriesEntries,
+        books,
+        sort,
+        sortDir,
+        ratingPrior
+      ),
+      ungroupedMissingBooks: ungrouped,
+    };
   }, [isShowingMissingBooks, filteredMissingBooks, books, sort, sortDir, ratingPrior]);
 
   const sortOptions = useMemo(() => {
@@ -1063,12 +1238,14 @@ export function useLibraryFiltering({
     seriesUpcomingReleaseDates,
     allMissingReleasedBooks,
     allUpcomingBooks,
+    allMonitoredMissingEntries,
     totalUnmonitoredMissingCount,
     isShowingRecentUpcoming,
     isShowingMissingBooks,
     activeMissingPool,
     filteredMissingBooks,
     groupedMissingSeries,
+    ungroupedMissingBooks,
     // URL-synced filters & sort
     selectedType,
     selectedRating,

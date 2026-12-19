@@ -1,0 +1,559 @@
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { SeriesCard } from '../src/components/library/SeriesCard';
+import { SeriesMetadataHeader } from '../src/components/library/SeriesMetadataHeader';
+import { SeriesDetailView } from '../src/components/library/SeriesViews';
+import { AuthProvider } from '../src/context/AuthContext';
+import { DownloadsProvider } from '../src/context/DownloadsContext';
+import { PlayerProvider } from '../src/context/PlayerContext';
+import { api } from '../src/lib/api';
+import { clearDetailCache, getCachedDetail, setCachedDetail } from '../src/lib/detail-cache';
+import { groupAndSortMissingBooksBySeries } from '../src/lib/library-display';
+import { libraryPaths } from '../src/lib/library-routes';
+import { summarizeSeriesBookStatus } from '../src/lib/series-metadata';
+import { SearchResultsPage } from '../src/pages/SearchResultsPage';
+import type { LibrarySummary, SeriesDetail, SeriesSummary } from '../src/types/api';
+import { setupDomEnvironment } from './helpers/dom-setup';
+
+const defaultOrg = {
+  seriesFolderTemplate: '',
+  standaloneFolderTemplate: '',
+  renameAudioFiles: false,
+  singleFileTemplate: '',
+  multiFileTemplate: '',
+  bookNumberPadding: 'auto' as const,
+  groupMultiAuthorSeries: false,
+  cleanEmptyFolders: false,
+};
+
+const litrpgLibrary: LibrarySummary = {
+  id: 'lib-1',
+  name: 'litrpg',
+  icon: 'sword',
+  usePathFallback: true,
+  organization: defaultOrg,
+  displayOrder: 0,
+  bookCount: 10,
+  isScanning: false,
+  folders: [],
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
+const scifiLibrary: LibrarySummary = {
+  id: 'lib-2',
+  name: 'scifi',
+  icon: 'rocket',
+  usePathFallback: true,
+  organization: defaultOrg,
+  displayOrder: 1,
+  bookCount: 5,
+  isScanning: false,
+  folders: [],
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
+function makeSeriesDetail(overrides: Partial<SeriesDetail> = {}): SeriesDetail {
+  return {
+    id: 'series-ldr',
+    name: 'Love, Death + Robots',
+    description: null,
+    fallbackDescription: null,
+    fallbackDescriptionBookTitle: null,
+    audibleMissingCount: 3,
+    audibleCheckedAt: '2026-12-18T00:00:00.000Z',
+    audibleCheckedRegion: 'us',
+    audibleMissingBooks: [],
+    ignoreMissingReleased: false,
+    tracked: true,
+    trackedLibraryId: 'lib-1',
+    trackedAuthorHint: 'John Scalzi',
+    bookCount: 0,
+    completedCount: 0,
+    totalDurationSec: 0,
+    commonFolder: null,
+    distinctFolders: [],
+    books: [],
+    ...overrides,
+  };
+}
+
+function renderHeader(detail: SeriesDetail, libraryId = 'lib-1'): string {
+  return renderToStaticMarkup(
+    <MemoryRouter initialEntries={[`/library/${libraryId}/series/${detail.id}`]}>
+      <SeriesMetadataHeader
+        detail={detail}
+        libraryId={libraryId}
+        libraries={[litrpgLibrary, scifiLibrary]}
+        isAdmin={true}
+        canDownload={true}
+        isOnline={true}
+        seriesAuthors={[]}
+        seriesBookStatus={summarizeSeriesBookStatus(detail.books)}
+        downloadSummary={null}
+        missingSequences={[]}
+        missingBooks={[]}
+        missingCount={0}
+        upcomingCount={0}
+        unmonitoredCount={0}
+        showUnmonitored={false}
+        onToggleShowUnmonitored={() => {}}
+        activeFilter="all"
+        onFilterChange={() => {}}
+        filterCounts={{ all: 0, owned: 0, missing: 0, upcoming: 0 }}
+        audibleRegion="us"
+        onAudibleRegionChange={() => {}}
+        customSearchLinks={[]}
+        onCustomSearchLinksChange={() => {}}
+        audibleChecked={true}
+        checkingAudible={false}
+        audibleCheckError={null}
+        onDismissAudibleCheckError={() => {}}
+        onCheckAudible={() => {}}
+        togglingIgnoreMissing={false}
+        onToggleIgnoreMissing={() => {}}
+        isQuickMatching={false}
+        isCancellingQuickMatch={false}
+        onOpenDownloadModal={() => {}}
+        onCancelDownloads={() => {}}
+        onRequestDelete={() => {}}
+        editing={false}
+        onToggleEdit={() => {}}
+        name={detail.name}
+        onNameChange={() => {}}
+        trackedAuthorHint={detail.trackedAuthorHint ?? ''}
+        onTrackedAuthorHintChange={() => {}}
+        trackedLibraryId={detail.trackedLibraryId ?? ''}
+        onTrackedLibraryIdChange={() => {}}
+        saving={false}
+        error={null}
+        onSave={(e) => e.preventDefault()}
+        viewMode="grid"
+        onViewModeChange={() => {}}
+        cardSizePx={180}
+        canShrinkCardSize={true}
+        canGrowCardSize={true}
+        onShrinkCardSize={() => {}}
+        onGrowCardSize={() => {}}
+      />
+    </MemoryRouter>
+  );
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <span data-testid="current-path">{location.pathname}</span>;
+}
+
+function SeriesDetailRouteWrapper({ onEntityUpdated }: { onEntityUpdated: () => void }) {
+  const { libraryId } = useParams<{ libraryId: string }>();
+  return (
+    <SeriesDetailView
+      libraryId={libraryId}
+      libraries={[litrpgLibrary, scifiLibrary]}
+      coverVersions={{}}
+      refreshKey={0}
+      onEntityUpdated={onEntityUpdated}
+    />
+  );
+}
+
+describe('Tracked Series Web UI', () => {
+  afterEach(() => {
+    cleanup();
+    clearDetailCache();
+  });
+
+  it('builds addBook and addSeries paths with and without a libraryId', () => {
+    expect(libraryPaths('lib-1').addBook).toBe('/library/lib-1/add?tab=books');
+    expect(libraryPaths('lib-1').addSeries).toBe('/library/lib-1/add?tab=series');
+    expect(libraryPaths(null).addBook).toBe('/add?tab=books');
+    expect(libraryPaths(null).addSeries).toBe('/add?tab=series');
+  });
+
+  it('shows a single Add new link on SearchResultsPage only for admins', () => {
+    const adminHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/library/lib-1/search?q=Stormlight']}>
+        <SearchResultsPage
+          libraryId="lib-1"
+          isAdmin={true}
+          books={[]}
+          seriesList={[]}
+          authorsList={[]}
+          narratorsList={[]}
+          coverVersions={{}}
+        />
+      </MemoryRouter>
+    );
+    expect(adminHtml).toContain('/library/lib-1/add?q=Stormlight');
+    expect(adminHtml).toContain('Add new “Stormlight”');
+    expect(adminHtml).not.toContain('Add new book');
+    expect(adminHtml).not.toContain('Add new series');
+
+    const userHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/library/lib-1/search?q=Stormlight']}>
+        <SearchResultsPage
+          libraryId="lib-1"
+          isAdmin={false}
+          books={[]}
+          seriesList={[]}
+          authorsList={[]}
+          narratorsList={[]}
+          coverVersions={{}}
+        />
+      </MemoryRouter>
+    );
+    expect(userHtml).not.toContain('/add?q=');
+    expect(userHtml).not.toContain('Add new');
+
+    const matchingSeries: SeriesSummary = {
+      id: 'series-stormlight-1',
+      name: 'The Stormlight Archive',
+      description: null,
+      fallbackDescription: null,
+      fallbackDescriptionBookTitle: null,
+      audibleMissingCount: 0,
+      audibleCheckedAt: null,
+      audibleCheckedRegion: null,
+      audibleMissingBooks: null,
+      ignoreMissingReleased: false,
+      tracked: true,
+      trackedLibraryId: 'lib-1',
+      trackedAuthorHint: 'Brandon Sanderson',
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+      bookCount: 0,
+      completedCount: 0,
+      totalDurationSec: 0,
+      books: [],
+    };
+
+    const dom = setupDomEnvironment();
+    try {
+      const adminEmpty = render(
+        <MemoryRouter initialEntries={['/library/lib-1/search?q=Stormlight']}>
+          <SearchResultsPage
+            libraryId="lib-1"
+            libraries={[litrpgLibrary, scifiLibrary]}
+            onToggleSearchAllLibraries={() => {}}
+            isAdmin={true}
+            books={[]}
+            seriesList={[]}
+            authorsList={[]}
+            narratorsList={[]}
+            coverVersions={{}}
+          />
+        </MemoryRouter>
+      );
+      const emptyHeaderControls = adminEmpty.container.querySelector(
+        '[data-sticky-header-controls="true"]'
+      );
+      expect(emptyHeaderControls).not.toBeNull();
+      expect(emptyHeaderControls?.textContent).not.toContain('Add new');
+      cleanup();
+
+      const adminWithResults = render(
+        <MemoryRouter initialEntries={['/library/lib-1/search?q=Stormlight']}>
+          <SearchResultsPage
+            libraryId="lib-1"
+            libraries={[litrpgLibrary, scifiLibrary]}
+            onToggleSearchAllLibraries={() => {}}
+            isAdmin={true}
+            books={[]}
+            seriesList={[matchingSeries]}
+            authorsList={[]}
+            narratorsList={[]}
+            coverVersions={{}}
+          />
+        </MemoryRouter>
+      );
+      const headerControls = adminWithResults.container.querySelector(
+        '[data-sticky-header-controls="true"]'
+      );
+      expect(headerControls).not.toBeNull();
+      expect(headerControls?.textContent).toContain('Add new');
+      expect(headerControls?.textContent).toContain('All libraries');
+      expect(headerControls?.textContent).not.toContain('Add new book');
+      expect(headerControls?.textContent).not.toContain('Add new series');
+      const addLinks = headerControls?.querySelectorAll(
+        'a[href="/library/lib-1/add?q=Stormlight"]'
+      );
+      expect(addLinks?.length).toBe(1);
+      expect(adminWithResults.container.textContent).not.toContain('Add new book');
+      expect(adminWithResults.container.textContent).not.toContain('Add new series');
+      cleanup();
+
+      const userWithResults = render(
+        <MemoryRouter initialEntries={['/library/lib-1/search?q=Stormlight']}>
+          <SearchResultsPage
+            libraryId="lib-1"
+            libraries={[litrpgLibrary, scifiLibrary]}
+            onToggleSearchAllLibraries={() => {}}
+            isAdmin={false}
+            books={[]}
+            seriesList={[matchingSeries]}
+            authorsList={[]}
+            narratorsList={[]}
+            coverVersions={{}}
+          />
+        </MemoryRouter>
+      );
+      expect(userWithResults.container.textContent).not.toContain('Add new');
+    } finally {
+      cleanup();
+      dom.cleanup();
+    }
+  });
+
+  it('renders Tracked badge and subtitle on SeriesCard for 0-book tracked series', () => {
+    const trackedSeries: SeriesSummary = {
+      id: 'series-tracked-1',
+      name: 'Cradle',
+      description: null,
+      fallbackDescription: null,
+      fallbackDescriptionBookTitle: null,
+      audibleMissingCount: 12,
+      audibleCheckedAt: '2026-12-18T00:00:00.000Z',
+      audibleCheckedRegion: 'us',
+      audibleMissingBooks: [
+        {
+          asin: 'B01N5AX61W',
+          title: 'Unsouled',
+          subtitle: null,
+          authors: ['Will Wight'],
+          narrators: ['Travis Baldree'],
+          sequence: '1',
+          coverUrl: 'https://m.media-amazon.com/images/unsouled.jpg',
+          publishedDate: '2018-09-25',
+          durationSec: 32000,
+          region: 'us',
+          audibleUrl: 'https://www.audible.com/pd/B01N5AX61W',
+        },
+      ],
+      ignoreMissingReleased: false,
+      tracked: true,
+      trackedLibraryId: 'lib-1',
+      trackedAuthorHint: 'Will Wight',
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+      bookCount: 0,
+      completedCount: 0,
+      totalDurationSec: 0,
+      books: [],
+    };
+
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <SeriesCard series={trackedSeries} libraryId="lib-1" coverVersions={{}} />
+      </MemoryRouter>
+    );
+    expect(html).toContain('Tracked');
+    expect(html).toContain('Tracked · 0 in library');
+    expect(html).toContain('Will Wight');
+  });
+
+  it('marks 0-book missing series groups as tracked and populates missing coverBooks', () => {
+    const groups = groupAndSortMissingBooksBySeries(
+      [
+        {
+          key: 'missing:1',
+          seriesId: 'series-1',
+          seriesName: 'Cradle',
+          seriesHref: '/library/lib-1/series/series-1',
+          missing: {
+            asin: 'B01N5AX61W',
+            title: 'Unsouled',
+            coverUrl: 'https://m.media-amazon.com/images/unsouled.jpg',
+            authorLabel: 'Will Wight',
+            publishedDate: '2018-09-25',
+            publishedYear: 2018,
+            durationSec: 32000,
+          },
+        },
+      ],
+      [],
+      'title',
+      'asc'
+    );
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.seriesGroup.tracked).toBe(true);
+    expect(groups[0]!.seriesGroup.coverBooks).toHaveLength(1);
+    expect(groups[0]!.seriesGroup.coverBooks?.[0]?.isMissing).toBe(true);
+  });
+
+  it('displays trackedLibraryId instead of route libraryId for 0-book tracked series', () => {
+    const html = renderHeader(makeSeriesDetail({ trackedLibraryId: 'lib-2' }), 'lib-1');
+    expect(html).toContain('href="/library/lib-2/books"');
+    expect(html).toContain('scifi');
+    expect(html).not.toContain('href="/library/lib-1/books"');
+    expect(html).not.toContain('>litrpg<');
+  });
+
+  it('displays Unassigned for 0-book tracked series with null trackedLibraryId', () => {
+    const html = renderHeader(makeSeriesDetail({ trackedLibraryId: null }), 'lib-1');
+    expect(html).toContain('Unassigned');
+    expect(html).not.toContain('All libraries');
+    expect(html).not.toContain('href="/library/lib-1/books"');
+    expect(html).not.toContain('>litrpg<');
+  });
+
+  it('displays both Library and Tracked Library when owned books live in a different library', () => {
+    const ownedDetail = makeSeriesDetail({
+      bookCount: 1,
+      tracked: true,
+      trackedLibraryId: 'lib-2',
+      books: [
+        {
+          id: 'book-1',
+          libraryId: 'lib-1',
+          title: 'Book One',
+          subtitle: null,
+          author: 'John Scalzi',
+          narrator: null,
+          series: 'Love, Death + Robots',
+          seriesIndex: '1',
+          sequence: '1',
+          authors: [],
+          narrators: [],
+          seriesList: [],
+          publisher: null,
+          description: null,
+          publishedYear: 2024,
+          publishedDate: '2024-01-01',
+          genres: [],
+          tags: [],
+          language: 'en',
+          asin: null,
+          isbn: null,
+          explicit: false,
+          abridged: false,
+          durationSec: 3600,
+          sizeBytes: 1000,
+          isSingleFile: true,
+          isOrganized: true,
+          fileMetadataSynced: true,
+          fileMetadataDiffCount: 0,
+          hasCover: false,
+          coverUrl: null,
+          isMatched: true,
+          matchedSource: 'audible',
+          matchedMethod: 'quick',
+          matchedAt: '2026-01-01T00:00:00.000Z',
+          missingAt: null,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+          progress: null,
+        },
+      ],
+    });
+    const html = renderHeader(ownedDetail, 'lib-1');
+    expect(html).toContain('>Library<');
+    expect(html).toContain('href="/library/lib-1/books"');
+    expect(html).toContain('>litrpg<');
+    expect(html).toContain('>Tracked Library<');
+    expect(html).toContain('href="/library/lib-2/books"');
+    expect(html).toContain('>scifi<');
+  });
+
+  it('navigates to the new library, clears caches, and updates displayed library on Save Series', async () => {
+    const dom = setupDomEnvironment();
+    const adminUser = {
+      id: 'user-admin',
+      username: 'admin',
+      role: 'admin' as const,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    window.localStorage.setItem(
+      'audiobook_cached_auth_v1',
+      JSON.stringify({ user: adminUser, sessionId: 'sess-1', nativeServerId: null })
+    );
+
+    const initialDetail = makeSeriesDetail({ trackedLibraryId: 'lib-1' });
+    const updatedDetail = makeSeriesDetail({ trackedLibraryId: 'lib-2' });
+
+    const meSpy = spyOn(api, 'me').mockResolvedValue({ user: adminUser, sessionId: 'sess-1' });
+    const getSeriesSpy = spyOn(api, 'getSeries').mockImplementation(async (_id, libId) =>
+      libId === 'lib-2' ? updatedDetail : initialDetail
+    );
+    const updateSeriesSpy = spyOn(api, 'updateSeries').mockResolvedValue({
+      id: initialDetail.id,
+      name: initialDetail.name,
+      description: null,
+      ignoreMissingReleased: false,
+      tracked: true,
+      trackedLibraryId: 'lib-2',
+      trackedAuthorHint: 'John Scalzi',
+    });
+    const onEntityUpdated = mock(() => {});
+
+    try {
+      setCachedDetail(`series:lib-1:${initialDetail.id}`, initialDetail);
+
+      const { getByLabelText, getByRole, queryByRole, getByTestId, findByRole, container } = render(
+        <AuthProvider>
+          <PlayerProvider>
+            <DownloadsProvider>
+              <MemoryRouter initialEntries={[`/library/lib-1/series/${initialDetail.id}`]}>
+                <LocationProbe />
+                <Routes>
+                  <Route
+                    path="/library/:libraryId/series/:id"
+                    element={<SeriesDetailRouteWrapper onEntityUpdated={onEntityUpdated} />}
+                  />
+                </Routes>
+              </MemoryRouter>
+            </DownloadsProvider>
+          </PlayerProvider>
+        </AuthProvider>
+      );
+
+      await waitFor(() => {
+        expect(container.querySelector('a[href="/library/lib-1/books"]')).not.toBeNull();
+      });
+
+      fireEvent.click(getByLabelText('Manage series'));
+      fireEvent.click(await findByRole('menuitem', { name: /Edit Series/i }));
+
+      const libTrigger = container.querySelector('#series-edit-tracked-library');
+      expect(libTrigger).not.toBeNull();
+      fireEvent.click(libTrigger!);
+
+      const scifiOption = await findByRole('option', { name: 'scifi' });
+      expect(queryByRole('option', { name: 'litrpg' })).not.toBeNull();
+      expect(queryByRole('option', { name: /All libraries/i })).toBeNull();
+      fireEvent.click(scifiOption);
+
+      fireEvent.click(getByRole('button', { name: /Save Series/i }));
+
+      await waitFor(() => {
+        expect(updateSeriesSpy).toHaveBeenCalledWith(initialDetail.id, {
+          name: initialDetail.name,
+          trackedAuthorHint: 'John Scalzi',
+          trackedLibraryId: 'lib-2',
+        });
+      });
+
+      await waitFor(() => {
+        expect(getByTestId('current-path').textContent).toBe(
+          `/library/lib-2/series/${initialDetail.id}`
+        );
+      });
+
+      expect(getCachedDetail(`series:lib-1:${initialDetail.id}`)).toBeUndefined();
+      await waitFor(() => {
+        expect(container.querySelector('a[href="/library/lib-2/books"]')).not.toBeNull();
+      });
+    } finally {
+      meSpy.mockRestore();
+      getSeriesSpy.mockRestore();
+      updateSeriesSpy.mockRestore();
+      cleanup();
+      clearDetailCache();
+      dom.cleanup();
+    }
+  });
+});

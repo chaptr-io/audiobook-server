@@ -57,7 +57,6 @@ describe('ServerBatchJobToastCard', () => {
         <ServerBatchJobToastCard
           job={job}
           nowMs={Date.parse('2026-12-14T21:23:00.000Z')}
-          mode="tray"
           isAdmin={true}
           isExpanded={true}
           isCancelling={false}
@@ -459,5 +458,204 @@ describe('ServerBatchJobToastCard', () => {
     // Switching the active filter tab resets scrollTop back to 0
     fireEvent.click(getByRole('button', { name: 'Skipped (420)' }));
     expect(scrollContainer!.scrollTop).toBe(0);
+  });
+
+  it('allows multiple result rows to stay expanded simultaneously with structured details and link navigation', () => {
+    let navigatedCount = 0;
+    const job: BatchJob = {
+      jobId: 'job-convert-expand',
+      kind: 'convert',
+      status: 'completed',
+      totalBooks: 2,
+      completedBooks: 2,
+      succeededCount: 2,
+      skippedCount: 0,
+      failedCount: 0,
+      percent: 100,
+      currentBookId: null,
+      currentBookTitle: null,
+      error: null,
+      startedAt: '2026-12-18T15:50:00.000Z',
+      finishedAt: '2026-12-18T15:59:21.000Z',
+      results: [
+        {
+          bookId: 'book-a',
+          title: 'Alien Arcana',
+          status: 'succeeded',
+          message: 'M4B (Opus 48k mono) · 243.2 MB → 237.1 MB (-3%)',
+          details: [
+            { label: 'Profile', value: 'M4B · Opus 48k mono' },
+            { label: 'Size change', value: '-6.1 MB (-3%)', mono: true, tone: 'positive' },
+            {
+              label: 'Output',
+              value: 'Author/Alien Arcana.m4b',
+              mono: true,
+              fullWidth: true,
+            },
+          ],
+        },
+        {
+          bookId: 'book-b',
+          title: "Starship's Mage",
+          status: 'succeeded',
+          message: 'M4B (Opus 48k mono) · 241.1 MB → 226.8 MB (-6%)',
+          details: [
+            { label: 'Profile', value: 'M4B · Opus 48k mono' },
+            { label: 'Size change', value: '-14.3 MB (-6%)', mono: true, tone: 'positive' },
+          ],
+        },
+      ],
+    };
+
+    const { getByRole, getByText, getAllByRole } = render(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={job}
+          nowMs={0}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+          onNavigate={() => {
+            navigatedCount += 1;
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    const firstToggle = getByRole('button', { name: /Alien Arcana/i });
+    const secondToggle = getByRole('button', { name: /Starship's Mage/i });
+    expect(firstToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(secondToggle.getAttribute('aria-expanded')).toBe('false');
+
+    // Expand both rows simultaneously
+    fireEvent.click(firstToggle);
+    fireEvent.click(secondToggle);
+    expect(firstToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(secondToggle.getAttribute('aria-expanded')).toBe('true');
+
+    expect(getByText('-6.1 MB (-3%)')).toBeTruthy();
+    expect(getByText('Author/Alien Arcana.m4b')).toBeTruthy();
+    expect(getByText('-14.3 MB (-6%)')).toBeTruthy();
+
+    const links = getAllByRole('link', { name: 'View Book' });
+    expect(links).toHaveLength(2);
+    expect(links[0]!.getAttribute('href')).toBe('/books/book-a');
+    fireEvent.click(links[0]!);
+    expect(navigatedCount).toBe(1);
+  });
+
+  it('omits detail links for non-navigable job kinds when expanded', () => {
+    for (const kind of ['backup', 'backup_restore', 'batch_delete'] as const) {
+      const job: BatchJob = {
+        jobId: `job-${kind}`,
+        kind,
+        status: 'completed',
+        totalBooks: 1,
+        completedBooks: 1,
+        succeededCount: 1,
+        skippedCount: 0,
+        failedCount: 0,
+        percent: 100,
+        currentBookId: null,
+        currentBookTitle: null,
+        error: null,
+        startedAt: '2026-12-18T15:50:00.000Z',
+        finishedAt: '2026-12-18T15:51:00.000Z',
+        results: [
+          {
+            bookId: 'archive-1.tar.gz',
+            title: 'archive-1.tar.gz',
+            status: 'succeeded',
+            message: 'Completed successfully',
+            details: [{ label: 'Archive size', value: '12.4 MB', mono: true }],
+          },
+        ],
+      };
+
+      const { getByRole, queryByRole, getByText } = render(
+        <MemoryRouter>
+          <ServerBatchJobToastCard
+            job={job}
+            nowMs={0}
+            isAdmin={true}
+            isExpanded={true}
+            isCancelling={false}
+            onToggleExpand={() => {}}
+            onDismiss={() => {}}
+          />
+        </MemoryRouter>
+      );
+
+      fireEvent.click(getByRole('button', { name: /archive-1\.tar\.gz/i }));
+      expect(getByText('12.4 MB')).toBeTruthy();
+      expect(queryByRole('link')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('keeps multiple expanded rows open across live updates in virtualized lists without resetting scroll', () => {
+    const job = {
+      ...makeLargeRefreshRatingsJob(120),
+      status: 'running' as const,
+      finishedAt: null,
+      percent: 50,
+    };
+
+    const { container, getByRole, rerender } = render(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={job}
+          nowMs={Date.parse('2026-12-14T21:20:00.000Z')}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const row0 = getByRole('button', { name: /Book 0/i });
+    const row1 = getByRole('button', { name: /Book 1\b/i });
+    fireEvent.click(row0);
+    fireEvent.click(row1);
+    expect(row0.getAttribute('aria-expanded')).toBe('true');
+    expect(row1.getAttribute('aria-expanded')).toBe('true');
+
+    const scrollContainer = container.querySelector('.overflow-y-auto') as HTMLDivElement;
+    scrollContainer.scrollTop = 24;
+
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{
+            ...job,
+            percent: 55,
+            results: [
+              ...job.results,
+              {
+                bookId: 'book-120',
+                title: 'Book 120',
+                status: 'succeeded',
+                message: '4.8★ (120) · audible',
+              },
+            ],
+          }}
+          nowMs={Date.parse('2026-12-14T21:20:05.000Z')}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getByRole('button', { name: /Book 0/i }).getAttribute('aria-expanded')).toBe('true');
+    expect(getByRole('button', { name: /Book 1\b/i }).getAttribute('aria-expanded')).toBe('true');
+    expect(scrollContainer.scrollTop).toBe(24);
+    expect(container.querySelectorAll('li').length).toBeLessThan(30);
   });
 });

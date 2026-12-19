@@ -1,4 +1,5 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
+import { copyFile, mkdir, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, posix, relative, resolve, sep } from 'node:path';
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
@@ -111,15 +112,20 @@ export function getPrimaryBookDir(
 /**
  * Moves a file safely across filesystems (rename with copy+unlink fallback).
  */
-export function moveFileSafe(src: string, dest: string): void {
-  mkdirSync(dirname(dest), { recursive: true });
+export async function moveFileSafe(src: string, dest: string): Promise<void> {
+  await mkdir(dirname(dest), { recursive: true });
   try {
-    renameSync(src, dest);
+    await rename(src, dest);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'EXDEV') {
-      cpSync(src, dest, { force: true });
-      rmSync(src, { force: true });
+    if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
+      try {
+        await copyFile(src, dest);
+      } catch (copyErr) {
+        await unlink(dest).catch(() => {});
+        throw copyErr;
+      }
+      await unlink(src);
     } else {
       throw err;
     }
@@ -405,12 +411,12 @@ export function computeOverallPositionForTrack(
  * Swaps files on disk: current primary -> `.versions/<oldPrimaryId>/`,
  * target version -> book's primary folder.
  */
-export function promoteVersionToPrimary(
+export async function promoteVersionToPrimary(
   db: AppDatabase,
   bookId: string,
   versionId: string,
   actor?: BookHistoryActor
-): BookVersionSummary {
+): Promise<BookVersionSummary> {
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book) throw new Error('Book not found');
   if (book.trashedAt !== null) {
@@ -488,7 +494,7 @@ export function promoteVersionToPrimary(
         const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
         const destAbs = resolvePathInsideRoot(altDest.absDir, safeSubRel);
         if (!destAbs) throw new Error(`Unsafe destination path: ${safeSubRel}`);
-        moveFileSafe(srcAbs, destAbs);
+        await moveFileSafe(srcAbs, destAbs);
         movedFiles.push({ from: srcAbs, to: destAbs });
         oldPrimaryUpdates.push({
           trackId: t.id,
@@ -510,7 +516,7 @@ export function promoteVersionToPrimary(
       const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
       const destAbs = resolvePathInsideRoot(primaryDir.absDir, safeSubRel);
       if (!destAbs) throw new Error(`Unsafe primary destination path: ${safeSubRel}`);
-      moveFileSafe(srcAbs, destAbs);
+      await moveFileSafe(srcAbs, destAbs);
       movedFiles.push({ from: srcAbs, to: destAbs });
       newPrimaryUpdates.push({
         trackId: t.id,
@@ -530,7 +536,7 @@ export function promoteVersionToPrimary(
     for (let i = movedFiles.length - 1; i >= 0; i--) {
       const m = movedFiles[i]!;
       try {
-        if (existsSync(m.to)) moveFileSafe(m.to, m.from);
+        if (existsSync(m.to)) await moveFileSafe(m.to, m.from);
       } catch {
         // ignore rollback error
       }
@@ -625,12 +631,12 @@ export function promoteVersionToPrimary(
  * Refuses to trash the last remaining active version of a book.
  * If trashing the Primary version while alternates exist, promotes the newest alternate first.
  */
-export function trashBookVersion(
+export async function trashBookVersion(
   db: AppDatabase,
   bookId: string,
   versionId: string,
   actor?: BookHistoryActor
-): BookVersionSummary {
+): Promise<BookVersionSummary> {
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book) throw new Error('Book not found');
   if (book.trashedAt !== null) {
@@ -652,7 +658,7 @@ export function trashBookVersion(
   if (target.isPrimary) {
     const replacement = activeVersions.find((v) => v.id !== versionId);
     if (!replacement) throw new Error('No alternate version available to promote');
-    promoteVersionToPrimary(db, bookId, replacement.id, actor);
+    await promoteVersionToPrimary(db, bookId, replacement.id, actor);
   }
 
   // Re-fetch target after possible demotion
@@ -691,7 +697,7 @@ export function trashBookVersion(
     const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
     const destAbs = resolvePathInsideRoot(recycleAbsDir, safeSubRel);
     if (!destAbs) throw new Error(`Unsafe recycle path: ${safeSubRel}`);
-    moveFileSafe(srcAbs, destAbs);
+    await moveFileSafe(srcAbs, destAbs);
     trackUpdates.push({
       trackId: t.id,
       newRelPath: toPosixRel(folder.fullPath, destAbs),
@@ -757,12 +763,12 @@ export function trashBookVersion(
  * Non-destructively restores a trashed version from the Recycle Bin into `.versions/<versionId>/`
  * as an alternate version.
  */
-export function restoreBookVersion(
+export async function restoreBookVersion(
   db: AppDatabase,
   bookId: string,
   versionId: string,
   actor?: BookHistoryActor
-): BookVersionSummary {
+): Promise<BookVersionSummary> {
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book) throw new Error('Book not found');
   if (book.trashedAt !== null) {
@@ -814,7 +820,7 @@ export function restoreBookVersion(
     const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
     const destAbs = resolvePathInsideRoot(altDest.absDir, safeSubRel);
     if (!destAbs) throw new Error(`Unsafe restore destination: ${safeSubRel}`);
-    moveFileSafe(srcAbs, destAbs);
+    await moveFileSafe(srcAbs, destAbs);
     trackUpdates.push({
       trackId: t.id,
       newRelPath: toPosixRel(folder.fullPath, destAbs),

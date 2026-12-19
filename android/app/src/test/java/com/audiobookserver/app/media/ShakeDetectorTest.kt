@@ -87,4 +87,12 @@ class ShakeDetectorTest {
         // Midpoint between Light (20) and Medium (50) is 35 -> 1.20g
         assertEquals(1.20f, ShakeIntensity.thresholdGFor(35), 0.001f)
     }
+
+    @Test
+    fun `resolves local vs network wake mode and scoped shake wake lock timeout`() {
+        assertEquals(androidx.media3.common.C.WAKE_MODE_LOCAL, resolveExoPlayerWakeMode(allLocalFiles = true))
+        assertEquals(androidx.media3.common.C.WAKE_MODE_NETWORK, resolveExoPlayerWakeMode(allLocalFiles = false))
+        assertEquals(10L * 60L * 1000L, computeShakeWakeLockTimeoutMs(remainingSleepSec = null))
+        assertEquals((300L + 120L) * 1000L, computeShakeWakeLockTimeoutMs(remainingSleepSec = 300))
+    }
 }

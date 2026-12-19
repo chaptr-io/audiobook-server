@@ -92,6 +92,25 @@ export function canAccessLibrary(auth: AuthContext, libraryId: string | null | u
   return auth.permissions.allowedLibraryIds.includes(libraryId);
 }
 
+/**
+ * Checks whether a 0-book tracked series should be visible in the given library scope.
+ */
+export function canAccessTrackedSeries(
+  auth: AuthContext,
+  trackedLibraryId: string | null | undefined,
+  requestedLibraryId?: string | null
+): boolean {
+  if (requestedLibraryId) {
+    if (!canAccessLibrary(auth, requestedLibraryId)) return false;
+    if (trackedLibraryId) return trackedLibraryId === requestedLibraryId;
+    return auth.role === 'admin' || auth.permissions.allowedLibraryIds === null;
+  }
+  if (!trackedLibraryId) {
+    return auth.role === 'admin' || auth.permissions.allowedLibraryIds === null;
+  }
+  return canAccessLibrary(auth, trackedLibraryId);
+}
+
 export function canAccessBook(
   auth: AuthContext,
   book: { libraryId: string | null; explicit: boolean; missingAt?: string | null }

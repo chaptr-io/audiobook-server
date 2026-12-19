@@ -21,7 +21,7 @@ import {
 import { pruneSucceededFromRetryPayload } from './batch/retry-payload';
 import { BatchJobManager } from './batch-jobs';
 import type { MetadataEmbedder } from './embedder';
-import { EventBus } from './events';
+import { cloneBatchJobItemResult, EventBus } from './events';
 import type { LibraryScanner } from './scanner';
 
 async function waitForJobDone(manager: BatchJobManager, jobId: string) {
@@ -775,6 +775,179 @@ describe('BatchJobManager persistence, synced dismissals & entity merges', () =>
     );
     if (allSucceeded.kind === 'convert') {
       expect(allSucceeded.bookIds).toEqual(allIds.slice(0, 2));
+    }
+  });
+
+  test('deep-clones BatchJobItemResult.details across cloneBatchJobItemResult, EventBus, and SQLite reload', async () => {
+    // 1. cloneBatchJobItemResult must not alias nested details objects
+    const original = {
+      bookId: 'book-1',
+      title: 'Dune',
+      status: 'succeeded' as const,
+      message: 'Converted',
+      details: [{ label: 'Profile', value: 'M4B · Opus 48k mono', mono: true }],
+    };
+    const cloned = cloneBatchJobItemResult(original);
+    cloned.details![0]!.value = 'Mutated';
+    expect(original.details[0]!.value).toBe('M4B · Opus 48k mono');
+
+    // 2. EventBus.emitBatchProgress must emit deep-cloned details
+    const emitted: Array<{ value: string | undefined }> = [];
+    const unsub = events.subscribe((ev) => {
+      if (ev.type === 'batch_progress') {
+        const item = ev.job.results[0];
+        emitted.push({ value: item?.details?.[0]?.value });
+        if (item?.details?.[0]) {
+          item.details[0].value = 'Corrupted by subscriber';
+        }
+      }
+    });
+    try {
+      events.emitBatchProgress({
+        jobId: 'job-details-sse',
+        kind: 'convert',
+        status: 'completed',
+        totalBooks: 1,
+        completedBooks: 1,
+        succeededCount: 1,
+        skippedCount: 0,
+        failedCount: 0,
+        currentBookId: null,
+        currentBookTitle: null,
+        percent: 100,
+        startedAt: now,
+        finishedAt: now,
+        results: [original],
+        error: null,
+      });
+      expect(emitted[0]?.value).toBe('M4B · Opus 48k mono');
+      expect(original.details[0]!.value).toBe('M4B · Opus 48k mono');
+    } finally {
+      unsub();
+    }
+
+    // 3. BatchJobManager persistence round-trip preserves structured details (merge_authors)
+    const targetAuthorId = 'author-target-1';
+    const sourceAuthorId = 'author-source-1';
+    const bookId = 'book-merge-1';
+    conn.db
+      .insert(authors)
+      .values([
+        {
+          id: targetAuthorId,
+          name: 'Brandon Sanderson',
+          nameLower: 'brandon sanderson',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: sourceAuthorId,
+          name: 'B. Sanderson',
+          nameLower: 'b. sanderson',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+    conn.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: libId,
+        folderId,
+        relativePath: 'Brandon Sanderson/Mistborn',
+        title: 'Mistborn',
+        author: 'B. Sanderson',
+        durationSec: 3600,
+        isSingleFile: false,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    conn.db.insert(bookAuthors).values({ bookId, authorId: sourceAuthorId, position: 0 }).run();
+
+    const started = manager.startBatchMergeAuthors([
+      { targetAuthorId, sourceAuthorIds: [sourceAuthorId] },
+    ]);
+    const finished = await waitForJobDone(manager, started.jobId);
+    expect(finished.status).toBe('completed');
+    expect(finished.results[0]?.details).toEqual([
+      { label: 'Duplicates merged', value: '1' },
+      { label: 'Books updated', value: '1' },
+      { label: 'Merged from', value: 'B. Sanderson', fullWidth: true },
+    ]);
+
+    // Mutating returned details must not mutate manager state
+    finished.results[0]!.details![0]!.value = '999';
+    expect(manager.getJob(started.jobId)?.results[0]?.details?.[0]?.value).toBe('1');
+
+    // Reload into a brand-new BatchJobManager from SQLite
+    const reloaded = makeManager();
+    const persisted = reloaded.getJob(started.jobId);
+    expect(persisted?.results[0]?.details).toEqual([
+      { label: 'Duplicates merged', value: '1' },
+      { label: 'Books updated', value: '1' },
+      { label: 'Merged from', value: 'B. Sanderson', fullWidth: true },
+    ]);
+  });
+
+  test('caps in-memory results at 500 while pruning all >500 succeeded book IDs on retry', async () => {
+    const totalBooks = 520;
+    const failedBookIds = new Set(Array.from({ length: 10 }, (_, i) => `cap-book-${i + 510}`));
+    const allIds = Array.from({ length: totalBooks }, (_, i) => `cap-book-${i}`);
+
+    conn.db
+      .insert(books)
+      .values(
+        allIds.map((id) => ({
+          id,
+          libraryId: libId,
+          folderId,
+          relativePath: id,
+          title: id,
+          durationSec: 60,
+          createdAt: now,
+          updatedAt: now,
+        }))
+      )
+      .run();
+
+    const stubScanner = {
+      rescanBook: async (bookId: string) => {
+        if (failedBookIds.has(bookId)) {
+          return { ok: false, error: 'Simulated failure' };
+        }
+        return { ok: true, status: 'updated', tracksScanned: 1 };
+      },
+    } as unknown as LibraryScanner;
+
+    const liveManager = new BatchJobManager(
+      config,
+      conn.db,
+      conn.sqlite,
+      stubScanner,
+      {} as MetadataEmbedder,
+      events,
+      () => fetch
+    );
+
+    const started = liveManager.startBatchRescan(allIds, { rescanMetadata: true });
+    const done = await waitForJobDone(liveManager, started.jobId);
+    expect(done.status).toBe('completed');
+    expect(done.completedBooks).toBe(520);
+    expect(done.succeededCount).toBe(510);
+    expect(done.failedCount).toBe(10);
+    expect(done.results.length).toBe(500);
+    expect(done.canRetry).toBe(true);
+
+    const retried = liveManager.retryJob(started.jobId, {
+      actorUserId: adminId,
+      actorUsername: 'admin',
+    });
+    expect(retried.outcome).toBe('started');
+    if (retried.outcome === 'started') {
+      expect(retried.job.totalBooks).toBe(10);
+      await liveManager.cancelJob(retried.job.jobId, 1000);
     }
   });
 });

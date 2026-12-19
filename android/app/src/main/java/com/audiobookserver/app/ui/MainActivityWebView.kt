@@ -406,7 +406,10 @@ internal fun MainActivity.createConfiguredWebView(
                 showOfflineLibrary = false
                 syncUiState()
                 injectInsetsIntoWebView()
-                jsBridge.pushState(AudiobookMediaService.sharedStateFlow.value)
+                val currentSnapshot = AudiobookMediaService.sharedStateFlow.value
+                lastWebViewPushedSnapshot = currentSnapshot
+                lastWebViewStatePushElapsedMs = android.os.SystemClock.elapsedRealtime()
+                jsBridge.pushState(currentSnapshot)
                 jsBridge.pushDownloads(app.downloadManager.getSnapshot())
                 consumePendingReloadDiagnostic()?.let { diagnostic ->
                     jsBridge.pushReloadDiagnostic(diagnostic)

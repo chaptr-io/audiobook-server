@@ -333,6 +333,10 @@ export function BackupsTab({
             title: file.name,
             status: 'succeeded',
             message: 'Uploaded — staging restore',
+            details: [
+              { label: 'File size', value: formatBytes(file.size), mono: true },
+              { label: 'Stage', value: 'Upload complete — staging restore', tone: 'positive' },
+            ],
           },
         ],
         error: null,
@@ -358,7 +362,18 @@ export function BackupsTab({
         percent: 0,
         startedAt,
         finishedAt: new Date().toISOString(),
-        results: [{ bookId: file.name, title: file.name, status: 'failed', message: msg }],
+        results: [
+          {
+            bookId: file.name,
+            title: file.name,
+            status: 'failed',
+            message: msg,
+            details: [
+              { label: 'File size', value: formatBytes(file.size), mono: true },
+              { label: 'Stage', value: 'Upload failed', tone: 'danger' },
+            ],
+          },
+        ],
         error: msg,
       });
       setConfirmUploadRestoreOpen(false);

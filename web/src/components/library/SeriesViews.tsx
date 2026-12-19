@@ -21,7 +21,7 @@ import {
   writeStoredCardSize,
 } from '../../lib/card-size';
 import { buildCoverUrl } from '../../lib/cover-url';
-import { getCachedDetail, setCachedDetail } from '../../lib/detail-cache';
+import { clearDetailCache, getCachedDetail, setCachedDetail } from '../../lib/detail-cache';
 import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../../lib/external-links';
 import { libraryPaths } from '../../lib/library-routes';
 import { canUserDownload } from '../../lib/permissions';
@@ -29,10 +29,12 @@ import { isBookInProgress } from '../../lib/progress';
 import { summarizeSeriesDownloads } from '../../lib/series-downloads';
 import { summarizeSeriesBookStatus } from '../../lib/series-metadata';
 import {
+  buildTrackedBookMissingItem,
   countSeriesGridItems,
   filterSeriesGridItems,
   mergeSeriesBooksWithMissing,
   type SeriesBookFilter,
+  type SeriesGridItem,
 } from '../../lib/series-missing';
 import { detectSeriesSequenceGaps } from '../../lib/sort';
 import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
@@ -278,6 +280,7 @@ export function SeriesDetailView({
   coverVersions,
   refreshKey,
   onEntityUpdated,
+  onRemoveTrackedBook,
   selection,
   selectionBatchActions,
   runningQuickMatchSeriesIds,
@@ -296,6 +299,7 @@ export function SeriesDetailView({
   coverVersions: Record<string, number>;
   refreshKey: number;
   onEntityUpdated: () => void;
+  onRemoveTrackedBook?: (id: string) => Promise<void> | void;
   selection?: BookSelectionProps;
   selectionBatchActions?: SelectionBatchActions;
   runningQuickMatchSeriesIds?: Set<string>;
@@ -325,19 +329,35 @@ export function SeriesDetailView({
     const books = detail?.books ?? [];
     const inProgressWithCover = books.find((b) => Boolean(b.coverUrl) && isBookInProgress(b));
     const chosen = inProgressWithCover ?? books.find((b) => Boolean(b.coverUrl)) ?? null;
-    if (!chosen?.coverUrl) return { src: null, palette: null };
-    return {
-      src: buildCoverUrl(chosen.coverUrl, {
-        version: coverVersions[chosen.id] ?? 0,
-        size: 'thumb',
-      }),
-      palette: chosen.coverPalette ?? null,
-    };
-  }, [detail?.books, coverVersions]);
+    if (chosen?.coverUrl) {
+      return {
+        src: buildCoverUrl(chosen.coverUrl, {
+          version: coverVersions[chosen.id] ?? 0,
+          size: 'thumb',
+        }),
+        palette: chosen.coverPalette ?? null,
+      };
+    }
+    const missingCover =
+      detail?.audibleMissingBooks?.find((b) => Boolean(b.coverUrl))?.coverUrl ??
+      detail?.trackedBooks?.find((b) => Boolean(b.coverUrl))?.coverUrl ??
+      null;
+    return { src: missingCover, palette: null };
+  }, [detail?.books, detail?.audibleMissingBooks, detail?.trackedBooks, coverVersions]);
   usePageAmbientCover(ambientCover.src, ambientCover.palette);
+  const resolveTrackedLibraryId = useCallback(
+    (trackedLibId?: string | null) => trackedLibId ?? libraryId ?? libraries[0]?.id ?? '',
+    [libraryId, libraries]
+  );
   const [loading, setLoading] = useState(!initialCachedSeries);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(initialCachedSeries?.name ?? '');
+  const [trackedAuthorHint, setTrackedAuthorHint] = useState(
+    initialCachedSeries?.trackedAuthorHint ?? ''
+  );
+  const [trackedLibraryId, setTrackedLibraryId] = useState(() =>
+    resolveTrackedLibraryId(initialCachedSeries?.trackedLibraryId)
+  );
   const [saving, setSaving] = useState(false);
   const [bookFilter, setBookFilter] = useState<SeriesBookFilter>('all');
   const [error, setError] = useState<string | null>(null);
@@ -352,7 +372,7 @@ export function SeriesDetailView({
   const [audibleRegion, setAudibleRegion] = useState<AudibleRegion>(() =>
     readStoredAudibleRegion()
   );
-  const { customSearchLinks, updatePreferences } = usePlayerState();
+  const { customSearchLinks, searchLinksLayout, updatePreferences } = usePlayerState();
   const handleCustomSearchLinksChange = useCallback(
     (links: CustomSearchLink[]) => {
       updatePreferences({ customSearchLinks: links });
@@ -463,6 +483,8 @@ export function SeriesDetailView({
         loadedSeriesIdRef.current = seriesId;
         setDetail(cached);
         setName(cached.name);
+        setTrackedAuthorHint(cached.trackedAuthorHint ?? '');
+        setTrackedLibraryId(resolveTrackedLibraryId(cached.trackedLibraryId));
         setLoading(false);
       } else {
         setLoading(true);
@@ -482,6 +504,8 @@ export function SeriesDetailView({
         setDetail(res);
         if (!editingRef.current || isSeriesSwitch) {
           setName(res.name);
+          setTrackedAuthorHint(res.trackedAuthorHint ?? '');
+          setTrackedLibraryId(resolveTrackedLibraryId(res.trackedLibraryId));
         }
       })
       .catch((err) => {
@@ -519,29 +543,88 @@ export function SeriesDetailView({
   );
   const mergedGrid = useMemo(() => {
     if (!detail) return { items: [], missingCount: 0, upcomingCount: 0, unmonitoredCount: 0 };
-    if (detail.ignoreMissingReleased) {
-      return mergeSeriesBooksWithMissing(
-        detail.books,
-        [],
-        null,
-        { name: detail.name, authors: seriesAuthors },
-        audibleRegion,
-        customSearchLinks
-      );
-    }
-    return mergeSeriesBooksWithMissing(
-      detail.books,
-      missingSequences,
-      audibleMissing,
-      { name: detail.name, authors: seriesAuthors },
-      detail.audibleCheckedRegion ?? audibleRegion,
-      customSearchLinks,
-      {
-        seriesId: detail.id,
-        unmonitoredKeys,
-        includeUnmonitored: showUnmonitored,
+    const base = detail.ignoreMissingReleased
+      ? mergeSeriesBooksWithMissing(
+          detail.books,
+          [],
+          null,
+          { name: detail.name, authors: seriesAuthors },
+          audibleRegion,
+          customSearchLinks
+        )
+      : mergeSeriesBooksWithMissing(
+          detail.books,
+          missingSequences,
+          audibleMissing,
+          { name: detail.name, authors: seriesAuthors },
+          detail.audibleCheckedRegion ?? audibleRegion,
+          customSearchLinks,
+          {
+            seriesId: detail.id,
+            unmonitoredKeys,
+            includeUnmonitored: showUnmonitored,
+          }
+        );
+
+    const seriesTracked = detail.trackedBooks ?? [];
+    if (seriesTracked.length === 0) return base;
+
+    const norm = (v: string | null | undefined) =>
+      (v ?? '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+    const items: SeriesGridItem[] = [...base.items];
+    let missingCount = base.missingCount;
+    let upcomingCount = base.upcomingCount;
+
+    for (const tb of seriesTracked) {
+      const tbAsin = tb.asin?.trim().toUpperCase() || null;
+      const tbTitle = norm(tb.title);
+
+      const matchIdx = items.findIndex((entry) => {
+        if (entry.kind !== 'missing') return false;
+        if (tbAsin && entry.missing.asin?.trim().toUpperCase() === tbAsin) return true;
+        return Boolean(tbTitle) && norm(entry.missing.title) === tbTitle;
+      });
+      if (matchIdx !== -1) {
+        const existing = items[matchIdx]!;
+        if (existing.kind === 'missing') {
+          items[matchIdx] = {
+            ...existing,
+            missing: {
+              ...existing.missing,
+              trackedBookId: tb.id,
+            },
+          };
+        }
+        continue;
       }
-    );
+
+      const missingItem = buildTrackedBookMissingItem(tb, customSearchLinks);
+      items.push({
+        kind: 'missing',
+        key: `series-tracked-book:${tb.id}`,
+        missing: missingItem,
+        sequenceSort: missingItem.sequenceSort,
+        originalIndex: items.length,
+      });
+      if (missingItem.isUpcoming) upcomingCount++;
+      else missingCount++;
+    }
+
+    items.sort((a, b) => {
+      if (a.sequenceSort !== b.sequenceSort) return a.sequenceSort - b.sequenceSort;
+      return a.originalIndex - b.originalIndex;
+    });
+
+    return {
+      ...base,
+      items,
+      missingCount,
+      upcomingCount,
+    };
   }, [
     detail,
     missingSequences,
@@ -600,12 +683,50 @@ export function SeriesDetailView({
     setSaving(true);
     setError(null);
     try {
-      const updated = await api.updateSeries(detail.id, {
+      const payload: {
+        name?: string;
+        trackedAuthorHint?: string | null;
+        trackedLibraryId?: string | null;
+      } = {
         name: name.trim() || detail.name,
-      });
-      setDetail((prev) => (prev ? { ...prev, name: updated.name } : prev));
+      };
+      if (detail.tracked || detail.bookCount === 0) {
+        payload.trackedAuthorHint = trackedAuthorHint.trim() || null;
+        if (libraries.length > 1 && trackedLibraryId) {
+          payload.trackedLibraryId = trackedLibraryId;
+        }
+      }
+      const updated = await api.updateSeries(detail.id, payload);
+      clearDetailCache();
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: updated.name,
+              tracked: updated.tracked,
+              trackedAuthorHint: updated.trackedAuthorHint,
+              trackedLibraryId: updated.trackedLibraryId,
+            }
+          : prev
+      );
+      setName(updated.name);
+      setTrackedAuthorHint(updated.trackedAuthorHint ?? '');
+      setTrackedLibraryId(resolveTrackedLibraryId(updated.trackedLibraryId));
       setEditing(false);
-      onEntityUpdated();
+      const nextTrackedLibraryId = updated.trackedLibraryId;
+      const shouldNavigateToTrackedLibrary = Boolean(
+        detail.bookCount === 0 &&
+        nextTrackedLibraryId &&
+        nextTrackedLibraryId !== libraryId &&
+        libraries.some((lib) => lib.id === nextTrackedLibraryId)
+      );
+      if (shouldNavigateToTrackedLibrary && nextTrackedLibraryId) {
+        void navigate(libraryPaths(nextTrackedLibraryId).seriesDetail(detail.id), {
+          replace: true,
+        });
+      } else {
+        onEntityUpdated();
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to update series');
     } finally {
@@ -632,10 +753,17 @@ export function SeriesDetailView({
   };
 
   useEffect(() => {
-    if (seriesCacheKey && detail && detail.id === seriesId) {
+    const belongsToOtherTrackedLibrary = Boolean(
+      detail &&
+      detail.bookCount === 0 &&
+      detail.trackedLibraryId &&
+      libraryId &&
+      detail.trackedLibraryId !== libraryId
+    );
+    if (seriesCacheKey && detail && detail.id === seriesId && !belongsToOtherTrackedLibrary) {
       setCachedDetail(seriesCacheKey, detail);
     }
-  }, [seriesCacheKey, detail, seriesId]);
+  }, [seriesCacheKey, detail, seriesId, libraryId]);
 
   const isQuickMatching = Boolean(detail && runningQuickMatchSeriesIds?.has(detail.id));
   const isCancellingQuickMatch = Boolean(detail && cancellingQuickMatchSeriesIds?.has(detail.id));
@@ -691,6 +819,7 @@ export function SeriesDetailView({
         audibleRegion={audibleRegion}
         onAudibleRegionChange={handleAudibleRegionChange}
         customSearchLinks={customSearchLinks}
+        searchLinksLayout={searchLinksLayout}
         onCustomSearchLinksChange={handleCustomSearchLinksChange}
         audibleChecked={audibleChecked}
         checkingAudible={checkingAudible}
@@ -721,14 +850,18 @@ export function SeriesDetailView({
         }}
         editing={editing}
         onToggleEdit={() => {
-          if (editing) {
-            setName(detail.name);
-            setError(null);
-          }
+          setName(detail.name);
+          setTrackedAuthorHint(detail.trackedAuthorHint ?? '');
+          setTrackedLibraryId(resolveTrackedLibraryId(detail.trackedLibraryId));
+          setError(null);
           setEditing((v) => !v);
         }}
         name={name}
         onNameChange={setName}
+        trackedAuthorHint={trackedAuthorHint}
+        onTrackedAuthorHintChange={setTrackedAuthorHint}
+        trackedLibraryId={trackedLibraryId}
+        onTrackedLibraryIdChange={setTrackedLibraryId}
         saving={saving}
         error={error}
         onSave={handleSave}
@@ -754,6 +887,23 @@ export function SeriesDetailView({
         isOnline={downloads.isOnline}
         togglingKey={togglingKey}
         onToggleUnmonitor={toggleUnmonitor}
+        onRemoveTrackedBook={
+          isAdmin && onRemoveTrackedBook
+            ? async (trackedBookId) => {
+                await onRemoveTrackedBook(trackedBookId);
+                setDetail((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        trackedBooks: (prev.trackedBooks ?? []).filter(
+                          (tb) => tb.id !== trackedBookId
+                        ),
+                      }
+                    : prev
+                );
+              }
+            : undefined
+        }
       />
 
       {canDownload && showDownloadModal && (
@@ -791,7 +941,7 @@ export function SeriesDetailView({
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
               <h3 id="delete-series-title" className="text-sm font-semibold text-stone-100">
-                Delete Series?
+                {detail.tracked ? 'Remove Tracked Series?' : 'Delete Series?'}
               </h3>
             </div>
             <button
@@ -814,7 +964,9 @@ export function SeriesDetailView({
               <span className="font-semibold text-stone-100">"{detail.name}"</span>?
             </p>
             <p className="text-xs text-stone-400">
-              This will permanently remove this empty series from the database.
+              {detail.tracked
+                ? 'This will stop tracking this series and remove it from your Missing and Upcoming views.'
+                : 'This will permanently remove this empty series from the database.'}
             </p>
             {deleteError && (
               <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
@@ -846,7 +998,13 @@ export function SeriesDetailView({
               ) : (
                 <Trash2 className="h-3.5 w-3.5" />
               )}
-              {deleting ? 'Deleting…' : 'Delete Series'}
+              {deleting
+                ? detail.tracked
+                  ? 'Removing…'
+                  : 'Deleting…'
+                : detail.tracked
+                  ? 'Remove Tracked Series'
+                  : 'Delete Series'}
             </button>
           </div>
         </Modal>

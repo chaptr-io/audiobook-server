@@ -2,18 +2,15 @@ import {
   BookDashed,
   CalendarCheck2,
   CalendarClock,
-  ExternalLink,
   Eye,
   EyeOff,
-  Headphones,
   Loader2,
-  Search,
+  Trash2,
 } from 'lucide-react';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
 import {
-  type AuthorMissingReleaseInput,
   buildReleaseWindowEntries,
   groupReleaseEntriesBySeries,
   loadReleaseViewSettings,
@@ -31,22 +28,25 @@ import {
   type UpcomingReleaseWindowDays,
 } from '../../lib/release-window';
 import { getMissingBookUnmonitorKey, type MissingSeriesBookItem } from '../../lib/series-missing';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import {
   computeGridColumnCount,
   useContainerWidth,
   useWindowVirtualizer,
 } from '../../lib/useWindowVirtualizer';
-import type { BookSummary } from '../../types/api';
+import type { BookSummary, CustomSearchLink, TrackedBookSummary } from '../../types/api';
 import { BookCard } from './BookCard';
+import { MissingBookSearchLinksMenu } from './MissingBookSearchLinksMenu';
 import { MissingSeriesBookCard } from './MissingSeriesBookCard';
 import { SeriesBookCountBadge, SeriesCoverGrid } from './SeriesCard';
 
 interface RecentUpcomingReleasesViewProps {
   books: readonly BookSummary[];
   seriesMissing: readonly SeriesMissingReleaseInput[];
-  authorMissing: readonly AuthorMissingReleaseInput[];
+  trackedBooks?: readonly TrackedBookSummary[];
+  libraryId?: string | null;
+  customSearchLinks?: CustomSearchLink[];
+  removingTrackedBookId?: string | null;
+  onRemoveTrackedBook?: (id: string) => void;
   libraryNamesById?: Readonly<Record<string, string>>;
   pastDays: ReleaseWindowDays;
   onPastDaysChange: (days: ReleaseWindowDays) => void;
@@ -121,28 +121,6 @@ function GroupedReleaseSeriesCard({
   const isTogglingUnmonitor = Boolean(firstUnmonitorKey && togglingKey === firstUnmonitorKey);
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuId = useId();
-  const searchMenuContainerRef = useRef<HTMLDivElement>(null);
-  const searchTriggerRef = useRef<HTMLButtonElement>(null);
-  const searchPanelRef = useRef<HTMLDivElement>(null);
-
-  const popoverStyle = usePopoverPosition({
-    open: menuOpen,
-    anchorRef: searchMenuContainerRef,
-    panelRef: searchPanelRef,
-    align: 'right',
-    side: 'bottom',
-    offset: 6,
-    recomputeKey: firstMissing?.missing.customSearchLinks.length ?? 0,
-    topLayer: true,
-  });
-
-  usePopoverDismiss({
-    open: menuOpen,
-    containerRef: searchMenuContainerRef,
-    onClose: () => setMenuOpen(false),
-    returnFocusRef: searchTriggerRef,
-  });
 
   const coverGrid = <SeriesCoverGrid books={group.previewBooks} coverVersions={coverVersions} />;
 
@@ -196,86 +174,13 @@ function GroupedReleaseSeriesCard({
         </div>
 
         {firstMissing && (
-          <div ref={searchMenuContainerRef} className="absolute bottom-2 right-2 z-20">
-            <button
-              ref={searchTriggerRef}
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              aria-controls={menuOpen ? menuId : undefined}
-              aria-label={`Search links for ${group.seriesName}`}
-              title="Search links"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow backdrop-blur-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
-                menuOpen
-                  ? 'border-amber-500/60 bg-stone-950/95 text-amber-300'
-                  : 'border-stone-600/70 bg-stone-950/85 text-stone-200 hover:border-amber-400/70 hover:bg-stone-900 hover:text-amber-200'
-              }`}
-            >
-              <Search className="h-3.5 w-3.5" />
-            </button>
-            {menuOpen && (
-              <div
-                id={menuId}
-                ref={searchPanelRef}
-                popover="manual"
-                role="menu"
-                aria-label={`Search links for ${group.seriesName}`}
-                style={popoverStyle}
-                className="animate-popover-in absolute z-40 m-0 w-52 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
-              >
-                <div className="py-1">
-                  <a
-                    role="menuitem"
-                    href={firstMissing.missing.audibleUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setMenuOpen(false)}
-                    className="group/item flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/25"
-                    >
-                      <Headphones className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100 transition group-hover/item:text-amber-200">
-                      Audible
-                    </span>
-                    <ExternalLink
-                      aria-hidden="true"
-                      className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover/item:text-amber-300"
-                    />
-                  </a>
-                  {firstMissing.missing.customSearchLinks.map((custom) => (
-                    <a
-                      key={custom.id}
-                      role="menuitem"
-                      href={custom.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setMenuOpen(false)}
-                      className="group/item flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-stone-800 text-stone-300 ring-1 ring-stone-700/80"
-                      >
-                        <Search className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100 transition group-hover/item:text-amber-200">
-                        {custom.label}
-                      </span>
-                      <ExternalLink
-                        aria-hidden="true"
-                        className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover/item:text-amber-300"
-                      />
-                    </a>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+          <MissingBookSearchLinksMenu
+            item={firstMissing.missing}
+            ariaTargetLabel={group.seriesName}
+            seriesName={group.seriesName}
+            onOpenChange={setMenuOpen}
+            className="absolute bottom-2 right-2 z-20"
+          />
         )}
       </div>
 
@@ -367,6 +272,8 @@ interface ReleaseSectionContentProps {
     item: MissingSeriesBookItem,
     meta: { seriesId: string | null; seriesName: string | null }
   ) => void;
+  removingTrackedBookId?: string | null;
+  onRemoveTrackedBook?: (id: string) => void;
 }
 
 function ReleaseSectionContent({
@@ -381,6 +288,8 @@ function ReleaseSectionContent({
   isAdmin,
   togglingKey,
   onToggleUnmonitor,
+  removingTrackedBookId = null,
+  onRemoveTrackedBook,
 }: ReleaseSectionContentProps) {
   const displayItems: ReleaseDisplayItem[] = useMemo(
     () =>
@@ -487,13 +396,28 @@ function ReleaseSectionContent({
                     <MissingSeriesBookCard
                       key={entry.key}
                       item={entry.missing}
+                      bookHref={
+                        entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
+                      }
                       seriesId={entry.seriesId}
                       seriesName={entry.seriesName ?? undefined}
                       seriesHref={entry.seriesHref ?? undefined}
                       libraryLabel={libraryLabel}
+                      trackedBookId={entry.trackedBookId ?? null}
+                      removingTrackedBook={
+                        Boolean(entry.trackedBookId) &&
+                        removingTrackedBookId === entry.trackedBookId
+                      }
+                      onRemoveTrackedBook={
+                        isAdmin && onRemoveTrackedBook && entry.trackedBookId
+                          ? onRemoveTrackedBook
+                          : undefined
+                      }
                       isUnmonitored={entry.isUnmonitored}
                       togglingUnmonitor={togglingKey === unmonitorKey}
-                      onToggleUnmonitor={isAdmin ? onToggleUnmonitor : undefined}
+                      onToggleUnmonitor={
+                        isAdmin && !entry.trackedBookId ? onToggleUnmonitor : undefined
+                      }
                     />
                   );
                 })}
@@ -668,14 +592,18 @@ function ReleaseSectionContent({
               const unmonitorKey = getMissingBookUnmonitorKey(missing, entry.seriesId);
               const isToggling = togglingKey === unmonitorKey;
 
+              const rowHref = entry.trackedBookId
+                ? `/tracked-books/${entry.trackedBookId}`
+                : entry.seriesHref;
+
               return (
                 <tr
                   key={entry.key}
                   className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/60"
                 >
                   <td className="py-2.5 pl-4 pr-3">
-                    {entry.seriesHref ? (
-                      <Link to={entry.seriesHref} className="group flex min-w-0 items-center gap-3">
+                    {rowHref ? (
+                      <Link to={rowHref} className="group flex min-w-0 items-center gap-3">
                         <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-950/80">
                           {missing.coverUrl ? (
                             <img
@@ -721,17 +649,28 @@ function ReleaseSectionContent({
                   </td>
                   <td className="px-3 py-2.5">
                     <div className="inline-flex items-center gap-1.5">
-                      <a
-                        href={missing.audibleUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="View on Audible"
-                        className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-900/80 px-2 py-1 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
-                      >
-                        <span>Audible</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                      {isAdmin && (
+                      <MissingBookSearchLinksMenu
+                        item={missing}
+                        ariaTargetLabel={missing.title}
+                        seriesName={entry.seriesName}
+                        className="relative inline-flex"
+                      />
+                      {isAdmin && entry.trackedBookId && onRemoveTrackedBook ? (
+                        <button
+                          type="button"
+                          disabled={removingTrackedBookId === entry.trackedBookId}
+                          onClick={() => onRemoveTrackedBook(entry.trackedBookId!)}
+                          aria-label={`Remove tracked book ${entry.title}`}
+                          title="Remove tracked book"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-700/80 bg-stone-900/80 text-stone-400 transition hover:border-red-500/50 hover:text-red-300 disabled:opacity-50"
+                        >
+                          {removingTrackedBookId === entry.trackedBookId ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      ) : isAdmin ? (
                         <button
                           type="button"
                           disabled={isToggling}
@@ -752,7 +691,7 @@ function ReleaseSectionContent({
                             <EyeOff className="h-3.5 w-3.5" />
                           )}
                         </button>
-                      )}
+                      ) : null}
                     </div>
                   </td>
                   <td className="truncate px-3 py-2.5 text-stone-300">
@@ -794,7 +733,11 @@ function ReleaseSectionContent({
 export function RecentUpcomingReleasesView({
   books,
   seriesMissing,
-  authorMissing,
+  trackedBooks = [],
+  libraryId = null,
+  customSearchLinks,
+  removingTrackedBookId = null,
+  onRemoveTrackedBook,
   libraryNamesById,
   pastDays,
   onPastDaysChange,
@@ -845,7 +788,9 @@ export function RecentUpcomingReleasesView({
       buildReleaseWindowEntries({
         books,
         seriesMissing,
-        authorMissing,
+        trackedBooks,
+        customSearchLinks,
+        libraryId,
         pastDays,
         futureDays,
         sourceFilter: activeTab === 'upcoming' ? 'all' : sourceFilter,
@@ -858,7 +803,9 @@ export function RecentUpcomingReleasesView({
     [
       books,
       seriesMissing,
-      authorMissing,
+      trackedBooks,
+      customSearchLinks,
+      libraryId,
       pastDays,
       futureDays,
       activeTab,
@@ -1075,6 +1022,8 @@ export function RecentUpcomingReleasesView({
             isAdmin={isAdmin}
             togglingKey={togglingKey}
             onToggleUnmonitor={onToggleUnmonitor}
+            removingTrackedBookId={removingTrackedBookId}
+            onRemoveTrackedBook={onRemoveTrackedBook}
           />
         ) : (
           <ReleaseSectionContent
@@ -1094,6 +1043,8 @@ export function RecentUpcomingReleasesView({
             isAdmin={isAdmin}
             togglingKey={togglingKey}
             onToggleUnmonitor={onToggleUnmonitor}
+            removingTrackedBookId={removingTrackedBookId}
+            onRemoveTrackedBook={onRemoveTrackedBook}
           />
         )}
       </div>

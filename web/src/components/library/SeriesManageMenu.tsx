@@ -347,7 +347,7 @@ export function SeriesManageMenu({
               </button>
             )}
 
-            {onManualMatch && (
+            {onManualMatch && bookCount > 0 && (
               <button
                 type="button"
                 role="menuitem"

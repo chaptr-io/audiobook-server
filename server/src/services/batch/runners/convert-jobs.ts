@@ -11,6 +11,12 @@ import {
 } from '../../audio-converter';
 import type { BookHistoryActor } from '../../book-history';
 import type { BatchConvertTelemetry, BatchJobState } from '../../events';
+import {
+  buildItemDetails,
+  formatBatchBytes,
+  formatBatchDuration,
+  formatBatchSizeDelta,
+} from '../result-details';
 import type { BatchJobHost } from './host';
 
 export interface BatchConvertPerBookOverride {
@@ -26,16 +32,6 @@ export interface BatchConvertJobOptions {
   sourceVersionId?: string;
   originalHandling?: ConvertOriginalHandling;
   actor?: BookHistoryActor;
-}
-
-function formatByteSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  const mb = kb / 1024;
-  if (mb < 1024) return `${mb.toFixed(1)} MB`;
-  return `${(mb / 1024).toFixed(2)} GB`;
 }
 
 function formatConvertStageLabel(progress: ConvertBookProgress): string {
@@ -88,8 +84,8 @@ function formatConvertResultMessage(result: {
       : `AAC ${result.bitrate}`;
   const sizePart =
     result.originalBytes > 0
-      ? `${formatByteSize(result.originalBytes)} → ${formatByteSize(result.convertedBytes)}`
-      : formatByteSize(result.convertedBytes);
+      ? `${formatBatchBytes(result.originalBytes)} → ${formatBatchBytes(result.convertedBytes)}`
+      : formatBatchBytes(result.convertedBytes);
   if (result.originalBytes > 0) {
     const deltaPct = Math.round(
       ((result.convertedBytes - result.originalBytes) / result.originalBytes) * 100
@@ -206,11 +202,63 @@ export function startBatchConvertJob(
             if (!result.isStreamCopy) allStreamCopy = false;
             job.succeededCount++;
             job.completedBooks++;
+            const profileLabel = result.isStreamCopy
+              ? 'M4B · Stream copy'
+              : result.format === 'opus'
+                ? `M4B · Opus ${result.bitrate}${result.mono ? ' mono' : ''}`
+                : `M4B · AAC ${result.bitrate}`;
+            const sizeDelta =
+              result.originalBytes > 0
+                ? formatBatchSizeDelta(result.originalBytes, result.convertedBytes)
+                : null;
+            const convertDetails = buildItemDetails([
+              { label: 'Profile', value: profileLabel },
+              {
+                label: 'Size',
+                value:
+                  result.originalBytes > 0
+                    ? `${formatBatchBytes(result.originalBytes)} → ${formatBatchBytes(result.convertedBytes)}`
+                    : formatBatchBytes(result.convertedBytes),
+                mono: true,
+              },
+              sizeDelta && {
+                label: 'Size change',
+                value: sizeDelta.deltaText,
+                mono: true,
+                tone: sizeDelta.tone,
+              },
+              result.originalTrackCount > 0 && {
+                label: 'Source',
+                value:
+                  result.originalTrackCount > 1
+                    ? `${result.originalTrackCount} tracks → 1 file`
+                    : '1 track',
+              },
+              result.chapterCount > 0 && {
+                label: 'Chapters',
+                value: String(result.chapterCount),
+              },
+              result.totalDurationSec > 0 && {
+                label: 'Duration',
+                value: formatBatchDuration(result.totalDurationSec),
+              },
+              {
+                label: 'Original',
+                value: result.originalHandling === 'recycle' ? 'Moved to Recycle Bin' : 'Kept',
+              },
+              result.outputRelativePath && {
+                label: 'Output',
+                value: result.outputRelativePath,
+                mono: true,
+                fullWidth: true,
+              },
+            ]);
             job.results.push({
               bookId: book.id,
               title: book.title,
               status: 'succeeded',
               message: formatConvertResultMessage(result),
+              ...(convertDetails ? { details: convertDetails } : {}),
             });
             itemSummaries.push({
               bookId: book.id,
@@ -228,11 +276,27 @@ export function startBatchConvertJob(
             const message = err instanceof Error ? err.message : String(err);
             job.failedCount++;
             job.completedBooks++;
+            const bookOverride = options.perBookOptions?.[book.id];
+            const targetBitrate = bookOverride?.bitrate ?? options.bitrate;
+            const targetMono = bookOverride?.mono ?? options.mono;
+            const targetProfile =
+              options.format === 'opus'
+                ? `M4B · Opus ${targetBitrate}${targetMono ? ' mono' : ''}`
+                : `M4B · AAC ${targetBitrate}`;
+            const failDetails = buildItemDetails([
+              { label: 'Target', value: targetProfile },
+              {
+                label: 'Original',
+                value:
+                  options.originalHandling === 'recycle' ? 'Recycle original' : 'Keep original',
+              },
+            ]);
             job.results.push({
               bookId: book.id,
               title: book.title,
               status: 'failed',
               message,
+              ...(failDetails ? { details: failDetails } : {}),
             });
             itemSummaries.push({
               bookId: book.id,

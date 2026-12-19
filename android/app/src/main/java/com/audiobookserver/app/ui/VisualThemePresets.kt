@@ -2068,11 +2068,22 @@ object VisualThemes {
         }.getOrNull() ?: return VisualThemeStyle()
         val borders = when (payload.borders.trim().lowercase()) {
             "default", "subtle", "minimal", "none" -> payload.borders.trim().lowercase()
-            else -> "default"
+            else -> "subtle"
+        }
+        val defaultBorderStrength = when (borders) {
+            "none" -> 0
+            "subtle" -> 50
+            else -> 100
         }
         val shadows = when (payload.shadows.trim().lowercase()) {
             "none", "subtle", "default", "dramatic" -> payload.shadows.trim().lowercase()
-            else -> "default"
+            else -> "subtle"
+        }
+        val defaultShadowStrength = when (shadows) {
+            "none" -> 0
+            "subtle" -> 45
+            "dramatic" -> 165
+            else -> 100
         }
         val radius = when (payload.radius.trim().lowercase()) {
             "sharp", "default", "rounded" -> payload.radius.trim().lowercase()
@@ -2121,9 +2132,9 @@ object VisualThemes {
             }
         return VisualThemeStyle(
             borders = borders,
-            borderStrength = payload.borderStrength.coerceIn(0, 150),
+            borderStrength = (payload.borderStrength ?: defaultBorderStrength).coerceIn(0, 150),
             shadows = shadows,
-            shadowStrength = payload.shadowStrength.coerceIn(0, 200),
+            shadowStrength = (payload.shadowStrength ?: defaultShadowStrength).coerceIn(0, 200),
             shadowTint = shadowTint,
             radius = radius,
             ambientGlow = payload.ambientGlow.coerceIn(0, 150),

@@ -10,11 +10,16 @@ import {
   narrators,
   progress,
   series,
+  trackedBooks,
   unmonitoredMissingBooks,
 } from '../db/schema';
 import { computeWeakEtag, isNotModified } from '../lib/etag';
 import { naturalCompare } from '../lib/natural-sort';
-import { buildAccessibleBooksConditions, getAccessScopeEtagKey } from '../lib/permissions';
+import {
+  buildAccessibleBooksConditions,
+  canAccessTrackedSeries,
+  getAccessScopeEtagKey,
+} from '../lib/permissions';
 import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import { buildBookCoverUrl, serializeBookSummary } from '../lib/serializers';
 import { createAuthMiddleware } from '../middleware/auth';
@@ -66,6 +71,7 @@ const SearchMissingBookItemSchema = z.object({
   authorId: z.string().uuid().nullable(),
   authorName: z.string().nullable(),
   libraryId: z.string().uuid().nullable(),
+  trackedBookId: z.string().uuid().nullable().optional(),
   isUpcoming: z.boolean(),
 });
 
@@ -244,6 +250,13 @@ export function createSearchRoutes(deps: AppDependencies) {
       })
       .from(unmonitoredMissingBooks)
       .get();
+    const trackedBooksStamp = deps.db
+      .select({
+        count: sql<number>`count(*)`,
+        maxUpdatedAt: sql<string>`coalesce(max(${trackedBooks.updatedAt}), '')`,
+      })
+      .from(trackedBooks)
+      .get();
     const progressStamp = deps.db
       .select({
         count: sql<number>`count(*)`,
@@ -272,6 +285,8 @@ export function createSearchRoutes(deps: AppDependencies) {
       narratorStamp?.maxUpdatedAt ?? '',
       unmonitoredStamp?.count ?? 0,
       unmonitoredStamp?.maxCreatedAt ?? '',
+      trackedBooksStamp?.count ?? 0,
+      trackedBooksStamp?.maxUpdatedAt ?? '',
       progressStamp?.count ?? 0,
       progressStamp?.maxUpdatedAt ?? '',
     ]);
@@ -424,11 +439,17 @@ export function createSearchRoutes(deps: AppDependencies) {
     }
 
     const allSeriesRows = deps.db.select().from(series).orderBy(asc(series.nameLower)).all();
+    const accessibleTrackedSeriesIds = new Set<string>();
+    for (const s of allSeriesRows) {
+      if (s.tracked && canAccessTrackedSeries(auth, s.trackedLibraryId, libraryId)) {
+        accessibleTrackedSeriesIds.add(s.id);
+      }
+    }
     const matchedSeriesRaw: Array<{ row: typeof series.$inferSelect; score: number }> = [];
     for (const s of allSeriesRows) {
-      if (!seriesBooksMap.has(s.id)) continue;
+      if (!seriesBooksMap.has(s.id) && !accessibleTrackedSeriesIds.has(s.id)) continue;
       const name = normalize(s.name);
-      const extra = seriesExtraText.get(s.id) ?? '';
+      const extra = seriesExtraText.get(s.id) ?? normalize(s.trackedAuthorHint);
       const haystack = `${name} ${extra}`;
       if (!matchesAllTokens(haystack, tokens)) continue;
       const score =
@@ -479,6 +500,9 @@ export function createSearchRoutes(deps: AppDependencies) {
         audibleCheckedRegion: s.audibleCheckedRegion ?? null,
         audibleMissingBooks: null,
         ignoreMissingReleased: Boolean(s.ignoreMissingReleased),
+        tracked: Boolean(s.tracked),
+        trackedLibraryId: s.trackedLibraryId ?? null,
+        trackedAuthorHint: s.trackedAuthorHint ?? null,
         createdAt: s.createdAt,
         updatedAt: s.updatedAt,
         bookCount: entries.length,
@@ -497,7 +521,7 @@ export function createSearchRoutes(deps: AppDependencies) {
           durationSec: e.book.durationSec,
           isFinished: seriesProgressMap.get(e.book.id)?.isFinished ?? false,
         })),
-        libraryId: libraryId ?? seriesLibraryIdMap.get(s.id) ?? null,
+        libraryId: libraryId ?? seriesLibraryIdMap.get(s.id) ?? s.trackedLibraryId ?? null,
       };
     });
 
@@ -657,14 +681,14 @@ export function createSearchRoutes(deps: AppDependencies) {
       { id: string; name: string; ignoreMissingReleased: boolean; libraryId: string | null }
     >();
     for (const s of allSeriesRows) {
-      if (!seriesBooksMap.has(s.id)) continue;
+      if (!seriesBooksMap.has(s.id) && !accessibleTrackedSeriesIds.has(s.id)) continue;
       const key = normalize(s.name);
       if (key && !seriesByName.has(key)) {
         seriesByName.set(key, {
           id: s.id,
           name: s.name,
           ignoreMissingReleased: Boolean(s.ignoreMissingReleased),
-          libraryId: libraryId ?? seriesLibraryIdMap.get(s.id) ?? null,
+          libraryId: libraryId ?? seriesLibraryIdMap.get(s.id) ?? s.trackedLibraryId ?? null,
         });
       }
     }
@@ -677,11 +701,13 @@ export function createSearchRoutes(deps: AppDependencies) {
       authorId: string | null;
       authorName: string | null;
       libraryId: string | null;
+      trackedBookId?: string | null;
       isUpcoming: boolean;
       score: number;
     };
 
     const seenAsins = new Set<string>();
+    const seenTitleAuthor = new Set<string>();
     const matchedUpcoming: MissingMatchEntry[] = [];
     const matchedMissing: MissingMatchEntry[] = [];
 
@@ -693,6 +719,7 @@ export function createSearchRoutes(deps: AppDependencies) {
         authorId: string | null;
         authorName: string | null;
         libraryId: string | null;
+        trackedBookId?: string | null;
         fallbackKeyPrefix: string;
       }
     ) => {
@@ -713,6 +740,8 @@ export function createSearchRoutes(deps: AppDependencies) {
       const authorNorm = normalize(
         bookAuthorsList.length > 0 ? bookAuthorsList.join(', ') : meta.authorName
       );
+      const taKey = `${titleNorm}|${authorNorm}`;
+      if (taKey !== '|' && seenTitleAuthor.has(taKey)) return;
       const narratorNorm = bookNarratorsList.map(normalize).join(' ');
       const seriesNorm = normalize(meta.seriesName);
       const asinNorm = asinKey ?? '';
@@ -722,6 +751,7 @@ export function createSearchRoutes(deps: AppDependencies) {
       if (!matchesAllTokens(haystack, tokens)) return;
 
       if (asinKey) seenAsins.add(asinKey);
+      if (taKey !== '|') seenTitleAuthor.add(taKey);
 
       const score =
         Math.max(
@@ -759,6 +789,7 @@ export function createSearchRoutes(deps: AppDependencies) {
         authorId: meta.authorId,
         authorName: meta.authorName ?? bookAuthorsList[0] ?? null,
         libraryId: meta.libraryId,
+        trackedBookId: meta.trackedBookId ?? null,
         isUpcoming,
         score,
       };
@@ -771,7 +802,13 @@ export function createSearchRoutes(deps: AppDependencies) {
     };
 
     for (const s of allSeriesRows) {
-      if (!seriesBooksMap.has(s.id) || s.ignoreMissingReleased || !s.audibleMissingJson) continue;
+      if (
+        (!seriesBooksMap.has(s.id) && !accessibleTrackedSeriesIds.has(s.id)) ||
+        s.ignoreMissingReleased ||
+        !s.audibleMissingJson
+      ) {
+        continue;
+      }
       const missingList = parseAudibleMissingJson(s.audibleMissingJson);
       for (const b of missingList) {
         considerMissingBook(b, {
@@ -779,7 +816,7 @@ export function createSearchRoutes(deps: AppDependencies) {
           seriesName: s.name,
           authorId: null,
           authorName: null,
-          libraryId: libraryId ?? seriesLibraryIdMap.get(s.id) ?? null,
+          libraryId: libraryId ?? seriesLibraryIdMap.get(s.id) ?? s.trackedLibraryId ?? null,
           fallbackKeyPrefix: `search-missing-series-${s.id}`,
         });
       }
@@ -800,6 +837,54 @@ export function createSearchRoutes(deps: AppDependencies) {
           fallbackKeyPrefix: `search-missing-author-${a.id}`,
         });
       }
+    }
+
+    // Tracked standalone & single series books
+    const allTrackedBookRows = deps.db.select().from(trackedBooks).all();
+    for (const tb of allTrackedBookRows) {
+      if (!canAccessTrackedSeries(auth, tb.libraryId, libraryId)) continue;
+      let tbAuthors: string[] = [];
+      let tbNarrators: string[] = [];
+      try {
+        const parsedA = JSON.parse(tb.authorsJson);
+        if (Array.isArray(parsedA))
+          tbAuthors = parsedA.filter((x): x is string => typeof x === 'string');
+      } catch {
+        // ignore
+      }
+      try {
+        const parsedN = JSON.parse(tb.narratorsJson);
+        if (Array.isArray(parsedN))
+          tbNarrators = parsedN.filter((x): x is string => typeof x === 'string');
+      } catch {
+        // ignore
+      }
+      const matchedSeries = tb.seriesName ? seriesByName.get(normalize(tb.seriesName)) : undefined;
+      considerMissingBook(
+        {
+          asin: tb.asin,
+          title: tb.title,
+          subtitle: tb.subtitle,
+          authors: tbAuthors,
+          narrators: tbNarrators,
+          sequence: tb.seriesSequence,
+          seriesName: tb.seriesName,
+          coverUrl: tb.coverUrl,
+          publishedDate: tb.publishedDate,
+          durationSec: tb.durationSec,
+          audibleUrl: tb.audibleUrl,
+          region: tb.region,
+        },
+        {
+          seriesId: matchedSeries?.id ?? null,
+          seriesName: matchedSeries?.name ?? tb.seriesName ?? null,
+          authorId: null,
+          authorName: tbAuthors[0] ?? null,
+          libraryId: tb.libraryId ?? libraryId ?? null,
+          trackedBookId: tb.id,
+          fallbackKeyPrefix: `search-tracked-book-${tb.id}`,
+        }
+      );
     }
 
     matchedUpcoming.sort((a, b) => {

@@ -16,6 +16,7 @@ import type {
   PlaybackPositionHistoryReason,
   PlayerPreferences,
   Progress,
+  SearchLinkLayoutItem,
   ShakeIntensity,
   SingleTonePreset,
   TonePreset,
@@ -98,6 +99,7 @@ export interface PlayerStateContextValue {
   appearanceSyncMode: AppearanceSyncMode;
   remotePreferencesSnapshot: PlayerPreferences | null;
   customSearchLinks: CustomSearchLink[];
+  searchLinksLayout: SearchLinkLayoutItem[] | null;
   searchAllLibraries: boolean;
   homeLayout: HomeSectionItem[] | null;
   bookmarks: Bookmark[];

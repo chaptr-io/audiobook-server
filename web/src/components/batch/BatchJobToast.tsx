@@ -466,6 +466,7 @@ export function BatchJobToast({
                 onCancelScan={onCancelScan}
                 onRetryScan={onRetryScan}
                 onDismissScan={onDismissScan}
+                onNavigate={onCloseTray}
               />
             );
           }
@@ -550,7 +551,7 @@ export function BatchJobToast({
           )}
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain px-2 pt-2 pb-3">
+      <div className="thin-scrollbar scroll-fade-y min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-2 pt-2 pb-3">
         {cards}
       </div>
     </div>

@@ -61,6 +61,14 @@ export type InboxSuggestionMatchType =
   | 'genre'
   | 'default';
 
+export type DiscoverySuggestionMatchType = 'rule' | 'series' | 'author' | 'genre';
+
+export interface DiscoveryLibrarySuggestion {
+  libraryId: string;
+  reason: string;
+  matchType: DiscoverySuggestionMatchType;
+}
+
 export interface InboxLibrarySuggestion {
   libraryId: string;
   folderId: string;
@@ -190,6 +198,7 @@ export interface LibraryLookupContext {
   foldersByLibraryId: Map<string, LibraryFolder[]>;
   activeBookCountByLibId: Map<string, number>;
   seriesCountsByNorm: Map<string, Map<string, { displayName: string; count: number }>>;
+  trackedSeriesLibraryByNorm: Map<string, { libraryId: string; displayName: string }>;
   authorCountsByNorm: Map<string, Map<string, { displayName: string; count: number }>>;
   genreCountsByNorm: Map<string, Map<string, { displayName: string; count: number }>>;
 }

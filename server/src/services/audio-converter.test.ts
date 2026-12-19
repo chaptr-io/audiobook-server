@@ -788,6 +788,14 @@ describe('audio-converter helpers', () => {
         .all();
       expect(newTracks).toHaveLength(1);
       expect(newTracks[0]!.filename).toBe('Columbus Day.m4b');
+
+      const expectedMtimeMs = Math.trunc(statSync(join(dir, result.outputRelativePath)).mtimeMs);
+      expect(newTracks[0]!.mtimeMs).toBe(expectedMtimeMs);
+      const updatedBook = conn.db.select().from(books).where(eq(books.id, 'book-1')).get();
+      expect(updatedBook?.fileMetadataJson).toBeTruthy();
+      expect((JSON.parse(updatedBook!.fileMetadataJson!) as { mtimeMs: number }).mtimeMs).toBe(
+        expectedMtimeMs
+      );
     } finally {
       conn.close();
       rmSync(dir, { recursive: true, force: true });

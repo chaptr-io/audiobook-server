@@ -7,6 +7,7 @@ import type {
   UserStatsResponse,
 } from '../types/api';
 import { isBookFinished, isBookInProgress, isBookUnread } from './progress';
+import { clearCachedFullLibrarySnapshots } from './library-snapshot-idb';
 import type { ReleaseWindowApiResponse } from './release-window';
 import { getBookLastPlayedKey } from './sort';
 import type { UpNextSeriesBook } from './up-next';
@@ -457,6 +458,7 @@ export function writeCachedBrowseLists(
 }
 
 export function clearHomeCaches(): void {
+  void clearCachedFullLibrarySnapshots();
   if (typeof localStorage === 'undefined') return;
   try {
     const keysToRemove: string[] = [];

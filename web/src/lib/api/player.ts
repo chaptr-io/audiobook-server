@@ -11,6 +11,7 @@ import type {
   PlaybackPositionHistoryReason,
   PlayerPreferences,
   Progress,
+  SearchLinkLayoutItem,
   ServerYearInReview,
   StatsInsightsResponse,
   StatsRange,
@@ -137,6 +138,7 @@ export const playerApi = {
     eqPreset?: EqPreset;
     eqBands?: number[];
     customSearchLinks?: CustomSearchLink[];
+    searchLinksLayout?: SearchLinkLayoutItem[] | null;
     searchAllLibraries?: boolean;
     dailyGoalMinutes?: number;
     annualBooksGoal?: number;
