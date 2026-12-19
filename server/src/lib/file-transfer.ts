@@ -381,3 +381,27 @@ export async function copyPathRecursiveWithProgress(
     throw err;
   }
 }
+
+/**
+ * Moves a file safely across filesystems (rename with copy+unlink fallback).
+ */
+export async function moveFileSafe(src: string, dest: string): Promise<void> {
+  const { copyFile, mkdir, rename, unlink } = await import('node:fs/promises');
+  await mkdir(dirname(dest), { recursive: true });
+  try {
+    await rename(src, dest);
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
+      try {
+        await copyFile(src, dest);
+      } catch (copyErr) {
+        await unlink(dest).catch(() => {});
+        throw copyErr;
+      }
+      await unlink(src);
+    } else {
+      throw err;
+    }
+  }
+}

@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
-import { copyFile, mkdir, rename, unlink } from 'node:fs/promises';
-import { basename, dirname, extname, posix, relative, resolve, sep } from 'node:path';
+import { basename, extname, posix, relative, resolve, sep } from 'node:path';
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
@@ -109,28 +108,8 @@ export function getPrimaryBookDir(
   return { absDir, relDir, isStandalone };
 }
 
-/**
- * Moves a file safely across filesystems (rename with copy+unlink fallback).
- */
-export async function moveFileSafe(src: string, dest: string): Promise<void> {
-  await mkdir(dirname(dest), { recursive: true });
-  try {
-    await rename(src, dest);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
-      try {
-        await copyFile(src, dest);
-      } catch (copyErr) {
-        await unlink(dest).catch(() => {});
-        throw copyErr;
-      }
-      await unlink(src);
-    } else {
-      throw err;
-    }
-  }
-}
+import { moveFileSafe } from '../lib/file-transfer';
+export { moveFileSafe };
 
 export function inferVersionFormat(filenames: string[]): string {
   const exts = new Set(

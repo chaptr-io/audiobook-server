@@ -432,12 +432,11 @@ class BookDownloadManager(
             }
 
             if (detail.coverUrl != null) {
-                runCatching {
+                suspendRunCatching {
                     val coverBytes = apiClient.fetchCoverBytes(detail.id, 512)
                     if (coverBytes != null && coverBytes.isNotEmpty() && activeServerIdProvider() == serverIdAtStart) {
                         val coverFile = downloadStore.coverFileFor(detail.id)
-                        coverFile.parentFile?.mkdirs()
-                        coverFile.writeBytes(coverBytes)
+                        FileAtomics.writeBytesAtomically(coverFile, coverBytes)
                     }
                 }
             }

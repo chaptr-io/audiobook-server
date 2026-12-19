@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.24',
+    date: '2026-12-19',
+    title: 'Wave 3 atomic file writes and cross-stack deduplication',
+    changes: [
+      'Add shared FileAtomics helper and use atomic writes for downloaded book covers',
+      'Prevent CancellationException swallowing during download cover fetch',
+    ],
+  },
+  {
     version: '1.15.23',
     date: '2026-12-19',
     title: 'Wave 1 audit fixes and Kotlin cleanup',

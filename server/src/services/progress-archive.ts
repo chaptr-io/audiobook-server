@@ -47,14 +47,7 @@ export function durationsMatch(a: number, b: number): boolean {
   return Math.abs(a - b) <= tolerance;
 }
 
-function chunkArray<T>(items: T[], size: number): T[][] {
-  if (items.length <= size) return [items];
-  const chunks: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    chunks.push(items.slice(i, i + size));
-  }
-  return chunks;
-}
+import { chunkArray } from '../lib/sql-chunks';
 
 /**
  * Snapshots all per-user progress and bookmarks for the given book IDs into

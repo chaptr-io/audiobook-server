@@ -134,7 +134,7 @@ describe('getDeleteDownloadModalCopy', () => {
     expect(copy.title).toBe('Delete Download');
     expect(copy.confirmLabel).toBe('Delete');
     expect(copy.description).toContain('Death World');
-    expect(copy.description).toContain('379 MB');
+    expect(copy.description).toContain('379.0 MB');
     expect(copy.description).toContain('stream it from the server');
     expect(copy.warning).toBeNull();
   });

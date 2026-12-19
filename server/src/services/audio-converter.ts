@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { copyFile, mkdir, rename, unlink } from 'node:fs/promises';
+import { rename, unlink } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
-import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, extname, join, posix, relative, resolve, sep } from 'node:path';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { escapeFfmetadataValue } from '../lib/chapters';
+import { moveFileSafe } from '../lib/file-transfer';
 import type { AppDatabase } from '../db';
 import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
 import { getMimeTypeForExt } from '../lib/audio-formats';
@@ -659,26 +660,6 @@ function sanitizeOutputStem(name: string): string {
 function toPosixRelative(rootDir: string, absPath: string): string {
   const rel = relative(rootDir, absPath);
   return sep === '/' ? rel : rel.split(sep).join(posix.sep);
-}
-
-async function moveFileSafe(src: string, dest: string): Promise<void> {
-  await mkdir(dirname(dest), { recursive: true });
-  try {
-    await rename(src, dest);
-  } catch (err: unknown) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
-      try {
-        await copyFile(src, dest);
-      } catch (copyErr) {
-        await unlink(dest).catch(() => {});
-        throw copyErr;
-      }
-      await unlink(src);
-    } else {
-      throw err;
-    }
-  }
 }
 
 const DEFAULT_FFMPEG_CONVERT_TIMEOUT_MS = 4 * 60 * 60 * 1000; // 4 hours
