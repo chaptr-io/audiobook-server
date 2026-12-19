@@ -154,4 +154,34 @@ describe('light-mode CSS semantic tokens and theme regression guards', () => {
     const downloadChip = readWebSrc('components/player/controls/PlayerDownloadChip.tsx');
     expect(downloadChip).toContain('popover="manual"');
   });
+
+  test('interactive header glass controls isolate and promote GPU layers without trapping fixed descendants on div wrappers', () => {
+    const css = readWebSrc('index.css');
+    const neutralStart = css.indexOf(
+      '/* Apple Liquid Glass controls inside top header, sticky toolbars, and player controls */'
+    );
+    const neutralEnd = css.indexOf(
+      '/* Matching Apple Liquid Glass refraction & specular rim for translucent accent-tinted header/player buttons */',
+      neutralStart
+    );
+    const accentEnd = css.indexOf(
+      '/* App-wide Material 3 Expressive Filled Button defaults for solid primary & semantic CTAs (all chrome styles) */',
+      neutralEnd
+    );
+    expect(neutralStart).toBeGreaterThan(-1);
+    expect(neutralEnd).toBeGreaterThan(neutralStart);
+    expect(accentEnd).toBeGreaterThan(neutralEnd);
+
+    const neutralSection = css.slice(neutralStart, neutralEnd);
+    const accentSection = css.slice(neutralEnd, accentEnd);
+
+    expect(neutralSection).toContain('isolation: isolate;');
+    expect(neutralSection).toContain(':is(button, a, input, textarea, select):where(');
+    expect(neutralSection).toContain('transform: translateZ(0);');
+    expect(neutralSection).toContain('backface-visibility: hidden;');
+
+    expect(accentSection).toContain('isolation: isolate;');
+    expect(accentSection).toContain('transform: translateZ(0);');
+    expect(accentSection).toContain('backface-visibility: hidden;');
+  });
 });

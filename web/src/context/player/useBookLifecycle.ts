@@ -1,6 +1,7 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react';
 import { api } from '../../lib/api';
 import type { BookmarkReturnPosition } from '../../lib/bookmark-return';
+import { remapProgressToTracks, resolveProgressForTracks } from '../../lib/chapters';
 import { fetchServerBookWithTimeout, resolvePlaybackBookDetail } from '../../lib/download-sync';
 import { findActiveChapter } from '../../lib/format';
 import {
@@ -40,17 +41,23 @@ function resolveNativePlaybackTarget(
   let trackIndex = 0;
   let startSec = 0;
   if (options.trackId) {
-    const idx = targetBook.tracks.findIndex((t) => t.id === options.trackId);
-    if (idx !== -1) trackIndex = idx;
-    startSec = options.positionSec ?? 0;
+    const resolved = resolveProgressForTracks(
+      targetBook.tracks,
+      { trackId: options.trackId, positionSec: options.positionSec ?? 0 },
+      targetBook.durationSec
+    );
+    trackIndex = resolved.trackIndex;
+    startSec = resolved.positionSec;
   } else if (options.positionSec !== undefined) {
     startSec = options.positionSec;
   } else if (targetBook.progress && !targetBook.progress.isFinished) {
-    if (targetBook.progress.trackId) {
-      const idx = targetBook.tracks.findIndex((t) => t.id === targetBook.progress!.trackId);
-      if (idx !== -1) trackIndex = idx;
-    }
-    startSec = targetBook.progress.positionSec ?? 0;
+    const resolved = resolveProgressForTracks(
+      targetBook.tracks,
+      targetBook.progress,
+      targetBook.durationSec
+    );
+    trackIndex = resolved.trackIndex;
+    startSec = resolved.positionSec;
   }
   const targetTrack = targetBook.tracks[trackIndex] ?? targetBook.tracks[0];
   return {
@@ -371,9 +378,13 @@ export function useBookLifecycle({
       let startSec = 0;
 
       if (options.trackId) {
-        const idx = freshBook.tracks.findIndex((t) => t.id === options.trackId);
-        if (idx !== -1) targetTrackIndex = idx;
-        startSec = options.positionSec ?? 0;
+        const resolved = resolveProgressForTracks(
+          freshBook.tracks,
+          { trackId: options.trackId, positionSec: options.positionSec ?? 0 },
+          freshBook.durationSec
+        );
+        targetTrackIndex = resolved.trackIndex;
+        startSec = resolved.positionSec;
         hasUnsyncedLocalChangeRef.current = true;
         lastLocalProgressMsRef.current = Date.now();
       } else if (options.positionSec !== undefined) {
@@ -381,11 +392,13 @@ export function useBookLifecycle({
         hasUnsyncedLocalChangeRef.current = true;
         lastLocalProgressMsRef.current = Date.now();
       } else if (freshBook.progress && !freshBook.progress.isFinished) {
-        if (freshBook.progress.trackId) {
-          const idx = freshBook.tracks.findIndex((t) => t.id === freshBook.progress!.trackId);
-          if (idx !== -1) targetTrackIndex = idx;
-        }
-        startSec = freshBook.progress.positionSec ?? 0;
+        const resolved = resolveProgressForTracks(
+          freshBook.tracks,
+          freshBook.progress,
+          freshBook.durationSec
+        );
+        targetTrackIndex = resolved.trackIndex;
+        startSec = resolved.positionSec;
         hasUnsyncedLocalChangeRef.current = false;
         const effMs = Date.parse(
           freshBook.progress.clientUpdatedAt || freshBook.progress.serverUpdatedAt
@@ -718,10 +731,14 @@ export function useBookLifecycle({
       const activeBook = bookRef.current;
       if (!activeBook || activeBook.id !== remote.bookId) return;
 
-      // Update stored progress metadata on active book
-      setBook((prev) => (prev && prev.id === remote.bookId ? { ...prev, progress: remote } : prev));
+      // Update stored progress metadata on active book (remapped to activeBook.tracks if cross-version)
+      const mappedRemote =
+        remapProgressToTracks(activeBook.tracks, remote, activeBook.durationSec) ?? remote;
+      setBook((prev) =>
+        prev && prev.id === remote.bookId ? { ...prev, progress: mappedRemote } : prev
+      );
       if (bookRef.current?.id === remote.bookId) {
-        bookRef.current = { ...bookRef.current, progress: remote };
+        bookRef.current = { ...bookRef.current, progress: mappedRemote };
       }
 
       const remoteMs = Date.parse(remote.clientUpdatedAt || remote.serverUpdatedAt);
@@ -738,12 +755,13 @@ export function useBookLifecycle({
           clearPlayerWithoutSync();
           return;
         }
-        let nextIdx = trackIndexRef.current;
-        if (remote.trackId) {
-          const idx = activeBook.tracks.findIndex((t) => t.id === remote.trackId);
-          if (idx !== -1) nextIdx = idx;
-        }
-        const nextPos = Math.max(0, remote.positionSec);
+        const resolved = resolveProgressForTracks(
+          activeBook.tracks,
+          mappedRemote,
+          activeBook.durationSec
+        );
+        const nextIdx = resolved.trackIndex;
+        const nextPos = Math.max(0, resolved.positionSec);
         trackIndexRef.current = nextIdx;
         setCurrentTrackIndex(nextIdx);
         currentTimeRef.current = nextPos;
@@ -777,29 +795,32 @@ export function useBookLifecycle({
         return;
       }
 
-      if (remote.trackId) {
-        const idx = activeBook.tracks.findIndex((t) => t.id === remote.trackId);
-        if (idx !== -1 && idx !== trackIndexRef.current) {
-          void loadTrackIntoAudio(activeBook, idx, remote.positionSec, false);
-          return;
-        }
+      const resolved = resolveProgressForTracks(
+        activeBook.tracks,
+        mappedRemote,
+        activeBook.durationSec
+      );
+      if (resolved.trackIndex !== trackIndexRef.current) {
+        void loadTrackIntoAudio(activeBook, resolved.trackIndex, resolved.positionSec, false);
+        return;
       }
 
+      const targetPos = resolved.positionSec;
       const effectivePos =
         pendingSeekRef.current ??
         (audio.readyState >= 1 && !audio.error ? audio.currentTime : currentTimeRef.current);
-      if (Math.abs(effectivePos - remote.positionSec) > 2 || audio.readyState < 1 || audio.error) {
+      if (Math.abs(effectivePos - targetPos) > 2 || audio.readyState < 1 || audio.error) {
         if (audio.readyState < 1 || audio.error) {
-          pendingSeekRef.current = remote.positionSec;
+          pendingSeekRef.current = targetPos;
         } else {
           if (pendingSeekRef.current !== null) {
-            pendingSeekRef.current = remote.positionSec;
+            pendingSeekRef.current = targetPos;
           }
-          audio.currentTime = remote.positionSec;
+          audio.currentTime = targetPos;
         }
-        currentTimeRef.current = remote.positionSec;
+        currentTimeRef.current = targetPos;
         timeGateRef.current!.clearPendingTime();
-        setCurrentTime(remote.positionSec);
+        setCurrentTime(targetPos);
       }
     },
     [clearPlayerWithoutSync, loadTrackIntoAudio]

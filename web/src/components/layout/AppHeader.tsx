@@ -235,7 +235,7 @@ export function AppHeader({
                     : `Android app v${nativeAppVersion} — view changelog`
               }
               aria-label={`Android app version ${nativeAppVersion}, view changelog`}
-              className={`relative hidden h-9 items-center gap-1.5 rounded-xl border px-2.5 font-mono text-xs font-medium transition sm:inline-flex ${
+              className={`relative hidden h-9 items-center gap-1.5 rounded-xl border px-2.5 font-mono text-xs font-medium transition-colors sm:inline-flex ${
                 pathname === '/changelog'
                   ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
                   : 'border-stone-800 bg-stone-900/90 text-stone-400 hover:border-amber-500/40 hover:text-amber-300'
@@ -259,7 +259,7 @@ export function AppHeader({
                   ? `Web app version ${WEB_APP_VERSION}, version ${latestWebVersion} available, view changelog`
                   : `Web app version ${WEB_APP_VERSION}, view changelog`
               }
-              className={`relative hidden h-9 items-center gap-1.5 rounded-xl border px-2.5 font-mono text-xs font-medium transition sm:inline-flex ${
+              className={`relative hidden h-9 items-center gap-1.5 rounded-xl border px-2.5 font-mono text-xs font-medium transition-colors sm:inline-flex ${
                 pathname === '/changelog'
                   ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
                   : 'border-stone-800 bg-stone-900/90 text-stone-400 hover:border-amber-500/40 hover:text-amber-300'
@@ -275,7 +275,7 @@ export function AppHeader({
             to="/themes"
             title="Themes"
             aria-label="Open Themes"
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
               pathname === '/themes'
                 ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
                 : 'border-stone-800 bg-stone-900/90 text-stone-300 hover:border-amber-500/40 hover:text-amber-300 sm:text-stone-400'

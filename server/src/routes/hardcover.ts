@@ -216,6 +216,7 @@ const getBookStatusRoute = createRoute({
         'application/json': {
           schema: z.object({
             enabled: z.boolean(),
+            minProgressPercent: z.number().optional(),
             mapping: HardcoverBookMappingSchema.nullable(),
           }),
         },
@@ -431,7 +432,14 @@ export function createHardcoverRoutes(deps: AppDependencies) {
     }
     const settings = deps.hardcoverSync?.getSettings(auth.userId);
     const mapping = deps.hardcoverSync?.getBookMapping(auth.userId, bookId) ?? null;
-    return c.json({ enabled: Boolean(settings?.enabled && settings?.hasToken), mapping }, 200);
+    return c.json(
+      {
+        enabled: Boolean(settings?.enabled && settings?.hasToken),
+        minProgressPercent: settings?.minProgressPercent ?? 5,
+        mapping,
+      },
+      200
+    );
   });
 
   router.openapi(putBookMatchRoute, async (c) => {

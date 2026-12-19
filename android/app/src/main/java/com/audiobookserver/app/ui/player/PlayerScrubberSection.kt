@@ -1,5 +1,8 @@
 package com.audiobookserver.app.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +40,7 @@ internal fun PlayerScrubberSection(
     displayedSec: Double,
     displayedRemaining: Double,
     scrubberLocked: Boolean,
+    isPlaying: Boolean = false,
     undoSeekPreviousOverallSec: Double?,
     bookmarkReturnOverallSec: Double?,
     onPreviewChange: (Float?) -> Unit,
@@ -105,6 +110,7 @@ internal fun PlayerScrubberSection(
             value = displayedSec.toFloat().coerceIn(0f, maxSec),
             max = maxSec,
             locked = scrubberLocked,
+            isPlaying = isPlaying,
             accentColor = theme.accent,
             trackColor = theme.border,
             thumbRingColor = theme.surface,
@@ -113,6 +119,19 @@ internal fun PlayerScrubberSection(
             chapterTickFractions = scrubber.chapterTickFractions,
             modifier = Modifier.weight(1f),
         )
+        val isSharp = theme.style.radius == "sharp"
+        val lockCorner by animateDpAsState(
+            targetValue = when {
+                isSharp -> 4.dp
+                scrubberLocked -> 8.dp
+                else -> 13.dp
+            },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "scrubberLockCorner",
+        )
         IconButton(
             onClick = onToggleScrubberLock,
             modifier = Modifier.size(32.dp),
@@ -120,7 +139,7 @@ internal fun PlayerScrubberSection(
             Box(
                 modifier = Modifier
                     .size(26.dp)
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(RoundedCornerShape(lockCorner))
                     .background(if (scrubberLocked) theme.accent.copy(alpha = 0.2f) else Color.Transparent),
                 contentAlignment = Alignment.Center,
             ) {

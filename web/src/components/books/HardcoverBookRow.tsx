@@ -17,6 +17,36 @@ import { HardcoverMatchModal } from './HardcoverMatchModal';
 
 const HARDCOVER_ENABLED_STORAGE_PREFIX = 'audiobook:hardcover-enabled:';
 const lastKnownHardcoverEnabledByUser = new Map<string, boolean>();
+export const DEFAULT_HARDCOVER_MIN_PROGRESS_PERCENT = 5;
+
+export interface HardcoverRowVisibilityInput {
+  hasMapping: boolean;
+  isFinished: boolean;
+  overallPositionSec: number;
+  durationSec: number;
+  minProgressPercent?: number | null;
+}
+
+export function shouldShowHardcoverBookRow({
+  hasMapping,
+  isFinished,
+  overallPositionSec,
+  durationSec,
+  minProgressPercent,
+}: HardcoverRowVisibilityInput): boolean {
+  if (hasMapping || isFinished) return true;
+  const posSec = Math.max(0, Number.isFinite(overallPositionSec) ? overallPositionSec : 0);
+  if (posSec <= 0) return false;
+  const durSec = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0);
+  if (durSec <= 0) {
+    return posSec >= 60;
+  }
+  const threshold =
+    typeof minProgressPercent === 'number' && Number.isFinite(minProgressPercent)
+      ? Math.max(0, Math.min(100, minProgressPercent))
+      : DEFAULT_HARDCOVER_MIN_PROGRESS_PERCENT;
+  return (posSec / durSec) * 100 >= threshold;
+}
 
 function readKnownHardcoverEnabled(userCacheKey: string): boolean {
   const mem = lastKnownHardcoverEnabledByUser.get(userCacheKey);
@@ -70,6 +100,9 @@ interface HardcoverBookRowProps {
   bookTitle: string;
   bookAuthor: string | null;
   userId?: string | null;
+  isFinished?: boolean;
+  overallPositionSec?: number;
+  durationSec?: number;
   initialStatus?: BookHardcoverStatusResponse | null;
   loadingDetail?: boolean;
   onMappingChanged?: (mapping: HardcoverBookMapping | null) => void;
@@ -80,6 +113,9 @@ export function HardcoverBookRow({
   bookTitle,
   bookAuthor,
   userId,
+  isFinished = false,
+  overallPositionSec = 0,
+  durationSec = 0,
   initialStatus,
   loadingDetail = false,
   onMappingChanged,
@@ -88,6 +124,7 @@ export function HardcoverBookRow({
   const [localStatus, setLocalStatus] = useState<{
     bookId: string;
     enabled: boolean;
+    minProgressPercent?: number;
     mapping: HardcoverBookMapping | null;
   } | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -142,7 +179,12 @@ export function HardcoverBookRow({
       .then((res) => {
         if (!active) return;
         writeKnownHardcoverEnabled(userCacheKey, res.enabled);
-        setLocalStatus({ bookId, enabled: res.enabled, mapping: res.mapping });
+        setLocalStatus({
+          bookId,
+          enabled: res.enabled,
+          minProgressPercent: res.minProgressPercent,
+          mapping: res.mapping,
+        });
       })
       .catch(() => {
         if (!active) return;
@@ -157,13 +199,28 @@ export function HardcoverBookRow({
     localStatus?.bookId === bookId
       ? localStatus
       : initialStatus != null
-        ? { bookId, enabled: initialStatus.enabled, mapping: initialStatus.mapping }
+        ? {
+            bookId,
+            enabled: initialStatus.enabled,
+            minProgressPercent: initialStatus.minProgressPercent,
+            mapping: initialStatus.mapping,
+          }
         : null;
 
   const knownEnabled = readKnownHardcoverEnabled(userCacheKey);
 
   if (!resolvedStatus) {
-    if (!knownEnabled) return null;
+    if (
+      !knownEnabled ||
+      !shouldShowHardcoverBookRow({
+        hasMapping: false,
+        isFinished,
+        overallPositionSec,
+        durationSec,
+      })
+    ) {
+      return null;
+    }
     return (
       <>
         <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Hardcover</dt>
@@ -183,13 +240,30 @@ export function HardcoverBookRow({
 
   const mapping = resolvedStatus.mapping;
 
+  if (
+    !shouldShowHardcoverBookRow({
+      hasMapping: Boolean(mapping),
+      isFinished,
+      overallPositionSec,
+      durationSec,
+      minProgressPercent: resolvedStatus.minProgressPercent,
+    })
+  ) {
+    return null;
+  }
+
   const handleSyncNow = async () => {
     setSyncing(true);
     setFeedback(null);
     try {
       const res = await api.syncBookToHardcover(bookId);
       if (res.mapping) {
-        setLocalStatus({ bookId, enabled: true, mapping: res.mapping });
+        setLocalStatus({
+          bookId,
+          enabled: true,
+          minProgressPercent: resolvedStatus.minProgressPercent,
+          mapping: res.mapping,
+        });
         onMappingChanged?.(res.mapping);
       }
       setFeedback({
@@ -211,7 +285,12 @@ export function HardcoverBookRow({
     setFeedback(null);
     try {
       await api.unlinkBookHardcoverMatch(bookId);
-      setLocalStatus({ bookId, enabled: true, mapping: null });
+      setLocalStatus({
+        bookId,
+        enabled: true,
+        minProgressPercent: resolvedStatus.minProgressPercent,
+        mapping: null,
+      });
       onMappingChanged?.(null);
       setUnlinkModalOpen(false);
       setFeedback({ type: 'ok', text: 'Unlinked from Hardcover.' });
@@ -379,7 +458,12 @@ export function HardcoverBookRow({
         currentMapping={mapping}
         onClose={() => setMatchModalOpen(false)}
         onMatched={(updated, syncMessage) => {
-          setLocalStatus({ bookId, enabled: true, mapping: updated });
+          setLocalStatus({
+            bookId,
+            enabled: true,
+            minProgressPercent: resolvedStatus.minProgressPercent,
+            mapping: updated,
+          });
           onMappingChanged?.(updated);
           setFeedback({
             type: 'ok',

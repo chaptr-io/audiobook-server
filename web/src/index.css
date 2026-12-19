@@ -4715,6 +4715,24 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
     saturate(var(--header-glass-saturation, 180%))
     brightness(calc(var(--header-glass-brightness, 1.1) * var(--header-glass-brightness-scale, 1)))
     contrast(var(--header-glass-contrast, 100%));
+  isolation: isolate;
+}
+
+/* Promote interactive header glass controls onto dedicated GPU layers to prevent Chromium
+   partial-damage backdrop-filter seam/bleed artifacts when cards or sibling badges animate.
+   Scoped away from div wrappers so position: fixed descendants are never trapped. */
+html:not([data-chrome-style="classic"]):not([data-header-chrome])
+  [data-ambient-chrome="true"]
+  :is(button, a, input, textarea, select):where(
+    [class*="bg-stone-800"],
+    [class*="bg-stone-900"],
+    [class*="bg-stone-950"]
+  ):not(.theme-popover-shadow):not(.theme-popover-shadow *):not([role="menu"]):not(
+    [role="menu"] *
+  ):not([role="listbox"]):not([role="listbox"] *):not([role="dialog"]):not([role="dialog"] *) {
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 html:not([data-chrome-style="classic"]):not([data-header-chrome])
@@ -4810,6 +4828,10 @@ html:not([data-chrome-style="classic"]):not([data-header-chrome])
     saturate(var(--header-glass-saturation, 180%))
     brightness(calc(var(--header-glass-brightness, 1.1) * var(--header-glass-brightness-scale, 1)))
     contrast(var(--header-glass-contrast, 100%));
+  isolation: isolate;
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 /* App-wide Material 3 Expressive Filled Button defaults for solid primary & semantic CTAs (all chrome styles) */
@@ -5001,17 +5023,66 @@ html:not([data-radius="sharp"])
   border-radius: 0.75rem;
 }
 
-/* Shared M3E press shape-morph utility for tonal, outlined, and icon buttons */
+/* Shared M3E motion tokens & press shape-morph utility for tonal, outlined, and icon buttons */
+:root {
+  --m3-spring-spatial: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --m3-spring-effects: cubic-bezier(0.2, 0, 0, 1);
+}
+
 .m3-btn-morph {
   transition-property: border-radius, background-color, border-color, color, opacity;
   transition-duration: 200ms, 150ms, 150ms, 150ms, 150ms;
   transition-timing-function:
-    cubic-bezier(0.34, 1.56, 0.64, 1), cubic-bezier(0.2, 0, 0, 1), cubic-bezier(0.2, 0, 0, 1),
-    cubic-bezier(0.2, 0, 0, 1), cubic-bezier(0.2, 0, 0, 1);
+    var(--m3-spring-spatial), var(--m3-spring-effects), var(--m3-spring-effects),
+    var(--m3-spring-effects), var(--m3-spring-effects);
 }
 
 html:not([data-radius="sharp"]) .m3-btn-morph:active:not(:disabled) {
   border-radius: 0.75rem;
+}
+
+/* M3E Play/Pause button: circle when paused, spring-morphed squircle when playing */
+.m3-play-toggle {
+  transition-property: border-radius, background-color, color, opacity, transform;
+  transition-duration: 280ms, 150ms, 150ms, 150ms, 180ms;
+  transition-timing-function:
+    var(--m3-spring-spatial), var(--m3-spring-effects), var(--m3-spring-effects),
+    var(--m3-spring-effects), var(--m3-spring-spatial);
+}
+
+html:not([data-radius="sharp"]) button.bg-amber-500.m3-play-toggle[data-playing="true"] {
+  border-radius: var(--m3-play-active-radius, 1rem);
+}
+
+html:not([data-radius="sharp"])
+  button.bg-amber-500.m3-play-toggle[data-playing="true"]:active:not(:disabled) {
+  border-radius: calc(var(--m3-play-active-radius, 1rem) * 0.72);
+}
+
+/* M3E Wavy Progress Track (GPU-composited repeating sine-wave mask using theme accent) */
+@keyframes m3-wave-slide {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-24px, 0, 0);
+  }
+}
+
+.m3-wavy-line {
+  width: calc(100% + 24px);
+  height: 10px;
+  background-color: var(--color-amber-500, #f59e0b);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='10' viewBox='0 0 24 10'%3E%3Cpath d='M0 5 Q6 1.2 12 5 T24 5' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='10' viewBox='0 0 24 10'%3E%3Cpath d='M0 5 Q6 1.2 12 5 T24 5' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: repeat-x;
+  mask-repeat: repeat-x;
+  -webkit-mask-size: 24px 10px;
+  mask-size: 24px 10px;
+  -webkit-mask-position: left center;
+  mask-position: left center;
+  animation: m3-wave-slide 1.15s linear infinite;
+  will-change: transform;
 }
 
 /* Pill/capsule silhouette for glass buttons when Pill shape is enabled */
@@ -6304,6 +6375,53 @@ html[data-borders="none"]
   animation: ambient-orb-3 21s ease-in-out infinite;
 }
 
+@keyframes tasks-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.72);
+  }
+}
+
+@keyframes tasks-arc-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@keyframes tasks-border-breathe {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.animate-tasks-dot-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tasks-dot-pulse 1.8s ease-in-out infinite;
+}
+
+.animate-tasks-arc-pulse {
+  animation: tasks-arc-pulse 1.8s ease-in-out infinite;
+}
+
+.animate-tasks-border-breathe {
+  opacity: 0;
+  animation: tasks-border-breathe 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-backdrop-in,
   .animate-modal-in,
@@ -6311,7 +6429,10 @@ html[data-borders="none"]
   .animate-popover-in,
   .ambient-orb-1,
   .ambient-orb-2,
-  .ambient-orb-3 {
+  .ambient-orb-3,
+  .animate-tasks-dot-pulse,
+  .animate-tasks-arc-pulse,
+  .animate-tasks-border-breathe {
     animation: none;
   }
 }
@@ -6579,6 +6700,7 @@ html.light .theme-accent-2-button {
     --theme-surface-effect-strength: 0.4;
   }
   .m3-btn-morph,
+  .m3-play-toggle,
   :is(button, a):is(
     .bg-amber-500,
     .bg-amber-600,
@@ -6592,6 +6714,9 @@ html.light .theme-accent-2-button {
     .theme-accent-2-solid
   ) {
     transition-duration: 0ms;
+  }
+  .m3-wavy-line {
+    animation: none;
   }
 }
 

@@ -7,6 +7,31 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.43.6',
+    date: '2026-12-18',
+    title: 'Cross-version progress mapping',
+    changes: [
+      'Map playback progress across track layouts when a local offline download uses an older version than the server (e.g. multi-track MP3 vs converted single-file M4B)',
+    ],
+  },
+  {
+    version: '1.43.5',
+    date: '2026-12-18',
+    title: 'Fix Batch Task Results Scroll Reset',
+    changes: [
+      'Preserve scroll position in the expanded batch task results list (such as Merge / Convert Audio) across live progress updates instead of jumping back to the top on every tick',
+    ],
+  },
+  {
+    version: '1.43.4',
+    date: '2026-12-18',
+    title: 'Hide Hardcover Row Below Threshold',
+    changes: [
+      'Hide the Hardcover row on Book Detail for unlinked books below your configured listening threshold, while keeping it visible for linked, finished, or threshold-eligible books.',
+      'Remove the unused Description field from the Series edit form and add a Cancel button alongside Save Series.',
+    ],
+  },
+  {
     version: '1.43.3',
     date: '2026-12-18',
     title: 'Remove Selectable App Icons',

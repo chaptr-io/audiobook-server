@@ -12,7 +12,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { type CSSProperties, memo, useMemo, useState } from 'react';
 import { usePlayerState } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
 import type { BookTimeline } from '../../lib/chapters';
@@ -135,7 +135,7 @@ function MobileSheetTransportLive({
                   onClick={() => void player.prevChapter()}
                   title={prevLabel}
                   aria-label={prevLabel}
-                  className="-ml-2.5 inline-flex shrink-0 rounded-xl p-2.5 text-stone-300 transition hover:bg-stone-800/70 hover:text-stone-100"
+                  className="m3-btn-morph -ml-2.5 inline-flex shrink-0 rounded-full p-2.5 text-stone-300 hover:bg-stone-800/70 hover:text-stone-100"
                 >
                   <SkipBack className="h-5 w-5" />
                 </button>
@@ -145,11 +145,11 @@ function MobileSheetTransportLive({
                 type="button"
                 onClick={onOpenChapters}
                 title={`Open ${chapterHeading.toLowerCase()} list`}
-                className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-stone-700/70 bg-stone-900/75 px-3 py-1 text-xs text-stone-200 transition hover:bg-stone-800/85 hover:text-amber-300"
+                className="m3-btn-morph inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-stone-700/70 bg-stone-900/75 px-3.5 py-1 text-xs text-stone-200 hover:bg-stone-800/85 hover:text-amber-300"
               >
                 <span className="truncate font-medium">{centerLabel}</span>
                 {scrubber.mode === 'chapter' && (
-                  <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-px text-[10px] font-semibold text-amber-300">
+                  <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-px text-[10px] font-semibold text-amber-300">
                     Ch
                   </span>
                 )}
@@ -162,7 +162,7 @@ function MobileSheetTransportLive({
                   disabled={nextChapterTarget === null}
                   title={nextLabel}
                   aria-label={nextLabel}
-                  className="-mr-2.5 inline-flex shrink-0 rounded-xl p-2.5 text-stone-300 transition hover:bg-stone-800/70 hover:text-stone-100 disabled:opacity-30"
+                  className="m3-btn-morph -mr-2.5 inline-flex shrink-0 rounded-full p-2.5 text-stone-300 hover:bg-stone-800/70 hover:text-stone-100 disabled:opacity-30"
                 >
                   <SkipForward className="h-5 w-5" />
                 </button>
@@ -242,6 +242,7 @@ function MobileSheetTransportLive({
               max={scrubber.max || 1}
               step={0.5}
               locked={scrubberLocked}
+              isPlaying={player.isPlaying && !player.isBuffering}
               ariaLabel={
                 scrubber.mode === 'chapter'
                   ? 'Seek within current chapter'
@@ -263,10 +264,10 @@ function MobileSheetTransportLive({
             aria-label={scrubberLocked ? 'Unlock scrubber' : 'Lock scrubber'}
             aria-pressed={scrubberLocked}
             title={scrubberLocked ? 'Scrubber locked (tap to unlock)' : 'Lock scrubber'}
-            className={`shrink-0 rounded-lg p-1.5 transition ${
+            className={`m3-btn-morph shrink-0 p-1.5 ${
               scrubberLocked
-                ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
-                : 'text-stone-500 hover:bg-stone-800/80 hover:text-stone-300'
+                ? 'rounded-xl bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                : 'rounded-full text-stone-500 hover:bg-stone-800/80 hover:text-stone-300'
             }`}
           >
             {scrubberLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
@@ -321,7 +322,7 @@ function MobileSheetTransportLive({
 
       {/* Primary transport controls */}
       <div
-        className={`flex items-center justify-center gap-6 px-4 pt-2 ${
+        className={`flex items-center justify-center gap-5 px-4 pt-2 ${
           isCompact ? 'pb-4' : 'pb-8'
         }`}
       >
@@ -331,7 +332,7 @@ function MobileSheetTransportLive({
           onClick={() => player.skip(-player.rewindSec)}
           title={`Back ${player.rewindSec} seconds (hold for ${formatSkipDurationShort(player.longRewindSec)})`}
           aria-label={`Rewind ${player.rewindSec} seconds, hold for ${formatSkipDurationShort(player.longRewindSec)}`}
-          className="flex select-none items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-900 hover:text-stone-100"
+          className="m3-btn-morph flex select-none items-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800/70 hover:text-stone-100"
         >
           <RotateCcw className="h-5 w-5" />
           <span className="font-mono text-xs">{player.rewindSec}</span>
@@ -350,7 +351,9 @@ function MobileSheetTransportLive({
             type="button"
             onClick={() => void player.togglePlay()}
             aria-label={player.isPlaying ? 'Pause' : 'Play'}
-            className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-400 active:scale-95"
+            data-playing={player.isPlaying ? 'true' : 'false'}
+            style={{ '--m3-play-active-radius': '18px' } as CSSProperties}
+            className="m3-play-toggle flex h-14 w-14 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-lg shadow-amber-500/20 hover:bg-amber-400 active:scale-95"
           >
             {player.isBuffering ? (
               <Loader2 className="h-6 w-6 animate-spin" />
@@ -368,7 +371,7 @@ function MobileSheetTransportLive({
           onClick={() => player.skip(player.forwardSec)}
           title={`Forward ${player.forwardSec} seconds (hold for ${formatSkipDurationShort(player.longForwardSec)})`}
           aria-label={`Fast forward ${player.forwardSec} seconds, hold for ${formatSkipDurationShort(player.longForwardSec)}`}
-          className="flex select-none items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-900 hover:text-stone-100"
+          className="m3-btn-morph flex select-none items-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800/70 hover:text-stone-100"
         >
           <RotateCw className="h-5 w-5" />
           <span className="font-mono text-xs">{player.forwardSec}</span>

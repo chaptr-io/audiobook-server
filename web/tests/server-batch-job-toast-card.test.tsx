@@ -305,4 +305,159 @@ describe('ServerBatchJobToastCard', () => {
     expect(queryByRole('group', { name: 'Merge / Convert Audio controls' })).toBeNull();
     expect(getByRole('button', { name: 'Cancel' }).textContent).toBe('Cancel');
   });
+
+  it('preserves result list scroll position across live progress updates and new results', () => {
+    const baseResults: BatchJob['results'] = Array.from({ length: 12 }, (_, idx) => ({
+      bookId: `book-${idx}`,
+      title: `Book ${idx}`,
+      status: 'succeeded',
+      message: 'M4B (Opus 48k mono) · 1.00 GB → 500.0 MB (-50%)',
+    }));
+
+    const baseJob: BatchJob = {
+      jobId: 'job-convert-scroll',
+      kind: 'convert',
+      status: 'running',
+      totalBooks: 20,
+      completedBooks: 12,
+      succeededCount: 12,
+      skippedCount: 0,
+      failedCount: 0,
+      percent: 60,
+      currentBookId: 'book-12',
+      currentBookTitle: 'Gateway',
+      error: null,
+      startedAt: '2026-12-18T15:44:00.000Z',
+      finishedAt: null,
+      results: baseResults,
+    };
+
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={baseJob}
+          nowMs={Date.parse('2026-12-18T15:55:00.000Z')}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const scrollContainer = container.querySelector('.overflow-y-auto') as HTMLDivElement | null;
+    expect(scrollContainer).not.toBeNull();
+    scrollContainer!.scrollTop = 140;
+
+    // Simulate a live progress tick with a fresh results array reference (same items)
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{
+            ...baseJob,
+            percent: 62,
+            results: [...baseResults],
+          }}
+          nowMs={Date.parse('2026-12-18T15:55:01.000Z')}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    expect(scrollContainer!.scrollTop).toBe(140);
+
+    // Simulate another book completing and being appended to results
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{
+            ...baseJob,
+            completedBooks: 13,
+            succeededCount: 13,
+            percent: 65,
+            results: [
+              ...baseResults,
+              {
+                bookId: 'book-12',
+                title: 'Gateway',
+                status: 'succeeded',
+                message: 'M4B (Opus 48k mono) · 1.03 GB → 480.0 MB (-53%)',
+              },
+            ],
+          }}
+          nowMs={Date.parse('2026-12-18T15:55:10.000Z')}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    expect(scrollContainer!.scrollTop).toBe(140);
+  });
+
+  it('preserves scroll position on live updates for virtualized lists and resets only on filter change', () => {
+    const job = {
+      ...makeLargeRefreshRatingsJob(500),
+      status: 'running' as const,
+      finishedAt: null,
+      percent: 50,
+    };
+
+    const { container, getByRole, rerender } = render(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={job}
+          nowMs={Date.parse('2026-12-14T21:20:00.000Z')}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const scrollContainer = container.querySelector('.overflow-y-auto') as HTMLDivElement | null;
+    expect(scrollContainer).not.toBeNull();
+    scrollContainer!.scrollTop = 1200;
+    fireEvent.scroll(scrollContainer!);
+
+    // Live progress tick with new results reference and an appended item keeps scrollTop intact
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{
+            ...job,
+            percent: 52,
+            results: [
+              ...job.results,
+              {
+                bookId: 'book-500',
+                title: 'Book 500',
+                status: 'succeeded',
+                message: '4.6★ (512) · audible',
+              },
+            ],
+          }}
+          nowMs={Date.parse('2026-12-14T21:20:01.000Z')}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    expect(scrollContainer!.scrollTop).toBe(1200);
+
+    // Switching the active filter tab resets scrollTop back to 0
+    fireEvent.click(getByRole('button', { name: 'Skipped (420)' }));
+    expect(scrollContainer!.scrollTop).toBe(0);
+  });
 });

@@ -591,6 +591,11 @@ class AudiobookMediaService : MediaLibraryService() {
                     if (fresh != null) {
                         lastRemoteSyncCompletedMs = SystemClock.elapsedRealtime()
                         val currentBook = activeBook ?: return@launch
+                        val mappedRemoteProgress = ChapterTimelineHelper.remapProgressToTracks(
+                            currentBook.tracks,
+                            fresh.progress,
+                            currentBook.durationSec,
+                        )
                         val decision = resolveRemoteProgressDecision(
                             mode = RemoteProgressMode.RESUME_PLAYBACK,
                             localTrackId = prePlayTrackId,
@@ -598,7 +603,7 @@ class AudiobookMediaService : MediaLibraryService() {
                             localWasFinished = prePlayWasFinished,
                             hasUnsyncedLocalChange = prePlayHasUnsyncedLocalChange,
                             localUpdatedAtMs = prePlayLocalUpdatedAtMs,
-                            remoteProgress = fresh.progress,
+                            remoteProgress = mappedRemoteProgress,
                         )
                         if (decision is RemoteProgressDecision.SeekTo) {
                             recordPositionHistory("remote_sync")
@@ -606,7 +611,7 @@ class AudiobookMediaService : MediaLibraryService() {
                                 book = currentBook,
                                 targetTrackId = decision.trackId,
                                 targetPositionSec = decision.positionSec,
-                                remoteProgress = fresh.progress,
+                                remoteProgress = mappedRemoteProgress,
                                 freshBook = fresh,
                             )
                             val syncedBook = activeBook ?: currentBook
@@ -667,6 +672,11 @@ class AudiobookMediaService : MediaLibraryService() {
                         val localPosSec = safePos?.positionSec ?: max(0.0, player.currentPosition / 1000.0)
                         val hasPending = app.offlineSyncStore.getPendingProgress(currentBook.id) != null
 
+                        val mappedRemoteProgress = ChapterTimelineHelper.remapProgressToTracks(
+                            currentBook.tracks,
+                            fresh.progress,
+                            currentBook.durationSec,
+                        )
                         val decision = resolveRemoteProgressDecision(
                             mode = RemoteProgressMode.RESUME_PLAYBACK,
                             localTrackId = localTrackId,
@@ -674,14 +684,14 @@ class AudiobookMediaService : MediaLibraryService() {
                             localWasFinished = currentBook.progress?.isFinished == true,
                             hasUnsyncedLocalChange = hasUnsyncedLocalChange || hasPending,
                             localUpdatedAtMs = localProgressUpdatedAtMs,
-                            remoteProgress = fresh.progress,
+                            remoteProgress = mappedRemoteProgress,
                         )
                         if (decision is RemoteProgressDecision.SeekTo) {
                             applyRemoteSeek(
                                 book = currentBook,
                                 targetTrackId = decision.trackId,
                                 targetPositionSec = decision.positionSec,
-                                remoteProgress = fresh.progress,
+                                remoteProgress = mappedRemoteProgress,
                                 freshBook = fresh,
                             )
                         }
@@ -1114,20 +1124,31 @@ class AudiobookMediaService : MediaLibraryService() {
             var targetIdx = 0
             var startSec = 0.0
             if (!trackId.isNullOrBlank()) {
-                val idx = book.tracks.indexOfFirst { it.id == trackId }
-                if (idx >= 0) targetIdx = idx
-                startSec = positionSec ?: 0.0
+                val resolved = ChapterTimelineHelper.resolveProgressForTracks(
+                    tracks = book.tracks,
+                    trackId = trackId,
+                    positionSec = positionSec ?: 0.0,
+                    fallbackDurationSec = book.durationSec,
+                )
+                targetIdx = resolved.trackIndex
+                startSec = resolved.positionSec
             } else if (book.progress != null && !book.progress.isFinished) {
-                val pTrack = book.progress.trackId
-                if (!pTrack.isNullOrBlank()) {
-                    val idx = book.tracks.indexOfFirst { it.id == pTrack }
-                    if (idx >= 0) targetIdx = idx
-                }
-                startSec = book.progress.positionSec
+                val resolved = ChapterTimelineHelper.resolveProgressForTracks(
+                    tracks = book.tracks,
+                    progress = book.progress,
+                    fallbackDurationSec = book.durationSec,
+                )
+                targetIdx = resolved.trackIndex
+                startSec = resolved.positionSec
             } else if (book.progress == null && !fallbackTrackId.isNullOrBlank()) {
-                val idx = book.tracks.indexOfFirst { it.id == fallbackTrackId }
-                if (idx >= 0) targetIdx = idx
-                startSec = fallbackPositionSec ?: 0.0
+                val resolved = ChapterTimelineHelper.resolveProgressForTracks(
+                    tracks = book.tracks,
+                    trackId = fallbackTrackId,
+                    positionSec = fallbackPositionSec ?: 0.0,
+                    fallbackDurationSec = book.durationSec,
+                )
+                targetIdx = resolved.trackIndex
+                startSec = resolved.positionSec
             }
 
             val safeStartSec = max(0.0, startSec)

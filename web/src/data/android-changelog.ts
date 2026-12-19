@@ -9,6 +9,29 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.6',
+    date: '2026-12-18',
+    title: 'Cross-version progress mapping',
+    changes: [
+      'Map playback progress across track layouts when a local offline download uses an older version than the server (e.g. multi-track MP3 vs converted single-file M4B)',
+    ],
+  },
+  {
+    version: '1.15.5',
+    date: '2026-12-18',
+    title: 'Clean skip button styling',
+    changes: ['Removed resting background and border from rewind and fast-forward player buttons'],
+  },
+  {
+    version: '1.15.4',
+    date: '2026-12-18',
+    title: 'Material 3 Expressive player controls',
+    changes: [
+      'Added Material 3 Expressive wavy active scrubber and vertical-bar handle to the native player',
+      'Added spring-morphed Play/Pause squircle, tonal pill skip buttons, and morphing utility and mini-player controls',
+    ],
+  },
+  {
     version: '1.15.3',
     date: '2026-12-18',
     title: 'Remove Selectable App Icons',

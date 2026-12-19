@@ -4,8 +4,11 @@ import { buildDownloadToastSummary } from '../src/lib/download-toast';
 import {
   extractPersistedToastState,
   getPersistedToastsStorageKey,
+  getReadTaskKeysStorageKey,
   loadPersistedToastState,
+  loadReadTaskKeys,
   savePersistedToastState,
+  saveReadTaskKeys,
   type ToastStorageLike,
 } from '../src/lib/toast-persistence';
 import { buildUploadToastSummary, type InboxUploadFileEntry } from '../src/lib/upload-toast';
@@ -346,5 +349,25 @@ describe('toast-persistence', () => {
     expect(loaded.dismissedBatchJobIds?.length).toBe(100);
     expect(loaded.dismissedBatchJobIds?.[0]).toBe('job-20');
     expect(loaded.dismissedBatchJobIds?.[99]).toBe('job-119');
+  });
+
+  it('round-trips and caps read task keys per user', () => {
+    const storage = createMemoryStorage();
+    const keys = new Set(Array.from({ length: 115 }, (_, i) => `batch:job-${i}:completed:`));
+
+    saveReadTaskKeys('user-1', keys, storage);
+    expect(storage.store.has(getReadTaskKeysStorageKey('user-1'))).toBe(true);
+    expect(storage.store.has(getReadTaskKeysStorageKey('user-2'))).toBe(false);
+
+    const loaded = loadReadTaskKeys('user-1', storage);
+    expect(loaded.size).toBe(100);
+    expect(loaded.has('batch:job-14:completed:')).toBe(false);
+    expect(loaded.has('batch:job-15:completed:')).toBe(true);
+    expect(loaded.has('batch:job-114:completed:')).toBe(true);
+
+    expect(loadReadTaskKeys('user-2', storage).size).toBe(0);
+
+    saveReadTaskKeys('user-1', new Set(), storage);
+    expect(storage.store.has(getReadTaskKeysStorageKey('user-1'))).toBe(false);
   });
 });

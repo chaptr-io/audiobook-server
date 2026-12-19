@@ -46,4 +46,13 @@ class ThumbOnlyScrubberTest {
         assertTrue(ThumbOnlyScrubberMath.shouldOfferUndoSeek(100.0, 116.0))
         assertTrue(ThumbOnlyScrubberMath.shouldOfferUndoSeek(100.0, 84.0))
     }
+
+    @Test
+    fun shouldShowWavyTrack_onlyWhenPlayingUnlockedAndProgressed() {
+        assertTrue(ThumbOnlyScrubberMath.shouldShowWavyTrack(isPlaying = true, locked = false, fraction = 0.25f))
+        assertFalse(ThumbOnlyScrubberMath.shouldShowWavyTrack(isPlaying = false, locked = false, fraction = 0.25f))
+        assertFalse(ThumbOnlyScrubberMath.shouldShowWavyTrack(isPlaying = true, locked = true, fraction = 0.25f))
+        assertFalse(ThumbOnlyScrubberMath.shouldShowWavyTrack(isPlaying = true, locked = false, fraction = 0f))
+        assertFalse(ThumbOnlyScrubberMath.shouldShowWavyTrack(isPlaying = true, locked = false, fraction = Float.NaN))
+    }
 }

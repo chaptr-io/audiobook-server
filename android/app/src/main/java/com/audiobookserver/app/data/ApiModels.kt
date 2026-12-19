@@ -50,6 +50,7 @@ data class ProgressDto(
     val bookId: String,
     val trackId: String? = null,
     val positionSec: Double = 0.0,
+    val overallPositionSec: Double? = null,
     val isFinished: Boolean = false,
     val finishedAt: String? = null,
     val playbackRate: Float? = null,

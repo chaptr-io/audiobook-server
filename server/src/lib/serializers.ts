@@ -99,6 +99,7 @@ export function serializeBookSummary(
     durationSec: b.durationSec,
     sizeBytes: rel?.sizeBytes ?? 0,
     chapterCount: rel?.chapterCount ?? 0,
+    audioCodec: rel?.audioCodec ?? null,
     isSingleFile: b.isSingleFile,
     isOrganized: isOrganized ?? null,
     organizedAt: b.organizedAt ?? null,

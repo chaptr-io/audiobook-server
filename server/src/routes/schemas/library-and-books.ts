@@ -171,6 +171,7 @@ export const BookSummarySchema = z
     durationSec: z.number().nonnegative(),
     sizeBytes: z.number().int().nonnegative(),
     chapterCount: z.number().int().nonnegative(),
+    audioCodec: z.string().nullable().optional(),
     isSingleFile: z.boolean(),
     isOrganized: z.boolean().nullable(),
     organizedAt: z.string().datetime().nullable(),
@@ -194,6 +195,7 @@ export const BookSummarySchema = z
     hardcover: z
       .object({
         enabled: z.boolean(),
+        minProgressPercent: z.number().optional(),
         mapping: BookHardcoverMappingSchema.nullable(),
       })
       .optional(),

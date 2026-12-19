@@ -697,17 +697,25 @@ internal fun computeOfflineBookProgress(item: BookDownloadStateDto): Float {
     if (totalDurationSec <= 0.0) return 0f
 
     val trackId = progress.trackId
-    val priorTracksSec = if (!trackId.isNullOrBlank() && item.tracks.isNotEmpty()) {
-        val trackIndex = item.tracks.indexOfFirst { it.id == trackId }
-        if (trackIndex > 0) {
-            item.tracks.take(trackIndex).sumOf { it.durationSec.coerceAtLeast(0.0) }
-        } else {
-            0.0
-        }
+    val matchedTrackIndex = if (!trackId.isNullOrBlank() && item.tracks.isNotEmpty()) {
+        item.tracks.indexOfFirst { it.id == trackId }
     } else {
-        0.0
+        -1
     }
-    val overallPositionSec = priorTracksSec + progress.positionSec.coerceAtLeast(0.0)
+    val overallPositionSec = when {
+        matchedTrackIndex >= 0 -> {
+            val priorTracksSec = if (matchedTrackIndex > 0) {
+                item.tracks.take(matchedTrackIndex).sumOf { it.durationSec.coerceAtLeast(0.0) }
+            } else {
+                0.0
+            }
+            priorTracksSec + progress.positionSec.coerceAtLeast(0.0)
+        }
+        progress.overallPositionSec != null && progress.overallPositionSec.isFinite() -> {
+            progress.overallPositionSec.coerceAtLeast(0.0)
+        }
+        else -> progress.positionSec.coerceAtLeast(0.0)
+    }
     return (overallPositionSec / totalDurationSec).toFloat().coerceIn(0f, 1f)
 }
 

@@ -424,25 +424,27 @@ function LibraryListSeriesRow({
             />
           </Link>
           <div className="min-w-0 flex-1">
-            <Link
-              to={targetUrl}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (selectionMode || e.shiftKey) {
-                  e.preventDefault();
-                  onToggleSelectBooks(entry.books);
-                }
-              }}
-              className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-stone-100 hover:text-amber-300"
-            >
-              <Layers className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-              <span className="truncate">{entry.name}</span>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Link
+                to={targetUrl}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (selectionMode || e.shiftKey) {
+                    e.preventDefault();
+                    onToggleSelectBooks(entry.books);
+                  }
+                }}
+                className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-sm font-semibold text-stone-100 hover:text-amber-300"
+              >
+                <Layers className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span className="truncate">{entry.name}</span>
+              </Link>
               {isActiveSeries && (
                 <span className="inline-flex shrink-0 items-center rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
                   {isPlaying ? 'Playing' : 'Paused'}
                 </span>
               )}
-            </Link>
+            </div>
             <p className="mt-0.5 truncate text-[11px] text-stone-400">
               Series · {entry.books.length === 1 ? '1 book' : `${entry.books.length} books`}
             </p>

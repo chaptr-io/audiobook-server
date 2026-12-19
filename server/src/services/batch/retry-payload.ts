@@ -206,6 +206,75 @@ export function filterIdsForRetry(
   return remaining.length > 0 ? remaining : uniqueOriginal;
 }
 
+function pruneIdList(ids: readonly string[], succeededIds: ReadonlySet<string>): string[] {
+  const remaining = ids.filter((id) => !succeededIds.has(id));
+  return remaining.length > 0 ? remaining : [...ids];
+}
+
+/**
+ * Return a copy of `payload` with already-succeeded item IDs pruned out so persisted
+ * `retry_payload_json` stays accurate even when a batch exceeds `MAX_PERSISTED_JOB_RESULTS`.
+ * Falls back to keeping the original list if pruning would leave it empty.
+ */
+export function pruneSucceededFromRetryPayload(
+  payload: BatchJobRetryPayload,
+  succeededIds: ReadonlySet<string>
+): BatchJobRetryPayload {
+  if (succeededIds.size === 0) return payload;
+  switch (payload.kind) {
+    case 'embed':
+    case 'convert':
+    case 'rescan':
+    case 'import_file_metadata':
+    case 'analyze_loudness':
+    case 'check_file_metadata':
+    case 'sync_sidecars':
+    case 'quick_match':
+    case 'refresh_ratings':
+    case 'batch_delete':
+    case 'recycle_restore':
+      return {
+        ...payload,
+        bookIds: pruneIdList(payload.bookIds, succeededIds),
+      };
+    case 'recycle_delete': {
+      if (!payload.options.bookIds || payload.options.bookIds.length === 0) return payload;
+      return {
+        ...payload,
+        options: {
+          ...payload.options,
+          bookIds: pruneIdList(payload.options.bookIds, succeededIds),
+        },
+      };
+    }
+    case 'check_series_audible':
+      return {
+        ...payload,
+        seriesIds: pruneIdList(payload.seriesIds, succeededIds),
+      };
+    case 'check_authors_audible':
+    case 'match_authors':
+      return {
+        ...payload,
+        authorIds: pruneIdList(payload.authorIds, succeededIds),
+      };
+    case 'merge_authors': {
+      const remaining = payload.merges.filter((m) => !succeededIds.has(m.targetAuthorId));
+      return remaining.length > 0 ? { ...payload, merges: remaining } : payload;
+    }
+    case 'merge_narrators': {
+      const remaining = payload.merges.filter((m) => !succeededIds.has(m.targetNarratorId));
+      return remaining.length > 0 ? { ...payload, merges: remaining } : payload;
+    }
+    case 'inbox_scan':
+    case 'hardcover_sync':
+    case 'backup':
+    case 'prune_missing':
+    case 'detect_silence':
+      return payload;
+  }
+}
+
 function mergeUniqueIds(existing: readonly string[], incoming: readonly string[]): string[] {
   return Array.from(new Set([...existing, ...incoming]));
 }

@@ -52,7 +52,6 @@ import { type SelectionBatchActions, SelectionManageMenu } from '../batch/Select
 import { RatingBadge } from '../shared/RatingBadge';
 import { AdminStatusTerm } from '../shared/AdminStatusTerm';
 import { ClearableInput } from '../ui/ClearableInput';
-import { LazyRichTextEditor } from '../ui/LazyRichTextEditor';
 import { PageHeader } from '../ui/PageHeader';
 import { SeriesExternalLinksMenu } from './BookExternalLinksMenu';
 import { CollapsibleStatusBookList } from './SeriesBooksSection';
@@ -106,8 +105,6 @@ export interface SeriesMetadataHeaderProps {
   onToggleEdit: () => void;
   name: string;
   onNameChange: (name: string) => void;
-  description: string;
-  onDescriptionChange: (description: string) => void;
   saving: boolean;
   error: string | null;
   onSave: (e: FormEvent) => void;
@@ -168,8 +165,6 @@ export function SeriesMetadataHeader({
   onToggleEdit,
   name,
   onNameChange,
-  description,
-  onDescriptionChange,
   saving,
   error,
   onSave,
@@ -1110,39 +1105,15 @@ export function SeriesMetadataHeader({
               className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500"
             />
           </div>
-          <div>
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="block text-xs text-stone-400">Description</label>
-              {detail.fallbackDescription && (
-                <button
-                  type="button"
-                  onClick={() => onDescriptionChange(detail.fallbackDescription ?? '')}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-amber-400/90 transition hover:text-amber-300"
-                >
-                  <Copy className="h-3 w-3" />
-                  Copy from Book 1
-                </button>
-              )}
-            </div>
-            <LazyRichTextEditor
-              rows={4}
-              value={description}
-              onChange={onDescriptionChange}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onToggleEdit}
               disabled={saving}
-              ariaLabel="Series description"
-              placeholder={
-                detail.fallbackDescription
-                  ? 'Using Book 1 description by default — enter custom text to override'
-                  : 'Optional series description...'
-              }
-            />
-            {detail.fallbackDescription && detail.description && (
-              <p className="mt-1 text-[11px] text-stone-500">
-                Clear the description and save to revert to Book 1&apos;s description.
-              </p>
-            )}
-          </div>
-          <div className="flex justify-end">
+              className="rounded-lg border border-stone-700 bg-stone-900 px-3.5 py-2 text-xs font-medium text-stone-300 hover:bg-stone-800 disabled:opacity-60"
+            >
+              Cancel
+            </button>
             <button
               type="submit"
               disabled={saving}

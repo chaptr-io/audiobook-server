@@ -11,6 +11,7 @@ import {
   getBatchJobPrimaryTarget,
   getBatchJobResultHref,
   getDismissibleToastSummary,
+  getFinishedToastKeys,
   getSortedToastItems,
   getToastTraySummary,
   isBatchJobRunning,
@@ -1036,10 +1037,13 @@ describe('getToastTraySummary', () => {
       })
     ).toEqual({
       totalCount: 0,
+      activeCount: 0,
       runningCount: 0,
       queuedCount: 0,
       pausedCount: 0,
       finishedCount: 0,
+      unreadFinishedCount: 0,
+      badgeCount: 0,
       errorCount: 0,
       aggregatePercent: null,
       hasAny: false,
@@ -1060,10 +1064,13 @@ describe('getToastTraySummary', () => {
 
     expect(summary).toEqual({
       totalCount: 6,
+      activeCount: 3,
       runningCount: 3,
       queuedCount: 0,
       pausedCount: 0,
       finishedCount: 3,
+      unreadFinishedCount: 3,
+      badgeCount: 6,
       errorCount: 3,
       aggregatePercent: 60,
       hasAny: true,
@@ -1081,10 +1088,13 @@ describe('getToastTraySummary', () => {
 
     expect(summary).toEqual({
       totalCount: 2,
+      activeCount: 0,
       runningCount: 0,
       queuedCount: 0,
       pausedCount: 0,
       finishedCount: 2,
+      unreadFinishedCount: 2,
+      badgeCount: 2,
       errorCount: 0,
       aggregatePercent: null,
       hasAny: true,
@@ -1116,10 +1126,13 @@ describe('getToastTraySummary', () => {
 
     expect(summary).toEqual({
       totalCount: 3,
+      activeCount: 3,
       runningCount: 1,
       queuedCount: 2,
       pausedCount: 0,
       finishedCount: 0,
+      unreadFinishedCount: 0,
+      badgeCount: 3,
       errorCount: 0,
       aggregatePercent: 60,
       hasAny: true,
@@ -1165,6 +1178,121 @@ describe('getToastTraySummary', () => {
     });
 
     expect(summary.aggregatePercent).toBe(50);
+  });
+
+  it('counts only active and unread finished toasts in badgeCount when readFinishedKeys is provided', () => {
+    const runningJob = makeBatchJob({
+      jobId: 'j-run',
+      status: 'running',
+      percent: 80,
+      finishedAt: null,
+    });
+    const readDone1 = makeBatchJob({
+      jobId: 'j-done-1',
+      status: 'completed',
+      percent: 100,
+      finishedAt: '2026-12-18T16:31:00.000Z',
+    });
+    const readDone2 = makeBatchJob({
+      jobId: 'j-done-2',
+      status: 'completed',
+      percent: 100,
+      finishedAt: '2026-12-18T16:29:00.000Z',
+    });
+    const unreadDone = makeBatchJob({
+      jobId: 'j-done-3',
+      status: 'completed',
+      percent: 100,
+      finishedAt: '2026-12-18T16:35:00.000Z',
+    });
+
+    const readKeys = new Set(
+      getFinishedToastKeys({
+        jobs: [runningJob, readDone1, readDone2],
+        scans: [],
+        embeds: [],
+      })
+    );
+
+    // Running job is not included in finished keys
+    expect(readKeys.size).toBe(2);
+
+    const mixedSummary = getToastTraySummary({
+      jobs: [runningJob, readDone1, readDone2, unreadDone],
+      scans: [],
+      embeds: [],
+      readFinishedKeys: readKeys,
+    });
+    expect(mixedSummary.totalCount).toBe(4);
+    expect(mixedSummary.activeCount).toBe(1);
+    expect(mixedSummary.finishedCount).toBe(3);
+    expect(mixedSummary.unreadFinishedCount).toBe(1);
+    expect(mixedSummary.badgeCount).toBe(2);
+
+    // When all finished items are read and nothing is running, badgeCount drops to 0
+    const allReadKeys = new Set(
+      getFinishedToastKeys({
+        jobs: [readDone1, readDone2, unreadDone],
+        scans: [],
+        embeds: [],
+      })
+    );
+    const allReadSummary = getToastTraySummary({
+      jobs: [readDone1, readDone2, unreadDone],
+      scans: [],
+      embeds: [],
+      readFinishedKeys: allReadKeys,
+    });
+    expect(allReadSummary.totalCount).toBe(3);
+    expect(allReadSummary.finishedCount).toBe(3);
+    expect(allReadSummary.unreadFinishedCount).toBe(0);
+    expect(allReadSummary.badgeCount).toBe(0);
+    expect(allReadSummary.hasAny).toBe(true);
+  });
+
+  it('produces a new finished key when a subsequent download or upload completes', () => {
+    const firstDownload = {
+      isRunning: false,
+      percent: 100,
+      hasFailures: false,
+      totalCount: 1,
+      completedCount: 1,
+      failedCount: 0,
+      startedAtMs: 1700000001000,
+    };
+    const readKeys = new Set(
+      getFinishedToastKeys({
+        jobs: [],
+        scans: [],
+        embeds: [],
+        downloadSummary: firstDownload,
+      })
+    );
+
+    expect(
+      getToastTraySummary({
+        jobs: [],
+        scans: [],
+        embeds: [],
+        downloadSummary: firstDownload,
+        readFinishedKeys: readKeys,
+      }).badgeCount
+    ).toBe(0);
+
+    const secondDownload = {
+      ...firstDownload,
+      totalCount: 2,
+      completedCount: 2,
+    };
+    expect(
+      getToastTraySummary({
+        jobs: [],
+        scans: [],
+        embeds: [],
+        downloadSummary: secondDownload,
+        readFinishedKeys: readKeys,
+      }).badgeCount
+    ).toBe(1);
   });
 });
 
@@ -1492,10 +1620,13 @@ describe('toast sorting helpers', () => {
     });
     expect(traySummary).toEqual({
       totalCount: 2,
+      activeCount: 1,
       runningCount: 0,
       queuedCount: 0,
       pausedCount: 1,
       finishedCount: 1,
+      unreadFinishedCount: 1,
+      badgeCount: 2,
       errorCount: 0,
       aggregatePercent: null,
       hasAny: true,

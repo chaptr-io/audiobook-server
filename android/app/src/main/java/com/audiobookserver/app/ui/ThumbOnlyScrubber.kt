@@ -1,5 +1,14 @@
 package com.audiobookserver.app.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -19,13 +28,18 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 object ThumbOnlyScrubberMath {
     const val UNDO_SEEK_MIN_DELTA_SEC = 15.0
@@ -73,6 +87,14 @@ object ThumbOnlyScrubberMath {
         if (!previousOverallSec.isFinite() || !targetOverallSec.isFinite()) return false
         return abs(targetOverallSec - previousOverallSec) > minDeltaSec
     }
+
+    fun shouldShowWavyTrack(
+        isPlaying: Boolean,
+        locked: Boolean,
+        fraction: Float,
+    ): Boolean {
+        return isPlaying && !locked && fraction.isFinite() && fraction > 0f
+    }
 }
 
 @Composable
@@ -86,6 +108,7 @@ fun ThumbOnlyScrubber(
     onPreviewChange: (Float?) -> Unit,
     onCommit: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
     chapterTickFractions: List<Float> = emptyList(),
 ) {
     val safeMax = if (max.isFinite() && max > 0f) max else 1f
@@ -106,14 +129,46 @@ fun ThumbOnlyScrubber(
     val density = LocalDensity.current
     val hitRadiusPx = with(density) { 24.dp.toPx() }
     val cancelDistancePx = with(density) { 72.dp.toPx() }
-    val trackHeightPx = with(density) { 6.dp.toPx() }
-    val thumbRadiusNormalPx = with(density) { 7.dp.toPx() }
-    val thumbRadiusDraggingPx = with(density) { 8.75.dp.toPx() }
-    val thumbRadiusLockedPx = with(density) { 5.dp.toPx() }
-    val thumbRingWidthPx = with(density) { 2.dp.toPx() }
+    val trackHeightPx = with(density) { 5.dp.toPx() }
+    val waveStrokeWidthPx = with(density) { 3.dp.toPx() }
+    val waveMaxAmplitudePx = with(density) { 2.2.dp.toPx() }
+    val waveLengthPx = with(density) { 24.dp.toPx() }
+    val waveStepPx = with(density) { 2.dp.toPx() }
+    val handleGapPx = with(density) { 5.dp.toPx() }
+    val handleWidthNormalPx = with(density) { 4.dp.toPx() }
+    val handleWidthDraggingPx = with(density) { 5.dp.toPx() }
+    val handleWidthLockedPx = with(density) { 3.5.dp.toPx() }
+    val handleHeightNormalPx = with(density) { 18.dp.toPx() }
+    val handleHeightDraggingPx = with(density) { 22.dp.toPx() }
+    val handleHeightLockedPx = with(density) { 12.dp.toPx() }
 
     val displayValue = if (isDragging && !isCancelled) draftValue else clampedLive
     val fraction = (displayValue / safeMax).coerceIn(0f, 1f)
+    val showWave = ThumbOnlyScrubberMath.shouldShowWavyTrack(isPlaying, locked, fraction)
+
+    val waveAmpFactor by animateFloatAsState(
+        targetValue = if (showWave) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "scrubberWaveAmp",
+    )
+    val wavePhase = if (showWave) {
+        val infiniteTransition = rememberInfiniteTransition(label = "scrubberWavePhase")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1150, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "scrubberWavePhaseValue",
+        ).value
+    } else {
+        0f
+    }
+    val wavePath = remember { Path() }
 
     Box(
         modifier = modifier
@@ -192,32 +247,75 @@ fun ThumbOnlyScrubber(
             val centerY = size.height / 2f
             val corner = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f)
 
-            // Inactive track
-            drawRoundRect(
-                color = trackColor,
-                topLeft = Offset(0f, centerY - trackHeightPx / 2f),
-                size = Size(size.width, trackHeightPx),
-                cornerRadius = corner,
-            )
-
-            // Active fill
+            val handleWidth = when {
+                locked -> handleWidthLockedPx
+                isDragging && !isCancelled -> handleWidthDraggingPx
+                else -> handleWidthNormalPx
+            }
+            val handleHeight = when {
+                locked -> handleHeightLockedPx
+                isDragging && !isCancelled -> handleHeightDraggingPx
+                else -> handleHeightNormalPx
+            }
+            val halfHandleW = handleWidth / 2f
             val fillWidth = (size.width * fraction).coerceIn(0f, size.width)
-            if (fillWidth > 0f) {
+            val thumbX = fillWidth.coerceIn(halfHandleW, (size.width - halfHandleW).coerceAtLeast(halfHandleW))
+            val activeEndX = (thumbX - handleGapPx).coerceAtLeast(0f)
+            val inactiveStartX = (thumbX + handleGapPx).coerceAtMost(size.width)
+
+            // Inactive right track (with M3E gap after vertical handle)
+            if (inactiveStartX < size.width) {
                 drawRoundRect(
-                    color = if (locked) accentColor.copy(alpha = 0.5f) else accentColor,
-                    topLeft = Offset(0f, centerY - trackHeightPx / 2f),
-                    size = Size(fillWidth, trackHeightPx),
+                    color = trackColor,
+                    topLeft = Offset(inactiveStartX, centerY - trackHeightPx / 2f),
+                    size = Size(size.width - inactiveStartX, trackHeightPx),
                     cornerRadius = corner,
                 )
             }
 
-            // Chapter boundary ticks in book mode
+            // Active left track (wavy sine-wave path when playing & unlocked, flat pill when paused/locked)
+            if (activeEndX > 0f) {
+                val activeColor = if (locked) accentColor.copy(alpha = 0.5f) else accentColor
+                if (waveAmpFactor > 0.04f && activeEndX > waveStrokeWidthPx) {
+                    val amp = waveMaxAmplitudePx * waveAmpFactor
+                    val twoPi = (2.0 * PI).toFloat()
+                    wavePath.reset()
+                    var x = 0f
+                    var first = true
+                    while (x <= activeEndX) {
+                        val y = centerY + sin(((x / waveLengthPx) - wavePhase) * twoPi) * amp
+                        if (first) {
+                            wavePath.moveTo(x, y)
+                            first = false
+                        } else {
+                            wavePath.lineTo(x, y)
+                        }
+                        if (x == activeEndX) break
+                        x = (x + waveStepPx).coerceAtMost(activeEndX)
+                    }
+                    drawPath(
+                        path = wavePath,
+                        color = activeColor,
+                        style = Stroke(width = waveStrokeWidthPx, cap = StrokeCap.Round),
+                    )
+                } else {
+                    drawRoundRect(
+                        color = activeColor,
+                        topLeft = Offset(0f, centerY - trackHeightPx / 2f),
+                        size = Size(activeEndX, trackHeightPx),
+                        cornerRadius = corner,
+                    )
+                }
+            }
+
+            // Chapter boundary ticks in book mode (skip right around vertical handle gap)
             if (chapterTickFractions.isNotEmpty() && size.width > 0f) {
                 val tickWidthPx = 1.5.dp.toPx()
                 val tickTop = centerY - trackHeightPx / 2f
                 for (tickFrac in chapterTickFractions) {
                     val tickX = (size.width * tickFrac.coerceIn(0f, 1f)) - tickWidthPx / 2f
-                    val isBeforeThumb = tickX <= fillWidth
+                    if (abs(tickX - thumbX) <= handleGapPx) continue
+                    val isBeforeThumb = tickX <= activeEndX
                     drawRect(
                         color = if (isBeforeThumb) thumbRingColor.copy(alpha = 0.55f) else thumbRingColor.copy(alpha = 0.35f),
                         topLeft = Offset(tickX, tickTop),
@@ -226,23 +324,12 @@ fun ThumbOnlyScrubber(
                 }
             }
 
-            // Thumb
-            val thumbRadius = when {
-                locked -> thumbRadiusLockedPx
-                isDragging && !isCancelled -> thumbRadiusDraggingPx
-                else -> thumbRadiusNormalPx
-            }
-            val thumbX = fillWidth.coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius))
-
-            drawCircle(
-                color = thumbRingColor,
-                radius = thumbRadius + thumbRingWidthPx,
-                center = Offset(thumbX, centerY),
-            )
-            drawCircle(
+            // M3E Vertical-bar handle
+            drawRoundRect(
                 color = if (locked) accentColor.copy(alpha = 0.6f) else accentColor,
-                radius = thumbRadius,
-                center = Offset(thumbX, centerY),
+                topLeft = Offset(thumbX - halfHandleW, centerY - handleHeight / 2f),
+                size = Size(handleWidth, handleHeight),
+                cornerRadius = CornerRadius(halfHandleW, halfHandleW),
             )
         }
     }

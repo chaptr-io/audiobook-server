@@ -39,6 +39,7 @@ import {
   LIBRARY_ORGANIZATION_LABELS,
   type LibraryOrganizationFilter,
 } from '../../lib/organization-status';
+import { formatAudioCodecLabel } from '../../lib/series-metadata';
 import type { SortDirection } from '../../lib/sort';
 import { useLockWindowScrollOnKeyboard } from '../../lib/useLockWindowScrollOnKeyboard';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
@@ -106,6 +107,7 @@ interface LibraryFilterPopoverProps {
     label: string;
     count: number;
   }>;
+  codecOptions?: FilterOptionCount[];
   issues: Array<{ value: Exclude<LibraryIssueFilter, ''>; label: string; count: number }>;
   selectedAuthor: string;
   selectedGenre: string;
@@ -114,6 +116,7 @@ interface LibraryFilterPopoverProps {
   selectedMatch: LibraryMatchFilter;
   selectedOrganization: LibraryOrganizationFilter;
   selectedFileMetadata: LibraryFileMetadataFilter;
+  selectedCodecs?: string[];
   selectedIssue: LibraryIssueFilter;
   isAdmin: boolean;
   isCheckingFileMetadata?: boolean;
@@ -124,6 +127,8 @@ interface LibraryFilterPopoverProps {
   onSelectMatch: (value: LibraryMatchFilter | null) => void;
   onSelectOrganization: (value: LibraryOrganizationFilter | null) => void;
   onSelectFileMetadata: (value: LibraryFileMetadataFilter | null) => void;
+  onToggleCodec?: (value: string) => void;
+  onClearCodecs?: () => void;
   onSelectIssue: (value: LibraryIssueFilter | null) => void;
   onCheckFileMetadata?: (onlyUnchecked: boolean) => void;
   statusOptions?: FilterOptionCount[];
@@ -149,6 +154,7 @@ type FilterCategory =
   | 'match'
   | 'organization'
   | 'fileMetadata'
+  | 'codec'
   | 'issue';
 
 type PopoverSubView = FilterCategory | 'sort' | 'filters';
@@ -171,6 +177,7 @@ export function LibraryFilterPopover({
   matchOptions,
   organizationOptions,
   fileMetadataOptions,
+  codecOptions = [],
   issues,
   selectedAuthor,
   selectedGenre,
@@ -179,6 +186,7 @@ export function LibraryFilterPopover({
   selectedMatch,
   selectedOrganization,
   selectedFileMetadata,
+  selectedCodecs = [],
   selectedIssue,
   isAdmin,
   isCheckingFileMetadata = false,
@@ -189,6 +197,8 @@ export function LibraryFilterPopover({
   onSelectMatch,
   onSelectOrganization,
   onSelectFileMetadata,
+  onToggleCodec,
+  onClearCodecs,
   onSelectIssue,
   onCheckFileMetadata,
   statusOptions,
@@ -313,6 +323,23 @@ export function LibraryFilterPopover({
         count: fileMetaOptionCount,
       });
 
+      if (onToggleCodec && (codecOptions.length > 0 || selectedCodecs.length > 0)) {
+        const codecLabels = selectedCodecs.map((c) => formatAudioCodecLabel(c));
+        const codecActiveValue =
+          codecLabels.length === 0
+            ? null
+            : codecLabels.length <= 2
+              ? codecLabels.join(', ')
+              : `${codecLabels.length} selected`;
+        list.push({
+          key: 'codec',
+          label: 'Audio Encoding',
+          pluralLabel: 'codecs',
+          activeValue: codecActiveValue,
+          count: codecOptions.filter((c) => c.count > 0).length,
+        });
+      }
+
       const issueCount = issues.filter((i) => i.count > 0).length;
       list.push({
         key: 'issue',
@@ -325,14 +352,17 @@ export function LibraryFilterPopover({
     return list;
   }, [
     authors.length,
+    codecOptions,
     fileMetadataOptions,
     genres.length,
     isAdmin,
     issues,
     matchOptions,
     narrators.length,
+    onToggleCodec,
     organizationOptions,
     selectedAuthor,
+    selectedCodecs,
     selectedFileMetadata,
     selectedGenre,
     selectedIssue,
@@ -425,6 +455,15 @@ export function LibraryFilterPopover({
         onClear: () => onSelectFileMetadata(null),
       });
     }
+    if (isAdmin && onToggleCodec && selectedCodecs.length > 0) {
+      for (const codec of selectedCodecs) {
+        items.push({
+          category: 'codec',
+          label: `Encoding: ${formatAudioCodecLabel(codec)}`,
+          onClear: () => onToggleCodec(codec),
+        });
+      }
+    }
     if (selectedIssue) {
       items.push({
         category: 'issue',
@@ -434,6 +473,7 @@ export function LibraryFilterPopover({
     }
     return items;
   }, [
+    isAdmin,
     onSelectAuthor,
     onSelectFileMetadata,
     onSelectGenre,
@@ -445,7 +485,9 @@ export function LibraryFilterPopover({
     onSelectStatus,
     onSelectTag,
     onSelectType,
+    onToggleCodec,
     selectedAuthor,
+    selectedCodecs,
     selectedFileMetadata,
     selectedGenre,
     selectedIssue,
@@ -943,6 +985,7 @@ export function LibraryFilterPopover({
                           else if (activeCategory === 'match') onSelectMatch(null);
                           else if (activeCategory === 'organization') onSelectOrganization(null);
                           else if (activeCategory === 'fileMetadata') onSelectFileMetadata(null);
+                          else if (activeCategory === 'codec') onClearCodecs?.();
                           else if (activeCategory === 'issue') onSelectIssue(null);
                         }}
                         className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
@@ -963,7 +1006,8 @@ export function LibraryFilterPopover({
                 activeCategory !== 'issue' &&
                 activeCategory !== 'match' &&
                 activeCategory !== 'organization' &&
-                activeCategory !== 'fileMetadata' && (
+                activeCategory !== 'fileMetadata' &&
+                activeCategory !== 'codec' && (
                   <div className="shrink-0 border-b border-stone-800/80 p-2">
                     <ClearableInput
                       ref={searchInputRef}
@@ -1336,6 +1380,57 @@ export function LibraryFilterPopover({
                     </div>
                   );
                 })()}
+              {activeCategory === 'codec' && onToggleCodec && (
+                <div className="py-1" role="group" aria-label="Audio Encoding">
+                  {codecOptions.length === 0 ? (
+                    <div className="px-3 py-4 text-center text-xs text-stone-500">
+                      No audio encoding metadata available
+                    </div>
+                  ) : (
+                    codecOptions.map((item) => {
+                      const isSelected = selectedCodecs.includes(item.value);
+                      return (
+                        <button
+                          key={item.value}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={isSelected}
+                          onClick={() => onToggleCodec(item.value)}
+                          className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                            isSelected
+                              ? 'bg-amber-500/12 font-medium text-amber-300'
+                              : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <span
+                              className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border transition ${
+                                isSelected
+                                  ? 'border-amber-400 bg-amber-500/20 text-amber-300'
+                                  : 'border-stone-600 bg-stone-900/60'
+                              }`}
+                            >
+                              {isSelected && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                            </span>
+                            <span>{item.label}</span>
+                          </span>
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                              isSelected
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : item.count > 0
+                                  ? 'bg-stone-800 text-stone-300'
+                                  : 'bg-stone-900 text-stone-600'
+                            }`}
+                          >
+                            {item.count}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
               {activeCategory === 'issue' && (
                 <div className="py-1">
                   {issues.map((item) => {

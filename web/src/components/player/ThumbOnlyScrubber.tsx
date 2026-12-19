@@ -34,12 +34,17 @@ export function isVerticalDragCancelled(
   return Math.abs(clientY - centerY) > thresholdPx;
 }
 
+export function shouldShowWavyTrack(isPlaying: boolean, locked: boolean, percent: number): boolean {
+  return isPlaying && !locked && Number.isFinite(percent) && percent > 0;
+}
+
 export interface ThumbOnlyScrubberProps {
   id?: string;
   value: number;
   max: number;
   step?: number;
   locked?: boolean;
+  isPlaying?: boolean;
   ariaLabel: string;
   ariaValueText?: string;
   onCommit: (value: number) => void;
@@ -53,6 +58,7 @@ export function ThumbOnlyScrubber({
   max,
   step = 0.5,
   locked = false,
+  isPlaying = false,
   ariaLabel,
   ariaValueText,
   onCommit,
@@ -202,6 +208,8 @@ export function ThumbOnlyScrubber({
     [locked, clampedLiveValue, safeMax, step, onCommit]
   );
 
+  const showWave = shouldShowWavyTrack(isPlaying, locked, percent);
+
   return (
     <div
       id={id}
@@ -214,18 +222,41 @@ export function ThumbOnlyScrubber({
       aria-valuemax={safeMax}
       aria-valuenow={Math.round(displayValue)}
       aria-valuetext={ariaValueText}
+      data-wavy={showWave ? 'true' : 'false'}
       onKeyDown={handleKeyDown}
-      className={`relative z-10 flex h-4 w-full select-none items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-stone-950 ${className}`}
+      className={`relative z-10 flex h-5 w-full select-none items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-stone-950 ${className}`}
     >
       {/* Track (intentionally non-interactive so stray taps never scrub) */}
-      <div className="pointer-events-none relative h-[6px] w-full overflow-hidden rounded-full bg-stone-800">
+      <div className="pointer-events-none relative flex h-3 w-full items-center">
+        {/* Active left segment (wavy when playing & unlocked, flat pill when paused/locked) */}
         <div
-          className={`h-full w-full origin-left rounded-full ${locked ? 'bg-amber-500/50' : 'bg-amber-500'}`}
-          style={{ transform: `scaleX(${Math.min(1, Math.max(0, percent / 100))})` }}
+          className="relative flex h-3 items-center overflow-hidden"
+          style={{ width: `max(0px, calc(${percent}% - 5px))` }}
+        >
+          <div
+            aria-hidden="true"
+            className={`h-[5px] w-full rounded-full transition-opacity duration-200 ${
+              locked ? 'bg-amber-500/50' : 'bg-amber-500'
+            } ${showWave ? 'opacity-0' : 'opacity-100'}`}
+          />
+          <div
+            aria-hidden="true"
+            className={`m3-wavy-line pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 transition-opacity duration-200 ${
+              showWave ? 'opacity-100' : 'opacity-0'
+            }`}
+            style={{ animationPlayState: showWave ? 'running' : 'paused' }}
+          />
+        </div>
+
+        {/* Inactive right segment with M3E gap after the vertical handle */}
+        <div
+          aria-hidden="true"
+          className="absolute right-0 top-1/2 h-[5px] -translate-y-1/2 rounded-full bg-stone-800"
+          style={{ left: `min(100%, calc(${percent}% + 5px))` }}
         />
       </div>
 
-      {/* Thumb with generous invisible hit target for easy intentional dragging */}
+      {/* Vertical-bar M3E handle with generous invisible hit target for easy intentional dragging */}
       <div
         role="presentation"
         onPointerDown={handleThumbPointerDown}
@@ -239,16 +270,15 @@ export function ThumbOnlyScrubber({
         style={{ left: `${percent}%` }}
       >
         <span
-          className={`block rounded-full transition-transform duration-100 ${
+          className={`block rounded-full bg-amber-500 transition-[width,height,opacity] duration-150 ${
             locked
-              ? 'h-[10px] w-[10px] opacity-60'
+              ? 'h-3 w-[3.5px] opacity-60'
               : isDragging && !isCancelled
-                ? 'h-[14px] w-[14px] scale-125'
-                : 'h-[14px] w-[14px] group-hover:scale-[1.18]'
+                ? 'h-[22px] w-[5px]'
+                : 'h-[18px] w-[4px] group-hover:h-[20px] group-hover:w-[4.5px]'
           }`}
           style={{
-            background: 'var(--theme-accent, #fbbf24)',
-            boxShadow: '0 0 0 2px var(--theme-thumb-ring, rgba(24, 24, 27, 0.9))',
+            backgroundColor: 'var(--theme-accent, var(--color-amber-500))',
           }}
         />
       </div>

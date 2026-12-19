@@ -141,16 +141,37 @@ internal fun AudiobookMediaService.applyRemoteSeek(
     if (book.tracks.isEmpty() || player.mediaItemCount == 0) return
     val maxIdx = min(book.tracks.lastIndex, player.mediaItemCount - 1)
     val currentIdx = player.currentMediaItemIndex.coerceIn(0, maxIdx)
-    val targetIdx = when {
+    val targetIdx: Int
+    val resolvedPositionSec: Double
+    when {
         !targetTrackId.isNullOrBlank() -> {
             val found = book.tracks.indexOfFirst { it.id == targetTrackId }
-            if (found in 0..maxIdx) found else currentIdx
+            if (found in 0..maxIdx) {
+                targetIdx = found
+                resolvedPositionSec = targetPositionSec
+            } else {
+                val resolved = ChapterTimelineHelper.resolveProgressForTracks(
+                    tracks = book.tracks.take(maxIdx + 1),
+                    trackId = targetTrackId,
+                    positionSec = targetPositionSec,
+                    overallPositionSec = remoteProgress?.overallPositionSec,
+                    fallbackDurationSec = book.durationSec,
+                )
+                targetIdx = resolved.trackIndex.coerceIn(0, maxIdx)
+                resolvedPositionSec = resolved.positionSec
+            }
         }
-        targetPositionSec <= 0.0 -> 0
-        else -> currentIdx
+        targetPositionSec <= 0.0 -> {
+            targetIdx = 0
+            resolvedPositionSec = 0.0
+        }
+        else -> {
+            targetIdx = currentIdx
+            resolvedPositionSec = targetPositionSec
+        }
     }
     val track = book.tracks[targetIdx]
-    val clampedSec = targetPositionSec.coerceIn(0.0, max(0.0, track.durationSec))
+    val clampedSec = resolvedPositionSec.coerceIn(0.0, max(0.0, track.durationSec))
     val clampedPosMs = (clampedSec * 1000.0).toLong()
 
     val updatedBook = when {
@@ -309,6 +330,11 @@ internal fun AudiobookMediaService.applyRemoteProgressToPausedPlayer(
         ?: book.tracks.getOrNull(player.currentMediaItemIndex.coerceIn(0, max(0, book.tracks.lastIndex)))?.id
     val localPosSec = safePos?.positionSec ?: max(0.0, player.currentPosition / 1000.0)
     val hasPending = app.offlineSyncStore.getPendingProgress(book.id) != null
+    val mappedRemote = ChapterTimelineHelper.remapProgressToTracks(
+        book.tracks,
+        remote,
+        book.durationSec,
+    ) ?: remote
 
     when (
         val decision = resolveRemoteProgressDecision(
@@ -318,7 +344,7 @@ internal fun AudiobookMediaService.applyRemoteProgressToPausedPlayer(
             localWasFinished = book.progress?.isFinished == true,
             hasUnsyncedLocalChange = hasUnsyncedLocalChange || hasPending,
             localUpdatedAtMs = localProgressUpdatedAtMs,
-            remoteProgress = remote,
+            remoteProgress = mappedRemote,
         )
     ) {
         is RemoteProgressDecision.SeekTo -> {
@@ -326,15 +352,15 @@ internal fun AudiobookMediaService.applyRemoteProgressToPausedPlayer(
                 book = book,
                 targetTrackId = decision.trackId,
                 targetPositionSec = decision.positionSec,
-                remoteProgress = remote,
+                remoteProgress = mappedRemote,
                 freshBook = freshBook,
             )
         }
         is RemoteProgressDecision.ClearPausedPlayer -> {
-            clearPausedPlayerWithoutSync(remote)
+            clearPausedPlayerWithoutSync(mappedRemote)
         }
         is RemoteProgressDecision.KeepLocal -> {
-            val remoteMs = parseIsoEpochMs(remote.clientUpdatedAt.ifBlank { remote.serverUpdatedAt })
+            val remoteMs = parseIsoEpochMs(mappedRemote.clientUpdatedAt.ifBlank { mappedRemote.serverUpdatedAt })
             val localMs = localProgressUpdatedAtMs
             if (remoteMs != null && (localMs == null || remoteMs >= localMs)) {
                 val updatedBook = if (
@@ -344,13 +370,13 @@ internal fun AudiobookMediaService.applyRemoteProgressToPausedPlayer(
                     timeline = ChapterTimelineHelper.buildBookTimeline(freshBook)
                     freshBook
                 } else {
-                    book.copy(progress = remote)
+                    book.copy(progress = mappedRemote)
                 }
                 activeBook = updatedBook
                 localProgressUpdatedAtMs = remoteMs
                 val bookIdToUpdate = updatedBook.id
                 app.applicationScope.launch(Dispatchers.IO) {
-                    app.downloadStore.updateLocalBookProgress(bookIdToUpdate, remote)
+                    app.downloadStore.updateLocalBookProgress(bookIdToUpdate, mappedRemote)
                 }
             }
         }

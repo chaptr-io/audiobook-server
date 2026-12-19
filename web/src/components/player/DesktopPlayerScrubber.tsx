@@ -56,6 +56,7 @@ export interface DesktopPlayerScrubberProps {
   timeline: BookTimeline;
   hasChaptersOrTracks: boolean;
   chapterHeading: string;
+  isPlaying?: boolean;
   onSeekOverall: (overallSec: number) => void;
   onOpenChapters: () => void;
 }
@@ -65,6 +66,7 @@ export function DesktopPlayerScrubber({
   timeline,
   hasChaptersOrTracks,
   chapterHeading,
+  isPlaying = false,
   onSeekOverall,
   onOpenChapters,
 }: DesktopPlayerScrubberProps) {
@@ -175,6 +177,7 @@ export function DesktopPlayerScrubber({
               max={scrubber.max || 1}
               step={0.5}
               locked={scrubberLocked}
+              isPlaying={isPlaying}
               ariaLabel={
                 scrubber.mode === 'chapter'
                   ? 'Seek within current chapter'
@@ -200,10 +203,10 @@ export function DesktopPlayerScrubber({
                 ? 'Scrubber locked (click to unlock)'
                 : 'Lock scrubber to prevent scrubbing'
             }
-            className={`shrink-0 rounded-md p-1 transition ${
+            className={`m3-btn-morph shrink-0 p-1 ${
               scrubberLocked
-                ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
-                : 'text-stone-500 hover:bg-stone-800/80 hover:text-stone-300'
+                ? 'rounded-lg bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                : 'rounded-full text-stone-500 hover:bg-stone-800/80 hover:text-stone-300'
             }`}
           >
             {scrubberLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
@@ -247,11 +250,11 @@ export function DesktopPlayerScrubber({
             type="button"
             onClick={onOpenChapters}
             title={`Open ${chapterHeading.toLowerCase()} list`}
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-stone-700/70 bg-stone-900/75 px-2.5 py-0.5 text-stone-200 transition hover:bg-stone-800/85 hover:text-amber-300"
+            className="m3-btn-morph inline-flex min-w-0 items-center gap-1.5 rounded-full border border-stone-700/70 bg-stone-900/75 px-3 py-0.5 text-stone-200 hover:bg-stone-800/85 hover:text-amber-300"
           >
             <span className="truncate font-medium">{centerLabel}</span>
             {scrubber.mode === 'chapter' && (
-              <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-px text-[10px] font-semibold text-amber-300">
+              <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-px text-[10px] font-semibold text-amber-300">
                 Ch
               </span>
             )}

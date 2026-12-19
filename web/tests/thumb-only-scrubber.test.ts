@@ -4,6 +4,7 @@ import {
   computeScrubValueFromClientX,
   DEFAULT_SCRUB_CANCEL_DISTANCE_PX,
   isVerticalDragCancelled,
+  shouldShowWavyTrack,
 } from '../src/components/player/ThumbOnlyScrubber';
 
 describe('ThumbOnlyScrubber helpers', () => {
@@ -30,5 +31,13 @@ describe('ThumbOnlyScrubber helpers', () => {
     expect(isVerticalDragCancelled(108 + DEFAULT_SCRUB_CANCEL_DISTANCE_PX, 100, 16)).toBe(false);
     expect(isVerticalDragCancelled(108 + DEFAULT_SCRUB_CANCEL_DISTANCE_PX + 1, 100, 16)).toBe(true);
     expect(isVerticalDragCancelled(108 - DEFAULT_SCRUB_CANCEL_DISTANCE_PX - 1, 100, 16)).toBe(true);
+  });
+
+  test('shouldShowWavyTrack only enables wavy track when playing, unlocked, and progressed', () => {
+    expect(shouldShowWavyTrack(true, false, 25)).toBe(true);
+    expect(shouldShowWavyTrack(false, false, 25)).toBe(false);
+    expect(shouldShowWavyTrack(true, true, 25)).toBe(false);
+    expect(shouldShowWavyTrack(true, false, 0)).toBe(false);
+    expect(shouldShowWavyTrack(true, false, Number.NaN)).toBe(false);
   });
 });

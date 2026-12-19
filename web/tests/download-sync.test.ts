@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { fetchServerBookWithTimeout } from '../src/lib/download-sync';
-import type { BookDetail } from '../src/types/api';
+import { fetchServerBookWithTimeout, resolvePlaybackBookDetail } from '../src/lib/download-sync';
+import type { BookDetail, Track } from '../src/types/api';
 
 function makeBookDetail(id: string, positionSec: number): BookDetail {
   return {
@@ -84,5 +84,53 @@ describe('fetchServerBookWithTimeout', () => {
       },
     });
     expect(result).toBeNull();
+  });
+});
+
+describe('resolvePlaybackBookDetail cross-version progress remapping', () => {
+  const makeTrack = (id: string, trackIndex: number, durationSec: number): Track => ({
+    id,
+    bookId: 'b1',
+    filename: `${id}.mp3`,
+    title: null,
+    trackIndex,
+    durationSec,
+    sizeBytes: 1000,
+    mimeType: 'audio/mpeg',
+    streamUrl: `/api/books/b1/stream/${id}`,
+  });
+
+  it('remaps single-file server M4B progress onto locally downloaded multi-track MP3s', () => {
+    const serverBook = {
+      ...makeBookDetail('b1', 2000),
+      durationSec: 2646.17,
+      tracks: [makeTrack('m4b-1', 0, 2646.17)],
+      progress: {
+        bookId: 'b1',
+        trackId: 'm4b-1',
+        positionSec: 2000,
+        overallPositionSec: 2000,
+        isFinished: false,
+        finishedAt: null,
+        clientUpdatedAt: '2026-12-19T00:00:00.000Z',
+        serverUpdatedAt: '2026-12-19T00:00:00.000Z',
+      },
+    } as unknown as BookDetail;
+
+    const offlineBook = {
+      ...makeBookDetail('b1', 0),
+      durationSec: 2646.17,
+      tracks: [
+        makeTrack('mp3-1', 0, 653.58),
+        makeTrack('mp3-2', 1, 1214.56),
+        makeTrack('mp3-3', 2, 778.03),
+      ],
+    } as unknown as BookDetail;
+
+    const { detail, usingOfflineTimeline } = resolvePlaybackBookDetail(serverBook, offlineBook);
+    expect(usingOfflineTimeline).toBe(true);
+    expect(detail?.tracks.map((t) => t.id)).toEqual(['mp3-1', 'mp3-2', 'mp3-3']);
+    expect(detail?.progress?.trackId).toBe('mp3-3');
+    expect(detail?.progress?.positionSec).toBeCloseTo(2000 - (653.58 + 1214.56), 2);
   });
 });

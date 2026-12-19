@@ -124,7 +124,8 @@ describe('BookDetail pop-in prevention', () => {
 
       // Simulate a cold refresh (in-memory cache cleared, localStorage persists):
       // Next navigation starts in summaryPreview (initialStatus=null, loadingDetail=true):
-      // because Hardcover is known enabled for user-1 in localStorage, the row is reserved without fetching.
+      // because Hardcover is known enabled for user-1 in localStorage and the book meets
+      // the progress threshold, the row is reserved without fetching.
       clearHardcoverEnabledCache({ clearStorage: false });
       const second = render(
         <dl>
@@ -133,12 +134,33 @@ describe('BookDetail pop-in prevention', () => {
             bookTitle="Next Book"
             bookAuthor="Author Name"
             userId="user-1"
+            overallPositionSec={600}
+            durationSec={3600}
             initialStatus={null}
             loadingDetail={true}
           />
         </dl>
       );
       expect(second.getByText('Hardcover')).toBeTruthy();
+      expect(fetchSpy).toHaveBeenCalledTimes(0);
+      second.unmount();
+
+      // Unstarted preview should not reserve a skeleton row even when Hardcover is known enabled
+      const unstarted = render(
+        <dl>
+          <HardcoverBookRow
+            bookId="book-3"
+            bookTitle="Unstarted Book"
+            bookAuthor="Author Name"
+            userId="user-1"
+            overallPositionSec={0}
+            durationSec={3600}
+            initialStatus={null}
+            loadingDetail={true}
+          />
+        </dl>
+      );
+      expect(unstarted.queryByText('Hardcover')).toBeNull();
       expect(fetchSpy).toHaveBeenCalledTimes(0);
     } finally {
       fetchSpy.mockRestore();

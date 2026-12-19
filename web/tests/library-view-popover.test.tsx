@@ -245,4 +245,70 @@ describe('LibraryFilterPopover (unified View popover)', () => {
       document.documentElement.style.overflow = '';
     }
   });
+
+  it('shows multi-select Audio Encoding filter only for admins and keeps popover open while toggling', () => {
+    const onToggleCodec = mock(() => {});
+    const onClearCodecs = mock(() => {});
+    const sharedProps = {
+      authors: [{ value: 'Brandon Sanderson', label: 'Brandon Sanderson', count: 5 }],
+      genres: [],
+      tags: [],
+      narrators: [],
+      matchOptions: [],
+      organizationOptions: [],
+      fileMetadataOptions: [],
+      codecOptions: [
+        { value: 'opus', label: 'Opus', count: 12 },
+        { value: 'aac', label: 'AAC', count: 8 },
+        { value: 'mp3', label: 'MP3', count: 3 },
+      ],
+      issues: [],
+      selectedAuthor: '',
+      selectedGenre: '',
+      selectedTag: '',
+      selectedNarrator: '',
+      selectedMatch: '' as const,
+      selectedOrganization: '' as const,
+      selectedFileMetadata: '' as const,
+      selectedCodecs: ['aac'],
+      selectedIssue: '' as const,
+      onSelectAuthor: () => {},
+      onSelectGenre: () => {},
+      onSelectTag: () => {},
+      onSelectNarrator: () => {},
+      onSelectMatch: () => {},
+      onSelectOrganization: () => {},
+      onSelectFileMetadata: () => {},
+      onToggleCodec,
+      onClearCodecs,
+      onSelectIssue: () => {},
+      onClearAll: () => {},
+    };
+
+    const { getByRole, queryByRole, rerender } = render(
+      <LibraryFilterPopover {...sharedProps} isAdmin={false} />
+    );
+
+    // Non-admins should not see Audio Encoding
+    fireEvent.click(getByRole('button', { name: 'Filter library' }));
+    expect(queryByRole('button', { name: /Audio Encoding/i })).toBeNull();
+
+    // Admins see Audio Encoding and can toggle multiple codecs without closing
+    rerender(<LibraryFilterPopover {...sharedProps} isAdmin={true} />);
+    fireEvent.click(getByRole('button', { name: /Audio Encoding/i }));
+
+    const aacCheckbox = getByRole('checkbox', { name: /AAC/i });
+    const mp3Checkbox = getByRole('checkbox', { name: /MP3/i });
+    expect(aacCheckbox.getAttribute('aria-checked')).toBe('true');
+    expect(mp3Checkbox.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(mp3Checkbox);
+    expect(onToggleCodec).toHaveBeenCalledWith('mp3');
+    // Popover remains open in Audio Encoding view after toggling
+    expect(getByRole('group', { name: 'Audio Encoding' })).toBeTruthy();
+
+    // Clicking Clear in the header clears all selected codecs
+    fireEvent.click(getByRole('button', { name: 'Clear' }));
+    expect(onClearCodecs).toHaveBeenCalledTimes(1);
+  });
 });

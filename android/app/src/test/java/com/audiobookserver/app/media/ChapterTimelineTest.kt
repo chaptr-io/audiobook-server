@@ -2,10 +2,13 @@ package com.audiobookserver.app.media
 
 import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.ChapterDto
+import com.audiobookserver.app.data.ProgressDto
 import com.audiobookserver.app.data.TrackDto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChapterTimelineTest {
@@ -177,5 +180,65 @@ class ChapterTimelineTest {
             listOf("Chapter 1", "Chapter 2"),
             ChapterTimelineHelper.resolveFallbackTrackTitles(prefixedTitles),
         )
+    }
+
+    @Test
+    fun `maps single-file M4B progress onto multi-track MP3 download instead of track 0`() {
+        val mp3Tracks = listOf(
+            TrackDto(id = "mp3-1", bookId = "b10", filename = "Part 01.mp3", trackIndex = 0, durationSec = 653.58),
+            TrackDto(id = "mp3-2", bookId = "b10", filename = "Part 02.mp3", trackIndex = 1, durationSec = 1214.56),
+            TrackDto(id = "mp3-3", bookId = "b10", filename = "Part 03.mp3", trackIndex = 2, durationSec = 778.03),
+        )
+        val m4bProgress = ProgressDto(
+            bookId = "b10",
+            trackId = "m4b-1",
+            positionSec = 2000.0,
+            overallPositionSec = 2000.0,
+        )
+
+        val resolved = ChapterTimelineHelper.resolveProgressForTracks(mp3Tracks, m4bProgress)
+        assertTrue(resolved.wasRemapped)
+        assertEquals(2, resolved.trackIndex)
+        assertEquals("mp3-3", resolved.trackId)
+        assertEquals(2000.0 - (653.58 + 1214.56), resolved.positionSec, 0.05)
+
+        val remapped = ChapterTimelineHelper.remapProgressToTracks(mp3Tracks, m4bProgress)
+        assertEquals("mp3-3", remapped?.trackId)
+        assertEquals(resolved.positionSec, remapped?.positionSec ?: 0.0, 0.05)
+    }
+
+    @Test
+    fun `maps multi-track MP3 progress onto single-file M4B using overallPositionSec`() {
+        val m4bTracks = listOf(
+            TrackDto(id = "m4b-1", bookId = "b10", filename = "Book.m4b", trackIndex = 0, durationSec = 2646.17),
+        )
+        val mp3Progress = ProgressDto(
+            bookId = "b10",
+            trackId = "mp3-3",
+            positionSec = 131.86,
+            overallPositionSec = 2000.0,
+        )
+
+        val resolved = ChapterTimelineHelper.resolveProgressForTracks(m4bTracks, mp3Progress)
+        assertTrue(resolved.wasRemapped)
+        assertEquals(0, resolved.trackIndex)
+        assertEquals("m4b-1", resolved.trackId)
+        assertEquals(2000.0, resolved.positionSec, 0.05)
+    }
+
+    @Test
+    fun `does not remap matching trackId or unread reset`() {
+        val mp3Tracks = listOf(
+            TrackDto(id = "mp3-1", bookId = "b10", filename = "Part 01.mp3", trackIndex = 0, durationSec = 653.58),
+            TrackDto(id = "mp3-2", bookId = "b10", filename = "Part 02.mp3", trackIndex = 1, durationSec = 1214.56),
+        )
+        val matching = ProgressDto(bookId = "b10", trackId = "mp3-2", positionSec = 400.0, overallPositionSec = 1053.58)
+        val resolved = ChapterTimelineHelper.resolveProgressForTracks(mp3Tracks, matching)
+        assertFalse(resolved.wasRemapped)
+        assertEquals(1, resolved.trackIndex)
+        assertEquals(400.0, resolved.positionSec, 0.01)
+
+        val unread = ProgressDto(bookId = "b10", trackId = null, positionSec = 0.0)
+        assertEquals(unread, ChapterTimelineHelper.remapProgressToTracks(mp3Tracks, unread))
     }
 }

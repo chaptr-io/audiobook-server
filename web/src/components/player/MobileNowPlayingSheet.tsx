@@ -618,15 +618,15 @@ function MobileNowPlayingSheetImpl({
 
               {/* Bottom Utility Row (5 primary actions) */}
               <div className={`px-3 ${isCompact ? 'pb-2 pt-1' : 'pb-3 pt-2'}`}>
-                <div className="flex items-center gap-1 rounded-2xl border border-stone-800/90 bg-stone-900/80 px-2 py-2">
+                <div className="flex items-center gap-1 rounded-[24px] border border-stone-800/90 bg-stone-900/80 px-2 py-2">
                   <button
                     type="button"
                     onClick={() => togglePanel('speed')}
                     aria-label="Playback speed"
-                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
+                    className={`m3-btn-morph flex flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 ${
                       activePanel === 'speed' || player.playbackRate !== 1
-                        ? 'bg-amber-500/15 text-amber-300'
-                        : 'text-stone-200 hover:bg-stone-800/60'
+                        ? 'rounded-2xl bg-amber-500/15 text-amber-300'
+                        : 'rounded-full text-stone-200 hover:bg-stone-800/60'
                     }`}
                   >
                     <span className="flex h-5 items-center justify-center font-mono text-xs font-semibold tabular-nums">
@@ -648,10 +648,10 @@ function MobileNowPlayingSheetImpl({
                     onClick={() => togglePanel('boost')}
                     aria-label="Sound"
                     title="Sound"
-                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
+                    className={`m3-btn-morph flex flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 ${
                       activePanel === 'boost' || soundActive
-                        ? 'bg-amber-500/15 text-amber-300'
-                        : 'text-stone-200 hover:bg-stone-800/60'
+                        ? 'rounded-2xl bg-amber-500/15 text-amber-300'
+                        : 'rounded-full text-stone-200 hover:bg-stone-800/60'
                     }`}
                   >
                     <span className="flex h-5 items-center justify-center">
@@ -672,10 +672,10 @@ function MobileNowPlayingSheetImpl({
                     type="button"
                     onClick={() => togglePanel('sleep')}
                     aria-label="Sleep timer"
-                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
+                    className={`m3-btn-morph flex flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 ${
                       activePanel === 'sleep' || player.sleepTimer.kind !== 'off'
-                        ? 'theme-accent-2-pill'
-                        : 'text-stone-200 hover:bg-stone-800/60'
+                        ? 'rounded-2xl theme-accent-2-pill'
+                        : 'rounded-full text-stone-200 hover:bg-stone-800/60'
                     }`}
                   >
                     <span className="flex h-5 items-center justify-center">
@@ -696,10 +696,10 @@ function MobileNowPlayingSheetImpl({
                     type="button"
                     onClick={() => onOpenModal('bookmarks')}
                     aria-label="Open bookmarks"
-                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
+                    className={`m3-btn-morph flex flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 ${
                       activeModal === 'bookmarks'
-                        ? 'bg-amber-500/15 text-amber-300'
-                        : 'text-stone-200 hover:bg-stone-800/60'
+                        ? 'rounded-2xl bg-amber-500/15 text-amber-300'
+                        : 'rounded-full text-stone-200 hover:bg-stone-800/60'
                     }`}
                   >
                     <span className="flex h-5 items-center justify-center">
@@ -724,10 +724,10 @@ function MobileNowPlayingSheetImpl({
                     type="button"
                     onClick={() => onOpenModal('history')}
                     aria-label="Open playback position history"
-                    className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
+                    className={`m3-btn-morph flex flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 ${
                       activeModal === 'history'
-                        ? 'bg-amber-500/15 text-amber-300'
-                        : 'text-stone-200 hover:bg-stone-800/60'
+                        ? 'rounded-2xl bg-amber-500/15 text-amber-300'
+                        : 'rounded-full text-stone-200 hover:bg-stone-800/60'
                     }`}
                   >
                     <span className="flex h-5 items-center justify-center">

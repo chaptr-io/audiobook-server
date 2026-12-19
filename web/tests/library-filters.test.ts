@@ -2,10 +2,13 @@ import { describe, expect, it } from 'bun:test';
 import {
   applyLibraryFiltersToSearchParams,
   extractLibraryFiltersFromSearchParams,
+  formatLibraryCodecFilterParam,
   getLibraryFiltersStorageKey,
   hasExplicitLibraryFilterParams,
   loadPersistedLibraryFilters,
+  matchesBookCodecFilter,
   matchesBookRatingFilter,
+  parseLibraryCodecFilterParam,
   savePersistedLibraryFilters,
 } from '../src/lib/library-filters';
 
@@ -127,5 +130,55 @@ describe('library-filters persistence', () => {
     );
     expect(applied.get('sort')).toBe('rating');
     expect(applied.get('rating')).toBe('4_plus');
+  });
+
+  it('parses, matches, persists, and admin-gates multi-select audio codec filters', () => {
+    expect(parseLibraryCodecFilterParam('AAC, mp3, aac, , unknown')).toEqual([
+      'aac',
+      'mp3',
+      'unknown',
+    ]);
+    expect(formatLibraryCodecFilterParam(['AAC', 'mp3', 'aac'])).toBe('aac,mp3');
+    expect(formatLibraryCodecFilterParam([])).toBeNull();
+
+    expect(matchesBookCodecFilter({ audioCodec: 'opus' }, [])).toBe(true);
+    expect(matchesBookCodecFilter({ audioCodec: 'AAC' }, ['aac', 'mp3'])).toBe(true);
+    expect(matchesBookCodecFilter({ audioCodec: 'opus' }, ['aac', 'mp3'])).toBe(false);
+    expect(matchesBookCodecFilter({ audioCodec: null }, ['unknown'])).toBe(true);
+    expect(matchesBookCodecFilter({ audioCodec: '   ' }, ['unknown'])).toBe(true);
+    expect(matchesBookCodecFilter({ audioCodec: 'flac' }, ['unknown'])).toBe(false);
+
+    const params = new URLSearchParams('codec=AAC,mp3,aac&filter=unread');
+    expect(hasExplicitLibraryFilterParams(params)).toBe(true);
+    expect(extractLibraryFiltersFromSearchParams(params, true)).toEqual({
+      codec: ['aac', 'mp3'],
+      filter: 'unread',
+    });
+    // Non-admins have codec filter stripped
+    expect(extractLibraryFiltersFromSearchParams(params, false)).toEqual({
+      filter: 'unread',
+    });
+
+    const appliedAdmin = applyLibraryFiltersToSearchParams(
+      new URLSearchParams('sort=title'),
+      { codec: ['aac', 'mp3'] },
+      true
+    );
+    expect(appliedAdmin.get('sort')).toBe('title');
+    expect(appliedAdmin.get('codec')).toBe('aac,mp3');
+
+    const appliedNonAdmin = applyLibraryFiltersToSearchParams(
+      new URLSearchParams('codec=aac'),
+      { codec: ['aac', 'mp3'] },
+      false
+    );
+    expect(appliedNonAdmin.has('codec')).toBe(false);
+
+    const storage = createMemoryStorage();
+    savePersistedLibraryFilters('lib-codec', { codec: ['aac', 'mp3'] }, storage);
+    expect(loadPersistedLibraryFilters('lib-codec', true, storage)).toEqual({
+      codec: ['aac', 'mp3'],
+    });
+    expect(loadPersistedLibraryFilters('lib-codec', false, storage)).toEqual({});
   });
 });

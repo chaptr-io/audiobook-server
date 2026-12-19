@@ -17,6 +17,7 @@ import { stepCardSize } from '../../lib/card-size';
 import { readStoredAudibleRegion } from '../../lib/external-links';
 import { formatBytes, formatDuration } from '../../lib/format';
 import { formatLibraryHeaderCount, type LibraryDisplayEntry } from '../../lib/library-display';
+import { formatAudioCodecLabel } from '../../lib/series-metadata';
 import type { LibraryStatusFilter } from '../../lib/library-filters';
 import type { libraryPaths } from '../../lib/library-routes';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
@@ -128,6 +129,7 @@ interface LibraryToolbarProps {
   selectedMatch: LibraryMatchFilter;
   selectedOrganization: LibraryOrganizationFilter;
   selectedFileMetadata: LibraryFileMetadataFilter;
+  selectedCodecs: string[];
   selectedIssue: LibraryIssueFilter;
   statusFilter: LibraryStatusFilter;
   statusPills: Array<{ key: LibraryStatusFilter; label: string; count: number }>;
@@ -149,10 +151,13 @@ interface LibraryToolbarProps {
     count: number;
   }>;
   uncheckedFileMetadataCount: number;
+  codecOptions: FilterOptionCount[];
   issueOptions: Array<{ value: Exclude<LibraryIssueFilter, ''>; label: string; count: number }>;
   isCheckingFileMetadata: boolean;
   onCheckFileMetadata?: (onlyUnchecked: boolean) => void;
   onUpdateQueryParam: (key: string, value: string | null) => void;
+  onToggleCodec: (codec: string) => void;
+  onClearCodecs: () => void;
   onApplyExclusiveManageFilters: (updates: Record<string, string>) => void;
   onClearSecondaryFilters: () => void;
   // Sort state
@@ -207,6 +212,7 @@ export function LibraryToolbar({
   selectedMatch,
   selectedOrganization,
   selectedFileMetadata,
+  selectedCodecs,
   selectedIssue,
   statusFilter,
   statusPills,
@@ -220,10 +226,13 @@ export function LibraryToolbar({
   organizationOptions,
   fileMetadataOptions,
   uncheckedFileMetadataCount,
+  codecOptions,
   issueOptions,
   isCheckingFileMetadata,
   onCheckFileMetadata,
   onUpdateQueryParam,
+  onToggleCodec,
+  onClearCodecs,
   onApplyExclusiveManageFilters,
   onClearSecondaryFilters,
   sortOptions,
@@ -335,6 +344,7 @@ export function LibraryToolbar({
               matchOptions={matchOptions}
               organizationOptions={organizationOptions}
               fileMetadataOptions={fileMetadataOptions}
+              codecOptions={codecOptions}
               issues={issueOptions}
               selectedAuthor={hideAuthorFilter ? '' : selectedAuthor}
               selectedGenre={selectedGenre}
@@ -343,6 +353,7 @@ export function LibraryToolbar({
               selectedMatch={selectedMatch}
               selectedOrganization={selectedOrganization}
               selectedFileMetadata={selectedFileMetadata}
+              selectedCodecs={selectedCodecs}
               selectedIssue={selectedIssue}
               isAdmin={isAdmin}
               isCheckingFileMetadata={isCheckingFileMetadata}
@@ -353,6 +364,8 @@ export function LibraryToolbar({
               onSelectMatch={(v) => onUpdateQueryParam('matched', v)}
               onSelectOrganization={(v) => onUpdateQueryParam('organized', v)}
               onSelectFileMetadata={(v) => onUpdateQueryParam('file_meta', v)}
+              onToggleCodec={onToggleCodec}
+              onClearCodecs={onClearCodecs}
               onSelectIssue={(v) => onUpdateQueryParam('issue', v)}
               onCheckFileMetadata={onCheckFileMetadata}
               statusOptions={
@@ -875,6 +888,17 @@ export function LibraryToolbar({
               <X className="h-3 w-3" />
             </button>
           )}
+          {selectedCodecs.map((codec) => (
+            <button
+              key={codec}
+              type="button"
+              onClick={() => onToggleCodec(codec)}
+              className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25"
+            >
+              Encoding: {formatAudioCodecLabel(codec)}
+              <X className="h-3 w-3" />
+            </button>
+          ))}
           {selectedIssue && (
             <button
               type="button"

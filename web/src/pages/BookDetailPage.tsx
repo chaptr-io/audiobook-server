@@ -925,7 +925,16 @@ export function BookDetailPage({
             }}
             onHardcoverMappingChanged={(mapping) => {
               setDetail((prev) =>
-                prev ? { ...prev, hardcover: { enabled: true, mapping } } : prev
+                prev
+                  ? {
+                      ...prev,
+                      hardcover: {
+                        enabled: true,
+                        minProgressPercent: prev.hardcover?.minProgressPercent,
+                        mapping,
+                      },
+                    }
+                  : prev
               );
             }}
           />

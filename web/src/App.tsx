@@ -82,7 +82,8 @@ import { createMemoizedLoader } from './lib/route-preload';
 import { summarizeSeriesDownloads } from './lib/series-downloads';
 import { resolveEffectiveThemeStyle } from './lib/theme-style';
 import { isCustomThemeId, resolveCustomVisualTheme } from './lib/themes';
-import { getToastTraySummary } from './lib/toast-stack';
+import { loadReadTaskKeys, saveReadTaskKeys } from './lib/toast-persistence';
+import { getFinishedToastKeys, getToastTraySummary } from './lib/toast-stack';
 import { useBatchActions } from './lib/useBatchActions';
 import { useBookSelection } from './lib/useBookSelection';
 import { useElementHeightVar } from './lib/useElementHeightVar';
@@ -157,9 +158,11 @@ function TasksTrayProvider({ children }: { children: ReactNode }) {
 }
 
 function ConnectedHeaderTasksButton({
+  userId,
   summaryParams,
   children,
 }: {
+  userId: string | null;
   summaryParams: Omit<Parameters<typeof getToastTraySummary>[0], 'downloadSummary'> & {
     downloadSummary?: DownloadToastSummary | null;
   };
@@ -168,6 +171,40 @@ function ConnectedHeaderTasksButton({
   const open = useContext(TasksTrayOpenContext);
   const { toggle, close } = useContext(TasksTrayActionsContext);
   const downloadProgressMap = useDownloadProgressMap();
+  const [readFinishedKeys, setReadFinishedKeys] = useState<Set<string>>(() =>
+    loadReadTaskKeys(userId)
+  );
+  const readKeysUserIdRef = useRef(userId);
+
+  useEffect(() => {
+    if (readKeysUserIdRef.current !== userId) {
+      readKeysUserIdRef.current = userId;
+      setReadFinishedKeys(loadReadTaskKeys(userId));
+    }
+  }, [userId]);
+
+  const finishedKeys = useMemo(() => getFinishedToastKeys(summaryParams), [summaryParams]);
+
+  useEffect(() => {
+    if (!open || finishedKeys.length === 0) return;
+    setReadFinishedKeys((prev) => {
+      let hasNew = false;
+      for (const key of finishedKeys) {
+        if (!prev.has(key)) {
+          hasNew = true;
+          break;
+        }
+      }
+      if (!hasNew) return prev;
+      const next = new Set(prev);
+      for (const key of finishedKeys) {
+        next.add(key);
+      }
+      saveReadTaskKeys(userId, next);
+      return next;
+    });
+  }, [open, finishedKeys, userId]);
+
   const summary = useMemo(
     () =>
       getToastTraySummary({
@@ -176,8 +213,9 @@ function ConnectedHeaderTasksButton({
           summaryParams.downloadSummary ?? null,
           downloadProgressMap
         ),
+        readFinishedKeys,
       }),
-    [summaryParams, downloadProgressMap]
+    [summaryParams, downloadProgressMap, readFinishedKeys]
   );
   return (
     <HeaderTasksButton summary={summary} open={open} onToggle={toggle} onClose={close}>
@@ -1044,7 +1082,10 @@ function LibraryWorkspace() {
               onLogout={() => setShowSignOutConfirm(true)}
               tasksSlot={
                 toastTraySummary.hasAny ? (
-                  <ConnectedHeaderTasksButton summaryParams={toastTraySummaryParams}>
+                  <ConnectedHeaderTasksButton
+                    userId={user?.id ?? null}
+                    summaryParams={toastTraySummaryParams}
+                  >
                     <Suspense
                       fallback={
                         <div className="flex flex-col">

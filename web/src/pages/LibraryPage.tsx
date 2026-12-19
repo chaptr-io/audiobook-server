@@ -282,12 +282,15 @@ export function LibraryPage({
     selectedMatch,
     selectedOrganization,
     selectedFileMetadata,
+    selectedCodecs,
     selectedIssue,
     statusFilter,
     sort,
     sortDir,
     sortOptions,
     updateQueryParam,
+    toggleCodecFilter,
+    clearCodecFilters,
     applyExclusiveManageFilters,
     handleClearSecondaryFilters,
     handleSortChange,
@@ -302,6 +305,7 @@ export function LibraryPage({
     organizationOptions,
     fileMetadataOptions,
     uncheckedFileMetadataCount,
+    codecOptions,
     issueOptions,
     statusPills,
     ratingPrior,
@@ -897,6 +901,7 @@ export function LibraryPage({
         selectedMatch={selectedMatch}
         selectedOrganization={selectedOrganization}
         selectedFileMetadata={selectedFileMetadata}
+        selectedCodecs={selectedCodecs}
         selectedIssue={selectedIssue}
         statusFilter={statusFilter}
         statusPills={statusPills}
@@ -910,10 +915,13 @@ export function LibraryPage({
         organizationOptions={organizationOptions}
         fileMetadataOptions={fileMetadataOptions}
         uncheckedFileMetadataCount={uncheckedFileMetadataCount}
+        codecOptions={codecOptions}
         issueOptions={issueOptions}
         isCheckingFileMetadata={isCheckingFileMetadata}
         onCheckFileMetadata={onCheckFileMetadata}
         onUpdateQueryParam={updateQueryParam}
+        onToggleCodec={toggleCodecFilter}
+        onClearCodecs={clearCodecFilters}
         onApplyExclusiveManageFilters={applyExclusiveManageFilters}
         onClearSecondaryFilters={handleClearSecondaryFilters}
         sortOptions={sortOptions}

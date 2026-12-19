@@ -17,7 +17,12 @@ import {
   normalizeEqPreset,
 } from '../lib/audio-eq';
 import { isProgressSyncPausedForBookmark } from '../lib/bookmark-return';
-import { type BookTimeline, buildBookTimeline, findActiveTimelineChapter } from '../lib/chapters';
+import {
+  type BookTimeline,
+  buildBookTimeline,
+  findActiveTimelineChapter,
+  resolveProgressForTracks,
+} from '../lib/chapters';
 import { resolvePlaybackBookDetail } from '../lib/download-sync';
 import { SERVER_RECONNECTED_EVENT } from '../lib/events';
 import { computeOverallPosition, findActiveChapter } from '../lib/format';
@@ -1453,11 +1458,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       let targetTrackIndex = 0;
       let startSec = 0;
       if (freshBook.progress && !freshBook.progress.isFinished) {
-        if (freshBook.progress.trackId) {
-          const idx = freshBook.tracks.findIndex((t) => t.id === freshBook.progress!.trackId);
-          if (idx !== -1) targetTrackIndex = idx;
-        }
-        startSec = freshBook.progress.positionSec ?? 0;
+        const resolved = resolveProgressForTracks(
+          freshBook.tracks,
+          freshBook.progress,
+          freshBook.durationSec
+        );
+        targetTrackIndex = resolved.trackIndex;
+        startSec = resolved.positionSec;
       }
       const targetTrack = freshBook.tracks[targetTrackIndex] ?? freshBook.tracks[0]!;
       isStandbyBookRef.current = true;

@@ -10,9 +10,11 @@ import {
 } from './upload-toast';
 
 export const PERSISTED_TOASTS_KEY_PREFIX = 'audiobook_persisted_toasts_v1:';
+export const READ_TASK_KEYS_STORAGE_PREFIX = 'audiobook_read_task_keys_v1:';
 const PERSISTED_TOASTS_VERSION = 1 as const;
 const MAX_PERSISTED_BATCH_JOBS = 20;
 const MAX_PERSISTED_DISMISSED_BATCH_JOB_IDS = 100;
+const MAX_PERSISTED_READ_TASK_KEYS = 100;
 const MAX_PERSISTED_SCANS = 10;
 const MAX_PERSISTED_EMBEDS = 20;
 const MAX_PERSISTED_SCAN_CHANGED_BOOKS = 50;
@@ -371,5 +373,51 @@ export function savePersistedToastState(
     } catch {
       // ignore storage quota errors
     }
+  }
+}
+
+export function getReadTaskKeysStorageKey(userId: string): string {
+  return `${READ_TASK_KEYS_STORAGE_PREFIX}${userId}`;
+}
+
+export function loadReadTaskKeys(
+  userId: string | null | undefined,
+  storage: ToastStorageLike | null = getDefaultStorage()
+): Set<string> {
+  if (!userId || !storage) return new Set();
+  try {
+    const raw = storage.getItem(getReadTaskKeysStorageKey(userId));
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    const keys = parsed.filter(
+      (item): item is string => typeof item === 'string' && item.length > 0
+    );
+    return new Set(keys.slice(-MAX_PERSISTED_READ_TASK_KEYS));
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveReadTaskKeys(
+  userId: string | null | undefined,
+  keys: ReadonlySet<string>,
+  storage: ToastStorageLike | null = getDefaultStorage()
+): void {
+  if (!userId || !storage) return;
+  const storageKey = getReadTaskKeysStorageKey(userId);
+  if (keys.size === 0) {
+    try {
+      storage.removeItem(storageKey);
+    } catch {
+      // ignore storage errors
+    }
+    return;
+  }
+  const bounded = Array.from(keys).slice(-MAX_PERSISTED_READ_TASK_KEYS);
+  try {
+    storage.setItem(storageKey, JSON.stringify(bounded));
+  } catch {
+    // ignore storage quota errors
   }
 }

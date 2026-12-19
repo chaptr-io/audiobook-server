@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   type ComponentProps,
+  type CSSProperties,
   lazy,
   Suspense,
   useCallback,
@@ -125,7 +126,7 @@ function DesktopNextChapterButton({
       disabled={nextChapterTarget === null}
       title={nextLabel}
       aria-label={nextLabel}
-      className="inline-flex rounded-lg p-2 text-stone-300 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
+      className="m3-btn-morph inline-flex rounded-full p-2 text-stone-300 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
     >
       <SkipForward className="h-4 w-4" />
     </button>
@@ -632,10 +633,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                         setShowSleepMenu(false);
                         setShowDownloadMenu(false);
                       }}
-                      className={`flex h-8 w-[3.75rem] items-center justify-center rounded-lg border px-1.5 text-center font-mono text-xs font-medium tabular-nums transition ${
+                      className={`m3-btn-morph flex h-8 w-[3.75rem] items-center justify-center border px-1.5 text-center font-mono text-xs font-medium tabular-nums ${
                         showSpeedMenu || player.playbackRate !== 1
-                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                          : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800'
+                          ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'rounded-full border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800'
                       }`}
                       title="Playback speed (0.025x increments)"
                     >
@@ -672,14 +673,14 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       }}
                       title="Sound"
                       aria-label="Sound"
-                      className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                      className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
                         showAudioMenu ||
                         player.volumeBoostDb > 0 ||
                         (player.autoNormalizeEnabled && player.autoNormalizeGainDb !== 0) ||
                         player.drcEnabled ||
                         isEqActive(player.eqPreset, player.eqBands)
-                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                          : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+                          ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'rounded-full border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
                       }`}
                     >
                       <Sliders className="h-3.5 w-3.5" />
@@ -741,13 +742,13 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                             : 'Sleep timer running (resets if paused)'
                           : 'Sleep timer'
                       }
-                      className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                      className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
                         showSleepMenu || player.sleepTimer.kind !== 'off'
                           ? player.sleepTimer.kind === 'minutes' &&
                             player.sleepTimer.endsAtMs === null
-                            ? 'theme-accent-2-button opacity-80'
-                            : 'theme-accent-2-button'
-                          : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                            ? 'rounded-xl theme-accent-2-button opacity-80'
+                            : 'rounded-xl theme-accent-2-button'
+                          : 'rounded-full border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                       }`}
                     >
                       <Moon className="h-3.5 w-3.5" />
@@ -797,10 +798,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                         : 'Bookmarks'
                     }
                     aria-label="Open bookmarks"
-                    className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                    className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
                       activeModal === 'bookmarks' || player.bookmarks.length > 0
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
-                        : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                        ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
+                        : 'rounded-full border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                     }`}
                   >
                     <BookmarkIcon
@@ -818,10 +819,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       onClick={() => openModal('chapters')}
                       title={`${modalChapterHeading} (${modalChapters.length})`}
                       aria-label={`Open ${modalChapterHeading.toLowerCase()}`}
-                      className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                      className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
                         activeModal === 'chapters'
-                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                          : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                          ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'rounded-full border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                       }`}
                     >
                       <List className="h-3.5 w-3.5" />
@@ -834,10 +835,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     onClick={() => openModal('file-info')}
                     title="File info"
                     aria-label="Open file info"
-                    className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                    className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
                       activeModal === 'file-info'
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                        : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                        ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300'
+                        : 'rounded-full border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                     }`}
                   >
                     <Info className="h-3.5 w-3.5" />
@@ -849,10 +850,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     onClick={() => openModal('settings')}
                     title="Player settings"
                     aria-label="Open player settings"
-                    className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                    className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
                       activeModal === 'settings'
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                        : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                        ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300'
+                        : 'rounded-full border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                     }`}
                   >
                     <Settings className="h-3.5 w-3.5" />
@@ -911,7 +912,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     onClick={() => void player.prevChapter()}
                     title={prevLabel}
                     aria-label={prevLabel}
-                    className="inline-flex rounded-lg p-2 text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+                    className="m3-btn-morph inline-flex rounded-full p-2 text-stone-300 hover:bg-stone-800 hover:text-stone-100"
                   >
                     <SkipBack className="h-4 w-4" />
                   </button>
@@ -923,7 +924,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   onClick={() => player.skip(-player.rewindSec)}
                   title={`Back ${player.rewindSec} seconds (hold for ${formatSkipDurationShort(player.longRewindSec)})`}
                   aria-label={`Rewind ${player.rewindSec} seconds, hold for ${formatSkipDurationShort(player.longRewindSec)}`}
-                  className="flex select-none items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+                  className="m3-btn-morph flex select-none items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800 hover:text-stone-100"
                 >
                   <RotateCcw className="h-4 w-4" />
                   <span className="font-mono text-[11px]">{player.rewindSec}</span>
@@ -942,7 +943,9 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     type="button"
                     onClick={() => void player.togglePlay()}
                     aria-label={player.isPlaying ? 'Pause' : 'Play'}
-                    className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 transition hover:bg-amber-400 active:scale-[0.97]"
+                    data-playing={player.isPlaying ? 'true' : 'false'}
+                    style={{ '--m3-play-active-radius': '14px' } as CSSProperties}
+                    className="m3-play-toggle flex h-11 w-11 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 hover:bg-amber-400 active:scale-[0.97]"
                   >
                     {player.isBuffering ? (
                       <Loader2 className="h-5 w-5 animate-spin" />
@@ -960,7 +963,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   onClick={() => player.skip(player.forwardSec)}
                   title={`Forward ${player.forwardSec} seconds (hold for ${formatSkipDurationShort(player.longForwardSec)})`}
                   aria-label={`Fast forward ${player.forwardSec} seconds, hold for ${formatSkipDurationShort(player.longForwardSec)}`}
-                  className="flex select-none items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+                  className="m3-btn-morph flex select-none items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800 hover:text-stone-100"
                 >
                   <RotateCw className="h-4 w-4" />
                   <span className="font-mono text-[11px]">{player.forwardSec}</span>
@@ -982,6 +985,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
             timeline={timeline}
             hasChaptersOrTracks={hasChaptersOrTracks}
             chapterHeading={modalChapterHeading}
+            isPlaying={player.isPlaying && !player.isBuffering}
             onSeekOverall={player.seekOverall}
             onOpenChapters={() => openModal('chapters')}
           />

@@ -6,7 +6,7 @@ import { generateId } from '../lib/crypto';
 import { getClientIp } from '../lib/rate-limit';
 import { readStreamWithLimit } from '../lib/read-body';
 import type { HonoEnv } from '../types';
-import type { EventBus, ServerEvent } from './events';
+import type { BatchJobState, EventBus, ServerEvent } from './events';
 
 export type ActivityCategory =
   | 'scan'
@@ -264,6 +264,72 @@ function durationMsBetween(
 }
 
 /**
+ * Records a consolidated `Jobs` activity log entry for a terminal batch job
+ * (`completed`, `failed`, or `cancelled`), including jobs marked failed on server restart.
+ */
+export function recordBatchJobActivity(db: AppDatabase, j: BatchJobState): void {
+  if (j.status !== 'completed' && j.status !== 'failed' && j.status !== 'cancelled') {
+    return;
+  }
+  if (j.kind === 'backup' || j.kind === 'backup_restore') {
+    // Backup/restore services already record richer dedicated activity entries
+    return;
+  }
+  const kindLabel = j.kind.replace(/_/g, ' ');
+  const succeededBooks =
+    typeof j.succeededCount === 'number'
+      ? j.succeededCount
+      : j.results.filter((r) => r.status === 'succeeded').length;
+  const failedBooks =
+    typeof j.failedCount === 'number'
+      ? j.failedCount
+      : j.results.filter((r) => r.status === 'failed').length;
+  const skippedBooks =
+    typeof j.skippedCount === 'number'
+      ? j.skippedCount
+      : j.results.filter((r) => r.status === 'skipped').length;
+  const summary =
+    j.status === 'completed'
+      ? `Batch ${kindLabel} completed: ${succeededBooks}/${j.totalBooks} succeeded${failedBooks > 0 ? `, ${failedBooks} failed` : ''}`
+      : j.status === 'cancelled'
+        ? `Batch ${kindLabel} cancelled (${j.completedBooks}/${j.totalBooks})`
+        : `Batch ${kindLabel} failed${j.completedBooks > 0 ? ` (${j.completedBooks}/${j.totalBooks})` : ''}${j.error ? `: ${j.error}` : ''}`;
+
+  const totalResults = Math.max(j.results.length, j.completedBooks);
+  const inlineResults = j.results.slice(0, 100);
+  recordActivity(db, {
+    category: 'job',
+    action: `batch_${j.kind}`,
+    status: j.status,
+    summary,
+    actorUserId: j.ownerUserId ?? null,
+    targetType: 'job',
+    targetId: j.jobId,
+    targetLabel: kindLabel,
+    details: {
+      jobId: j.jobId,
+      kind: j.kind,
+      stage: j.stage ?? undefined,
+      startedAt: j.startedAt,
+      finishedAt: j.finishedAt ?? undefined,
+      totalBooks: j.totalBooks,
+      completedBooks: j.completedBooks,
+      succeededBooks,
+      failedBooks,
+      skippedBooks,
+      transferredBytes: j.transferredBytes ?? undefined,
+      totalBytes: j.totalBytes ?? undefined,
+      bytesPerSec: j.transferBytesPerSec ?? undefined,
+      durationMs: durationMsBetween(j.startedAt, j.finishedAt),
+      error: j.error ?? undefined,
+      totalResults,
+      resultsTruncated: totalResults > inlineResults.length,
+      results: inlineResults,
+    },
+  });
+}
+
+/**
  * Subscribes to the server EventBus and persists terminal toast/background job outcomes
  * (library scans, batch jobs, and standalone metadata embeds) into `activity_log`.
  */
@@ -372,49 +438,7 @@ export function attachActivityEventRecorder(db: AppDatabase, events: EventBus): 
         return;
       }
       if (!markOnce(`batch:${j.jobId}:${j.status}`)) return;
-      const kindLabel = j.kind.replace(/_/g, ' ');
-      const succeededBooks = j.results.filter((r) => r.status === 'succeeded').length;
-      const failedBooks = j.results.filter((r) => r.status === 'failed').length;
-      const skippedBooks = j.results.filter((r) => r.status === 'skipped').length;
-      const summary =
-        j.status === 'completed'
-          ? `Batch ${kindLabel} completed: ${succeededBooks}/${j.totalBooks} succeeded${failedBooks > 0 ? `, ${failedBooks} failed` : ''}`
-          : j.status === 'cancelled'
-            ? `Batch ${kindLabel} cancelled (${j.completedBooks}/${j.totalBooks})`
-            : `Batch ${kindLabel} failed${j.error ? `: ${j.error}` : ''}`;
-
-      const totalResults = j.results.length;
-      const inlineResults = j.results.slice(0, 100);
-      recordActivity(db, {
-        category: 'job',
-        action: `batch_${j.kind}`,
-        status: j.status,
-        summary,
-        actorUserId: j.ownerUserId ?? null,
-        targetType: 'job',
-        targetId: j.jobId,
-        targetLabel: kindLabel,
-        details: {
-          jobId: j.jobId,
-          kind: j.kind,
-          stage: j.stage ?? undefined,
-          startedAt: j.startedAt,
-          finishedAt: j.finishedAt ?? undefined,
-          totalBooks: j.totalBooks,
-          completedBooks: j.completedBooks,
-          succeededBooks,
-          failedBooks,
-          skippedBooks,
-          transferredBytes: j.transferredBytes ?? undefined,
-          totalBytes: j.totalBytes ?? undefined,
-          bytesPerSec: j.transferBytesPerSec ?? undefined,
-          durationMs: durationMsBetween(j.startedAt, j.finishedAt),
-          error: j.error ?? undefined,
-          totalResults,
-          resultsTruncated: totalResults > inlineResults.length,
-          results: inlineResults,
-        },
-      });
+      recordBatchJobActivity(db, j);
       return;
     }
 

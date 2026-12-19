@@ -216,6 +216,9 @@ const shutdown = async (signal: string) => {
     // ignore job cancellation errors during shutdown
   }
 
+  // Ensure any still-active batch jobs flush their latest completed item progress before DB close
+  deps.batchJobs.persistActiveSnapshots();
+
   events.emitShutdown();
 
   try {

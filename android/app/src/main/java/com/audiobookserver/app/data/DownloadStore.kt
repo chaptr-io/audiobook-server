@@ -1,6 +1,7 @@
 package com.audiobookserver.app.data
 
 import android.os.StatFs
+import com.audiobookserver.app.media.ChapterTimelineHelper
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -35,8 +36,13 @@ object DownloadSyncHelper {
             if (localBook == null || localBook.tracks.isEmpty()) {
                 return (serverBook ?: localBook) to false
             }
+            val mergedProgress = serverBook?.progress ?: localBook.progress
             val merged = localBook.copy(
-                progress = serverBook?.progress ?: localBook.progress,
+                progress = ChapterTimelineHelper.remapProgressToTracks(
+                    localBook.tracks,
+                    mergedProgress,
+                    localBook.durationSec,
+                ),
             )
             return merged to true
         }
@@ -45,6 +51,11 @@ object DownloadSyncHelper {
                 tracks = localBook.tracks,
                 chapters = localBook.chapters,
                 durationSec = localBook.durationSec,
+                progress = ChapterTimelineHelper.remapProgressToTracks(
+                    localBook.tracks,
+                    serverBook.progress,
+                    localBook.durationSec,
+                ),
             )
             return protectedBook to true
         }

@@ -70,6 +70,7 @@ export interface HardcoverBookMapping {
 
 export interface BookHardcoverStatusResponse {
   enabled: boolean;
+  minProgressPercent?: number;
   mapping: HardcoverBookMapping | null;
 }
 

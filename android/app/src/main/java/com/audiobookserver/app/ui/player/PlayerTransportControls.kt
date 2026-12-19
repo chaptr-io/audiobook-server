@@ -1,10 +1,16 @@
 package com.audiobookserver.app.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -23,6 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,13 +111,30 @@ internal fun PlayerTransportControls(
             },
         )
 
-        // Play / Pause
+        // Play / Pause (M3E circle when paused ↔ spring-morphed squircle when playing)
+        val isSharp = theme.style.radius == "sharp"
+        val playInteractionSource = remember { MutableInteractionSource() }
+        val playPressed by playInteractionSource.collectIsPressedAsState()
+        val playCornerRadius by animateDpAsState(
+            targetValue = when {
+                isSharp -> if (playPressed) 6.dp else 8.dp
+                playPressed -> 13.dp
+                playerState.isPlaying -> 18.dp
+                else -> 32.dp
+            },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "playButtonCorner",
+        )
+        val playShape = RoundedCornerShape(playCornerRadius)
         Box(
             modifier = Modifier
                 .size(64.dp)
                 .shadow(
                     elevation = 10.dp,
-                    shape = CircleShape,
+                    shape = playShape,
                     ambientColor = if (theme.isLight) {
                         Color.Black.copy(alpha = 0.25f)
                     } else {
@@ -118,9 +142,13 @@ internal fun PlayerTransportControls(
                     },
                     spotColor = theme.accent.copy(alpha = if (theme.isLight) 0.65f else 0.7f),
                 )
-                .clip(CircleShape)
+                .clip(playShape)
                 .background(theme.accent)
-                .clickable(onClick = onTogglePlay),
+                .clickable(
+                    interactionSource = playInteractionSource,
+                    indication = LocalIndication.current,
+                    onClick = onTogglePlay,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             if (playerState.isBuffering) {
@@ -178,11 +206,29 @@ private fun TransportSkipButton(
     onLongClick: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
+    val isSharp = theme.style.radius == "sharp"
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val cornerRadius by animateDpAsState(
+        targetValue = when {
+            isSharp -> if (pressed) 4.dp else 6.dp
+            pressed -> 14.dp
+            else -> 28.dp
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "skipButtonCorner",
+    )
+    val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = Modifier
             .size(64.dp)
-            .clip(CircleShape)
+            .clip(shape)
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
@@ -224,9 +270,10 @@ internal fun PlayerUtilityBar(
     onRefreshPlaybackHistory: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
+    val isSharp = theme.style.radius == "sharp"
     Surface(
         color = theme.surface,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(if (isSharp) 8.dp else 24.dp),
         border = BorderStroke(
             1.dp,
             if (theme.isLight) theme.border else theme.border.copy(alpha = 0.35f),
@@ -319,11 +366,32 @@ private fun UtilityButton(
     } else {
         Color.Transparent
     }
+    val isSharp = theme.style.radius == "sharp"
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val cornerRadius by animateDpAsState(
+        targetValue = when {
+            isSharp -> 4.dp
+            pressed -> 12.dp
+            highlighted -> 16.dp
+            else -> 24.dp
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "utilityButtonCorner",
+    )
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(cornerRadius))
             .background(containerBg)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 4.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

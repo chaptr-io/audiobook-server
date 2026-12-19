@@ -17,6 +17,7 @@ import type { SilenceDetectOptions, SilenceDetectResult } from '../lib/chapters'
 import { generateId } from '../lib/crypto';
 import { isAbortError } from '../lib/ffprobe';
 import type { AppDependencies } from '../types';
+import { recordBatchJobActivity } from './activity-log';
 import type {
   CreateBackupOptions,
   CreateBackupResult,
@@ -36,6 +37,7 @@ import {
   isBatchJobStatusRetryable,
   mergeRetryPayloads,
   parseRetryPayloadJson,
+  pruneSucceededFromRetryPayload,
   type RetryDispatchContext,
   stripQuickMatchSecrets,
   stripRefreshRatingsSecrets,
@@ -211,6 +213,7 @@ export class BatchJobManager {
   private readonly backupRestoreResults = new Map<string, StageRestoreResult>();
   private readonly retryPayloads = new Map<string, BatchJobRetryPayload>();
   private readonly pauseStates = new Map<string, BatchJobPauseState>();
+  private readonly lastPersistedCompletedBooks = new Map<string, number>();
   private pendingResumeContext: {
     existingJobId: string;
     queue: BatchQueueItem<unknown>[];
@@ -872,7 +875,26 @@ export class BatchJobManager {
     job.canRetry = this.isJobRetryable(job);
     job.canPause = this.isJobPausable(job);
     job.canResume = this.isJobResumable(job);
+    if (
+      isBatchJobActive(job.status) &&
+      job.completedBooks !== this.lastPersistedCompletedBooks.get(job.jobId)
+    ) {
+      this.persistJobSnapshot(job);
+    }
     this.events.emitBatchProgress(job);
+  }
+
+  /**
+   * Synchronously flush all currently active in-memory batch jobs to SQLite.
+   * Called during graceful shutdown so completed item progress is preserved even if
+   * in-flight cancellation times out before runners unwind.
+   */
+  persistActiveSnapshots(): void {
+    for (const job of this.jobs.values()) {
+      if (isBatchJobActive(job.status)) {
+        this.persistJobSnapshot(job);
+      }
+    }
   }
 
   private attachRetryPayload(job: BatchJobState, payload: BatchJobRetryPayload): BatchJobState {
@@ -1405,6 +1427,7 @@ export class BatchJobManager {
         const finalJob = this.jobs.get(job.jobId);
         if (finalJob && !isBatchJobActive(finalJob.status)) {
           this.persistJobSnapshot(finalJob);
+          this.lastPersistedCompletedBooks.delete(job.jobId);
           this.prunePersistedJobs();
         }
         if (options.resolveExternal) {
@@ -1654,6 +1677,7 @@ export class BatchJobManager {
           next.failedCount++;
         }
         next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
+        this.persistJobSnapshot(next);
         emitThrottled(next, i === queue.length - 1);
 
         if (signal.aborted) {
@@ -1797,6 +1821,7 @@ export class BatchJobManager {
           next.failedCount++;
         }
         next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
+        this.persistJobSnapshot(next);
         emitThrottled(next, i === queue.length - 1);
 
         if (signal.aborted) {
@@ -1971,6 +1996,7 @@ export class BatchJobManager {
           parsed.canPause = false;
           parsed.canResume = false;
           this.persistJobSnapshot(parsed);
+          recordBatchJobActivity(this.db, parsed);
         } else if (parsed.status === 'paused' && !pauseState) {
           parsed = {
             ...parsed,
@@ -1988,6 +2014,7 @@ export class BatchJobManager {
           parsed.canPause = false;
           parsed.canResume = false;
           this.persistJobSnapshot(parsed);
+          recordBatchJobActivity(this.db, parsed);
         } else {
           parsed.canRetry = this.isJobRetryable(parsed);
           parsed.canPause = this.isJobPausable(parsed);
@@ -2019,7 +2046,17 @@ export class BatchJobManager {
         results: resultsSlice.map((r) => ({ ...r })),
       };
       const stateJson = JSON.stringify(snapshot);
-      const retryPayload = this.retryPayloads.get(snapshot.jobId);
+      const rawRetryPayload = this.retryPayloads.get(snapshot.jobId);
+      const succeededIds = new Set<string>();
+      for (const result of job.results) {
+        if (result.status === 'succeeded') {
+          succeededIds.add(result.bookId);
+        }
+      }
+      const retryPayload =
+        rawRetryPayload && succeededIds.size > 0
+          ? pruneSucceededFromRetryPayload(rawRetryPayload, succeededIds)
+          : rawRetryPayload;
       const retryPayloadJson = retryPayload ? JSON.stringify(retryPayload) : null;
       const pauseState = this.pauseStates.get(snapshot.jobId);
       const pauseStateJson = pauseState ? serializePauseState(pauseState) : null;
@@ -2047,6 +2084,7 @@ export class BatchJobManager {
           },
         })
         .run();
+      this.lastPersistedCompletedBooks.set(snapshot.jobId, snapshot.completedBooks);
     } catch {
       // Never fail a batch job if persistence encounters an error
     }
@@ -2088,6 +2126,7 @@ export class BatchJobManager {
         this.backupRestoreResults.delete(oldest.jobId);
         this.retryPayloads.delete(oldest.jobId);
         this.pauseStates.delete(oldest.jobId);
+        this.lastPersistedCompletedBooks.delete(oldest.jobId);
         if (this.latestInboxScanJobId === oldest.jobId) {
           this.latestInboxScanJobId = null;
         }
@@ -2199,6 +2238,7 @@ export class BatchJobManager {
         else if (itemResult.status === 'skipped') next.skippedCount++;
         else next.failedCount++;
         next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
+        this.persistJobSnapshot(next);
         emitThrottled(next, i === queue.length - 1);
 
         if (

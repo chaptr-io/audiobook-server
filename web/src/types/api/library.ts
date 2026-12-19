@@ -141,6 +141,7 @@ export interface BookSummary {
   durationSec: number;
   sizeBytes: number;
   chapterCount?: number;
+  audioCodec?: string | null;
   isSingleFile: boolean;
   isOrganized: boolean | null;
   organizedAt?: string | null;

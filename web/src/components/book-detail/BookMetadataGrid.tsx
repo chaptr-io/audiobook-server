@@ -36,6 +36,7 @@ import {
   formatMatchSourceLabel,
 } from '../../lib/match-sources';
 import { formatAudioCodecLabel } from '../../lib/series-metadata';
+import { getBookOverallPositionSec } from '../../lib/progress';
 import type {
   AudibleRegion,
   BookDetail,
@@ -457,6 +458,9 @@ export function BookMetadataGrid({
         bookTitle={displayBook.title}
         bookAuthor={displayBook.author ?? null}
         userId={userId}
+        isFinished={isFinished}
+        overallPositionSec={getBookOverallPositionSec(detail ?? displayBook)}
+        durationSec={displayBook.durationSec}
         initialStatus={detail?.hardcover ?? displayBook.hardcover ?? null}
         loadingDetail={!hasFullDetail}
         onMappingChanged={onHardcoverMappingChanged}

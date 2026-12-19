@@ -331,4 +331,43 @@ class DownloadStoreTest {
         assertEquals("series-1", decoded.seriesId)
         assertEquals("1", decoded.seriesIndex)
     }
+
+    @Test
+    fun `resolvePlaybackBook remaps single-file server progress onto multi-track local download`() {
+        val serverBook = BookDetailDto(
+            id = "b-dw",
+            libraryId = "lib-1",
+            title = "Death World",
+            durationSec = 2646.17,
+            tracks = listOf(
+                TrackDto(id = "m4b-1", bookId = "b-dw", filename = "Death World.m4b", trackIndex = 0, durationSec = 2646.17),
+            ),
+            progress = ProgressDto(
+                bookId = "b-dw",
+                trackId = "m4b-1",
+                positionSec = 2000.0,
+                overallPositionSec = 2000.0,
+                clientUpdatedAt = "2026-12-19T00:00:00.000Z",
+                serverUpdatedAt = "2026-12-19T00:00:00.000Z",
+            ),
+        )
+        val localBook = BookDetailDto(
+            id = "b-dw",
+            libraryId = "lib-1",
+            title = "Death World",
+            durationSec = 2646.17,
+            tracks = listOf(
+                TrackDto(id = "mp3-1", bookId = "b-dw", filename = "Part 01.mp3", trackIndex = 0, durationSec = 653.58),
+                TrackDto(id = "mp3-2", bookId = "b-dw", filename = "Part 02.mp3", trackIndex = 1, durationSec = 1214.56),
+                TrackDto(id = "mp3-3", bookId = "b-dw", filename = "Part 03.mp3", trackIndex = 2, durationSec = 778.03),
+            ),
+        )
+
+        val (resolvedBook, usingOfflineTimeline) = DownloadSyncHelper.resolvePlaybackBook(serverBook, localBook)
+        assertTrue(usingOfflineTimeline)
+        assertNotNull(resolvedBook)
+        assertEquals(listOf("mp3-1", "mp3-2", "mp3-3"), resolvedBook?.tracks?.map { it.id })
+        assertEquals("mp3-3", resolvedBook?.progress?.trackId)
+        assertEquals(2000.0 - (653.58 + 1214.56), resolvedBook?.progress?.positionSec ?: 0.0, 0.05)
+    }
 }

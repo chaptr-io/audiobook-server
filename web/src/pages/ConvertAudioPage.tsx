@@ -9,6 +9,7 @@ import {
   Play,
   Square,
   Volume2,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -141,6 +142,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
   const [loadingSourceInfo, setLoadingSourceInfo] = useState(false);
 
   // Preview state
+  const [previewTargetBookId, setPreviewTargetBookId] = useState<string | null>(null);
   const [previewLoadingBookId, setPreviewLoadingBookId] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
@@ -198,6 +200,8 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
       previewAbortRef.current.abort();
       previewAbortRef.current = null;
     }
+    setPreviewLoadingBookId(null);
+    setPreviewTargetBookId(null);
     setPreview((prev) => {
       if (prev) URL.revokeObjectURL(prev.convertedUrl);
       return null;
@@ -413,7 +417,12 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
 
   const handleGeneratePreview = useCallback(
     async (book: BookSummary) => {
+      if (preview?.bookId === book.id && !previewLoadingBookId) {
+        clearPreview();
+        return;
+      }
       clearPreview();
+      setPreviewTargetBookId(book.id);
       setPreviewLoadingBookId(book.id);
       setPreviewError(null);
 
@@ -456,10 +465,20 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
           setPreviewError(err instanceof Error ? err.message : 'Failed to generate preview');
         }
       } finally {
-        setPreviewLoadingBookId(null);
+        if (previewAbortRef.current === controller) {
+          setPreviewLoadingBookId(null);
+        }
       }
     },
-    [clearPreview, format, isSingleBookMode, resolveBookEncoding, sourceVersionId]
+    [
+      clearPreview,
+      format,
+      isSingleBookMode,
+      preview?.bookId,
+      previewLoadingBookId,
+      resolveBookEncoding,
+      sourceVersionId,
+    ]
   );
 
   const handlePlayPreview = useCallback(
@@ -924,61 +943,6 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
                   </div>
                 </section>
               )}
-
-              {/* Active Audio Preview Player */}
-              {(preview || previewError) && (
-                <section className="rounded-2xl border border-stone-800 bg-stone-900/70 p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-200">
-                      <Volume2 className="h-3.5 w-3.5 text-amber-400" />
-                      <span>30s A/B Preview</span>
-                    </div>
-                    {preview && (
-                      <span className="truncate text-[11px] text-stone-400">
-                        {preview.bookTitle}
-                      </span>
-                    )}
-                  </div>
-                  {previewError ? (
-                    <div className="text-xs text-red-300">{previewError}</div>
-                  ) : preview ? (
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handlePlayPreview('original')}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
-                          playingMode === 'original'
-                            ? 'border-amber-500 bg-amber-500/15 text-amber-200'
-                            : 'border-stone-700 bg-stone-950/60 text-stone-200 hover:bg-stone-800'
-                        }`}
-                      >
-                        {playingMode === 'original' ? (
-                          <Square className="h-3.5 w-3.5" />
-                        ) : (
-                          <Play className="h-3.5 w-3.5" />
-                        )}
-                        Original
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handlePlayPreview('converted')}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
-                          playingMode === 'converted'
-                            ? 'border-amber-500 bg-amber-500/15 text-amber-200'
-                            : 'border-stone-700 bg-stone-950/60 text-stone-200 hover:bg-stone-800'
-                        }`}
-                      >
-                        {playingMode === 'converted' ? (
-                          <Square className="h-3.5 w-3.5" />
-                        ) : (
-                          <Play className="h-3.5 w-3.5" />
-                        )}
-                        Converted
-                      </button>
-                    </div>
-                  ) : null}
-                </section>
-              )}
             </div>
 
             {/* Right column: Books Queue */}
@@ -1030,166 +994,247 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
                     parsedScope.mode === 'series'
                       ? book.seriesList?.find((s) => s.id === parsedScope.seriesId)?.sequence
                       : null;
+                  const isPreviewTarget =
+                    previewTargetBookId === book.id &&
+                    (previewLoadingBookId === book.id ||
+                      preview?.bookId === book.id ||
+                      Boolean(previewError));
 
                   return (
-                    <div
-                      key={book.id}
-                      className={`flex items-start gap-3 px-4 py-3 transition-colors ${
-                        checked ? 'bg-transparent' : 'bg-stone-950/40 opacity-60'
-                      }`}
-                    >
-                      {targetBooks.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => toggleBook(book.id)}
-                          aria-label={checked ? `Exclude ${book.title}` : `Include ${book.title}`}
-                          className={`mt-1 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition-colors ${
-                            checked
-                              ? 'border-amber-500 bg-amber-500 text-stone-950'
-                              : 'border-stone-700 bg-stone-900 text-transparent hover:border-stone-500'
-                          }`}
+                    <div key={book.id} data-book-row={book.id}>
+                      {isPreviewTarget && (
+                        <div
+                          data-testid={`ab-preview-${book.id}`}
+                          className="border-b border-amber-500/20 bg-amber-500/5 px-4 py-3 space-y-2.5"
                         >
-                          <Check className="h-3 w-3 stroke-[3]" />
-                        </button>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-200">
+                              <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+                              <span>30s A/B Preview</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={clearPreview}
+                              aria-label="Close audio preview"
+                              title="Close preview"
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-stone-400 transition-colors hover:bg-stone-800 hover:text-stone-100"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          {previewLoadingBookId === book.id ? (
+                            <div className="flex items-center gap-2 text-xs text-stone-300">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                              <span>Generating 30-second preview…</span>
+                            </div>
+                          ) : previewError ? (
+                            <div className="text-xs text-red-300">{previewError}</div>
+                          ) : preview && preview.bookId === book.id ? (
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handlePlayPreview('original')}
+                                className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                                  playingMode === 'original'
+                                    ? 'border-amber-500 bg-amber-500/15 text-amber-200'
+                                    : 'border-stone-700 bg-stone-950/60 text-stone-200 hover:bg-stone-800'
+                                }`}
+                              >
+                                {playingMode === 'original' ? (
+                                  <Square className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Play className="h-3.5 w-3.5" />
+                                )}
+                                Original
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePlayPreview('converted')}
+                                className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                                  playingMode === 'converted'
+                                    ? 'border-amber-500 bg-amber-500/15 text-amber-200'
+                                    : 'border-stone-700 bg-stone-950/60 text-stone-200 hover:bg-stone-800'
+                                }`}
+                              >
+                                {playingMode === 'converted' ? (
+                                  <Square className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Play className="h-3.5 w-3.5" />
+                                )}
+                                Converted
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
                       )}
-
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-baseline gap-2">
-                          {seq && (
-                            <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                              #{seq}
-                            </span>
-                          )}
-                          <Link
-                            to={`/books/${encodeURIComponent(book.id)}`}
-                            className={`text-sm font-medium leading-snug break-words hover:underline ${
+                      <div
+                        className={`flex items-start gap-3 px-4 py-3 transition-colors ${
+                          checked ? 'bg-transparent' : 'bg-stone-950/40 opacity-60'
+                        }`}
+                      >
+                        {targetBooks.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleBook(book.id)}
+                            aria-label={checked ? `Exclude ${book.title}` : `Include ${book.title}`}
+                            className={`mt-1 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition-colors ${
                               checked
-                                ? 'text-stone-100 hover:text-amber-300'
-                                : 'text-stone-400 line-through hover:text-stone-200'
+                                ? 'border-amber-500 bg-amber-500 text-stone-950'
+                                : 'border-stone-700 bg-stone-900 text-transparent hover:border-stone-500'
                             }`}
                           >
-                            {book.title}
-                          </Link>
-                        </div>
-
-                        {book.authors && book.authors.length > 0 && (
-                          <div className="truncate text-xs text-stone-400">
-                            {book.authors.map((a) => a.name).join(', ')}
-                          </div>
+                            <Check className="h-3 w-3 stroke-[3]" />
+                          </button>
                         )}
 
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          {!checked ? (
-                            <span className="rounded-full border border-stone-700 bg-stone-800/90 px-2 py-0.5 text-[10px] font-semibold text-stone-300">
-                              Skipped
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                              {est?.isLosslessCopy ? 'Will remux' : 'Will convert'}
-                            </span>
-                          )}
-                          {alreadyTarget && (
-                            <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
-                              Already single-file {format === 'm4b' ? 'M4B' : 'Opus'}
-                            </span>
-                          )}
-                          {checked && enc.isAutoRecommended && (
-                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-                              Auto: {enc.bitrate === 'auto' ? 'Lossless' : enc.bitrate}
-                              {enc.mono ? ' Mono' : ''}
-                            </span>
-                          )}
-                        </div>
-
-                        {info && (
-                          <div className="space-y-1 pt-0.5 text-[11px]">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-stone-400">
-                              <span className="font-semibold text-stone-500">Current:</span>
-                              <span>
-                                {info.fileCount} {info.fileCount === 1 ? 'file' : 'files'}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-baseline gap-2">
+                            {seq && (
+                              <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                                #{seq}
                               </span>
-                              {info.extensions.length > 0 && (
-                                <span className="uppercase">
-                                  {info.extensions.map((e) => e.replace(/^\./, '')).join(', ')}
-                                </span>
-                              )}
-                              {info.codecs.length > 0 && (
-                                <span className="uppercase">{info.codecs.join(', ')}</span>
-                              )}
-                              {bitrateLabel && <span>{bitrateLabel}</span>}
-                              {channelLabel && <span>{channelLabel}</span>}
-                              {sampleRateLabel && <span>{sampleRateLabel}</span>}
-                              {info.totalDurationSec > 0 && (
-                                <span>{formatDuration(info.totalDurationSec)}</span>
-                              )}
-                              {info.totalBytes > 0 && (
-                                <span className="text-stone-300">
-                                  {formatBytes(info.totalBytes)}
-                                </span>
-                              )}
-                            </div>
+                            )}
+                            <Link
+                              to={`/books/${encodeURIComponent(book.id)}`}
+                              className={`text-sm font-medium leading-snug break-words hover:underline ${
+                                checked
+                                  ? 'text-stone-100 hover:text-amber-300'
+                                  : 'text-stone-400 line-through hover:text-stone-200'
+                              }`}
+                            >
+                              {book.title}
+                            </Link>
+                          </div>
 
-                            {checked && (
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-stone-300">
-                                <span className="font-semibold text-amber-400/90">Proposed:</span>
-                                <span>1 file</span>
-                                <span>M4B</span>
-                                <span>{format === 'm4b' ? 'AAC' : 'OPUS'}</span>
-                                {est?.isLosslessCopy ? (
-                                  <span className="text-emerald-400">
-                                    Lossless copy
-                                    {est ? ` · ~${formatBytes(est.estimatedBytes)}` : ''}
-                                  </span>
-                                ) : (
-                                  <>
-                                    <span>
-                                      {enc.bitrate === 'auto'
-                                        ? format === 'm4b'
-                                          ? '64 kbps'
-                                          : '48 kbps'
-                                        : enc.bitrate.replace(/k$/i, ' kbps')}
-                                    </span>
-                                    {format === 'opus' && enc.mono && <span>Mono</span>}
-                                    {est && (
-                                      <span>
-                                        ~{formatBytes(est.estimatedBytes)}{' '}
-                                        <span
-                                          className={
-                                            est.diffBytes >= 0
-                                              ? 'text-emerald-400'
-                                              : 'text-amber-400'
-                                          }
-                                        >
-                                          (
-                                          {est.diffBytes >= 0
-                                            ? `-${est.diffPercent}%`
-                                            : `+${est.diffPercent}%`}
-                                          )
-                                        </span>
-                                      </span>
-                                    )}
-                                  </>
-                                )}
-                              </div>
+                          {book.authors && book.authors.length > 0 && (
+                            <div className="truncate text-xs text-stone-400">
+                              {book.authors.map((a) => a.name).join(', ')}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {!checked ? (
+                              <span className="rounded-full border border-stone-700 bg-stone-800/90 px-2 py-0.5 text-[10px] font-semibold text-stone-300">
+                                Skipped
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                                {est?.isLosslessCopy ? 'Will remux' : 'Will convert'}
+                              </span>
+                            )}
+                            {alreadyTarget && (
+                              <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
+                                Already single-file {format === 'm4b' ? 'M4B' : 'Opus'}
+                              </span>
+                            )}
+                            {checked && enc.isAutoRecommended && (
+                              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                                Auto: {enc.bitrate === 'auto' ? 'Lossless' : enc.bitrate}
+                                {enc.mono ? ' Mono' : ''}
+                              </span>
                             )}
                           </div>
-                        )}
-                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleGeneratePreview(book)}
-                        disabled={previewLoadingBookId !== null}
-                        className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950/60 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition-colors hover:border-stone-600 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-                        title="Generate a 30-second A/B audio preview for this book"
-                      >
-                        {previewLoadingBookId === book.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Volume2 className="h-3.5 w-3.5" />
-                        )}
-                        <span className="hidden sm:inline">Preview</span>
-                      </button>
+                          {info && (
+                            <div className="space-y-1 pt-0.5 text-[11px]">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-stone-400">
+                                <span className="font-semibold text-stone-500">Current:</span>
+                                <span>
+                                  {info.fileCount} {info.fileCount === 1 ? 'file' : 'files'}
+                                </span>
+                                {info.extensions.length > 0 && (
+                                  <span className="uppercase">
+                                    {info.extensions.map((e) => e.replace(/^\./, '')).join(', ')}
+                                  </span>
+                                )}
+                                {info.codecs.length > 0 && (
+                                  <span className="uppercase">{info.codecs.join(', ')}</span>
+                                )}
+                                {bitrateLabel && <span>{bitrateLabel}</span>}
+                                {channelLabel && <span>{channelLabel}</span>}
+                                {sampleRateLabel && <span>{sampleRateLabel}</span>}
+                                {info.totalDurationSec > 0 && (
+                                  <span>{formatDuration(info.totalDurationSec)}</span>
+                                )}
+                                {info.totalBytes > 0 && (
+                                  <span className="text-stone-300">
+                                    {formatBytes(info.totalBytes)}
+                                  </span>
+                                )}
+                              </div>
+
+                              {checked && (
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-stone-300">
+                                  <span className="font-semibold text-amber-400/90">Proposed:</span>
+                                  <span>1 file</span>
+                                  <span>M4B</span>
+                                  <span>{format === 'm4b' ? 'AAC' : 'OPUS'}</span>
+                                  {est?.isLosslessCopy ? (
+                                    <span className="text-emerald-400">
+                                      Lossless copy
+                                      {est ? ` · ~${formatBytes(est.estimatedBytes)}` : ''}
+                                    </span>
+                                  ) : (
+                                    <>
+                                      <span>
+                                        {enc.bitrate === 'auto'
+                                          ? format === 'm4b'
+                                            ? '64 kbps'
+                                            : '48 kbps'
+                                          : enc.bitrate.replace(/k$/i, ' kbps')}
+                                      </span>
+                                      {format === 'opus' && enc.mono && <span>Mono</span>}
+                                      {est && (
+                                        <span>
+                                          ~{formatBytes(est.estimatedBytes)}{' '}
+                                          <span
+                                            className={
+                                              est.diffBytes >= 0
+                                                ? 'text-emerald-400'
+                                                : 'text-amber-400'
+                                            }
+                                          >
+                                            (
+                                            {est.diffBytes >= 0
+                                              ? `-${est.diffPercent}%`
+                                              : `+${est.diffPercent}%`}
+                                            )
+                                          </span>
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleGeneratePreview(book)}
+                          disabled={previewLoadingBookId !== null}
+                          aria-label={`Preview audio for ${book.title}`}
+                          aria-pressed={isPreviewTarget}
+                          className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                            isPreviewTarget
+                              ? 'border-amber-500/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/20'
+                              : 'border-stone-700 bg-stone-950/60 text-stone-300 hover:border-stone-600 hover:bg-stone-800 hover:text-stone-100'
+                          }`}
+                          title={
+                            preview?.bookId === book.id
+                              ? 'Hide 30-second A/B audio preview'
+                              : 'Generate a 30-second A/B audio preview for this book'
+                          }
+                        >
+                          {previewLoadingBookId === book.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Volume2 className="h-3.5 w-3.5" />
+                          )}
+                          <span className="hidden sm:inline">Preview</span>
+                        </button>
+                      </div>
                     </div>
                   );
                 })}

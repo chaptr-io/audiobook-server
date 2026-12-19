@@ -1,11 +1,15 @@
 package com.audiobookserver.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -442,7 +446,23 @@ fun NativeMiniPlayer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val rewindShape = RoundedCornerShape(glass.buttonCornerRadiusDp.dp)
+                    val isSharp = theme.style.radius == "sharp"
+                    val rewindInteractionSource = remember { MutableInteractionSource() }
+                    val rewindPressed by rewindInteractionSource.collectIsPressedAsState()
+                    val rewindCornerRadius by animateDpAsState(
+                        targetValue = when {
+                            isSharp -> if (rewindPressed) 4.dp else 6.dp
+                            rewindPressed -> 10.dp
+                            glass.isGlass -> if (glass.buttonCornerRadiusDp >= 100) 20.dp else glass.buttonCornerRadiusDp.dp
+                            else -> 20.dp
+                        },
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                        label = "miniRewindCorner",
+                    )
+                    val rewindShape = RoundedCornerShape(rewindCornerRadius)
                     Row(
                         modifier = Modifier
                             .clip(rewindShape)
@@ -456,10 +476,12 @@ fun NativeMiniPlayer(
                                 }
                             )
                             .combinedClickable(
+                                interactionSource = rewindInteractionSource,
+                                indication = LocalIndication.current,
                                 onClick = { onSkip(-playerState.rewindSec.toDouble()) },
                                 onLongClick = { onSkip(-playerState.longRewindSec.toDouble()) },
                             )
-                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -477,10 +499,26 @@ fun NativeMiniPlayer(
                             fontWeight = FontWeight.Medium,
                         )
                     }
+                    val playInteractionSource = remember { MutableInteractionSource() }
+                    val playPressed by playInteractionSource.collectIsPressedAsState()
+                    val playCornerRadius by animateDpAsState(
+                        targetValue = when {
+                            isSharp -> if (playPressed) 4.dp else 6.dp
+                            playPressed -> 10.dp
+                            playerState.isPlaying -> 13.dp
+                            else -> 20.dp
+                        },
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                        label = "miniPlayCorner",
+                    )
+                    val playShape = RoundedCornerShape(playCornerRadius)
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(CircleShape)
+                            .clip(playShape)
                             .background(theme.accent)
                             .then(
                                 if (glass.playButtonSheenAlpha > 0f) {
@@ -494,7 +532,11 @@ fun NativeMiniPlayer(
                                     Modifier
                                 }
                             )
-                            .clickable(onClick = onTogglePlay),
+                            .clickable(
+                                interactionSource = playInteractionSource,
+                                indication = LocalIndication.current,
+                                onClick = onTogglePlay,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (playerState.isBuffering) {

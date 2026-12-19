@@ -239,6 +239,96 @@ function getEffectiveLibraryConfig(
   return merged;
 }
 
+function buildBookOrganizeTemplateContext(
+  book: Book,
+  rel: BookRelationsDTO | undefined,
+  lib: Library | undefined,
+  libConfig: LibraryOrganizationConfig,
+  seriesStats: SeriesAggregateStats | undefined
+): OrganizeBookTemplateContext {
+  const primarySeries =
+    rel && rel.seriesList.length > 0
+      ? rel.seriesList[0]!
+      : book.series
+        ? { id: '', name: book.series, sequence: book.seriesIndex }
+        : null;
+
+  const bookAuthors =
+    rel && rel.authors.length > 0 ? rel.authors.map((a) => a.name) : splitNames(book.author);
+  const bookPrimaryAuthor = bookAuthors[0] ?? null;
+  const bookNarrators =
+    rel && rel.narrators.length > 0 ? rel.narrators.map((n) => n.name) : splitNames(book.narrator);
+
+  const effectiveAuthor =
+    primarySeries && libConfig.groupMultiAuthorSeries && seriesStats?.canonicalAuthor
+      ? seriesStats.canonicalAuthor
+      : bookPrimaryAuthor;
+
+  return {
+    title: book.title,
+    subtitle: book.subtitle,
+    author: effectiveAuthor,
+    bookAuthor: bookPrimaryAuthor,
+    authors: bookAuthors,
+    series: primarySeries?.name ?? null,
+    seriesIndex: primarySeries?.sequence ?? null,
+    seriesMaxInt: seriesStats?.maxSequenceInt ?? null,
+    publishedYear: book.publishedYear,
+    publishedDate: book.publishedDate,
+    narrator: bookNarrators[0] ?? null,
+    narrators: bookNarrators,
+    asin: book.asin,
+    publisher: book.publisher,
+    libraryName: lib?.name ?? null,
+  };
+}
+
+/**
+ * Computes the expected single-track filename (including `outExt`) for a book
+ * according to its library's organization schema when `renameAudioFiles` is enabled.
+ * Returns `null` when the book has no library, `renameAudioFiles` is disabled,
+ * or the template cannot produce a valid filename.
+ */
+export function resolveOrganizedSingleTrackFilename(
+  db: AppDatabase,
+  book: Book,
+  outExt: string
+): string | null {
+  if (!book.libraryId) return null;
+  const lib = db.select().from(libraries).where(eq(libraries.id, book.libraryId)).get();
+  if (!lib) return null;
+
+  const libConfig = parseLibraryOrganizationConfig(lib.organizationConfigJson);
+  if (!libConfig.renameAudioFiles) return null;
+
+  const relMap = loadBookRelationsMap(db, [book.id]);
+  const rel = relMap.get(book.id);
+  const primarySeriesName =
+    rel && rel.seriesList.length > 0 ? rel.seriesList[0]!.name : book.series;
+  const trimmedSeries = primarySeriesName?.trim().toLowerCase();
+  const seriesStats = trimmedSeries
+    ? computeLibrarySeriesStats(db, book.libraryId, [], new Set([trimmedSeries])).get(trimmedSeries)
+    : undefined;
+
+  const templateCtx = buildBookOrganizeTemplateContext(book, rel, lib, libConfig, seriesStats);
+  const folderRender = renderBookFolderPath(libConfig, templateCtx);
+  const normalizedExt = outExt.startsWith('.') ? outExt : `.${outExt}`;
+  const rendered = renderTrackFilename(libConfig, templateCtx, {
+    trackIndex: 0,
+    totalTracks: 1,
+    originalFilename: `output${normalizedExt}`,
+    trackTitle: book.title,
+    discNumber: null,
+    folderName: folderRender.folderName || book.title,
+  });
+
+  const filename = rendered.filename.trim();
+  if (!filename || filename === `output${normalizedExt}`) {
+    return null;
+  }
+  return filename;
+}
+
 /**
  * Evaluates whether each book's current database folder path and active track
  * filenames conform to its library's active organization schema settings.
@@ -357,47 +447,13 @@ export function evaluateBooksOrganizationStatus(
     }
 
     const rel = preloadedRelMap?.get(book.id) ?? loadedRelMap?.get(book.id);
-    const primarySeries =
-      rel && rel.seriesList.length > 0
-        ? rel.seriesList[0]!
-        : book.series
-          ? { id: '', name: book.series, sequence: book.seriesIndex }
-          : null;
-
-    const bookAuthors =
-      rel && rel.authors.length > 0 ? rel.authors.map((a) => a.name) : splitNames(book.author);
-    const bookPrimaryAuthor = bookAuthors[0] ?? null;
-    const bookNarrators =
-      rel && rel.narrators.length > 0
-        ? rel.narrators.map((n) => n.name)
-        : splitNames(book.narrator);
-
-    const seriesStats = primarySeries?.name
-      ? seriesStatsByLibId.get(libId)?.get(primarySeries.name.trim().toLowerCase())
+    const primarySeriesName =
+      rel && rel.seriesList.length > 0 ? rel.seriesList[0]!.name : book.series;
+    const seriesStats = primarySeriesName
+      ? seriesStatsByLibId.get(libId)?.get(primarySeriesName.trim().toLowerCase())
       : undefined;
 
-    const effectiveAuthor =
-      primarySeries && libConfig.groupMultiAuthorSeries && seriesStats?.canonicalAuthor
-        ? seriesStats.canonicalAuthor
-        : bookPrimaryAuthor;
-
-    const templateCtx: OrganizeBookTemplateContext = {
-      title: book.title,
-      subtitle: book.subtitle,
-      author: effectiveAuthor,
-      bookAuthor: bookPrimaryAuthor,
-      authors: bookAuthors,
-      series: primarySeries?.name ?? null,
-      seriesIndex: primarySeries?.sequence ?? null,
-      seriesMaxInt: seriesStats?.maxSequenceInt ?? null,
-      publishedYear: book.publishedYear,
-      publishedDate: book.publishedDate,
-      narrator: bookNarrators[0] ?? null,
-      narrators: bookNarrators,
-      asin: book.asin,
-      publisher: book.publisher,
-      libraryName: lib?.name ?? null,
-    };
+    const templateCtx = buildBookOrganizeTemplateContext(book, rel, lib, libConfig, seriesStats);
 
     const folderRender = renderBookFolderPath(libConfig, templateCtx);
     const schemaTargetRel = folderRender.relativePath

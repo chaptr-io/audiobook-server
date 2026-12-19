@@ -21,6 +21,7 @@ import {
   resolveOpusEncodeConcurrency,
   runParallelOpusEncode,
 } from './audio-converter';
+import { evaluateBooksOrganizationStatus } from './organizer';
 
 describe('audio-formats', () => {
   test('supports mp3, m4b, m4a, mp4, ogg, and opus', () => {
@@ -516,6 +517,277 @@ describe('audio-converter helpers', () => {
       for (const ch of newChapters) {
         expect(ch.endSec - ch.startSec).toBeGreaterThan(0.5);
       }
+    } finally {
+      conn.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('convertBookAudio preserves organized status when merging multi-track series book', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'audiobook-convert-org-name-'));
+    const conn = createDatabase(':memory:');
+    try {
+      runMigrations(conn.db);
+      const bookRelDir = 'Craig Alanson/Expeditionary Force/01 - Columbus Day';
+      const bookDir = join(dir, bookRelDir);
+      mkdirSync(bookDir, { recursive: true });
+
+      const partFiles = ['01 - Columbus Day - Part 01.m4b', '01 - Columbus Day - Part 02.m4b'];
+      for (const name of partFiles) {
+        const res = Bun.spawnSync([
+          'ffmpeg',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:duration=1',
+          '-ac',
+          '1',
+          '-ar',
+          '44100',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '64k',
+          '-f',
+          'mp4',
+          join(bookDir, name),
+        ]);
+        if (res.exitCode !== 0) {
+          return; // ffmpeg unavailable in environment
+        }
+      }
+
+      const now = new Date().toISOString();
+      const mtimeMs = Date.now();
+      conn.db
+        .insert(libraries)
+        .values({
+          id: 'lib-1',
+          name: 'SciFi',
+          organizationConfigJson: JSON.stringify({
+            renameAudioFiles: true,
+            seriesFolderTemplate: '{author}/{series}/{series_index} - {title}',
+            singleFileTemplate: '{parent_folder}',
+            multiFileTemplate: '{parent_folder} - Part {track_number}',
+          }),
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      conn.db
+        .insert(libraryFolders)
+        .values({ id: 'folder-1', libraryId: 'lib-1', fullPath: dir, createdAt: now })
+        .run();
+      const totalBytes = partFiles.reduce((sum, f) => sum + statSync(join(bookDir, f)).size, 0);
+      conn.db
+        .insert(books)
+        .values({
+          id: 'book-1',
+          libraryId: 'lib-1',
+          folderId: 'folder-1',
+          relativePath: bookRelDir,
+          title: 'Columbus Day',
+          author: 'Craig Alanson',
+          series: 'Expeditionary Force',
+          seriesIndex: '1',
+          durationSec: 2,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      conn.db
+        .insert(bookVersions)
+        .values({
+          id: 'ver-1',
+          bookId: 'book-1',
+          label: 'Original',
+          format: 'm4b',
+          isPrimary: true,
+          trackCount: partFiles.length,
+          durationSec: 2,
+          totalSizeBytes: totalBytes,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      for (let i = 0; i < partFiles.length; i++) {
+        const fname = partFiles[i]!;
+        const fpath = join(bookDir, fname);
+        conn.db
+          .insert(tracks)
+          .values({
+            id: `track-${i + 1}`,
+            bookId: 'book-1',
+            versionId: 'ver-1',
+            trackIndex: i,
+            filename: fname,
+            relativePath: `${bookRelDir}/${fname}`,
+            durationSec: 1,
+            sizeBytes: statSync(fpath).size,
+            mtimeMs,
+            fingerprint: `fp-${i}`,
+            mimeType: 'audio/mp4',
+            codec: 'aac',
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+
+      const bookBefore = conn.db.select().from(books).where(eq(books.id, 'book-1')).get()!;
+      expect(evaluateBooksOrganizationStatus(conn.db, [bookBefore]).get('book-1')).toBe(true);
+
+      const result = await convertBookAudio(conn.db, 'book-1', {
+        format: 'opus',
+        bitrate: '32k',
+        mono: true,
+        originalHandling: 'recycle',
+      });
+
+      const newTracks = conn.db
+        .select()
+        .from(tracks)
+        .where(eq(tracks.versionId, result.versionId))
+        .all();
+      expect(newTracks).toHaveLength(1);
+      expect(newTracks[0]!.filename).toBe('01 - Columbus Day.m4b');
+      expect(newTracks[0]!.relativePath).toBe(`${bookRelDir}/01 - Columbus Day.m4b`);
+
+      const bookAfter = conn.db.select().from(books).where(eq(books.id, 'book-1')).get()!;
+      expect(evaluateBooksOrganizationStatus(conn.db, [bookAfter]).get('book-1')).toBe(true);
+    } finally {
+      conn.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('convertBookAudio falls back to book title when renameAudioFiles is disabled', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'audiobook-convert-no-rename-'));
+    const conn = createDatabase(':memory:');
+    try {
+      runMigrations(conn.db);
+      const bookRelDir = 'Craig Alanson/Expeditionary Force/01 - Columbus Day';
+      const bookDir = join(dir, bookRelDir);
+      mkdirSync(bookDir, { recursive: true });
+
+      const partFiles = ['part-01.m4b', 'part-02.m4b'];
+      for (const name of partFiles) {
+        const res = Bun.spawnSync([
+          'ffmpeg',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:duration=1',
+          '-ac',
+          '1',
+          '-ar',
+          '44100',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '64k',
+          '-f',
+          'mp4',
+          join(bookDir, name),
+        ]);
+        if (res.exitCode !== 0) {
+          return; // ffmpeg unavailable in environment
+        }
+      }
+
+      const now = new Date().toISOString();
+      const mtimeMs = Date.now();
+      conn.db
+        .insert(libraries)
+        .values({
+          id: 'lib-1',
+          name: 'SciFi',
+          organizationConfigJson: JSON.stringify({
+            renameAudioFiles: false,
+            seriesFolderTemplate: '{author}/{series}/{series_index} - {title}',
+            singleFileTemplate: '{parent_folder}',
+          }),
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      conn.db
+        .insert(libraryFolders)
+        .values({ id: 'folder-1', libraryId: 'lib-1', fullPath: dir, createdAt: now })
+        .run();
+      const totalBytes = partFiles.reduce((sum, f) => sum + statSync(join(bookDir, f)).size, 0);
+      conn.db
+        .insert(books)
+        .values({
+          id: 'book-1',
+          libraryId: 'lib-1',
+          folderId: 'folder-1',
+          relativePath: bookRelDir,
+          title: 'Columbus Day',
+          author: 'Craig Alanson',
+          series: 'Expeditionary Force',
+          seriesIndex: '1',
+          durationSec: 2,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      conn.db
+        .insert(bookVersions)
+        .values({
+          id: 'ver-1',
+          bookId: 'book-1',
+          label: 'Original',
+          format: 'm4b',
+          isPrimary: true,
+          trackCount: partFiles.length,
+          durationSec: 2,
+          totalSizeBytes: totalBytes,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      for (let i = 0; i < partFiles.length; i++) {
+        const fname = partFiles[i]!;
+        const fpath = join(bookDir, fname);
+        conn.db
+          .insert(tracks)
+          .values({
+            id: `track-${i + 1}`,
+            bookId: 'book-1',
+            versionId: 'ver-1',
+            trackIndex: i,
+            filename: fname,
+            relativePath: `${bookRelDir}/${fname}`,
+            durationSec: 1,
+            sizeBytes: statSync(fpath).size,
+            mtimeMs,
+            fingerprint: `fp-${i}`,
+            mimeType: 'audio/mp4',
+            codec: 'aac',
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+
+      const result = await convertBookAudio(conn.db, 'book-1', {
+        format: 'm4b',
+        bitrate: 'auto',
+        originalHandling: 'recycle',
+      });
+
+      const newTracks = conn.db
+        .select()
+        .from(tracks)
+        .where(eq(tracks.versionId, result.versionId))
+        .all();
+      expect(newTracks).toHaveLength(1);
+      expect(newTracks[0]!.filename).toBe('Columbus Day.m4b');
     } finally {
       conn.close();
       rmSync(dir, { recursive: true, force: true });

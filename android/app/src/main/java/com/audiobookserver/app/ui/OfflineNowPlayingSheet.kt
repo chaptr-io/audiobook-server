@@ -511,14 +511,15 @@ fun OfflineNowPlayingSheet(
                 if (!scrubber.chapterHeading.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(10.dp))
                     if (hasChaptersOrTracks) {
+                        val isSharp = theme.style.radius == "sharp"
                         Surface(
                             onClick = { activePanel = OfflineSheetPanel.CHAPTERS },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(if (isSharp) 6.dp else 999.dp),
                             color = theme.surfaceElevated.copy(alpha = if (theme.isLight) 0.85f else 0.65f),
                             border = BorderStroke(1.dp, theme.border),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
@@ -540,7 +541,7 @@ fun OfflineNowPlayingSheet(
                                             fontWeight = FontWeight.SemiBold,
                                         ),
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
+                                            .clip(RoundedCornerShape(if (isSharp) 3.dp else 999.dp))
                                             .background(theme.accentSecondary.copy(alpha = 0.20f))
                                             .padding(horizontal = 6.dp, vertical = 1.dp),
                                     )
@@ -612,6 +613,7 @@ fun OfflineNowPlayingSheet(
                     displayedSec = displayedSec,
                     displayedRemaining = displayedRemaining,
                     scrubberLocked = scrubberLocked,
+                    isPlaying = playerState.isPlaying && !playerState.isBuffering,
                     undoSeekPreviousOverallSec = undoSeekPreviousOverallSec,
                     bookmarkReturnOverallSec = playerState.bookmarkReturnOverallSec,
                     onPreviewChange = { previewVal ->

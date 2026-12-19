@@ -8,10 +8,12 @@ import {
   formatChapterDuration,
   getNextChapterTarget,
   getPrevChapterTarget,
+  remapProgressToTracks,
   resolveBookPosition,
   resolveFallbackTrackTitles,
+  resolveProgressForTracks,
 } from '../src/lib/chapters';
-import type { Bookmark, Chapter, Track } from '../src/types/api';
+import type { Bookmark, Chapter, Progress, Track } from '../src/types/api';
 
 function makeTrack(
   id: string,
@@ -389,5 +391,77 @@ describe('chapter timeline & scrubber helpers', () => {
         { title: 'Dune - Chapter 02', filename: '02.mp3' },
       ])
     ).toEqual(['Chapter 1', 'Chapter 2']);
+  });
+});
+
+describe('cross-version progress resolution (resolveProgressForTracks / remapProgressToTracks)', () => {
+  const multiTracks = [
+    makeTrack('mp3-1', 0, 653.58),
+    makeTrack('mp3-2', 1, 1214.56),
+    makeTrack('mp3-3', 2, 778.03),
+  ];
+  const singleM4bTrack = [makeTrack('m4b-1', 0, 2646.17)];
+
+  it('maps single-file M4B progress onto an older multi-track MP3 download instead of dumping onto track 0', () => {
+    const resolved = resolveProgressForTracks(multiTracks, {
+      trackId: 'm4b-1',
+      positionSec: 2000,
+      overallPositionSec: 2000,
+    });
+    expect(resolved.wasRemapped).toBe(true);
+    expect(resolved.trackIndex).toBe(2);
+    expect(resolved.trackId).toBe('mp3-3');
+    expect(resolved.positionSec).toBeCloseTo(2000 - (653.58 + 1214.56), 2);
+  });
+
+  it('maps single-file M4B progress onto multi-track MP3 even when overallPositionSec is absent', () => {
+    const resolved = resolveProgressForTracks(multiTracks, {
+      trackId: 'm4b-1',
+      positionSec: 1000,
+    });
+    expect(resolved.wasRemapped).toBe(true);
+    expect(resolved.trackIndex).toBe(1);
+    expect(resolved.trackId).toBe('mp3-2');
+    expect(resolved.positionSec).toBeCloseTo(1000 - 653.58, 2);
+  });
+
+  it('maps multi-track MP3 progress onto a single-file M4B using overallPositionSec', () => {
+    const resolved = resolveProgressForTracks(singleM4bTrack, {
+      trackId: 'mp3-3',
+      positionSec: 131.86,
+      overallPositionSec: 2000,
+    });
+    expect(resolved.wasRemapped).toBe(true);
+    expect(resolved.trackIndex).toBe(0);
+    expect(resolved.trackId).toBe('m4b-1');
+    expect(resolved.positionSec).toBeCloseTo(2000, 2);
+  });
+
+  it('preserves matching trackId without remapping', () => {
+    const prog: Progress = {
+      bookId: 'book-1',
+      trackId: 'mp3-2',
+      positionSec: 400,
+      overallPositionSec: 1053.58,
+      isFinished: false,
+      finishedAt: null,
+      clientUpdatedAt: '2026-12-19T00:00:00.000Z',
+      serverUpdatedAt: '2026-12-19T00:00:00.000Z',
+    };
+    const remapped = remapProgressToTracks(multiTracks, prog);
+    expect(remapped).toBe(prog);
+  });
+
+  it('preserves unread reset (trackId null, positionSec 0) without remapping', () => {
+    const unread: Progress = {
+      bookId: 'book-1',
+      trackId: null,
+      positionSec: 0,
+      isFinished: false,
+      finishedAt: null,
+      clientUpdatedAt: '2026-12-19T00:00:00.000Z',
+      serverUpdatedAt: '2026-12-19T00:00:00.000Z',
+    };
+    expect(remapProgressToTracks(multiTracks, unread)).toBe(unread);
   });
 });

@@ -134,6 +134,44 @@ export function isValidLibraryStatusFilter(
   return val === 'in_progress' || val === 'up_next' || val === 'finished' || val === 'unread';
 }
 
+export function normalizeLibraryCodecKey(codec: string | null | undefined): string {
+  const normalized = codec?.trim().toLowerCase() ?? '';
+  return normalized || 'unknown';
+}
+
+export function parseLibraryCodecFilterParam(
+  raw: string | readonly string[] | null | undefined
+): string[] {
+  if (!raw) return [];
+  const rawList = typeof raw === 'string' ? raw.split(',') : raw;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of rawList) {
+    if (typeof entry !== 'string') continue;
+    const cleaned = entry.trim().toLowerCase();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+export function formatLibraryCodecFilterParam(
+  codecs: readonly string[] | null | undefined
+): string | null {
+  const normalized = parseLibraryCodecFilterParam(codecs);
+  return normalized.length > 0 ? normalized.join(',') : null;
+}
+
+export function matchesBookCodecFilter(
+  book: { audioCodec?: string | null },
+  selectedCodecs: readonly string[]
+): boolean {
+  if (selectedCodecs.length === 0) return true;
+  const key = normalizeLibraryCodecKey(book.audioCodec);
+  return selectedCodecs.includes(key);
+}
+
 export const LIBRARY_FILTER_QUERY_KEYS = [
   'type',
   'rating',
@@ -144,6 +182,7 @@ export const LIBRARY_FILTER_QUERY_KEYS = [
   'matched',
   'organized',
   'file_meta',
+  'codec',
   'issue',
   'filter',
 ] as const;
@@ -163,6 +202,7 @@ export interface PersistedLibraryFilters {
   matched?: Exclude<LibraryMatchFilter, ''>;
   organized?: Exclude<LibraryOrganizationFilter, ''>;
   file_meta?: Exclude<LibraryFileMetadataFilter, ''>;
+  codec?: string[];
   issue?: Exclude<LibraryIssueFilter, ''>;
   filter?: Exclude<LibraryStatusFilter, 'all'>;
 }
@@ -228,6 +268,16 @@ export function sanitizePersistedLibraryFilters(
   ) {
     out.file_meta = obj.file_meta;
   }
+  if (isAdmin && (typeof obj.codec === 'string' || Array.isArray(obj.codec))) {
+    const parsedCodecs = parseLibraryCodecFilterParam(
+      typeof obj.codec === 'string'
+        ? obj.codec
+        : obj.codec.filter((item): item is string => typeof item === 'string')
+    );
+    if (parsedCodecs.length > 0) {
+      out.codec = parsedCodecs;
+    }
+  }
   if (isAdmin && typeof obj.issue === 'string' && isValidLibraryIssueFilter(obj.issue)) {
     out.issue = obj.issue;
   }
@@ -253,6 +303,7 @@ export function extractLibraryFiltersFromSearchParams(
       matched: searchParams.get('matched') ?? undefined,
       organized: searchParams.get('organized') ?? undefined,
       file_meta: searchParams.get('file_meta') ?? undefined,
+      codec: searchParams.get('codec') ?? undefined,
       issue: searchParams.get('issue') ?? undefined,
       filter: searchParams.get('filter') ?? undefined,
     },
@@ -269,7 +320,14 @@ export function applyLibraryFiltersToSearchParams(
   const clean = sanitizePersistedLibraryFilters(filters, isAdmin);
   for (const key of LIBRARY_FILTER_QUERY_KEYS) {
     const val = clean[key];
-    if (val) {
+    if (Array.isArray(val)) {
+      const formatted = formatLibraryCodecFilterParam(val);
+      if (formatted) {
+        next.set(key, formatted);
+      } else {
+        next.delete(key);
+      }
+    } else if (val) {
       next.set(key, val);
     } else {
       next.delete(key);

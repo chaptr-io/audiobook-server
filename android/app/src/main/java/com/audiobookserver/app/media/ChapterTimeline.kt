@@ -1,8 +1,10 @@
 package com.audiobookserver.app.media
 
 import com.audiobookserver.app.data.BookDetailDto
+import com.audiobookserver.app.data.ProgressDto
 import com.audiobookserver.app.data.TrackDto
 import kotlin.math.max
+import kotlin.math.min
 
 data class TimelineChapter(
     val id: String,
@@ -29,6 +31,13 @@ data class ResolvedBookPosition(
     val trackId: String,
     val trackPositionSec: Double,
     val overallSec: Double,
+)
+
+data class ResolvedProgressTarget(
+    val trackIndex: Int,
+    val trackId: String,
+    val positionSec: Double,
+    val wasRemapped: Boolean,
 )
 
 data class PrevChapterTarget(
@@ -311,6 +320,105 @@ object ChapterTimelineHelper {
             acc += dur
         }
         return null
+    }
+
+    /**
+     * Resolves a progress position (which may reference a trackId from another book version,
+     * e.g. a converted single-file M4B vs. a locally downloaded multi-track MP3) onto [tracks].
+     * When [trackId] is not present in [tracks], maps [overallPositionSec] (falling back to
+     * [positionSec]) across [tracks] instead of dumping the raw timestamp onto track 0.
+     */
+    fun resolveProgressForTracks(
+        tracks: List<TrackDto>,
+        trackId: String?,
+        positionSec: Double,
+        overallPositionSec: Double? = null,
+        fallbackDurationSec: Double = 0.0,
+    ): ResolvedProgressTarget {
+        val rawPos = if (positionSec.isFinite()) max(0.0, positionSec) else 0.0
+        if (tracks.isEmpty()) {
+            return ResolvedProgressTarget(
+                trackIndex = 0,
+                trackId = trackId.orEmpty(),
+                positionSec = rawPos,
+                wasRemapped = false,
+            )
+        }
+
+        if (!trackId.isNullOrBlank()) {
+            val idx = tracks.indexOfFirst { it.id == trackId }
+            if (idx >= 0) {
+                val track = tracks[idx]
+                val dur = max(0.0, track.durationSec)
+                return ResolvedProgressTarget(
+                    trackIndex = idx,
+                    trackId = track.id,
+                    positionSec = if (dur > 0.0) min(rawPos, dur) else rawPos,
+                    wasRemapped = false,
+                )
+            }
+
+            val overallTarget = overallPositionSec?.takeIf { it.isFinite() && it >= 0.0 } ?: rawPos
+            val mapped = resolveBookPosition(tracks, overallTarget, fallbackDurationSec)
+            if (mapped != null) {
+                return ResolvedProgressTarget(
+                    trackIndex = mapped.trackIndex,
+                    trackId = mapped.trackId,
+                    positionSec = mapped.trackPositionSec,
+                    wasRemapped = true,
+                )
+            }
+        }
+
+        val overallFallback = overallPositionSec?.takeIf { it.isFinite() && it > 0.0 } ?: rawPos
+        val firstTrack = tracks.first()
+        val firstDur = max(0.0, firstTrack.durationSec)
+        if (overallFallback > 0.0 && tracks.size > 1 && firstDur > 0.0 && overallFallback > firstDur) {
+            val mapped = resolveBookPosition(tracks, overallFallback, fallbackDurationSec)
+            if (mapped != null) {
+                return ResolvedProgressTarget(
+                    trackIndex = mapped.trackIndex,
+                    trackId = mapped.trackId,
+                    positionSec = mapped.trackPositionSec,
+                    wasRemapped = true,
+                )
+            }
+        }
+
+        return ResolvedProgressTarget(
+            trackIndex = 0,
+            trackId = firstTrack.id,
+            positionSec = if (firstDur > 0.0) min(rawPos, firstDur) else rawPos,
+            wasRemapped = false,
+        )
+    }
+
+    fun resolveProgressForTracks(
+        tracks: List<TrackDto>,
+        progress: ProgressDto,
+        fallbackDurationSec: Double = 0.0,
+    ): ResolvedProgressTarget = resolveProgressForTracks(
+        tracks = tracks,
+        trackId = progress.trackId,
+        positionSec = progress.positionSec,
+        overallPositionSec = progress.overallPositionSec,
+        fallbackDurationSec = fallbackDurationSec,
+    )
+
+    fun remapProgressToTracks(
+        tracks: List<TrackDto>,
+        progress: ProgressDto?,
+        fallbackDurationSec: Double = 0.0,
+    ): ProgressDto? {
+        if (progress == null || tracks.isEmpty()) return progress
+        val isResetToUnread = !progress.isFinished && progress.positionSec <= 0.0 && progress.trackId.isNullOrBlank()
+        if (isResetToUnread || progress.isFinished) return progress
+        val resolved = resolveProgressForTracks(tracks, progress, fallbackDurationSec)
+        if (!resolved.wasRemapped) return progress
+        return progress.copy(
+            trackId = resolved.trackId,
+            positionSec = resolved.positionSec,
+        )
     }
 
     fun findActiveChapterIndex(timeline: BookTimeline, trackId: String?, trackPositionSec: Double): Int {

@@ -1,5 +1,5 @@
 import { Loader2, Moon, Pause, Play, RotateCcw } from 'lucide-react';
-import type { MutableRefObject, RefObject } from 'react';
+import type { CSSProperties, MutableRefObject, RefObject } from 'react';
 import { usePlayerState } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
 import { formatClock } from '../../lib/format';
@@ -140,7 +140,7 @@ export function MobileMiniPlayer({
             onClick={onRewind}
             title={`Back ${rewindSec} seconds (hold for ${formatSkipDurationShort(longRewindSec)})`}
             aria-label={`Rewind ${rewindSec} seconds, hold for ${formatSkipDurationShort(longRewindSec)}`}
-            className="flex select-none items-center gap-0.5 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+            className="m3-btn-morph flex select-none items-center gap-0.5 rounded-full border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800 hover:text-stone-100"
           >
             <RotateCcw className="h-4 w-4" />
             <span className="font-mono text-[11px]">{rewindSec}</span>
@@ -150,7 +150,9 @@ export function MobileMiniPlayer({
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause' : 'Play'}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 transition hover:bg-amber-400 active:scale-95"
+            data-playing={isPlaying ? 'true' : 'false'}
+            style={{ '--m3-play-active-radius': '13px' } as CSSProperties}
+            className="m3-play-toggle flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 hover:bg-amber-400 active:scale-95"
           >
             {isBuffering ? (
               <Loader2 className="h-4 w-4 animate-spin" />

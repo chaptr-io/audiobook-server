@@ -11,6 +11,7 @@ export {
   describeBookPathConflict,
   evaluateBooksOrganizationStatus,
   planOrganization,
+  resolveOrganizedSingleTrackFilename,
 } from './organizer/planner';
 export { computeLibrarySeriesStats } from './organizer/series-stats';
 export {

@@ -319,6 +319,7 @@ export function createBookRoutes(deps: AppDependencies) {
 
     const hardcoverSettings = deps.hardcoverSync?.getSettings(auth.userId);
     const hardcoverEnabled = Boolean(hardcoverSettings?.enabled && hardcoverSettings?.hasToken);
+    const hardcoverMinProgressPercent = hardcoverSettings?.minProgressPercent ?? 5;
     const hardcoverStamp = hardcoverEnabled
       ? deps.db
           .select({
@@ -330,8 +331,16 @@ export function createBookRoutes(deps: AppDependencies) {
           .get()
       : null;
 
+    const versionStamp = deps.db
+      .select({
+        count: sql<number>`count(*)`,
+        maxUpdatedAt: sql<string>`coalesce(max(${bookVersions.updatedAt}), '')`,
+      })
+      .from(bookVersions)
+      .get();
+
     const etag = computeWeakEtag([
-      'books-v3',
+      'books-v4',
       auth.userId,
       getAccessScopeEtagKey(auth),
       query.libraryId,
@@ -356,11 +365,14 @@ export function createBookRoutes(deps: AppDependencies) {
       bookStamp?.maxUpdatedAt ?? '',
       bookStamp?.maxCreatedAt ?? '',
       bookStamp?.fileMetaCheckedCount ?? 0,
+      versionStamp?.count ?? 0,
+      versionStamp?.maxUpdatedAt ?? '',
       progressStamp?.count ?? 0,
       progressStamp?.maxUpdatedAt ?? '',
       libStamp?.count ?? 0,
       libStamp?.maxUpdatedAt ?? '',
       hardcoverEnabled,
+      hardcoverMinProgressPercent,
       hardcoverStamp?.count ?? 0,
       hardcoverStamp?.maxUpdatedAt ?? '',
     ]);
@@ -650,6 +662,7 @@ export function createBookRoutes(deps: AppDependencies) {
           ),
           hardcover: {
             enabled: hardcoverEnabled,
+            minProgressPercent: hardcoverMinProgressPercent,
             mapping: hardcoverMap?.get(b.id) ?? null,
           },
         })),
@@ -994,6 +1007,7 @@ export function createBookRoutes(deps: AppDependencies) {
 
     const hardcoverSettings = deps.hardcoverSync?.getSettings(auth.userId);
     const hardcoverEnabled = Boolean(hardcoverSettings?.enabled && hardcoverSettings?.hasToken);
+    const hardcoverMinProgressPercent = hardcoverSettings?.minProgressPercent ?? 5;
     const hardcoverMapping = hardcoverEnabled
       ? (deps.hardcoverSync?.getBookMapping(auth.userId, book.id) ?? null)
       : null;
@@ -1017,6 +1031,7 @@ export function createBookRoutes(deps: AppDependencies) {
         pathKind,
         hardcover: {
           enabled: hardcoverEnabled,
+          minProgressPercent: hardcoverMinProgressPercent,
           mapping: hardcoverMapping,
         },
         tracks: bookTracks.map((t) => ({

@@ -12,9 +12,12 @@ import {
   findActiveTimelineChapter,
   getNextChapterTarget,
   getPrevChapterTarget,
+  remapProgressToTracks,
   resolveBookPosition,
+  resolveProgressForTracks,
   type TimelineChapter,
 } from '../../lib/chapters';
+import { compareTracksForUpdate } from '../../lib/download-sync';
 import { findActiveChapter } from '../../lib/format';
 import { getNativeBridge, isNativeAndroid } from '../../lib/native-bridge';
 import { classifyPlaybackError, isBenignPlayRejection } from '../../lib/playback-error';
@@ -218,7 +221,15 @@ export function usePlaybackTransport({
               return;
             }
             syncBookmarksForBook(activeBook.id, fresh.bookmarks);
-            const effective = reconcileBookProgress(fresh.progress, pendingProg);
+            const rawEffective = reconcileBookProgress(fresh.progress, pendingProg);
+            const tracksDiffer =
+              compareTracksForUpdate(activeBook.tracks, fresh.tracks) === 'update_available';
+            const playbackBook = tracksDiffer ? { ...activeBook, progress: rawEffective } : fresh;
+            const effective = remapProgressToTracks(
+              playbackBook.tracks,
+              rawEffective,
+              playbackBook.durationSec
+            );
             const decision = resolveResumeProgressDecision({
               localTrackId: preResumeTrackId,
               localPositionSec: preResumePos,
@@ -238,13 +249,22 @@ export function usePlaybackTransport({
                   lastLocalProgressMsRef.current = effMs;
                 }
               }
-              let targetIdx = 0;
-              if (decision.trackId) {
-                const idx = fresh.tracks.findIndex((t) => t.id === decision.trackId);
-                if (idx !== -1) targetIdx = idx;
-              }
+              const resolved = resolveProgressForTracks(
+                playbackBook.tracks,
+                {
+                  trackId: decision.trackId,
+                  positionSec: decision.positionSec,
+                  overallPositionSec: effective?.overallPositionSec,
+                },
+                playbackBook.durationSec
+              );
               hasUnsyncedLocalChangeRef.current = false;
-              await loadTrackIntoAudio(fresh, targetIdx, decision.positionSec, !audio.paused);
+              await loadTrackIntoAudio(
+                playbackBook,
+                resolved.trackIndex,
+                resolved.positionSec,
+                !audio.paused
+              );
             }
           })
           .catch(() => {

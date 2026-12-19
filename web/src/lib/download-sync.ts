@@ -1,4 +1,5 @@
 import type { BookDetail } from '../types/api';
+import { remapProgressToTracks } from './chapters';
 import { formatBytes, formatClock } from './format';
 
 export type DownloadSyncStatus = 'current' | 'update_available' | 'removed' | 'unknown';
@@ -91,10 +92,15 @@ export function resolvePlaybackBookDetail(
     if (!offlineBook || offlineBook.tracks.length === 0) {
       return { detail: serverBook ?? offlineBook, usingOfflineTimeline: false };
     }
+    const mergedProgress = serverBook?.progress ?? offlineBook.progress;
     return {
       detail: {
         ...offlineBook,
-        progress: serverBook?.progress ?? offlineBook.progress,
+        progress: remapProgressToTracks(
+          offlineBook.tracks,
+          mergedProgress,
+          offlineBook.durationSec
+        ),
       },
       usingOfflineTimeline: true,
     };
@@ -114,6 +120,11 @@ export function resolvePlaybackBookDetail(
         sizeBytes: offlineBook.sizeBytes,
         activeVersionId: offlineBook.activeVersionId ?? null,
         versions: offlineBook.versions,
+        progress: remapProgressToTracks(
+          offlineBook.tracks,
+          serverBook.progress,
+          offlineBook.durationSec
+        ),
       },
       usingOfflineTimeline: true,
     };

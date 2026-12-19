@@ -338,7 +338,6 @@ export function SeriesDetailView({
   const [loading, setLoading] = useState(!initialCachedSeries);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(initialCachedSeries?.name ?? '');
-  const [description, setDescription] = useState(initialCachedSeries?.description ?? '');
   const [saving, setSaving] = useState(false);
   const [bookFilter, setBookFilter] = useState<SeriesBookFilter>('all');
   const [error, setError] = useState<string | null>(null);
@@ -464,7 +463,6 @@ export function SeriesDetailView({
         loadedSeriesIdRef.current = seriesId;
         setDetail(cached);
         setName(cached.name);
-        setDescription(cached.description ?? '');
         setLoading(false);
       } else {
         setLoading(true);
@@ -484,7 +482,6 @@ export function SeriesDetailView({
         setDetail(res);
         if (!editingRef.current || isSeriesSwitch) {
           setName(res.name);
-          setDescription(res.description ?? '');
         }
       })
       .catch((err) => {
@@ -605,11 +602,8 @@ export function SeriesDetailView({
     try {
       const updated = await api.updateSeries(detail.id, {
         name: name.trim() || detail.name,
-        description: description.trim() || null,
       });
-      setDetail((prev) =>
-        prev ? { ...prev, name: updated.name, description: updated.description } : prev
-      );
+      setDetail((prev) => (prev ? { ...prev, name: updated.name } : prev));
       setEditing(false);
       onEntityUpdated();
     } catch (err) {
@@ -729,14 +723,12 @@ export function SeriesDetailView({
         onToggleEdit={() => {
           if (editing) {
             setName(detail.name);
-            setDescription(detail.description ?? '');
+            setError(null);
           }
           setEditing((v) => !v);
         }}
         name={name}
         onNameChange={setName}
-        description={description}
-        onDescriptionChange={setDescription}
         saving={saving}
         error={error}
         onSave={handleSave}

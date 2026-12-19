@@ -56,6 +56,7 @@ const RESULT_ROW_GAP = 4;
 const RESULT_ROW_HEIGHT_COMPACT = 36;
 const RESULT_ROW_HEIGHT_WITH_MESSAGE = 52;
 const VIRTUALIZE_THRESHOLD = 40;
+const EMPTY_OFFSETS: number[] = [];
 
 function computeVisibleRange(
   offsets: number[],
@@ -203,7 +204,7 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
 
   const { offsets, totalHeight } = useMemo(() => {
     if (!shouldVirtualize) {
-      return { offsets: [] as number[], totalHeight: 0 };
+      return { offsets: EMPTY_OFFSETS, totalHeight: 0 };
     }
     const nextOffsets = new Array<number>(items.length + 1);
     let y = 0;
@@ -224,13 +225,24 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
       : { start: 0, end: items.length }
   );
 
-  // Reset scroll position and visible window when the job or active filter changes.
+  const prevResetKeyRef = useRef(resetKey);
+
+  // Reset scroll position only when the job or active filter changes, not on live progress updates.
   useEffect(() => {
+    if (prevResetKeyRef.current === resetKey) return;
+    prevResetKeyRef.current = resetKey;
     const el = scrollRef.current;
     if (el) el.scrollTop = 0;
+  }, [resetKey]);
+
+  // Keep the virtualized window synced with the current scroll position when items or filter update.
+  useEffect(() => {
     if (!shouldVirtualize) return;
+    const el = scrollRef.current;
+    const scrollTop = el?.scrollTop ?? 0;
     const viewportHeight = el?.clientHeight || RESULTS_VIEWPORT_HEIGHT;
-    setRange(computeVisibleRange(offsets, items.length, 0, viewportHeight));
+    const next = computeVisibleRange(offsets, items.length, scrollTop, viewportHeight);
+    setRange((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
   }, [resetKey, shouldVirtualize, offsets, items.length]);
 
   const handleScroll = () => {

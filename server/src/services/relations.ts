@@ -37,6 +37,7 @@ export interface BookRelationsDTO {
   seriesList: Array<{ id: string; name: string; sequence: string | null }>;
   sizeBytes?: number;
   chapterCount?: number;
+  audioCodec?: string | null;
 }
 
 /**
@@ -616,7 +617,71 @@ export function cleanupOrphanedEntities(db: AppDatabase): void {
 }
 
 /**
- * Loads structured authors, narrators, and seriesList for a set of books in 3 fast queries.
+ * Resolves each book's primary audio codec from its active primary `book_versions` row,
+ * falling back to the first non-missing `tracks` row when no version codec is stored.
+ */
+export function loadPrimaryAudioCodecMap(
+  db: AppDatabase,
+  bookIds?: string[]
+): Map<string, string | null> {
+  const codecMap = new Map<string, string | null>();
+  if (bookIds && bookIds.length === 0) return codecMap;
+
+  const primaryVersions = bookIds
+    ? db
+        .select({ bookId: bookVersions.bookId, codec: bookVersions.codec })
+        .from(bookVersions)
+        .where(
+          and(
+            inArray(bookVersions.bookId, bookIds),
+            eq(bookVersions.isPrimary, true),
+            isNull(bookVersions.trashedAt)
+          )
+        )
+        .all()
+    : db
+        .select({ bookId: bookVersions.bookId, codec: bookVersions.codec })
+        .from(bookVersions)
+        .where(and(eq(bookVersions.isPrimary, true), isNull(bookVersions.trashedAt)))
+        .all();
+
+  for (const row of primaryVersions) {
+    const normalized = row.codec?.trim() || null;
+    if (normalized) {
+      codecMap.set(row.bookId, normalized);
+    }
+  }
+
+  const missingIds = bookIds ? bookIds.filter((id) => !codecMap.has(id)) : null;
+  if (missingIds === null || missingIds.length > 0) {
+    const fallbackTracks = missingIds
+      ? db
+          .select({ bookId: tracks.bookId, codec: tracks.codec })
+          .from(tracks)
+          .where(and(inArray(tracks.bookId, missingIds), isNull(tracks.missingAt)))
+          .orderBy(asc(tracks.trackIndex))
+          .all()
+      : db
+          .select({ bookId: tracks.bookId, codec: tracks.codec })
+          .from(tracks)
+          .where(isNull(tracks.missingAt))
+          .orderBy(asc(tracks.trackIndex))
+          .all();
+
+    for (const row of fallbackTracks) {
+      if (codecMap.has(row.bookId)) continue;
+      const normalized = row.codec?.trim() || null;
+      if (normalized) {
+        codecMap.set(row.bookId, normalized);
+      }
+    }
+  }
+
+  return codecMap;
+}
+
+/**
+ * Loads structured authors, narrators, and seriesList for a set of books in fast batched queries.
  */
 export function loadBookRelationsMap(
   db: AppDatabase,
@@ -628,7 +693,14 @@ export function loadBookRelationsMap(
   const ensure = (bookId: string): BookRelationsDTO => {
     let entry = result.get(bookId);
     if (!entry) {
-      entry = { authors: [], narrators: [], seriesList: [], sizeBytes: 0, chapterCount: 0 };
+      entry = {
+        authors: [],
+        narrators: [],
+        seriesList: [],
+        sizeBytes: 0,
+        chapterCount: 0,
+        audioCodec: null,
+      };
       result.set(bookId, entry);
     }
     return entry;
@@ -774,6 +846,11 @@ export function loadBookRelationsMap(
 
   for (const r of chapterRows) {
     ensure(r.bookId).chapterCount = Math.max(0, Math.round(Number(r.chapterCount) || 0));
+  }
+
+  const codecMap = loadPrimaryAudioCodecMap(db, bookIds);
+  for (const [bookId, codec] of codecMap) {
+    ensure(bookId).audioCodec = codec;
   }
 
   return result;

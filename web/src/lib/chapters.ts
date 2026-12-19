@@ -1,4 +1,4 @@
-import type { BookDetail, Bookmark, Track } from '../types/api';
+import type { BookDetail, Bookmark, Progress, Track } from '../types/api';
 
 export interface TimelineChapter {
   id: string;
@@ -28,6 +28,13 @@ export interface ResolvedBookPosition {
   trackId: string;
   trackPositionSec: number;
   overallSec: number;
+}
+
+export interface ResolvedProgressTarget {
+  trackIndex: number;
+  trackId: string;
+  positionSec: number;
+  wasRemapped: boolean;
 }
 
 export interface ScrubberTick {
@@ -474,6 +481,107 @@ export function resolveBookPosition(
     trackId: last.id,
     trackPositionSec: Math.max(0, last.durationSec || 0),
     overallSec: clampedOverall,
+  };
+}
+
+/**
+ * Resolves a Progress record (which may reference a trackId from another book version,
+ * e.g. a converted single-file M4B vs. a locally downloaded multi-track MP3) onto `tracks`.
+ * When `trackId` is not present in `tracks`, maps `overallPositionSec` (falling back to
+ * `positionSec`) across `tracks` instead of dumping the raw timestamp onto track 0.
+ */
+export function resolveProgressForTracks(
+  tracks: Track[],
+  progress: Pick<Progress, 'trackId' | 'positionSec' | 'overallPositionSec'>,
+  fallbackTotalDuration = 0
+): ResolvedProgressTarget {
+  const rawPos = Math.max(0, Number.isFinite(progress.positionSec) ? progress.positionSec : 0);
+  if (tracks.length === 0) {
+    return {
+      trackIndex: 0,
+      trackId: progress.trackId ?? '',
+      positionSec: rawPos,
+      wasRemapped: false,
+    };
+  }
+
+  if (progress.trackId) {
+    const idx = tracks.findIndex((t) => t.id === progress.trackId);
+    if (idx !== -1) {
+      const track = tracks[idx]!;
+      const dur = Math.max(0, track.durationSec || 0);
+      return {
+        trackIndex: idx,
+        trackId: track.id,
+        positionSec: dur > 0 ? Math.min(rawPos, dur) : rawPos,
+        wasRemapped: false,
+      };
+    }
+
+    const overallTarget =
+      typeof progress.overallPositionSec === 'number' &&
+      Number.isFinite(progress.overallPositionSec) &&
+      progress.overallPositionSec >= 0
+        ? progress.overallPositionSec
+        : rawPos;
+    const mapped = resolveBookPosition(tracks, overallTarget, fallbackTotalDuration);
+    if (mapped) {
+      return {
+        trackIndex: mapped.trackIndex,
+        trackId: mapped.trackId,
+        positionSec: mapped.trackPositionSec,
+        wasRemapped: true,
+      };
+    }
+  }
+
+  const overallFallback =
+    typeof progress.overallPositionSec === 'number' &&
+    Number.isFinite(progress.overallPositionSec) &&
+    progress.overallPositionSec > 0
+      ? progress.overallPositionSec
+      : rawPos;
+  const firstTrack = tracks[0]!;
+  const firstDur = Math.max(0, firstTrack.durationSec || 0);
+  if (overallFallback > 0 && tracks.length > 1 && firstDur > 0 && overallFallback > firstDur) {
+    const mapped = resolveBookPosition(tracks, overallFallback, fallbackTotalDuration);
+    if (mapped) {
+      return {
+        trackIndex: mapped.trackIndex,
+        trackId: mapped.trackId,
+        positionSec: mapped.trackPositionSec,
+        wasRemapped: true,
+      };
+    }
+  }
+
+  return {
+    trackIndex: 0,
+    trackId: firstTrack.id,
+    positionSec: firstDur > 0 ? Math.min(rawPos, firstDur) : rawPos,
+    wasRemapped: false,
+  };
+}
+
+/**
+ * Returns a Progress object whose `trackId` and `positionSec` belong to `tracks`.
+ * Preserves the original object reference when no remapping is needed.
+ */
+export function remapProgressToTracks(
+  tracks: Track[],
+  progress: Progress | null | undefined,
+  fallbackTotalDuration = 0
+): Progress | null {
+  if (!progress) return null;
+  if (tracks.length === 0) return progress;
+  const isResetToUnread = !progress.isFinished && progress.positionSec <= 0 && !progress.trackId;
+  if (isResetToUnread || progress.isFinished) return progress;
+  const resolved = resolveProgressForTracks(tracks, progress, fallbackTotalDuration);
+  if (!resolved.wasRemapped) return progress;
+  return {
+    ...progress,
+    trackId: resolved.trackId,
+    positionSec: resolved.positionSec,
   };
 }
 

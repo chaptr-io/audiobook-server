@@ -38,7 +38,7 @@ export function HeaderTasksButton({
     align: 'right',
     side: 'bottom',
     offset: 6,
-    recomputeKey: `${summary.totalCount}:${summary.runningCount}:${summary.queuedCount}:${summary.pausedCount}:${summary.errorCount}`,
+    recomputeKey: `${summary.totalCount}:${summary.badgeCount}:${summary.runningCount}:${summary.queuedCount}:${summary.pausedCount}:${summary.errorCount}`,
   });
 
   useEffect(() => {
@@ -100,13 +100,15 @@ export function HeaderTasksButton({
 
   const desktopLabel = isRunning
     ? summary.aggregatePercent !== null
-      ? summary.totalCount > 1
-        ? `${summary.aggregatePercent}% (${summary.totalCount})`
+      ? summary.badgeCount > 1
+        ? `${summary.aggregatePercent}% (${summary.badgeCount})`
         : `${summary.aggregatePercent}%`
       : summary.runningCount > 0
         ? `${summary.runningCount} running`
         : `${summary.queuedCount} queued`
-    : `${summary.totalCount} ${summary.totalCount === 1 ? 'task' : 'tasks'}`;
+    : summary.badgeCount > 0
+      ? `${summary.badgeCount} ${summary.badgeCount === 1 ? 'task' : 'tasks'}`
+      : 'Tasks';
 
   const ringOffset =
     summary.aggregatePercent !== null
@@ -125,6 +127,12 @@ export function HeaderTasksButton({
         title={titleText}
         className={`relative inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition sm:w-auto sm:px-3 ${buttonTone}`}
       >
+        {isRunning && (
+          <span
+            className="animate-tasks-border-breathe pointer-events-none absolute -inset-px rounded-[inherit] border border-current"
+            aria-hidden="true"
+          />
+        )}
         {isRunning ? (
           summary.aggregatePercent !== null ? (
             <svg
@@ -151,11 +159,18 @@ export function HeaderTasksButton({
                 strokeLinecap="round"
                 strokeDasharray={RING_CIRCUMFERENCE}
                 strokeDashoffset={ringOffset}
-                className="transition-[stroke-dashoffset] duration-300"
+                className="animate-tasks-arc-pulse transition-[stroke-dashoffset] duration-300"
+              />
+              <circle
+                cx="10"
+                cy="10"
+                r="2.1"
+                fill="currentColor"
+                className="animate-tasks-dot-pulse"
               />
             </svg>
           ) : (
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin sm:h-3.5 sm:w-3.5" />
+            <Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin sm:h-3.5 sm:w-3.5" />
           )
         ) : hasErrors ? (
           <AlertCircle className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
@@ -172,14 +187,16 @@ export function HeaderTasksButton({
           />
         )}
 
-        <span
-          className={`absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-stone-950 sm:hidden ${
-            hasErrors ? 'bg-rose-400' : isRunning ? 'bg-amber-400' : 'theme-accent-2-solid'
-          }`}
-          aria-hidden="true"
-        >
-          {summary.totalCount > 9 ? '9+' : summary.totalCount}
-        </span>
+        {summary.badgeCount > 0 && (
+          <span
+            className={`absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-stone-950 sm:hidden ${
+              hasErrors ? 'bg-rose-400' : isRunning ? 'bg-amber-400' : 'theme-accent-2-solid'
+            }`}
+            aria-hidden="true"
+          >
+            {summary.badgeCount > 9 ? '9+' : summary.badgeCount}
+          </span>
+        )}
       </button>
 
       {open && (

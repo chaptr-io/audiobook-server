@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import {
+  activityLog,
   authors,
   batchJobs,
   bookAuthors,
@@ -17,6 +18,7 @@ import {
   userDismissedBatchJobs,
   users,
 } from '../db/schema';
+import { pruneSucceededFromRetryPayload } from './batch/retry-payload';
 import { BatchJobManager } from './batch-jobs';
 import type { MetadataEmbedder } from './embedder';
 import { EventBus } from './events';
@@ -582,5 +584,197 @@ describe('BatchJobManager persistence, synced dismissals & entity merges', () =>
     const cancelled = await restarted.cancelJob(cancelPausedId);
     expect(cancelled.outcome).toBe('cancelled');
     expect(cancelled.outcome === 'cancelled' && cancelled.job.status).toBe('cancelled');
+  });
+
+  test('checkpoints completed items while running, logs interrupted run to history, and retries remaining items only', async () => {
+    const book1 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbc01';
+    const book2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbc02';
+    const book3 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbc03';
+
+    conn.db
+      .insert(books)
+      .values([
+        {
+          id: book1,
+          libraryId: libId,
+          folderId,
+          relativePath: 'rescan-book-1',
+          title: 'Book One',
+          durationSec: 100,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: book2,
+          libraryId: libId,
+          folderId,
+          relativePath: 'rescan-book-2',
+          title: 'Book Two',
+          durationSec: 100,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: book3,
+          libraryId: libId,
+          folderId,
+          relativePath: 'rescan-book-3',
+          title: 'Book Three',
+          durationSec: 100,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    let releaseBook2!: () => void;
+    let book2StartedResolve!: () => void;
+    const book2Started = new Promise<void>((resolve) => {
+      book2StartedResolve = resolve;
+    });
+    const book2Gate = new Promise<void>((resolve) => {
+      releaseBook2 = resolve;
+    });
+
+    const stubScanner = {
+      rescanBook: async (bookId: string) => {
+        if (bookId === book2) {
+          book2StartedResolve();
+          await book2Gate;
+        }
+        return { ok: true, status: 'updated', tracksScanned: 1 };
+      },
+    } as unknown as LibraryScanner;
+
+    const liveManager = new BatchJobManager(
+      config,
+      conn.db,
+      conn.sqlite,
+      stubScanner,
+      {} as MetadataEmbedder,
+      events,
+      () => fetch
+    );
+
+    const started = liveManager.startBatchRescan([book1, book2, book3], {
+      rescanMetadata: true,
+    });
+
+    try {
+      await book2Started;
+      // Wait for throttled emit / checkpoint after book1 completes
+      for (let i = 0; i < 40; i++) {
+        const row = conn.db
+          .select()
+          .from(batchJobs)
+          .where(eq(batchJobs.jobId, started.jobId))
+          .get();
+        const persisted = row ? JSON.parse(row.stateJson) : null;
+        if (persisted?.completedBooks === 1) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+
+      // Verify SQLite already checkpointed book1 before any server restart
+      const persistedRow = conn.db
+        .select()
+        .from(batchJobs)
+        .where(eq(batchJobs.jobId, started.jobId))
+        .get();
+      expect(persistedRow).toBeDefined();
+      const persistedState = JSON.parse(persistedRow!.stateJson);
+      expect(persistedState.completedBooks).toBe(1);
+      expect(persistedState.succeededCount).toBe(1);
+      expect(persistedState.results).toHaveLength(1);
+      expect(persistedState.results[0]?.bookId).toBe(book1);
+      const persistedRetryPayload = JSON.parse(persistedRow!.retryPayloadJson!);
+      expect(persistedRetryPayload.bookIds).toEqual([book2, book3]);
+
+      // Simulate abrupt server restart while book2 is still in flight
+      const restarted = new BatchJobManager(
+        config,
+        conn.db,
+        conn.sqlite,
+        stubScanner,
+        {} as MetadataEmbedder,
+        events,
+        () => fetch
+      );
+      const recovered = restarted.getJob(started.jobId);
+      expect(recovered?.status).toBe('failed');
+      expect(recovered?.error).toBe('Interrupted by server restart');
+      expect(recovered?.completedBooks).toBe(1);
+      expect(recovered?.succeededCount).toBe(1);
+      expect(recovered?.canRetry).toBe(true);
+
+      // Interrupted job should be logged to Activity History with completed progress
+      const historyRows = conn.db
+        .select()
+        .from(activityLog)
+        .where(eq(activityLog.targetId, started.jobId))
+        .all();
+      expect(historyRows).toHaveLength(1);
+      expect(historyRows[0]?.category).toBe('job');
+      expect(historyRows[0]?.status).toBe('failed');
+      expect(historyRows[0]?.summary).toContain('(1/3)');
+      expect(historyRows[0]?.summary).toContain('Interrupted by server restart');
+      const details = JSON.parse(historyRows[0]!.detailsJson);
+      expect(details.completedBooks).toBe(1);
+      expect(details.succeededBooks).toBe(1);
+      expect(details.results).toHaveLength(1);
+      expect(details.results[0]?.bookId).toBe(book1);
+
+      // A second restart must not duplicate the Activity History entry
+      makeManager();
+      const historyRowsAfterSecondRestart = conn.db
+        .select()
+        .from(activityLog)
+        .where(eq(activityLog.targetId, started.jobId))
+        .all();
+      expect(historyRowsAfterSecondRestart).toHaveLength(1);
+
+      // Retrying after restart should only schedule the 2 remaining books (book2, book3)
+      const retried = restarted.retryJob(started.jobId, {
+        actorUserId: adminId,
+        actorUsername: 'admin',
+      });
+      expect(retried.outcome).toBe('started');
+      if (retried.outcome === 'started') {
+        expect(retried.job.jobId).not.toBe(started.jobId);
+        expect(retried.job.totalBooks).toBe(2);
+      }
+    } finally {
+      releaseBook2();
+      await liveManager.cancelJob(started.jobId, 1000);
+    }
+  });
+
+  test('pruneSucceededFromRetryPayload preserves only uncompleted IDs for batches over 100 items', () => {
+    const allIds = Array.from({ length: 150 }, (_, i) => `book-${i + 1}`);
+    const succeededIds = new Set(allIds.slice(0, 120));
+    const pruned = pruneSucceededFromRetryPayload(
+      {
+        kind: 'convert',
+        bookIds: allIds,
+        options: { format: 'opus', bitrate: '48k', mono: true },
+      },
+      succeededIds
+    );
+    expect(pruned.kind).toBe('convert');
+    if (pruned.kind === 'convert') {
+      expect(pruned.bookIds).toEqual(allIds.slice(120));
+    }
+
+    // Falls back to original list if all IDs succeeded
+    const allSucceeded = pruneSucceededFromRetryPayload(
+      {
+        kind: 'convert',
+        bookIds: allIds.slice(0, 2),
+        options: { format: 'opus', bitrate: '48k', mono: true },
+      },
+      new Set(allIds.slice(0, 2))
+    );
+    if (allSucceeded.kind === 'convert') {
+      expect(allSucceeded.bookIds).toEqual(allIds.slice(0, 2));
+    }
   });
 });

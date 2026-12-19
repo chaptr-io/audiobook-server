@@ -36,6 +36,7 @@ import {
 } from './book-versions';
 import { buildMutagenTagPayload, runMutagenTag } from './embedder';
 import type { BatchConvertTelemetry } from './events';
+import { resolveOrganizedSingleTrackFilename } from './organizer';
 import { RECYCLE_BIN_DIR_NAME } from './recycle-bin';
 import { loadBookRelationsMap } from './relations';
 
@@ -1506,10 +1507,12 @@ export async function convertBookAudio(
     mkdirSync(targetDir, { recursive: true });
 
     const firstTrackAbs = bookTracks[0]!.absPath;
-    const baseStem = sanitizeOutputStem(
+    const organizedFilename = resolveOrganizedSingleTrackFilename(db, book, outExt);
+    const fallbackStem = sanitizeOutputStem(
       bookTracks.length === 1 ? basename(firstTrackAbs, extname(firstTrackAbs)) : book.title
     );
-    let destFilename = `${baseStem}${outExt}`;
+    let destFilename = organizedFilename ?? `${fallbackStem}${outExt}`;
+    const baseStem = basename(destFilename, extname(destFilename)) || fallbackStem;
     let destAbsPath = resolve(targetDir, destFilename);
 
     // Avoid overwriting an unrelated file (if same path as source, write to temp sibling first)

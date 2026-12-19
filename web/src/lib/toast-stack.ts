@@ -386,39 +386,127 @@ export function getDismissibleToastSummary(params: {
 
 export interface ToastTraySummary {
   totalCount: number;
+  activeCount: number;
   runningCount: number;
   queuedCount: number;
   pausedCount: number;
   finishedCount: number;
+  unreadFinishedCount: number;
+  badgeCount: number;
   errorCount: number;
   aggregatePercent: number | null;
   hasAny: boolean;
 }
 
-export function getToastTraySummary(params: {
+export interface ToastTrayDownloadSummaryInput {
+  isRunning: boolean;
+  percent: number;
+  hasFailures: boolean;
+  totalCount?: number;
+  completedCount?: number;
+  failedCount?: number;
+  startedAtMs?: number | null;
+}
+
+export interface ToastTrayUploadSummaryInput {
+  isRunning: boolean;
+  percent: number;
+  hasFailures: boolean;
+  totalCount?: number;
+  completedCount?: number;
+  failedCount?: number;
+  cancelledCount?: number;
+  startedAtMs?: number | null;
+}
+
+export interface ToastTraySummaryParams {
   jobs: BatchJob[];
   scans: ScanProgress[];
   embeds: EmbedJob[];
-  downloadSummary?: {
-    isRunning: boolean;
-    percent: number;
-    hasFailures: boolean;
-  } | null;
-  uploadSummary?: {
-    isRunning: boolean;
-    percent: number;
-    hasFailures: boolean;
-  } | null;
-}): ToastTraySummary {
+  downloadSummary?: ToastTrayDownloadSummaryInput | null;
+  uploadSummary?: ToastTrayUploadSummaryInput | null;
+  readFinishedKeys?: ReadonlySet<string> | null;
+}
+
+function getDownloadFinishedKey(downloadSummary: ToastTrayDownloadSummaryInput): string {
+  return `downloads:${downloadSummary.totalCount ?? ''}:${downloadSummary.completedCount ?? ''}:${downloadSummary.failedCount ?? ''}:${downloadSummary.startedAtMs ?? ''}`;
+}
+
+function getUploadFinishedKey(uploadSummary: ToastTrayUploadSummaryInput): string {
+  return `uploads:${uploadSummary.totalCount ?? ''}:${uploadSummary.completedCount ?? ''}:${uploadSummary.failedCount ?? ''}:${uploadSummary.cancelledCount ?? ''}:${uploadSummary.startedAtMs ?? ''}`;
+}
+
+function getEmbedFinishedKey(embed: EmbedJob): string {
+  return `embed:${embed.jobId}:${embed.status}:${embed.finishedAt ?? ''}`;
+}
+
+function getScanFinishedKey(scan: ScanProgress): string {
+  return `scan:${scan.runId}:${scan.phase}`;
+}
+
+function getBatchJobFinishedKey(job: BatchJob): string {
+  return `batch:${job.jobId}:${job.status}:${job.finishedAt ?? ''}`;
+}
+
+export function getFinishedToastKeys(
+  params: Omit<ToastTraySummaryParams, 'readFinishedKeys'>
+): string[] {
   const { jobs, scans, embeds, downloadSummary = null, uploadSummary = null } = params;
+  const keys: string[] = [];
+
+  if (uploadSummary && !uploadSummary.isRunning) {
+    keys.push(getUploadFinishedKey(uploadSummary));
+  }
+
+  if (downloadSummary && !downloadSummary.isRunning) {
+    keys.push(getDownloadFinishedKey(downloadSummary));
+  }
+
+  for (const embed of embeds) {
+    if (!isEmbedRunning(embed.status)) {
+      keys.push(getEmbedFinishedKey(embed));
+    }
+  }
+
+  for (const scan of scans) {
+    if (!isScanRunning(scan.phase)) {
+      keys.push(getScanFinishedKey(scan));
+    }
+  }
+
+  for (const job of jobs) {
+    if (
+      !isBatchJobQueued(job.status) &&
+      !isBatchJobPaused(job.status) &&
+      !isBatchJobRunning(job.status)
+    ) {
+      keys.push(getBatchJobFinishedKey(job));
+    }
+  }
+
+  return keys;
+}
+
+export function getToastTraySummary(params: ToastTraySummaryParams): ToastTraySummary {
+  const {
+    jobs,
+    scans,
+    embeds,
+    downloadSummary = null,
+    uploadSummary = null,
+    readFinishedKeys = null,
+  } = params;
 
   let totalCount = 0;
   let runningCount = 0;
   let queuedCount = 0;
   let pausedCount = 0;
+  let unreadFinishedCount = 0;
   let errorCount = 0;
   let percentSum = 0;
   let percentCount = 0;
+
+  const isUnread = (finishedKey: string) => !readFinishedKeys || !readFinishedKeys.has(finishedKey);
 
   const recordPercent = (value: number | null | undefined) => {
     if (typeof value === 'number' && Number.isFinite(value)) {
@@ -432,6 +520,8 @@ export function getToastTraySummary(params: {
     if (uploadSummary.isRunning) {
       runningCount += 1;
       recordPercent(uploadSummary.percent);
+    } else if (isUnread(getUploadFinishedKey(uploadSummary))) {
+      unreadFinishedCount += 1;
     }
     if (uploadSummary.hasFailures) {
       errorCount += 1;
@@ -443,6 +533,8 @@ export function getToastTraySummary(params: {
     if (downloadSummary.isRunning) {
       runningCount += 1;
       recordPercent(downloadSummary.percent);
+    } else if (isUnread(getDownloadFinishedKey(downloadSummary))) {
+      unreadFinishedCount += 1;
     }
     if (downloadSummary.hasFailures) {
       errorCount += 1;
@@ -454,6 +546,8 @@ export function getToastTraySummary(params: {
     if (isEmbedRunning(embed.status)) {
       runningCount += 1;
       recordPercent(embed.percent);
+    } else if (isUnread(getEmbedFinishedKey(embed))) {
+      unreadFinishedCount += 1;
     }
     if (embed.status === 'failed' || embed.error) {
       errorCount += 1;
@@ -465,6 +559,8 @@ export function getToastTraySummary(params: {
     if (isScanRunning(scan.phase)) {
       runningCount += 1;
       recordPercent(scan.percent);
+    } else if (isUnread(getScanFinishedKey(scan))) {
+      unreadFinishedCount += 1;
     }
     if (scan.phase === 'failed' || scan.error) {
       errorCount += 1;
@@ -480,22 +576,29 @@ export function getToastTraySummary(params: {
     } else if (isBatchJobRunning(job.status)) {
       runningCount += 1;
       recordPercent(job.percent);
+    } else if (isUnread(getBatchJobFinishedKey(job))) {
+      unreadFinishedCount += 1;
     }
     if (job.status === 'failed' || job.failedCount > 0 || job.error) {
       errorCount += 1;
     }
   }
 
-  const finishedCount = totalCount - runningCount - queuedCount - pausedCount;
+  const activeCount = runningCount + queuedCount + pausedCount;
+  const finishedCount = totalCount - activeCount;
+  const badgeCount = activeCount + unreadFinishedCount;
   const aggregatePercent =
     runningCount > 0 && percentCount > 0 ? Math.round(percentSum / percentCount) : null;
 
   return {
     totalCount,
+    activeCount,
     runningCount,
     queuedCount,
     pausedCount,
     finishedCount,
+    unreadFinishedCount,
+    badgeCount,
     errorCount,
     aggregatePercent,
     hasAny: totalCount > 0,

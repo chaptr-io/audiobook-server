@@ -9,6 +9,7 @@ import {
 import {
   applyLibraryFiltersToSearchParams,
   extractLibraryFiltersFromSearchParams,
+  formatLibraryCodecFilterParam,
   hasAnyPersistedLibraryFilters,
   hasExplicitLibraryFilterParams,
   isLibraryFilterQueryKey,
@@ -19,13 +20,17 @@ import {
   type LibraryRatingFilter,
   type LibraryStatusFilter,
   loadPersistedLibraryFilters,
+  matchesBookCodecFilter,
   matchesBookRatingFilter,
+  normalizeLibraryCodecKey,
+  parseLibraryCodecFilterParam,
   savePersistedLibraryFilters,
 } from '../../lib/library-filters';
 import type { libraryPaths } from '../../lib/library-routes';
 import { matchesBookMatchFilter } from '../../lib/match-sources';
 import { matchesBookOrganizationFilter } from '../../lib/organization-status';
 import { isBookFinished, isBookInProgress } from '../../lib/progress';
+import { formatAudioCodecLabel } from '../../lib/series-metadata';
 import {
   type AuthorMissingBookEntry,
   type MissingSeriesBookItem,
@@ -285,6 +290,11 @@ export function useLibraryFiltering({
   const fileMetaParam = effectiveSearchParams.get('file_meta');
   const selectedFileMetadata: LibraryFileMetadataFilter =
     isAdmin && isValidLibraryFileMetadataFilter(fileMetaParam) ? fileMetaParam : '';
+  const codecParam = effectiveSearchParams.get('codec');
+  const selectedCodecs = useMemo(
+    () => (isAdmin ? parseLibraryCodecFilterParam(codecParam) : []),
+    [codecParam, isAdmin]
+  );
   const issueParam = effectiveSearchParams.get('issue');
   const selectedIssue: LibraryIssueFilter =
     isValidLibraryIssueFilter(issueParam) && (isAdmin || issueParam === 'recent_upcoming')
@@ -350,6 +360,18 @@ export function useLibraryFiltering({
     updateQueryParams({ [key]: value });
   };
 
+  const toggleCodecFilter = (codec: string) => {
+    const normalized = normalizeLibraryCodecKey(codec);
+    const nextCodecs = selectedCodecs.includes(normalized)
+      ? selectedCodecs.filter((c) => c !== normalized)
+      : [...selectedCodecs, normalized];
+    updateQueryParam('codec', formatLibraryCodecFilterParam(nextCodecs));
+  };
+
+  const clearCodecFilters = () => {
+    updateQueryParam('codec', null);
+  };
+
   const applyExclusiveManageFilters = (updates: Record<string, string>) => {
     const next = new URLSearchParams(searchParams);
     next.delete('type');
@@ -361,6 +383,7 @@ export function useLibraryFiltering({
     next.delete('matched');
     next.delete('organized');
     next.delete('file_meta');
+    next.delete('codec');
     next.delete('issue');
     next.delete('q');
     for (const [key, value] of Object.entries(updates)) {
@@ -382,6 +405,7 @@ export function useLibraryFiltering({
     next.delete('matched');
     next.delete('organized');
     next.delete('file_meta');
+    next.delete('codec');
     next.delete('issue');
     if (persistFilters) {
       savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
@@ -454,6 +478,7 @@ export function useLibraryFiltering({
     organizationOptions,
     fileMetadataOptions,
     uncheckedFileMetadataCount,
+    codecOptions,
     issueOptions,
   } = useMemo(() => {
     const authorMap = new Map<string, { label: string; count: number }>();
@@ -461,6 +486,7 @@ export function useLibraryFiltering({
     const genreMap = new Map<string, { label: string; count: number }>();
     const tagMap = new Map<string, { label: string; count: number }>();
     const narratorMap = new Map<string, { label: string; count: number }>();
+    const codecMap = new Map<string, number>();
     const distinctSeriesKeys = new Set<string>();
     let standaloneCount = 0;
     const ratingCounts: Record<Exclude<LibraryRatingFilter, ''>, number> = {
@@ -559,6 +585,8 @@ export function useLibraryFiltering({
       if (b.fileMetadataSynced === false) fileMetaOutOfSyncCount++;
       else if (b.fileMetadataSynced === true) fileMetaInSyncCount++;
       else fileMetaUncheckedCount++;
+      const codecKey = normalizeLibraryCodecKey(b.audioCodec);
+      codecMap.set(codecKey, (codecMap.get(codecKey) ?? 0) + 1);
       if (!b.hasCover) missingCover++;
       if (!b.asin) noAsin++;
       if (b.seriesList.length === 0 && !b.series?.trim()) noSeries++;
@@ -640,6 +668,18 @@ export function useLibraryFiltering({
         },
       ],
       uncheckedFileMetadataCount: fileMetaUncheckedCount,
+      codecOptions: Array.from(codecMap.entries())
+        .map(([value, count]) => ({
+          value,
+          label: formatAudioCodecLabel(value),
+          count,
+        }))
+        .sort((a, b) => {
+          if (a.value === 'unknown' && b.value !== 'unknown') return 1;
+          if (b.value === 'unknown' && a.value !== 'unknown') return -1;
+          if (b.count !== a.count) return b.count - a.count;
+          return naturalCompare(a.label, b.label);
+        }),
       issueOptions: [
         {
           value: 'missing_released' as const,
@@ -797,6 +837,9 @@ export function useLibraryFiltering({
       if (selectedFileMetadata && !matchesBookFileMetadataFilter(b, selectedFileMetadata)) {
         return false;
       }
+      if (selectedCodecs.length > 0 && !matchesBookCodecFilter(b, selectedCodecs)) {
+        return false;
+      }
       if (
         selectedIssue &&
         !matchesBookIssue(b, selectedIssue, seriesMissingReleasedCounts, seriesIssueSets)
@@ -814,6 +857,7 @@ export function useLibraryFiltering({
     books,
     deferredSearch,
     selectedAuthor,
+    selectedCodecs,
     selectedFileMetadata,
     selectedGenre,
     selectedIssue,
@@ -953,6 +997,7 @@ export function useLibraryFiltering({
     selectedMatch ||
     selectedOrganization ||
     selectedFileMetadata ||
+    selectedCodecs.length > 0 ||
     (selectedIssue &&
       selectedIssue !== 'missing_released' &&
       selectedIssue !== 'split_folders' &&
@@ -993,6 +1038,7 @@ export function useLibraryFiltering({
     selectedMatch ||
     selectedOrganization ||
     selectedFileMetadata ||
+    selectedCodecs.length > 0 ||
     selectedIssue
   );
   const isFiltered = statusFilter !== 'all' || hasSecondaryFilters || search.trim().length > 0;
@@ -1034,6 +1080,7 @@ export function useLibraryFiltering({
     selectedMatch,
     selectedOrganization,
     selectedFileMetadata,
+    selectedCodecs,
     selectedIssue,
     statusFilter,
     sort,
@@ -1042,6 +1089,8 @@ export function useLibraryFiltering({
     // Query param actions
     updateQueryParam,
     updateQueryParams,
+    toggleCodecFilter,
+    clearCodecFilters,
     applyExclusiveManageFilters,
     handleClearSecondaryFilters,
     handleSortChange,
@@ -1058,6 +1107,7 @@ export function useLibraryFiltering({
     organizationOptions,
     fileMetadataOptions,
     uncheckedFileMetadataCount,
+    codecOptions,
     issueOptions,
     // Filtered book lists & totals
     baseFilteredBooks,
