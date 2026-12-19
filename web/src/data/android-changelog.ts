@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.25',
+    date: '2026-12-19',
+    title: 'Wave 5 Android modularization',
+    changes: [
+      'Extract shared CoverBitmapDecoder with unit tests',
+      'Deduplicate WebView main-frame error handling and move playback activity DTOs to ApiModels',
+    ],
+  },
+  {
     version: '1.15.24',
     date: '2026-12-19',
     title: 'Wave 3 atomic file writes and cross-stack deduplication',

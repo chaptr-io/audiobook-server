@@ -585,3 +585,24 @@ data class OfflineSyncQueueSnapshot(
     val pendingPreferences: PlayerPreferencesDto? = null,
     val pendingBookmarks: List<PendingBookmarkOp> = emptyList(),
 )
+
+@Serializable
+data class PlaybackActivityEventRequest(
+    val event: String,
+    val bookId: String,
+    val bookTitle: String,
+    val trackId: String? = null,
+    val positionSec: Double? = null,
+    val overallPositionSec: Double? = null,
+    val chapterTitle: String? = null,
+    val sleepTimerLabel: String? = null,
+    val remainingSecBeforeReset: Int? = null,
+    val pauseReason: String? = null,
+    val device: String = "android",
+    val occurredAt: String? = null,
+)
+
+@Serializable
+data class PlaybackActivityEventResponse(
+    val recorded: Boolean = false,
+)

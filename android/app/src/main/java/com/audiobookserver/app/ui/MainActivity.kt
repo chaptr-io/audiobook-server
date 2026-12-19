@@ -1049,34 +1049,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun decodeDownsampledCoverFile(path: String, maxDimPx: Int): android.graphics.Bitmap? {
-        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        android.graphics.BitmapFactory.decodeFile(path, bounds)
-        val opts = android.graphics.BitmapFactory.Options().apply {
-            inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
-            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-        }
-        return android.graphics.BitmapFactory.decodeFile(path, opts)
-    }
+    private fun decodeDownsampledCoverFile(path: String, maxDimPx: Int): android.graphics.Bitmap? =
+        CoverBitmapDecoder.decodeDownsampledFile(path, maxDimPx)
 
-    private fun decodeDownsampledCoverBytes(bytes: ByteArray, maxDimPx: Int): android.graphics.Bitmap? {
-        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        val opts = android.graphics.BitmapFactory.Options().apply {
-            inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
-            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-        }
-        return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-    }
-
-    private fun computeSampleSize(width: Int, height: Int, maxDimPx: Int): Int {
-        var sample = 1
-        val maxSide = maxOf(width, height)
-        while (maxSide / (sample * 2) >= maxDimPx) {
-            sample *= 2
-        }
-        return sample
-    }
+    private fun decodeDownsampledCoverBytes(bytes: ByteArray, maxDimPx: Int): android.graphics.Bitmap? =
+        CoverBitmapDecoder.decodeDownsampledBytes(bytes, maxDimPx)
 
     internal fun startDownloadStateCollectionIfNeeded() {
         if (hasStartedDownloadCollection) return

@@ -651,24 +651,3 @@ class ApiClient(
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 }
-
-@kotlinx.serialization.Serializable
-data class PlaybackActivityEventRequest(
-    val event: String,
-    val bookId: String,
-    val bookTitle: String,
-    val trackId: String? = null,
-    val positionSec: Double? = null,
-    val overallPositionSec: Double? = null,
-    val chapterTitle: String? = null,
-    val sleepTimerLabel: String? = null,
-    val remainingSecBeforeReset: Int? = null,
-    val pauseReason: String? = null,
-    val device: String = "android",
-    val occurredAt: String? = null,
-)
-
-@kotlinx.serialization.Serializable
-data class PlaybackActivityEventResponse(
-    val recorded: Boolean = false,
-)

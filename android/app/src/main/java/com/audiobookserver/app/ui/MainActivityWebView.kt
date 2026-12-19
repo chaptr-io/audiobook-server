@@ -7,7 +7,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
-import android.os.Build
 import android.os.Environment
 import android.view.ViewGroup
 import android.widget.Toast
@@ -348,16 +347,9 @@ internal fun MainActivity.createConfiguredWebView(
                 error: WebResourceError?,
             ) {
                 if (request?.isForMainFrame == true) {
-                    mainFrameLoadFailed = true
-                    clearResumeSnapshot()
-                    webContentReady = true
-                    startMediaControllerAndSync()
-                    if (app.downloadManager.getSnapshot().items.any { it.status == "downloaded" }) {
-                        showOfflineLibrary = true
-                    }
-                    webErrorMessage = error?.description?.toString()
-                        ?: "Unable to reach $serverUrl"
-                    syncUiState()
+                    handleMainFrameLoadFailure(
+                        error?.description?.toString() ?: "Unable to reach $serverUrl",
+                    )
                 }
             }
 
@@ -368,15 +360,7 @@ internal fun MainActivity.createConfiguredWebView(
             ) {
                 val statusCode = errorResponse?.statusCode ?: return
                 if (shouldShowConnectionErrorForHttpStatus(request?.isForMainFrame == true, statusCode)) {
-                    mainFrameLoadFailed = true
-                    clearResumeSnapshot()
-                    webContentReady = true
-                    startMediaControllerAndSync()
-                    if (app.downloadManager.getSnapshot().items.any { it.status == "downloaded" }) {
-                        showOfflineLibrary = true
-                    }
-                    webErrorMessage = "Server returned HTTP $statusCode for $serverUrl"
-                    syncUiState()
+                    handleMainFrameLoadFailure("Server returned HTTP $statusCode for $serverUrl")
                 }
             }
 
@@ -391,27 +375,27 @@ internal fun MainActivity.createConfiguredWebView(
                     failedUrl.isNullOrBlank() ||
                     WebShellCache.isSpaNavigationUrl(failedUrl, serverUrl)
                 if (isPrimaryFailure) {
-                    mainFrameLoadFailed = true
-                    clearResumeSnapshot()
-                    webContentReady = true
-                    startMediaControllerAndSync()
-                    if (app.downloadManager.getSnapshot().items.any { it.status == "downloaded" }) {
-                        showOfflineLibrary = true
-                    }
-                    webErrorMessage = "SSL certificate error for $serverUrl"
-                    syncUiState()
+                    handleMainFrameLoadFailure("SSL certificate error for $serverUrl")
                 }
+            }
+
+            private fun handleMainFrameLoadFailure(message: String) {
+                mainFrameLoadFailed = true
+                clearResumeSnapshot()
+                webContentReady = true
+                startMediaControllerAndSync()
+                if (app.downloadManager.getSnapshot().items.any { it.status == "downloaded" }) {
+                    showOfflineLibrary = true
+                }
+                webErrorMessage = message
+                syncUiState()
             }
 
             override fun onRenderProcessGone(
                 view: WebView?,
                 detail: RenderProcessGoneDetail?,
             ): Boolean {
-                val didCrash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    detail?.didCrash() == true
-                } else {
-                    false
-                }
+                val didCrash = detail?.didCrash() == true
                 recordPendingReloadDiagnostic(
                     cause = "WebView renderer killed by OS",
                     detail = if (didCrash) {
