@@ -1,7 +1,34 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { basename, dirname, extname, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import type { ProbedChapter } from './ffprobe';
+
+function decodeCueFileBytes(bytes: Uint8Array): { text: string; hasUtf8Bom: boolean } {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return { text: new TextDecoder('utf-16le').decode(bytes.subarray(2)), hasUtf8Bom: false };
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return { text: new TextDecoder('utf-16be').decode(bytes.subarray(2)), hasUtf8Bom: false };
+  }
+  const hasUtf8Bom =
+    bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  const payload = hasUtf8Bom ? bytes.subarray(3) : bytes;
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(payload), hasUtf8Bom };
+  } catch {
+    return { text: new TextDecoder('windows-1252').decode(payload), hasUtf8Bom: false };
+  }
+}
+
+function toDirKey(absPath: string): string {
+  const dir = dirname(resolve(absPath));
+  return process.platform === 'win32' || process.platform === 'darwin' ? dir.toLowerCase() : dir;
+}
+
+function escapeCueRefPreservingPathSlashes(value: string): string {
+  // Standard CUE players treat backslashes in FILE paths as Windows separators, not escapes.
+  return value.replace(/"/g, '\\"');
+}
 
 export interface ParsedCueTrack {
   trackNumber: number;
@@ -30,10 +57,6 @@ const INDEX_RE = /^\s*INDEX\s+(\d+)\s+(\d+):(\d{1,2}):(\d{1,2})\s*$/i;
 
 function unescapeCueString(value: string): string {
   return value.replace(/\\(["\\])/g, '$1').trim();
-}
-
-function escapeCueQuotedString(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 function roundTimestamp(sec: number): number {
@@ -284,20 +307,21 @@ export async function resolveCueChaptersForTracks(
 
   const tracksByDir = new Map<string, CueTrackTarget[]>();
   for (const target of trackTargets) {
-    const dirKey = dirname(resolve(target.absPath)).toLowerCase();
+    const dirKey = toDirKey(target.absPath);
     const list = tracksByDir.get(dirKey) ?? [];
     list.push(target);
     tracksByDir.set(dirKey, list);
   }
 
   for (const cuePath of cuePaths) {
-    const dirKey = dirname(resolve(cuePath)).toLowerCase();
+    const dirKey = toDirKey(cuePath);
     const dirTracks = tracksByDir.get(dirKey);
     if (!dirTracks || dirTracks.length === 0) continue;
 
     let rawText: string;
     try {
-      rawText = await readFile(cuePath, 'utf8');
+      const bytes = await readFile(cuePath);
+      rawText = decodeCueFileBytes(bytes).text;
     } catch {
       continue;
     }
@@ -330,7 +354,7 @@ export function cueReferencesAnyFilename(
   if (filenamesLower.size === 0) return false;
   let rawText: string;
   try {
-    rawText = readFileSync(cueAbsPath, 'utf8');
+    rawText = decodeCueFileBytes(readFileSync(cueAbsPath)).text;
   } catch {
     return false;
   }
@@ -383,14 +407,16 @@ export function rewriteCueFileReferences(
   if (filenameRenames.size === 0) return false;
 
   let rawText: string;
+  let hasBom = false;
   try {
-    rawText = readFileSync(cueAbsPath, 'utf8');
+    const decoded = decodeCueFileBytes(readFileSync(cueAbsPath));
+    rawText = decoded.text;
+    hasBom = decoded.hasUtf8Bom;
   } catch {
     return false;
   }
 
-  const hasBom = rawText.charCodeAt(0) === 0xfeff;
-  const body = hasBom ? rawText.slice(1) : rawText;
+  const body = rawText;
   const lineEnding = body.includes('\r\n') ? '\r\n' : '\n';
   const lines = body.split(/\r?\n/);
 
@@ -399,13 +425,13 @@ export function rewriteCueFileReferences(
     const quotedMatch = line.match(FILE_QUOTED_RE);
     if (quotedMatch) {
       const lead = quotedMatch[1] ?? 'FILE ';
-      const rawRef = unescapeCueString(quotedMatch[2] ?? '');
+      const rawRef = (quotedMatch[2] ?? '').replace(/\\"/g, '"').trim();
       const tail = quotedMatch[3] ?? '';
       const { prefix, base } = splitPreservingDirPrefix(rawRef);
       const nextBase = filenameRenames.get(base.toLowerCase());
       if (nextBase && nextBase !== base) {
         changed = true;
-        const nextRef = escapeCueQuotedString(`${prefix}${nextBase}`);
+        const nextRef = escapeCueRefPreservingPathSlashes(`${prefix}${nextBase}`);
         return `${lead}"${nextRef}"${tail}`;
       }
       return line;
@@ -421,7 +447,9 @@ export function rewriteCueFileReferences(
       if (nextBase && nextBase !== base) {
         changed = true;
         const nextRef = `${prefix}${nextBase}`;
-        const formattedRef = /\s/.test(nextRef) ? `"${escapeCueQuotedString(nextRef)}"` : nextRef;
+        const formattedRef = /\s/.test(nextRef)
+          ? `"${escapeCueRefPreservingPathSlashes(nextRef)}"`
+          : nextRef;
         return `${lead}${formattedRef}${tail}`;
       }
       return line;
@@ -433,6 +461,20 @@ export function rewriteCueFileReferences(
   if (!changed) return false;
 
   const output = (hasBom ? '\uFEFF' : '') + nextLines.join(lineEnding);
-  writeFileSync(cueAbsPath, output, 'utf8');
+  const tmpPath = join(
+    dirname(cueAbsPath),
+    `.${basename(cueAbsPath)}.tmp.${process.pid}.${Date.now()}`
+  );
+  try {
+    writeFileSync(tmpPath, output, 'utf8');
+    renameSync(tmpPath, cueAbsPath);
+  } catch (err) {
+    try {
+      rmSync(tmpPath, { force: true });
+    } catch {
+      // ignore cleanup error
+    }
+    throw err;
+  }
   return true;
 }

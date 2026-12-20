@@ -103,18 +103,18 @@ export function mapBookChaptersToTracks(
   const mapped: MappedTrackChapter[] = [];
   for (let i = 0; i < normalizedBookChapters.length; i++) {
     const ch = normalizedBookChapters[i]!;
-    // Find owning track
+    const rawStart = sorted[i]!.startSec;
+    // Match owning track using unrounded startSec so sub-ms boundaries don't create 0s stubs
     let owner = trackOffsets[trackOffsets.length - 1]!;
     for (const span of trackOffsets) {
-      if (ch.startSec >= span.start && ch.startSec < span.end) {
+      if (rawStart >= span.start && rawStart < span.end) {
         owner = span;
         break;
       }
     }
-    const localStart = roundMs(Math.max(0, ch.startSec - owner.start));
-    const localEnd = roundMs(
-      Math.max(localStart, Math.min(owner.track.durationSec, ch.endSec - owner.start))
-    );
+    const ownerDur = Math.max(0, owner.end - owner.start);
+    const localStart = roundMs(Math.max(0, Math.min(ownerDur, ch.startSec - owner.start)));
+    const localEnd = roundMs(Math.max(localStart, Math.min(ownerDur, ch.endSec - owner.start)));
     mapped.push({
       trackId: owner.track.id,
       chapterIndex: i + 1,
@@ -177,8 +177,9 @@ export function parseTimestampToSec(raw: string): number | null {
  */
 export function formatSecToTimestamp(sec: number): string {
   const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
-  const wholeSec = Math.floor(safe);
-  const ms = Math.round((safe - wholeSec) * 1000);
+  const totalMs = Math.round(safe * 1000);
+  const ms = totalMs % 1000;
+  const wholeSec = Math.floor(totalMs / 1000);
   const h = Math.floor(wholeSec / 3600);
   const m = Math.floor((wholeSec % 3600) / 60);
   const s = wholeSec % 60;
@@ -231,14 +232,20 @@ export function parsePlainTextChapters(
   if (entries.length === 0) return [];
   entries.sort((a, b) => a.startSec - b.startSec);
 
-  const clampedTotal = Math.max(0, totalDurationSec);
-  return entries.map((ch, idx) => {
+  const clampedTotal =
+    Number.isFinite(totalDurationSec) && totalDurationSec > 0 ? totalDurationSec : 0;
+  const filteredEntries =
+    clampedTotal > 0
+      ? entries.filter((ch, idx) => idx === 0 || ch.startSec < clampedTotal)
+      : entries;
+
+  return filteredEntries.map((ch, idx) => {
     const startSec = Math.min(clampedTotal > 0 ? clampedTotal : ch.startSec, ch.startSec);
     const nextStart =
-      idx + 1 < entries.length
+      idx + 1 < filteredEntries.length
         ? Math.min(
-            clampedTotal > 0 ? clampedTotal : entries[idx + 1]!.startSec,
-            entries[idx + 1]!.startSec
+            clampedTotal > 0 ? clampedTotal : filteredEntries[idx + 1]!.startSec,
+            filteredEntries[idx + 1]!.startSec
           )
         : Math.max(startSec, clampedTotal);
     return {
@@ -254,7 +261,10 @@ export function formatChaptersAsText(chapters: SidecarChapterEntry[]): string {
 }
 
 function escapeCueQuotes(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return value
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"');
 }
 
 function formatCueTime(sec: number): string {
@@ -452,52 +462,109 @@ export async function detectSilenceChapters(
     );
 
     let timedOut = false;
-    const onAbort = () => {
+    let killEscalationTimer: ReturnType<typeof setTimeout> | null = null;
+    const terminateProcess = () => {
       try {
-        proc.kill();
+        proc.kill('SIGTERM');
       } catch {
         // ignore
       }
+      if (!killEscalationTimer) {
+        killEscalationTimer = setTimeout(() => {
+          try {
+            proc.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+        }, 2000);
+        killEscalationTimer.unref?.();
+      }
+    };
+    const onAbort = () => {
+      terminateProcess();
     };
     signal?.addEventListener('abort', onAbort, { once: true });
 
     const timer = setTimeout(() => {
       timedOut = true;
-      try {
-        proc.kill();
-      } catch {
-        // ignore
-      }
+      terminateProcess();
     }, timeoutMs);
 
     try {
-      const stderrChunks: string[] = [];
+      // Parse silencedetect output incrementally line-by-line to keep memory O(1)
+      // even for very long or noisy audio files.
+      const MAX_LINE_BUFFER_CHARS = 64 * 1024;
+      const intervals: Array<{ startSec: number; endSec: number; durationSec: number }> = [];
+      let pendingStart: number | null = null;
+      let lineBuf = '';
       const decoder = new TextDecoder();
       const reader = proc.stderr.getReader();
       let trackLiveSilences = 0;
       let lastTrackTimeSec = 0;
 
+      const processLine = (line: string): boolean => {
+        let sawEvent = false;
+        const startMatch = line.match(/silence_start:\s*(-?\d+(?:\.\d+)?)/);
+        if (startMatch) {
+          const val = Number.parseFloat(startMatch[1]!);
+          if (Number.isFinite(val)) {
+            pendingStart = Math.max(0, val);
+          }
+        }
+        const endMatch = line.match(
+          /silence_end:\s*(-?\d+(?:\.\d+)?)(?:\s*\|\s*silence_duration:\s*(-?\d+(?:\.\d+)?))?/
+        );
+        if (endMatch) {
+          const endVal = Number.parseFloat(endMatch[1]!);
+          const durVal = endMatch[2] ? Number.parseFloat(endMatch[2]) : Number.NaN;
+          if (Number.isFinite(endVal)) {
+            const startVal =
+              pendingStart !== null
+                ? pendingStart
+                : Number.isFinite(durVal)
+                  ? Math.max(0, endVal - durVal)
+                  : Math.max(0, endVal);
+            const duration = Number.isFinite(durVal) ? durVal : Math.max(0, endVal - startVal);
+            intervals.push({
+              startSec: roundMs(startVal),
+              endSec: roundMs(endVal),
+              durationSec: roundMs(duration),
+            });
+            pendingStart = null;
+            trackLiveSilences++;
+            sawEvent = true;
+          }
+        }
+        const timeSec = parseFfmpegTimeSec(line);
+        if (timeSec !== null) {
+          lastTrackTimeSec = timeSec;
+          sawEvent = true;
+        }
+        return sawEvent;
+      };
+
       try {
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          const text = decoder.decode(value, { stream: true });
-          stderrChunks.push(text);
-
-          const endMatches = text.match(/silence_end:/g);
-          if (endMatches) {
-            trackLiveSilences += endMatches.length;
+          lineBuf += decoder.decode(value, { stream: true });
+          const parts = lineBuf.split(/\r\n|\n|\r/);
+          lineBuf = parts.pop() ?? '';
+          if (lineBuf.length > MAX_LINE_BUFFER_CHARS) {
+            lineBuf = lineBuf.slice(-MAX_LINE_BUFFER_CHARS);
           }
-          const timeSec = parseFfmpegTimeSec(text);
-          if (timeSec !== null) {
-            lastTrackTimeSec = timeSec;
+          let sawAny = false;
+          for (const line of parts) {
+            if (processLine(line)) sawAny = true;
           }
-          if (timeSec !== null || endMatches) {
+          if (sawAny) {
             emitProgress(trackIndex, trackName, lastTrackTimeSec, silenceCount + trackLiveSilences);
           }
         }
-        const tail = decoder.decode();
-        if (tail) stderrChunks.push(tail);
+        lineBuf += decoder.decode();
+        if (lineBuf.trim()) {
+          processLine(lineBuf);
+        }
       } finally {
         reader.releaseLock();
       }
@@ -513,8 +580,6 @@ export async function detectSilenceChapters(
         throw new Error(`ffmpeg silencedetect exited with code ${exitCode}`);
       }
 
-      const stderr = stderrChunks.join('');
-      const intervals = parseSilenceDetectStderr(stderr);
       silenceCount += intervals.length;
       for (const iv of intervals) {
         const midpoint = bookOffset + (iv.startSec + iv.endSec) / 2;
@@ -523,6 +588,7 @@ export async function detectSilenceChapters(
       emitProgress(trackIndex, trackName, Math.max(0, track.durationSec), silenceCount, true);
     } finally {
       clearTimeout(timer);
+      if (killEscalationTimer) clearTimeout(killEscalationTimer);
       signal?.removeEventListener('abort', onAbort);
     }
 

@@ -123,7 +123,7 @@ export function stripLeadingIndexFromStem(
   }
 
   // Zero-padded "01 Accidental Champion" (space without dash — avoids "12 Rules for Life")
-  const zeroSpace = trimmed.match(/^0([1-9](?:\.\d+)?)\s+([A-Za-z].+)$/);
+  const zeroSpace = trimmed.match(/^0([1-9](?:\.\d+)?)\s+(\p{L}.+)$/u);
   if (zeroSpace?.[1] && zeroSpace[2]) {
     const num = Number.parseFloat(zeroSpace[1]);
     if (Number.isFinite(num) && num > 0 && num <= 200) {

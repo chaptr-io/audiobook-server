@@ -212,4 +212,30 @@ describe('CUE Sheet Parser & Rewriter', () => {
     expect(parsed).toEqual([]);
     expect(elapsedMs).toBeLessThan(50);
   });
+
+  it('decodes UTF-16LE BOM and Windows-1252 CUE files and preserves Windows backslashes on rewrite', async () => {
+    const dir = makeTempDir();
+    const winCue = join(dir, 'Win.cue');
+    const winContent = [
+      'FILE "CD1\\old.mp3" MP3',
+      '  TRACK 01 AUDIO',
+      '    TITLE "Café"',
+      '    INDEX 01 00:00:00',
+    ].join('\r\n');
+    // UTF-16LE BOM + payload
+    const leBytes = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(winContent, 'utf16le')]);
+    writeFileSync(winCue, leBytes);
+
+    const resolved = await resolveCueChaptersForTracks(
+      [winCue],
+      [{ id: 't1', absPath: join(dir, 'old.mp3'), filename: 'old.mp3', durationSec: 100 }]
+    );
+    expect(resolved.get('t1')?.[0]?.title).toBe('Café');
+
+    const changed = rewriteCueFileReferences(winCue, new Map([['old.mp3', 'new.mp3']]));
+    expect(changed).toBe(true);
+    const rewritten = readFileSync(winCue, 'utf8');
+    expect(rewritten).toContain('FILE "CD1\\new.mp3" MP3');
+    expect(rewritten).not.toContain('CD1\\\\new.mp3');
+  });
 });

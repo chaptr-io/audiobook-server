@@ -336,4 +336,50 @@ describe('Concurrency limiter', () => {
     releaseHolder();
     await Promise.all([slot1, slot2]);
   });
+
+  it('preserves moov->meta when trailing udta has no meta, rejects corrupt covr data, and allows trailing zero padding', async () => {
+    const validJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    const dir = mkdtempSync(join(tmpdir(), 'mp4-edge-'));
+    try {
+      // 1. moov with [meta(covr), udta(chpl only)]
+      const metaBox = buildItunesCoverMeta(validJpeg);
+      const chplBox = buildMp4Box('chpl', new Uint8Array(12));
+      const udtaNoMeta = buildMp4Box('udta', chplBox);
+      const moovBox = buildMp4Box('moov', new Uint8Array(Buffer.concat([metaBox, udtaNoMeta])));
+      const filePath = join(dir, 'meta-before-udta.m4b');
+      writeFileSync(filePath, moovBox);
+      const res = await readMp4CoverBytes(filePath);
+      expect(res.status).toBe('found');
+      if (res.status === 'found') {
+        expect(res.bytes).toEqual(validJpeg);
+      }
+
+      // 2. corrupt 1-byte data atom (type=13) skipped in favor of valid JPEG atom
+      const badData = buildMp4Box(
+        'data',
+        new Uint8Array(
+          Buffer.concat([encodeUint32BE(13), encodeUint32BE(0), new Uint8Array([0x42])])
+        )
+      );
+      const goodData = buildMp4Box(
+        'data',
+        new Uint8Array(Buffer.concat([encodeUint32BE(13), encodeUint32BE(0), validJpeg]))
+      );
+      const covr = buildMp4Box('covr', new Uint8Array(Buffer.concat([badData, goodData])));
+      const ilst = buildMp4Box('ilst', covr);
+      const paddedMetaPayload = new Uint8Array(
+        Buffer.concat([new Uint8Array(4), ilst, new Uint8Array(4)])
+      );
+      expect(extractCoverFromMetaPayload(paddedMetaPayload)).toEqual(validJpeg);
+
+      // Corrupt-only atom returns null so caller falls back to ffmpeg
+      const badOnlyCovr = buildMp4Box('covr', badData);
+      const badOnlyMetaPayload = new Uint8Array(
+        Buffer.concat([new Uint8Array(4), buildMp4Box('ilst', badOnlyCovr)])
+      );
+      expect(extractCoverFromMetaPayload(badOnlyMetaPayload)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

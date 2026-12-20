@@ -125,6 +125,52 @@ export function extractInlineStemTokens(rawStem: string): ParsedStemTokens {
   return { working, asin, narrator, publishedYear, abridged };
 }
 
+const NON_AUTHOR_BY_FIRST_WORDS = new Set([
+  'me',
+  'you',
+  'one',
+  'side',
+  'step',
+  'day',
+  'night',
+  'fire',
+  'death',
+  'hand',
+  'law',
+  'design',
+  'default',
+  'chance',
+  'the',
+  'your',
+  'my',
+  'his',
+  'her',
+  'our',
+  'their',
+  'all',
+  'no',
+]);
+
+function looksLikeExplicitByAuthor(rawCandidate: string, knownAuthors?: string[]): boolean {
+  const trimmed = rawCandidate.trim();
+  if (!looksLikeAuthorSegment(trimmed)) return false;
+  if (trimmed.includes(' - ') || trimmed.includes(' – ') || trimmed.includes(' — ')) {
+    return false;
+  }
+  if (knownAuthors && knownAuthors.length > 0) {
+    const normCand = trimmed.toLowerCase();
+    if (knownAuthors.some((ka) => ka.trim().toLowerCase() === normCand)) {
+      return true;
+    }
+  }
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  const firstWord = words[0]?.toLowerCase().replace(/[^\p{L}']/gu, '') ?? '';
+  if (NON_AUTHOR_BY_FIRST_WORDS.has(firstWord)) return false;
+  // Require at least 2 words (or "Last, First") so "Stand by Me" / "One by One" aren't split
+  if (words.length < 2 && !trimmed.includes(',')) return false;
+  return true;
+}
+
 export function parseFilenameStem(
   rawStem: string,
   meaningfulDirs: string[],
@@ -148,11 +194,42 @@ export function parseFilenameStem(
   let sequence: string | null = null;
   let sequenceStrength: PathSequenceStrength | null = null;
 
-  // 1. Check explicit "... by <Author>" suffix first so trailing author text isn't absorbed as a book title
-  const byMatch = working.match(/^(.+?)\s+by\s+(.+)$/i);
-  if (byMatch?.[1] && byMatch[2] && looksLikeAuthorSegment(byMatch[2])) {
-    working = byMatch[1].trim();
-    author = normalizePathPersonList(byMatch[2]);
+  // 1. Check explicit "... by <Author>" suffix (match the LAST " by " so titles like "Call Me by Your Name by Andre Aciman" stay intact)
+  const byMatch = working.match(/^(.+)\s+by\s+(.+)$/i);
+  if (byMatch?.[1] && byMatch[2] && looksLikeExplicitByAuthor(byMatch[2], knownAuthors)) {
+    const titlePart = byMatch[1].trim();
+    const authorPart = byMatch[2].trim();
+    const normAuthorPart = normalizeForMatch(authorPart);
+    const matchesParentDir =
+      normAuthorPart.length > 0 &&
+      meaningfulDirs.some((d) => normalizeForMatch(d) === normAuthorPart);
+    const matchesKnownAuthor =
+      normAuthorPart.length > 0 &&
+      (knownAuthors ?? []).some(
+        (ka) => normalizeForMatch(cleanAuthorNameForMatch(ka)) === normAuthorPart
+      );
+    const titleHasSeriesOrSeq =
+      parseParentheticalSeries(titlePart).series !== null ||
+      extractExplicitSequenceFromText(titlePart) !== null ||
+      stripLeadingIndexFromStem(titlePart, seriesCandidateDir).sequence !== null ||
+      /\s\d+(?:\.\d+)?$/.test(titlePart);
+    const clearlyFormattedAuthor =
+      looksLikeInitialedAuthorName(authorPart) ||
+      looksLikeLastFirstAuthorName(authorPart) ||
+      /\s+(?:&|and)\s+/i.test(authorPart);
+
+    // When a parent folder exists (e.g. "Neil deGrasse Tyson/Death by Black Hole.m4b"),
+    // require strong evidence before letting "... by <phrase>" override folderAuthor.
+    if (
+      meaningfulDirs.length === 0 ||
+      matchesParentDir ||
+      matchesKnownAuthor ||
+      titleHasSeriesOrSeq ||
+      clearlyFormattedAuthor
+    ) {
+      working = titlePart;
+      author = normalizePathPersonList(authorPart);
+    }
   }
 
   // 2. Check series prefix or series-code prefix against the parent series folder BEFORE author dash-splitting

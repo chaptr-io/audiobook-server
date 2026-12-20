@@ -1,4 +1,4 @@
-import { closeSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 
 const MAX_TAG_BUFFER_BYTES = 32 * 1024 * 1024;
@@ -324,6 +324,11 @@ export type Id3CoverExtractionResult =
   | { status: 'none' }
   | { status: 'fallback' };
 
+function isValidSynchsafe32(buf: Uint8Array, offset: number): boolean {
+  if (offset + 4 > buf.length) return false;
+  return ((buf[offset]! | buf[offset + 1]! | buf[offset + 2]! | buf[offset + 3]!) & 0x80) === 0;
+}
+
 function readSynchsafe32(buf: Uint8Array, offset: number): number {
   return (
     ((buf[offset]! & 0x7f) << 21) |
@@ -368,16 +373,25 @@ function removeUnsync(bytes: Uint8Array): Uint8Array {
   return out.subarray(0, j);
 }
 
-function decodeUtf16Segment(seg: Uint8Array, withBom: boolean): string {
+function detectUtf16Bom(seg: Uint8Array): 'utf-16le' | 'utf-16be' | null {
+  if (seg.length < 2) return null;
+  if (seg[0] === 0xff && seg[1] === 0xfe) return 'utf-16le';
+  if (seg[0] === 0xfe && seg[1] === 0xff) return 'utf-16be';
+  return null;
+}
+
+function decodeUtf16Segment(
+  seg: Uint8Array,
+  withBom: boolean,
+  fallbackEndian: 'utf-16le' | 'utf-16be' = 'utf-16le'
+): string {
   if (seg.length === 0) return '';
-  let encoding: 'utf-16le' | 'utf-16be' = withBom ? 'utf-16le' : 'utf-16be';
+  let encoding: 'utf-16le' | 'utf-16be' = withBom ? fallbackEndian : 'utf-16be';
   let start = 0;
-  if (withBom && seg.length >= 2) {
-    if (seg[0] === 0xff && seg[1] === 0xfe) {
-      encoding = 'utf-16le';
-      start = 2;
-    } else if (seg[0] === 0xfe && seg[1] === 0xff) {
-      encoding = 'utf-16be';
+  if (withBom) {
+    const bom = detectUtf16Bom(seg);
+    if (bom) {
+      encoding = bom;
       start = 2;
     }
   }
@@ -422,11 +436,15 @@ function splitFirstNullEncoded(
   }
 
   if (encoding === 1 || encoding === 2) {
+    const withBom = encoding === 1;
     for (let i = 0; i + 1 < body.length; i += 2) {
       if (body[i] === 0x00 && body[i + 1] === 0x00) {
+        const firstSlice = body.subarray(0, i);
+        const restSlice = body.subarray(i + 2);
+        const firstBom = withBom ? detectUtf16Bom(firstSlice) : null;
         return {
-          first: decodeSingleEncodedText(encoding, body.subarray(0, i)),
-          rest: decodeSingleEncodedText(encoding, body.subarray(i + 2)),
+          first: decodeUtf16Segment(firstSlice, withBom),
+          rest: decodeUtf16Segment(restSlice, withBom, firstBom ?? 'utf-16le'),
         };
       }
     }
@@ -460,16 +478,27 @@ function splitAndDecodeTextPayload(payload: Uint8Array): string[] {
 
   if (encoding === 1 || encoding === 2) {
     const withBom = encoding === 1;
+    let inheritedEndian: 'utf-16le' | 'utf-16be' = 'utf-16le';
     const parts: string[] = [];
     let start = 0;
     for (let i = 0; i + 1 < body.length; i += 2) {
       if (body[i] === 0x00 && body[i + 1] === 0x00) {
-        parts.push(decodeUtf16Segment(body.subarray(start, i), withBom));
+        const seg = body.subarray(start, i);
+        if (withBom) {
+          const bom = detectUtf16Bom(seg);
+          if (bom) inheritedEndian = bom;
+        }
+        parts.push(decodeUtf16Segment(seg, withBom, inheritedEndian));
         start = i + 2;
       }
     }
     if (start < body.length) {
-      parts.push(decodeUtf16Segment(body.subarray(start), withBom));
+      const seg = body.subarray(start);
+      if (withBom) {
+        const bom = detectUtf16Bom(seg);
+        if (bom) inheritedEndian = bom;
+      }
+      parts.push(decodeUtf16Segment(seg, withBom, inheritedEndian));
     }
     return parts;
   }
@@ -499,6 +528,21 @@ function isAsciiFrameId(buf: Uint8Array, offset: number): boolean {
   return true;
 }
 
+function isStrictFrameBoundary(buf: Uint8Array, pos: number, end: number): boolean {
+  if (pos === end) return true;
+  if (pos < 0 || pos > end) return false;
+  if (pos + 10 <= end && isAsciiFrameId(buf, pos)) return true;
+  if (buf[pos] === 0x00) {
+    // Only treat padding as strict if remaining bytes up to min(end, pos + 16) are all zero
+    const limit = Math.min(end, pos + 16);
+    for (let i = pos; i < limit; i++) {
+      if (buf[i] !== 0x00) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 function isValidFrameBoundary(buf: Uint8Array, pos: number, end: number): boolean {
   if (pos === end) return true;
   if (pos < 0 || pos > end) return false;
@@ -523,6 +567,14 @@ function parseFrameSize(buf: Uint8Array, offset: number, major: number, bodyEnd:
   if (syncSize === rawSize) return syncSize;
 
   const payloadStart = offset + 10;
+  // Prefer strict boundary checks (exact end, valid 4-char ASCII frame ID, or zero-padding run)
+  // before falling back to a lone 0x00 byte which has a 1/256 false positive inside binary APIC.
+  if (isStrictFrameBoundary(buf, payloadStart + syncSize, bodyEnd)) {
+    return syncSize;
+  }
+  if (isStrictFrameBoundary(buf, payloadStart + rawSize, bodyEnd)) {
+    return rawSize;
+  }
   if (isValidFrameBoundary(buf, payloadStart + syncSize, bodyEnd)) {
     return syncSize;
   }
@@ -559,17 +611,26 @@ function resolveId3GenreValues(parts: string[]): string[] {
       continue;
     }
 
-    // Parenthesized ID3v1 numeric genre(s), e.g. "(101)" or "(183)Audiobook" or "(12)(101)"
-    if (trimmed.startsWith('(') && !trimmed.startsWith('((')) {
-      const match = trimmed.match(/^\((\d{1,3})\)(.*)$/);
-      if (match?.[1] !== undefined) {
+    // Parenthesized ID3v1 numeric genre(s), e.g. "(101)", "(183)Audiobook", or "(12)(101)"
+    if (trimmed.startsWith('(')) {
+      if (trimmed.startsWith('((')) {
+        out.push(trimmed.slice(1));
+        continue;
+      }
+      let rest = trimmed;
+      let matchedAny = false;
+      while (rest.startsWith('(') && !rest.startsWith('((')) {
+        const match = rest.match(/^\((\d{1,3})\)(.*)$/);
+        if (!match?.[1]) break;
+        matchedAny = true;
         const idx = Number.parseInt(match[1], 10);
-        const remainder = (match[2] ?? '').trim();
-        if (remainder) {
-          out.push(remainder);
-        } else {
-          const mapped = ID3V1_GENRES[idx];
-          if (mapped) out.push(mapped);
+        const mapped = ID3V1_GENRES[idx];
+        if (mapped) out.push(mapped);
+        rest = (match[2] ?? '').trim();
+      }
+      if (matchedAny) {
+        if (rest) {
+          out.push(rest.startsWith('((') ? rest.slice(1) : rest);
         }
         continue;
       }
@@ -623,9 +684,8 @@ function unwrapFramePayload(
     if ((flagByte1 & 0x0c) !== 0) {
       return { payload: new Uint8Array(0), unsupported: true };
     }
-    if (forceUnsync || (flagByte1 & 0x02) !== 0) {
-      payload = removeUnsync(payload);
-    }
+    // Skip grouping identity (1B) and data length indicator (4B) BEFORE de-unsync
+    // (consistent with FFmpeg libavformat/id3v2.c and Mutagen).
     let skip = 0;
     if ((flagByte1 & 0x40) !== 0) skip += 1; // grouping identity
     if ((flagByte1 & 0x01) !== 0) skip += 4; // data length indicator
@@ -633,6 +693,9 @@ function unwrapFramePayload(
       return { payload: new Uint8Array(0), unsupported: false };
     }
     payload = payload.subarray(skip);
+    if (forceUnsync || (flagByte1 & 0x02) !== 0) {
+      payload = removeUnsync(payload);
+    }
   } else {
     // ID3v2.3: compressed (0x80) or encrypted (0x40) frames
     if ((flagByte1 & 0xc0) !== 0) {
@@ -737,7 +800,7 @@ function parseApicFrame(payload: Uint8Array): { pictureType: number; bytes: Uint
 function parseChapFrame(
   payload: Uint8Array,
   major: number,
-  forceUnsync: boolean,
+  outerAlreadyUnsynced: boolean,
   index: number
 ): Id3Chapter | null {
   let idEnd = -1;
@@ -750,7 +813,8 @@ function parseChapFrame(
   if (idEnd === -1 || idEnd + 17 > payload.length) return null;
 
   const startMs = readUint32BE(payload, idEnd + 1);
-  const endMs = readUint32BE(payload, idEnd + 5);
+  const rawEndMs = readUint32BE(payload, idEnd + 5);
+  const endMs = rawEndMs === 0xffffffff || rawEndMs < startMs ? startMs : rawEndMs;
   let title = `Chapter ${index + 1}`;
 
   let subOffset = idEnd + 17;
@@ -765,16 +829,19 @@ function parseChapFrame(
       payload[subOffset + 3]!
     );
     const subSize = parseFrameSize(payload, subOffset, major, payload.length);
-    const subFlagByte1 = payload[subOffset + 9]!;
+    const rawSubFlagByte1 = payload[subOffset + 9]!;
+    // Avoid double-de-unsyncing sub-frames when the outer CHAP frame was already de-unsynced.
+    const subFlagByte1 = outerAlreadyUnsynced ? rawSubFlagByte1 & ~0x02 : rawSubFlagByte1;
     subOffset += 10;
-    if (subSize <= 0 || subOffset + subSize > payload.length) break;
+    if (subSize < 0 || subOffset + subSize > payload.length) break;
+    if (subSize === 0) continue;
 
     if (subId === 'TIT2' && subSize <= MAX_TEXT_FRAME_BYTES) {
       const unwrapped = unwrapFramePayload(
         payload.subarray(subOffset, subOffset + subSize),
         major,
         subFlagByte1,
-        forceUnsync
+        false
       );
       if (!unwrapped.unsupported && unwrapped.payload.length > 0) {
         const parts = splitAndDecodeTextPayload(unwrapped.payload);
@@ -822,6 +889,7 @@ function finalizeLoadedId3TagBuffer(
   let startOffset = 0;
   if (major !== 2 && (flags & 0x40) !== 0 && startOffset + 4 <= body.length) {
     if (major === 4) {
+      if (!isValidSynchsafe32(body, startOffset)) return null;
       const extSize = readSynchsafe32(body, startOffset);
       if (extSize < 6 || startOffset + extSize > body.length) return null;
       startOffset += extSize;
@@ -858,6 +926,9 @@ function loadId3TagBuffer(filePath: string): LoadedId3TagBuffer | null {
     if (major !== 2 && major !== 3 && major !== 4) {
       return null;
     }
+    if (initial[4] === 0xff || !isValidSynchsafe32(initial, 6)) {
+      return null;
+    }
 
     const flags = initial[5]!;
     const tagSize = readSynchsafe32(initial, 6);
@@ -870,7 +941,12 @@ function loadId3TagBuffer(filePath: string): LoadedId3TagBuffer | null {
 
     if (initialRead >= totalNeeded) {
       rawBody = initial.subarray(10, totalNeeded);
+    } else if (initialRead < INITIAL_READ_BYTES) {
+      // Already hit EOF during initial read: do not allocate tagSize bytes (prevents DoS).
+      return null;
     } else {
+      const fileSize = fstatSync(fd).size;
+      if (totalNeeded > fileSize) return null;
       rawBody = new Uint8Array(tagSize);
       const alreadyHave = Math.max(0, initialRead - 10);
       if (alreadyHave > 0) {
@@ -879,10 +955,7 @@ function loadId3TagBuffer(filePath: string): LoadedId3TagBuffer | null {
       const remaining = tagSize - alreadyHave;
       const moreRead = readExact(fd, rawBody.subarray(alreadyHave), remaining, 10 + alreadyHave);
       const totalBodyRead = alreadyHave + moreRead;
-      if (totalBodyRead === 0) return null;
-      if (totalBodyRead < tagSize) {
-        rawBody = rawBody.subarray(0, totalBodyRead);
-      }
+      if (totalBodyRead < tagSize) return null;
     }
 
     return finalizeLoadedId3TagBuffer(major, flags, rawBody);
@@ -919,6 +992,9 @@ async function loadId3TagBufferAsync(filePath: string): Promise<LoadedId3TagBuff
     if (major !== 2 && major !== 3 && major !== 4) {
       return null;
     }
+    if (initial[4] === 0xff || !isValidSynchsafe32(initial, 6)) {
+      return null;
+    }
 
     const flags = initial[5]!;
     const tagSize = readSynchsafe32(initial, 6);
@@ -931,7 +1007,12 @@ async function loadId3TagBufferAsync(filePath: string): Promise<LoadedId3TagBuff
 
     if (initialRead >= totalNeeded) {
       rawBody = initial.subarray(10, totalNeeded);
+    } else if (initialRead < INITIAL_READ_BYTES) {
+      // Already hit EOF during initial read: do not allocate tagSize bytes (prevents DoS).
+      return null;
     } else {
+      const fileSize = (await fh.stat()).size;
+      if (totalNeeded > fileSize) return null;
       rawBody = new Uint8Array(tagSize);
       const alreadyHave = Math.max(0, initialRead - 10);
       if (alreadyHave > 0) {
@@ -945,10 +1026,7 @@ async function loadId3TagBufferAsync(filePath: string): Promise<LoadedId3TagBuff
         10 + alreadyHave
       );
       const totalBodyRead = alreadyHave + moreRead;
-      if (totalBodyRead === 0) return null;
-      if (totalBodyRead < tagSize) {
-        rawBody = rawBody.subarray(0, totalBodyRead);
-      }
+      if (totalBodyRead < tagSize) return null;
     }
 
     return finalizeLoadedId3TagBuffer(major, flags, rawBody);
@@ -1052,14 +1130,20 @@ function parseId3TagMetadata(
     let frameSize: number;
     let flagByte1: number;
     if (major === 2) {
-      if (!isAsciiFrameId3(body, offset)) break;
+      if (!isAsciiFrameId3(body, offset)) {
+        hasUnsupportedFrame = true;
+        break;
+      }
       const rawId = String.fromCharCode(body[offset]!, body[offset + 1]!, body[offset + 2]!);
       frameId = ID3V22_TO_V23_FRAME_ID[rawId] ?? rawId;
       frameSize = readUint24BE(body, offset + 3);
       flagByte1 = 0;
       offset += 6;
     } else {
-      if (!isAsciiFrameId(body, offset)) break;
+      if (!isAsciiFrameId(body, offset)) {
+        hasUnsupportedFrame = true;
+        break;
+      }
       frameId = String.fromCharCode(
         body[offset]!,
         body[offset + 1]!,
@@ -1071,7 +1155,11 @@ function parseId3TagMetadata(
       offset += 10;
     }
 
-    if (frameSize <= 0 || offset + frameSize > body.length) break;
+    if (frameSize === 0) continue;
+    if (frameSize < 0 || offset + frameSize > body.length) {
+      hasUnsupportedFrame = true;
+      break;
+    }
 
     const rawPayload = body.subarray(offset, offset + frameSize);
     offset += frameSize;
@@ -1102,7 +1190,8 @@ function parseId3TagMetadata(
         hasUnsupportedFrame = true;
         continue;
       }
-      const ch = parseChapFrame(unwrapped.payload, major, forceUnsync, chapters.length);
+      const outerAlreadyUnsynced = major === 4 && (forceUnsync || (flagByte1 & 0x02) !== 0);
+      const ch = parseChapFrame(unwrapped.payload, major, outerAlreadyUnsynced, chapters.length);
       if (ch) {
         chapters.push(ch);
       }
@@ -1110,7 +1199,10 @@ function parseId3TagMetadata(
     }
 
     if (frameId === 'COMM' || frameId === 'USLT') {
-      if (frameSize > MAX_TEXT_FRAME_BYTES) continue;
+      if (frameSize > MAX_TEXT_FRAME_BYTES) {
+        hasUnsupportedFrame = true;
+        continue;
+      }
       const unwrapped = unwrapFramePayload(rawPayload, major, flagByte1, forceUnsync);
       if (unwrapped.unsupported) {
         hasUnsupportedFrame = true;
@@ -1144,7 +1236,10 @@ function parseId3TagMetadata(
     }
 
     if (frameId === 'TXXX') {
-      if (frameSize > MAX_TEXT_FRAME_BYTES) continue;
+      if (frameSize > MAX_TEXT_FRAME_BYTES) {
+        hasUnsupportedFrame = true;
+        continue;
+      }
       const unwrapped = unwrapFramePayload(rawPayload, major, flagByte1, forceUnsync);
       if (unwrapped.unsupported) {
         hasUnsupportedFrame = true;
@@ -1161,7 +1256,10 @@ function parseId3TagMetadata(
 
     // Standard text frames (T* other than TXXX) + iTunes movement/grouping frames (MVNM, MVIN, GRP1)
     if (frameId.startsWith('T') || frameId === 'MVNM' || frameId === 'MVIN' || frameId === 'GRP1') {
-      if (frameSize > MAX_TEXT_FRAME_BYTES) continue;
+      if (frameSize > MAX_TEXT_FRAME_BYTES) {
+        hasUnsupportedFrame = true;
+        continue;
+      }
       const unwrapped = unwrapFramePayload(rawPayload, major, flagByte1, forceUnsync);
       if (unwrapped.unsupported) {
         hasUnsupportedFrame = true;
@@ -1223,6 +1321,13 @@ function parseId3TagMetadata(
   for (const nc of namedComments) {
     if (!(nc.key in rawTags)) {
       rawTags[nc.key] = nc.text;
+    }
+  }
+
+  if (chapters.length > 1) {
+    chapters.sort((a, b) => a.startSec - b.startSec);
+    for (let i = 0; i < chapters.length; i++) {
+      chapters[i]!.index = i;
     }
   }
 
@@ -1296,19 +1401,42 @@ export async function readId3v2CoverBytesAsync(
   return toCoverExtractionResult(await readId3v2MetadataAsync(filePath, { includeCover: true }));
 }
 
-function parseFrameHeaderSizeSimple(frameHeader: Uint8Array, major: number): number {
+function checkSimpleBoundary(
+  peek: Uint8Array | null,
+  pos: number,
+  tagEnd: number
+): 'strict' | 'weak' | 'no' {
+  if (pos === tagEnd) return 'strict';
+  if (pos < 0 || pos > tagEnd || !peek) return 'no';
+  if (peek.length >= 10 && isAsciiFrameId(peek, 0)) return 'strict';
+  if (peek.length > 0 && peek[0] === 0x00) {
+    for (let i = 0; i < peek.length; i++) {
+      if (peek[i] !== 0x00) return 'weak';
+    }
+    return 'strict';
+  }
+  return 'no';
+}
+
+function getFrameSizeCandidates(
+  frameHeader: Uint8Array,
+  major: number
+): { primary: number; alt: number | null } {
   if (major !== 4) {
-    return readUint32BE(frameHeader, 4);
+    return { primary: readUint32BE(frameHeader, 4), alt: null };
   }
   const b0 = frameHeader[4]!;
   const b1 = frameHeader[5]!;
   const b2 = frameHeader[6]!;
   const b3 = frameHeader[7]!;
-  // Any high bit set violates synchsafe -> buggy encoder wrote plain uint32BE
   if (((b0 | b1 | b2 | b3) & 0x80) !== 0) {
-    return readUint32BE(frameHeader, 4);
+    return { primary: readUint32BE(frameHeader, 4), alt: null };
   }
-  return readSynchsafe32(frameHeader, 4);
+  const syncSize = readSynchsafe32(frameHeader, 4);
+  const rawSize = readUint32BE(frameHeader, 4);
+  return syncSize === rawSize
+    ? { primary: syncSize, alt: null }
+    : { primary: syncSize, alt: rawSize };
 }
 
 function parseWholeUnsyncV23MultiValue(
@@ -1393,10 +1521,13 @@ export function readId3v2MultiValueTags(filePath: string): Id3MultiValueTag[] {
     if (major !== 3 && major !== 4) {
       return [];
     }
+    if (winBuf[4] === 0xff || !isValidSynchsafe32(winBuf, 6)) {
+      return [];
+    }
 
     const flags = winBuf[5]!;
     const tagSize = readSynchsafe32(winBuf, 6);
-    if (tagSize <= 0) return [];
+    if (tagSize <= 0 || tagSize > MAX_TAG_BUFFER_BYTES) return [];
 
     const accum = new Map<
       string,
@@ -1405,12 +1536,14 @@ export function readId3v2MultiValueTags(filePath: string): Id3MultiValueTag[] {
 
     // ID3v2.3 tag-level unsynchronisation applies across the whole tag body
     if (major === 3 && (flags & 0x80) !== 0) {
-      if (tagSize > MAX_TAG_BUFFER_BYTES) return [];
       const totalNeeded = 10 + tagSize;
       let rawBody: Uint8Array;
       if (winLen >= totalNeeded) {
         rawBody = winBuf.subarray(10, totalNeeded);
+      } else if (winLen < INITIAL_READ_BYTES) {
+        return [];
       } else {
+        if (totalNeeded > fstatSync(fd).size) return [];
         rawBody = new Uint8Array(tagSize);
         const alreadyHave = Math.max(0, winLen - 10);
         if (alreadyHave > 0) {
@@ -1422,14 +1555,16 @@ export function readId3v2MultiValueTags(filePath: string): Id3MultiValueTag[] {
           tagSize - alreadyHave,
           10 + alreadyHave
         );
-        rawBody = rawBody.subarray(0, alreadyHave + moreRead);
+        if (alreadyHave + moreRead < tagSize) return [];
       }
       parseWholeUnsyncV23MultiValue(rawBody, flags, accum);
       return finalizeMultiValueAccum(accum);
     }
 
     const forceUnsync = major === 4 && (flags & 0x80) !== 0;
+    const fileSize = winLen < INITIAL_READ_BYTES ? winLen : fstatSync(fd).size;
     const tagEnd = 10 + tagSize;
+    if (tagEnd > fileSize) return [];
     const activeFd = fd;
 
     const readWindowSlice = (pos: number, len: number): Uint8Array | null => {
@@ -1449,11 +1584,23 @@ export function readId3v2MultiValueTags(filePath: string): Id3MultiValueTag[] {
       return got === len ? big : null;
     };
 
+    const peekBoundary = (pos: number): Uint8Array | null => {
+      const need = Math.min(10, Math.max(0, tagEnd - pos));
+      if (need === 0) return new Uint8Array(0);
+      if (pos >= winStart && pos + need <= winStart + winLen) {
+        return winBuf.subarray(pos - winStart, pos - winStart + need);
+      }
+      const tmp = new Uint8Array(need);
+      const got = readExact(activeFd, tmp, need, pos);
+      return got === need ? tmp : null;
+    };
+
     let offset = 10;
     if ((flags & 0x40) !== 0 && offset + 4 <= tagEnd) {
       const extBuf = readWindowSlice(offset, 4);
       if (!extBuf) return [];
       if (major === 4) {
+        if (!isValidSynchsafe32(extBuf, 0)) return [];
         const extSize = readSynchsafe32(extBuf, 0);
         if (extSize < 6) return [];
         offset += extSize;
@@ -1474,11 +1621,26 @@ export function readId3v2MultiValueTags(filePath: string): Id3MultiValueTag[] {
         frameHeader[2]!,
         frameHeader[3]!
       );
-      const frameSize = parseFrameHeaderSizeSimple(frameHeader, major);
+      const { primary, alt } = getFrameSizeCandidates(frameHeader, major);
       const flagByte1 = frameHeader[9]!;
       offset += 10;
 
-      if (frameSize <= 0 || offset + frameSize > tagEnd) break;
+      let frameSize = primary;
+      if (alt !== null) {
+        const sPos = offset + primary;
+        const rPos = offset + alt;
+        const sRank = sPos <= tagEnd ? checkSimpleBoundary(peekBoundary(sPos), sPos, tagEnd) : 'no';
+        if (sRank !== 'strict') {
+          const rRank =
+            rPos <= tagEnd ? checkSimpleBoundary(peekBoundary(rPos), rPos, tagEnd) : 'no';
+          if (rRank === 'strict' || (sRank === 'no' && rRank === 'weak')) {
+            frameSize = alt;
+          }
+        }
+      }
+
+      if (frameSize === 0) continue;
+      if (frameSize < 0 || offset + frameSize > tagEnd) break;
 
       if (
         (frameId === 'TXXX' || frameId in STANDARD_TEXT_FRAME_KEYS) &&
@@ -1529,10 +1691,13 @@ export async function readId3v2MultiValueTagsAsync(filePath: string): Promise<Id
     if (major !== 3 && major !== 4) {
       return [];
     }
+    if (winBuf[4] === 0xff || !isValidSynchsafe32(winBuf, 6)) {
+      return [];
+    }
 
     const flags = winBuf[5]!;
     const tagSize = readSynchsafe32(winBuf, 6);
-    if (tagSize <= 0) return [];
+    if (tagSize <= 0 || tagSize > MAX_TAG_BUFFER_BYTES) return [];
 
     const accum = new Map<
       string,
@@ -1540,12 +1705,14 @@ export async function readId3v2MultiValueTagsAsync(filePath: string): Promise<Id
     >();
 
     if (major === 3 && (flags & 0x80) !== 0) {
-      if (tagSize > MAX_TAG_BUFFER_BYTES) return [];
       const totalNeeded = 10 + tagSize;
       let rawBody: Uint8Array;
       if (winLen >= totalNeeded) {
         rawBody = winBuf.subarray(10, totalNeeded);
+      } else if (winLen < INITIAL_READ_BYTES) {
+        return [];
       } else {
+        if (totalNeeded > (await fh.stat()).size) return [];
         rawBody = new Uint8Array(tagSize);
         const alreadyHave = Math.max(0, winLen - 10);
         if (alreadyHave > 0) {
@@ -1557,14 +1724,16 @@ export async function readId3v2MultiValueTagsAsync(filePath: string): Promise<Id
           tagSize - alreadyHave,
           10 + alreadyHave
         );
-        rawBody = rawBody.subarray(0, alreadyHave + moreRead);
+        if (alreadyHave + moreRead < tagSize) return [];
       }
       parseWholeUnsyncV23MultiValue(rawBody, flags, accum);
       return finalizeMultiValueAccum(accum);
     }
 
     const forceUnsync = major === 4 && (flags & 0x80) !== 0;
+    const fileSize = winLen < INITIAL_READ_BYTES ? winLen : (await fh.stat()).size;
     const tagEnd = 10 + tagSize;
+    if (tagEnd > fileSize) return [];
     const activeFh = fh;
 
     const readWindowSlice = async (pos: number, len: number): Promise<Uint8Array | null> => {
@@ -1584,11 +1753,23 @@ export async function readId3v2MultiValueTagsAsync(filePath: string): Promise<Id
       return got === len ? big : null;
     };
 
+    const peekBoundary = async (pos: number): Promise<Uint8Array | null> => {
+      const need = Math.min(10, Math.max(0, tagEnd - pos));
+      if (need === 0) return new Uint8Array(0);
+      if (pos >= winStart && pos + need <= winStart + winLen) {
+        return winBuf.subarray(pos - winStart, pos - winStart + need);
+      }
+      const tmp = new Uint8Array(need);
+      const got = await readExactAsync(activeFh, tmp, need, pos);
+      return got === need ? tmp : null;
+    };
+
     let offset = 10;
     if ((flags & 0x40) !== 0 && offset + 4 <= tagEnd) {
       const extBuf = await readWindowSlice(offset, 4);
       if (!extBuf) return [];
       if (major === 4) {
+        if (!isValidSynchsafe32(extBuf, 0)) return [];
         const extSize = readSynchsafe32(extBuf, 0);
         if (extSize < 6) return [];
         offset += extSize;
@@ -1609,11 +1790,27 @@ export async function readId3v2MultiValueTagsAsync(filePath: string): Promise<Id
         frameHeader[2]!,
         frameHeader[3]!
       );
-      const frameSize = parseFrameHeaderSizeSimple(frameHeader, major);
+      const { primary, alt } = getFrameSizeCandidates(frameHeader, major);
       const flagByte1 = frameHeader[9]!;
       offset += 10;
 
-      if (frameSize <= 0 || offset + frameSize > tagEnd) break;
+      let frameSize = primary;
+      if (alt !== null) {
+        const sPos = offset + primary;
+        const rPos = offset + alt;
+        const sRank =
+          sPos <= tagEnd ? checkSimpleBoundary(await peekBoundary(sPos), sPos, tagEnd) : 'no';
+        if (sRank !== 'strict') {
+          const rRank =
+            rPos <= tagEnd ? checkSimpleBoundary(await peekBoundary(rPos), rPos, tagEnd) : 'no';
+          if (rRank === 'strict' || (sRank === 'no' && rRank === 'weak')) {
+            frameSize = alt;
+          }
+        }
+      }
+
+      if (frameSize === 0) continue;
+      if (frameSize < 0 || offset + frameSize > tagEnd) break;
 
       if (
         (frameId === 'TXXX' || frameId in STANDARD_TEXT_FRAME_KEYS) &&

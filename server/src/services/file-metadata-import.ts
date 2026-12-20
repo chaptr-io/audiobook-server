@@ -1,10 +1,12 @@
 import type { Database } from 'bun:sqlite';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
-import { type Book, books, type Track, tracks } from '../db/schema';
+import { type Book, books, bookVersions, type Track, tracks } from '../db/schema';
+import { getBookHistoryEnabled } from '../lib/app-settings';
+import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import {
@@ -19,13 +21,14 @@ import {
   buildCachedFileMetadataSnapshotFromProbe,
   serializeCachedFileMetadataSnapshot,
 } from '../lib/file-metadata-sync';
-import { readId3v2Metadata } from '../lib/id3v2';
+import { readId3v2MetadataAsync } from '../lib/id3v2';
 import { extractEmbeddedCoverBytes, inspectImageFile } from '../lib/image-info';
 import {
   normalizeStringList,
   parseStringListJson,
   serializeStringListJson,
 } from '../lib/metadata-utils';
+import { isInsideRoot } from '../lib/path-safety';
 import { toCoverHashToken } from '../lib/serializers';
 import {
   resolveSidecarMetadataPath,
@@ -33,11 +36,13 @@ import {
   writeSidecarMetadata,
 } from '../lib/sidecar';
 import { syncBookSidecars } from '../routes/browse/shared';
-import { recordBookDiff } from './book-history';
+import { type BookHistoryActor, recordBookDiff } from './book-history';
+import { getNonPrimaryVersionIds } from './book-versions';
 import { getBookRootDir, getTrackRootDir } from './libraries';
 import {
   cleanupOrphanedEntities,
   loadBookRelationsMap,
+  reconcileBookSeriesAudibleMissing,
   type SeriesEntryInput,
   splitNames,
   syncBookRelations,
@@ -53,6 +58,7 @@ export interface ImportFileMetadataOptions {
   trackId?: string;
   importCover?: boolean;
   writeSidecar?: boolean;
+  actor?: BookHistoryActor | null;
   signal?: AbortSignal;
   onProgress?: (update: ImportFileMetadataProgressUpdate) => void;
 }
@@ -67,12 +73,11 @@ export interface ImportFileMetadataResult {
   error?: string;
 }
 
-import { isInsideRoot } from '../lib/path-safety';
-
 /**
- * Probes a book's embedded audio file tags (using the fast ID3v2 path for MP3s and
- * ffprobe otherwise), merges non-empty tag fields onto the database book record,
- * optionally imports embedded cover art, and optionally updates sidecar metadata.json.
+ * Probes a book's embedded audio file tags (using the fast async ID3v2 path for MP3s and
+ * ffprobe otherwise), merges non-empty tag fields onto the live database book record,
+ * optionally imports embedded cover art (archiving prior/new covers for history revert),
+ * and optionally updates sidecar metadata.json.
  */
 export async function importFileMetadataForBook(params: {
   db: AppDatabase;
@@ -85,6 +90,7 @@ export async function importFileMetadataForBook(params: {
   const importCover = params.options?.importCover ?? false;
   const writeSidecar = params.options?.writeSidecar ?? false;
   const requestedTrackId = params.options?.trackId;
+  const actor = params.options?.actor ?? null;
   const signal = params.options?.signal;
   const onProgress = params.options?.onProgress;
 
@@ -92,14 +98,29 @@ export async function importFileMetadataForBook(params: {
     throw createAbortError('Import file metadata cancelled');
   }
 
-  const bookTracks = db
+  const trashedVersionIds = new Set(
+    db
+      .select({ id: bookVersions.id })
+      .from(bookVersions)
+      .where(and(eq(bookVersions.bookId, book.id), isNotNull(bookVersions.trashedAt)))
+      .all()
+      .map((r) => r.id)
+  );
+  const nonPrimaryVersionIds = getNonPrimaryVersionIds(db, book.id);
+
+  const allBookTracks = db
     .select()
     .from(tracks)
     .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
     .orderBy(asc(tracks.trackIndex))
-    .all();
+    .all()
+    .filter((t) => !t.versionId || !trashedVersionIds.has(t.versionId));
 
-  if (bookTracks.length === 0) {
+  const primaryTracks = allBookTracks.filter(
+    (t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId)
+  );
+
+  if (allBookTracks.length === 0) {
     return {
       ok: false,
       changed: false,
@@ -112,7 +133,7 @@ export async function importFileMetadataForBook(params: {
 
   let targetTrack: Track | undefined;
   if (requestedTrackId) {
-    targetTrack = bookTracks.find((t) => t.id === requestedTrackId);
+    targetTrack = allBookTracks.find((t) => t.id === requestedTrackId);
     if (!targetTrack) {
       return {
         ok: false,
@@ -124,7 +145,7 @@ export async function importFileMetadataForBook(params: {
       };
     }
   } else {
-    targetTrack = bookTracks[0]!;
+    targetTrack = primaryTracks[0] ?? allBookTracks[0]!;
   }
 
   const trackRootDir = getTrackRootDir(db, config, targetTrack);
@@ -140,6 +161,11 @@ export async function importFileMetadataForBook(params: {
     };
   }
 
+  const isPrimaryTrack =
+    primaryTracks.length > 0
+      ? targetTrack.id === primaryTracks[0]!.id
+      : targetTrack.id === allBookTracks[0]!.id;
+
   let probed: ProbeResult | null = null;
   let embeddedCoverBytes: Uint8Array | null = null;
 
@@ -154,7 +180,9 @@ export async function importFileMetadataForBook(params: {
       extname(absTrackPath).toLowerCase() === '.mp3' || targetTrack.codec?.toLowerCase() === 'mp3';
 
     if (isMp3) {
-      const id3 = readId3v2Metadata(absTrackPath, { includeCover: importCover });
+      const id3 = await readId3v2MetadataAsync(absTrackPath, {
+        includeCover: importCover || isPrimaryTrack,
+      });
       const hasMeaningfulId3 =
         id3 !== null &&
         !id3.hasUnsupportedFrame &&
@@ -179,13 +207,13 @@ export async function importFileMetadataForBook(params: {
 
     if (!probed) {
       probed = await probeAudioFile(absTrackPath, signal);
-      if (importCover && probed.hasEmbeddedCover) {
+      if ((importCover || isPrimaryTrack) && probed.hasEmbeddedCover) {
         onProgress?.({
           stage: 'Extracting embedded cover',
           currentFile: targetTrack.filename,
           bookFraction: 0.6,
         });
-        embeddedCoverBytes = await extractEmbeddedCoverBytes(absTrackPath);
+        embeddedCoverBytes = await extractEmbeddedCoverBytes(absTrackPath, signal);
       }
     }
   } catch (err) {
@@ -202,34 +230,24 @@ export async function importFileMetadataForBook(params: {
     };
   }
 
-  const isPrimaryTrack = targetTrack.id === bookTracks[0]!.id;
-  if (isPrimaryTrack) {
-    let coverBytesForCache = embeddedCoverBytes;
-    if (probed.hasEmbeddedCover && !coverBytesForCache) {
-      onProgress?.({
-        stage: 'Extracting embedded cover',
-        currentFile: targetTrack.filename,
-        bookFraction: 0.6,
-      });
-      try {
-        coverBytesForCache = await extractEmbeddedCoverBytes(absTrackPath);
-      } catch {
-        coverBytesForCache = null;
-      }
-    }
-    const cachedSnapshot = buildCachedFileMetadataSnapshotFromProbe({
-      probed,
-      embeddedCoverBytes: coverBytesForCache,
-      track: targetTrack,
-      isSingleFile: book.isSingleFile,
+  if (signal?.aborted) {
+    throw createAbortError('Import file metadata cancelled');
+  }
+
+  if (isPrimaryTrack && probed.hasEmbeddedCover && !embeddedCoverBytes) {
+    onProgress?.({
+      stage: 'Extracting embedded cover',
+      currentFile: targetTrack.filename,
+      bookFraction: 0.6,
     });
-    db.update(books)
-      .set({
-        fileMetadataJson: serializeCachedFileMetadataSnapshot(cachedSnapshot),
-        updatedAt: new Date().toISOString(),
-      })
-      .where(eq(books.id, book.id))
-      .run();
+    try {
+      embeddedCoverBytes = await extractEmbeddedCoverBytes(absTrackPath, signal);
+    } catch (err) {
+      if (isAbortError(err) || signal?.aborted) {
+        throw err;
+      }
+      embeddedCoverBytes = null;
+    }
   }
 
   const fileTitle = book.isSingleFile
@@ -271,7 +289,26 @@ export async function importFileMetadataForBook(params: {
   if (hasAbridgedTag) fieldsUpdated.push('abridged');
 
   const canImportCover = importCover && probed.hasEmbeddedCover;
+
+  const persistPrimarySnapshotOnly = () => {
+    if (!isPrimaryTrack) return;
+    const cachedSnapshot = buildCachedFileMetadataSnapshotFromProbe({
+      probed: probed!,
+      embeddedCoverBytes,
+      track: targetTrack!,
+      isSingleFile: book.isSingleFile,
+    });
+    db.update(books)
+      .set({
+        fileMetadataJson: serializeCachedFileMetadataSnapshot(cachedSnapshot),
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(books.id, book.id))
+      .run();
+  };
+
   if (fieldsUpdated.length === 0 && !canImportCover) {
+    persistPrimarySnapshotOnly();
     return {
       ok: true,
       changed: false,
@@ -288,50 +325,109 @@ export async function importFileMetadataForBook(params: {
     bookFraction: 0.85,
   });
 
-  const existingRel = loadBookRelationsMap(db, [book.id]).get(book.id);
-  const existingAuthors =
-    existingRel && existingRel.authors.length > 0
-      ? existingRel.authors.map((a) => a.name)
-      : splitNames(book.author);
-  const existingNarrators =
-    existingRel && existingRel.narrators.length > 0
-      ? existingRel.narrators.map((n) => n.name)
-      : splitNames(book.narrator);
-  const existingSeries: SeriesEntryInput[] =
-    existingRel && existingRel.seriesList.length > 0
-      ? existingRel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
-      : book.series
-        ? [{ name: book.series, sequence: book.seriesIndex }]
-        : [];
+  // Prepare resized cover to a temp file BEFORE modifying the live cover or DB so
+  // failures leave DB and coversDir consistent.
+  const coverFilename = `${book.id}.jpg`;
+  const cachedCoverPath = join(config.coversDir, coverFilename);
+  let stagedCoverPath: string | null = null;
+  let stagedCoverMeta: ReturnType<typeof inspectImageFile> = null;
+  let stagedCoverPaletteJson: string | null = null;
+  let coverBytesForSnapshot = embeddedCoverBytes;
 
-  const nextTitle = fileTitle ?? book.title;
-  const nextSubtitle = probed.subtitle ?? book.subtitle;
-  const nextAuthors = fileAuthors.length > 0 ? fileAuthors : existingAuthors;
-  const nextNarrators = fileNarrators.length > 0 ? fileNarrators : existingNarrators;
-  const nextSeries = fileSeries.length > 0 ? fileSeries : existingSeries;
-  const nextPublisher = probed.publisher ?? book.publisher;
-  const nextDescription = probed.description ?? book.description;
-  const nextPublishedYear =
-    probed.publishedYear !== null ? probed.publishedYear : book.publishedYear;
-  const nextPublishedDate = probed.publishedDate ?? book.publishedDate;
-  const nextGenres =
-    probed.genres.length > 0
-      ? normalizeStringList(probed.genres)
-      : parseStringListJson(book.genresJson);
-  const nextTags =
-    probed.tags.length > 0 ? normalizeStringList(probed.tags) : parseStringListJson(book.tagsJson);
-  const nextLanguage = probed.language ?? book.language;
-  const nextAsin = probed.asin ?? book.asin;
-  const nextIsbn = probed.isbn ?? book.isbn;
-  const nextExplicit = hasExplicitTag ? probed.explicit : book.explicit;
-  const nextAbridged = hasAbridgedTag ? probed.abridged : book.abridged;
+  if (canImportCover) {
+    const tmpCoverPath = join(
+      config.coversDir,
+      `.${book.id}.import.${process.pid}.${Date.now()}.jpg`
+    );
+    const ok = await extractAndResizeCover(absTrackPath, tmpCoverPath, signal, embeddedCoverBytes);
+    if (signal?.aborted) {
+      rmSync(tmpCoverPath, { force: true });
+      throw createAbortError('Import file metadata cancelled');
+    }
+    if (ok && existsSync(tmpCoverPath)) {
+      stagedCoverPath = tmpCoverPath;
+      stagedCoverMeta = inspectImageFile(tmpCoverPath);
+      stagedCoverPaletteJson = await extractCoverPaletteJsonFromFile(tmpCoverPath);
+      try {
+        // Use the normalized cached bytes for fileMetadataJson.cover hash so >2400px / BMP
+        // embedded covers match books.coverHash immediately after import.
+        coverBytesForSnapshot = readFileSync(tmpCoverPath);
+      } catch {
+        // keep embeddedCoverBytes as fallback
+      }
+    } else {
+      rmSync(tmpCoverPath, { force: true });
+    }
+  }
+
+  const cachedSnapshotJson = isPrimaryTrack
+    ? serializeCachedFileMetadataSnapshot(
+        buildCachedFileMetadataSnapshotFromProbe({
+          probed,
+          embeddedCoverBytes: coverBytesForSnapshot,
+          track: targetTrack,
+          isSingleFile: book.isSingleFile,
+        })
+      )
+    : undefined;
 
   const nowIso = new Date().toISOString();
+  let beforeBook: Book | undefined;
   let siblingBookIds: string[] = [];
+  let coverUpdated = false;
+  let historyEnabled = false;
+  let bookRootDir = getBookRootDir(db, config, book);
+
   const tx = sqlite.transaction(() => {
+    const liveBook = db.select().from(books).where(eq(books.id, book.id)).get();
+    if (!liveBook) return;
+    beforeBook = liveBook;
+    historyEnabled = getBookHistoryEnabled(db);
+    bookRootDir = getBookRootDir(db, config, liveBook);
+
+    const existingRel = loadBookRelationsMap(db, [liveBook.id]).get(liveBook.id);
+    const existingAuthors =
+      existingRel && existingRel.authors.length > 0
+        ? existingRel.authors.map((a) => a.name)
+        : splitNames(liveBook.author);
+    const existingNarrators =
+      existingRel && existingRel.narrators.length > 0
+        ? existingRel.narrators.map((n) => n.name)
+        : splitNames(liveBook.narrator);
+    const existingSeries: SeriesEntryInput[] =
+      existingRel && existingRel.seriesList.length > 0
+        ? existingRel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
+        : liveBook.series
+          ? [{ name: liveBook.series, sequence: liveBook.seriesIndex }]
+          : [];
+
+    const nextTitle = fileTitle ?? liveBook.title;
+    const nextSubtitle = probed.subtitle ?? liveBook.subtitle;
+    const nextAuthors = fileAuthors.length > 0 ? fileAuthors : existingAuthors;
+    const nextNarrators = fileNarrators.length > 0 ? fileNarrators : existingNarrators;
+    const nextSeries = fileSeries.length > 0 ? fileSeries : existingSeries;
+    const nextPublisher = probed.publisher ?? liveBook.publisher;
+    const nextDescription = probed.description ?? liveBook.description;
+    const nextPublishedYear =
+      probed.publishedYear !== null ? probed.publishedYear : liveBook.publishedYear;
+    const nextPublishedDate = probed.publishedDate ?? liveBook.publishedDate;
+    const nextGenres =
+      probed.genres.length > 0
+        ? normalizeStringList(probed.genres)
+        : parseStringListJson(liveBook.genresJson);
+    const nextTags =
+      probed.tags.length > 0
+        ? normalizeStringList(probed.tags)
+        : parseStringListJson(liveBook.tagsJson);
+    const nextLanguage = probed.language ?? liveBook.language;
+    const nextAsin = probed.asin ?? liveBook.asin;
+    const nextIsbn = probed.isbn ?? liveBook.isbn;
+    const nextExplicit = hasExplicitTag ? probed.explicit : liveBook.explicit;
+    const nextAbridged = hasAbridgedTag ? probed.abridged : liveBook.abridged;
+
     const summaries = syncBookRelations(
       db,
-      book.id,
+      liveBook.id,
       {
         authors: nextAuthors,
         narrators: nextNarrators,
@@ -342,114 +438,133 @@ export async function importFileMetadataForBook(params: {
     );
     siblingBookIds = summaries.siblingBookIds;
 
+    const updatePayload: Record<string, unknown> = {
+      title: nextTitle,
+      subtitle: nextSubtitle,
+      author: summaries.authorSummary,
+      narrator: summaries.narratorSummary,
+      series: summaries.seriesSummary,
+      seriesIndex: summaries.seriesIndexSummary,
+      publisher: nextPublisher,
+      description: nextDescription,
+      publishedYear: nextPublishedYear,
+      publishedDate: nextPublishedDate,
+      genresJson: serializeStringListJson(nextGenres),
+      tagsJson: serializeStringListJson(nextTags),
+      language: nextLanguage,
+      asin: nextAsin,
+      isbn: nextIsbn,
+      explicit: nextExplicit,
+      abridged: nextAbridged,
+      metadataUpdatedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    if (cachedSnapshotJson !== undefined) {
+      updatePayload.fileMetadataJson = cachedSnapshotJson;
+    }
+
+    if (stagedCoverPath) {
+      if (historyEnabled && liveBook.coverPath && liveBook.coverHash) {
+        archiveBookCover(config.coversDir, liveBook.id, liveBook.coverPath, liveBook.coverHash);
+      }
+      renameSync(stagedCoverPath, cachedCoverPath);
+      stagedCoverPath = null;
+      const newHash = toCoverHashToken(stagedCoverMeta?.sha256);
+      if (historyEnabled && newHash) {
+        archiveBookCover(config.coversDir, liveBook.id, coverFilename, newHash);
+      }
+      updatePayload.coverPath = coverFilename;
+      updatePayload.coverMime = stagedCoverMeta?.mimeType ?? 'image/jpeg';
+      updatePayload.coverHash = newHash;
+      updatePayload.coverPaletteJson = stagedCoverPaletteJson;
+      updatePayload.coverUpdatedAt = nowIso;
+      coverUpdated = true;
+    }
+
     db.update(books)
-      .set({
-        title: nextTitle,
-        subtitle: nextSubtitle,
-        author: summaries.authorSummary,
-        narrator: summaries.narratorSummary,
-        series: summaries.seriesSummary,
-        seriesIndex: summaries.seriesIndexSummary,
-        publisher: nextPublisher,
-        description: nextDescription,
-        publishedYear: nextPublishedYear,
-        publishedDate: nextPublishedDate,
-        genresJson: serializeStringListJson(nextGenres),
-        tagsJson: serializeStringListJson(nextTags),
-        language: nextLanguage,
-        asin: nextAsin,
-        isbn: nextIsbn,
-        explicit: nextExplicit,
-        abridged: nextAbridged,
-        updatedAt: nowIso,
-      })
-      .where(eq(books.id, book.id))
+      .set(updatePayload as typeof books.$inferInsert)
+      .where(eq(books.id, liveBook.id))
       .run();
 
+    reconcileBookSeriesAudibleMissing(db, liveBook.id);
     cleanupOrphanedEntities(db);
   });
-  tx();
+
+  try {
+    tx();
+  } finally {
+    if (stagedCoverPath) {
+      rmSync(stagedCoverPath, { force: true });
+    }
+  }
+
+  if (!beforeBook) {
+    return {
+      ok: false,
+      changed: false,
+      coverUpdated: false,
+      sidecarWritten: false,
+      fieldsUpdated: [],
+      error: 'Book no longer exists.',
+    };
+  }
+
+  if (coverUpdated) {
+    writeSidecarCoverFromBytesOrCache({
+      audiobooksDir: bookRootDir,
+      bookRelativePath: beforeBook.relativePath,
+      rawBytes: coverBytesForSnapshot,
+      cachedCoverPath,
+    });
+    invalidateCoverThumbnail(config.coversDir, beforeBook.id);
+  }
 
   if (siblingBookIds.length > 0) {
     syncBookSidecars({ db, config }, siblingBookIds);
   }
 
-  const bookRootDir = getBookRootDir(db, config, book);
-
-  let coverUpdated = false;
-  if (canImportCover) {
-    const coverFilename = `${book.id}.jpg`;
-    const cachedCoverPath = join(config.coversDir, coverFilename);
-    const ok = await extractAndResizeCover(absTrackPath, cachedCoverPath);
-    if (ok) {
-      writeSidecarCoverFromBytesOrCache({
-        audiobooksDir: bookRootDir,
-        bookRelativePath: book.relativePath,
-        rawBytes: embeddedCoverBytes,
-        cachedCoverPath,
-      });
-
-      invalidateCoverThumbnail(config.coversDir, book.id);
-      const cachedMeta = inspectImageFile(cachedCoverPath);
-      const coverPaletteJson = await extractCoverPaletteJsonFromFile(cachedCoverPath);
-      db.update(books)
-        .set({
-          coverPath: coverFilename,
-          coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
-          coverHash: toCoverHashToken(cachedMeta?.sha256),
-          coverPaletteJson,
-          updatedAt: new Date().toISOString(),
-        })
-        .where(eq(books.id, book.id))
-        .run();
-      coverUpdated = true;
-    }
-  }
-
-  const afterImportBook = db.select().from(books).where(eq(books.id, book.id)).get();
+  const afterImportBook = db.select().from(books).where(eq(books.id, beforeBook.id)).get();
   if (afterImportBook) {
     recordBookDiff(db, {
-      before: book,
+      before: beforeBook,
       after: afterImportBook,
       action: 'import_file_metadata',
       source: 'file_import',
+      actor,
     });
   }
 
   let sidecarWritten = false;
-  if (writeSidecar) {
-    const updatedBook = db.select().from(books).where(eq(books.id, book.id)).get();
-    if (updatedBook) {
-      const updatedRel = loadBookRelationsMap(db, [book.id]).get(book.id);
-      const sidecarPath = resolveSidecarMetadataPath(bookRootDir, updatedBook.relativePath);
-      if (sidecarPath) {
-        sidecarWritten = writeSidecarMetadata(sidecarPath, {
-          title: updatedBook.title,
-          subtitle: updatedBook.subtitle,
-          author: updatedBook.author,
-          narrator: updatedBook.narrator,
-          series: updatedBook.series,
-          seriesIndex: updatedBook.seriesIndex,
-          seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
-            name: s.name,
-            sequence: s.sequence,
-          })),
-          publisher: updatedBook.publisher,
-          description: updatedBook.description,
-          publishedYear: updatedBook.publishedYear,
-          publishedDate: updatedBook.publishedDate,
-          genres: parseStringListJson(updatedBook.genresJson),
-          tags: parseStringListJson(updatedBook.tagsJson),
-          language: updatedBook.language,
-          asin: updatedBook.asin,
-          isbn: updatedBook.isbn,
-          explicit: updatedBook.explicit,
-          abridged: updatedBook.abridged,
-          matchedSource: updatedBook.matchedSource,
-          matchedMethod: updatedBook.matchedMethod,
-          matchedAt: updatedBook.matchedAt,
-        });
-      }
+  if (writeSidecar && afterImportBook) {
+    const updatedRel = loadBookRelationsMap(db, [afterImportBook.id]).get(afterImportBook.id);
+    const sidecarPath = resolveSidecarMetadataPath(bookRootDir, afterImportBook.relativePath);
+    if (sidecarPath) {
+      sidecarWritten = writeSidecarMetadata(sidecarPath, {
+        title: afterImportBook.title,
+        subtitle: afterImportBook.subtitle,
+        author: afterImportBook.author,
+        narrator: afterImportBook.narrator,
+        series: afterImportBook.series,
+        seriesIndex: afterImportBook.seriesIndex,
+        seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
+          name: s.name,
+          sequence: s.sequence,
+        })),
+        publisher: afterImportBook.publisher,
+        description: afterImportBook.description,
+        publishedYear: afterImportBook.publishedYear,
+        publishedDate: afterImportBook.publishedDate,
+        genres: parseStringListJson(afterImportBook.genresJson),
+        tags: parseStringListJson(afterImportBook.tagsJson),
+        language: afterImportBook.language,
+        asin: afterImportBook.asin,
+        isbn: afterImportBook.isbn,
+        explicit: afterImportBook.explicit,
+        abridged: afterImportBook.abridged,
+        matchedSource: afterImportBook.matchedSource,
+        matchedMethod: afterImportBook.matchedMethod,
+        matchedAt: afterImportBook.matchedAt,
+      });
     }
   }
 

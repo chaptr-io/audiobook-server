@@ -148,7 +148,13 @@ function isPlausibleChildBoxInBuffer(buf: Uint8Array, offset: number, end: numbe
   if (!hdr) return false;
   if (!isPrintableFourCC(buf, offset + 4)) return false;
   if (hdr.end === end) return true;
-  if (hdr.end + 8 > end) return false;
+  if (hdr.end + 8 > end) {
+    // Allow 1-7 bytes of trailing zero padding after the final child box
+    for (let i = hdr.end; i < end; i++) {
+      if (buf[i] !== 0x00) return false;
+    }
+    return true;
+  }
   return isPrintableFourCC(buf, hdr.end + 4);
 }
 
@@ -242,13 +248,18 @@ export function extractCoverFromMetaPayload(metaPayload: Uint8Array): Uint8Array
       // iTunes `data` atom payload: 4-byte type indicator + 4-byte locale + raw bytes
       const dataStart = box.payloadStart + 8;
       if (dataStart < box.end) {
-        const dataType = readUint32BE(metaPayload, box.payloadStart) & 0x00ffffff;
         const imgView = metaPayload.subarray(dataStart, box.end);
-        // Prefer JPEG (13), PNG (14), or implicit/type-0 payloads with recognizable image headers
-        if (dataType === 13 || dataType === 14 || looksLikeImageBytes(imgView)) {
+        // Require recognizable image magic bytes so corrupt data atoms fall through to next atom or ffmpeg
+        if (!looksLikeImageBytes(imgView)) {
+          if (box.end <= offset) break;
+          offset = box.end;
+          continue;
+        }
+        const dataType = readUint32BE(metaPayload, box.payloadStart) & 0x00ffffff;
+        if (dataType === 13 || dataType === 14) {
           return imgView.slice();
         }
-        if (!fallbackCandidate && (dataType === 27 || dataType === 0)) {
+        if (!fallbackCandidate) {
           fallbackCandidate = imgView.slice();
         }
       }
@@ -300,8 +311,17 @@ export async function readMp4CoverBytes(
       const child = await readBoxHeaderFromFile(fh, offset, moov.end, moovHeaderBuf);
       if (!child) break;
       if (child.type === 'udta') {
-        metaBox = await findChildBoxInFile(fh, child.payloadStart, child.end, ['meta'], signal);
-        if (metaBox) break;
+        const udtaMeta = await findChildBoxInFile(
+          fh,
+          child.payloadStart,
+          child.end,
+          ['meta'],
+          signal
+        );
+        if (udtaMeta) {
+          metaBox = udtaMeta;
+          break;
+        }
       } else if (child.type === 'meta' && !metaBox) {
         metaBox = child;
       }

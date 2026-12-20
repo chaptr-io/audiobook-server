@@ -38,10 +38,15 @@ export function normalizeForMatch(raw: string | null | undefined): string {
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .replace(/ø/g, 'o')
+    .replace(/ł/g, 'l')
+    .replace(/æ/g, 'ae')
+    .replace(/œ/g, 'oe')
     .replace(/\((?:unabridged|abridged)\)/gi, ' ')
     .replace(/['’`]/g, '')
     .replace(/(\d)\.(\d)/g, '$1__dot__$2')
-    .replace(/[^a-z0-9_\s]+/g, ' ')
+    .replace(/[^\p{L}\p{N}_\s]+/gu, ' ')
     .replace(/__dot__/g, '.')
     .replace(/_/g, ' ')
     .replace(/\b0+(\d+(?:\.\d+)?)\b/g, '$1')
@@ -282,8 +287,8 @@ function flipLastFirstIfUnambiguous(raw: string): string | null {
     !AUTHOR_ROLE_SUFFIX_PATTERN.test(raw) &&
     !parts[0].includes('&') &&
     !parts[1].includes('&') &&
-    /^[A-Za-z][A-Za-z'-]{1,24}$/.test(parts[0]) &&
-    /^(?:[A-Za-z]\.(?:\s*[A-Za-z]\.)*|[A-Za-z][A-Za-z'\-.]{0,20}(?:\s+[A-Za-z][A-Za-z'\-.]{0,20})?)$/.test(
+    /^\p{L}[\p{L}'-]{1,24}$/u.test(parts[0]) &&
+    /^(?:\p{L}\.(?:\s*\p{L}\.)*|\p{L}[\p{L}'\-.]{0,20}(?:\s+\p{L}[\p{L}'\-.]{0,20})?)$/u.test(
       parts[1]
     )
   ) {
@@ -396,13 +401,13 @@ export function looksLikeAuthorSegment(raw: string): boolean {
   }
   const words = cleaned.split(/\s+/).filter(Boolean);
   if (words.length === 0 || words.length > 8) return false;
-  return /[A-Za-z]{2,}/.test(cleaned);
+  return /\p{L}{2,}/u.test(cleaned);
 }
 
 export function looksLikeInitialedAuthorName(raw: string): boolean {
   const cleaned = raw.trim();
   if (!looksLikeAuthorSegment(cleaned)) return false;
-  return /^(?:[A-Z]\.\s*){1,3}[A-Z][a-zA-Z'-]+$/.test(cleaned);
+  return /^(?:\p{Lu}\.\s*){1,3}\p{Lu}[\p{L}'-]+$/u.test(cleaned);
 }
 
 export function looksLikeLastFirstAuthorName(raw: string): boolean {

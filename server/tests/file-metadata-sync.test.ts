@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { books } from '../src/db/schema';
+import { bookHistory, books, bookVersions, tracks } from '../src/db/schema';
+import { existsSync } from 'node:fs';
+import { resolveArchivedBookCoverPath } from '../src/lib/cover-history';
+import { importFileMetadataForBook } from '../src/services/file-metadata-import';
 import {
   type CachedFileCoverInfo,
   compareDatabaseToFileMetadata,
@@ -385,5 +388,146 @@ describe('Embedded File Metadata Sync Filtering & Batch Check API', () => {
     ).json()) as { fileMetadataSynced: boolean | null; fileMetadataDiffCount: number | null };
     expect(mp3DetailAfterInspector.fileMetadataSynced).toBe(true);
     expect(mp3DetailAfterInspector.fileMetadataDiffCount).toBe(0);
+  });
+
+  it('filters out non-primary/trashed versions, archives covers for history revert, and stamps sync timestamps in importFileMetadataForBook', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const bookDir = join(ctx.audiobooksDir, 'Versioned Book');
+    mkdirSync(bookDir, { recursive: true });
+    const primaryPath = join(bookDir, 'primary.m4b');
+    const altPath = join(bookDir, 'alt.m4b');
+
+    await createM4bWithChaptersAndCover(primaryPath, bookDir, {
+      title: 'Primary Title',
+      artist: 'Primary Author',
+      chapters: [{ title: 'Ch 1', startMs: 0, endMs: 1000 }],
+      includeCover: true,
+    });
+    await createM4bWithChaptersAndCover(altPath, bookDir, {
+      title: 'Old Alternate Title',
+      artist: 'Old Author',
+      chapters: [{ title: 'Ch 1', startMs: 0, endMs: 1000 }],
+      includeCover: false,
+    });
+
+    const now = new Date().toISOString();
+    const bookId = '00000000-0000-4000-8000-00000000f001';
+    const altVerId = '00000000-0000-4000-8000-00000000f010';
+    const priVerId = '00000000-0000-4000-8000-00000000f020';
+
+    // Seed old cover so we can verify history archiving
+    const oldCoverPath = join(ctx.deps.config.coversDir, `${bookId}.jpg`);
+    await createCoverImage(oldCoverPath);
+
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        title: 'DB Title',
+        author: 'DB Author',
+        relativePath: 'Versioned Book',
+        isSingleFile: false,
+        coverPath: `${bookId}.jpg`,
+        coverMime: 'image/jpeg',
+        coverHash: '1111111111111111',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    ctx.deps.db
+      .insert(bookVersions)
+      .values([
+        {
+          id: altVerId,
+          bookId,
+          label: 'Alt',
+          isPrimary: false,
+          format: 'm4b',
+          trashedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: priVerId,
+          bookId,
+          label: 'Primary',
+          isPrimary: true,
+          format: 'm4b',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    ctx.deps.db
+      .insert(tracks)
+      .values([
+        {
+          id: '00000000-0000-4000-8000-00000000f101',
+          bookId,
+          versionId: altVerId,
+          trackIndex: 0,
+          filename: 'alt.m4b',
+          relativePath: 'Versioned Book/alt.m4b',
+          durationSec: 1,
+          sizeBytes: 100,
+          mtimeMs: 0,
+          fingerprint: 'fp-alt',
+          mimeType: 'audio/mp4',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: '00000000-0000-4000-8000-00000000f102',
+          bookId,
+          versionId: priVerId,
+          trackIndex: 0,
+          filename: 'primary.m4b',
+          relativePath: 'Versioned Book/primary.m4b',
+          durationSec: 1,
+          sizeBytes: 100,
+          mtimeMs: 0,
+          fingerprint: 'fp-pri',
+          mimeType: 'audio/mp4',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const bookRow = ctx.deps.db.select().from(books).where(eq(books.id, bookId)).get()!;
+    const res = await importFileMetadataForBook({
+      db: ctx.deps.db,
+      sqlite: ctx.deps.sqlite,
+      config: ctx.deps.config,
+      book: bookRow,
+      options: {
+        importCover: true,
+        actor: { userId: admin.body.user.id, username: admin.body.user.username },
+      },
+    });
+    expect(res.ok).toBe(true);
+    expect(res.coverUpdated).toBe(true);
+
+    const updated = ctx.deps.db.select().from(books).where(eq(books.id, bookId)).get()!;
+    expect(updated.title).toBe('Primary Title');
+    expect(updated.metadataUpdatedAt).toBeTruthy();
+    expect(updated.coverUpdatedAt).toBeTruthy();
+    const historyRow = ctx.deps.db
+      .select()
+      .from(bookHistory)
+      .where(eq(bookHistory.bookId, bookId))
+      .get();
+    expect(historyRow?.actorUserId).toBe(admin.body.user.id);
+    // Old cover archived for history revert
+    const archivedPath = resolveArchivedBookCoverPath(
+      ctx.deps.config.coversDir,
+      bookId,
+      '1111111111111111'
+    );
+    expect(archivedPath).not.toBeNull();
+    expect(existsSync(archivedPath!)).toBe(true);
   });
 });

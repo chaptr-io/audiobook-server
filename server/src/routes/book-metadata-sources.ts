@@ -355,6 +355,7 @@ export function registerBookMetadataSourceRoutes(
           trackId: body.trackId,
           importCover: body.importCover,
           writeSidecar: body.writeSidecar,
+          actor: { userId: auth.userId, username: auth.username },
         },
       });
 

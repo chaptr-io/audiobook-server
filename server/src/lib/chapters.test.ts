@@ -6,6 +6,7 @@ import {
   detectSilenceChapters,
   formatChaptersAsCue,
   formatChaptersAsText,
+  formatSecToTimestamp,
   generateFfmetadataChapters,
   mapBookChaptersToTracks,
   parseFfmpegTimeSec,
@@ -170,5 +171,49 @@ describe('chapters helpers', () => {
     const res = parsePlainTextChapters(`a${' '.repeat(50_000)}1:23x`, 600);
     expect(res).toEqual([]);
     expect(performance.now() - start).toBeLessThan(20);
+  });
+
+  test('formatSecToTimestamp rolls over 59.9999 cleanly and parsePlainTextChapters/mapBookChaptersToTracks handle NaN and sub-ms boundaries', () => {
+    expect(formatSecToTimestamp(59.9999)).toBe('00:01:00');
+    expect(formatSecToTimestamp(1.9995)).toBe('00:00:02');
+
+    expect(parsePlainTextChapters('00:00:00 Start\n05:00:00 Past', 60)).toEqual([
+      { title: 'Start', startSec: 0, endSec: 60 },
+    ]);
+    expect(parsePlainTextChapters('00:00:00 Start', Number.NaN)).toEqual([
+      { title: 'Start', startSec: 0, endSec: 0 },
+    ]);
+
+    const nanMapped = mapBookChaptersToTracks(
+      [{ title: 'Ch 1', startSec: 0 }],
+      [{ id: 't1', durationSec: Number.NaN }]
+    );
+    expect(Number.isFinite(nanMapped.mapped[0]!.endSec)).toBe(true);
+
+    const subMs = mapBookChaptersToTracks(
+      [
+        { title: 'Ch 1', startSec: 0 },
+        { title: 'Ch 2', startSec: 100.0004 },
+      ],
+      [
+        { id: 't1', durationSec: 100.0004 },
+        { id: 't2', durationSec: 100 },
+      ]
+    );
+    expect(subMs.mapped[1]!.trackId).toBe('t2');
+    expect(subMs.mapped[1]!.startSec).toBe(0);
+  });
+
+  test('formatChaptersAsCue collapses newlines to prevent directive injection', async () => {
+    const cue = formatChaptersAsCue(
+      [{ title: 'Line1\nFILE "evil.mp3" MP3\r\nLine2', startSec: 0, endSec: 60 }],
+      'safe.mp3',
+      'My\nBook'
+    );
+    const { parseCueSheet } = await import('./cue');
+    const parsed = parseCueSheet(cue);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]!.filename).toBe('safe.mp3');
+    expect(parsed[0]!.tracks[0]!.title).toBe('Line1 FILE "evil.mp3" MP3 Line2');
   });
 });

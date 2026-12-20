@@ -452,4 +452,73 @@ describe('Shared Path & Filename Metadata Parser', () => {
     expect(extractExplicitSequenceFromText(`book ${'0'.repeat(5000)}a`)).toBeNull();
     expect(performance.now() - t3).toBeLessThan(20);
   });
+
+  it('does not corrupt titles containing "by" and handles Unicode/non-Latin authors and NFD/NFC paths', () => {
+    const standByMe = resolvePathFallbackMetadata({
+      relativePath: 'Stephen King/Stand by Me.m4b',
+      trackFilenames: ['Stand by Me.m4b'],
+    });
+    expect(standByMe.title).toBe('Stand by Me');
+    expect(standByMe.author).toBe('Stephen King');
+
+    const oneByOne = resolvePathFallbackMetadata({
+      relativePath: 'Ruth Ware/One by One.m4b',
+      trackFilenames: ['One by One.m4b'],
+    });
+    expect(oneByOne.title).toBe('One by One');
+    expect(oneByOne.author).toBe('Ruth Ware');
+
+    const deathByBlackHole = resolvePathFallbackMetadata({
+      relativePath: 'Neil deGrasse Tyson/Death by Black Hole.m4b',
+      trackFilenames: ['Death by Black Hole.m4b'],
+    });
+    expect(deathByBlackHole.title).toBe('Death by Black Hole');
+    expect(deathByBlackHole.author).toBe('Neil deGrasse Tyson');
+
+    const callMe = resolvePathFallbackMetadata({
+      relativePath: 'Call Me by Your Name by Andre Aciman.m4b',
+      trackFilenames: ['Call Me by Your Name by Andre Aciman.m4b'],
+    });
+    expect(callMe.title).toBe('Call Me by Your Name');
+    expect(callMe.author).toBe('Andre Aciman');
+
+    const standDash = resolvePathFallbackMetadata({
+      relativePath: 'Stand by Me - Stephen King.m4b',
+      trackFilenames: ['Stand by Me - Stephen King.m4b'],
+      knownAuthors: ['Stephen King'],
+    });
+    expect(standDash.title).toBe('Stand by Me');
+    expect(standDash.author).toBe('Stephen King');
+
+    const standDashNoKnown = resolvePathFallbackMetadata({
+      relativePath: 'Stand by Me - Stephen King.m4b',
+      trackFilenames: ['Stand by Me - Stephen King.m4b'],
+    });
+    expect(standDashNoKnown.title).toBe('Stand by Me - Stephen King');
+    expect(standDashNoKnown.author).toBeNull();
+
+    expect(normalizePathPersonList('Brontë, Charlotte')).toBe('Charlotte Brontë');
+    expect(normalizePathPersonList('Müller, Herta')).toBe('Herta Müller');
+
+    const cyrillic = resolvePathFallbackMetadata({
+      relativePath: 'Фёдор Достоевский/Преступление и наказание.m4b',
+      trackFilenames: ['Преступление и наказание.m4b'],
+    });
+    expect(cyrillic.author).toBe('Фёдор Достоевский');
+
+    const cjk = resolvePathFallbackMetadata({
+      relativePath: '村上春樹/海辺のカフカ.m4b',
+      trackFilenames: ['海辺のカフカ.m4b'],
+    });
+    expect(cjk.author).toBe('村上春樹');
+
+    const nfd = parseSeriesPrefixedFolder('Cafe\u0301 01 - Morning', 'Caf\u00e9');
+    expect(nfd).toEqual({ title: 'Morning', series: 'Caf\u00e9', sequence: '1' });
+
+    const accented = resolvePathFallbackMetadata({
+      relativePath: 'Albert Camus/01 Étranger.m4b',
+      trackFilenames: ['01 Étranger.m4b'],
+    });
+    expect(accented.seriesIndex).toBe('1');
+  });
 });
