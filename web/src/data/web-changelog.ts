@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.50.7',
+    date: '2026-12-20',
+    title: 'Fix homepage layout shift on back navigation',
+    changes: [
+      'Render all Home sections immediately on browser back (POP) and return visits so scroll restoration does not jump',
+      'Back Home shelf caches with an in-memory cache so async shelves hydrate synchronously even when localStorage quota is full',
+    ],
+  },
+  {
     version: '1.50.6',
     date: '2026-12-19',
     title: 'Rebrand to Advanced Audiobook Server',

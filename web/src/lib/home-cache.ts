@@ -27,6 +27,15 @@ const MAX_CACHED_SERIES = 30;
 const MAX_CACHED_BOOKS = 160;
 const MAX_UP_NEXT_SERIES = 12;
 
+// In-memory cache backing SPA navigations (e.g. browser Back to Home) so async
+// Home shelves hydrate synchronously even when localStorage quota is full.
+const memoryHomeStats = new Map<string, UserStatsResponse>();
+let memoryHomeCollections: CollectionSummary[] | null = null;
+let memoryHomeAllInProgress: BookSummary[] | undefined;
+let memoryHomeAllUpNext: UpNextSeriesBook[] | undefined;
+let memoryHomeAllRecentlyAdded: BookSummary[] | undefined;
+const memoryHomeAllReleaseWindow = new Map<string, ReleaseWindowApiResponse>();
+
 export interface CachedHomeSnapshot {
   libraryId: string;
   books: BookSummary[];
@@ -231,20 +240,27 @@ export function writeCachedHomeSnapshot(
 }
 
 export function readCachedHomeStats(libraryId: string | null): UserStatsResponse | null {
-  if (!libraryId || typeof localStorage === 'undefined') return null;
+  if (!libraryId) return null;
+  const mem = memoryHomeStats.get(libraryId);
+  if (mem) return mem;
+  if (typeof localStorage === 'undefined') return null;
   try {
     const raw = localStorage.getItem(`${HOME_STATS_PREFIX}${libraryId}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UserStatsResponse>;
     if (!parsed || !Array.isArray(parsed.last7Days)) return null;
-    return parsed as UserStatsResponse;
+    const result = parsed as UserStatsResponse;
+    memoryHomeStats.set(libraryId, result);
+    return result;
   } catch {
     return null;
   }
 }
 
 export function writeCachedHomeStats(libraryId: string, stats: UserStatsResponse): void {
-  if (!libraryId || typeof localStorage === 'undefined') return;
+  if (!libraryId) return;
+  memoryHomeStats.set(libraryId, stats);
+  if (typeof localStorage === 'undefined') return;
   try {
     localStorage.setItem(`${HOME_STATS_PREFIX}${libraryId}`, JSON.stringify(stats));
   } catch {
@@ -253,19 +269,22 @@ export function writeCachedHomeStats(libraryId: string, stats: UserStatsResponse
 }
 
 export function readCachedHomeCollections(): CollectionSummary[] {
+  if (memoryHomeCollections !== null) return memoryHomeCollections;
   if (typeof localStorage === 'undefined') return [];
   try {
     const raw = localStorage.getItem(HOME_COLLECTIONS_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed as CollectionSummary[];
+    memoryHomeCollections = parsed as CollectionSummary[];
+    return memoryHomeCollections;
   } catch {
     return [];
   }
 }
 
 export function writeCachedHomeCollections(collections: CollectionSummary[]): void {
+  memoryHomeCollections = collections;
   if (typeof localStorage === 'undefined') return;
   try {
     localStorage.setItem(HOME_COLLECTIONS_KEY, JSON.stringify(collections));
@@ -275,80 +294,81 @@ export function writeCachedHomeCollections(collections: CollectionSummary[]): vo
 }
 
 export function readCachedHomeAllInProgress(): BookSummary[] | undefined {
+  if (memoryHomeAllInProgress !== undefined) return memoryHomeAllInProgress;
   if (typeof localStorage === 'undefined') return undefined;
   try {
     const raw = localStorage.getItem(HOME_ALL_IN_PROGRESS_KEY);
     if (!raw) return undefined;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return undefined;
-    return parsed as BookSummary[];
+    memoryHomeAllInProgress = parsed as BookSummary[];
+    return memoryHomeAllInProgress;
   } catch {
     return undefined;
   }
 }
 
 export function writeCachedHomeAllInProgress(books: BookSummary[]): void {
+  const stripped = books.slice(0, 50).map(stripBookForHomeCache);
+  memoryHomeAllInProgress = stripped;
   if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(
-      HOME_ALL_IN_PROGRESS_KEY,
-      JSON.stringify(books.slice(0, 50).map(stripBookForHomeCache))
-    );
+    localStorage.setItem(HOME_ALL_IN_PROGRESS_KEY, JSON.stringify(stripped));
   } catch {
     // Ignore storage errors
   }
 }
 
 export function readCachedHomeAllUpNext(): UpNextSeriesBook[] | undefined {
+  if (memoryHomeAllUpNext !== undefined) return memoryHomeAllUpNext;
   if (typeof localStorage === 'undefined') return undefined;
   try {
     const raw = localStorage.getItem(HOME_ALL_UP_NEXT_KEY);
     if (!raw) return undefined;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return undefined;
-    return parsed as UpNextSeriesBook[];
+    memoryHomeAllUpNext = parsed as UpNextSeriesBook[];
+    return memoryHomeAllUpNext;
   } catch {
     return undefined;
   }
 }
 
 export function writeCachedHomeAllUpNext(items: UpNextSeriesBook[]): void {
+  const stripped = items.slice(0, 50).map((item) => ({
+    ...item,
+    book: stripBookForHomeCache(item.book),
+  }));
+  memoryHomeAllUpNext = stripped;
   if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(
-      HOME_ALL_UP_NEXT_KEY,
-      JSON.stringify(
-        items.slice(0, 50).map((item) => ({
-          ...item,
-          book: stripBookForHomeCache(item.book),
-        }))
-      )
-    );
+    localStorage.setItem(HOME_ALL_UP_NEXT_KEY, JSON.stringify(stripped));
   } catch {
     // Ignore storage errors
   }
 }
 
 export function readCachedHomeAllRecentlyAdded(): BookSummary[] | undefined {
+  if (memoryHomeAllRecentlyAdded !== undefined) return memoryHomeAllRecentlyAdded;
   if (typeof localStorage === 'undefined') return undefined;
   try {
     const raw = localStorage.getItem(HOME_ALL_RECENTLY_ADDED_KEY);
     if (!raw) return undefined;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return undefined;
-    return parsed as BookSummary[];
+    memoryHomeAllRecentlyAdded = parsed as BookSummary[];
+    return memoryHomeAllRecentlyAdded;
   } catch {
     return undefined;
   }
 }
 
 export function writeCachedHomeAllRecentlyAdded(books: BookSummary[]): void {
+  const stripped = books.slice(0, 24).map(stripBookForHomeCache);
+  memoryHomeAllRecentlyAdded = stripped;
   if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(
-      HOME_ALL_RECENTLY_ADDED_KEY,
-      JSON.stringify(books.slice(0, 24).map(stripBookForHomeCache))
-    );
+    localStorage.setItem(HOME_ALL_RECENTLY_ADDED_KEY, JSON.stringify(stripped));
   } catch {
     // Ignore storage errors
   }
@@ -358,9 +378,12 @@ export function readCachedHomeAllReleaseWindow(
   pastDays: number,
   futureDays: number | 'all' = 30
 ): ReleaseWindowApiResponse | null {
+  const key = `${pastDays}:${futureDays}`;
+  const mem = memoryHomeAllReleaseWindow.get(key);
+  if (mem) return mem;
   if (typeof localStorage === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(`${HOME_ALL_RELEASE_WINDOW_PREFIX}${pastDays}:${futureDays}`);
+    const raw = localStorage.getItem(`${HOME_ALL_RELEASE_WINDOW_PREFIX}${key}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ReleaseWindowApiResponse>;
     if (
@@ -373,7 +396,9 @@ export function readCachedHomeAllReleaseWindow(
     ) {
       return null;
     }
-    return parsed as ReleaseWindowApiResponse;
+    const result = parsed as ReleaseWindowApiResponse;
+    memoryHomeAllReleaseWindow.set(key, result);
+    return result;
   } catch {
     return null;
   }
@@ -384,16 +409,15 @@ export function writeCachedHomeAllReleaseWindow(
   futureDays: number | 'all',
   data: ReleaseWindowApiResponse
 ): void {
+  const key = `${pastDays}:${futureDays}`;
+  const stripped: ReleaseWindowApiResponse = {
+    ...data,
+    books: data.books.slice(0, 100).map(stripBookForHomeCache),
+  };
+  memoryHomeAllReleaseWindow.set(key, stripped);
   if (typeof localStorage === 'undefined') return;
   try {
-    const stripped: ReleaseWindowApiResponse = {
-      ...data,
-      books: data.books.slice(0, 100).map(stripBookForHomeCache),
-    };
-    localStorage.setItem(
-      `${HOME_ALL_RELEASE_WINDOW_PREFIX}${pastDays}:${futureDays}`,
-      JSON.stringify(stripped)
-    );
+    localStorage.setItem(`${HOME_ALL_RELEASE_WINDOW_PREFIX}${key}`, JSON.stringify(stripped));
   } catch {
     // Ignore storage errors
   }
@@ -458,6 +482,12 @@ export function writeCachedBrowseLists(
 }
 
 export function clearHomeCaches(): void {
+  memoryHomeStats.clear();
+  memoryHomeCollections = null;
+  memoryHomeAllInProgress = undefined;
+  memoryHomeAllUpNext = undefined;
+  memoryHomeAllRecentlyAdded = undefined;
+  memoryHomeAllReleaseWindow.clear();
   void clearCachedFullLibrarySnapshots();
   if (typeof localStorage === 'undefined') return;
   try {

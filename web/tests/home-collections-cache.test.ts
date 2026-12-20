@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import {
   clearHomeCaches,
   readCachedHomeCollections,
+  readCachedHomeStats,
   writeCachedHomeCollections,
+  writeCachedHomeStats,
 } from '../src/lib/home-cache';
-import type { CollectionSummary } from '../src/types/api';
+import type { CollectionSummary, UserStatsResponse } from '../src/types/api';
 
 function installMockLocalStorage(): Storage {
   const data = new Map<string, string>();
@@ -77,5 +79,45 @@ describe('home collections cache', () => {
 
     clearHomeCaches();
     expect(readCachedHomeCollections()).toEqual([]);
+  });
+
+  it('hydrates synchronously from in-memory cache even when localStorage quota is exceeded', () => {
+    const storage = installMockLocalStorage();
+    storage.setItem = () => {
+      throw new DOMException('QuotaExceededError');
+    };
+
+    const sample: CollectionSummary[] = [
+      {
+        id: 'col-mem',
+        name: 'In Memory',
+        description: null,
+        isSystem: false,
+        systemKey: null,
+        bookCount: 1,
+        bookIds: ['b1'],
+        previewBooks: [],
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    const statsSample = {
+      totalListeningSec: 3600,
+      todayListeningSec: 600,
+      weekListeningSec: 1800,
+      daysInARow: 3,
+      itemsFinished: 1,
+      last7Days: [],
+    } as unknown as UserStatsResponse;
+
+    writeCachedHomeCollections(sample);
+    writeCachedHomeStats('lib-1', statsSample);
+
+    expect(readCachedHomeCollections()).toEqual(sample);
+    expect(readCachedHomeStats('lib-1')).toEqual(statsSample);
+
+    clearHomeCaches();
+    expect(readCachedHomeCollections()).toEqual([]);
+    expect(readCachedHomeStats('lib-1')).toBeNull();
   });
 });

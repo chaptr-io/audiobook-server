@@ -24,7 +24,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useNavigationType } from 'react-router-dom';
 import {
   type SelectionBatchActions,
   SelectionManageMenu,
@@ -182,6 +182,18 @@ interface HomePageProps {
 
 const MAX_RELEASE_SHELF_ITEMS = 24;
 const INITIAL_VISIBLE_HOME_BLOCKS = 3;
+let hasCompletedInitialHomeRender = false;
+
+export function shouldShowDeferredHomeSections(
+  completedInitialRender: boolean,
+  navigationType: string
+): boolean {
+  return completedInitialRender || navigationType === 'POP';
+}
+
+export function resetHomeInitialRenderFlagForTest(): void {
+  hasCompletedInitialHomeRender = false;
+}
 
 function formatInProgressMeta(book: BookSummary): string {
   const { durationSec, posSec, pct, remainingSec } = getBookProgressMetrics(book);
@@ -239,6 +251,7 @@ export function HomePage({
   startupReady = true,
 }: HomePageProps) {
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const { homeLayout, updatePreferences, subscribeProgress, customSearchLinks } = usePlayerState();
   const audibleRegion = useMemo(() => readStoredAudibleRegion(), []);
   const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
@@ -297,12 +310,19 @@ export function HomePage({
   } | null>(null);
   const [seriesShuffleSeed, setSeriesShuffleSeed] = useState<number>(() => createRandomSeed());
   const [cardSizePx, setCardSizePx] = useState<number>(() => readStoredHomeCardSize());
-  const [showDeferredSections, setShowDeferredSections] = useState(false);
+  const [showDeferredSections, setShowDeferredSections] = useState(() =>
+    shouldShowDeferredHomeSections(hasCompletedInitialHomeRender, navigationType)
+  );
 
   useEffect(() => {
+    if (showDeferredSections) {
+      hasCompletedInitialHomeRender = true;
+      return;
+    }
     let cancelled = false;
     const reveal = () => {
       if (cancelled) return;
+      hasCompletedInitialHomeRender = true;
       startTransition(() => {
         setShowDeferredSections(true);
       });
@@ -319,7 +339,7 @@ export function HomePage({
       cancelled = true;
       globalThis.clearTimeout(timerId);
     };
-  }, []);
+  }, [showDeferredSections]);
 
   useEffect(() => {
     writeStoredHomeCardSize(cardSizePx);
