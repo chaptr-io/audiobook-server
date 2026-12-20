@@ -1,3 +1,6 @@
+// NOTE: `scheduled_tasks` and `scheduled_task_runs` are intentionally host-local
+// (cron timing, backup targets, and scan schedules are specific to each server instance)
+// and are excluded from server-to-server data sync.
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
   appSettings,

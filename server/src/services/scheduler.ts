@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
+  appSettings,
   authors,
   bookAuthors,
   bookSeries,
@@ -94,6 +95,8 @@ export interface TriggerTaskResult {
 const MAX_RUNS_PER_TASK = 50;
 const TICK_INTERVAL_MS = 30_000;
 export const MISSED_RUN_GRACE_MS = 15 * 60 * 1000;
+const DEFAULT_SCHEDULES_SEEDED_KEY = 'default_schedules_seeded';
+const DEFAULT_BACKUP_SCHEDULE_SEEDED_KEY = 'default_backup_schedule_seeded';
 
 function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -106,9 +109,31 @@ function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
 
 export class TaskScheduler {
   private readonly activeTaskIds = new Set<string>();
+  private readonly waitCleanups = new Set<() => void>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private stopped = false;
 
   constructor(private readonly deps: AppDependencies) {}
+
+  private hasSeedMarker(key: string): boolean {
+    const row = this.deps.db
+      .select({ valueJson: appSettings.valueJson })
+      .from(appSettings)
+      .where(eq(appSettings.key, key))
+      .get();
+    return Boolean(row?.valueJson);
+  }
+
+  private setSeedMarker(key: string, nowIso: string): void {
+    this.deps.db
+      .insert(appSettings)
+      .values({ key, valueJson: JSON.stringify(true), updatedAt: nowIso })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { valueJson: JSON.stringify(true), updatedAt: nowIso },
+      })
+      .run();
+  }
 
   ensureDefaultSchedules(): void {
     const existing = this.deps.db
@@ -118,32 +143,38 @@ export class TaskScheduler {
     const now = new Date();
     const nowIso = now.toISOString();
 
-    if ((existing?.count ?? 0) > 0) {
-      // Seed the default Database Backup schedule for existing installations that predate it
-      const existingBackup = this.deps.db
-        .select({ id: scheduledTasks.id })
-        .from(scheduledTasks)
-        .where(eq(scheduledTasks.taskType, 'database_backup'))
-        .get();
-      if (!existingBackup) {
-        const config: ScheduleBuilderConfig = { mode: 'daily', hour: 2, minute: 30 };
-        const cronExpression = buildCronFromConfig(config);
-        const nextRunAt = getNextCronDate(cronExpression, now)?.toISOString() ?? null;
-        this.deps.db
-          .insert(scheduledTasks)
-          .values({
-            id: generateId(),
-            name: 'Database Backup',
-            taskType: 'database_backup',
-            enabled: true,
-            cronExpression,
-            scheduleConfigJson: JSON.stringify(config),
-            optionsJson: JSON.stringify({ includeCovers: true, keepCount: 7 }),
-            nextRunAt,
-            createdAt: nowIso,
-            updatedAt: nowIso,
-          })
-          .run();
+    if ((existing?.count ?? 0) > 0 || this.hasSeedMarker(DEFAULT_SCHEDULES_SEEDED_KEY)) {
+      if (!this.hasSeedMarker(DEFAULT_SCHEDULES_SEEDED_KEY)) {
+        this.setSeedMarker(DEFAULT_SCHEDULES_SEEDED_KEY, nowIso);
+      }
+      // Seed the default Database Backup schedule once for existing installations that predate it
+      if (!this.hasSeedMarker(DEFAULT_BACKUP_SCHEDULE_SEEDED_KEY)) {
+        const existingBackup = this.deps.db
+          .select({ id: scheduledTasks.id })
+          .from(scheduledTasks)
+          .where(eq(scheduledTasks.taskType, 'database_backup'))
+          .get();
+        if (!existingBackup) {
+          const config: ScheduleBuilderConfig = { mode: 'daily', hour: 2, minute: 30 };
+          const cronExpression = buildCronFromConfig(config);
+          const nextRunAt = getNextCronDate(cronExpression, now)?.toISOString() ?? null;
+          this.deps.db
+            .insert(scheduledTasks)
+            .values({
+              id: generateId(),
+              name: 'Database Backup',
+              taskType: 'database_backup',
+              enabled: true,
+              cronExpression,
+              scheduleConfigJson: JSON.stringify(config),
+              optionsJson: JSON.stringify({ includeCovers: true, keepCount: 7 }),
+              nextRunAt,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            })
+            .run();
+        }
+        this.setSeedMarker(DEFAULT_BACKUP_SCHEDULE_SEEDED_KEY, nowIso);
       }
       return;
     }
@@ -208,53 +239,92 @@ export class TaskScheduler {
       },
     ];
 
-    for (const def of defaults) {
-      const cronExpression = buildCronFromConfig(def.config);
-      const nextRunAt = def.enabled
-        ? (getNextCronDate(cronExpression, now)?.toISOString() ?? null)
-        : null;
-      this.deps.db
-        .insert(scheduledTasks)
+    this.deps.db.transaction((tx) => {
+      for (const def of defaults) {
+        const cronExpression = buildCronFromConfig(def.config);
+        const nextRunAt = def.enabled
+          ? (getNextCronDate(cronExpression, now)?.toISOString() ?? null)
+          : null;
+        tx.insert(scheduledTasks)
+          .values({
+            id: generateId(),
+            name: def.name,
+            taskType: def.taskType,
+            enabled: def.enabled,
+            cronExpression,
+            scheduleConfigJson: JSON.stringify(def.config),
+            optionsJson: JSON.stringify(def.options),
+            lastRunAt: null,
+            lastStatus: null,
+            lastSummary: null,
+            nextRunAt,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .run();
+      }
+      tx.insert(appSettings)
         .values({
-          id: generateId(),
-          name: def.name,
-          taskType: def.taskType,
-          enabled: def.enabled,
-          cronExpression,
-          scheduleConfigJson: JSON.stringify(def.config),
-          optionsJson: JSON.stringify(def.options),
-          lastRunAt: null,
-          lastStatus: null,
-          lastSummary: null,
-          nextRunAt,
-          createdAt: nowIso,
+          key: DEFAULT_SCHEDULES_SEEDED_KEY,
+          valueJson: JSON.stringify(true),
           updatedAt: nowIso,
         })
+        .onConflictDoUpdate({
+          target: appSettings.key,
+          set: { valueJson: JSON.stringify(true), updatedAt: nowIso },
+        })
         .run();
-    }
+      tx.insert(appSettings)
+        .values({
+          key: DEFAULT_BACKUP_SCHEDULE_SEEDED_KEY,
+          valueJson: JSON.stringify(true),
+          updatedAt: nowIso,
+        })
+        .onConflictDoUpdate({
+          target: appSettings.key,
+          set: { valueJson: JSON.stringify(true), updatedAt: nowIso },
+        })
+        .run();
+    });
+  }
+
+  private isStopping(): boolean {
+    return this.stopped || Boolean(this.deps.isShuttingDown?.());
   }
 
   start(now: Date = new Date()): void {
     if (this.timer) return;
+    this.stopped = false;
     this.recoverStaleRuns();
     this.recomputeAllNextRuns(now);
     this.tick(now);
     this.timer = setInterval(() => {
-      this.tick();
+      try {
+        this.tick();
+      } catch (err) {
+        console.error('[scheduler] Tick error:', err);
+      }
     }, TICK_INTERVAL_MS);
+    this.timer.unref?.();
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
     }
+    for (const cleanup of Array.from(this.waitCleanups)) {
+      cleanup();
+    }
+    this.waitCleanups.clear();
   }
 
   private recoverStaleRuns(): void {
     const nowIso = new Date().toISOString();
     this.deps.db.transaction((tx) => {
-      tx.update(scheduledTaskRuns)
+      const recoveredRuns = tx
+        .update(scheduledTaskRuns)
         .set({
           status: 'failed',
           error: 'Interrupted by server restart',
@@ -262,8 +332,10 @@ export class TaskScheduler {
           finishedAt: nowIso,
         })
         .where(eq(scheduledTaskRuns.status, 'running'))
-        .run();
+        .returning({ taskId: scheduledTaskRuns.taskId })
+        .all();
 
+      const recoveredTaskIds = Array.from(new Set(recoveredRuns.map((r) => r.taskId)));
       tx.update(scheduledTasks)
         .set({
           lastStatus: 'failed',
@@ -272,6 +344,17 @@ export class TaskScheduler {
         })
         .where(eq(scheduledTasks.lastStatus, 'running'))
         .run();
+
+      if (recoveredTaskIds.length > 0) {
+        tx.update(scheduledTasks)
+          .set({
+            lastStatus: 'failed',
+            lastSummary: 'Interrupted by server restart',
+            updatedAt: nowIso,
+          })
+          .where(inArray(scheduledTasks.id, recoveredTaskIds))
+          .run();
+      }
     });
   }
 
@@ -314,6 +397,7 @@ export class TaskScheduler {
   }
 
   tick(now: Date = new Date()): void {
+    if (this.isStopping()) return;
     const enabledTasks = this.deps.db
       .select()
       .from(scheduledTasks)
@@ -322,30 +406,45 @@ export class TaskScheduler {
 
     const nowMs = now.getTime();
     for (const task of enabledTasks) {
-      if (!task.nextRunAt) {
-        const computed = getNextCronDate(task.cronExpression, now)?.toISOString() ?? null;
+      if (this.isStopping()) return;
+      try {
+        if (!task.nextRunAt) {
+          const computed = getNextCronDate(task.cronExpression, now);
+          const nextIso = computed && computed.getTime() > nowMs ? computed.toISOString() : null;
+          if (nextIso !== null) {
+            this.deps.db
+              .update(scheduledTasks)
+              .set({ nextRunAt: nextIso })
+              .where(eq(scheduledTasks.id, task.id))
+              .run();
+          }
+          continue;
+        }
+
+        const dueMs = Date.parse(task.nextRunAt);
+        if (!Number.isFinite(dueMs) || dueMs > nowMs) continue;
+
+        const computed = getNextCronDate(task.cronExpression, now);
+        const nextRunAt = computed && computed.getTime() > nowMs ? computed.toISOString() : null;
+
+        // Advance nextRunAt immediately so the next tick won't re-trigger this occurrence
         this.deps.db
           .update(scheduledTasks)
-          .set({ nextRunAt: computed })
+          .set({ nextRunAt })
           .where(eq(scheduledTasks.id, task.id))
           .run();
-        continue;
+
+        // Skip stale overdue occurrences outside the missed-run grace window
+        if (nowMs - dueMs > MISSED_RUN_GRACE_MS) {
+          continue;
+        }
+
+        void this.triggerTask(task.id, 'scheduled').catch((err) => {
+          console.error(`Scheduled task ${task.id} (${task.name}) trigger error:`, err);
+        });
+      } catch (err) {
+        console.error(`[scheduler] Error processing task ${task.id} (${task.name}):`, err);
       }
-
-      const dueMs = Date.parse(task.nextRunAt);
-      if (!Number.isFinite(dueMs) || dueMs > nowMs) continue;
-
-      // Advance nextRunAt immediately so the next tick won't re-trigger this occurrence
-      const nextRunAt = getNextCronDate(task.cronExpression, now)?.toISOString() ?? null;
-      this.deps.db
-        .update(scheduledTasks)
-        .set({ nextRunAt })
-        .where(eq(scheduledTasks.id, task.id))
-        .run();
-
-      void this.triggerTask(task.id, 'scheduled').catch((err) => {
-        console.error(`Scheduled task ${task.id} (${task.name}) trigger error:`, err);
-      });
     }
   }
 
@@ -434,7 +533,9 @@ export class TaskScheduler {
     const nextScheduleConfig =
       input.scheduleConfig !== undefined
         ? input.scheduleConfig
-        : parseJsonSafe<ScheduleBuilderConfig | null>(existing.scheduleConfigJson, null);
+        : input.cronExpression !== undefined
+          ? ({ mode: 'cron' } satisfies ScheduleBuilderConfig)
+          : parseJsonSafe<ScheduleBuilderConfig | null>(existing.scheduleConfigJson, null);
 
     let nextCron = existing.cronExpression;
     if (input.scheduleConfig !== undefined && input.scheduleConfig !== null) {
@@ -452,8 +553,16 @@ export class TaskScheduler {
     }
 
     const nextEnabled = input.enabled !== undefined ? input.enabled : Boolean(existing.enabled);
+    const scheduleChanged =
+      nextEnabled !== Boolean(existing.enabled) ||
+      nextCron !== existing.cronExpression ||
+      input.scheduleConfig !== undefined;
     const now = new Date();
-    const nextRunAt = nextEnabled ? (getNextCronDate(nextCron, now)?.toISOString() ?? null) : null;
+    const nextRunAt = !nextEnabled
+      ? null
+      : scheduleChanged
+        ? (getNextCronDate(nextCron, now)?.toISOString() ?? null)
+        : existing.nextRunAt;
 
     const nextOptions =
       input.options !== undefined
@@ -517,6 +626,12 @@ export class TaskScheduler {
 
     const nowIso = new Date().toISOString();
 
+    if (this.isStopping()) {
+      const skipMsg = 'Skipped because server is shutting down';
+      const run = this.recordSkippedRun(task, trigger, skipMsg, nowIso, actor);
+      return { started: false, skipped: true, run, message: skipMsg };
+    }
+
     if (this.activeTaskIds.has(taskId)) {
       const skipMsg = 'Skipped because a previous run is still in progress';
       const run = this.recordSkippedRun(task, trigger, skipMsg, nowIso, actor);
@@ -577,15 +692,17 @@ export class TaskScheduler {
     };
     this.deps.db.transaction((tx) => {
       tx.insert(scheduledTaskRuns).values(runRow).run();
-      tx.update(scheduledTasks)
-        .set({
-          lastRunAt: nowIso,
-          lastStatus: 'skipped',
-          lastSummary: reason,
-          updatedAt: nowIso,
-        })
-        .where(eq(scheduledTasks.id, task.id))
-        .run();
+      if (!this.activeTaskIds.has(task.id)) {
+        tx.update(scheduledTasks)
+          .set({
+            lastRunAt: nowIso,
+            lastStatus: 'skipped',
+            lastSummary: reason,
+            updatedAt: nowIso,
+          })
+          .where(eq(scheduledTasks.id, task.id))
+          .run();
+      }
     });
     this.pruneOldRuns(task.id);
 
@@ -745,10 +862,10 @@ export class TaskScheduler {
     switch (taskType) {
       case 'library_scan': {
         const targetLibraryId = options.libraryId || undefined;
-        if (this.deps.batchJobs.isOrganizingLibrary(targetLibraryId)) {
+        if (this.deps.batchJobs.hasScanConflictingJob(targetLibraryId)) {
           return {
             status: 'skipped',
-            summary: 'Skipped because a file organization or import job is currently running',
+            summary: 'Skipped because a conflicting batch job is currently running',
           };
         }
         const outcome = await this.deps.scanner.scan({
@@ -769,6 +886,12 @@ export class TaskScheduler {
             status: 'failed',
             summary: run.error || 'Library scan failed',
             error: run.error || 'Library scan failed',
+          };
+        }
+        if (run.status === 'aborted') {
+          return {
+            status: 'skipped',
+            summary: 'Library scan aborted',
           };
         }
         return {
@@ -792,10 +915,40 @@ export class TaskScheduler {
             updatedRatingBookIds,
           });
           const finalSeriesJob = await this.waitForBatchJob(seriesJob.jobId);
+          if (!finalSeriesJob) {
+            return {
+              status: 'skipped',
+              summary: 'Skipped because server is shutting down or job was removed',
+            };
+          }
+          if (finalSeriesJob.status === 'paused') {
+            return {
+              status: 'skipped',
+              summary: 'Paused by user',
+            };
+          }
+          if (finalSeriesJob.status === 'cancelled') {
+            return {
+              status: 'skipped',
+              summary: 'Audible series check cancelled',
+            };
+          }
           seriesSummary = `Checked ${finalSeriesJob.completedBooks}/${finalSeriesJob.totalBooks} series (${finalSeriesJob.succeededCount} ok, ${finalSeriesJob.failedCount} failed)`;
           if (finalSeriesJob.status === 'failed') {
             seriesFailed = true;
+            return {
+              status: 'failed',
+              summary: seriesSummary,
+              error: 'Batch job failed',
+            };
           }
+        }
+
+        if (this.isStopping()) {
+          return {
+            status: 'skipped',
+            summary: `${seriesSummary}; skipped rating refresh due to shutdown`,
+          };
         }
 
         const remainingBookIds = this.collectBookIdsForRatingRefresh(options).filter(
@@ -814,6 +967,24 @@ export class TaskScheduler {
             onlyMissing: false,
           });
           const finalRatingJob = await this.waitForBatchJob(ratingJob.jobId);
+          if (!finalRatingJob) {
+            return {
+              status: 'skipped',
+              summary: `${seriesSummary}; ratings refresh interrupted`,
+            };
+          }
+          if (finalRatingJob.status === 'paused') {
+            return {
+              status: 'skipped',
+              summary: 'Paused by user',
+            };
+          }
+          if (finalRatingJob.status === 'cancelled') {
+            return {
+              status: 'skipped',
+              summary: `${seriesSummary}; ratings refresh cancelled`,
+            };
+          }
           lookupUpdated = finalRatingJob.succeededCount;
           lookupSkipped = finalRatingJob.skippedCount;
           lookupFailed = finalRatingJob.failedCount;
@@ -851,6 +1022,24 @@ export class TaskScheduler {
           region: options.region ?? 'us',
         });
         const finalJob = await this.waitForBatchJob(job.jobId);
+        if (!finalJob) {
+          return {
+            status: 'skipped',
+            summary: 'Audible series check interrupted',
+          };
+        }
+        if (finalJob.status === 'paused') {
+          return {
+            status: 'skipped',
+            summary: 'Paused by user',
+          };
+        }
+        if (finalJob.status === 'cancelled') {
+          return {
+            status: 'skipped',
+            summary: 'Audible series check cancelled',
+          };
+        }
         if (finalJob.status === 'failed') {
           return {
             status: 'failed',
@@ -876,6 +1065,24 @@ export class TaskScheduler {
           region: options.region ?? 'us',
         });
         const finalJob = await this.waitForBatchJob(job.jobId);
+        if (!finalJob) {
+          return {
+            status: 'skipped',
+            summary: 'Audible authors check interrupted',
+          };
+        }
+        if (finalJob.status === 'paused') {
+          return {
+            status: 'skipped',
+            summary: 'Paused by user',
+          };
+        }
+        if (finalJob.status === 'cancelled') {
+          return {
+            status: 'skipped',
+            summary: 'Audible authors check cancelled',
+          };
+        }
         if (finalJob.status === 'failed') {
           return {
             status: 'failed',
@@ -906,6 +1113,24 @@ export class TaskScheduler {
           onlyMissing: false,
         });
         const finalJob = await this.waitForBatchJob(job.jobId);
+        if (!finalJob) {
+          return {
+            status: 'skipped',
+            summary: 'Refresh ratings interrupted',
+          };
+        }
+        if (finalJob.status === 'paused') {
+          return {
+            status: 'skipped',
+            summary: 'Paused by user',
+          };
+        }
+        if (finalJob.status === 'cancelled') {
+          return {
+            status: 'skipped',
+            summary: 'Refresh ratings cancelled',
+          };
+        }
         if (finalJob.status === 'failed') {
           return {
             status: 'failed',
@@ -929,6 +1154,24 @@ export class TaskScheduler {
         }
         const job = this.deps.batchJobs.startBatchAnalyzeLoudness(bookIds);
         const finalJob = await this.waitForBatchJob(job.jobId);
+        if (!finalJob) {
+          return {
+            status: 'skipped',
+            summary: 'Loudness analysis interrupted',
+          };
+        }
+        if (finalJob.status === 'paused') {
+          return {
+            status: 'skipped',
+            summary: 'Paused by user',
+          };
+        }
+        if (finalJob.status === 'cancelled') {
+          return {
+            status: 'skipped',
+            summary: 'Loudness analysis cancelled',
+          };
+        }
         if (finalJob.status === 'failed') {
           return {
             status: 'failed',
@@ -943,23 +1186,53 @@ export class TaskScheduler {
       }
 
       case 'recycle_bin_purge': {
-        if (this.deps.batchJobs.hasActiveJobKind(['recycle_restore', 'recycle_delete'])) {
+        if (
+          this.deps.scanner.isRunning() ||
+          this.deps.batchJobs.hasActiveJobKind([
+            'recycle_restore',
+            'recycle_delete',
+            'backup',
+            'backup_restore',
+            'organize',
+            'move_library',
+            'import',
+            'batch_delete',
+          ])
+        ) {
           return {
             status: 'skipped',
-            summary: 'Skipped because a Recycle Bin operation is currently running',
+            summary: 'Skipped because a conflicting scan or batch job is currently running',
           };
         }
         const res = purgeExpiredRecycledBooks(this.deps);
+        if (res.deletedCount === 0 && res.warnings.length > 0) {
+          const warnMsg = res.warnings.slice(0, 3).join('; ');
+          return {
+            status: 'failed',
+            summary: `Recycle bin purge failed with ${res.warnings.length} warning(s): ${warnMsg}`,
+            error: warnMsg,
+          };
+        }
+        const warnNote =
+          res.warnings.length > 0
+            ? ` (${res.warnings.length} ${res.warnings.length === 1 ? 'warning' : 'warnings'})`
+            : '';
         return {
           status: 'completed',
           summary:
             res.deletedCount > 0
-              ? `Permanently deleted ${res.deletedCount} expired ${res.deletedCount === 1 ? 'item' : 'items'}`
+              ? `Permanently deleted ${res.deletedCount} expired ${res.deletedCount === 1 ? 'item' : 'items'}${warnNote}`
               : 'No expired items in Recycle Bin',
         };
       }
 
       case 'database_backup': {
+        if (this.deps.batchJobs.hasActiveJobKind(['backup', 'backup_restore'])) {
+          return {
+            status: 'skipped',
+            summary: 'Skipped because a backup or restore is already running',
+          };
+        }
         const includeCovers = options.includeCovers ?? true;
         const keepCount = Math.max(1, Math.min(100, Math.floor(options.keepCount ?? 7)));
         let job: BatchJobState;
@@ -981,6 +1254,18 @@ export class TaskScheduler {
           throw err;
         }
         const finalJob = await this.waitForBatchJob(job.jobId);
+        if (!finalJob) {
+          return {
+            status: 'skipped',
+            summary: 'Backup interrupted',
+          };
+        }
+        if (finalJob.status === 'paused') {
+          return {
+            status: 'skipped',
+            summary: 'Paused by user',
+          };
+        }
         if (finalJob.status === 'cancelled') {
           return {
             status: 'skipped',
@@ -1140,30 +1425,55 @@ export class TaskScheduler {
       .map((r) => r.id);
   }
 
-  private waitForBatchJob(jobId: string): Promise<BatchJobState> {
-    const isTerminal = (status: BatchJobState['status']): boolean =>
-      status === 'completed' || status === 'failed' || status === 'cancelled';
+  private waitForBatchJob(jobId: string): Promise<BatchJobState | null> {
+    const isSettled = (status: BatchJobState['status']): boolean =>
+      status === 'completed' ||
+      status === 'failed' ||
+      status === 'cancelled' ||
+      status === 'paused';
+
+    if (this.isStopping()) {
+      return Promise.resolve(null);
+    }
 
     const current = this.deps.batchJobs.getJob(jobId);
-    if (current && isTerminal(current.status)) {
+    if (!current) {
+      return Promise.resolve(null);
+    }
+    if (isSettled(current.status)) {
       return Promise.resolve(current);
     }
 
     return new Promise((resolve) => {
+      let settled = false;
+      const finish = (job: BatchJobState | null) => {
+        if (settled) return;
+        settled = true;
+        unsubscribe();
+        this.waitCleanups.delete(onStop);
+        resolve(job);
+      };
+      const onStop = () => finish(null);
+
       const unsubscribe = this.deps.events.subscribe((event) => {
         if (event.type === 'batch_progress' && event.job.jobId === jobId) {
-          if (isTerminal(event.job.status)) {
-            unsubscribe();
-            resolve(event.job);
+          if (isSettled(event.job.status)) {
+            finish(event.job);
           }
         }
       });
+      this.waitCleanups.add(onStop);
 
-      // Re-check immediately in case it finished before subscribe
+      // Re-check immediately in case it finished/disappeared before subscribe
+      if (this.isStopping()) {
+        finish(null);
+        return;
+      }
       const afterSub = this.deps.batchJobs.getJob(jobId);
-      if (afterSub && isTerminal(afterSub.status)) {
-        unsubscribe();
-        resolve(afterSub);
+      if (!afterSub) {
+        finish(null);
+      } else if (isSettled(afterSub.status)) {
+        finish(afterSub);
       }
     });
   }

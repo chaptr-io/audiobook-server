@@ -156,7 +156,14 @@ export async function createBackup(
             while (copyIdx < totalCovers) {
               checkAborted();
               const item = coverFiles[copyIdx++]!;
-              await copyFile(item.srcPath, join(stageCoversDir, item.name));
+              try {
+                await copyFile(item.srcPath, join(stageCoversDir, item.name));
+              } catch (err) {
+                if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+                  continue;
+                }
+                throw err;
+              }
               coversSizeBytes += item.size;
               coverFileSizes.push(item.size);
               coverCount += 1;

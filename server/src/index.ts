@@ -15,7 +15,11 @@ import { MetadataEmbedder } from './services/embedder';
 import { EventBus } from './services/events';
 import { HardcoverSyncService } from './services/hardcover-sync';
 import { ensureDefaultLibrary } from './services/libraries';
-import { runDailyMaintenance } from './services/maintenance';
+import {
+  DAILY_MAINTENANCE_INTERVAL_MS,
+  runDailyMaintenance,
+  shouldRunDailyMaintenanceCatchUp,
+} from './services/maintenance';
 import { backfillBookRelations, dedupeTypographicEntities } from './services/relations';
 import { LibraryScanner } from './services/scanner';
 import { TaskScheduler } from './services/scheduler';
@@ -121,7 +125,19 @@ apkWatcher.start();
 deps.scheduler.start();
 deps.userRemoteSync.start();
 
-const DAILY_MAINTENANCE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const dailyMaintenanceCatchUpTimer = shouldRunDailyMaintenanceCatchUp(conn.db)
+  ? setTimeout(() => {
+      if (shuttingDown) return;
+      void runDailyMaintenance({
+        db: conn.db,
+        sqlite: conn.sqlite,
+        coversDir: config.coversDir,
+      }).catch((err) => {
+        console.error('[server] Daily maintenance catch-up failed:', err);
+      });
+    }, 30_000)
+  : null;
+dailyMaintenanceCatchUpTimer?.unref?.();
 const dailyMaintenanceTimer = setInterval(() => {
   if (shuttingDown) return;
   void runDailyMaintenance({
@@ -204,6 +220,7 @@ const shutdown = async (signal: string) => {
   shuttingDown = true;
   console.log(`[server] Received ${signal}; starting graceful shutdown...`);
   clearTimeout(thumbWarmTimer);
+  if (dailyMaintenanceCatchUpTimer) clearTimeout(dailyMaintenanceCatchUpTimer);
   clearInterval(dailyMaintenanceTimer);
   thumbWarmController.abort();
   deps.scheduler?.stop();

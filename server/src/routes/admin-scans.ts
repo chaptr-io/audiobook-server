@@ -371,8 +371,11 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const auth = c.get('auth');
     const { libraryId, force, async: isAsync } = c.req.valid('query');
 
-    if (deps.batchJobs.isOrganizingLibrary(libraryId)) {
-      return c.json({ error: 'Cannot scan library while file organization is in progress' }, 409);
+    if (deps.batchJobs.hasScanConflictingJob(libraryId)) {
+      return c.json(
+        { error: 'Cannot scan library while a conflicting batch job is in progress' },
+        409
+      );
     }
 
     const scanOpts = {

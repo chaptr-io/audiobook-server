@@ -120,6 +120,9 @@ export function validateCronExpression(
   if (!parsed) {
     return { valid: false, error: 'Invalid cron expression syntax or out-of-range values' };
   }
+  if (!getNextCronDate(trimmed)) {
+    return { valid: false, error: 'Cron expression never matches any calendar date' };
+  }
   return { valid: true };
 }
 
@@ -135,23 +138,27 @@ function matchesDay(parsed: ParsedCron, date: Date): boolean {
 
 /**
  * Computes the next matching Date strictly after `fromDate` in server local time.
- * Searches up to 5 years ahead to handle leap-day schedules cleanly.
+ * Uses UTC epoch stepping for minute increments and enforces strict forward progress
+ * across DST transitions. Searches up to 8 years ahead to cover 8-year leap-day gaps (e.g. 2096 -> 2104).
  */
 export function getNextCronDate(expr: string, fromDate: Date = new Date()): Date | null {
   const parsed = parseCronExpression(expr);
   if (!parsed) return null;
 
-  const candidate = new Date(fromDate.getTime());
-  candidate.setSeconds(0, 0);
-  candidate.setMinutes(candidate.getMinutes() + 1);
-
-  const maxYear = candidate.getFullYear() + 5;
+  const fromMs = fromDate.getTime();
+  const candidate = new Date(Math.floor(fromMs / 60_000) * 60_000 + 60_000);
+  const maxYear = candidate.getFullYear() + 8;
 
   while (candidate.getFullYear() <= maxYear) {
+    const prevMs = candidate.getTime();
+
     // Check month (1-12)
     if (!parsed.months.has(candidate.getMonth() + 1)) {
       candidate.setMonth(candidate.getMonth() + 1, 1);
       candidate.setHours(0, 0, 0, 0);
+      if (candidate.getTime() <= prevMs) {
+        candidate.setTime(prevMs + 60_000);
+      }
       continue;
     }
 
@@ -159,18 +166,29 @@ export function getNextCronDate(expr: string, fromDate: Date = new Date()): Date
     if (!matchesDay(parsed, candidate)) {
       candidate.setDate(candidate.getDate() + 1);
       candidate.setHours(0, 0, 0, 0);
+      if (candidate.getTime() <= prevMs) {
+        candidate.setTime(prevMs + 60_000);
+      }
       continue;
     }
 
     // Check hour
     if (!parsed.hours.has(candidate.getHours())) {
       candidate.setHours(candidate.getHours() + 1, 0, 0, 0);
+      if (candidate.getTime() <= prevMs) {
+        candidate.setTime(prevMs + 60_000);
+      }
       continue;
     }
 
     // Check minute
     if (!parsed.minutes.has(candidate.getMinutes())) {
-      candidate.setMinutes(candidate.getMinutes() + 1, 0, 0);
+      candidate.setTime(prevMs + 60_000);
+      continue;
+    }
+
+    if (candidate.getTime() <= fromMs) {
+      candidate.setTime(fromMs + 60_000 - (fromMs % 60_000));
       continue;
     }
 

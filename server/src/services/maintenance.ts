@@ -1,10 +1,28 @@
 import type { Database } from 'bun:sqlite';
-import { lt, or } from 'drizzle-orm';
+import { eq, lt, or } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
-import { sessions } from '../db/schema';
+import { appSettings, sessions } from '../db/schema';
 import { pruneStaleSeriesCollageThumbnails } from '../lib/series-cover-thumbs';
 
 const DEFAULT_SESSION_GRACE_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const LAST_DAILY_MAINTENANCE_KEY = 'last_daily_maintenance_at';
+export const DAILY_MAINTENANCE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+export function shouldRunDailyMaintenanceCatchUp(db: AppDatabase, nowMs = Date.now()): boolean {
+  const row = db
+    .select({ valueJson: appSettings.valueJson })
+    .from(appSettings)
+    .where(eq(appSettings.key, LAST_DAILY_MAINTENANCE_KEY))
+    .get();
+  if (!row?.valueJson) return true;
+  try {
+    const parsed = JSON.parse(row.valueJson) as unknown;
+    const lastMs = typeof parsed === 'string' ? Date.parse(parsed) : Number.NaN;
+    return !Number.isFinite(lastMs) || nowMs - lastMs >= DAILY_MAINTENANCE_INTERVAL_MS;
+  } catch {
+    return true;
+  }
+}
 
 export function pruneExpiredSessions(
   db: AppDatabase,
@@ -33,5 +51,18 @@ export async function runDailyMaintenance(params: {
   } catch {
     // Non-fatal
   }
+  const nowIso = new Date().toISOString();
+  params.db
+    .insert(appSettings)
+    .values({
+      key: LAST_DAILY_MAINTENANCE_KEY,
+      valueJson: JSON.stringify(nowIso),
+      updatedAt: nowIso,
+    })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: { valueJson: JSON.stringify(nowIso), updatedAt: nowIso },
+    })
+    .run();
   return { prunedSessions, prunedCollages };
 }

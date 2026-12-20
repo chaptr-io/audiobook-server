@@ -351,6 +351,23 @@ export class BatchJobManager {
     return this.organizingLibraryIds.has(libraryId);
   }
 
+  hasScanConflictingJob(libraryId?: string): boolean {
+    return (
+      this.isOrganizingLibrary(libraryId) ||
+      Boolean(
+        this.hasActiveJobKind([
+          'backup',
+          'backup_restore',
+          'embed',
+          'rescan',
+          'recycle_restore',
+          'recycle_delete',
+          'prune_missing',
+        ])
+      )
+    );
+  }
+
   getOrganizingLibraryIds(): ReadonlySet<string> {
     return new Set(this.organizingLibraryIds);
   }

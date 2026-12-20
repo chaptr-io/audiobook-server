@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
-import { books, libraries, scheduledTasks } from '../src/db/schema';
+import { books, libraries, scheduledTaskRuns, scheduledTasks, series } from '../src/db/schema';
+import { runDailyMaintenance, shouldRunDailyMaintenanceCatchUp } from '../src/services/maintenance';
 import { MISSED_RUN_GRACE_MS, TaskScheduler } from '../src/services/scheduler';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -393,5 +394,181 @@ describe('admin scheduled tasks API & service', () => {
     const latestRun = scheduler.getTaskRuns(created.task.id)[0];
     expect(latestRun?.status).toBe('completed');
     expect(latestRun?.summary).toContain('checked within the last 7 days');
+  });
+
+  test('does not resurrect deleted database_backup schedule, preserves nextRunAt on rename, resets scheduleConfig on raw cron edit, and validates libraryId', async () => {
+    const testCtx = createTestContext();
+    ctx = testCtx;
+    const scheduler = new TaskScheduler(testCtx.deps);
+    testCtx.deps.scheduler = scheduler;
+    scheduler.ensureDefaultSchedules();
+
+    const admin = await registerUser(testCtx.app, 'admin', 'adminpass123');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const backupTask = scheduler.listTasks().find((t) => t.taskType === 'database_backup')!;
+    expect(backupTask).toBeTruthy();
+    scheduler.deleteTask(backupTask.id);
+    scheduler.ensureDefaultSchedules();
+    expect(scheduler.listTasks().some((t) => t.taskType === 'database_backup')).toBe(false);
+
+    const otherTask = scheduler.listTasks().find((t) => t.taskType === 'library_scan')!;
+    const enabledTask = scheduler.updateTask(otherTask.id, { enabled: true })!;
+    const originalNext = enabledTask.nextRunAt;
+    const renamed = scheduler.updateTask(otherTask.id, { name: 'Renamed Scan' })!;
+    expect(renamed.nextRunAt).toBe(originalNext);
+
+    const rawCron = scheduler.updateTask(otherTask.id, { cronExpression: '15 4 * * *' })!;
+    expect(rawCron.scheduleConfig).toEqual({ mode: 'cron' });
+    expect(rawCron.scheduleDescription).toBe('Cron: 15 4 * * *');
+
+    const badLibRes = await testCtx.app.request('/api/admin/schedules', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: 'Bad Lib Scan',
+        taskType: 'library_scan',
+        cronExpression: '0 3 * * *',
+        options: { libraryId: 'non-existent-lib-id' },
+      }),
+    });
+    expect(badLibRes.status).toBe(400);
+
+    // Daily maintenance catch-up marker
+    expect(shouldRunDailyMaintenanceCatchUp(testCtx.deps.db)).toBe(true);
+    await runDailyMaintenance({
+      db: testCtx.deps.db,
+      sqlite: testCtx.deps.sqlite,
+      coversDir: testCtx.config.coversDir,
+    });
+    expect(shouldRunDailyMaintenanceCatchUp(testCtx.deps.db)).toBe(false);
+  });
+
+  test('settles paused batch job as skipped (aborts Phase 2), preserves running lastStatus on concurrent skip, and guards scan conflicts', async () => {
+    const testCtx = createTestContext();
+    ctx = testCtx;
+    const scheduler = new TaskScheduler(testCtx.deps);
+    testCtx.deps.scheduler = scheduler;
+
+    const nowIso = new Date().toISOString();
+    const libId = '00000000-0000-4000-8000-000000000088';
+    testCtx.deps.db
+      .insert(libraries)
+      .values({ id: libId, name: 'Main', createdAt: nowIso, updatedAt: nowIso })
+      .run();
+    testCtx.deps.db
+      .insert(series)
+      .values({
+        id: '00000000-0000-4000-8000-000000000301',
+        name: 'Dune',
+        nameLower: 'dune',
+        tracked: true,
+        trackedLibraryId: libId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+    testCtx.deps.db
+      .insert(books)
+      .values({
+        id: '00000000-0000-4000-8000-000000000302',
+        libraryId: libId,
+        relativePath: 'dune',
+        title: 'Dune',
+        asin: 'B000DUNE01',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+
+    let ratingsCalled = false;
+    const pausedJob = {
+      jobId: 'job-paused-1',
+      kind: 'check_series_audible' as const,
+      status: 'paused' as const,
+      totalBooks: 1,
+      completedBooks: 0,
+      succeededCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      percent: 0,
+      currentBookId: null,
+      currentBookTitle: null,
+      results: [],
+      error: null,
+      startedAt: nowIso,
+      finishedAt: null,
+    };
+    const origStartSeries = testCtx.deps.batchJobs.startBatchCheckSeriesAudible.bind(
+      testCtx.deps.batchJobs
+    );
+    const origStartRatings = testCtx.deps.batchJobs.startBatchRefreshRatings.bind(
+      testCtx.deps.batchJobs
+    );
+    const origGetJob = testCtx.deps.batchJobs.getJob.bind(testCtx.deps.batchJobs);
+    testCtx.deps.batchJobs.startBatchCheckSeriesAudible = () => pausedJob;
+    testCtx.deps.batchJobs.startBatchRefreshRatings = (() => {
+      ratingsCalled = true;
+      return pausedJob;
+    }) as typeof origStartRatings;
+    testCtx.deps.batchJobs.getJob = (id) => (id === pausedJob.jobId ? pausedJob : origGetJob(id));
+
+    try {
+      const task = scheduler.createTask({
+        name: 'Series and Ratings',
+        taskType: 'audible_series_and_ratings',
+        cronExpression: '0 4 * * *',
+        enabled: true,
+      });
+      await scheduler.triggerTask(task.id, 'manual');
+      for (let i = 0; i < 40; i++) {
+        const runs = scheduler.getTaskRuns(task.id);
+        if (runs[0]?.status !== 'running') break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const run = scheduler.getTaskRuns(task.id)[0];
+      expect(run?.status).toBe('skipped');
+      expect(run?.summary).toBe('Paused by user');
+      expect(ratingsCalled).toBe(false);
+
+      // Scan conflict guard
+      const origHasActive = testCtx.deps.batchJobs.hasActiveJobKind.bind(testCtx.deps.batchJobs);
+      testCtx.deps.batchJobs.hasActiveJobKind = (kinds) =>
+        kinds.includes('backup') ? (pausedJob as never) : origHasActive(kinds);
+      expect(testCtx.deps.batchJobs.hasScanConflictingJob(libId)).toBe(true);
+      testCtx.deps.batchJobs.hasActiveJobKind = origHasActive;
+
+      // recordSkippedRun preserves lastStatus: 'running' while task is active
+      const activeTask = scheduler.createTask({
+        name: 'Concurrent Test',
+        taskType: 'recycle_bin_purge',
+        cronExpression: '0 4 * * *',
+      });
+      (scheduler as unknown as { activeTaskIds: Set<string> }).activeTaskIds.add(activeTask.id);
+      testCtx.deps.db
+        .update(scheduledTasks)
+        .set({ lastStatus: 'running' })
+        .where(eq(scheduledTasks.id, activeTask.id))
+        .run();
+      const skipRes = await scheduler.triggerTask(activeTask.id, 'manual');
+      expect(skipRes?.skipped).toBe(true);
+      const afterSkip = scheduler.getTask(activeTask.id);
+      expect(afterSkip?.lastStatus).toBe('running');
+      const skipRuns = testCtx.deps.db
+        .select()
+        .from(scheduledTaskRuns)
+        .where(eq(scheduledTaskRuns.taskId, activeTask.id))
+        .all();
+      expect(skipRuns[0]?.status).toBe('skipped');
+      (scheduler as unknown as { activeTaskIds: Set<string> }).activeTaskIds.delete(activeTask.id);
+    } finally {
+      testCtx.deps.batchJobs.startBatchCheckSeriesAudible = origStartSeries;
+      testCtx.deps.batchJobs.startBatchRefreshRatings = origStartRatings;
+      testCtx.deps.batchJobs.getJob = origGetJob;
+      scheduler.stop();
+    }
   });
 });

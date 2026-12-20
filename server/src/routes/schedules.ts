@@ -1,4 +1,6 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { eq } from 'drizzle-orm';
+import { libraries } from '../db/schema';
 import { getNextCronDate, validateCronExpression } from '../lib/cron';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { TaskScheduler } from '../services/scheduler';
@@ -20,7 +22,7 @@ const ScheduleBuilderConfigSchema = z.object({
   intervalHours: z.number().int().min(1).max(24).optional(),
   hour: z.number().int().min(0).max(23).optional(),
   minute: z.number().int().min(0).max(59).optional(),
-  daysOfWeek: z.array(z.number().int().min(0).max(6)).optional(),
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).max(7).optional(),
 });
 
 const AudibleRegionSchema = z.enum(['us', 'uk', 'ca', 'au', 'de', 'fr', 'jp', 'in', 'es', 'it']);
@@ -40,7 +42,7 @@ const CreateScheduleBodySchema = z.object({
   name: z.string().trim().min(1).max(120),
   taskType: TaskTypeSchema,
   enabled: z.boolean().optional(),
-  cronExpression: z.string().trim().optional(),
+  cronExpression: z.string().trim().max(200).optional(),
   scheduleConfig: ScheduleBuilderConfigSchema.nullable().optional(),
   options: TaskOptionsSchema.optional(),
 });
@@ -48,13 +50,13 @@ const CreateScheduleBodySchema = z.object({
 const UpdateScheduleBodySchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   enabled: z.boolean().optional(),
-  cronExpression: z.string().trim().optional(),
+  cronExpression: z.string().trim().max(200).optional(),
   scheduleConfig: ScheduleBuilderConfigSchema.nullable().optional(),
   options: TaskOptionsSchema.optional(),
 });
 
 const PreviewCronBodySchema = z.object({
-  cronExpression: z.string().trim(),
+  cronExpression: z.string().trim().max(200),
 });
 
 export function createScheduleRoutes(deps: AppDependencies) {
@@ -139,8 +141,22 @@ export function createScheduleRoutes(deps: AppDependencies) {
     },
   });
 
+  const validateLibraryOption = (libraryId: string | null | undefined): string | null => {
+    if (!libraryId) return null;
+    const lib = deps.db
+      .select({ id: libraries.id })
+      .from(libraries)
+      .where(eq(libraries.id, libraryId))
+      .get();
+    return lib ? null : 'Selected library does not exist';
+  };
+
   app.openapi(createTaskRoute, (c) => {
     const body = c.req.valid('json');
+    const libErr = validateLibraryOption(body.options?.libraryId);
+    if (libErr) {
+      return c.json({ error: libErr }, 400);
+    }
     try {
       const task = getScheduler().createTask(body);
       return c.json({ task }, 201);
@@ -177,6 +193,10 @@ export function createScheduleRoutes(deps: AppDependencies) {
   app.openapi(updateTaskRoute, (c) => {
     const { id } = c.req.valid('param');
     const body = c.req.valid('json');
+    const libErr = validateLibraryOption(body.options?.libraryId);
+    if (libErr) {
+      return c.json({ error: libErr }, 400);
+    }
     try {
       const task = getScheduler().updateTask(id, body);
       if (!task) {

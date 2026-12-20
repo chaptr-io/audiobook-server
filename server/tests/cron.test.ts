@@ -60,4 +60,47 @@ describe('cron helper', () => {
       'Daily at 04:30'
     );
   });
+
+  test('rejects impossible calendar dates and handles 8-year leap-day gap (2096 -> 2104)', () => {
+    expect(validateCronExpression('0 0 31 2 *').valid).toBe(false);
+    expect(validateCronExpression('0 0 31 4 *').valid).toBe(false);
+    expect(validateCronExpression('0 0 29 2 *').valid).toBe(true);
+
+    const after2096Leap = new Date(2096, 2, 1, 0, 0, 0, 0);
+    const nextLeap = getNextCronDate('0 0 29 2 *', after2096Leap);
+    expect(nextLeap).not.toBeNull();
+    expect(nextLeap!.getFullYear()).toBe(2104);
+    expect(nextLeap!.getMonth()).toBe(1);
+    expect(nextLeap!.getDate()).toBe(29);
+  });
+
+  test('advances strictly forward across DST fall-back transitions without looping', () => {
+    const zones = ['America/New_York', 'Europe/London', 'Australia/Lord_Howe'];
+    for (const tz of zones) {
+      const script = [
+        "import { getNextCronDate } from './src/lib/cron';",
+        'const samples = [',
+        "  new Date('2026-10-25T00:30:00Z'),",
+        "  new Date('2026-11-01T05:30:00Z'),",
+        "  new Date('2026-04-04T15:00:00Z'),",
+        '];',
+        'for (const s of samples) {',
+        '  let cur = s;',
+        '  for (let i = 0; i < 6; i++) {',
+        "    const next = getNextCronDate('0,30 * * * *', cur);",
+        "    if (!next || next.getTime() <= cur.getTime()) throw new Error('non-monotonic DST step');",
+        '    cur = next;',
+        '  }',
+        '}',
+      ].join('\n');
+      const res = Bun.spawnSync({
+        cmd: [process.execPath, '-e', script],
+        cwd: process.cwd(),
+        env: { ...process.env, TZ: tz },
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      expect(res.exitCode, `TZ=${tz} stderr: ${res.stderr.toString()}`).toBe(0);
+    }
+  });
 });
