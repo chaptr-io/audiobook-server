@@ -17,8 +17,17 @@ export function movePath(src: string, dest: string): void {
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
-      cpSync(src, dest, { recursive: true, force: true });
-      rmSync(src, { recursive: true, force: true });
+      try {
+        cpSync(src, dest, { recursive: true, force: true });
+        rmSync(src, { recursive: true, force: true });
+      } catch (copyOrRmErr) {
+        try {
+          rmSync(dest, { recursive: true, force: true });
+        } catch {
+          // best-effort cleanup of partial/orphaned destination
+        }
+        throw copyOrRmErr;
+      }
     } else {
       throw err;
     }

@@ -191,17 +191,48 @@ def tag_mp4(payload: dict) -> bool:
     cover = read_cover(payload.get("coverPath"))
     if cover is not None:
         cover_bytes, mime = cover
-        fmt = MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG
-        new_covr = [MP4Cover(cover_bytes, imageformat=fmt)]
-        existing_covr = tags.get("covr")
-        if (
-            not existing_covr
-            or len(existing_covr) != 1
-            or bytes(existing_covr[0]) != cover_bytes
-            or getattr(existing_covr[0], "imageformat", None) != fmt
-        ):
-            tags["covr"] = new_covr
-            changed = True
+        if mime not in ("image/png", "image/jpeg"):
+            # MP4 covr atoms only support JPEG/PNG; transcode WebP or other formats to JPEG
+            import subprocess
+            proc = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-i",
+                    "pipe:0",
+                    "-frames:v",
+                    "1",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "mjpeg",
+                    "-q:v",
+                    "2",
+                    "pipe:1",
+                ],
+                input=cover_bytes,
+                capture_output=True,
+                timeout=30,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                cover_bytes = proc.stdout
+                mime = "image/jpeg"
+            else:
+                cover_bytes = None
+        if cover_bytes:
+            fmt = MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG
+            new_covr = [MP4Cover(cover_bytes, imageformat=fmt)]
+            existing_covr = tags.get("covr")
+            if (
+                not existing_covr
+                or len(existing_covr) != 1
+                or bytes(existing_covr[0]) != cover_bytes
+                or getattr(existing_covr[0], "imageformat", None) != fmt
+            ):
+                tags["covr"] = new_covr
+                changed = True
 
     if changed:
         audio.save()

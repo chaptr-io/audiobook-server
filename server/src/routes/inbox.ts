@@ -6,7 +6,7 @@ import type { Context } from 'hono';
 import { libraries } from '../db/schema';
 import { getInboxConfig, INBOX_ROUTING_RULE_FIELDS, setInboxConfig } from '../lib/app-settings';
 import { searchAudibleBooksWithMeta } from '../lib/audible';
-import { resolvePathInsideRoot } from '../lib/path-safety';
+import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { serveAudioFile } from '../lib/range';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { getUserHardcoverToken } from '../services/hardcover-sync';
@@ -706,6 +706,19 @@ export function createInboxRoutes(deps: AppDependencies) {
   });
 
   router.openapi(scanInboxRoute, async (c) => {
+    for (const activeJob of deps.batchJobs.getActiveJobs()) {
+      if (
+        activeJob.kind === 'import' ||
+        activeJob.kind === 'inbox_scan' ||
+        activeJob.kind === 'inbox_delete'
+      ) {
+        return c.json(
+          { error: 'Cannot scan inbox while an inbox scan, import, or delete job is running' },
+          409 as never
+        );
+      }
+    }
+
     let body: {
       region?: z.infer<typeof AudibleRegionSchema>;
       autoQuickMatch?: boolean;
@@ -892,6 +905,15 @@ export function createInboxRoutes(deps: AppDependencies) {
   });
 
   router.openapi(uploadInboxFileRoute, async (c) => {
+    for (const activeJob of deps.batchJobs.getActiveJobs()) {
+      if (activeJob.kind === 'import' || activeJob.kind === 'inbox_delete') {
+        return c.json(
+          { error: 'Cannot upload to inbox while an inbox import or delete job is running' },
+          409
+        );
+      }
+    }
+
     const { relativePath } = c.req.valid('query');
     const cfg = getInboxConfig(deps.db, deps.config);
     const val = validateInboxPath(deps.db, cfg.inboxPath);
@@ -922,9 +944,13 @@ export function createInboxRoutes(deps: AppDependencies) {
   router.openapi(deleteInboxItemsRoute, (c) => {
     const body = c.req.valid('json');
     for (const activeJob of deps.batchJobs.getActiveJobs()) {
-      if (activeJob.kind === 'import' || activeJob.kind === 'inbox_scan') {
+      if (
+        activeJob.kind === 'import' ||
+        activeJob.kind === 'inbox_scan' ||
+        activeJob.kind === 'inbox_delete'
+      ) {
         return c.json(
-          { error: 'Cannot delete inbox items while an inbox scan or import is running' },
+          { error: 'Cannot delete inbox items while an inbox scan, import, or delete is running' },
           409
         );
       }
@@ -1131,7 +1157,7 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
 
     const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel);
-    if (!fullPath) {
+    if (!fullPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], fullPath)) {
       return c.json({ error: 'Invalid audio file path' }, 400);
     }
 

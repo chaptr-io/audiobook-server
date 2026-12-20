@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, extname, resolve } from 'node:path';
-import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
@@ -264,7 +264,11 @@ export async function runScanSingleLibrary(
 
   try {
     const bookHistoryEnabled = getBookHistoryEnabled(deps.db);
-    const existingBooks = deps.db.select().from(books).where(eq(books.libraryId, library.id)).all();
+    const existingBooks = deps.db
+      .select()
+      .from(books)
+      .where(and(eq(books.libraryId, library.id), isNull(books.trashedAt)))
+      .all();
     const existingBookIds = existingBooks.map((b) => b.id);
     const existingTracks = queryInChunks(existingBookIds, (chunk) =>
       deps.db.select().from(tracks).where(inArray(tracks.bookId, chunk)).all()
@@ -284,6 +288,7 @@ export async function runScanSingleLibrary(
     const allAudioFiles: DiscoveredFile[] = [];
     const bookGroups: BookGroup[] = [];
     const dirMtimeByPathKey = new Map<string, number>();
+    const skippedInaccessibleDirsByFolder = new Map<string, string[]>();
 
     let discoveredDirsBase = 0;
     let discoveredFilesBase = 0;
@@ -304,6 +309,7 @@ export async function runScanSingleLibrary(
         metadataDirs,
         sidecarPathByLower,
         dirMtimeByRelPath,
+        skippedInaccessibleDirs,
       } = await walkAudioFiles(
         folder.fullPath,
         folder.id,
@@ -331,6 +337,9 @@ export async function runScanSingleLibrary(
       );
       discoveredDirsBase += folderDirsCount;
       discoveredFilesBase += Math.max(folderFilesCount, audioFiles.length);
+      if (skippedInaccessibleDirs.length > 0) {
+        skippedInaccessibleDirsByFolder.set(folder.id, skippedInaccessibleDirs);
+      }
       if (signal.aborted) {
         return finishCancelled();
       }
@@ -410,7 +419,7 @@ export async function runScanSingleLibrary(
         .selectDistinct({ fingerprint: tracks.fingerprint })
         .from(tracks)
         .innerJoin(books, eq(tracks.bookId, books.id))
-        .where(ne(books.libraryId, library.id))
+        .where(and(ne(books.libraryId, library.id), isNull(books.trashedAt)))
         .all()
         .map((row) => row.fingerprint)
     );
@@ -423,7 +432,13 @@ export async function runScanSingleLibrary(
         .select({ track: tracks, book: books })
         .from(tracks)
         .innerJoin(books, eq(tracks.bookId, books.id))
-        .where(and(eq(tracks.fingerprint, fingerprint), ne(books.libraryId, library.id)))
+        .where(
+          and(
+            eq(tracks.fingerprint, fingerprint),
+            ne(books.libraryId, library.id),
+            isNull(books.trashedAt)
+          )
+        )
         .all();
 
       for (const row of rows) {
@@ -1791,10 +1806,23 @@ export async function runScanSingleLibrary(
     const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db);
     let booksMissing = 0;
     const markedMissingBooks: Book[] = [];
+    const isUnderSkippedInaccessibleDir = (folderId: string | null, relPath: string): boolean => {
+      if (!folderId) return false;
+      const prefixes = skippedInaccessibleDirsByFolder.get(folderId);
+      if (!prefixes || prefixes.length === 0) return false;
+      const normRel = relPath.replace(/\/+$/, '');
+      return prefixes.some((prefix) => normRel === prefix || normRel.startsWith(`${prefix}/`));
+    };
+
+    const existingTracksForReconcile =
+      skippedInaccessibleDirsByFolder.size > 0
+        ? existingTracks.filter((t) => !isUnderSkippedInaccessibleDir(t.folderId, t.relativePath))
+        : existingTracks;
+
     const markMissingTx = deps.sqlite.transaction(() => {
       const reconciled = reconcileUnseenTracks({
         db: deps.db,
-        existingTracks,
+        existingTracks: existingTracksForReconcile,
         seenTrackIds,
         seenBookIds,
         nonPrimaryVersionIds,
@@ -1802,7 +1830,12 @@ export async function runScanSingleLibrary(
       });
       tracksMissing += reconciled.tracksMarkedMissing;
       for (const b of existingBooks) {
-        if (!seenBookIds.has(b.id) && !absorbedBookIds.has(b.id) && b.missingAt === null) {
+        if (
+          !seenBookIds.has(b.id) &&
+          !absorbedBookIds.has(b.id) &&
+          b.missingAt === null &&
+          !isUnderSkippedInaccessibleDir(b.folderId, b.relativePath)
+        ) {
           deps.db
             .update(books)
             .set({ missingAt: nowIso, updatedAt: nowIso })

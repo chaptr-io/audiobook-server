@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { generateId } from '../../lib/crypto';
-import { isStrictlyInsideRoot } from '../../lib/path-safety';
+import { isRealPathInsideAnyRoot, isStrictlyInsideRoot } from '../../lib/path-safety';
 import { INBOX_UPLOAD_TMP_PREFIX } from '../../lib/temp-names';
 import { cleanupEmptyAncestorDirs } from '../organizer/fs-ops';
 import {
@@ -177,7 +177,13 @@ export function resolveInboxUploadTarget(
   }
 
   const targetAbsPath = resolve(inboxRoot, ...canonicalSegments);
-  if (!isStrictlyInsideRoot(inboxRoot, targetAbsPath)) {
+  if (canonicalSegments[0]?.toLowerCase() === '.recycle-bin') {
+    throw new InboxValidationError('Cannot upload files into the inbox recycle bin', 400);
+  }
+  if (
+    !isStrictlyInsideRoot(inboxRoot, targetAbsPath) ||
+    !isRealPathInsideAnyRoot([inboxRoot], targetAbsPath)
+  ) {
     throw new InboxValidationError('Upload path escapes the configured inbox folder', 400);
   }
 

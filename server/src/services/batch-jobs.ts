@@ -1420,7 +1420,7 @@ export class BatchJobManager {
     }
 
     // 2. Check active library scans and organizingLibraryIds locks
-    if (spec?.requiresNoAnyScan && this.scanner.isRunning()) {
+    if (spec?.requiresNoAnyScan && this.scanner?.isRunning?.()) {
       return 'Waiting for Library Scan';
     }
     if (spec?.requiresNoAnyOrganize && this.organizingLibraryIds.size > 0) {
@@ -1431,7 +1431,7 @@ export class BatchJobManager {
       ...(spec?.lockOrganizingLibraryIds ?? []),
     ]);
     for (const libId of checkLibIds) {
-      if (this.scanner.isRunning(libId)) {
+      if (this.scanner?.isRunning?.(libId)) {
         return 'Waiting for Library Scan';
       }
       if (this.organizingLibraryIds.has(libId)) {

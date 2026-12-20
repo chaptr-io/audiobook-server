@@ -1459,21 +1459,23 @@ export async function convertBookAudio(
         });
         const tagResult = await runMutagenTag(tagPayload, { signal: opts.signal });
         if (tagResult.exitCode !== 0 && !tagResult.unchanged) {
-          console.warn(
-            `[audio-converter] mutagen metadata embed exited ${tagResult.exitCode} for book ${book.id}: ${tagResult.stderr.trim()}`
+          throw new Error(
+            `Metadata tagging failed for converted file (exit ${tagResult.exitCode}): ${tagResult.stderr.trim() || 'unknown mutagen error'}`
           );
         }
       } catch (err) {
         if (isAbortError(err)) throw err;
-        console.warn(
-          `[audio-converter] Failed to embed full metadata into converted file for book ${book.id}:`,
-          err
-        );
+        throw err instanceof Error
+          ? err
+          : new Error(`Failed to embed full metadata into converted file: ${String(err)}`);
       }
     }
 
     const outStat = statSync(tempOutPath);
     const convertedBytes = outStat.size;
+    if (convertedBytes <= 0) {
+      throw new Error('Converted audio output is empty (0 bytes)');
+    }
 
     const newVersionId = generateId();
     const primaryDir = getPrimaryBookDir(folder.fullPath, book);
@@ -1496,8 +1498,13 @@ export async function convertBookAudio(
     const sourceAbsSet = new Set(bookTracks.map((t) => t.absPath));
     const collidingWithSource = sourceAbsSet.has(destAbsPath);
     if (!collidingWithSource && existsSync(destAbsPath)) {
-      destFilename = `${baseStem} (${opts.format})${outExt}`;
-      destAbsPath = resolve(targetDir, destFilename);
+      let suffixIndex = 1;
+      do {
+        const suffix = suffixIndex === 1 ? `(${opts.format})` : `(${opts.format} ${suffixIndex})`;
+        destFilename = `${baseStem} ${suffix}${outExt}`;
+        destAbsPath = resolve(targetDir, destFilename);
+        suffixIndex++;
+      } while (existsSync(destAbsPath) && !sourceAbsSet.has(destAbsPath));
     }
 
     if (!isInsideRoot(folder.fullPath, destAbsPath)) {
@@ -1572,12 +1579,20 @@ export async function convertBookAudio(
     // Probe, fingerprint, and snapshot local tempOutPath BEFORE moving any originals
     // so cancellation or probe failure never leaves the book directory half-mutated.
     const finalStat = statSync(stagedDestAbs);
-    const localInspectPath =
-      existsSync(tempOutPath) && finalStat.size === convertedBytes ? tempOutPath : stagedDestAbs;
-    const probed = await probeAudioFile(localInspectPath).catch(() => null);
+    if (finalStat.size <= 0 || finalStat.size !== convertedBytes) {
+      throw new Error(
+        `Staged converted file size mismatch (expected ${convertedBytes}, got ${finalStat.size})`
+      );
+    }
+    const localInspectPath = existsSync(tempOutPath) ? tempOutPath : stagedDestAbs;
+    const probed = await probeAudioFile(localInspectPath, opts.signal);
+    if (!probed || probed.hasAudioStream === false || probed.durationSec <= 0) {
+      throw new Error(
+        'Converted audio output failed verification (missing audio stream or zero duration)'
+      );
+    }
     const finalMtimeMs = Math.trunc(finalStat.mtimeMs);
-    const finalDurationSec =
-      probed && probed.durationSec > 0 ? probed.durationSec : totalDurationSec;
+    const finalDurationSec = probed.durationSec;
     const outputRelativePath = toPosixRelative(folder.fullPath, destAbsPath);
     const finalMime = getMimeTypeForExt(outExt);
     const newTrackId = generateId();
@@ -1890,8 +1905,16 @@ export async function convertBookAudio(
     };
   } finally {
     if (!stagedFinalized && stagedDestAbs && existsSync(stagedDestAbs)) {
-      rmSync(stagedDestAbs, { force: true });
+      try {
+        rmSync(stagedDestAbs, { force: true });
+      } catch {
+        // non-fatal cleanup; must not mask original error or skip workDir cleanup
+      }
     }
-    rmSync(workDir, { recursive: true, force: true });
+    try {
+      rmSync(workDir, { recursive: true, force: true });
+    } catch {
+      // non-fatal cleanup
+    }
   }
 }

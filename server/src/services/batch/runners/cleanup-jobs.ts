@@ -352,6 +352,7 @@ export function startBatchDeleteJob(
     {
       conflictingKinds: ['batch_delete', 'organize', 'move_library', 'convert'],
       libraryIds: affectedLibs,
+      lockOrganizingLibraryIds: affectedLibs,
     }
   );
 }

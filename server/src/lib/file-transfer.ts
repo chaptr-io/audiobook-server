@@ -1,7 +1,8 @@
-import { lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
 import { type FileHandle, open, utimes } from 'node:fs/promises';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createAbortError } from './ffprobe';
+import { isInsideRoot } from './path-safety';
 
 export const COPY_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB double-buffered sequential chunks (saturates SMB/NFS)
 export const INITIAL_COPY_CHUNK_BYTES = 1024 * 1024; // 1 MB warmup chunk for faster first progress feedback
@@ -215,12 +216,18 @@ interface CollectedCopyFile {
   mtime: Date;
 }
 
+interface CollectedCopySymlink {
+  dstAbs: string;
+  linkTarget: string;
+}
+
 function collectDirectoryEntries(
   srcRoot: string,
   dstRoot: string,
   currentDir: string,
   dirsOut: Array<{ dstAbs: string; atime: Date; mtime: Date }>,
-  filesOut: CollectedCopyFile[]
+  filesOut: CollectedCopyFile[],
+  symlinksOut: CollectedCopySymlink[]
 ): void {
   const entries = readdirSync(currentDir, { withFileTypes: true });
   for (const entry of entries) {
@@ -231,7 +238,7 @@ function collectDirectoryEntries(
 
     if (st.isDirectory()) {
       dirsOut.push({ dstAbs: dstEntry, atime: st.atime, mtime: st.mtime });
-      collectDirectoryEntries(srcRoot, dstRoot, srcEntry, dirsOut, filesOut);
+      collectDirectoryEntries(srcRoot, dstRoot, srcEntry, dirsOut, filesOut, symlinksOut);
     } else if (st.isFile()) {
       filesOut.push({
         srcAbs: srcEntry,
@@ -241,6 +248,19 @@ function collectDirectoryEntries(
         atime: st.atime,
         mtime: st.mtime,
       });
+    } else if (st.isSymbolicLink()) {
+      const linkTarget = readlinkSync(srcEntry);
+      const resolvedTarget = isAbsolute(linkTarget)
+        ? resolve(linkTarget)
+        : resolve(dirname(srcEntry), linkTarget);
+      if (!isInsideRoot(srcRoot, resolvedTarget)) {
+        throw new Error(`Refusing to copy escaping symlink "${rel}" -> "${linkTarget}"`);
+      }
+      // Preserve relative in-root symlinks; rewrite absolute in-root symlinks to destination root
+      const nextTarget = isAbsolute(linkTarget)
+        ? join(dstRoot, relative(srcRoot, resolvedTarget))
+        : linkTarget;
+      symlinksOut.push({ dstAbs: dstEntry, linkTarget: nextTarget });
     }
   }
 }
@@ -313,7 +333,8 @@ export async function copyPathRecursiveWithProgress(
 
   const dirs: Array<{ dstAbs: string; atime: Date; mtime: Date }> = [];
   const files: CollectedCopyFile[] = [];
-  collectDirectoryEntries(srcAbs, dstAbs, srcAbs, dirs, files);
+  const symlinks: CollectedCopySymlink[] = [];
+  collectDirectoryEntries(srcAbs, dstAbs, srcAbs, dirs, files, symlinks);
 
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
   const totalFiles = files.length;
@@ -321,6 +342,10 @@ export async function copyPathRecursiveWithProgress(
   mkdirSync(dstAbs, { recursive: true });
   for (const dir of dirs) {
     mkdirSync(dir.dstAbs, { recursive: true });
+  }
+  for (const link of symlinks) {
+    mkdirSync(dirname(link.dstAbs), { recursive: true });
+    symlinkSync(link.linkTarget, link.dstAbs);
   }
 
   let completedBytes = 0;
@@ -383,25 +408,67 @@ export async function copyPathRecursiveWithProgress(
 }
 
 /**
- * Moves a file safely across filesystems (rename with copy+unlink fallback).
+ * Moves a file safely across filesystems (rename with temp-staged copy + fsync + size verify + atomic rename + unlink fallback).
  */
 export async function moveFileSafe(src: string, dest: string): Promise<void> {
-  const { copyFile, mkdir, rename, unlink } = await import('node:fs/promises');
+  const {
+    copyFile,
+    mkdir,
+    open: openAsync,
+    rename,
+    stat,
+    unlink,
+  } = await import('node:fs/promises');
   await mkdir(dirname(dest), { recursive: true });
   try {
     await rename(src, dest);
+    return;
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
-      try {
-        await copyFile(src, dest);
-      } catch (copyErr) {
-        await unlink(dest).catch(() => {});
-        throw copyErr;
-      }
-      await unlink(src);
-    } else {
+    if (code !== 'EXDEV' && code !== 'EACCES' && code !== 'EBUSY') {
       throw err;
     }
+
+    // Guard against truncating/deleting the source if src and dest resolve to the same inode
+    // (e.g. case-only rename on a case-insensitive SMB/Windows share where rename returned EBUSY/EACCES).
+    const srcStat = await stat(src);
+    try {
+      const destStat = await stat(dest);
+      if (srcStat.dev === destStat.dev && srcStat.ino === destStat.ino) {
+        throw err;
+      }
+    } catch (statErr) {
+      if ((statErr as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        throw statErr;
+      }
+    }
+
+    const tmpDest = join(
+      dirname(dest),
+      `.abs-move-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`
+    );
+    try {
+      await copyFile(src, tmpDest);
+      const fh = await openAsync(tmpDest, 'r+');
+      try {
+        await fh.datasync().catch((syncErr: unknown) => {
+          const syncCode = (syncErr as NodeJS.ErrnoException)?.code;
+          if (!syncCode || !IGNORABLE_SYNC_ERROR_CODES.has(syncCode)) throw syncErr;
+        });
+      } finally {
+        await fh.close();
+      }
+      const tmpStat = await stat(tmpDest);
+      if (tmpStat.size !== srcStat.size) {
+        throw new Error(
+          `Cross-device copy size mismatch for ${basename(dest)} (expected ${srcStat.size}, got ${tmpStat.size})`
+        );
+      }
+      await rename(tmpDest, dest);
+    } catch (copyErr) {
+      await unlink(tmpDest).catch(() => {});
+      throw copyErr;
+    }
+    await unlink(src);
   }
 }

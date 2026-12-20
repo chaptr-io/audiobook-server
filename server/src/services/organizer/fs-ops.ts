@@ -165,7 +165,17 @@ export async function movePathSafe(
         if (!existsSync(dstAbs)) {
           throw new Error(`Cross-device copy verification failed for ${dstAbs}`);
         }
-        rmSync(srcAbs, { recursive: true, force: true });
+        try {
+          rmSync(srcAbs, { recursive: true, force: true });
+        } catch (rmErr) {
+          // Avoid stranding an orphaned copy at dstAbs that blocks retries
+          try {
+            rmSync(dstAbs, { recursive: true, force: true });
+          } catch {
+            // best-effort cleanup
+          }
+          throw rmErr;
+        }
         return;
       }
       if (code && TRANSIENT_MOVE_ERROR_CODES.has(code)) {

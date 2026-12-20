@@ -236,6 +236,7 @@ export function areSequentialBookPartFiles(filenames: string[]): boolean {
 }
 
 const SKIPPABLE_WALK_ERROR_CODES = new Set(['ENOENT', 'ENOTDIR', 'ESTALE', 'EACCES', 'EPERM']);
+const INACCESSIBLE_WALK_ERROR_CODES = new Set(['ESTALE', 'EACCES', 'EPERM']);
 
 function getFsErrorCode(err: unknown): string | undefined {
   if (typeof err === 'object' && err !== null && 'code' in err) {
@@ -288,6 +289,7 @@ export async function walkAudioFiles(
   metadataDirs: Set<string>;
   sidecarPathByLower: Map<string, string>;
   dirMtimeByRelPath: Map<string, number>;
+  skippedInaccessibleDirs: string[];
 }> {
   const audioFiles: DiscoveredFile[] = [];
   const imagesByDir = new Map<string, string[]>();
@@ -295,6 +297,7 @@ export async function walkAudioFiles(
   const metadataDirs = new Set<string>();
   const sidecarPathByLower = new Map<string, string>();
   const dirMtimeByRelPath = new Map<string, number>();
+  const skippedInaccessibleDirs: string[] = [];
   let dirsScanned = 0;
 
   const dirLimiter = createConcurrencyLimiter(Math.max(4, Math.min(32, concurrency)));
@@ -327,6 +330,9 @@ export async function walkAudioFiles(
       }
       const code = getFsErrorCode(err);
       if (currentDir !== startDir && code && SKIPPABLE_WALK_ERROR_CODES.has(code)) {
+        if (INACCESSIBLE_WALK_ERROR_CODES.has(code) && currentDirRelPath) {
+          skippedInaccessibleDirs.push(currentDirRelPath);
+        }
         console.warn(
           `[scanner] Skipping inaccessible or vanished directory (${code}): ${currentDir}`
         );
@@ -490,6 +496,7 @@ export async function walkAudioFiles(
     metadataDirs,
     sidecarPathByLower,
     dirMtimeByRelPath,
+    skippedInaccessibleDirs,
   };
 }
 

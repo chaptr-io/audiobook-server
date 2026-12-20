@@ -211,6 +211,19 @@ export async function stageRestoreFromArchive(
   }
 }
 
+function copyFileExdevSafe(src: string, dest: string): void {
+  mkdirSync(dirname(dest), { recursive: true });
+  try {
+    renameSync(src, dest);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'EXDEV') {
+      copyFileSync(src, dest);
+    } else {
+      throw err;
+    }
+  }
+}
+
 /**
  * Runs on server startup *before* opening SQLite. If a validated restore was staged in
  * `${backupsDir}/.pending-restore`, atomically swaps the database and covers into place.
@@ -225,45 +238,49 @@ export function applyPendingRestoreIfPresent(config: AppConfig): boolean {
   console.log('[backup] Pending restore detected; applying database and covers...');
   mkdirSync(dirname(config.databasePath), { recursive: true });
 
-  // Remove stale WAL/SHM files before replacing the main SQLite file
-  rmSync(`${config.databasePath}-wal`, { force: true });
-  rmSync(`${config.databasePath}-shm`, { force: true });
-  // Stage onto the same filesystem as config.databasePath before atomic rename
-  // so EXDEV (cross-device mount) never leaves the live DB deleted.
+  // Stage DB onto the same filesystem as config.databasePath BEFORE touching live DB or WAL/SHM
+  // so a cross-device copy failure (e.g. ENOSPC) never destroys live uncheckpointed WAL data.
+  // Keep pendingDbPath intact until the entire restore (DB + covers) succeeds so crashes retry cleanly.
   const stagedDbPath = `${config.databasePath}.restore-tmp`;
-  try {
-    renameSync(pendingDbPath, stagedDbPath);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'EXDEV') {
-      copyFileSync(pendingDbPath, stagedDbPath);
-      rmSync(pendingDbPath, { force: true });
-    } else {
-      throw err;
-    }
-  }
-  renameSync(stagedDbPath, config.databasePath);
+  copyFileSync(pendingDbPath, stagedDbPath);
 
-  // Swap covers if the backup included them
+  // Stage covers onto config.coversDir's filesystem BEFORE deleting live covers
   const pendingCoversDir = join(pendingDir, 'covers');
-  if (existsSync(pendingCoversDir)) {
-    mkdirSync(config.coversDir, { recursive: true });
-    // Clear existing cover files and thumbs so restored covers match the DB cleanly
-    for (const entry of readdirSync(config.coversDir, { withFileTypes: true })) {
-      rmSync(join(config.coversDir, entry.name), { recursive: true, force: true });
-    }
+  const hasPendingCovers = existsSync(pendingCoversDir);
+  const stagedCoversDir = `${config.coversDir}.restore-tmp`;
+  if (hasPendingCovers) {
+    rmSync(stagedCoversDir, { recursive: true, force: true });
+    mkdirSync(stagedCoversDir, { recursive: true });
     for (const entry of readdirSync(pendingCoversDir, { withFileTypes: true })) {
       if (!entry.isFile()) continue;
-      renameSync(join(pendingCoversDir, entry.name), join(config.coversDir, entry.name));
+      copyFileExdevSafe(join(pendingCoversDir, entry.name), join(stagedCoversDir, entry.name));
     }
     const pendingAuthorsDir = join(pendingCoversDir, 'authors');
     if (existsSync(pendingAuthorsDir)) {
-      const targetAuthorsDir = join(config.coversDir, 'authors');
-      mkdirSync(targetAuthorsDir, { recursive: true });
+      const stagedAuthorsDir = join(stagedCoversDir, 'authors');
+      mkdirSync(stagedAuthorsDir, { recursive: true });
       for (const entry of readdirSync(pendingAuthorsDir, { withFileTypes: true })) {
         if (!entry.isFile()) continue;
-        renameSync(join(pendingAuthorsDir, entry.name), join(targetAuthorsDir, entry.name));
+        copyFileExdevSafe(join(pendingAuthorsDir, entry.name), join(stagedAuthorsDir, entry.name));
       }
     }
+  }
+
+  // Commit DB swap: clear stale WAL/SHM immediately before atomic rename
+  rmSync(`${config.databasePath}-wal`, { force: true });
+  rmSync(`${config.databasePath}-shm`, { force: true });
+  renameSync(stagedDbPath, config.databasePath);
+
+  // Commit covers swap (same filesystem now, so renameSync cannot throw EXDEV)
+  if (hasPendingCovers) {
+    mkdirSync(config.coversDir, { recursive: true });
+    for (const entry of readdirSync(config.coversDir, { withFileTypes: true })) {
+      rmSync(join(config.coversDir, entry.name), { recursive: true, force: true });
+    }
+    for (const entry of readdirSync(stagedCoversDir, { withFileTypes: true })) {
+      renameSync(join(stagedCoversDir, entry.name), join(config.coversDir, entry.name));
+    }
+    rmSync(stagedCoversDir, { recursive: true, force: true });
     mkdirSync(config.coverThumbsDir, { recursive: true });
   } else {
     // Even on DB-only restore, clear stale thumbnails so they regenerate on demand

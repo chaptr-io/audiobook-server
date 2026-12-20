@@ -627,6 +627,12 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
   router.openapi(pruneMissingRoute, (c) => {
     const { libraryId } = c.req.valid('query');
+    if (deps.scanner.isRunning() || (libraryId && deps.batchJobs.isOrganizingLibrary(libraryId))) {
+      return c.json(
+        { error: 'Cannot prune missing items while a library scan or file mutation is running' },
+        409 as never
+      );
+    }
     const result = deps.scanner.pruneMissing(libraryId);
     if (result.booksPruned > 0 || result.tracksPruned > 0) {
       deps.events.emitLibraryUpdated('prune', undefined, libraryId);
@@ -656,6 +662,12 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
   router.openapi(pruneMissingBookRoute, (c) => {
     const { id } = c.req.valid('param');
+    if (deps.scanner.isRunning()) {
+      return c.json(
+        { error: 'Cannot prune missing book while a library scan is running' },
+        409 as never
+      );
+    }
     const result = deps.scanner.pruneMissingBook(id);
     if (!result) {
       return c.json({ error: 'Missing book not found' }, 404);

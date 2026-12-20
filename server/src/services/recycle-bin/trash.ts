@@ -97,10 +97,16 @@ export function moveBooksToRecycleBin(
     if (!isSafePath) {
       warnings.push(`Skipped moving files for "${book.title}": unsafe path`);
     } else {
+      const primaryTrackPaths = bookTracks
+        .filter((t) => !t.relativePath.includes('/.versions/'))
+        .map((t) => t.relativePath);
       const isStandaloneFile =
         AUDIO_EXTENSIONS.has(extname(book.relativePath).toLowerCase()) &&
         isStandaloneFileBook(book.relativePath, {
-          trackRelativePaths: bookTracks.map((t) => t.relativePath),
+          trackRelativePaths:
+            primaryTrackPaths.length > 0
+              ? primaryTrackPaths
+              : bookTracks.map((t) => t.relativePath),
           absBookPath,
         });
       try {
@@ -134,23 +140,41 @@ export function moveBooksToRecycleBin(
 
           if (hasNestedOtherBook) {
             let movedAny = false;
+            const bookRelPosix = toPosixRelative(book.relativePath).replace(/\/+$/, '');
+            const seenBinDest = new Set<string>();
             for (const t of bookTracks) {
               const trackRoot = resolve(
                 resolveTrackRootDirFromMap(folderRootMap, bookFolderIdByBookId, deps.config, t)
               );
               const trackAbs = resolve(trackRoot, t.relativePath);
-              const fileName = basename(t.relativePath);
+              const trackRelPosix = toPosixRelative(t.relativePath);
+              const rawSubRel = bookRelPosix
+                ? posix.relative(bookRelPosix, trackRelPosix)
+                : basename(trackRelPosix);
+              const safeSubRel =
+                !rawSubRel || rawSubRel === '.' || rawSubRel.startsWith('..')
+                  ? basename(trackRelPosix)
+                  : rawSubRel;
+              const destTrackAbs = resolve(binBookAbsDir, safeSubRel);
+              const destKey = destTrackAbs.toLowerCase();
+              if (!isStrictlyInsideRoot(binBookAbsDir, destTrackAbs)) {
+                throw new Error(`Unsafe recycle bin track destination: ${safeSubRel}`);
+              }
+              if (seenBinDest.has(destKey) || existsSync(destTrackAbs)) {
+                throw new Error(`Duplicate track destination in recycle bin: ${safeSubRel}`);
+              }
+              seenBinDest.add(destKey);
               if (
                 isStrictlyInsideRoot(trackRoot, trackAbs) &&
                 existsSync(trackAbs) &&
                 statSync(trackAbs).isFile()
               ) {
-                movePath(trackAbs, join(binBookAbsDir, fileName));
+                movePath(trackAbs, destTrackAbs);
                 movedAny = true;
               }
               trackPathUpdates.push({
                 id: t.id,
-                relativePath: posix.join(binBookRelDir, fileName),
+                relativePath: posix.join(binBookRelDir, safeSubRel),
               });
             }
             if (movedAny) {

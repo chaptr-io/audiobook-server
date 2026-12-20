@@ -172,7 +172,10 @@ export function startBatchEmbed(
         'book_updated',
         signal
       ),
-    { conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan'] }
+    {
+      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan'],
+      requiresNoAnyScan: true,
+    }
   );
 }
 
@@ -245,7 +248,10 @@ export function startBatchRescan(
         signal,
         { notifyPerItem: true }
       ),
-    { conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan'] }
+    {
+      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan'],
+      requiresNoAnyScan: true,
+    }
   );
 }
 

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import { eq } from 'drizzle-orm';
-import { libraries, libraryFolders } from '../../db/schema';
+import { and, eq, isNull } from 'drizzle-orm';
+import { books, libraries, libraryFolders } from '../../db/schema';
 import { fetchAudibleCoverImage, fetchRemoteImage } from '../../lib/audible';
 import { rewriteCueFileReferences } from '../../lib/cue';
 import { createAbortError, isAbortError } from '../../lib/ffprobe';
@@ -13,6 +13,7 @@ import {
   isRealPathInsideAnyRoot,
   isStrictlyInsideRoot,
   normalizeRelPosix,
+  pathsOverlapCaseInsensitive,
 } from '../../lib/path-safety';
 import {
   resolveSidecarCoverPath,
@@ -112,7 +113,10 @@ export async function executeInboxImportItem(
   }
   const cleanTargetRel = manualValidation.normalizedPath;
   const targetAbs = resolve(targetRoot, cleanTargetRel);
-  if (!isStrictlyInsideRoot(targetRoot, targetAbs)) {
+  if (
+    !isStrictlyInsideRoot(targetRoot, targetAbs) ||
+    !isRealPathInsideAnyRoot([targetRoot], targetAbs)
+  ) {
     return {
       status: 'failed',
       libraryId: item.targetLibraryId,
@@ -130,6 +134,25 @@ export async function executeInboxImportItem(
     };
   }
 
+  // Re-check DB book path overlap right before creating targetAbs so queued imports
+  // cannot nest a new book inside a book created by an earlier job in the queue.
+  const existingFolderBooks = deps.db
+    .select({ id: books.id, title: books.title, relativePath: books.relativePath })
+    .from(books)
+    .where(and(eq(books.folderId, item.targetFolderId), isNull(books.trashedAt)))
+    .all();
+  const overlappingBook = existingFolderBooks.find((b) =>
+    pathsOverlapCaseInsensitive(cleanTargetRel, b.relativePath)
+  );
+  if (overlappingBook) {
+    return {
+      status: 'failed',
+      libraryId: item.targetLibraryId,
+      targetRelativePath: cleanTargetRel,
+      message: `Destination overlaps existing book "${overlappingBook.title}" at "${overlappingBook.relativePath}"`,
+    };
+  }
+
   // Validate all source tracks exist inside inboxRoot
   if (item.tracks.length === 0) {
     return {
@@ -140,10 +163,29 @@ export async function executeInboxImportItem(
     };
   }
 
+  const cleanSourceRel = normalizeRelPosix(item.sourceRelativePath);
+  const srcItemAbs = resolve(inboxRoot, cleanSourceRel);
+  if (
+    !cleanSourceRel ||
+    cleanSourceRel.split('/')[0]?.toLowerCase() === '.recycle-bin' ||
+    !isStrictlyInsideRoot(inboxRoot, srcItemAbs) ||
+    !isRealPathInsideAnyRoot([inboxRoot], srcItemAbs)
+  ) {
+    return {
+      status: 'failed',
+      libraryId: item.targetLibraryId,
+      targetRelativePath: cleanTargetRel,
+      message: 'Source path resolves outside inbox root',
+    };
+  }
+
   const trackSizes: number[] = [];
   for (const t of item.tracks) {
-    const srcTrackAbs = resolve(inboxRoot, normalizeRelPosix(t.sourceRelativePath));
+    const trackRel = normalizeRelPosix(t.sourceRelativePath);
+    const srcTrackAbs = resolve(inboxRoot, trackRel);
     if (
+      !trackRel ||
+      trackRel.split('/')[0]?.toLowerCase() === '.recycle-bin' ||
       !isStrictlyInsideRoot(inboxRoot, srcTrackAbs) ||
       !isRealPathInsideAnyRoot([inboxRoot], srcTrackAbs) ||
       !existsSync(srcTrackAbs)
@@ -153,6 +195,23 @@ export async function executeInboxImportItem(
         libraryId: item.targetLibraryId,
         targetRelativePath: cleanTargetRel,
         message: `Source audio file missing: ${t.filename}`,
+      };
+    }
+    if (item.sourceKind === 'file') {
+      if (trackRel !== cleanSourceRel) {
+        return {
+          status: 'failed',
+          libraryId: item.targetLibraryId,
+          targetRelativePath: cleanTargetRel,
+          message: 'Source track path does not match source file item',
+        };
+      }
+    } else if (trackRel !== cleanSourceRel && !trackRel.startsWith(`${cleanSourceRel}/`)) {
+      return {
+        status: 'failed',
+        libraryId: item.targetLibraryId,
+        targetRelativePath: cleanTargetRel,
+        message: 'Source track path is outside source book folder',
       };
     }
     try {
@@ -201,6 +260,8 @@ export async function executeInboxImportItem(
   const movedTrackParents: string[] = [];
   const movedFiles: Array<{ srcAbs: string; dstAbs: string }> = [];
   const createdSidecars: string[] = [];
+  const deferredDeleteMetadataPaths: string[] = [];
+  const deferredDeleteCoverPaths: string[] = [];
   let completedBytes = 0;
 
   try {
@@ -271,11 +332,11 @@ export async function executeInboxImportItem(
 
     // Move companion files (covers, .cue, docs, or existing metadata.json when not overwriting)
     if (item.sourceKind === 'file') {
-      const srcFileRel = normalizeRelPosix(item.sourceRelativePath);
+      const srcFileRel = cleanSourceRel;
       const srcMeta = resolveSidecarMetadataPath(inboxRoot, srcFileRel);
-      if (srcMeta && existsSync(srcMeta)) {
+      if (srcMeta && existsSync(srcMeta) && isRealPathInsideAnyRoot([inboxRoot], srcMeta)) {
         if (writeSidecar) {
-          rmSync(srcMeta, { force: true });
+          deferredDeleteMetadataPaths.push(srcMeta);
         } else {
           const dstMeta = join(targetAbs, 'metadata.json');
           if (!existsSync(dstMeta)) {
@@ -286,7 +347,7 @@ export async function executeInboxImportItem(
       }
 
       const srcCue = resolveSidecarCuePath(inboxRoot, srcFileRel);
-      if (srcCue && existsSync(srcCue)) {
+      if (srcCue && existsSync(srcCue) && isRealPathInsideAnyRoot([inboxRoot], srcCue)) {
         const targetStem = basename(
           item.tracks[0]!.targetFilename,
           extname(item.tracks[0]!.targetFilename)
@@ -303,9 +364,9 @@ export async function executeInboxImportItem(
 
       for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
         const srcCover = resolveSidecarCoverPath(inboxRoot, srcFileRel, imgExt);
-        if (srcCover && existsSync(srcCover)) {
+        if (srcCover && existsSync(srcCover) && isRealPathInsideAnyRoot([inboxRoot], srcCover)) {
           if (remoteCover) {
-            rmSync(srcCover, { force: true });
+            deferredDeleteCoverPaths.push(srcCover);
           } else {
             const dstCover = join(targetAbs, `cover${imgExt}`);
             if (!existsSync(dstCover)) {
@@ -316,15 +377,19 @@ export async function executeInboxImportItem(
         }
       }
     } else {
-      const srcBookAbs = resolve(inboxRoot, normalizeRelPosix(item.sourceRelativePath));
-      if (isStrictlyInsideRoot(inboxRoot, srcBookAbs) && existsSync(srcBookAbs)) {
+      const srcBookAbs = srcItemAbs;
+      if (
+        isStrictlyInsideRoot(inboxRoot, srcBookAbs) &&
+        isRealPathInsideAnyRoot([inboxRoot], srcBookAbs) &&
+        existsSync(srcBookAbs)
+      ) {
         const companions: Array<{ absPath: string; relFromBook: string; ext: string }> = [];
         collectCompanionFilesRecursive(srcBookAbs, srcBookAbs, companions);
 
         for (const comp of companions) {
           const baseLower = basename(comp.absPath).toLowerCase();
           if (baseLower === 'metadata.json' && writeSidecar) {
-            rmSync(comp.absPath, { force: true });
+            deferredDeleteMetadataPaths.push(comp.absPath);
             continue;
           }
           const isTopLevelImage = !comp.relFromBook.includes(sep) && COVER_EXTENSIONS.has(comp.ext);
@@ -332,7 +397,7 @@ export async function executeInboxImportItem(
             isTopLevelImage &&
             PREFERRED_COVER_NAMES.includes(basename(comp.absPath, comp.ext).toLowerCase());
           if (remoteCover && isPreferredCover) {
-            rmSync(comp.absPath, { force: true });
+            deferredDeleteCoverPaths.push(comp.absPath);
             continue;
           }
 
@@ -347,9 +412,10 @@ export async function executeInboxImportItem(
       }
     }
 
+    let sidecarWritten = false;
     if (writeSidecar) {
       const sidecarPath = join(targetAbs, 'metadata.json');
-      writeSidecarMetadata(sidecarPath, {
+      sidecarWritten = writeSidecarMetadata(sidecarPath, {
         title: item.title,
         subtitle: item.subtitle,
         author: item.authors.join(', ') || null,
@@ -374,9 +440,10 @@ export async function executeInboxImportItem(
         matchedMethod: item.matchedMethod,
         matchedAt: item.matchedAt,
       });
-      createdSidecars.push(sidecarPath);
+      if (sidecarWritten) createdSidecars.push(sidecarPath);
     }
 
+    let remoteCoverWritten = false;
     if (remoteCover) {
       const coverPath = writeSidecarCover(
         targetRoot,
@@ -384,7 +451,30 @@ export async function executeInboxImportItem(
         remoteCover.ext,
         remoteCover.bytes
       );
-      if (coverPath) createdSidecars.push(coverPath);
+      if (coverPath) {
+        remoteCoverWritten = true;
+        createdSidecars.push(coverPath);
+      }
+    }
+
+    // Only delete superseded inbox sidecar/cover files AFTER all moves and replacement writes succeed
+    if (sidecarWritten) {
+      for (const p of deferredDeleteMetadataPaths) {
+        try {
+          if (existsSync(p)) rmSync(p, { force: true });
+        } catch {
+          // non-fatal cleanup
+        }
+      }
+    }
+    if (remoteCoverWritten) {
+      for (const p of deferredDeleteCoverPaths) {
+        try {
+          if (existsSync(p)) rmSync(p, { force: true });
+        } catch {
+          // non-fatal cleanup
+        }
+      }
     }
   } catch (err) {
     // Best-effort rollback of newly written sidecars and already-moved files

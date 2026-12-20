@@ -409,8 +409,9 @@ export function startBatchConvertJob(
     undefined,
     undefined,
     {
-      conflictingKinds: ['convert', 'organize', 'move_library', 'batch_delete'],
+      conflictingKinds: ['convert', 'embed', 'organize', 'move_library', 'batch_delete'],
       libraryIds: affectedLibs,
+      lockOrganizingLibraryIds: affectedLibs,
     },
     {
       existingJobId,

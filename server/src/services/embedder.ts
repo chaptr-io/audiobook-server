@@ -368,12 +368,14 @@ export async function runMutagenTag(
     let lastTotalIo = 0;
     let lastSampleMs = startedAtMs;
     let lastIoActivityMs = startedAtMs;
+    let hasReadIoCounters = false;
     let smoothedBytesPerSec: number | null = null;
     pollTimer = setInterval(() => {
       if (signal?.aborted || timedOutReason !== null) return;
       const now = Date.now();
       const counters = readProcIoCounters(proc.pid);
       if (counters) {
+        hasReadIoCounters = true;
         const totalIo = counters.rchar + counters.wchar;
         const elapsedSec = (now - lastSampleMs) / 1000;
         if (totalIo > lastTotalIo) {
@@ -411,7 +413,7 @@ export async function runMutagenTag(
         }
       }
 
-      if (stallTimeoutMs > 0 && now - lastIoActivityMs >= stallTimeoutMs) {
+      if (hasReadIoCounters && stallTimeoutMs > 0 && now - lastIoActivityMs >= stallTimeoutMs) {
         timedOutReason = `mutagen stalled with no I/O for ${Math.round(stallTimeoutMs / 1000)}s`;
         killProc(true);
       } else if (maxTimeoutMs > 0 && now - startedAtMs >= maxTimeoutMs) {
@@ -775,81 +777,6 @@ export class MetadataEmbedder {
     embedChapters: boolean,
     signal: AbortSignal
   ): Promise<EmbedJobState> {
-    const totalTracks = bookTracks.length;
-    const isMultiTrack = totalTracks > 1;
-
-    const rel = loadBookRelationsMap(this.db, [book.id], { includeMediaStats: false }).get(book.id);
-    const seriesList: SeriesEntryInput[] =
-      rel && rel.seriesList.length > 0
-        ? rel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
-        : book.series
-          ? [{ name: book.series, sequence: book.seriesIndex }]
-          : [];
-
-    const bookRootDir = getBookRootDir(this.db, this.config, book);
-    const coverAbsPath = embedCover
-      ? resolveEmbedCoverPath({
-          coversDir: this.config.coversDir,
-          bookCoverPath: book.coverPath,
-          bookRootDir,
-          bookRelativePath: book.relativePath,
-        })
-      : null;
-
-    const expectedDbSnapshot = buildDatabaseMetadataSnapshot(
-      book,
-      rel,
-      Boolean(embedCover && coverAbsPath)
-    );
-    let expectedDbCover: { exists: boolean; hashToken: string | null } = {
-      exists: false,
-      hashToken: null,
-    };
-    if (embedCover && coverAbsPath) {
-      const coverMeta = inspectImageFile(coverAbsPath);
-      expectedDbCover = {
-        exists: true,
-        hashToken: coverMeta?.sha256 ? coverMeta.sha256.slice(0, 16) : null,
-      };
-    }
-
-    const checkPostTagDiffs = async (
-      probed: ProbeResult,
-      filePath: string
-    ): Promise<{
-      diffCount: number;
-      diffFields: string[];
-      embeddedCoverBytes: Uint8Array | null;
-    }> => {
-      let embeddedCoverBytes: Uint8Array | null = null;
-      if (probed.hasEmbeddedCover) {
-        try {
-          embeddedCoverBytes = await extractEmbeddedCoverBytes(filePath, signal);
-        } catch (err) {
-          if (isAbortError(err) || signal.aborted) throw err;
-          embeddedCoverBytes = null;
-        }
-      }
-      const fileSnapshot = buildFileMetadataSnapshotFromProbe({
-        probed,
-        isSingleFile: book.isSingleFile,
-      });
-      const fileCover = buildCachedCoverInfoFromBytes(embeddedCoverBytes);
-      const cmp = compareDatabaseToFileMetadata({
-        db: expectedDbSnapshot,
-        dbCover: expectedDbCover,
-        file: fileSnapshot,
-        fileCover,
-      });
-      const relevantDiffs =
-        embedCover && coverAbsPath ? cmp.diffFields : cmp.diffFields.filter((f) => f !== 'cover');
-      return {
-        diffCount: relevantDiffs.length,
-        diffFields: relevantDiffs,
-        embeddedCoverBytes,
-      };
-    };
-
     let localStagePath: string | null = null;
     let localRemuxPath: string | null = null;
     let remoteTempPath: string | null = null;
@@ -861,12 +788,91 @@ export class MetadataEmbedder {
       localStagePath = null;
       localRemuxPath = null;
       remoteTempPath = null;
-      await Promise.all(targets.map((target) => removeFileWithRetry(target)));
+      for (const p of targets) {
+        await removeFileWithRetry(p);
+      }
     };
 
-    let totalChaptersEmbedded = 0;
+    const totalTracks = bookTracks.length;
+    const isMultiTrack = totalTracks > 1;
 
     try {
+      const rel = loadBookRelationsMap(this.db, [book.id], { includeMediaStats: false }).get(
+        book.id
+      );
+      const seriesList: SeriesEntryInput[] =
+        rel && rel.seriesList.length > 0
+          ? rel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
+          : book.series
+            ? [{ name: book.series, sequence: book.seriesIndex }]
+            : [];
+
+      const bookRootDir = getBookRootDir(this.db, this.config, book);
+      const coverAbsPath = embedCover
+        ? resolveEmbedCoverPath({
+            coversDir: this.config.coversDir,
+            bookCoverPath: book.coverPath,
+            bookRootDir,
+            bookRelativePath: book.relativePath,
+          })
+        : null;
+
+      const expectedDbSnapshot = buildDatabaseMetadataSnapshot(
+        book,
+        rel,
+        Boolean(embedCover && coverAbsPath)
+      );
+      let expectedDbCover: { exists: boolean; hashToken: string | null } = {
+        exists: false,
+        hashToken: null,
+      };
+      if (embedCover && coverAbsPath) {
+        const coverMeta = inspectImageFile(coverAbsPath);
+        expectedDbCover = {
+          exists: true,
+          hashToken: coverMeta?.sha256 ? coverMeta.sha256.slice(0, 16) : null,
+        };
+      }
+
+      const checkPostTagDiffs = async (
+        probed: ProbeResult,
+        filePath: string
+      ): Promise<{
+        diffCount: number;
+        diffFields: string[];
+        embeddedCoverBytes: Uint8Array | null;
+      }> => {
+        let embeddedCoverBytes: Uint8Array | null = null;
+        if (probed.hasEmbeddedCover) {
+          try {
+            embeddedCoverBytes = await extractEmbeddedCoverBytes(filePath, signal);
+          } catch (err) {
+            if (isAbortError(err) || signal.aborted) throw err;
+            embeddedCoverBytes = null;
+          }
+        }
+        const fileSnapshot = buildFileMetadataSnapshotFromProbe({
+          probed,
+          isSingleFile: book.isSingleFile,
+        });
+        const fileCover = buildCachedCoverInfoFromBytes(embeddedCoverBytes);
+        const cmp = compareDatabaseToFileMetadata({
+          db: expectedDbSnapshot,
+          dbCover: expectedDbCover,
+          file: fileSnapshot,
+          fileCover,
+        });
+        const relevantDiffs =
+          embedCover && coverAbsPath ? cmp.diffFields : cmp.diffFields.filter((f) => f !== 'cover');
+        return {
+          diffCount: relevantDiffs.length,
+          diffFields: relevantDiffs,
+          embeddedCoverBytes,
+        };
+      };
+
+      let totalChaptersEmbedded = 0;
+
       for (let idx = 0; idx < totalTracks; idx++) {
         const track = bookTracks[idx]!;
         const trackRootDir = getTrackRootDir(this.db, this.config, track);
@@ -1328,7 +1334,25 @@ export class MetadataEmbedder {
           throw createAbortError('Embed cancelled');
         }
 
-        // Step 5 (97% -> 99%): Atomic rename over original, clean /tmp, and refresh DB fingerprint
+        // Step 5 (97% -> 99%): Verify source file was not concurrently modified/deleted
+        // before atomic rename over original, clean /tmp, and refresh DB fingerprint
+        let currentOrigStat: ReturnType<typeof statSync>;
+        try {
+          currentOrigStat = statSync(absPath);
+        } catch {
+          throw new Error(
+            `Source file disappeared during embed for ${track.filename}; aborting overwrite`
+          );
+        }
+        if (
+          currentOrigStat.size !== origStat.size ||
+          Math.trunc(currentOrigStat.mtimeMs) !== Math.trunc(origStat.mtimeMs)
+        ) {
+          throw new Error(
+            `Source file changed on disk during embed for ${track.filename}; aborting overwrite`
+          );
+        }
+
         renameSync(remoteTempPath, absPath);
         remoteTempPath = null;
 

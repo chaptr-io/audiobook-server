@@ -5,11 +5,24 @@ import type { AppDatabase } from '../db';
 import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
 import { getRecycleBinRetentionDays } from '../lib/app-settings';
 import { generateId } from '../lib/crypto';
-import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
+import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import { recordActivity } from './activity-log';
 import { type BookHistoryActor, recordBookHistory } from './book-history';
 import { RECYCLE_BIN_DIR_NAME } from './recycle-bin';
+
+function isSafeAlternateVersionDir(libraryRoot: string, dirAbs: string): boolean {
+  if (!isStrictlyInsideRoot(libraryRoot, dirAbs)) return false;
+  const relPosix = toPosixRel(libraryRoot, dirAbs);
+  const segments = relPosix.split('/');
+  const idx = segments.indexOf(VERSIONS_DIR_NAME);
+  return idx >= 0 && idx < segments.length - 1;
+}
+
+function isSafeRecycleBinVersionDir(libraryRoot: string, dirAbs: string): boolean {
+  const recycleRoot = resolve(libraryRoot, RECYCLE_BIN_DIR_NAME);
+  return isStrictlyInsideRoot(recycleRoot, dirAbs);
+}
 
 export const VERSIONS_DIR_NAME = '.versions';
 
@@ -452,73 +465,176 @@ export async function promoteVersionToPrimary(
   }
 
   const primaryDir = getPrimaryBookDir(folder.fullPath, book);
+  if (primaryDir.isStandalone && targetTracks.length > 1) {
+    throw new Error(
+      'Cannot promote a multi-track version over a standalone single-file book. Organize the book into its own folder first.'
+    );
+  }
+
+  const oldTracks = currentPrimary
+    ? db
+        .select()
+        .from(tracks)
+        .where(eq(tracks.versionId, currentPrimary.id))
+        .orderBy(asc(tracks.trackIndex))
+        .all()
+    : [];
+
+  // Pre-compute destination paths and check for collisions BEFORE moving any files
+  const vacatingAbsPaths = new Set<string>();
+  const oldTrackPlans: Array<{
+    track: (typeof oldTracks)[number];
+    srcAbs: string | null;
+    destAbs: string;
+    newRelPath: string;
+  }> = [];
+
+  let oldPrimaryStorageSubdir: string | null = null;
+  if (currentPrimary) {
+    const altDest = getAlternateVersionDir(folder.fullPath, book, currentPrimary.id);
+    oldPrimaryStorageSubdir = altDest.relDir;
+    for (const t of oldTracks) {
+      const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
+      const subRel = primaryDir.relDir
+        ? posix.relative(primaryDir.relDir, t.relativePath)
+        : basename(t.relativePath);
+      const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+      const destAbs = resolvePathInsideRoot(altDest.absDir, safeSubRel);
+      if (!destAbs) throw new Error(`Unsafe destination path: ${safeSubRel}`);
+      if (srcAbs && existsSync(srcAbs)) {
+        vacatingAbsPaths.add(srcAbs);
+      }
+      oldTrackPlans.push({
+        track: t,
+        srcAbs: srcAbs && existsSync(srcAbs) ? srcAbs : null,
+        destAbs,
+        newRelPath: toPosixRel(folder.fullPath, destAbs),
+      });
+    }
+  }
+
+  const targetSubdir = targetVersion.storageSubdir;
+  const targetTrackPlans: Array<{
+    track: (typeof targetTracks)[number];
+    srcAbs: string;
+    destAbs: string;
+    newRelPath: string;
+  }> = [];
+  const seenPrimaryDests = new Set<string>();
+
+  for (const t of targetTracks) {
+    const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
+    if (!srcAbs || !existsSync(srcAbs)) {
+      throw new Error(`Track file missing on disk: ${t.relativePath}`);
+    }
+    const subRel = targetSubdir
+      ? posix.relative(targetSubdir, t.relativePath)
+      : basename(t.relativePath);
+    const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+    const destAbs = resolvePathInsideRoot(primaryDir.absDir, safeSubRel);
+    if (!destAbs) throw new Error(`Unsafe primary destination path: ${safeSubRel}`);
+    const destKey = destAbs.toLowerCase();
+    if (seenPrimaryDests.has(destKey)) {
+      throw new Error(`Duplicate target track destination: ${safeSubRel}`);
+    }
+    seenPrimaryDests.add(destKey);
+    if (existsSync(destAbs) && !vacatingAbsPaths.has(destAbs)) {
+      throw new Error(
+        `Cannot promote version: destination file already exists on disk (${toPosixRel(folder.fullPath, destAbs)})`
+      );
+    }
+    targetTrackPlans.push({
+      track: t,
+      srcAbs,
+      destAbs,
+      newRelPath: toPosixRel(folder.fullPath, destAbs),
+    });
+  }
+
   const movedFiles: Array<{ from: string; to: string }> = [];
   const oldPrimaryUpdates: Array<{ trackId: string; newRelPath: string }> = [];
   const newPrimaryUpdates: Array<{ trackId: string; newRelPath: string }> = [];
 
-  let oldPrimaryStorageSubdir: string | null = null;
-
   try {
     // 1. Move current primary's tracks into `.versions/<oldPrimaryId>/`
-    if (currentPrimary) {
-      const oldTracks = db
-        .select()
-        .from(tracks)
-        .where(and(eq(tracks.versionId, currentPrimary.id), isNull(tracks.missingAt)))
-        .orderBy(asc(tracks.trackIndex))
-        .all();
-
+    if (currentPrimary && oldPrimaryStorageSubdir) {
       const altDest = getAlternateVersionDir(folder.fullPath, book, currentPrimary.id);
-      oldPrimaryStorageSubdir = altDest.relDir;
       mkdirSync(altDest.absDir, { recursive: true });
 
-      for (const t of oldTracks) {
-        const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
-        if (!srcAbs || !existsSync(srcAbs)) continue;
-        // Preserve relative subpaths within the book dir (e.g. CD1/01.mp3)
-        const subRel = primaryDir.relDir
-          ? posix.relative(primaryDir.relDir, t.relativePath)
-          : basename(t.relativePath);
-        const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
-        const destAbs = resolvePathInsideRoot(altDest.absDir, safeSubRel);
-        if (!destAbs) throw new Error(`Unsafe destination path: ${safeSubRel}`);
-        await moveFileSafe(srcAbs, destAbs);
-        movedFiles.push({ from: srcAbs, to: destAbs });
+      for (const plan of oldTrackPlans) {
+        if (plan.srcAbs) {
+          await moveFileSafe(plan.srcAbs, plan.destAbs);
+          movedFiles.push({ from: plan.srcAbs, to: plan.destAbs });
+        }
         oldPrimaryUpdates.push({
-          trackId: t.id,
-          newRelPath: toPosixRel(folder.fullPath, destAbs),
+          trackId: plan.track.id,
+          newRelPath: plan.newRelPath,
         });
       }
     }
 
     // 2. Move target version's tracks into the primary book folder
-    const targetSubdir = targetVersion.storageSubdir;
-    for (const t of targetTracks) {
-      const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
-      if (!srcAbs || !existsSync(srcAbs)) {
-        throw new Error(`Track file missing on disk: ${t.relativePath}`);
-      }
-      const subRel = targetSubdir
-        ? posix.relative(targetSubdir, t.relativePath)
-        : basename(t.relativePath);
-      const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
-      const destAbs = resolvePathInsideRoot(primaryDir.absDir, safeSubRel);
-      if (!destAbs) throw new Error(`Unsafe primary destination path: ${safeSubRel}`);
-      await moveFileSafe(srcAbs, destAbs);
-      movedFiles.push({ from: srcAbs, to: destAbs });
+    for (const plan of targetTrackPlans) {
+      await moveFileSafe(plan.srcAbs, plan.destAbs);
+      movedFiles.push({ from: plan.srcAbs, to: plan.destAbs });
       newPrimaryUpdates.push({
-        trackId: t.id,
-        newRelPath: toPosixRel(folder.fullPath, destAbs),
+        trackId: plan.track.id,
+        newRelPath: plan.newRelPath,
       });
     }
 
-    // Clean up now-empty alternate dir for targetVersion
-    if (targetSubdir) {
-      const oldAltAbs = resolvePathInsideRoot(folder.fullPath, targetSubdir);
-      if (oldAltAbs && isInsideRoot(folder.fullPath, oldAltAbs) && existsSync(oldAltAbs)) {
-        rmSync(oldAltAbs, { recursive: true, force: true });
+    // 3. Commit DB updates inside the rollback guard so DB errors restore moved files
+    const now = new Date().toISOString();
+    const newIsSingleFile = newPrimaryUpdates.length === 1;
+    const newBookRelPath =
+      primaryDir.isStandalone && newPrimaryUpdates.length === 1
+        ? newPrimaryUpdates[0]!.newRelPath
+        : book.relativePath;
+
+    db.transaction((tx) => {
+      if (currentPrimary) {
+        tx.update(bookVersions)
+          .set({
+            isPrimary: false,
+            storageSubdir: oldPrimaryStorageSubdir,
+            updatedAt: now,
+          })
+          .where(eq(bookVersions.id, currentPrimary.id))
+          .run();
+        for (const u of oldPrimaryUpdates) {
+          tx.update(tracks)
+            .set({ relativePath: u.newRelPath, updatedAt: now })
+            .where(eq(tracks.id, u.trackId))
+            .run();
+        }
       }
-    }
+
+      tx.update(bookVersions)
+        .set({
+          isPrimary: true,
+          storageSubdir: null,
+          updatedAt: now,
+        })
+        .where(eq(bookVersions.id, versionId))
+        .run();
+
+      for (const u of newPrimaryUpdates) {
+        tx.update(tracks)
+          .set({ relativePath: u.newRelPath, updatedAt: now })
+          .where(eq(tracks.id, u.trackId))
+          .run();
+      }
+
+      tx.update(books)
+        .set({
+          relativePath: newBookRelPath,
+          isSingleFile: newIsSingleFile,
+          durationSec: targetVersion.durationSec,
+          updatedAt: now,
+        })
+        .where(eq(books.id, bookId))
+        .run();
+    });
   } catch (err) {
     // Best-effort rollback of moved files
     for (let i = movedFiles.length - 1; i >= 0; i--) {
@@ -532,57 +648,21 @@ export async function promoteVersionToPrimary(
     throw err;
   }
 
-  const now = new Date().toISOString();
-  const newIsSingleFile = newPrimaryUpdates.length === 1;
-  const newBookRelPath =
-    primaryDir.isStandalone && newPrimaryUpdates.length === 1
-      ? newPrimaryUpdates[0]!.newRelPath
-      : book.relativePath;
-
-  db.transaction((tx) => {
-    if (currentPrimary) {
-      tx.update(bookVersions)
-        .set({
-          isPrimary: false,
-          storageSubdir: oldPrimaryStorageSubdir,
-          updatedAt: now,
-        })
-        .where(eq(bookVersions.id, currentPrimary.id))
-        .run();
-      for (const u of oldPrimaryUpdates) {
-        tx.update(tracks)
-          .set({ relativePath: u.newRelPath, updatedAt: now })
-          .where(eq(tracks.id, u.trackId))
-          .run();
+  // Clean up now-empty alternate dir for targetVersion only after DB commit succeeds
+  if (targetSubdir) {
+    const oldAltAbs = resolvePathInsideRoot(folder.fullPath, targetSubdir);
+    if (
+      oldAltAbs &&
+      isSafeAlternateVersionDir(folder.fullPath, oldAltAbs) &&
+      existsSync(oldAltAbs)
+    ) {
+      try {
+        rmSync(oldAltAbs, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup failure after successful commit
       }
     }
-
-    tx.update(bookVersions)
-      .set({
-        isPrimary: true,
-        storageSubdir: null,
-        updatedAt: now,
-      })
-      .where(eq(bookVersions.id, versionId))
-      .run();
-
-    for (const u of newPrimaryUpdates) {
-      tx.update(tracks)
-        .set({ relativePath: u.newRelPath, updatedAt: now })
-        .where(eq(tracks.id, u.trackId))
-        .run();
-    }
-
-    tx.update(books)
-      .set({
-        relativePath: newBookRelPath,
-        isSingleFile: newIsSingleFile,
-        durationSec: targetVersion.durationSec,
-        updatedAt: now,
-      })
-      .where(eq(books.id, bookId))
-      .run();
-  });
+  }
 
   if (actor) {
     recordBookHistory(db, {
@@ -694,7 +774,11 @@ export async function trashBookVersion(
 
   if (sourceSubdir) {
     const oldAltAbs = resolvePathInsideRoot(folder.fullPath, sourceSubdir);
-    if (oldAltAbs && isInsideRoot(folder.fullPath, oldAltAbs) && existsSync(oldAltAbs)) {
+    if (
+      oldAltAbs &&
+      isSafeAlternateVersionDir(folder.fullPath, oldAltAbs) &&
+      existsSync(oldAltAbs)
+    ) {
       rmSync(oldAltAbs, { recursive: true, force: true });
     }
   }
@@ -816,7 +900,7 @@ export async function restoreBookVersion(
   }
 
   // Clean up empty recycle bin folder
-  if (isInsideRoot(folder.fullPath, recycleAbsDir) && existsSync(recycleAbsDir)) {
+  if (isSafeRecycleBinVersionDir(folder.fullPath, recycleAbsDir) && existsSync(recycleAbsDir)) {
     rmSync(recycleAbsDir, { recursive: true, force: true });
     cleanupEmptyRecycleBinDir(folder.fullPath);
   }
@@ -904,7 +988,7 @@ export function purgeBookVersion(
       const recycleAbsDir = resolvePathInsideRoot(folder.fullPath, version.trashedRecycleDir);
       if (
         recycleAbsDir &&
-        isInsideRoot(folder.fullPath, recycleAbsDir) &&
+        isSafeRecycleBinVersionDir(folder.fullPath, recycleAbsDir) &&
         existsSync(recycleAbsDir)
       ) {
         rmSync(recycleAbsDir, { recursive: true, force: true });

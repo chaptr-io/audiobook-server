@@ -1,10 +1,23 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { basename, dirname, extname, join, posix, resolve } from 'node:path';
 import { libraries, recycledInboxItems } from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
 import { generateId } from '../../lib/crypto';
 import { normalizeForMatch } from '../../lib/path-metadata';
-import { isStrictlyInsideRoot, normalizeRelPosix } from '../../lib/path-safety';
+import {
+  isRealPathInsideAnyRoot,
+  isStrictlyInsideRoot,
+  normalizeRelPosix,
+} from '../../lib/path-safety';
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
@@ -29,8 +42,17 @@ function moveInboxPath(src: string, dest: string): void {
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
-      cpSync(src, dest, { recursive: true, force: true });
-      rmSync(src, { recursive: true, force: true });
+      try {
+        cpSync(src, dest, { recursive: true, force: true });
+        rmSync(src, { recursive: true, force: true });
+      } catch (copyOrRmErr) {
+        try {
+          rmSync(dest, { recursive: true, force: true });
+        } catch {
+          // best-effort cleanup of partial destination
+        }
+        throw copyOrRmErr;
+      }
     } else {
       throw err;
     }
@@ -103,9 +125,18 @@ export function deleteInboxItems(
     if (segments.some((seg) => !seg || seg === '.' || seg === '..')) {
       throw new InboxValidationError(`Invalid inbox item path: ${item.sourceRelativePath}`, 400);
     }
+    if (segments[0]?.toLowerCase() === '.recycle-bin') {
+      throw new InboxValidationError(
+        `Cannot delete inbox recycle bin path: ${item.sourceRelativePath}`,
+        400
+      );
+    }
 
     const targetAbs = resolve(inboxRoot, relPath);
-    if (!isStrictlyInsideRoot(inboxRoot, targetAbs)) {
+    if (
+      !isStrictlyInsideRoot(inboxRoot, targetAbs) ||
+      !isRealPathInsideAnyRoot([inboxRoot], targetAbs)
+    ) {
       throw new InboxValidationError(`Path escapes inbox root: ${item.sourceRelativePath}`, 400);
     }
 
@@ -114,7 +145,10 @@ export function deleteInboxItems(
     seenPaths.add(dedupeKey);
 
     if (existsSync(targetAbs)) {
-      const st = statSync(targetAbs);
+      const st = lstatSync(targetAbs);
+      if (st.isSymbolicLink()) {
+        throw new InboxValidationError(`Refusing to follow symlink at inbox path: ${relPath}`, 400);
+      }
       if (item.sourceKind === 'folder' && !st.isDirectory()) {
         throw new InboxValidationError(`Expected folder at inbox path: ${relPath}`, 400);
       }
@@ -150,56 +184,87 @@ export function deleteInboxItems(
       const destAbs = join(binItemAbsDir, itemName);
       const binRelativePath = posix.join(binItemRelDir, itemName);
 
-      moveInboxPath(entry.targetAbs, destAbs);
+      const movedEntries: Array<{ src: string; dest: string }> = [];
+      try {
+        moveInboxPath(entry.targetAbs, destAbs);
+        movedEntries.push({ src: entry.targetAbs, dest: destAbs });
 
-      if (entry.sourceKind === 'file') {
-        const srcMeta = resolveSidecarMetadataPath(inboxRoot, entry.relPath);
-        if (srcMeta && existsSync(srcMeta)) {
-          moveInboxPath(srcMeta, join(binItemAbsDir, basename(srcMeta)));
-        }
-        const srcCue = resolveSidecarCuePath(inboxRoot, entry.relPath);
-        if (srcCue && existsSync(srcCue)) {
-          moveInboxPath(srcCue, join(binItemAbsDir, basename(srcCue)));
-        }
-        for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
-          const srcCover = resolveSidecarCoverPath(inboxRoot, entry.relPath, imgExt);
-          if (srcCover && existsSync(srcCover)) {
-            moveInboxPath(srcCover, join(binItemAbsDir, basename(srcCover)));
+        if (entry.sourceKind === 'file') {
+          const srcMeta = resolveSidecarMetadataPath(inboxRoot, entry.relPath);
+          if (srcMeta && existsSync(srcMeta) && isRealPathInsideAnyRoot([inboxRoot], srcMeta)) {
+            const dstMeta = join(binItemAbsDir, basename(srcMeta));
+            moveInboxPath(srcMeta, dstMeta);
+            movedEntries.push({ src: srcMeta, dest: dstMeta });
+          }
+          const srcCue = resolveSidecarCuePath(inboxRoot, entry.relPath);
+          if (srcCue && existsSync(srcCue) && isRealPathInsideAnyRoot([inboxRoot], srcCue)) {
+            const dstCue = join(binItemAbsDir, basename(srcCue));
+            moveInboxPath(srcCue, dstCue);
+            movedEntries.push({ src: srcCue, dest: dstCue });
+          }
+          for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
+            const srcCover = resolveSidecarCoverPath(inboxRoot, entry.relPath, imgExt);
+            if (
+              srcCover &&
+              existsSync(srcCover) &&
+              isRealPathInsideAnyRoot([inboxRoot], srcCover)
+            ) {
+              const dstCover = join(binItemAbsDir, basename(srcCover));
+              moveInboxPath(srcCover, dstCover);
+              movedEntries.push({ src: srcCover, dest: dstCover });
+            }
           }
         }
+
+        const sizeBytes = computeInboxPathSizeBytes(binItemAbsDir);
+        const fallbackTitle =
+          entry.sourceKind === 'file'
+            ? basename(entry.relPath, extname(entry.relPath))
+            : basename(entry.relPath);
+        const title = entry.title?.trim() || fallbackTitle;
+        const author = entry.author?.trim() || null;
+        const durationSec =
+          typeof entry.durationSec === 'number' &&
+          Number.isFinite(entry.durationSec) &&
+          entry.durationSec >= 0
+            ? entry.durationSec
+            : 0;
+
+        deps.db
+          .insert(recycledInboxItems)
+          .values({
+            id: recycledId,
+            title,
+            author,
+            sourceKind: entry.sourceKind,
+            originalRelativePath: entry.relPath,
+            binRelativePath,
+            inboxRootPath: inboxRoot,
+            durationSec,
+            sizeBytes,
+            filesMoved: true,
+            trashedAt: nowIso,
+            trashedByUserId: options.actorUserId ?? null,
+          })
+          .run();
+      } catch (err) {
+        for (let i = movedEntries.length - 1; i >= 0; i--) {
+          const m = movedEntries[i]!;
+          try {
+            if (existsSync(m.dest) && !existsSync(m.src)) {
+              moveInboxPath(m.dest, m.src);
+            }
+          } catch {
+            // best-effort rollback
+          }
+        }
+        try {
+          cleanupEmptyAncestorDirs(binItemAbsDir, inboxRoot);
+        } catch {
+          // ignore
+        }
+        throw err;
       }
-
-      const sizeBytes = computeInboxPathSizeBytes(binItemAbsDir);
-      const fallbackTitle =
-        entry.sourceKind === 'file'
-          ? basename(entry.relPath, extname(entry.relPath))
-          : basename(entry.relPath);
-      const title = entry.title?.trim() || fallbackTitle;
-      const author = entry.author?.trim() || null;
-      const durationSec =
-        typeof entry.durationSec === 'number' &&
-        Number.isFinite(entry.durationSec) &&
-        entry.durationSec >= 0
-          ? entry.durationSec
-          : 0;
-
-      deps.db
-        .insert(recycledInboxItems)
-        .values({
-          id: recycledId,
-          title,
-          author,
-          sourceKind: entry.sourceKind,
-          originalRelativePath: entry.relPath,
-          binRelativePath,
-          inboxRootPath: inboxRoot,
-          durationSec,
-          sizeBytes,
-          filesMoved: true,
-          trashedAt: nowIso,
-          trashedByUserId: options.actorUserId ?? null,
-        })
-        .run();
 
       recycledIds.push(recycledId);
     } else if (entry.sourceKind === 'folder') {
@@ -208,16 +273,16 @@ export function deleteInboxItems(
       rmSync(entry.targetAbs, { force: true });
 
       const srcMeta = resolveSidecarMetadataPath(inboxRoot, entry.relPath);
-      if (srcMeta && existsSync(srcMeta)) {
+      if (srcMeta && existsSync(srcMeta) && isRealPathInsideAnyRoot([inboxRoot], srcMeta)) {
         rmSync(srcMeta, { force: true });
       }
       const srcCue = resolveSidecarCuePath(inboxRoot, entry.relPath);
-      if (srcCue && existsSync(srcCue)) {
+      if (srcCue && existsSync(srcCue) && isRealPathInsideAnyRoot([inboxRoot], srcCue)) {
         rmSync(srcCue, { force: true });
       }
       for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
         const srcCover = resolveSidecarCoverPath(inboxRoot, entry.relPath, imgExt);
-        if (srcCover && existsSync(srcCover)) {
+        if (srcCover && existsSync(srcCover) && isRealPathInsideAnyRoot([inboxRoot], srcCover)) {
           rmSync(srcCover, { force: true });
         }
       }

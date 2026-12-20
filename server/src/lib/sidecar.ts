@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
@@ -195,6 +196,30 @@ export function syncCachedCoverMtime(
  * sidecar covers, and (when `cachedCoverPath` is provided) syncs the cached cover's
  * mtime so the next library scan will not redundantly refresh the cover.
  */
+function writeFileAtomicSync(targetPath: string, data: string | Uint8Array): void {
+  const dir = dirname(targetPath);
+  mkdirSync(dir, { recursive: true });
+  const tmpPath = join(
+    dir,
+    `.${basename(targetPath)}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`
+  );
+  try {
+    if (typeof data === 'string') {
+      writeFileSync(tmpPath, data, 'utf8');
+    } else {
+      writeFileSync(tmpPath, data);
+    }
+    renameSync(tmpPath, targetPath);
+  } catch (err) {
+    try {
+      rmSync(tmpPath, { force: true });
+    } catch {
+      // ignore temp cleanup failure
+    }
+    throw err;
+  }
+}
+
 export function writeSidecarCover(
   audiobooksDir: string,
   bookRelativePath: string,
@@ -208,6 +233,8 @@ export function writeSidecarCover(
   }
 
   try {
+    writeFileAtomicSync(sidecarCoverPath, bytes);
+    // Remove stale alternate-extension covers only AFTER the new cover is atomically in place
     for (const otherExt of SIDECAR_COVER_EXTENSIONS) {
       if (otherExt !== imageExt) {
         const otherPath = resolveSidecarCoverPath(audiobooksDir, bookRelativePath, otherExt);
@@ -216,7 +243,6 @@ export function writeSidecarCover(
         }
       }
     }
-    writeFileSync(sidecarCoverPath, bytes);
     if (cachedCoverPath) {
       syncCachedCoverMtime(cachedCoverPath, sidecarCoverPath);
     }
@@ -661,7 +687,7 @@ export function writeSidecarMetadata(
       payload['chapters'] = data.chapters;
     }
 
-    writeFileSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`);
     return true;
   } catch {
     return false;
@@ -696,7 +722,7 @@ export function writeSidecarChapters(
         endSec: Math.round(ch.endSec * 1000) / 1000,
       })),
     };
-    writeFileSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`);
     return true;
   } catch {
     return false;
@@ -741,7 +767,7 @@ export function writeSidecarLoudness(
     } else {
       delete payload['loudness'];
     }
-    writeFileSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`);
     return true;
   } catch {
     return false;

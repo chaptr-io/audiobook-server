@@ -33,6 +33,7 @@ function purgeBookRowsAndFiles(
 
   const warnings: string[] = [];
   let filesDeletedCount = 0;
+  const failedBookIds = new Set<string>();
 
   for (const book of targetBooks) {
     const rootDir = resolve(getBookRootDir(deps.db, deps.config, book));
@@ -43,6 +44,7 @@ function purgeBookRowsAndFiles(
         filesDeletedCount++;
         cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
       } catch (err) {
+        failedBookIds.add(book.id);
         warnings.push(
           `Failed to delete recycled files for "${book.title}": ${err instanceof Error ? err.message : String(err)}`
         );
@@ -50,23 +52,28 @@ function purgeBookRowsAndFiles(
     }
   }
 
-  const targetIds = targetBooks.map((b) => b.id);
+  const purgeableBooks = targetBooks.filter((b) => !failedBookIds.has(b.id));
+  const targetIds = purgeableBooks.map((b) => b.id);
+  if (targetIds.length === 0) {
+    return { deletedCount: 0, filesDeletedCount, deletedBookIds: [], warnings };
+  }
   const trashedVersionsForBooks = deps.db
     .select()
     .from(bookVersions)
     .where(and(inArray(bookVersions.bookId, targetIds), isNotNull(bookVersions.trashedAt)))
     .all();
-  const bookById = new Map(targetBooks.map((b) => [b.id, b]));
+  const bookById = new Map(purgeableBooks.map((b) => [b.id, b]));
 
   for (const v of trashedVersionsForBooks) {
     if (!v.trashedRecycleDir) continue;
     const parentBook = bookById.get(v.bookId);
     if (!parentBook) continue;
     const rootDir = resolve(getBookRootDir(deps.db, deps.config, parentBook));
+    const recycleRootDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME);
     const versionBinAbsDir = resolvePathInsideRoot(rootDir, v.trashedRecycleDir);
     if (
       versionBinAbsDir &&
-      isStrictlyInsideRoot(rootDir, versionBinAbsDir) &&
+      isStrictlyInsideRoot(recycleRootDir, versionBinAbsDir) &&
       existsSync(versionBinAbsDir)
     ) {
       try {
@@ -88,7 +95,7 @@ function purgeBookRowsAndFiles(
   });
   tx();
 
-  for (const b of targetBooks) {
+  for (const b of purgeableBooks) {
     const coverAbs = resolveCoverPath(deps.config.coversDir, b.coverPath);
     if (coverAbs) {
       try {
@@ -120,6 +127,7 @@ function purgeInboxRowsAndFiles(
 
   const warnings: string[] = [];
   let filesDeletedCount = 0;
+  const failedItemIds = new Set<string>();
 
   for (const item of targetItems) {
     const storedInboxRoot = resolve(item.inboxRootPath);
@@ -130,6 +138,7 @@ function purgeInboxRowsAndFiles(
         filesDeletedCount++;
         cleanupEmptyParentDirs(resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME), storedInboxRoot);
       } catch (err) {
+        failedItemIds.add(item.id);
         warnings.push(
           `Failed to delete recycled inbox files for "${item.title}": ${err instanceof Error ? err.message : String(err)}`
         );
@@ -137,8 +146,10 @@ function purgeInboxRowsAndFiles(
     }
   }
 
-  const targetIds = targetItems.map((i) => i.id);
-  deps.db.delete(recycledInboxItems).where(inArray(recycledInboxItems.id, targetIds)).run();
+  const targetIds = targetItems.filter((i) => !failedItemIds.has(i.id)).map((i) => i.id);
+  if (targetIds.length > 0) {
+    deps.db.delete(recycledInboxItems).where(inArray(recycledInboxItems.id, targetIds)).run();
+  }
 
   return {
     deletedCount: targetIds.length,

@@ -6,6 +6,7 @@ import type { AppDatabase } from '../../db';
 import { books, tracks } from '../../db/schema';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { resolveCoverPath } from '../../lib/path-safety';
+import { chunkArray, queryInChunks } from '../../lib/sql-chunks';
 import { getNonPrimaryVersionIds } from '../book-versions';
 import { archiveBooksUserData } from '../progress-archive';
 import { cleanupOrphanedEntities } from '../relations';
@@ -41,25 +42,30 @@ export function pruneMissingEntries(
     .all()
     .map((b) => b.id);
 
-  const missingTracks =
-    nonTrashedBookIds.length > 0
-      ? ctx.db
-          .select()
-          .from(tracks)
-          .where(and(inArray(tracks.bookId, nonTrashedBookIds), isNotNull(tracks.missingAt)))
-          .all()
-      : [];
+  const missingTracks = queryInChunks(nonTrashedBookIds, (chunk) =>
+    ctx.db
+      .select()
+      .from(tracks)
+      .where(and(inArray(tracks.bookId, chunk), isNotNull(tracks.missingAt)))
+      .all()
+  );
 
   const missingBookIds = missingBooks.map((b) => b.id);
   const missingTrackIds = missingTracks.map((t) => t.id);
 
   const tx = ctx.sqlite.transaction(() => {
-    if (missingTrackIds.length > 0) {
-      ctx.db.delete(tracks).where(inArray(tracks.id, missingTrackIds)).run();
-    }
+    // Archive user progress/bookmarks BEFORE deleting missing tracks so ON DELETE SET NULL
+    // does not wipe trackId/trackIndex before archiveBooksUserData snapshots them.
     if (missingBookIds.length > 0) {
       archiveBooksUserData(ctx.db, missingBookIds);
-      ctx.db.delete(books).where(inArray(books.id, missingBookIds)).run();
+      for (const chunk of chunkArray(missingBookIds)) {
+        ctx.db.delete(books).where(inArray(books.id, chunk)).run();
+      }
+    }
+    if (missingTrackIds.length > 0) {
+      for (const chunk of chunkArray(missingTrackIds)) {
+        ctx.db.delete(tracks).where(inArray(tracks.id, chunk)).run();
+      }
     }
     cleanupOrphanedEntities(ctx.db);
   });
@@ -85,11 +91,13 @@ export function pruneMissingEntries(
   );
 
   if (affectedBookIds.length > 0) {
-    const affectedBooks = ctx.db
-      .select({ id: books.id, durationSec: books.durationSec })
-      .from(books)
-      .where(and(inArray(books.id, affectedBookIds), isNull(books.missingAt)))
-      .all();
+    const affectedBooks = queryInChunks(affectedBookIds, (chunk) =>
+      ctx.db
+        .select({ id: books.id, durationSec: books.durationSec })
+        .from(books)
+        .where(and(inArray(books.id, chunk), isNull(books.missingAt)))
+        .all()
+    );
 
     if (affectedBooks.length > 0) {
       const nowIso = new Date().toISOString();

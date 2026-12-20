@@ -100,6 +100,7 @@ const WINDOWS_RESERVED_NAME_REGEX = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.
 const DISC_FOLDER_REGEX = /^(?:cd|disc|disk|part)\s*\d+$/i;
 const ILLEGAL_PATH_CHARS_REGEX = /[<>:"|?*\x00-\x1f\x7f]/;
 const MAX_SEGMENT_LENGTH = 180;
+const MAX_SEGMENT_UTF8_BYTES = 240;
 const MAX_MANUAL_PATH_LENGTH = 500;
 const AUTHOR_SUFFIX_REGEX = /^(?:jr\.?|sr\.?|ii|iii|iv|v|phd|ph\.d\.?|md|m\.d\.?)$/i;
 
@@ -1013,14 +1014,34 @@ export function sanitizeTokenValue(raw: string): string {
     .trim();
 }
 
+function truncateUtf8Bytes(value: string, maxBytes: number): string {
+  if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;
+  let end = value.length;
+  while (end > 0 && Buffer.byteLength(value.slice(0, end), 'utf8') > maxBytes) {
+    end--;
+  }
+  // Avoid splitting a UTF-16 surrogate pair
+  if (end > 0 && value.charCodeAt(end - 1) >= 0xd800 && value.charCodeAt(end - 1) <= 0xdbff) {
+    end--;
+  }
+  return value.slice(0, end);
+}
+
 function truncateSegment(value: string, maxLen: number): string {
-  if (value.length <= maxLen) return value;
-  let cut = value.slice(0, maxLen);
+  const maxBytes = Math.min(MAX_SEGMENT_UTF8_BYTES, Math.max(24, maxLen * 3));
+  let cut = value.length > maxLen ? value.slice(0, maxLen) : value;
+  if (Buffer.byteLength(cut, 'utf8') > maxBytes) {
+    cut = truncateUtf8Bytes(cut, maxBytes);
+  }
+  if (cut.length === value.length) return value;
   const lastSpace = cut.lastIndexOf(' ');
-  if (lastSpace >= Math.floor(maxLen * 0.6)) {
+  if (lastSpace >= Math.floor(cut.length * 0.6)) {
     cut = cut.slice(0, lastSpace);
   }
-  return cut.replace(/[\s.-]+$/g, '').trim() || value.slice(0, maxLen).trim();
+  return (
+    cut.replace(/[\s.-]+$/g, '').trim() ||
+    truncateUtf8Bytes(value.slice(0, maxLen), maxBytes).trim()
+  );
 }
 
 /**
@@ -1386,11 +1407,14 @@ export function validateAndNormalizeManualFolderPath(
         error: `Folder name "${seg}" is reserved on Windows`,
       };
     }
-    if (seg.length > MAX_SEGMENT_LENGTH) {
+    if (
+      seg.length > MAX_SEGMENT_LENGTH ||
+      Buffer.byteLength(seg, 'utf8') > MAX_SEGMENT_UTF8_BYTES
+    ) {
       return {
         normalizedPath: null,
         folderName: null,
-        error: `Folder name "${seg.slice(0, 32)}…" exceeds ${MAX_SEGMENT_LENGTH} characters`,
+        error: `Folder name "${seg.slice(0, 32)}…" exceeds maximum filesystem length`,
       };
     }
     cleanedSegments.push(seg);
@@ -1475,10 +1499,13 @@ export function validateAndNormalizeManualTrackFilename(
       return { filename: null, error: `Audio filename "${stem}" is reserved on Windows` };
     }
     const normalized = `${stem}${origExt}`;
-    if (normalized.length > MAX_SEGMENT_LENGTH) {
+    if (
+      normalized.length > MAX_SEGMENT_LENGTH ||
+      Buffer.byteLength(normalized, 'utf8') > MAX_SEGMENT_UTF8_BYTES
+    ) {
       return {
         filename: null,
-        error: `Audio filename exceeds ${MAX_SEGMENT_LENGTH} characters`,
+        error: `Audio filename exceeds maximum filesystem length`,
       };
     }
     return { filename: normalized, error: null };
@@ -1490,10 +1517,13 @@ export function validateAndNormalizeManualTrackFilename(
   if (WINDOWS_RESERVED_NAME_REGEX.test(trimmed)) {
     return { filename: null, error: `Audio filename "${trimmed}" is reserved on Windows` };
   }
-  if (trimmed.length > MAX_SEGMENT_LENGTH) {
+  if (
+    trimmed.length > MAX_SEGMENT_LENGTH ||
+    Buffer.byteLength(trimmed, 'utf8') > MAX_SEGMENT_UTF8_BYTES
+  ) {
     return {
       filename: null,
-      error: `Audio filename exceeds ${MAX_SEGMENT_LENGTH} characters`,
+      error: `Audio filename exceeds maximum filesystem length`,
     };
   }
   return { filename: trimmed, error: null };

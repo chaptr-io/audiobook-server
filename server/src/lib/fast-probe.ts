@@ -183,12 +183,16 @@ export async function probeMp3InProcess(
     let hasEmbeddedCover = false;
     const hasId3v2 =
       'ID3v2.2' in meta.native || 'ID3v2.3' in meta.native || 'ID3v2.4' in meta.native;
+    let id3Chapters: ProbeResult['chapters'] = [];
     if (hasId3v2) {
       const id3Meta = await readId3v2MetadataAsync(filePath, { includeCover: false }).catch(
         () => null
       );
       if (id3Meta) {
         hasEmbeddedCover = id3Meta.hasEmbeddedCover;
+        if (id3Meta.chapters.length > 0) {
+          id3Chapters = id3Meta.chapters;
+        }
       }
       if ('ID3v2.3' in meta.native || 'ID3v2.4' in meta.native) {
         const id3Multi = await readId3v2MultiValueTagsAsync(filePath).catch(() => []);
@@ -218,7 +222,7 @@ export async function probeMp3InProcess(
       hasEmbeddedCover,
       hasAudioStream: true,
       hasVideoStream: false,
-      chapters: [],
+      chapters: id3Chapters,
       rawTags,
     };
   } catch (err) {

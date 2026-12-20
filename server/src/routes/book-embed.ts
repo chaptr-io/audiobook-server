@@ -1,4 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { eq } from 'drizzle-orm';
+import { books } from '../db/schema';
 import { requireAdmin } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
 import { EmbedJobSchema, ErrorSchema } from './schemas';
@@ -138,6 +140,24 @@ export function registerBookEmbedRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
   router.openapi(startEmbedRoute, async (c) => {
     const { id } = c.req.valid('param');
+    const bookRow = deps.db
+      .select({ id: books.id, libraryId: books.libraryId })
+      .from(books)
+      .where(eq(books.id, id))
+      .get();
+    if (!bookRow) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+    if (
+      deps.scanner.isRunning() ||
+      (bookRow.libraryId && deps.batchJobs.isOrganizingLibrary(bookRow.libraryId))
+    ) {
+      return c.json(
+        { error: 'Cannot embed metadata while a library scan or file mutation is running' },
+        409 as never
+      );
+    }
+
     let embedCover = true;
     let embedChapters = false;
     const contentType = c.req.header('content-type') ?? '';

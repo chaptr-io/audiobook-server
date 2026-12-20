@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
@@ -173,10 +173,19 @@ export async function rescanSingleBook(
       bookFraction: 0.1,
     });
     if (isStandaloneFile) {
-      if (!existsSync(absBookPath) || !statSync(absBookPath).isFile()) {
+      let stat: ReturnType<typeof statSync>;
+      try {
+        stat = statSync(absBookPath);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') {
+          return markBookMissing();
+        }
+        throw err;
+      }
+      if (!stat.isFile()) {
         return markBookMissing();
       }
-      const stat = statSync(absBookPath);
       const relPath = toPosixRelative(rootDir, absBookPath);
       const dirRelPath = dirname(relPath) === '.' ? '' : dirname(relPath);
       const filename = basename(absBookPath);
@@ -233,7 +242,17 @@ export async function rescanSingleBook(
         cueFilesByDir,
       };
     } else {
-      if (!existsSync(absBookPath) || !statSync(absBookPath).isDirectory()) {
+      let dirStat: ReturnType<typeof statSync>;
+      try {
+        dirStat = statSync(absBookPath);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') {
+          return markBookMissing();
+        }
+        throw err;
+      }
+      if (!dirStat.isDirectory()) {
         return markBookMissing();
       }
       const { audioFiles, imagesByDir, cueFilesByDir, sidecarPathByLower } = await walkAudioFiles(

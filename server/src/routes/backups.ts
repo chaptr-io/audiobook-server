@@ -219,6 +219,13 @@ export function createBackupRoutes(deps: AppDependencies) {
       // default clearSessions = true
     }
 
+    const hasActiveBackupJob = deps.batchJobs
+      .getActiveJobs()
+      .some((j) => j.kind === 'backup' || j.kind === 'backup_restore');
+    if (hasActiveBackupJob) {
+      return c.json({ error: 'Another backup or restore job is currently running' }, 409 as never);
+    }
+
     try {
       const result = await stageRestoreFromArchive(deps, absPath, {
         clearSessions,
@@ -246,6 +253,13 @@ export function createBackupRoutes(deps: AppDependencies) {
   });
 
   app.openapi(restoreUploadRoute, async (c) => {
+    const hasActiveBackupJob = deps.batchJobs
+      .getActiveJobs()
+      .some((j) => j.kind === 'backup' || j.kind === 'backup_restore');
+    if (hasActiveBackupJob) {
+      return c.json({ error: 'Another backup or restore job is currently running' }, 409 as never);
+    }
+
     const auth = c.get('auth');
     let formData: FormData;
     try {

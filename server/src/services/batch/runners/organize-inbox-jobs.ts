@@ -253,7 +253,12 @@ export function startInboxImportJob(
             );
             let importedBookId: string | undefined;
             let analyzedLoudness: LoudnessMeasurement | null = null;
+            let finalOutcomeStatus = outcome.status;
+            let finalOutcomeMessage = outcome.message;
             if (outcome.status === 'succeeded') {
+              // Files are now moved into the library; mark affected library immediately so even if
+              // indexing/loudness is cancelled, the library state and scan cache stay consistent.
+              affectedLibraryIds.add(outcome.libraryId);
               const active = host.getJobRef(jobId);
               if (active && active.currentBookId === item.id) {
                 host.applyBookTelemetry(active, {
@@ -403,9 +408,12 @@ export function startInboxImportJob(
                     // Non-fatal: the book is already imported and indexed
                   }
                 }
+              } else {
+                finalOutcomeStatus = 'failed';
+                finalOutcomeMessage = `Files moved to library, but indexing failed: ${indexResult.error ?? 'unknown error'}. Run a library scan to register this book.`;
               }
               recordInboxHistory(host.db, {
-                action: 'imported',
+                action: finalOutcomeStatus === 'succeeded' ? 'imported' : 'failed',
                 sourcePath: item.sourceRelativePath,
                 title: item.title,
                 author: item.authors.length > 0 ? item.authors.join(', ') : null,
@@ -414,8 +422,10 @@ export function startInboxImportJob(
                 audibleMatched: Boolean(item.asin),
                 actorUserId: options.triggeredByUserId ?? null,
                 actorUsername: options.triggeredByUsername ?? null,
+                ...(finalOutcomeStatus === 'failed'
+                  ? { error: finalOutcomeMessage ?? 'Post-import indexing failed' }
+                  : {}),
               });
-              affectedLibraryIds.add(outcome.libraryId);
             } else {
               recordInboxHistory(host.db, {
                 action: 'failed',
@@ -478,8 +488,8 @@ export function startInboxImportJob(
               bookId: item.id,
               ...(importedBookId ? { importedBookId } : {}),
               title: item.title,
-              status: outcome.status,
-              message: outcome.message,
+              status: finalOutcomeStatus,
+              message: finalOutcomeMessage,
               ...(importDetails ? { details: importDetails } : {}),
             };
           } catch (err) {

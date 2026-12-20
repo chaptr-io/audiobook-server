@@ -694,7 +694,14 @@ export async function extractAndResizeCover(
         if (signal?.aborted) {
           throw createAbortError('Cover extraction cancelled');
         }
-        writeFileSync(outputJpgPath, rawBytes);
+        const fastTmp = `${outputJpgPath}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+        try {
+          writeFileSync(fastTmp, rawBytes);
+          renameSync(fastTmp, outputJpgPath);
+        } catch (writeErr) {
+          rmSync(fastTmp, { force: true });
+          throw writeErr;
+        }
         return true;
       }
     }
@@ -777,40 +784,44 @@ export async function extractAndResizeCover(
       : null;
   timeoutTimer?.unref?.();
 
+  let renamedTmp = false;
   let exitCode: number;
   try {
-    exitCode = await proc.exited;
+    try {
+      exitCode = await proc.exited;
+    } finally {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      clearKillEscalation();
+      signal?.removeEventListener('abort', onAbort);
+      if (localSrcPath) {
+        rmSync(localSrcPath, { force: true });
+      }
+    }
+
+    if (signal?.aborted) {
+      throw createAbortError('Cover extraction cancelled');
+    }
+
+    if (timedOut || exitCode !== 0) {
+      return false;
+    }
+
+    const outFile = Bun.file(tmpPath);
+    const ok = (await outFile.exists()) && outFile.size > 0;
+    if (!ok) {
+      return false;
+    }
+
+    if (signal?.aborted) {
+      throw createAbortError('Cover extraction cancelled');
+    }
+
+    renameSync(tmpPath, outputJpgPath);
+    renamedTmp = true;
+    return true;
   } finally {
-    if (timeoutTimer) clearTimeout(timeoutTimer);
-    clearKillEscalation();
-    signal?.removeEventListener('abort', onAbort);
-    if (localSrcPath) {
-      rmSync(localSrcPath, { force: true });
+    if (!renamedTmp) {
+      rmSync(tmpPath, { force: true });
     }
   }
-
-  if (signal?.aborted) {
-    rmSync(tmpPath, { force: true });
-    throw createAbortError('Cover extraction cancelled');
-  }
-
-  if (timedOut || exitCode !== 0) {
-    rmSync(tmpPath, { force: true });
-    return false;
-  }
-
-  const outFile = Bun.file(tmpPath);
-  const ok = (await outFile.exists()) && outFile.size > 0;
-  if (!ok) {
-    rmSync(tmpPath, { force: true });
-    return false;
-  }
-
-  if (signal?.aborted) {
-    rmSync(tmpPath, { force: true });
-    throw createAbortError('Cover extraction cancelled');
-  }
-
-  renameSync(tmpPath, outputJpgPath);
-  return true;
 }

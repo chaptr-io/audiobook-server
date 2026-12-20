@@ -2,7 +2,7 @@ import { rm, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { books, chapters, tracks } from '../db/schema';
+import { books, bookVersions, chapters, tracks } from '../db/schema';
 import { parseCachedFileMetadataSnapshot } from '../lib/file-metadata-sync';
 import {
   listBookLibraryFiles,
@@ -322,10 +322,50 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         tx.delete(chapters).where(eq(chapters.trackId, matchingTrack.id)).run();
         tx.delete(tracks).where(eq(tracks.id, matchingTrack.id)).run();
 
+        if (matchingTrack.versionId) {
+          const remainingVersionTracks = tx
+            .select({ durationSec: tracks.durationSec, sizeBytes: tracks.sizeBytes })
+            .from(tracks)
+            .where(and(eq(tracks.versionId, matchingTrack.versionId), isNull(tracks.missingAt)))
+            .all();
+          tx.update(bookVersions)
+            .set({
+              trackCount: remainingVersionTracks.length,
+              durationSec: remainingVersionTracks.reduce((sum, t) => sum + t.durationSec, 0),
+              totalSizeBytes: remainingVersionTracks.reduce(
+                (sum, t) => sum + (t.sizeBytes ?? 0),
+                0
+              ),
+              updatedAt: now,
+            })
+            .where(eq(bookVersions.id, matchingTrack.versionId))
+            .run();
+        }
+
+        const primaryVersion = tx
+          .select({ id: bookVersions.id })
+          .from(bookVersions)
+          .where(
+            and(
+              eq(bookVersions.bookId, book.id),
+              eq(bookVersions.isPrimary, true),
+              isNull(bookVersions.trashedAt)
+            )
+          )
+          .get();
+
         const nextTracks = tx
           .select()
           .from(tracks)
-          .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+          .where(
+            primaryVersion
+              ? and(
+                  eq(tracks.bookId, book.id),
+                  eq(tracks.versionId, primaryVersion.id),
+                  isNull(tracks.missingAt)
+                )
+              : and(eq(tracks.bookId, book.id), isNull(tracks.missingAt))
+          )
           .orderBy(asc(tracks.trackIndex))
           .all();
         const totalDuration = nextTracks.reduce((sum, t) => sum + t.durationSec, 0);

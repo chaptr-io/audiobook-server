@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmdirSync } from 'node:fs';
 import { basename, dirname, extname, join, posix, resolve } from 'node:path';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { books, bookVersions, recycledInboxItems, tracks } from '../../db/schema';
@@ -18,6 +18,32 @@ import {
   toPosixRelative,
 } from './helpers';
 import { RECYCLE_BIN_DIR_NAME, type RecycleRestoreResult } from './types';
+
+function removeDirTreeIfEmpty(dirAbs: string): boolean {
+  if (!existsSync(dirAbs)) return true;
+  let entries: import('node:fs').Dirent[];
+  try {
+    entries = readdirSync(dirAbs, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  let allEmpty = true;
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      const childRemoved = removeDirTreeIfEmpty(join(dirAbs, entry.name));
+      if (!childRemoved) allEmpty = false;
+    } else {
+      allEmpty = false;
+    }
+  }
+  if (!allEmpty) return false;
+  try {
+    rmdirSync(dirAbs);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function restoreRecycledBooks(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
@@ -94,11 +120,15 @@ export async function restoreRecycledBooks(
     }
 
     const bookTracks = getActiveVersionTracksForBook(deps.db, book.id);
+    const primaryTrackPaths = bookTracks
+      .filter((t) => !t.relativePath.includes('/.versions/'))
+      .map((t) => t.relativePath);
 
     const isStandaloneFile =
       AUDIO_EXTENSIONS.has(extname(originalRel).toLowerCase()) &&
       isStandaloneFileBook(book.relativePath, {
-        trackRelativePaths: bookTracks.map((t) => t.relativePath),
+        trackRelativePaths:
+          primaryTrackPaths.length > 0 ? primaryTrackPaths : bookTracks.map((t) => t.relativePath),
         absBookPath: currentAbs,
       });
     const isSharedFolderAudioOnly =
@@ -113,6 +143,41 @@ export async function restoreRecycledBooks(
           reason: `Destination already exists on disk at "${originalRel}"`,
         });
         continue;
+      }
+
+      const sharedTrackMoves: Array<{ srcTrack: string; destTrack: string }> = [];
+      if (isSharedFolderAudioOnly) {
+        const binPrefixPosix = toPosixRelative(book.relativePath).replace(/\/+$/, '');
+        let sharedConflict: string | null = null;
+        for (const t of bookTracks) {
+          const srcTrack = resolve(rootDir, t.relativePath);
+          const trackRelPosix = toPosixRelative(t.relativePath);
+          const rawSubRel = binPrefixPosix
+            ? posix.relative(binPrefixPosix, trackRelPosix)
+            : basename(trackRelPosix);
+          const safeSubRel =
+            !rawSubRel || rawSubRel === '.' || rawSubRel.startsWith('..')
+              ? basename(trackRelPosix)
+              : rawSubRel;
+          const destTrack = resolve(destAbs, safeSubRel);
+          if (!isStrictlyInsideRoot(rootDir, destTrack)) {
+            sharedConflict = `Restore track destination escapes library root: "${safeSubRel}"`;
+            break;
+          }
+          if (existsSync(srcTrack) && existsSync(destTrack)) {
+            sharedConflict = `Destination track already exists on disk at "${posix.join(originalRel, safeSubRel)}"`;
+            break;
+          }
+          sharedTrackMoves.push({ srcTrack, destTrack });
+        }
+        if (sharedConflict) {
+          conflicts.push({
+            bookId: book.id,
+            title: book.title,
+            reason: sharedConflict,
+          });
+          continue;
+        }
       }
 
       try {
@@ -133,10 +198,8 @@ export async function restoreRecycledBooks(
           }
         } else if (isSharedFolderAudioOnly) {
           mkdirSync(destAbs, { recursive: true });
-          for (const t of bookTracks) {
-            const srcTrack = resolve(rootDir, t.relativePath);
-            const destTrack = join(destAbs, basename(t.relativePath));
-            if (existsSync(srcTrack) && !existsSync(destTrack)) {
+          for (const { srcTrack, destTrack } of sharedTrackMoves) {
+            if (existsSync(srcTrack)) {
               movePath(srcTrack, destTrack);
             }
           }
@@ -144,10 +207,8 @@ export async function restoreRecycledBooks(
           movePath(currentAbs, destAbs);
         }
 
-        // Remove empty .recycle-bin/<bookId> directory
-        if (existsSync(binBookAbsDir)) {
-          rmSync(binBookAbsDir, { recursive: true, force: true });
-        }
+        // Remove .recycle-bin/<bookId> only if empty so any skipped files are never destroyed
+        removeDirTreeIfEmpty(binBookAbsDir);
         cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
       } catch (err) {
         warnings.push(
@@ -278,9 +339,8 @@ export async function restoreRecycledBooks(
             }
           }
         }
-        if (existsSync(binItemAbsDir)) {
-          rmSync(binItemAbsDir, { recursive: true, force: true });
-        }
+        // Remove .recycle-bin/<itemId> only if empty so any skipped sidecars are preserved
+        removeDirTreeIfEmpty(binItemAbsDir);
         cleanupEmptyParentDirs(resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME), storedInboxRoot);
       } catch (err) {
         warnings.push(

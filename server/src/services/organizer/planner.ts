@@ -1501,11 +1501,12 @@ export async function planOrganization(
         const isSameRoot = srcRoot === dstRoot;
         const srcAbs = resolve(srcRoot, item.currentRelativePath);
         const dstAbs = resolve(dstRoot, item.targetRelativePath);
+        const dstExists = dstExistsCache.get(dstAbs) ?? existsSync(dstAbs);
         const isCaseOnlySelfPath =
           isSameRoot &&
           item.currentPathKind === 'folder' &&
-          srcAbs.toLowerCase() === dstAbs.toLowerCase();
-        const dstExists = dstExistsCache.get(dstAbs) ?? existsSync(dstAbs);
+          srcAbs.toLowerCase() === dstAbs.toLowerCase() &&
+          (!dstExists || isSameInode(srcAbs, dstAbs));
         if (!isCaseOnlySelfPath && dstExists) {
           const isCaseOnlySelf =
             isSameRoot && item.currentPathKind === 'folder' && isSameInode(srcAbs, dstAbs);
@@ -1529,6 +1530,16 @@ export async function planOrganization(
             item.currentPathKind === 'file' &&
             (dirname(srcAbs).toLowerCase() === dstAbs.toLowerCase() ||
               isSameInode(dirname(srcAbs), dstAbs));
+
+          if (isStandaloneAlreadyInTargetDir && item.tracks.length === 1) {
+            const dstTrackAbs = resolve(dstRoot, item.tracks[0]!.targetRelativePath);
+            if (existsSync(dstTrackAbs) && !isSameInode(srcAbs, dstTrackAbs)) {
+              item.status = 'conflict';
+              item.reason = `Destination audio file already exists on disk: ${basename(dstTrackAbs)}`;
+              changed = true;
+              continue;
+            }
+          }
 
           const folderMovers = movingItemsBySrcFolderKey.get(dstKey) ?? [];
           const occupiedByMovingBatchBook = folderMovers.some(
