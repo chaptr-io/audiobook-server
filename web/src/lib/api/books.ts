@@ -250,9 +250,11 @@ export const booksApi = {
     apiRequest<LibraryParentDirectory>(
       `/api/books/${id}/files/directory?path=${encodeURIComponent(relativePath)}`
     ),
-  getMetadataSources: (id: string, trackId?: string) => {
+  getMetadataSources: (id: string, trackId?: string, signal?: AbortSignal) => {
     const qs = trackId ? `?trackId=${encodeURIComponent(trackId)}` : '';
-    return apiRequest<MetadataSourcesResponse>(`/api/books/${id}/metadata-sources${qs}`);
+    return apiRequest<MetadataSourcesResponse>(`/api/books/${id}/metadata-sources${qs}`, {
+      signal,
+    });
   },
   importMetadataSource: (
     id: string,

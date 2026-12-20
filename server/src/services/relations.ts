@@ -537,10 +537,12 @@ export function reconcileSeriesAudibleMissing(db: AppDatabase, seriesIds: Iterab
     const nextCount = countReleasedMissingBooks(nextMissing);
 
     if (nextMissing.length !== cachedMissing.length || nextCount !== s.audibleMissingCount) {
+      const nowIso = new Date().toISOString();
       db.update(series)
         .set({
           audibleMissingJson: JSON.stringify(nextMissing),
           audibleMissingCount: nextCount,
+          updatedAt: nowIso,
         })
         .where(eq(series.id, s.id))
         .run();
@@ -608,10 +610,12 @@ export function reconcileAuthorAudibleMissing(db: AppDatabase, authorIds: Iterab
     const nextCount = countReleasedMissingBooks(nextMissing);
 
     if (nextMissing.length !== cachedMissing.length || nextCount !== a.audibleMissingCount) {
+      const nowIso = new Date().toISOString();
       db.update(authors)
         .set({
           audibleMissingJson: JSON.stringify(nextMissing),
           audibleMissingCount: nextCount,
+          updatedAt: nowIso,
         })
         .where(eq(authors.id, a.id))
         .run();
@@ -620,19 +624,30 @@ export function reconcileAuthorAudibleMissing(db: AppDatabase, authorIds: Iterab
 }
 
 /**
- * Reconciles cached Audible missing books for all series linked to `bookId`,
+ * Reconciles cached Audible missing books for all series and authors linked to `bookId`,
  * and removes any manually tracked single book that now matches `bookId`.
  */
 export function reconcileBookSeriesAudibleMissing(db: AppDatabase, bookId: string): void {
-  const rows = db
+  const seriesRows = db
     .select({ seriesId: bookSeries.seriesId })
     .from(bookSeries)
     .where(eq(bookSeries.bookId, bookId))
     .all();
-  if (rows.length > 0) {
+  if (seriesRows.length > 0) {
     reconcileSeriesAudibleMissing(
       db,
-      rows.map((r) => r.seriesId)
+      seriesRows.map((r) => r.seriesId)
+    );
+  }
+  const authorRows = db
+    .select({ authorId: bookAuthors.authorId })
+    .from(bookAuthors)
+    .where(eq(bookAuthors.bookId, bookId))
+    .all();
+  if (authorRows.length > 0) {
+    reconcileAuthorAudibleMissing(
+      db,
+      authorRows.map((r) => r.authorId)
     );
   }
   reconcileTrackedBooksForOwnedBook(db, bookId);
@@ -649,6 +664,7 @@ export function reconcileTrackedBooksForOwnedBook(db: AppDatabase, bookId: strin
       isbn: books.isbn,
       title: books.title,
       author: books.author,
+      seriesIndex: books.seriesIndex,
     })
     .from(books)
     .where(and(eq(books.id, bookId), isNull(books.missingAt), isNull(books.trashedAt)))
@@ -662,15 +678,25 @@ export function reconcileTrackedBooksForOwnedBook(db: AppDatabase, bookId: strin
   const ownedIsbn = normalizeIsbnKey(owned.isbn);
   const ownedFirstAuthor = owned.author?.split(/[,;]+/)[0]?.trim() || null;
   const ownedTaKey = buildTitleAuthorKey(owned.title, ownedFirstAuthor);
+  const ownedSeq = owned.seriesIndex?.trim().toLowerCase() || '';
 
   const idsToDelete: string[] = [];
   for (const row of trackedRows) {
-    if (ownedAsin && normalizeAsinKey(row.asin) === ownedAsin) {
+    const rowAsin = normalizeAsinKey(row.asin);
+    const rowIsbn = normalizeIsbnKey(row.isbn);
+    const rowSeq = row.seriesSequence?.trim().toLowerCase() || '';
+
+    if (ownedAsin && rowAsin && ownedAsin === rowAsin) {
       idsToDelete.push(row.id);
       continue;
     }
-    if (ownedIsbn && normalizeIsbnKey(row.isbn) === ownedIsbn) {
-      idsToDelete.push(row.id);
+    if (ownedIsbn && rowIsbn && ownedIsbn === rowIsbn) {
+      if (!(ownedAsin && rowAsin && ownedAsin !== rowAsin)) {
+        idsToDelete.push(row.id);
+      }
+      continue;
+    }
+    if (ownedAsin && rowAsin && ownedAsin !== rowAsin) {
       continue;
     }
     if (ownedTaKey) {
@@ -685,6 +711,9 @@ export function reconcileTrackedBooksForOwnedBook(db: AppDatabase, bookId: strin
       }
       const rowTaKey = buildTitleAuthorKey(row.title, rowFirstAuthor);
       if (rowTaKey && rowTaKey === ownedTaKey) {
+        if (ownedSeq && rowSeq && ownedSeq !== rowSeq) {
+          continue;
+        }
         idsToDelete.push(row.id);
       }
     }

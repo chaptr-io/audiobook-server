@@ -48,6 +48,7 @@ import { getBookRootDir } from '../../libraries';
 import {
   cleanupOrphanedEntities,
   loadBookRelationsMap,
+  reconcileBookSeriesAudibleMissing,
   type SeriesEntryInput,
   splitNames,
   syncBookRelations,
@@ -450,6 +451,7 @@ export function startBatchQuickMatch(
               .run();
 
             cleanupOrphanedEntities(host.db);
+            reconcileBookSeriesAudibleMissing(host.db, bookId);
           });
           tx();
           if (bookDeletedDuringMatch) {

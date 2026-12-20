@@ -228,12 +228,15 @@ export function AddSeriesPage({
   }, [fixedLibraryId, libraryById, manualLibraryId, fallbackLibraryId]);
 
   const abortRef = useRef<AbortController | null>(null);
+  const searchSeqRef = useRef(0);
 
   const runSearch = useCallback(
     async (q: string, targetRegion: AudibleRegion, providers: SeriesDiscoveryProvider[]) => {
       const trimmed = q.trim();
+      const seq = ++searchSeqRef.current;
       abortRef.current?.abort();
       if (!trimmed) {
+        setLoading(false);
         setSeriesCandidates([]);
         setBookCandidates([]);
         setCardLibraryOverrides({});
@@ -268,7 +271,7 @@ export function AddSeriesPage({
             signal: controller.signal,
           }),
         ]);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || seq !== searchSeqRef.current) return;
 
         const nextSeries = seriesResult.status === 'fulfilled' ? seriesResult.value.candidates : [];
         const nextBooks = booksResult.status === 'fulfilled' ? booksResult.value.candidates : [];
@@ -317,7 +320,7 @@ export function AddSeriesPage({
           setManualSeriesName((prev) => prev || trimmed);
         }
       } finally {
-        if (!controller.signal.aborted) {
+        if (seq === searchSeqRef.current) {
           setLoading(false);
         }
       }
@@ -325,18 +328,27 @@ export function AddSeriesPage({
     []
   );
 
-  // Auto-search when navigating with ?q=... or changing region/providers
+  // Keep query input synced when navigating to a new ?q=... URL parameter
   useEffect(() => {
     setQueryInput(urlQ);
+  }, [urlQ]);
+
+  // Auto-search when navigating with ?q=... or changing region/providers
+  useEffect(() => {
     if (urlQ && downloads.isOnline) {
       void runSearch(urlQ, region, enabledProviders);
-    } else if (!urlQ) {
-      setSeriesCandidates([]);
-      setBookCandidates([]);
-      setProviderErrors([]);
-      setError(null);
-      setHasSearched(false);
-      setSearchedQuery('');
+    } else {
+      abortRef.current?.abort();
+      ++searchSeqRef.current;
+      setLoading(false);
+      if (!urlQ) {
+        setSeriesCandidates([]);
+        setBookCandidates([]);
+        setProviderErrors([]);
+        setError(null);
+        setHasSearched(false);
+        setSearchedQuery('');
+      }
     }
     return () => {
       abortRef.current?.abort();

@@ -9,6 +9,7 @@ import {
   buildTitleAuthorKey,
   discoverBooksFromProviders,
   normalizeAsinKey,
+  normalizeBookTextKey,
   normalizeIsbnKey,
 } from '../../lib/book-discovery';
 import { generateId } from '../../lib/crypto';
@@ -18,6 +19,7 @@ import {
   buildLibraryLookupContext,
   suggestLibraryForDiscovery,
 } from '../../services/inbox/routing';
+import { normalizeEntityTypography } from '../../services/relations';
 import type { AppDependencies, AuthContext, HonoEnv } from '../../types';
 import {
   AudibleRegionSchema,
@@ -66,8 +68,9 @@ export function serializeTrackedBook(
   const narratorsList = parseStringArrayJson(row.narratorsJson);
   const parsedRegion = AudibleRegionSchema.safeParse(row.region);
   const region = parsedRegion.success ? parsedRegion.data : 'us';
-  const existingSeriesId = row.seriesName
-    ? (seriesIdByLower.get(row.seriesName.trim().toLowerCase()) ?? null)
+  const normalizedSeriesName = row.seriesName ? normalizeEntityTypography(row.seriesName) : null;
+  const existingSeriesId = normalizedSeriesName
+    ? (seriesIdByLower.get(normalizedSeriesName.toLowerCase()) ?? null)
     : null;
   const isUpcoming = !isReleasedAudibleBook(row.publishedDate, todayIso);
   const audibleUrl = row.audibleUrl || (row.asin ? buildAudibleProductUrl(row.asin, region) : null);
@@ -79,7 +82,7 @@ export function serializeTrackedBook(
     subtitle: row.subtitle ?? null,
     authors: authorsList,
     narrators: narratorsList,
-    seriesName: row.seriesName ?? null,
+    seriesName: normalizedSeriesName,
     seriesSequence: row.seriesSequence ?? null,
     existingSeriesId,
     description: row.description ?? null,
@@ -109,23 +112,35 @@ function buildOwnedBookLookup(deps: AppDependencies) {
       isbn: books.isbn,
       title: books.title,
       author: books.author,
+      seriesIndex: books.seriesIndex,
     })
     .from(books)
     .where(and(isNull(books.missingAt), isNull(books.trashedAt)))
     .all();
 
   const byAsin = new Map<string, string>();
-  const byIsbn = new Map<string, string>();
-  const byTitleAuthor = new Map<string, string>();
+  const byIsbn = new Map<string, Array<{ id: string; asin: string | null }>>();
+  const byTitleAuthor = new Map<
+    string,
+    Array<{ id: string; asin: string | null; seriesIndex: string | null }>
+  >();
 
   for (const row of ownedRows) {
     const asinKey = normalizeAsinKey(row.asin);
     if (asinKey && !byAsin.has(asinKey)) byAsin.set(asinKey, row.id);
     const isbnKey = normalizeIsbnKey(row.isbn);
-    if (isbnKey && !byIsbn.has(isbnKey)) byIsbn.set(isbnKey, row.id);
+    if (isbnKey) {
+      const list = byIsbn.get(isbnKey);
+      if (list) list.push({ id: row.id, asin: asinKey });
+      else byIsbn.set(isbnKey, [{ id: row.id, asin: asinKey }]);
+    }
     const firstAuthor = row.author?.split(/[,;]+/)[0]?.trim() || null;
     const taKey = buildTitleAuthorKey(row.title, firstAuthor);
-    if (taKey && !byTitleAuthor.has(taKey)) byTitleAuthor.set(taKey, row.id);
+    if (taKey) {
+      const list = byTitleAuthor.get(taKey);
+      if (list) list.push({ id: row.id, asin: asinKey, seriesIndex: row.seriesIndex });
+      else byTitleAuthor.set(taKey, [{ id: row.id, asin: asinKey, seriesIndex: row.seriesIndex }]);
+    }
   }
 
   return {
@@ -134,13 +149,26 @@ function buildOwnedBookLookup(deps: AppDependencies) {
       isbn?: string | null;
       title: string;
       primaryAuthor?: string | null;
+      seriesSequence?: string | null;
     }): string | null {
       const asinKey = normalizeAsinKey(input.asin);
       if (asinKey && byAsin.has(asinKey)) return byAsin.get(asinKey)!;
       const isbnKey = normalizeIsbnKey(input.isbn);
-      if (isbnKey && byIsbn.has(isbnKey)) return byIsbn.get(isbnKey)!;
+      if (isbnKey && byIsbn.has(isbnKey)) {
+        const hit = byIsbn.get(isbnKey)!.find((r) => !(asinKey && r.asin && r.asin !== asinKey));
+        if (hit) return hit.id;
+      }
       const taKey = buildTitleAuthorKey(input.title, input.primaryAuthor);
-      if (taKey && byTitleAuthor.has(taKey)) return byTitleAuthor.get(taKey)!;
+      if (taKey && byTitleAuthor.has(taKey)) {
+        const inputSeq = input.seriesSequence?.trim().toLowerCase() || '';
+        const hit = byTitleAuthor.get(taKey)!.find((r) => {
+          if (asinKey && r.asin && r.asin !== asinKey) return false;
+          const rSeq = r.seriesIndex?.trim().toLowerCase() || '';
+          if (inputSeq && rSeq && inputSeq !== rSeq) return false;
+          return true;
+        });
+        if (hit) return hit.id;
+      }
       return null;
     },
   };
@@ -159,21 +187,33 @@ function findMatchingTrackedBook(
     externalId?: string | null;
     title: string;
     primaryAuthor?: string | null;
+    seriesSequence?: string | null;
   }
 ): TrackedBookRow | null {
   const asinKey = normalizeAsinKey(input.asin);
   const isbnKey = normalizeIsbnKey(input.isbn);
   const extKey = input.externalId?.trim() || null;
   const taKey = buildTitleAuthorKey(input.title, input.primaryAuthor);
+  const titleKey = normalizeBookTextKey(input.title);
+  const inputSeq = input.seriesSequence?.trim().toLowerCase() || '';
 
   for (const row of existingRows) {
-    if (asinKey && normalizeAsinKey(row.asin) === asinKey) return row;
-    if (isbnKey && normalizeIsbnKey(row.isbn) === isbnKey) return row;
+    const rowAsin = normalizeAsinKey(row.asin);
+    const rowSeq = row.seriesSequence?.trim().toLowerCase() || '';
+    if (asinKey && rowAsin === asinKey) return row;
+    if (isbnKey && normalizeIsbnKey(row.isbn) === isbnKey) {
+      if (!(asinKey && rowAsin && asinKey !== rowAsin)) return row;
+    }
     if (extKey && row.externalId && row.externalId.trim() === extKey) return row;
+    if (asinKey && rowAsin && asinKey !== rowAsin) continue;
+    if (inputSeq && rowSeq && inputSeq !== rowSeq) continue;
+
+    const rowAuthors = parseStringArrayJson(row.authorsJson);
     if (taKey) {
-      const rowAuthors = parseStringArrayJson(row.authorsJson);
       const rowTaKey = buildTitleAuthorKey(row.title, rowAuthors[0]);
       if (rowTaKey && rowTaKey === taKey) return row;
+    } else if (!input.primaryAuthor?.trim() && rowAuthors.length === 0 && titleKey) {
+      if (normalizeBookTextKey(row.title) === titleKey) return row;
     }
   }
   return null;
@@ -285,12 +325,12 @@ export function loadAccessibleTrackedBooksForSeries(
   seriesName: string,
   libraryId?: string
 ) {
-  const targetLower = seriesName.trim().toLowerCase();
+  const targetLower = normalizeEntityTypography(seriesName).toLowerCase();
   if (!targetLower) return [];
   const rows = deps.db.select().from(trackedBooks).all();
   if (rows.length === 0) return [];
   const matchingRows = rows.filter(
-    (r) => r.seriesName && r.seriesName.trim().toLowerCase() === targetLower
+    (r) => r.seriesName && normalizeEntityTypography(r.seriesName).toLowerCase() === targetLower
   );
   if (matchingRows.length === 0) return [];
 
@@ -306,6 +346,7 @@ export function loadAccessibleTrackedBooksForSeries(
       isbn: row.isbn,
       title: row.title,
       primaryAuthor: authorsList[0] ?? null,
+      seriesSequence: row.seriesSequence,
     });
     if (ownedId) continue;
     items.push(serializeTrackedBook(row, seriesIdByLower, todayIso));
@@ -471,6 +512,7 @@ export function registerTrackedBookBrowseRoutes(
         isbn: cand.isbn,
         title: cand.title,
         primaryAuthor: cand.authors[0] ?? null,
+        seriesSequence: cand.seriesSequence,
       });
       const existingTracked = alreadyOwnedBookId
         ? null
@@ -480,9 +522,10 @@ export function registerTrackedBookBrowseRoutes(
             externalId: cand.externalId,
             title: cand.title,
             primaryAuthor: cand.authors[0] ?? null,
+            seriesSequence: cand.seriesSequence,
           });
       const existingSeriesId = cand.seriesName
-        ? (seriesIdByLower.get(cand.seriesName.trim().toLowerCase()) ?? null)
+        ? (seriesIdByLower.get(normalizeEntityTypography(cand.seriesName).toLowerCase()) ?? null)
         : null;
       const { publisher, ...publicCand } = cand;
       const suggestion = suggestLibraryForDiscovery(lookupCtx, inboxConfig.routingRules, {
@@ -549,6 +592,7 @@ export function registerTrackedBookBrowseRoutes(
       isbn: cleanIsbn,
       title: body.title,
       primaryAuthor: cleanAuthors[0] ?? null,
+      seriesSequence: body.seriesSequence,
     });
     if (ownedBookId) {
       return c.json({ error: 'This book is already in your library', ownedBookId }, 409);
@@ -562,6 +606,7 @@ export function registerTrackedBookBrowseRoutes(
       externalId: cleanExternalId,
       title: body.title,
       primaryAuthor: cleanAuthors[0] ?? null,
+      seriesSequence: body.seriesSequence,
     });
     if (existing) {
       return c.json(
@@ -588,7 +633,7 @@ export function registerTrackedBookBrowseRoutes(
       subtitle: body.subtitle?.trim() || null,
       authorsJson: JSON.stringify(cleanAuthors),
       narratorsJson: JSON.stringify(cleanNarrators),
-      seriesName: body.seriesName?.trim() || null,
+      seriesName: body.seriesName?.trim() ? normalizeEntityTypography(body.seriesName) : null,
       seriesSequence: body.seriesSequence?.trim() || null,
       description: body.description?.trim() || null,
       publishedDate,
@@ -608,6 +653,7 @@ export function registerTrackedBookBrowseRoutes(
     };
 
     deps.db.insert(trackedBooks).values(newRow).run();
+    deps.events.emitLibraryUpdated('entity_updated');
 
     return c.json(
       {
@@ -665,11 +711,20 @@ export function registerTrackedBookBrowseRoutes(
         : normalizeYearFromDate(existing.publishedYear, nextPublishedDate);
     const nextAsin = body.asin !== undefined ? body.asin?.trim() || null : existing.asin;
     const nextRegion = body.region ?? existing.region;
+    const existingAutoUrl = existing.asin
+      ? buildAudibleProductUrl(existing.asin, existing.region as 'us')
+      : null;
+    const wasAutoGeneratedUrl = !existing.audibleUrl || existing.audibleUrl === existingAutoUrl;
+    const asinOrRegionChanged = nextAsin !== existing.asin || nextRegion !== existing.region;
     const nextAudibleUrl =
       body.audibleUrl !== undefined
         ? body.audibleUrl?.trim() || null
-        : existing.audibleUrl ||
-          (nextAsin ? buildAudibleProductUrl(nextAsin, nextRegion as 'us') : null);
+        : asinOrRegionChanged && wasAutoGeneratedUrl
+          ? nextAsin
+            ? buildAudibleProductUrl(nextAsin, nextRegion as 'us')
+            : null
+          : existing.audibleUrl ||
+            (nextAsin ? buildAudibleProductUrl(nextAsin, nextRegion as 'us') : null);
     const nowIso = new Date().toISOString();
 
     const updatedValues: Partial<TrackedBookRow> = {
@@ -685,7 +740,11 @@ export function registerTrackedBookBrowseRoutes(
           ? JSON.stringify(body.narrators.map((n) => n.trim()).filter(Boolean))
           : existing.narratorsJson,
       seriesName:
-        body.seriesName !== undefined ? body.seriesName?.trim() || null : existing.seriesName,
+        body.seriesName !== undefined
+          ? body.seriesName?.trim()
+            ? normalizeEntityTypography(body.seriesName)
+            : null
+          : existing.seriesName,
       seriesSequence:
         body.seriesSequence !== undefined
           ? body.seriesSequence?.trim() || null
@@ -704,6 +763,7 @@ export function registerTrackedBookBrowseRoutes(
     };
 
     deps.db.update(trackedBooks).set(updatedValues).where(eq(trackedBooks.id, id)).run();
+    deps.events.emitLibraryUpdated('entity_updated');
     const updatedRow = deps.db.select().from(trackedBooks).where(eq(trackedBooks.id, id)).get()!;
     const todayIso = new Date().toISOString().slice(0, 10);
     const seriesIdByLower = buildSeriesIdByLowerMap(deps);
@@ -721,6 +781,7 @@ export function registerTrackedBookBrowseRoutes(
       return c.json({ error: 'Tracked book not found' }, 404);
     }
     deps.db.delete(trackedBooks).where(eq(trackedBooks.id, id)).run();
+    deps.events.emitLibraryUpdated('entity_updated');
     return c.json({ deleted: true }, 200);
   });
 }

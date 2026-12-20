@@ -258,6 +258,8 @@ export interface ReleaseWindowResult {
   recent: ReleaseEntry[];
   upcoming: ReleaseEntry[];
   unmonitoredInWindowCount: number;
+  unmonitoredRecentCount: number;
+  unmonitoredUpcomingCount: number;
 }
 
 /**
@@ -335,14 +337,37 @@ export function buildReleaseWindowEntries({
   const recent: ReleaseEntry[] = [];
   const upcoming: ReleaseEntry[] = [];
   let unmonitoredInWindowCount = 0;
+  let unmonitoredRecentCount = 0;
+  let unmonitoredUpcomingCount = 0;
 
   const todayMs = isoDateToUtcMs(todayIso);
   const diffDaysFast = (iso: string): number =>
     Math.round((isoDateToUtcMs(iso) - todayMs) / MS_PER_DAY);
 
   const seenAsins = new Set<string>();
-  const seenTitleAuthor = new Set<string>();
+  const seenTitleAuthor = new Map<string, Set<string>>();
   const needDedup = sourceFilter !== 'owned';
+
+  const hasSeenTitleAuthorConflict = (
+    titleAuthorKey: string,
+    normalizedAsin: string | null
+  ): boolean => {
+    if (titleAuthorKey === '|') return false;
+    const seenSet = seenTitleAuthor.get(titleAuthorKey);
+    if (!seenSet) return false;
+    if (!normalizedAsin) return true;
+    // Never suppress an entry with a distinct non-empty ASIN purely by title+author
+    return seenSet.has('') || seenSet.has(normalizedAsin);
+  };
+
+  const markSeen = (titleAuthorKey: string, normalizedAsin: string | null) => {
+    if (normalizedAsin) seenAsins.add(normalizedAsin);
+    if (titleAuthorKey !== '|') {
+      const existing = seenTitleAuthor.get(titleAuthorKey);
+      if (existing) existing.add(normalizedAsin ?? '');
+      else seenTitleAuthor.set(titleAuthorKey, new Set([normalizedAsin ?? '']));
+    }
+  };
 
   const q = search.trim().toLowerCase();
   const authorLower = authorFilter.trim().toLowerCase();
@@ -386,10 +411,9 @@ export function buildReleaseWindowEntries({
     const normalizedAsin = book.asin?.trim().toUpperCase() || null;
     let authorLabel: string | null = null;
     if (needDedup) {
-      if (normalizedAsin) seenAsins.add(normalizedAsin);
       authorLabel = book.authors.map((a) => a.name).join(', ') || book.author?.trim() || null;
       const titleAuthorKey = `${normalizeDedupText(book.title)}|${normalizeDedupText(authorLabel)}`;
-      if (titleAuthorKey !== '|') seenTitleAuthor.add(titleAuthorKey);
+      markSeen(titleAuthorKey, normalizedAsin);
     }
 
     if (sourceFilter === 'missing') continue;
@@ -423,18 +447,15 @@ export function buildReleaseWindowEntries({
   // 2. Series missing / upcoming books (second priority — preserves series context)
   if (sourceFilter !== 'owned') {
     for (const item of seriesMissing) {
-      const normalizedAsin = item.missing.asin?.trim().toUpperCase() || null;
-      const titleAuthorKey = `${normalizeDedupText(item.missing.title)}|${normalizeDedupText(item.missing.authorLabel)}`;
-      if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
-      if (titleAuthorKey !== '|' && seenTitleAuthor.has(titleAuthorKey)) continue;
-
-      if (normalizedAsin) seenAsins.add(normalizedAsin);
-      if (titleAuthorKey !== '|') seenTitleAuthor.add(titleAuthorKey);
-
       const iso = normalizeReleaseIsoDate(item.missing.publishedDate);
       if (!iso) continue;
       const daysFromToday = diffDaysFast(iso);
       if (!isInWindow(daysFromToday)) continue;
+
+      const normalizedAsin = item.missing.asin?.trim().toUpperCase() || null;
+      const titleAuthorKey = `${normalizeDedupText(item.missing.title)}|${normalizeDedupText(item.missing.authorLabel)}`;
+      if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
+      if (hasSeenTitleAuthorConflict(titleAuthorKey, normalizedAsin)) continue;
 
       if (!matchesFilters(item.missing.title, item.missing.authorLabel, item.seriesName)) continue;
 
@@ -444,8 +465,12 @@ export function buildReleaseWindowEntries({
 
       if (isUnmonitored) {
         unmonitoredInWindowCount++;
+        if (daysFromToday <= 0) unmonitoredRecentCount++;
+        else unmonitoredUpcomingCount++;
         if (!includeUnmonitored) continue;
       }
+
+      markSeen(titleAuthorKey, normalizedAsin);
 
       pushIfInWindow({
         kind: 'missing',
@@ -466,21 +491,20 @@ export function buildReleaseWindowEntries({
 
     // 3. Tracked standalone & single series books
     for (const tb of trackedBooks) {
-      const normalizedAsin = tb.asin?.trim().toUpperCase() || null;
-      const authorLabel = tb.authors.length > 0 ? tb.authors.join(', ') : null;
-      const titleAuthorKey = `${normalizeDedupText(tb.title)}|${normalizeDedupText(authorLabel)}`;
-      if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
-      if (titleAuthorKey !== '|' && seenTitleAuthor.has(titleAuthorKey)) continue;
-
-      if (normalizedAsin) seenAsins.add(normalizedAsin);
-      if (titleAuthorKey !== '|') seenTitleAuthor.add(titleAuthorKey);
-
       const iso = normalizeReleaseIsoDate(tb.publishedDate);
       if (!iso) continue;
       const daysFromToday = diffDaysFast(iso);
       if (!isInWindow(daysFromToday)) continue;
 
+      const normalizedAsin = tb.asin?.trim().toUpperCase() || null;
+      const authorLabel = tb.authors.length > 0 ? tb.authors.join(', ') : null;
+      const titleAuthorKey = `${normalizeDedupText(tb.title)}|${normalizeDedupText(authorLabel)}`;
+      if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
+      if (hasSeenTitleAuthorConflict(titleAuthorKey, normalizedAsin)) continue;
+
       if (!matchesFilters(tb.title, authorLabel, tb.seriesName)) continue;
+
+      markSeen(titleAuthorKey, normalizedAsin);
 
       const missingItem = buildTrackedBookMissingItem(tb, customSearchLinks, todayIso);
       const targetLibId = tb.libraryId ?? libraryId;
@@ -521,7 +545,13 @@ export function buildReleaseWindowEntries({
     return a.title.localeCompare(b.title);
   });
 
-  return { recent, upcoming, unmonitoredInWindowCount };
+  return {
+    recent,
+    upcoming,
+    unmonitoredInWindowCount,
+    unmonitoredRecentCount,
+    unmonitoredUpcomingCount,
+  };
 }
 
 export interface ReleaseSeriesPreviewBook {

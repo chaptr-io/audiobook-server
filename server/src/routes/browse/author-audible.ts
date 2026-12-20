@@ -348,6 +348,8 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         authorName: a.name,
         region,
         language: preferredLanguage,
+        fetchFn: deps.fetchFn,
+        signal: c.req.raw.signal,
       });
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : 'Audible lookup failed' }, 502);

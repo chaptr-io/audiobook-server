@@ -211,9 +211,11 @@ function buildHitFromHardcover(
 
 function mergeCandidates(
   primary: DiscoveredBookCandidate,
-  secondary: DiscoveredBookCandidate
+  secondary: DiscoveredBookCandidate,
+  todayIso: string
 ): DiscoveredBookCandidate {
   const providers = Array.from(new Set([...primary.providers, ...secondary.providers]));
+  const mergedPublishedDate = primary.publishedDate ?? secondary.publishedDate;
   return {
     ...primary,
     subtitle: primary.subtitle ?? secondary.subtitle,
@@ -222,12 +224,16 @@ function mergeCandidates(
     seriesName: primary.seriesName ?? secondary.seriesName,
     seriesSequence: primary.seriesSequence ?? secondary.seriesSequence,
     description: primary.description ?? secondary.description,
-    publishedDate: primary.publishedDate ?? secondary.publishedDate,
-    publishedYear: primary.publishedYear ?? secondary.publishedYear,
+    publishedDate: mergedPublishedDate,
+    publishedYear:
+      primary.publishedYear ??
+      secondary.publishedYear ??
+      extractPublishedYear(null, mergedPublishedDate),
     durationSec: primary.durationSec ?? secondary.durationSec,
     coverUrl: primary.coverUrl ?? secondary.coverUrl,
     asin: primary.asin ?? secondary.asin,
     isbn: primary.isbn ?? secondary.isbn,
+    isUpcoming: !isReleasedAudibleBook(mergedPublishedDate, todayIso),
     audibleUrl: primary.audibleUrl ?? secondary.audibleUrl,
     rating: primary.rating ?? secondary.rating,
     ratingCount: primary.ratingCount ?? secondary.ratingCount,
@@ -447,7 +453,20 @@ export async function discoverBooksFromProviders(params: {
   const mergedHits: RawBookHit[] = [];
   const indexByAsin = new Map<string, number>();
   const indexByIsbn = new Map<string, number>();
-  const indexByTitleAuthor = new Map<string, number>();
+  const indexByTitleAuthor = new Map<string, number[]>();
+
+  const hasConflictingIdentity = (
+    a: DiscoveredBookCandidate,
+    b: DiscoveredBookCandidate
+  ): boolean => {
+    const aAsin = normalizeAsinKey(a.asin);
+    const bAsin = normalizeAsinKey(b.asin);
+    if (aAsin && bAsin && aAsin !== bAsin) return true;
+    const aSeq = a.seriesSequence?.trim().toLowerCase() || '';
+    const bSeq = b.seriesSequence?.trim().toLowerCase() || '';
+    if (!aAsin && !bAsin && aSeq && bSeq && aSeq !== bSeq) return true;
+    return false;
+  };
 
   for (const hit of rawHits) {
     const asinKey = normalizeAsinKey(hit.candidate.asin);
@@ -458,14 +477,19 @@ export async function discoverBooksFromProviders(params: {
     if (asinKey && indexByAsin.has(asinKey)) {
       existingIdx = indexByAsin.get(asinKey);
     } else if (isbnKey && indexByIsbn.has(isbnKey)) {
-      existingIdx = indexByIsbn.get(isbnKey);
+      const candidateIdx = indexByIsbn.get(isbnKey)!;
+      if (!hasConflictingIdentity(mergedHits[candidateIdx]!.candidate, hit.candidate)) {
+        existingIdx = candidateIdx;
+      }
     } else if (taKey && indexByTitleAuthor.has(taKey)) {
-      existingIdx = indexByTitleAuthor.get(taKey);
+      existingIdx = indexByTitleAuthor
+        .get(taKey)!
+        .find((idx) => !hasConflictingIdentity(mergedHits[idx]!.candidate, hit.candidate));
     }
 
     if (existingIdx !== undefined) {
       const existing = mergedHits[existingIdx]!;
-      const mergedCandidate = mergeCandidates(existing.candidate, hit.candidate);
+      const mergedCandidate = mergeCandidates(existing.candidate, hit.candidate, todayIso);
       mergedHits[existingIdx] = {
         candidate: mergedCandidate,
         isCombo: existing.isCombo && hit.isCombo,
@@ -481,7 +505,11 @@ export async function discoverBooksFromProviders(params: {
     mergedHits.push(hit);
     if (asinKey) indexByAsin.set(asinKey, nextIdx);
     if (isbnKey) indexByIsbn.set(isbnKey, nextIdx);
-    if (taKey) indexByTitleAuthor.set(taKey, nextIdx);
+    if (taKey) {
+      const bucket = indexByTitleAuthor.get(taKey);
+      if (bucket) bucket.push(nextIdx);
+      else indexByTitleAuthor.set(taKey, [nextIdx]);
+    }
   }
 
   mergedHits.sort((a, b) => {

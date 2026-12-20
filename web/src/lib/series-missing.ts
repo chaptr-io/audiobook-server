@@ -294,7 +294,7 @@ export function mergeSeriesBooksWithMissing(
         rating: book.rating ?? null,
         ratingCount: book.ratingCount ?? null,
         audibleUrl: book.audibleUrl,
-        audibleTld: region === 'us' ? 'com' : region,
+        audibleTld: getAudibleTldForRegion(book.region ?? region),
         customSearchLinks: itemCustomLinks,
         source: 'audible',
         asin: book.asin,

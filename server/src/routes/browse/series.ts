@@ -8,6 +8,7 @@ import {
   libraryFolders,
   progress,
   series,
+  unmonitoredMissingBooks,
 } from '../../db/schema';
 import {
   countReleasedMissingBooks,
@@ -460,8 +461,18 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       .where(eq(progress.userId, auth.userId))
       .get();
 
+    const unmonitoredStamp = deps.db
+      .select({
+        count: sql<number>`count(*)`,
+        maxCreatedAt: sql<string>`coalesce(max(${unmonitoredMissingBooks.createdAt}), '')`,
+      })
+      .from(unmonitoredMissingBooks)
+      .get();
+    const todayIso = new Date().toISOString().slice(0, 10);
+
     const etag = computeWeakEtag([
-      'series-v2',
+      'series-v3',
+      todayIso,
       auth.userId,
       getAccessScopeEtagKey(auth),
       q,
@@ -475,6 +486,8 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       bookStamp?.maxUpdatedAt ?? '',
       progressStamp?.count ?? 0,
       progressStamp?.maxUpdatedAt ?? '',
+      unmonitoredStamp?.count ?? 0,
+      unmonitoredStamp?.maxCreatedAt ?? '',
     ]);
     c.header('ETag', etag);
     c.header('Cache-Control', 'private, no-cache');
@@ -880,7 +893,10 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           : 'Series tracked, but initial Audible check failed';
     }
 
-    const finalRow = deps.db.select().from(series).where(eq(series.id, seriesId)).get()!;
+    const finalRow = deps.db.select().from(series).where(eq(series.id, seriesId)).get();
+    if (!finalRow) {
+      return c.json({ error: 'Series not found' }, 404);
+    }
     let audibleMissingBooks = null;
     if (finalRow.audibleMissingJson) {
       try {
@@ -1307,7 +1323,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     const existing = deps.db.select().from(series).where(eq(series.id, id)).get();
     if (!existing) return c.json({ error: 'Series not found' }, 404);
 
-    const nextName = body.name ?? existing.name;
+    const nextName = body.name !== undefined ? normalizeEntityTypography(body.name) : existing.name;
     const nextLower = nextName.toLowerCase();
 
     if (nextLower !== existing.nameLower) {

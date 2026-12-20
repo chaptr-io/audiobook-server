@@ -131,9 +131,11 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       .select({
         booksCount: sql<number>`(select count(*) from ${books} where ${books.missingAt} is null)`,
         booksMaxUpdated: sql<string>`(select coalesce(max(${books.updatedAt}), '') from ${books})`,
+        seriesCount: sql<number>`(select count(*) from ${series})`,
         seriesMaxUpdated: sql<string>`(select coalesce(max(${series.updatedAt}), '') from ${series})`,
         trackedCount: sql<number>`(select count(*) from ${trackedBooks})`,
         trackedMaxUpdated: sql<string>`(select coalesce(max(${trackedBooks.updatedAt}), '') from ${trackedBooks})`,
+        progressCount: sql<number>`(select count(*) from ${progress} where ${progress.userId} = ${auth.userId})`,
         progressMaxUpdated: sql<string>`(select coalesce(max(${progress.serverUpdatedAt}), '') from ${progress} where ${progress.userId} = ${auth.userId})`,
         librariesMaxUpdated: sql<string>`(select coalesce(max(${libraries.updatedAt}), '') from ${libraries})`,
       })
@@ -141,7 +143,7 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       .get();
 
     const etag = computeWeakEtag([
-      'releases-window-v1',
+      'releases-window-v2',
       auth.userId,
       getAccessScopeEtagKey(auth),
       todayIso,
@@ -150,9 +152,11 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       futureDays,
       etagStamps?.booksCount ?? 0,
       etagStamps?.booksMaxUpdated ?? '',
+      etagStamps?.seriesCount ?? 0,
       etagStamps?.seriesMaxUpdated ?? '',
       etagStamps?.trackedCount ?? 0,
       etagStamps?.trackedMaxUpdated ?? '',
+      etagStamps?.progressCount ?? 0,
       etagStamps?.progressMaxUpdated ?? '',
       etagStamps?.librariesMaxUpdated ?? '',
     ]);
@@ -187,18 +191,34 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       .all();
 
     const seenAsins = new Set<string>();
-    const seenTitleAuthor = new Set<string>();
+    const seenTitleAuthor = new Map<string, Set<string>>();
     const inWindowBookIds: string[] = [];
 
     for (const row of bookRows) {
       const normalizedAsin = row.asin?.trim().toUpperCase() || null;
       if (normalizedAsin) seenAsins.add(normalizedAsin);
       const titleAuthorKey = `${normalizeDedupText(row.title)}|${normalizeDedupText(row.author)}`;
-      if (titleAuthorKey !== '|') seenTitleAuthor.add(titleAuthorKey);
+      if (titleAuthorKey !== '|') {
+        const set = seenTitleAuthor.get(titleAuthorKey);
+        if (set) set.add(normalizedAsin ?? '');
+        else seenTitleAuthor.set(titleAuthorKey, new Set([normalizedAsin ?? '']));
+      }
       if (isInWindow(row.publishedDate)) {
         inWindowBookIds.push(row.id);
       }
     }
+
+    const matchesOwnedByTitleAuthor = (
+      titleAuthorKey: string,
+      normalizedAsin: string | null
+    ): boolean => {
+      if (titleAuthorKey === '|') return false;
+      const ownedAsinSet = seenTitleAuthor.get(titleAuthorKey);
+      if (!ownedAsinSet) return false;
+      if (!normalizedAsin) return true;
+      // Only suppress by title+author when an owned book lacks a conflicting ASIN
+      return ownedAsinSet.has('') || ownedAsinSet.has(normalizedAsin);
+    };
 
     // Load full summaries only for in-window owned books
     let serializedBooks: ReturnType<typeof serializeBookSummary>[] = [];
@@ -276,7 +296,7 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
           if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
           const authorLabel = item.authors?.join(', ') ?? null;
           const titleAuthorKey = `${normalizeDedupText(item.title)}|${normalizeDedupText(authorLabel)}`;
-          if (titleAuthorKey !== '|' && seenTitleAuthor.has(titleAuthorKey)) continue;
+          if (matchesOwnedByTitleAuthor(titleAuthorKey, normalizedAsin)) continue;
           matching.push(item);
         }
 
@@ -310,7 +330,7 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         const serialized = serializeTrackedBook(row, seriesIdByLower, todayIso);
         const authorLabel = serialized.authors.join(', ') || null;
         const titleAuthorKey = `${normalizeDedupText(serialized.title)}|${normalizeDedupText(authorLabel)}`;
-        if (titleAuthorKey !== '|' && seenTitleAuthor.has(titleAuthorKey)) continue;
+        if (matchesOwnedByTitleAuthor(titleAuthorKey, normalizedAsin)) continue;
         inWindowTrackedBooks.push(serialized);
       }
     }

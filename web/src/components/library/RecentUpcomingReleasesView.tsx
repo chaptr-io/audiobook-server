@@ -113,10 +113,14 @@ function GroupedReleaseSeriesCard({
   const missingEntries = group.entries.filter(
     (e): e is Extract<ReleaseEntry, { kind: 'missing' }> => e.kind === 'missing'
   );
+  const monitorableMissing = missingEntries.filter((e) => !e.trackedBookId);
   const firstMissing = missingEntries[0] ?? null;
-  const allUnmonitored = missingEntries.length > 0 && missingEntries.every((e) => e.isUnmonitored);
-  const firstUnmonitorKey = firstMissing
-    ? getMissingBookUnmonitorKey(firstMissing.missing, firstMissing.seriesId)
+  const unmonitorTarget =
+    monitorableMissing.find((e) => !e.isUnmonitored) ?? monitorableMissing[0] ?? null;
+  const allUnmonitored =
+    monitorableMissing.length > 0 && monitorableMissing.every((e) => e.isUnmonitored);
+  const firstUnmonitorKey = unmonitorTarget
+    ? getMissingBookUnmonitorKey(unmonitorTarget.missing, unmonitorTarget.seriesId)
     : null;
   const isTogglingUnmonitor = Boolean(firstUnmonitorKey && togglingKey === firstUnmonitorKey);
 
@@ -218,20 +222,20 @@ function GroupedReleaseSeriesCard({
           >
             {dateLabel} · {group.entries.length} releases
           </p>
-          {onToggleUnmonitor && firstMissing && (
+          {onToggleUnmonitor && unmonitorTarget && (
             <button
               type="button"
               onClick={() =>
-                onToggleUnmonitor(firstMissing.missing, {
-                  seriesId: firstMissing.seriesId,
-                  seriesName: firstMissing.seriesName,
+                onToggleUnmonitor(unmonitorTarget.missing, {
+                  seriesId: unmonitorTarget.seriesId,
+                  seriesName: unmonitorTarget.seriesName,
                 })
               }
               disabled={isTogglingUnmonitor}
               aria-label={
                 allUnmonitored
-                  ? `Re-monitor ${firstMissing.missing.title}`
-                  : `Unmonitor ${firstMissing.missing.title}`
+                  ? `Re-monitor ${unmonitorTarget.missing.title}`
+                  : `Unmonitor ${unmonitorTarget.missing.title}`
               }
               title={
                 allUnmonitored ? 'Re-monitor missing release' : 'Unmonitor latest missing release'
@@ -783,7 +787,7 @@ export function RecentUpcomingReleasesView({
     saveReleaseViewSettings({ groupBySeries: next });
   };
 
-  const { recent, upcoming, unmonitoredInWindowCount } = useMemo(
+  const { recent, upcoming, unmonitoredRecentCount, unmonitoredUpcomingCount } = useMemo(
     () =>
       buildReleaseWindowEntries({
         books,
@@ -817,6 +821,8 @@ export function RecentUpcomingReleasesView({
       libraryNamesById,
     ]
   );
+  const activeUnmonitoredCount =
+    activeTab === 'upcoming' ? unmonitoredUpcomingCount : unmonitoredRecentCount;
 
   return (
     <div className="space-y-4">
@@ -986,7 +992,7 @@ export function RecentUpcomingReleasesView({
           </div>
         </div>
 
-        {unmonitoredInWindowCount > 0 && (
+        {activeUnmonitoredCount > 0 && (
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -999,7 +1005,7 @@ export function RecentUpcomingReleasesView({
             >
               <EyeOff className="h-3.5 w-3.5 shrink-0" />
               <span>
-                {showUnmonitoredMissing ? 'Hide' : 'Show'} unmonitored ({unmonitoredInWindowCount})
+                {showUnmonitoredMissing ? 'Hide' : 'Show'} unmonitored ({activeUnmonitoredCount})
               </span>
             </button>
           </div>

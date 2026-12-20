@@ -1007,19 +1007,18 @@ export function SeriesMetadataHeader({
           !detail.ignoreMissingReleased && filterCounts.upcoming > 0,
         ].filter(Boolean).length;
         const showFilterBar = nonEmptyCategoryCount >= 2;
-        const displayedMissingCount = Math.max(
-          filterCounts.missing,
-          detail.audibleMissingCount ?? 0
-        );
+        const fallbackAudibleMissingCount =
+          detail.audibleMissingBooks == null ? (detail.audibleMissingCount ?? 0) : 0;
+        const displayedMissingCount = Math.max(filterCounts.missing, fallbackAudibleMissingCount);
         const missingBookDetailsUnavailable =
-          filterCounts.missing === 0 && (detail.audibleMissingCount ?? 0) > 0;
+          filterCounts.missing === 0 && fallbackAudibleMissingCount > 0;
         const hasStatusOrFilterPills =
           showFilterBar ||
           detail.ignoreMissingReleased ||
           missingCount > 0 ||
           upcomingCount > 0 ||
           unmonitoredCount > 0 ||
-          (detail.audibleMissingCount ?? 0) > 0;
+          fallbackAudibleMissingCount > 0;
 
         if (!hasStatusOrFilterPills) return null;
 

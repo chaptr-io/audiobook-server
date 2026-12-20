@@ -157,10 +157,15 @@ function extractCoveredSequenceNumbers(sequences: Array<string | null | undefine
     const cleaned = raw
       .trim()
       .replace(/^#/, '')
-      .replace(/^book\s*/i, '')
+      .replace(/^books?\s*/i, '')
       .trim();
     if (!cleaned) continue;
-    const rangeMatch = cleaned.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+    const comboNums = extractComboSequenceNumbers({ title: raw, sequence: raw });
+    if (comboNums.length >= 2) {
+      for (const n of comboNums) covered.add(n);
+      continue;
+    }
+    const rangeMatch = cleaned.match(/^(\d+)\s*[-–—]\s*(\d+)$/);
     if (rangeMatch) {
       const start = Number.parseInt(rangeMatch[1]!, 10);
       const end = Number.parseInt(rangeMatch[2]!, 10);
@@ -354,14 +359,28 @@ export async function searchAudibleSeriesBooks(params: {
         ? null
         : parsed.seriesList.find((entry) => {
             const entryKey = normalizeSeriesMatchKey(entry.name);
-            return Boolean(
-              targetKey &&
-              entryKey &&
-              (entryKey.includes(targetKey) || targetKey.includes(entryKey))
-            );
+            if (!targetKey || !entryKey || targetKey.length < 4 || entryKey.length < 4) {
+              return false;
+            }
+            const paddedEntry = ` ${entryKey} `;
+            const paddedTarget = ` ${targetKey} `;
+            return paddedEntry.includes(paddedTarget) || paddedTarget.includes(paddedEntry);
           });
       const matchingSeries = exactMatch ?? fuzzyMatch;
       if (!matchingSeries) continue;
+
+      if (cleanAuthor && parsed.authors.length > 0) {
+        const authorNorm = normalizeSeriesMatchKey(cleanAuthor);
+        const authorTokens = authorNorm.split(' ').filter((t) => t.length >= 2);
+        const authorMatches = parsed.authors.some((a) => {
+          const candNorm = normalizeSeriesMatchKey(a);
+          if (!candNorm) return false;
+          if (candNorm === authorNorm) return true;
+          const candTokens = new Set(candNorm.split(' ').filter((t) => t.length >= 2));
+          return authorTokens.length > 0 && authorTokens.every((t) => candTokens.has(t));
+        });
+        if (!authorMatches) continue;
+      }
 
       seenAsins.add(parsed.asin);
       const item: AudibleSeriesBookItem = {
@@ -446,12 +465,6 @@ export function filterMissingAudibleSeriesBooks(
   const ownedTitleKeys = new Set(
     ownedBooks.map((b) => normalizeBookTitleKey(b.title)).filter(Boolean)
   );
-  const ownedUnnumberedTitleKeys = new Set(
-    ownedBooks
-      .filter((b) => !Number.isFinite(parseSequenceSortValue(b.sequence ?? null)))
-      .map((b) => normalizeBookTitleKey(b.title))
-      .filter(Boolean)
-  );
 
   const individualBooks: AudibleSeriesBookItem[] = [];
   const comboBooks: AudibleSeriesBookItem[] = [];
@@ -470,10 +483,12 @@ export function filterMissingAudibleSeriesBooks(
   }
 
   const seenSequences = new Set<string>();
+  const seenUnnumberedTitles = new Set<string>();
   const missing: AudibleSeriesBookItem[] = [];
 
   for (const item of individualBooks) {
-    if (ownedAsins.has(item.asin.trim().toUpperCase())) continue;
+    const itemAsin = item.asin.trim().toUpperCase();
+    if (ownedAsins.has(itemAsin)) continue;
 
     const seqNum = parseSequenceSortValue(item.sequence);
     if (Number.isFinite(seqNum) && ownedSequences.has(seqNum)) continue;
@@ -484,9 +499,20 @@ export function filterMissingAudibleSeriesBooks(
     const titleKey = normalizeBookTitleKey(item.title);
     if (titleKey) {
       if (Number.isFinite(seqNum)) {
-        if (ownedUnnumberedTitleKeys.has(titleKey)) continue;
-      } else if (ownedTitleKeys.has(titleKey)) {
-        continue;
+        const unnumberedMatches = ownedBooks.some((b) => {
+          if (Number.isFinite(parseSequenceSortValue(b.sequence ?? null))) return false;
+          if (normalizeBookTitleKey(b.title) !== titleKey) return false;
+          const bAsin = b.asin?.trim().toUpperCase() || '';
+          return !(bAsin && itemAsin && bAsin !== itemAsin);
+        });
+        if (unnumberedMatches) continue;
+      } else {
+        const titleMatches = ownedBooks.some((b) => {
+          if (normalizeBookTitleKey(b.title) !== titleKey) return false;
+          const bAsin = b.asin?.trim().toUpperCase() || '';
+          return !(bAsin && itemAsin && bAsin !== itemAsin);
+        });
+        if (titleMatches) continue;
       }
     }
 
@@ -495,6 +521,10 @@ export function filterMissingAudibleSeriesBooks(
       const seqKey = String(seqNum);
       if (seenSequences.has(seqKey)) continue;
       seenSequences.add(seqKey);
+    } else if (titleKey) {
+      const dedupeKey = itemAsin ? `${titleKey}::${itemAsin}` : titleKey;
+      if (seenUnnumberedTitles.has(dedupeKey)) continue;
+      seenUnnumberedTitles.add(dedupeKey);
     }
 
     missing.push(item);
@@ -716,13 +746,39 @@ export function filterMissingAudibleAuthorBooks(
   const missing: AudibleAuthorBookItem[] = [];
 
   for (const item of individualBooks) {
-    if (ownedAsins.has(item.asin.trim().toUpperCase())) continue;
+    const itemAsin = item.asin.trim().toUpperCase();
+    if (ownedAsins.has(itemAsin)) continue;
 
     const titleKey = normalizeBookTitleKey(item.title);
-    if (titleKey && ownedTitleKeys.has(titleKey)) continue;
-
     const seriesKey = item.seriesName ? normalizeSeriesMatchKey(item.seriesName) : '';
     const seqNum = parseSequenceSortValue(item.sequence);
+
+    // Never hide an Audible book purely by title when owned books carry distinct ASINs
+    // or distinct normalized series sequences.
+    if (titleKey) {
+      const matchesOwnedByTitle = ownedBooks.some((b) => {
+        if (normalizeBookTitleKey(b.title) !== titleKey) return false;
+        const bAsin = b.asin?.trim().toUpperCase() || '';
+        if (bAsin && itemAsin && bAsin !== itemAsin) return false;
+        if (seriesKey && Number.isFinite(seqNum) && b.series && b.series.length > 0) {
+          const sameSeriesEntries = b.series.filter(
+            (s) => normalizeSeriesMatchKey(s.name) === seriesKey
+          );
+          if (sameSeriesEntries.length > 0) {
+            const hasMatchingSeq = sameSeriesEntries.some((s) =>
+              extractCoveredSequenceNumbers([s.sequence]).has(seqNum)
+            );
+            const hasDifferentSeq = sameSeriesEntries.some((s) => {
+              const nums = extractCoveredSequenceNumbers([s.sequence]);
+              return nums.size > 0 && !nums.has(seqNum);
+            });
+            if (hasDifferentSeq && !hasMatchingSeq) return false;
+          }
+        }
+        return true;
+      });
+      if (matchesOwnedByTitle) continue;
+    }
 
     if (seriesKey && Number.isFinite(seqNum)) {
       const ownedSeqs = ownedSeriesSequences.get(seriesKey);

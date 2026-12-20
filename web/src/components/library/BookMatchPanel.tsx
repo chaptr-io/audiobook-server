@@ -143,6 +143,10 @@ export function BookMatchPanel({
   onApplied,
 }: BookMatchPanelProps) {
   const [provider, setProvider] = useState<QuickMatchProvider>(DEFAULT_MATCH_PROVIDER);
+  const initialRegionRef = useRef(initialRegion);
+  initialRegionRef.current = initialRegion;
+  const detailRef = useRef(detail);
+  detailRef.current = detail;
   const [searchTitle, setSearchTitle] = useState(detail.title);
   const [searchAuthor, setSearchAuthor] = useState(detail.author ?? '');
   const [searchAsin, setSearchAsin] = useState(detail.asin ?? '');
@@ -254,7 +258,11 @@ export function BookMatchPanel({
           mode: opts.mode,
           title: opts.mode === 'manual' ? opts.title : undefined,
           author: opts.mode === 'manual' ? opts.author : undefined,
-          asin: opts.mode === 'manual' && effectiveProvider === 'audible' ? opts.asin : undefined,
+          asin:
+            opts.mode === 'manual' &&
+            (effectiveProvider === 'audible' || effectiveProvider === 'auto')
+              ? opts.asin
+              : undefined,
           isbn: opts.mode === 'manual' && effectiveProvider !== 'audible' ? opts.isbn : undefined,
           region: opts.region,
           provider: effectiveProvider,
@@ -274,21 +282,24 @@ export function BookMatchPanel({
         }
       }
     },
-    [detail.id]
+    [detail.id, provider]
   );
 
-  // Sync form inputs to DB values and auto-run smart book-aware search when opened
+  // Sync form inputs to DB values and auto-run smart book-aware search when switching books
   useEffect(() => {
-    setSearchTitle(detail.title);
-    setSearchAuthor(detail.author ?? '');
-    setSearchAsin(detail.asin ?? '');
-    setSearchIsbn(detail.isbn ?? '');
+    const currentDetail = detailRef.current;
+    setSearchTitle(currentDetail.title);
+    setSearchAuthor(currentDetail.author ?? '');
+    setSearchAsin(currentDetail.asin ?? '');
+    setSearchIsbn(currentDetail.isbn ?? '');
     void runSearch({
       mode: 'auto',
-      region: initialRegion ?? readStoredAudibleRegion(),
+      region: initialRegionRef.current ?? readStoredAudibleRegion(),
       provider: DEFAULT_MATCH_PROVIDER,
     });
-  }, [detail.id, detail.title, detail.author, detail.asin, detail.isbn, initialRegion, runSearch]);
+    // Only reset inputs and auto-search when navigating to a different book
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail.id]);
 
   const handleSubmitSearch = (e: FormEvent) => {
     e.preventDefault();
@@ -304,8 +315,9 @@ export function BookMatchPanel({
   };
 
   const handleRunSuggestion = (suggestion: SuggestedAudibleQuery) => {
-    const nextTitle = suggestion.asin && provider === 'audible' ? '' : suggestion.title;
-    const nextAuthor = suggestion.asin && provider === 'audible' ? '' : (suggestion.author ?? '');
+    const useAsinOnly = Boolean(suggestion.asin && (provider === 'audible' || provider === 'auto'));
+    const nextTitle = useAsinOnly ? '' : suggestion.title;
+    const nextAuthor = useAsinOnly ? '' : (suggestion.author ?? '');
     const nextAsin = suggestion.asin ?? '';
     setSearchTitle(nextTitle);
     setSearchAuthor(nextAuthor);
@@ -629,7 +641,7 @@ export function BookMatchPanel({
                       mode: searchTitle.trim() || searchAuthor.trim() ? 'manual' : 'auto',
                       title: searchTitle,
                       author: searchAuthor,
-                      asin: next === 'audible' ? searchAsin : undefined,
+                      asin: next === 'audible' || next === 'auto' ? searchAsin : undefined,
                       isbn: next !== 'audible' ? searchIsbn : undefined,
                       region,
                       provider: next,

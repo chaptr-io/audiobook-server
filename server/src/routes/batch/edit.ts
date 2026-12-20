@@ -17,6 +17,7 @@ import { evaluateBooksOrganizationStatus } from '../../services/organizer';
 import {
   cleanupOrphanedEntities,
   loadBookRelationsMap,
+  reconcileBookSeriesAudibleMissing,
   type SeriesEntryInput,
   splitNames,
   syncBookRelations,
@@ -285,6 +286,9 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       }
 
       cleanupOrphanedEntities(deps.db);
+      for (const updatedId of foundIds) {
+        reconcileBookSeriesAudibleMissing(deps.db, updatedId);
+      }
     });
     tx();
 

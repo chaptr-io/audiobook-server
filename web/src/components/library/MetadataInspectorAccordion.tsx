@@ -87,11 +87,17 @@ export function MetadataInspectorAccordion({
   const [writeSidecarOnFileImport, setWriteSidecarOnFileImport] = useState(true);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const fetchSeqRef = useRef(0);
+  const fetchAbortRef = useRef<AbortController | null>(null);
 
   // Reset to collapsed when navigating to a different book
   useEffect(() => {
     if (prevBookIdRef.current === bookId) return;
     prevBookIdRef.current = bookId;
+    fetchAbortRef.current?.abort();
+    fetchAbortRef.current = null;
+    ++fetchSeqRef.current;
+    setLoading(false);
     setOpen(false);
     setData(null);
     setError(null);
@@ -104,15 +110,23 @@ export function MetadataInspectorAccordion({
 
   const fetchSources = useCallback(
     async (trackId?: string) => {
+      const seq = ++fetchSeqRef.current;
+      fetchAbortRef.current?.abort();
+      const controller = new AbortController();
+      fetchAbortRef.current = controller;
       setLoading(true);
       setError(null);
       try {
-        const res = await api.getMetadataSources(bookId, trackId);
+        const res = await api.getMetadataSources(bookId, trackId, controller.signal);
+        if (seq !== fetchSeqRef.current || controller.signal.aborted) return;
         setData(res);
       } catch (err) {
+        if (seq !== fetchSeqRef.current || controller.signal.aborted) return;
         setError(err instanceof ApiError ? err.message : 'Failed to load metadata sources');
       } finally {
-        setLoading(false);
+        if (seq === fetchSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [bookId]
@@ -122,30 +136,38 @@ export function MetadataInspectorAccordion({
   useEffect(() => {
     if (!open) return;
     void fetchSources(selectedTrackId);
+    return () => {
+      fetchAbortRef.current?.abort();
+    };
   }, [open, selectedTrackId, refreshTrigger, fetchSources]);
 
   const handleConfirmImport = async () => {
     if (!confirmImportSource) return;
+    const targetBookId = bookId;
+    const source = confirmImportSource;
+    const targetTrackId = selectedTrackId;
     setImporting(true);
     setImportError(null);
     try {
-      const source = confirmImportSource;
-      const res = await api.importMetadataSource(bookId, {
+      const res = await api.importMetadataSource(targetBookId, {
         source,
-        trackId:
-          source === 'file' ? (selectedTrackId ?? data?.file.trackId ?? undefined) : undefined,
+        trackId: source === 'file' ? (targetTrackId ?? data?.file.trackId ?? undefined) : undefined,
         importCover,
         writeSidecar: source === 'file' ? writeSidecarOnFileImport : false,
       });
+      if (prevBookIdRef.current !== targetBookId) return;
       setConfirmImportSource(null);
       onImported?.(res.book, res.coverUpdated, { source, sidecarWritten: res.sidecarWritten });
-      await fetchSources(selectedTrackId);
+      await fetchSources(targetTrackId);
     } catch (err) {
+      if (prevBookIdRef.current !== targetBookId) return;
       setImportError(
         err instanceof ApiError ? err.message : 'Failed to overwrite database metadata'
       );
     } finally {
-      setImporting(false);
+      if (prevBookIdRef.current === targetBookId) {
+        setImporting(false);
+      }
     }
   };
 
