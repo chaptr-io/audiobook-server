@@ -231,6 +231,8 @@ class ServerConfigStore(context: Context) {
     var longForwardSec: Int by playerPrefs::longForwardSec
     var smartRewindEnabled: Boolean by playerPrefs::smartRewindEnabled
     var smartRewindMaxSec: Int by playerPrefs::smartRewindMaxSec
+    var autoPlayNextInSeries: Boolean by playerPrefs::autoPlayNextInSeries
+    var autoPlayNextIncludeDecimals: Boolean by playerPrefs::autoPlayNextIncludeDecimals
     var useChapterTrack: Boolean by playerPrefs::useChapterTrack
     var showChapterSkipButtons: Boolean by playerPrefs::showChapterSkipButtons
     var sleepTimerKind: String by playerPrefs::sleepTimerKind

@@ -24,7 +24,12 @@ import {
 } from '../../lib/library-display';
 import type { libraryPaths } from '../../lib/library-routes';
 import { getBookProgressPct, isBookFinished, isBookInProgress } from '../../lib/progress';
-import { getMissingBookUnmonitorKey, type MissingSeriesBookItem } from '../../lib/series-missing';
+import {
+  buildMissingBookDetailHref,
+  buildMissingBookDetailPreview,
+  getMissingBookUnmonitorKey,
+  type MissingSeriesBookItem,
+} from '../../lib/series-missing';
 import { getBookPrimarySeries, type LibrarySort, type SortDirection } from '../../lib/sort';
 import { useLongPress } from '../../lib/useLongPress';
 import type { BookSummary } from '../../types/api';
@@ -351,7 +356,22 @@ function LibraryListMissingBookRow({
   const unmonitorKey = getMissingBookUnmonitorKey(missing, entry.seriesId);
   const isTogglingUnmonitor = togglingKey === unmonitorKey;
   const isRemoving = Boolean(trackedBookId) && removingTrackedBookId === trackedBookId;
-  const internalHref = trackedBookId ? `/tracked-books/${trackedBookId}` : entry.seriesHref;
+  const detailHref = buildMissingBookDetailHref({
+    trackedBookId,
+    asin: missing.asin,
+    seriesId: entry.seriesId,
+    sequence: missing.sequence,
+  });
+  const internalHref = detailHref ?? entry.seriesHref;
+  const linkState =
+    detailHref && !trackedBookId
+      ? {
+          missingPreview: buildMissingBookDetailPreview(missing, {
+            seriesId: entry.seriesId,
+            seriesName: entry.seriesName,
+          }),
+        }
+      : undefined;
 
   const thumbnailContent = missing.coverUrl ? (
     <img
@@ -386,6 +406,7 @@ function LibraryListMissingBookRow({
           {internalHref ? (
             <Link
               to={internalHref}
+              state={linkState}
               aria-label={`Open ${missing.title}`}
               className="relative block h-11 w-11 shrink-0 overflow-hidden rounded border border-dashed border-amber-500/40 bg-stone-950/80 shadow"
             >
@@ -416,6 +437,7 @@ function LibraryListMissingBookRow({
               {internalHref ? (
                 <Link
                   to={internalHref}
+                  state={linkState}
                   className="block min-w-0 truncate text-sm font-medium text-stone-200 hover:text-amber-300"
                 >
                   {missing.title}

@@ -32,6 +32,9 @@ import {
   isNativeAndroid,
   nativeSyncRemoteProgress,
 } from '../lib/native-bridge';
+import { listOfflineBooks } from '../lib/offline-db';
+import { findNextConsecutiveSeriesBook } from '../lib/series-next';
+import { getBookPrimarySeries } from '../lib/sort';
 import { classifyPlaybackError, isBenignPlayRejection } from '../lib/playback-error';
 import {
   type BufferingDelayController,
@@ -1210,6 +1213,74 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     emitPlaybackActivity,
   };
 
+  const handleBookFinished = useCallback(
+    (finishedBook: BookDetail) => {
+      if (isNativeAndroid() || isPreviewOnlyRef.current) return;
+      if (!prefsRef.current.autoPlayNextInSeries) return;
+
+      const includeDecimals = prefsRef.current.autoPlayNextIncludeDecimals;
+      void (async () => {
+        let nextBook: { id: string; isFinished: boolean } | null = null;
+        try {
+          const res = await api.getNextInSeries(finishedBook.id, includeDecimals);
+          if (res.book) {
+            nextBook = { id: res.book.id, isFinished: res.book.isFinished };
+          }
+        } catch {
+          // Offline or unreachable: fall back to locally downloaded books in the same series.
+          try {
+            const primary = getBookPrimarySeries(finishedBook);
+            if (primary) {
+              const offlineBooks = await listOfflineBooks();
+              const targetSeriesName = primary.name?.trim().toLowerCase() ?? null;
+              const candidates = offlineBooks
+                .filter((rec) => Boolean(rec.detail))
+                .map((rec) => {
+                  const b = rec.detail;
+                  const bPrimary = getBookPrimarySeries(b);
+                  const bSeriesName = bPrimary?.name?.trim().toLowerCase() ?? null;
+                  const matchesSeries =
+                    (primary.id && bPrimary?.id && primary.id === bPrimary.id) ||
+                    (targetSeriesName !== null && bSeriesName === targetSeriesName);
+                  return matchesSeries
+                    ? {
+                        id: b.id,
+                        title: b.title,
+                        sequence: bPrimary?.sequence ?? b.seriesIndex ?? null,
+                        isFinished: Boolean(b.progress?.isFinished),
+                      }
+                    : null;
+                })
+                .filter((item): item is NonNullable<typeof item> => item !== null);
+
+              const found = findNextConsecutiveSeriesBook(
+                finishedBook.id,
+                primary.sequence,
+                candidates,
+                { includeDecimals }
+              );
+              if (found) {
+                nextBook = { id: found.id, isFinished: found.isFinished };
+              }
+            }
+          } catch {
+            // Ignore offline fallback errors
+          }
+        }
+
+        if (!nextBook) return;
+        // Guard: only auto-advance if the user hasn't manually switched books in the meantime.
+        if (bookRef.current?.id !== finishedBook.id) return;
+
+        void playBook(nextBook.id, {
+          autoplay: true,
+          ...(nextBook.isFinished ? { positionSec: 0 } : {}),
+        });
+      })();
+    },
+    [playBook]
+  );
+
   useAudioElementEvents({
     audioRef,
     volumeRef,
@@ -1258,6 +1329,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     flushListeningSession,
     loadTrackIntoAudio,
     syncProgressNow,
+    onBookFinished: handleBookFinished,
   });
   // 10-second heartbeat sync while actively playing (progress + listening session)
   useEffect(() => {
@@ -1751,6 +1823,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       longForwardSec: prefs.longForwardSec,
       smartRewindEnabled: prefs.smartRewindEnabled,
       smartRewindMaxSec: prefs.smartRewindMaxSec,
+      autoPlayNextInSeries: prefs.autoPlayNextInSeries,
+      autoPlayNextIncludeDecimals: prefs.autoPlayNextIncludeDecimals,
       shakeToResetSleepTimer: prefs.shakeToResetSleepTimer,
       shakeToResetIntensity: prefs.shakeToResetIntensity,
       shakeToResetWindowSec: prefs.shakeToResetWindowSec,
@@ -1897,6 +1971,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       prefs.rewindSec,
       prefs.smartRewindEnabled,
       prefs.smartRewindMaxSec,
+      prefs.autoPlayNextInSeries,
+      prefs.autoPlayNextIncludeDecimals,
       prefs.autoNormalizeEnabled,
       prefs.drcEnabled,
       autoNormalizeEnabled,

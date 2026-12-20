@@ -1,5 +1,8 @@
 import { lazy, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+const MissingBookDetailPage = lazy(() =>
+  import('../../pages/MissingBookDetailPage').then((m) => ({ default: m.MissingBookDetailPage }))
+);
 import type { usePlayerState } from '../../context/PlayerContext';
 import { WEB_APP_VERSION } from '../../lib/app-version';
 import type { ConvertTarget } from '../../lib/convert-route';
@@ -423,6 +426,50 @@ export function WorkspaceRoutes({
             onEmbedJobUpdate={onEmbedJobUpdate}
             onBookUpdated={onBookUpdated}
             onProgressChanged={onProgressChanged}
+            onEntityUpdated={onEntityUpdated}
+          />
+        }
+      />
+      <Route
+        path="/missing-books/gap/:seriesId/:sequence"
+        element={
+          <MissingBookDetailPage
+            mode="gap"
+            activeLibraryId={activeLibraryId}
+            libraries={libraries}
+            onEntityUpdated={onEntityUpdated}
+          />
+        }
+      />
+      <Route
+        path="/library/:libraryId/missing-books/gap/:seriesId/:sequence"
+        element={
+          <MissingBookDetailPage
+            mode="gap"
+            activeLibraryId={activeLibraryId}
+            libraries={libraries}
+            onEntityUpdated={onEntityUpdated}
+          />
+        }
+      />
+      <Route
+        path="/missing-books/:asin"
+        element={
+          <MissingBookDetailPage
+            mode="audible"
+            activeLibraryId={activeLibraryId}
+            libraries={libraries}
+            onEntityUpdated={onEntityUpdated}
+          />
+        }
+      />
+      <Route
+        path="/library/:libraryId/missing-books/:asin"
+        element={
+          <MissingBookDetailPage
+            mode="audible"
+            activeLibraryId={activeLibraryId}
+            libraries={libraries}
             onEntityUpdated={onEntityUpdated}
           />
         }

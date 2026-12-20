@@ -633,10 +633,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                         setShowSleepMenu(false);
                         setShowDownloadMenu(false);
                       }}
-                      className={`m3-btn-morph flex h-8 w-[3.75rem] items-center justify-center border px-1.5 text-center font-mono text-xs font-medium tabular-nums ${
+                      className={`m3-btn-morph flex h-8 w-[3.75rem] items-center justify-center rounded-full border px-1.5 text-center font-mono text-xs font-medium tabular-nums ${
                         showSpeedMenu || player.playbackRate !== 1
-                          ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300'
-                          : 'rounded-full border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800'
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800'
                       }`}
                       title="Playback speed (0.025x increments)"
                     >
@@ -673,14 +673,14 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       }}
                       title="Sound"
                       aria-label="Sound"
-                      className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
+                      className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
                         showAudioMenu ||
                         player.volumeBoostDb > 0 ||
                         (player.autoNormalizeEnabled && player.autoNormalizeGainDb !== 0) ||
                         player.drcEnabled ||
                         isEqActive(player.eqPreset, player.eqBands)
-                          ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300'
-                          : 'rounded-full border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
                       }`}
                     >
                       <Sliders className="h-3.5 w-3.5" />
@@ -742,13 +742,13 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                             : 'Sleep timer running (resets if paused)'
                           : 'Sleep timer'
                       }
-                      className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
+                      className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
                         showSleepMenu || player.sleepTimer.kind !== 'off'
                           ? player.sleepTimer.kind === 'minutes' &&
                             player.sleepTimer.endsAtMs === null
-                            ? 'rounded-xl theme-accent-2-button opacity-80'
-                            : 'rounded-xl theme-accent-2-button'
-                          : 'rounded-full border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                            ? 'theme-accent-2-button opacity-80'
+                            : 'theme-accent-2-button'
+                          : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                       }`}
                     >
                       <Moon className="h-3.5 w-3.5" />
@@ -798,10 +798,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                         : 'Bookmarks'
                     }
                     aria-label="Open bookmarks"
-                    className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
+                    className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
                       activeModal === 'bookmarks' || player.bookmarks.length > 0
-                        ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
-                        : 'rounded-full border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
+                        : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                     }`}
                   >
                     <BookmarkIcon
@@ -819,10 +819,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       onClick={() => openModal('chapters')}
                       title={`${modalChapterHeading} (${modalChapters.length})`}
                       aria-label={`Open ${modalChapterHeading.toLowerCase()}`}
-                      className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
+                      className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
                         activeModal === 'chapters'
-                          ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300'
-                          : 'rounded-full border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                       }`}
                     >
                       <List className="h-3.5 w-3.5" />
@@ -835,10 +835,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     onClick={() => openModal('file-info')}
                     title="File info"
                     aria-label="Open file info"
-                    className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
+                    className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
                       activeModal === 'file-info'
-                        ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300'
-                        : 'rounded-full border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                        : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                     }`}
                   >
                     <Info className="h-3.5 w-3.5" />
@@ -850,10 +850,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     onClick={() => openModal('settings')}
                     title="Player settings"
                     aria-label="Open player settings"
-                    className={`m3-btn-morph flex h-8 items-center gap-1 border px-2.5 text-xs font-medium ${
+                    className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
                       activeModal === 'settings'
-                        ? 'rounded-xl border-amber-500/40 bg-amber-500/15 text-amber-300'
-                        : 'rounded-full border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                        : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                     }`}
                   >
                     <Settings className="h-3.5 w-3.5" />

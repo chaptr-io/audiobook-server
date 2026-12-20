@@ -29,6 +29,8 @@ internal data class PreferencesPayload(
     val longForwardSec: Int? = null,
     val smartRewindEnabled: Boolean? = null,
     val smartRewindMaxSec: Int? = null,
+    val autoPlayNextInSeries: Boolean? = null,
+    val autoPlayNextIncludeDecimals: Boolean? = null,
     val shakeToResetSleepTimer: Boolean? = null,
     val shakeToResetIntensity: Int? = null,
     val shakeToResetWindowSec: Int? = null,

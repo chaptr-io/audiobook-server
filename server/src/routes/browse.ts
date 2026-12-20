@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
 import { registerAuthorBrowseRoutes } from './browse/authors';
+import { registerMissingBookBrowseRoutes } from './browse/missing-books';
 import { registerNarratorBrowseRoutes } from './browse/narrators';
 import { registerReleaseBrowseRoutes } from './browse/releases';
 import { registerSeriesBrowseRoutes } from './browse/series';
@@ -36,6 +37,8 @@ export function createBrowseRoutes(deps: AppDependencies) {
     '/narrators/:id',
     '/missing-books/unmonitored',
     '/missing-books/unmonitored/:key',
+    '/missing-books/audible/:asin',
+    '/missing-books/gap/:seriesId/:sequence',
     '/tracked-books',
     '/tracked-books/discover',
     '/tracked-books/:id',
@@ -92,6 +95,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
   registerNarratorBrowseRoutes(router, deps);
   registerReleaseBrowseRoutes(router, deps);
   registerTrackedBookBrowseRoutes(router, deps);
+  registerMissingBookBrowseRoutes(router, deps);
 
   return router;
 }

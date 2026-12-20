@@ -91,6 +91,7 @@ export interface UseAudioElementEventsOptions {
     overridePosition?: number;
     requireActiveOrDirty?: boolean;
   }) => Promise<void>;
+  onBookFinished?: (finishedBook: BookDetail) => void;
 }
 
 export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void {
@@ -141,6 +142,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     flushListeningSession,
     loadTrackIntoAudio,
     syncProgressNow,
+    onBookFinished,
   } = opts;
 
   const durationRef = useRef(duration);
@@ -477,6 +479,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
           creditDuration: false,
           overridePosition: audio.duration || durationRef.current,
         });
+        onBookFinished?.(activeBook);
       }
     };
 
@@ -546,6 +549,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     suppressNextPauseHistoryRef,
     suppressNextPlayHistoryRef,
     syncProgressNow,
+    onBookFinished,
     volumeRef,
     timeGateRef,
     timelineRef,

@@ -1515,8 +1515,69 @@ class AudiobookMediaService : MediaLibraryService() {
                 } else {
                     flushProgressAndSession(forceSession = true, clearSession = true)
                 }
+                maybeAutoPlayNextInSeries(book)
             }
             emitSnapshot()
+        }
+
+        private fun maybeAutoPlayNextInSeries(finishedBook: BookDetailDto) {
+            if (!app.serverConfigStore.autoPlayNextInSeries) return
+            if (app.serverConfigStore.sleepTimerKind == "end_of_chapter") return
+            val includeDecimals = app.serverConfigStore.autoPlayNextIncludeDecimals
+            serviceScope.launch {
+                val nextTarget: Pair<String, Boolean>? = try {
+                    val remote = app.apiClient.getNextInSeries(finishedBook.id, includeDecimals).book
+                    remote?.let { it.id to it.isFinished }
+                } catch (_: Throwable) {
+                    // Offline or unreachable: fall back to locally downloaded books in the same primary series.
+                    try {
+                        val primaryRef = finishedBook.seriesList.firstOrNull()
+                        val primarySeriesId = primaryRef?.id
+                        val primarySeriesName = (primaryRef?.name ?: finishedBook.series)?.trim()?.lowercase()
+                        val currentSeq = primaryRef?.sequence ?: finishedBook.seriesIndex
+                        if (primarySeriesId != null || !primarySeriesName.isNullOrBlank()) {
+                            val candidates = app.downloadManager.getSnapshot().items
+                                .filter { it.status == "downloaded" }
+                                .mapNotNull { rec ->
+                                val bSeriesId = rec.seriesId
+                                val bSeriesName = rec.series?.trim()?.lowercase()
+                                val matches = (primarySeriesId != null && bSeriesId == primarySeriesId) ||
+                                    (!primarySeriesName.isNullOrBlank() && bSeriesName == primarySeriesName)
+                                if (matches) {
+                                    SeriesBookCandidate(
+                                        id = rec.bookId,
+                                        title = rec.title,
+                                        sequence = rec.seriesIndex,
+                                        isFinished = false,
+                                    )
+                                } else {
+                                    null
+                                }
+                            }
+                            NextInSeriesResolver.findNextConsecutiveSeriesBook(
+                                currentBookId = finishedBook.id,
+                                currentSequence = currentSeq,
+                                candidates = candidates,
+                                includeDecimals = includeDecimals,
+                            )?.let { it.id to it.isFinished }
+                        } else {
+                            null
+                        }
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+
+                if (nextTarget != null && activeBook?.id == finishedBook.id) {
+                    val (nextBookId, nextIsFinished) = nextTarget
+                    loadAndPlayBook(
+                        bookId = nextBookId,
+                        trackId = null,
+                        positionSec = if (nextIsFinished) 0.0 else null,
+                        autoplay = true,
+                    )
+                }
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {

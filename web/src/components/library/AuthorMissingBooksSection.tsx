@@ -5,6 +5,8 @@ import { formatDuration, formatPublishedDate } from '../../lib/format';
 import type { libraryPaths } from '../../lib/library-routes';
 import {
   type AuthorMissingBookEntry,
+  buildMissingBookDetailHref,
+  buildMissingBookDetailPreview,
   getMissingBookUnmonitorKey,
   type MissingSeriesBookItem,
 } from '../../lib/series-missing';
@@ -287,6 +289,7 @@ export function AuthorMissingBooksSection({
                                 <MissingSeriesBookCard
                                   key={entry.key}
                                   item={entry.missing}
+                                  seriesId={group.seriesId}
                                   seriesName={entry.seriesName ?? undefined}
                                   seriesHref={
                                     group.seriesId ? paths.seriesDetail(group.seriesId) : undefined
@@ -329,6 +332,7 @@ export function AuthorMissingBooksSection({
                   <MissingSeriesBookCard
                     key={entry.key}
                     item={entry.missing}
+                    seriesId={matchedSeriesId}
                     seriesName={entry.seriesName ?? undefined}
                     seriesHref={matchedSeriesId ? paths.seriesDetail(matchedSeriesId) : undefined}
                     isUnmonitored={Boolean(entry.missing.isUnmonitored)}
@@ -407,13 +411,37 @@ export function AuthorMissingBooksSection({
                         const durationLabel = entry.missing.durationSec
                           ? formatDuration(entry.missing.durationSec)
                           : null;
+                        const detailHref = buildMissingBookDetailHref({
+                          trackedBookId: entry.missing.trackedBookId,
+                          asin: entry.missing.asin,
+                          seriesId: group.seriesId,
+                          sequence: entry.missing.sequence,
+                        });
+                        const detailState = detailHref
+                          ? {
+                              missingPreview: buildMissingBookDetailPreview(entry.missing, {
+                                seriesId: group.seriesId,
+                                seriesName: entry.seriesName,
+                              }),
+                            }
+                          : undefined;
                         return (
                           <div
                             key={`mobile-group-item-${entry.key}`}
                             className="py-2.5 pl-9 pr-3.5"
                           >
                             <div className="text-sm font-medium leading-snug text-stone-100">
-                              {entry.missing.title}
+                              {detailHref ? (
+                                <Link
+                                  to={detailHref}
+                                  state={detailState}
+                                  className="hover:text-amber-300"
+                                >
+                                  {entry.missing.title}
+                                </Link>
+                              ) : (
+                                entry.missing.title
+                              )}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-400">
                               {entry.missing.sequence && (
@@ -466,10 +494,28 @@ export function AuthorMissingBooksSection({
               const seriesLabel = entry.seriesName
                 ? `${entry.seriesName}${entry.missing.sequence ? ` #${entry.missing.sequence}` : ''}`
                 : 'Standalone';
+              const detailHref = buildMissingBookDetailHref({
+                trackedBookId: entry.missing.trackedBookId,
+                asin: entry.missing.asin,
+                sequence: entry.missing.sequence,
+              });
+              const detailState = detailHref
+                ? {
+                    missingPreview: buildMissingBookDetailPreview(entry.missing, {
+                      seriesName: entry.seriesName,
+                    }),
+                  }
+                : undefined;
               return (
                 <div key={`mobile-standalone-${entry.key}`} className="px-3.5 py-2.5">
                   <div className="text-sm font-medium leading-snug text-stone-100">
-                    {entry.missing.title}
+                    {detailHref ? (
+                      <Link to={detailHref} state={detailState} className="hover:text-amber-300">
+                        {entry.missing.title}
+                      </Link>
+                    ) : (
+                      entry.missing.title
+                    )}
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-400">
                     <span>{seriesLabel}</span>
@@ -548,13 +594,37 @@ export function AuthorMissingBooksSection({
                           entry.missing.publishedDate,
                           entry.missing.publishedYear
                         );
+                        const detailHref = buildMissingBookDetailHref({
+                          trackedBookId: entry.missing.trackedBookId,
+                          asin: entry.missing.asin,
+                          seriesId: group.seriesId,
+                          sequence: entry.missing.sequence,
+                        });
+                        const detailState = detailHref
+                          ? {
+                              missingPreview: buildMissingBookDetailPreview(entry.missing, {
+                                seriesId: group.seriesId,
+                                seriesName: entry.seriesName,
+                              }),
+                            }
+                          : undefined;
                         return (
                           <tr
                             key={`group-item-${entry.key}`}
                             className="border-b border-stone-800/50 bg-stone-950/30 transition hover:bg-stone-900/50"
                           >
                             <td className="min-w-0 py-2 pl-10 pr-3 text-stone-200">
-                              <div className="min-w-0 truncate">{entry.missing.title}</div>
+                              {detailHref ? (
+                                <Link
+                                  to={detailHref}
+                                  state={detailState}
+                                  className="block min-w-0 truncate hover:text-amber-300"
+                                >
+                                  {entry.missing.title}
+                                </Link>
+                              ) : (
+                                <div className="min-w-0 truncate">{entry.missing.title}</div>
+                              )}
                             </td>
                             <td className="px-3 py-2 text-xs text-stone-400">
                               {entry.missing.sequence ? `#${entry.missing.sequence}` : '—'}
@@ -595,13 +665,35 @@ export function AuthorMissingBooksSection({
                 const seriesLabel = entry.seriesName
                   ? `${entry.seriesName}${entry.missing.sequence ? ` #${entry.missing.sequence}` : ''}`
                   : 'Standalone';
+                const detailHref = buildMissingBookDetailHref({
+                  trackedBookId: entry.missing.trackedBookId,
+                  asin: entry.missing.asin,
+                  sequence: entry.missing.sequence,
+                });
+                const detailState = detailHref
+                  ? {
+                      missingPreview: buildMissingBookDetailPreview(entry.missing, {
+                        seriesName: entry.seriesName,
+                      }),
+                    }
+                  : undefined;
                 return (
                   <tr
                     key={`missing-row-${entry.key}`}
                     className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/60"
                   >
                     <td className="min-w-0 py-2.5 pl-4 pr-3 font-medium text-stone-200">
-                      <div className="truncate">{entry.missing.title}</div>
+                      {detailHref ? (
+                        <Link
+                          to={detailHref}
+                          state={detailState}
+                          className="block truncate hover:text-amber-300"
+                        >
+                          {entry.missing.title}
+                        </Link>
+                      ) : (
+                        <div className="truncate">{entry.missing.title}</div>
+                      )}
                     </td>
                     <td className="truncate px-3 py-2.5 text-xs text-stone-400">{seriesLabel}</td>
                     <td

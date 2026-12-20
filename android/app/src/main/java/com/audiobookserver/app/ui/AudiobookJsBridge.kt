@@ -451,6 +451,8 @@ class AudiobookJsBridge(
                 prefs.longForwardSec?.let { store.longForwardSec = it }
                 prefs.smartRewindEnabled?.let { store.smartRewindEnabled = it }
                 prefs.smartRewindMaxSec?.let { store.smartRewindMaxSec = it }
+                prefs.autoPlayNextInSeries?.let { store.autoPlayNextInSeries = it }
+                prefs.autoPlayNextIncludeDecimals?.let { store.autoPlayNextIncludeDecimals = it }
                 prefs.shakeToResetSleepTimer?.let { store.shakeToResetSleepTimer = it }
                 prefs.shakeToResetIntensity?.let { store.shakeToResetIntensity = ShakeIntensity.normalize(it) }
                 prefs.shakeToResetWindowSec?.let { store.shakeToResetWindowSec = it }

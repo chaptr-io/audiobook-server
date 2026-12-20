@@ -1,0 +1,473 @@
+import { ArrowLeft, BookmarkPlus, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { MissingBookDetailShell } from '../components/book-detail/MissingBookDetailShell';
+import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
+import { useAuth } from '../context/AuthContext';
+import { useDownloads } from '../context/DownloadsContext';
+import { usePlayerState } from '../context/PlayerContext';
+import { ApiError, api } from '../lib/api';
+import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
+import {
+  buildCustomSearchUrl,
+  buildMissingBookExternalLinks,
+  cleanSeriesSearchName,
+  cleanShortBookTitle,
+  readStoredAudibleRegion,
+} from '../lib/external-links';
+import { libraryPaths } from '../lib/library-routes';
+import type { MissingSeriesBookItem } from '../lib/series-missing';
+import type {
+  AudibleRegion,
+  LibrarySummary,
+  MissingBookDetail,
+  MissingBookDetailPreview,
+} from '../types/api';
+
+interface MissingBookDetailPageProps {
+  mode: 'audible' | 'gap';
+  activeLibraryId: string | null;
+  libraries: LibrarySummary[];
+  onEntityUpdated?: () => void;
+}
+
+function getAudibleTld(region: AudibleRegion): string {
+  switch (region) {
+    case 'uk':
+      return 'co.uk';
+    case 'ca':
+      return 'ca';
+    case 'au':
+      return 'com.au';
+    case 'de':
+      return 'de';
+    case 'fr':
+      return 'fr';
+    case 'jp':
+      return 'co.jp';
+    case 'it':
+      return 'it';
+    case 'es':
+      return 'es';
+    case 'in':
+      return 'in';
+    default:
+      return 'com';
+  }
+}
+
+export function MissingBookDetailPage({
+  mode,
+  activeLibraryId,
+  libraries,
+  onEntityUpdated,
+}: MissingBookDetailPageProps) {
+  const {
+    asin,
+    seriesId: gapSeriesId,
+    sequence: gapSequence,
+  } = useParams<{
+    asin?: string;
+    seriesId?: string;
+    sequence?: string;
+  }>();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const downloads = useDownloads();
+  const { customSearchLinks, searchLinksLayout } = usePlayerState();
+  const isAdmin = user?.role === 'admin';
+
+  const querySeriesId = searchParams.get('seriesId');
+  const queryAuthorId = searchParams.get('authorId');
+  const navState = location.state as { missingPreview?: MissingBookDetailPreview } | null;
+  const preview = navState?.missingPreview ?? null;
+
+  const cacheKey =
+    mode === 'audible'
+      ? `missing-audible:${(asin ?? '').trim().toUpperCase()}:${querySeriesId ?? ''}:${queryAuthorId ?? ''}`
+      : `missing-gap:${gapSeriesId ?? ''}:${gapSequence ?? ''}`;
+
+  const [detail, setDetail] = useState<MissingBookDetail | null>(
+    () => getCachedDetail<MissingBookDetail>(cacheKey) ?? null
+  );
+  const [loading, setLoading] = useState(!detail);
+  const [error, setError] = useState<string | null>(null);
+  const [togglingUnmonitor, setTogglingUnmonitor] = useState(false);
+  const [trackingBook, setTrackingBook] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const cached = getCachedDetail<MissingBookDetail>(cacheKey) ?? null;
+    setDetail(cached);
+    setLoading(!cached);
+    setError(null);
+    setActionError(null);
+
+    const controller = new AbortController();
+    let active = true;
+
+    const req =
+      mode === 'audible'
+        ? asin
+          ? api.getMissingAudibleBookDetail(asin, {
+              seriesId: querySeriesId,
+              authorId: queryAuthorId,
+              region: readStoredAudibleRegion(),
+              signal: controller.signal,
+            })
+          : Promise.reject(new Error('Missing ASIN'))
+        : gapSeriesId && gapSequence
+          ? api.getMissingGapBookDetail(gapSeriesId, gapSequence, controller.signal)
+          : Promise.reject(new Error('Missing series gap parameters'));
+
+    req
+      .then((res) => {
+        if (!active) return;
+        if (res.trackedBookId) {
+          void navigate(`/tracked-books/${res.trackedBookId}`, { replace: true });
+          return;
+        }
+        setCachedDetail(cacheKey, res);
+        setDetail(res);
+      })
+      .catch((err) => {
+        if (!active || controller.signal.aborted) return;
+        if (!cached && !preview) {
+          setError(err instanceof ApiError ? err.message : 'Missing book not found');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    asin,
+    cacheKey,
+    gapSequence,
+    gapSeriesId,
+    mode,
+    navigate,
+    preview,
+    queryAuthorId,
+    querySeriesId,
+  ]);
+
+  const effectiveTitle = detail?.title ?? preview?.title ?? '';
+  const effectiveRegion: AudibleRegion = detail?.region ?? readStoredAudibleRegion();
+  const effectiveSeriesName = detail?.series[0]?.name ?? preview?.seriesName ?? null;
+  const effectiveSeriesId = detail?.series[0]?.id ?? preview?.seriesId ?? querySeriesId ?? null;
+  const effectiveSequence = detail?.series[0]?.sequence ?? preview?.sequence ?? gapSequence ?? null;
+  const effectiveAuthors = useMemo(() => {
+    if (detail) return detail.authors;
+    if (!preview?.authorLabel) return [];
+    return preview.authorLabel
+      .split(/,\s*/)
+      .map((name) => name.trim())
+      .filter(Boolean)
+      .map((name) => ({ id: null, name }));
+  }, [detail, preview]);
+
+  const effectiveNarrators = detail?.narrators ?? preview?.narrators ?? [];
+  const effectiveSeries = useMemo(() => {
+    if (detail) return detail.series;
+    if (preview?.seriesName) {
+      return [
+        {
+          id: preview.seriesId ?? querySeriesId ?? null,
+          name: preview.seriesName,
+          sequence: preview.sequence ?? null,
+          libraryId: activeLibraryId,
+        },
+      ];
+    }
+    return [];
+  }, [activeLibraryId, detail, preview, querySeriesId]);
+
+  const effectiveAsin =
+    detail?.asin ?? preview?.asin ?? (mode === 'audible' ? (asin ?? null) : null);
+  const effectiveAudibleUrl =
+    detail?.audibleUrl ??
+    preview?.audibleUrl ??
+    (effectiveAsin
+      ? `https://www.audible.${getAudibleTld(effectiveRegion)}/pd/${encodeURIComponent(effectiveAsin)}`
+      : `https://www.audible.${getAudibleTld(effectiveRegion)}/search?keywords=${encodeURIComponent(effectiveTitle)}`);
+
+  const isUpcoming = detail?.isUpcoming ?? Boolean(preview?.isUpcoming);
+  const isUnmonitored = detail?.isUnmonitored ?? Boolean(preview?.isUnmonitored);
+
+  const missingItemForLinks = useMemo<MissingSeriesBookItem>(() => {
+    const shortTitle = cleanShortBookTitle(effectiveTitle);
+    const cleanedSeries = effectiveSeriesName ? cleanSeriesSearchName(effectiveSeriesName) : '';
+    const primaryAuthor = effectiveAuthors[0]?.name ?? '';
+    return {
+      key: detail?.unmonitorKey ?? `missing-${effectiveAsin ?? effectiveTitle}`,
+      sequence: effectiveSequence,
+      sequenceSort: Number.POSITIVE_INFINITY,
+      title: effectiveTitle,
+      authorLabel: effectiveAuthors.map((a) => a.name).join(', ') || null,
+      narrators: effectiveNarrators,
+      coverUrl: detail?.coverUrl ?? preview?.coverUrl ?? null,
+      publishedDate: detail?.publishedDate ?? preview?.publishedDate ?? null,
+      publishedYear: detail?.publishedYear ?? preview?.publishedYear ?? null,
+      durationSec: detail?.durationSec ?? preview?.durationSec ?? null,
+      rating: detail?.rating ?? preview?.rating ?? null,
+      ratingCount: detail?.ratingCount ?? preview?.ratingCount ?? null,
+      audibleUrl: effectiveAudibleUrl,
+      audibleTld: getAudibleTld(effectiveRegion),
+      customSearchLinks: customSearchLinks.map((custom) => ({
+        id: custom.id,
+        label: custom.label,
+        href: buildCustomSearchUrl(custom.urlTemplate, {
+          title: shortTitle,
+          author: primaryAuthor,
+          series: cleanedSeries,
+          sequence: effectiveSequence ?? '',
+        }),
+      })),
+      source: detail?.source ?? preview?.source ?? (mode === 'gap' ? 'gap' : 'audible'),
+      asin: effectiveAsin,
+      isUpcoming,
+      isUnmonitored,
+    };
+  }, [
+    customSearchLinks,
+    detail,
+    effectiveAsin,
+    effectiveAudibleUrl,
+    effectiveAuthors,
+    effectiveNarrators,
+    effectiveRegion,
+    effectiveSequence,
+    effectiveSeriesName,
+    effectiveTitle,
+    isUnmonitored,
+    isUpcoming,
+    mode,
+    preview,
+  ]);
+
+  const externalLinks = useMemo(
+    () =>
+      buildMissingBookExternalLinks(missingItemForLinks, {
+        region: effectiveRegion,
+        seriesName: effectiveSeriesName,
+        searchLinksLayout,
+      }),
+    [effectiveRegion, effectiveSeriesName, missingItemForLinks, searchLinksLayout]
+  );
+
+  const targetLibraryId = detail?.libraries[0]?.id ?? activeLibraryId;
+  const paths = useMemo(() => libraryPaths(targetLibraryId), [targetLibraryId]);
+
+  const backTo = effectiveSeriesId
+    ? paths.seriesDetail(effectiveSeriesId)
+    : isUpcoming
+      ? `${paths.books}?issue=recent_upcoming`
+      : `${paths.books}?issue=missing_released`;
+  const backLabel = effectiveSeriesId
+    ? `Back to ${effectiveSeriesName ?? 'Series'}`
+    : isUpcoming
+      ? 'Back to Releases'
+      : 'Back to Missing Books';
+
+  const handleToggleUnmonitor = async () => {
+    if (!detail || !isAdmin || togglingUnmonitor || !downloads.isOnline) return;
+    setTogglingUnmonitor(true);
+    setActionError(null);
+    try {
+      if (detail.isUnmonitored) {
+        await api.remonitorMissingBook(detail.unmonitorKey);
+      } else {
+        await api.unmonitorMissingBook({
+          key: detail.unmonitorKey,
+          asin: detail.asin,
+          seriesId: detail.series[0]?.id ?? null,
+          sequence: detail.series[0]?.sequence ?? null,
+          title: detail.title,
+          authorLabel: detail.authors.map((a) => a.name).join(', ') || null,
+          seriesName: detail.series[0]?.name ?? null,
+        });
+      }
+      const next = { ...detail, isUnmonitored: !detail.isUnmonitored };
+      setDetail(next);
+      setCachedDetail(cacheKey, next);
+      onEntityUpdated?.();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Failed to update monitoring status');
+    } finally {
+      setTogglingUnmonitor(false);
+    }
+  };
+
+  const canTrackStandalone = Boolean(
+    isAdmin &&
+    detail &&
+    detail.origin === 'author' &&
+    !detail.trackedBookId &&
+    !detail.ownedBookId &&
+    detail.series.every((s) => !s.id)
+  );
+
+  const handleTrackBook = async () => {
+    if (!detail || !canTrackStandalone || trackingBook || !downloads.isOnline) return;
+    setTrackingBook(true);
+    setActionError(null);
+    try {
+      const res = await api.createTrackedBook({
+        libraryId: activeLibraryId ?? libraries[0]?.id ?? null,
+        title: detail.title,
+        subtitle: detail.subtitle,
+        authors: detail.authors.map((a) => a.name),
+        narrators: detail.narrators,
+        seriesName: detail.series[0]?.name ?? null,
+        seriesSequence: detail.series[0]?.sequence ?? null,
+        description: detail.description,
+        publishedDate: detail.publishedDate,
+        publishedYear: detail.publishedYear,
+        durationSec: detail.durationSec,
+        coverUrl: detail.coverUrl,
+        asin: detail.asin,
+        isbn: detail.isbn,
+        audibleUrl: detail.audibleUrl,
+        region: detail.region,
+        source: 'audible',
+        externalId: detail.asin,
+        rating: detail.rating,
+        ratingCount: detail.ratingCount,
+      });
+      onEntityUpdated?.();
+      void navigate(`/tracked-books/${res.book.id}`, { replace: true });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Failed to track book');
+    } finally {
+      setTrackingBook(false);
+    }
+  };
+
+  if (loading && !detail && !preview) {
+    return <PageLoadingPlaceholder active={true} variant="detail" />;
+  }
+
+  if (error || (!detail && !preview)) {
+    return (
+      <div className="mx-auto max-w-5xl space-y-4">
+        <button
+          type="button"
+          onClick={() => navigate(paths.books)}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-400 hover:text-amber-300"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Back to Library</span>
+        </button>
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5 text-sm text-rose-300">
+          {error ?? 'Missing book not found'}
+        </div>
+      </div>
+    );
+  }
+
+  const coverBadgeLabel = isUnmonitored ? 'Unmonitored' : isUpcoming ? 'Upcoming' : 'Missing';
+  const coverBadgeTone = isUnmonitored ? 'muted' : isUpcoming ? 'accent2' : 'amber';
+  const sourceLabel =
+    (detail?.source ?? preview?.source ?? mode) === 'gap' ? 'Sequence Gap' : 'Audible';
+
+  return (
+    <MissingBookDetailShell
+      backTo={backTo}
+      backLabel={backLabel}
+      topActions={
+        isAdmin && detail ? (
+          <>
+            {canTrackStandalone && (
+              <button
+                type="button"
+                disabled={!downloads.isOnline || trackingBook}
+                onClick={() => void handleTrackBook()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:border-amber-400/70 hover:bg-amber-500/25 disabled:opacity-50"
+              >
+                {trackingBook ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Track Book</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!downloads.isOnline || togglingUnmonitor}
+              onClick={() => void handleToggleUnmonitor()}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                detail.isUnmonitored
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
+                  : 'border-stone-700/80 bg-stone-900/80 text-stone-200 hover:border-amber-500/50 hover:text-amber-200'
+              }`}
+            >
+              {togglingUnmonitor ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : detail.isUnmonitored ? (
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{detail.isUnmonitored ? 'Re-monitor' : 'Unmonitor'}</span>
+            </button>
+          </>
+        ) : undefined
+      }
+      banner={
+        detail?.ownedBookId ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+            <span className="inline-flex items-center gap-2 font-medium">
+              <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+              <span>This audiobook is already in your library.</span>
+            </span>
+            <Link
+              to={`/books/${detail.ownedBookId}`}
+              className="rounded-lg bg-emerald-500/20 px-3 py-1 font-semibold text-emerald-200 transition hover:bg-emerald-500/30"
+            >
+              Open in Library →
+            </Link>
+          </div>
+        ) : undefined
+      }
+      title={effectiveTitle}
+      subtitle={detail?.subtitle ?? null}
+      coverUrl={detail?.coverUrl ?? preview?.coverUrl ?? null}
+      coverBadgeLabel={coverBadgeLabel}
+      coverBadgeTone={coverBadgeTone}
+      coverFallbackLabel={isUpcoming ? 'Upcoming release' : 'Not in library'}
+      isUpcoming={isUpcoming}
+      sourceLabel={sourceLabel}
+      libraryLabels={detail?.libraries.map((l) => l.name) ?? []}
+      authors={effectiveAuthors}
+      narrators={effectiveNarrators}
+      series={effectiveSeries}
+      publishedDate={detail?.publishedDate ?? preview?.publishedDate ?? null}
+      publishedYear={detail?.publishedYear ?? preview?.publishedYear ?? null}
+      durationSec={detail?.durationSec ?? preview?.durationSec ?? null}
+      rating={detail?.rating ?? preview?.rating ?? null}
+      ratingCount={detail?.ratingCount ?? preview?.ratingCount ?? null}
+      asin={effectiveAsin}
+      isbn={detail?.isbn ?? null}
+      externalLinks={externalLinks}
+      description={detail?.description ?? null}
+      descriptionResetKey={cacheKey}
+      descriptionLoading={loading && mode === 'audible'}
+      activeLibraryId={activeLibraryId}
+      isAdmin={isAdmin}
+    >
+      {actionError && (
+        <div className="rounded-xl border border-rose-500/35 bg-rose-950/40 px-4 py-3 text-xs text-rose-200">
+          {actionError}
+        </div>
+      )}
+    </MissingBookDetailShell>
+  );
+}

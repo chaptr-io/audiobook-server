@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.0',
+    date: '2026-12-20',
+    title: 'Auto-Play Next Book in Series',
+    changes: [
+      'Automatically load and play the next consecutive book in the same series when playback finishes, including background/Android Auto and offline downloads (never skipping a missing number).',
+      'Added Series Auto-Play and optional decimal/novella toggles to Android Player Settings.',
+    ],
+  },
+  {
     version: '1.15.26',
     date: '2026-12-19',
     title: 'Rebrand to Advanced Audiobooks',

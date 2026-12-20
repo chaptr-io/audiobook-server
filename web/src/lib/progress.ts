@@ -127,6 +127,10 @@ export function getBookProgressPct(book: BookProgressMetricsLike): number {
   return Math.min(99, Math.max(1, Math.round((posSec / durationSec) * 100)));
 }
 
+export const UP_NEXT_NEARLY_FINISHED_MIN_PCT = 95;
+export const UP_NEXT_NEARLY_FINISHED_MAX_REMAINING_SEC = 15 * 60;
+export const UP_NEXT_NEARLY_FINISHED_HIGH_PCT = 98;
+
 export function getBookProgressMetrics(book: BookProgressMetricsLike) {
   const durationSec = Math.max(0, book.durationSec || 0);
   const isFinished = isBookFinished(book);
@@ -136,6 +140,21 @@ export function getBookProgressMetrics(book: BookProgressMetricsLike) {
   const pct = getBookProgressPct(book);
   const remainingSec = isFinished ? 0 : Math.max(0, durationSec - posSec);
   return { durationSec, posSec, isFinished, isInProgress, pct, remainingSec };
+}
+
+/**
+ * Returns true when an in-progress book is close enough to the end (e.g. credits,
+ * author's notes, or next-book preview) that the next book in its series should
+ * surface in "Up Next" without auto-marking this book as finished.
+ */
+export function isBookNearlyFinished(book: BookProgressMetricsLike): boolean {
+  const { durationSec, isFinished, isInProgress, pct, remainingSec } = getBookProgressMetrics(book);
+  if (isFinished || !isInProgress || durationSec <= 0) return false;
+  if (pct >= UP_NEXT_NEARLY_FINISHED_HIGH_PCT) return true;
+  return (
+    pct >= UP_NEXT_NEARLY_FINISHED_MIN_PCT &&
+    remainingSec <= UP_NEXT_NEARLY_FINISHED_MAX_REMAINING_SEC
+  );
 }
 
 export interface SyncProgressPositionInput {

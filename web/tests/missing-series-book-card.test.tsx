@@ -29,7 +29,7 @@ function extractAnchors(html: string): string[] {
 }
 
 describe('MissingSeriesBookCard navigation links', () => {
-  it('links cover, title, and series subtitle to seriesHref when provided for a series', () => {
+  it('links cover and title to the missing book detail page and keeps series subtitle linking to seriesHref', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <MissingSeriesBookCard
@@ -43,37 +43,46 @@ describe('MissingSeriesBookCard navigation links', () => {
 
     const anchors = extractAnchors(html);
     expect(anchors.length).toBe(3);
-    for (const anchor of anchors) {
-      expect(anchor).toContain('href="/libraries/lib-1/series/series-42"');
-    }
+    expect(anchors[0]).toContain('href="/missing-books/B0TEST1234?seriesId=series-42"');
     expect(anchors[0]).toContain('<img');
+    expect(anchors[1]).toContain('href="/missing-books/B0TEST1234?seriesId=series-42"');
     expect(anchors[1]).toContain('The War of the Progenitors');
+    expect(anchors[2]).toContain('href="/libraries/lib-1/series/series-42"');
     expect(anchors[2]).toContain('The Rise of the Winter Wolf');
   });
 
-  it('links cover and title to author page when seriesHref points to an author', () => {
+  it('links sequence-gap items without an ASIN to the gap detail route', () => {
+    const gapItem: MissingSeriesBookItem = {
+      ...sampleMissing,
+      key: 'missing-gap-4',
+      asin: null,
+      sequence: '4',
+      title: 'Book #4',
+      coverUrl: null,
+      source: 'gap',
+    };
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <MissingSeriesBookCard
-          item={sampleMissing}
-          seriesId={null}
-          seriesHref="/libraries/lib-1/authors/author-7"
+          item={gapItem}
+          seriesId="series-42"
+          seriesName="The Rise of the Winter Wolf"
+          seriesHref="/libraries/lib-1/series/series-42"
         />
       </MemoryRouter>
     );
 
     const anchors = extractAnchors(html);
-    expect(anchors.length).toBe(2);
-    expect(anchors[0]).toContain('href="/libraries/lib-1/authors/author-7"');
-    expect(anchors[0]).toContain('<img');
-    expect(anchors[1]).toContain('href="/libraries/lib-1/authors/author-7"');
-    expect(anchors[1]).toContain('The War of the Progenitors');
+    expect(anchors.length).toBe(3);
+    expect(anchors[0]).toContain('href="/missing-books/gap/series-42/4"');
+    expect(anchors[1]).toContain('href="/missing-books/gap/series-42/4"');
+    expect(anchors[2]).toContain('href="/libraries/lib-1/series/series-42"');
   });
 
-  it('falls back to external Audible link on title and non-navigating cover when seriesHref is omitted', () => {
+  it('falls back to external Audible link on title and non-navigating cover when neither ASIN, gap, nor seriesHref is present', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
-        <MissingSeriesBookCard item={sampleMissing} />
+        <MissingSeriesBookCard item={{ ...sampleMissing, asin: null, sequence: null }} />
       </MemoryRouter>
     );
 

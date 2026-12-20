@@ -853,24 +853,6 @@ export function BookMatchPanel({
             </div>
           </form>
 
-          {splitFilePath && (
-            <div className="flex items-start gap-2 rounded-lg border border-stone-800/90 bg-stone-950/70 px-3 py-2">
-              <FolderOpen
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
-                aria-hidden="true"
-              />
-              <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed">
-                <span className="text-stone-300">{splitFilePath.dir}</span>
-                <span className="font-semibold text-stone-100">{splitFilePath.file}</span>
-              </code>
-              {extraTrackCount > 0 && (
-                <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
-                  +{extraTrackCount} more {extraTrackCount === 1 ? 'file' : 'files'}
-                </span>
-              )}
-            </div>
-          )}
-
           {suggestedQueries.length > 0 && (
             <div className="overflow-hidden rounded-lg border border-stone-800/90 bg-stone-950/70">
               <div className="flex items-center justify-between border-b border-stone-800/70 px-3 py-1.5">
@@ -955,6 +937,24 @@ export function BookMatchPanel({
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {splitFilePath && (
+            <div className="flex items-start gap-2 rounded-lg border border-stone-800/90 bg-stone-950/70 px-3 py-2">
+              <FolderOpen
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                aria-hidden="true"
+              />
+              <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed">
+                <span className="text-stone-300">{splitFilePath.dir}</span>
+                <span className="font-semibold text-stone-100">{splitFilePath.file}</span>
+              </code>
+              {extraTrackCount > 0 && (
+                <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
+                  +{extraTrackCount} more {extraTrackCount === 1 ? 'file' : 'files'}
+                </span>
+              )}
             </div>
           )}
 

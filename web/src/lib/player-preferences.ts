@@ -50,6 +50,8 @@ export interface PlayerPreferencesPatch {
   longForwardSec?: number;
   smartRewindEnabled?: boolean;
   smartRewindMaxSec?: number;
+  autoPlayNextInSeries?: boolean;
+  autoPlayNextIncludeDecimals?: boolean;
   defaultPlaybackRate?: number;
   defaultVolumeBoostDb?: number;
   autoNormalizeEnabled?: boolean;

@@ -276,6 +276,12 @@ export function usePlayerPreferences({
       if (patch.smartRewindEnabled !== undefined) {
         sanitizedPatch.smartRewindEnabled = Boolean(patch.smartRewindEnabled);
       }
+      if (patch.autoPlayNextInSeries !== undefined) {
+        sanitizedPatch.autoPlayNextInSeries = Boolean(patch.autoPlayNextInSeries);
+      }
+      if (patch.autoPlayNextIncludeDecimals !== undefined) {
+        sanitizedPatch.autoPlayNextIncludeDecimals = Boolean(patch.autoPlayNextIncludeDecimals);
+      }
       if (patch.defaultPlaybackRate !== undefined) {
         const rate = Number(patch.defaultPlaybackRate);
         if (Number.isFinite(rate)) {

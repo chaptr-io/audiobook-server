@@ -50,6 +50,8 @@ export interface PlaybackSettingsSectionProps {
   longForwardSec?: number;
   smartRewindEnabled: boolean;
   smartRewindMaxSec: number;
+  autoPlayNextInSeries?: boolean;
+  autoPlayNextIncludeDecimals?: boolean;
   headsetRewindToneEnabled: boolean;
   headsetRewindTonePreset: SingleTonePreset;
   headsetRewindToneLoudness: number | null;
@@ -102,6 +104,8 @@ export function PlaybackSettingsSection({
   longForwardSec = 300,
   smartRewindEnabled,
   smartRewindMaxSec,
+  autoPlayNextInSeries = true,
+  autoPlayNextIncludeDecimals = true,
   headsetRewindToneEnabled,
   headsetRewindTonePreset,
   headsetRewindToneLoudness,
@@ -903,6 +907,58 @@ export function PlaybackSettingsSection({
         </div>
       </SettingsPanel>
 
+      {/* Series Auto-Play */}
+      <SettingsPanel
+        title="Series Auto-Play"
+        summary={
+          autoPlayNextInSeries
+            ? autoPlayNextIncludeDecimals
+              ? 'On · Incl. decimals'
+              : 'On · Integers only'
+            : 'Off'
+        }
+      >
+        <div className="space-y-3 p-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-stone-100">Auto-play next book in series</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+                When a book finishes, automatically load and play the next consecutive book in the
+                same series. Never skips a missing number.
+              </p>
+            </div>
+            <SettingSwitch
+              checked={autoPlayNextInSeries}
+              label="Auto-play next book in series"
+              onToggle={() => onUpdatePreferences({ autoPlayNextInSeries: !autoPlayNextInSeries })}
+            />
+          </div>
+
+          {autoPlayNextInSeries && (
+            <div className="flex items-start justify-between gap-4 border-t border-stone-800/70 pt-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-stone-100">
+                  Include decimal / novella entries
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+                  Play intermediate decimal entries (e.g. 1 → 1.5 → 2). Turn off for strict whole
+                  numbers only (1 → 2).
+                </p>
+              </div>
+              <SettingSwitch
+                checked={autoPlayNextIncludeDecimals}
+                label="Include decimal / novella entries"
+                onToggle={() =>
+                  onUpdatePreferences({
+                    autoPlayNextIncludeDecimals: !autoPlayNextIncludeDecimals,
+                  })
+                }
+              />
+            </div>
+          )}
+        </div>
+      </SettingsPanel>
+
       {/* Headset Controls */}
       <SettingsPanel title="Headset Controls" summary={headsetRewindToneEnabled ? 'On' : 'Off'}>
         <div className="flex items-start justify-between gap-4 p-4">
@@ -1144,6 +1200,8 @@ export function ConnectedPlaybackSettingsSection({ compact = false }: { compact?
       longForwardSec={player.longForwardSec}
       smartRewindEnabled={player.smartRewindEnabled}
       smartRewindMaxSec={player.smartRewindMaxSec}
+      autoPlayNextInSeries={player.autoPlayNextInSeries}
+      autoPlayNextIncludeDecimals={player.autoPlayNextIncludeDecimals}
       headsetRewindToneEnabled={player.headsetRewindToneEnabled}
       headsetRewindTonePreset={player.headsetRewindTonePreset}
       headsetRewindToneLoudness={player.headsetRewindToneLoudness}

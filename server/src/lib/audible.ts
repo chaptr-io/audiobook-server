@@ -565,7 +565,7 @@ export async function fetchJsonWithTimeout<T>(
   }
 }
 
-async function fetchAudnexusByAsin(
+export async function fetchAudnexusByAsin(
   asin: string,
   region: AudibleRegion,
   fetchFn: FetchLike,

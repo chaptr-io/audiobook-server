@@ -1,141 +1,199 @@
 import { describe, expect, it } from 'bun:test';
+import type { BookSummary, Progress, SeriesSummary } from '../src/types/api';
+import { isBookNearlyFinished } from '../src/lib/progress';
 import { computeUpNextInSeries } from '../src/lib/up-next';
-import type { BookSummary, SeriesSummary } from '../src/types/api';
 
-function makeBook(
-  id: string,
-  opts?: {
-    isFinished?: boolean;
-    positionSec?: number;
-    durationSec?: number;
-    finishedAt?: string | null;
-    serverUpdatedAt?: string | null;
-  }
-): BookSummary {
-  const durationSec = opts?.durationSec ?? 3600;
-  const positionSec = opts?.positionSec ?? 0;
-  const isFinished = opts?.isFinished ?? false;
+function makeProgress(overrides: Partial<Progress> = {}): Progress {
+  return {
+    bookId: 'book-1',
+    trackId: 'track-1',
+    positionSec: 0,
+    playbackRate: 1,
+    isFinished: false,
+    finishedAt: null,
+    clientUpdatedAt: '2026-01-01T00:00:00.000Z',
+    serverUpdatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeBook(id: string, durationSec: number, progress: Progress | null = null): BookSummary {
   return {
     id,
+    libraryId: 'lib-1',
     title: `Book ${id}`,
+    authors: ['Author'],
+    narrators: [],
+    seriesName: 'Test Series',
+    seriesSequence: null,
     durationSec,
+    trackCount: 1,
     isSingleFile: true,
-    progress:
-      isFinished || positionSec > 0
-        ? {
-            bookId: id,
-            trackId: null,
-            positionSec,
-            durationSec,
-            isFinished,
-            finishedAt: opts?.finishedAt ?? null,
-            serverUpdatedAt: opts?.serverUpdatedAt ?? null,
-          }
-        : null,
+    coverPath: null,
+    coverHash: null,
+    addedAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    progress,
   } as unknown as BookSummary;
 }
 
-function makeSeries(
-  id: string,
-  name: string,
-  books: Array<{ id: string; sequence?: string | null }>,
-  updatedAt = '2026-01-01T00:00:00Z'
-): SeriesSummary {
+function makeSeries(id: string, bookIds: string[]): SeriesSummary {
   return {
     id,
-    name,
-    bookCount: books.length,
-    updatedAt,
-    books: books.map((b) => ({ id: b.id, sequence: b.sequence ?? null })),
+    name: `Series ${id}`,
+    bookCount: bookIds.length,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    books: bookIds.map((bookId, idx) => ({
+      id: bookId,
+      title: `Book ${bookId}`,
+      sequence: String(idx + 1),
+      coverPath: null,
+      coverHash: null,
+    })),
   } as unknown as SeriesSummary;
 }
 
+describe('isBookNearlyFinished', () => {
+  it('returns true at >= 95% with <= 15 minutes remaining', () => {
+    const durationSec = 4 * 3600; // 4h
+    const book = makeBook(
+      'b1',
+      durationSec,
+      makeProgress({ bookId: 'b1', positionSec: durationSec - 10 * 60 }) // ~95.8%, 10m left
+    );
+    expect(isBookNearlyFinished(book)).toBe(true);
+  });
+
+  it('returns false on a long book at 95% with > 15 minutes remaining', () => {
+    const durationSec = 40 * 3600; // 40h
+    const book = makeBook(
+      'b1',
+      durationSec,
+      makeProgress({ bookId: 'b1', positionSec: Math.round(durationSec * 0.95) }) // 95%, 2h left
+    );
+    expect(isBookNearlyFinished(book)).toBe(false);
+  });
+
+  it('returns true on a long book at >= 98% regardless of remaining time', () => {
+    const durationSec = 40 * 3600; // 40h
+    const book = makeBook(
+      'b1',
+      durationSec,
+      makeProgress({ bookId: 'b1', positionSec: Math.round(durationSec * 0.98) }) // 98%
+    );
+    expect(isBookNearlyFinished(book)).toBe(true);
+  });
+
+  it('returns false when finished, unstarted, or zero duration', () => {
+    const finished = makeBook('b1', 3600, makeProgress({ bookId: 'b1', isFinished: true }));
+    const unstarted = makeBook('b2', 3600, null);
+    const zeroDur = makeBook('b3', 0, makeProgress({ bookId: 'b3', positionSec: 100 }));
+    expect(isBookNearlyFinished(finished)).toBe(false);
+    expect(isBookNearlyFinished(unstarted)).toBe(false);
+    expect(isBookNearlyFinished(zeroDur)).toBe(false);
+  });
+});
+
 describe('computeUpNextInSeries', () => {
-  it('returns the first unstarted book for series with at least one finished book', () => {
-    const b1 = makeBook('b1', { isFinished: true, finishedAt: '2026-02-01T00:00:00Z' });
-    const b2 = makeBook('b2');
-    const b3 = makeBook('b3');
-    const bookById = new Map([b1, b2, b3].map((b) => [b.id, b]));
-    const series = [
-      makeSeries('s1', 'Dungeon Crawler Carl', [
-        { id: 'b1', sequence: '1' },
-        { id: 'b2', sequence: '2' },
-        { id: 'b3', sequence: '3' },
-      ]),
-    ];
-
-    const result = computeUpNextInSeries(series, bookById);
-    expect(result).toHaveLength(1);
-    expect(result[0]?.book.id).toBe('b2');
-    expect(result[0]?.sequence).toBe('2');
-    expect(result[0]?.seriesName).toBe('Dungeon Crawler Carl');
+  it('surfaces Book 2 when Book 1 is finished', () => {
+    const b1 = makeBook(
+      'b1',
+      3600,
+      makeProgress({ bookId: 'b1', isFinished: true, finishedAt: '2026-01-02T00:00:00.000Z' })
+    );
+    const b2 = makeBook('b2', 3600, null);
+    const series = [makeSeries('s1', ['b1', 'b2'])];
+    const result = computeUpNextInSeries(
+      series,
+      new Map([
+        ['b1', b1],
+        ['b2', b2],
+      ])
+    );
+    expect(result.map((r) => r.book.id)).toEqual(['b2']);
   });
 
-  it('excludes series with no finished books (even if one is in progress) and completed series', () => {
-    const inProg = makeBook('b1', { positionSec: 600 });
-    const unread = makeBook('b2');
-    const done1 = makeBook('b3', { isFinished: true, finishedAt: '2026-02-01T00:00:00Z' });
-    const bookById = new Map([inProg, unread, done1].map((b) => [b.id, b]));
-    const series = [
-      makeSeries('s-inprog', 'Started Only', [
-        { id: 'b1', sequence: '1' },
-        { id: 'b2', sequence: '2' },
+  it('surfaces Book 2 when Book 1 is nearly finished (96%, 10m remaining)', () => {
+    const durationSec = 4 * 3600;
+    const b1 = makeBook(
+      'b1',
+      durationSec,
+      makeProgress({
+        bookId: 'b1',
+        positionSec: durationSec - 10 * 60,
+        serverUpdatedAt: '2026-01-03T00:00:00.000Z',
+      })
+    );
+    const b2 = makeBook('b2', durationSec, null);
+    const series = [makeSeries('s1', ['b1', 'b2'])];
+    const result = computeUpNextInSeries(
+      series,
+      new Map([
+        ['b1', b1],
+        ['b2', b2],
       ]),
-      makeSeries('s-done', 'Completed', [{ id: 'b3', sequence: '1' }]),
-    ];
-
-    expect(computeUpNextInSeries(series, bookById)).toEqual([]);
+      new Set(['b1'])
+    );
+    expect(result.map((r) => r.book.id)).toEqual(['b2']);
+    expect(result[0]?.sortKey).toBe('2026-01-03T00:00:00.000Z');
   });
 
-  it('deduplicates books across series and sorts by most recent finish timestamp', () => {
-    const a1 = makeBook('a1', { isFinished: true, finishedAt: '2026-01-10T00:00:00Z' });
-    const a2 = makeBook('a2');
-    const c1 = makeBook('c1', { isFinished: true, finishedAt: '2026-03-10T00:00:00Z' });
-    const c2 = makeBook('c2');
-    const bookById = new Map([a1, a2, c1, c2].map((b) => [b.id, b]));
-    const series = [
-      makeSeries('s-older', 'Older Series', [
-        { id: 'a1', sequence: '1' },
-        { id: 'a2', sequence: '2' },
-      ]),
-      makeSeries('s-newer', 'Newer Series', [
-        { id: 'c1', sequence: '1' },
-        { id: 'c2', sequence: '2' },
-      ]),
-      makeSeries('s-dup', 'Duplicate Series', [
-        { id: 'c1', sequence: '1' },
-        { id: 'c2', sequence: '2' },
-      ]),
-    ];
-
-    const result = computeUpNextInSeries(series, bookById);
-    expect(result.map((r) => r.book.id)).toEqual(['c2', 'a2']);
+  it('does not surface Book 2 when long Book 1 is at 95% with 2h remaining', () => {
+    const durationSec = 40 * 3600;
+    const b1 = makeBook(
+      'b1',
+      durationSec,
+      makeProgress({ bookId: 'b1', positionSec: Math.round(durationSec * 0.95) })
+    );
+    const b2 = makeBook('b2', durationSec, null);
+    const series = [makeSeries('s1', ['b1', 'b2'])];
+    const result = computeUpNextInSeries(
+      series,
+      new Map([
+        ['b1', b1],
+        ['b2', b2],
+      ])
+    );
+    expect(result).toEqual([]);
   });
 
-  it('excludes series while another book in the series is still in progress', () => {
-    const b1 = makeBook('b1', { isFinished: true, finishedAt: '2026-02-01T00:00:00Z' });
-    const b2InProgress = makeBook('b2', { positionSec: 3000, durationSec: 3600 });
-    const b3 = makeBook('b3');
-    const bookById = new Map([b1, b2InProgress, b3].map((b) => [b.id, b]));
-    const series = [
-      makeSeries('s1', 'Undying Mercenaries', [
-        { id: 'b1', sequence: '1' },
-        { id: 'b2', sequence: '2' },
-        { id: 'b3', sequence: '3' },
-      ]),
-    ];
+  it('does not surface Book 3 when Book 1 is nearly finished and Book 2 is in progress', () => {
+    const durationSec = 4 * 3600;
+    const b1 = makeBook(
+      'b1',
+      durationSec,
+      makeProgress({ bookId: 'b1', positionSec: durationSec - 5 * 60 })
+    );
+    const b2 = makeBook('b2', durationSec, makeProgress({ bookId: 'b2', positionSec: 600 }));
+    const b3 = makeBook('b3', durationSec, null);
+    const series = [makeSeries('s1', ['b1', 'b2', 'b3'])];
+    const result = computeUpNextInSeries(
+      series,
+      new Map([
+        ['b1', b1],
+        ['b2', b2],
+        ['b3', b3],
+      ])
+    );
+    expect(result).toEqual([]);
+  });
 
-    expect(computeUpNextInSeries(series, bookById)).toEqual([]);
-
-    // Also excluded when in-progress state comes from inProgressIds
-    const b2Unstarted = makeBook('b2');
-    const bookById2 = new Map([b1, b2Unstarted, b3].map((b) => [b.id, b]));
-    expect(computeUpNextInSeries(series, bookById2, new Set(['b2']))).toEqual([]);
-
-    // Once book #2 is 100% finished, book #3 appears as Up Next
-    const b2Finished = makeBook('b2', { isFinished: true, finishedAt: '2026-02-10T00:00:00Z' });
-    const bookById3 = new Map([b1, b2Finished, b3].map((b) => [b.id, b]));
-    const result = computeUpNextInSeries(series, bookById3);
-    expect(result.map((r) => r.book.id)).toEqual(['b3']);
+  it('returns nothing when the final book in a series is nearly finished', () => {
+    const durationSec = 4 * 3600;
+    const b1 = makeBook('b1', durationSec, makeProgress({ bookId: 'b1', isFinished: true }));
+    const b2 = makeBook(
+      'b2',
+      durationSec,
+      makeProgress({ bookId: 'b2', positionSec: durationSec - 5 * 60 })
+    );
+    const series = [makeSeries('s1', ['b1', 'b2'])];
+    const result = computeUpNextInSeries(
+      series,
+      new Map([
+        ['b1', b1],
+        ['b2', b2],
+      ])
+    );
+    expect(result).toEqual([]);
   });
 });

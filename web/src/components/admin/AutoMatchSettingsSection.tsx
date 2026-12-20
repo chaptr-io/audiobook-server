@@ -38,7 +38,7 @@ const DEFAULT_STATE: AutoMatchSettingsState = {
   ],
   enrichAudibleWithAudnexus: true,
   minConfidence: 60,
-  confidentMatchThreshold: 75,
+  confidentMatchThreshold: 85,
 };
 
 const PROVIDER_META: Record<AutoMatchProviderId, { label: string; hint: string; details: string }> =
@@ -360,8 +360,8 @@ export function AutoMatchSettingsSection({
                 Enrich Audible matches with Audnexus
               </div>
               <p className="text-xs text-stone-400">
-                Fetch extended genres, narrators, and descriptions from Audnexus after matching on
-                Audible. Disable for faster large batch runs.
+                Fetch extended genres, narrators, and descriptions from Audnexus after Quick Match
+                (Auto) matches on Audible. Disable for faster large batch runs.
               </p>
             </div>
             <button
@@ -395,11 +395,13 @@ export function AutoMatchSettingsSection({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <label htmlFor={minConfidenceId} className="text-sm font-medium text-stone-200">
-                  Minimum confidence threshold
+                  Quick Match acceptance floor
                 </label>
                 <p className="text-xs text-stone-400">
-                  Skip automatic matches below this confidence score (default 60%). Exact ASIN
-                  matches are always accepted.
+                  Skips Quick Match results below this score (default 60%), except exact ASIN
+                  matches. Quick Match continues searching your enabled providers in order until it
+                  finds a match at or above the confident threshold, falling back to the
+                  highest-scoring match above this floor. Does not filter Manual Match results.
                 </p>
               </div>
               <div className="flex w-full items-center gap-3 sm:w-auto">
@@ -408,8 +410,8 @@ export function AutoMatchSettingsSection({
                   min={40}
                   max={95}
                   step={5}
-                  lockLabel="Minimum confidence threshold"
-                  aria-label="Minimum confidence threshold slider"
+                  lockLabel="Quick Match acceptance floor"
+                  aria-label="Quick Match acceptance floor slider"
                   disabled={loading || saving}
                   value={state.minConfidence}
                   onChange={(e) => {
@@ -458,9 +460,10 @@ export function AutoMatchSettingsSection({
                   Confident match threshold
                 </label>
                 <p className="text-xs text-stone-400">
-                  Stop searching additional providers immediately once a match reaches this score
-                  (default 75%). Lower matches down to the minimum threshold are still kept if no
-                  better match is found.
+                  Stop checking remaining providers once a match reaches this score (default 85%),
+                  for both Quick Match and Manual Match. If all Quick Match results fall between the
+                  acceptance floor and confident threshold, every enabled provider is checked and
+                  the highest-scoring match is applied.
                 </p>
               </div>
               <div className="flex w-full items-center gap-3 sm:w-auto">
@@ -508,6 +511,60 @@ export function AutoMatchSettingsSection({
               </div>
             </div>
           </div>
+
+          <details className="border-t border-stone-800/70 pt-3.5 text-xs text-stone-400">
+            <summary className="cursor-pointer select-none font-medium text-stone-300 transition hover:text-stone-100">
+              How match confidence is calculated
+            </summary>
+            <div className="mt-3 space-y-2 leading-relaxed">
+              <p>
+                <span className="font-medium text-stone-200">Exact ASIN match:</span> Immediately
+                scores <span className="text-stone-200">100%</span> if the candidate&apos;s ASIN
+                matches the book&apos;s metadata or folder/filename.
+              </p>
+              <p>
+                <span className="font-medium text-stone-200">Weighted signals:</span> Only fields
+                present on both your book and the candidate are averaged (missing fields do not
+                penalize the score):
+              </p>
+              <ul className="list-disc space-y-0.5 pl-4">
+                <li>
+                  <span className="text-stone-200">Title (40%)</span> — compares title, subtitle,
+                  filename, and folder cues; below 45% similarity is disqualified.
+                </li>
+                <li>
+                  <span className="text-stone-200">Duration (25%)</span> — stepped by closeness:
+                  &le; 1.5 min (100%), &le; 5 min or 1% (92%), &le; 15 min or 3% (75%), &le; 8%
+                  (50%), &le; 20% (20%), &gt; 20% (0%). Ignored if missing or under 1 min.
+                </li>
+                <li>
+                  <span className="text-stone-200">Author (12%–20%)</span> — 20% from metadata, 18%
+                  from filename, 12% from folder name.
+                </li>
+                <li>
+                  <span className="text-stone-200">Narrator (10%)</span> &amp;{' '}
+                  <span className="text-stone-200">Series name (5%)</span>.
+                </li>
+              </ul>
+              <p>
+                <span className="font-medium text-stone-200">Bonuses &amp; penalties:</span> Same
+                book number adds <span className="text-emerald-400">+12%</span>; conflicting book
+                number subtracts <span className="text-red-400">−40%</span> (capped at 50% max);
+                omnibus vs. single-book mismatch subtracts{' '}
+                <span className="text-red-400">−30%</span>. Final score is clamped to 0%–100%.
+              </p>
+              <p>
+                <span className="font-medium text-stone-200">Typical score ranges:</span>{' '}
+                <span className="text-stone-200">95%–100%</span> for clean title, author, and
+                duration matches (or a book # bonus);{' '}
+                <span className="text-stone-200">83%–92%</span> for a correct match with a minor
+                narrator, subtitle, or 5–15 min duration difference;{' '}
+                <span className="text-stone-200">70%–82%</span> for partial title/author matches or
+                larger duration gaps. Around <span className="text-stone-200">85%</span> is a good
+                strict confident threshold without triggering unnecessary fallback searches.
+              </p>
+            </div>
+          </details>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

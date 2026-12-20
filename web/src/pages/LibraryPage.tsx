@@ -65,7 +65,12 @@ import {
   saveReleaseViewSettings,
   type UpcomingReleaseWindowDays,
 } from '../lib/release-window';
-import { type AuthorMissingBookEntry, getMissingBookUnmonitorKey } from '../lib/series-missing';
+import {
+  type AuthorMissingBookEntry,
+  buildMissingBookDetailHref,
+  buildMissingBookDetailPreview,
+  getMissingBookUnmonitorKey,
+} from '../lib/series-missing';
 import {
   compareSeriesSequence,
   getAlphabetBucket,
@@ -1378,8 +1383,10 @@ export function LibraryPage({
                       bookHref={
                         entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
                       }
+                      seriesId={entry.seriesId}
                       seriesName={entry.seriesName ?? undefined}
                       seriesHref={entry.seriesHref ?? undefined}
+                      libraryId={libraryId}
                       trackedBookId={entry.trackedBookId ?? null}
                       removingTrackedBook={
                         Boolean(entry.trackedBookId) &&
@@ -1403,8 +1410,10 @@ export function LibraryPage({
                       bookHref={
                         entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
                       }
+                      seriesId={entry.seriesId}
                       seriesName={entry.seriesName ?? undefined}
                       seriesHref={entry.seriesHref ?? undefined}
+                      libraryId={libraryId}
                       trackedBookId={entry.trackedBookId ?? null}
                       removingTrackedBook={
                         Boolean(entry.trackedBookId) &&
@@ -1495,6 +1504,22 @@ export function LibraryPage({
               <tbody>
                 {filteredMissingBooks.map((entry) => {
                   const { missing } = entry;
+                  const detailHref = buildMissingBookDetailHref({
+                    trackedBookId: entry.trackedBookId,
+                    asin: missing.asin,
+                    seriesId: entry.seriesId,
+                    sequence: missing.sequence,
+                    libraryId,
+                  });
+                  const detailState =
+                    detailHref && !entry.trackedBookId
+                      ? {
+                          missingPreview: buildMissingBookDetailPreview(missing, {
+                            seriesId: entry.seriesId,
+                            seriesName: entry.seriesName,
+                          }),
+                        }
+                      : undefined;
                   return (
                     <tr
                       key={entry.key}
@@ -1502,25 +1527,49 @@ export function LibraryPage({
                     >
                       <td className="py-2.5 pl-4 pr-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-950/80">
-                            {missing.coverUrl ? (
-                              <img
-                                src={missing.coverUrl}
-                                alt={missing.title}
-                                loading="lazy"
-                                decoding="async"
-                                className="h-full w-full object-cover opacity-70 saturate-50"
-                              />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center text-amber-400/75">
-                                <BookDashed className="h-4 w-4" />
-                              </div>
-                            )}
-                          </div>
+                          {detailHref ? (
+                            <Link
+                              to={detailHref}
+                              state={detailState}
+                              aria-label={`Open ${missing.title}`}
+                              className="relative block h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-950/80"
+                            >
+                              {missing.coverUrl ? (
+                                <img
+                                  src={missing.coverUrl}
+                                  alt={missing.title}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="h-full w-full object-cover opacity-70 saturate-50"
+                                />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center text-amber-400/75">
+                                  <BookDashed className="h-4 w-4" />
+                                </div>
+                              )}
+                            </Link>
+                          ) : (
+                            <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-950/80">
+                              {missing.coverUrl ? (
+                                <img
+                                  src={missing.coverUrl}
+                                  alt={missing.title}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="h-full w-full object-cover opacity-70 saturate-50"
+                                />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center text-amber-400/75">
+                                  <BookDashed className="h-4 w-4" />
+                                </div>
+                              )}
+                            </div>
+                          )}
                           <div className="min-w-0 flex-1">
-                            {entry.trackedBookId ? (
+                            {detailHref ? (
                               <Link
-                                to={`/tracked-books/${entry.trackedBookId}`}
+                                to={detailHref}
+                                state={detailState}
                                 className="line-clamp-1 text-sm font-medium text-stone-100 hover:text-amber-300"
                               >
                                 {missing.title}

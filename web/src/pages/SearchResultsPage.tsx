@@ -502,6 +502,8 @@ export function SearchResultsPage({
                       bookHref={
                         entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
                       }
+                      seriesId={entry.seriesId}
+                      authorId={entry.authorId}
                       trackedBookId={entry.trackedBookId ?? null}
                       onRemoveTrackedBook={
                         isAdmin && onRemoveTrackedBook && entry.trackedBookId
@@ -567,6 +569,8 @@ export function SearchResultsPage({
                       bookHref={
                         entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
                       }
+                      seriesId={entry.seriesId}
+                      authorId={entry.authorId}
                       trackedBookId={entry.trackedBookId ?? null}
                       onRemoveTrackedBook={
                         isAdmin && onRemoveTrackedBook && entry.trackedBookId

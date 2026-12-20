@@ -139,6 +139,8 @@ export interface PlayerPreferencesPayload {
   longForwardSec?: number;
   smartRewindEnabled: boolean;
   smartRewindMaxSec: number;
+  autoPlayNextInSeries?: boolean;
+  autoPlayNextIncludeDecimals?: boolean;
   shakeToResetSleepTimer: boolean;
   shakeToResetIntensity: number;
   pageTransitionMs: number;

@@ -4,6 +4,7 @@ import type {
   AudibleRegion,
   BookSummary,
   CustomSearchLink,
+  MissingBookDetailPreview,
   SeriesSummary,
   TrackedBookSummary,
 } from '../types/api';
@@ -55,6 +56,63 @@ export function getMissingBookUnmonitorKey(
   if (item.asin) return `asin:${item.asin}`;
   if (seriesId && item.sequence) return `series-gap:${seriesId}:${item.sequence}`;
   return item.key;
+}
+
+export function buildMissingBookDetailHref(params: {
+  trackedBookId?: string | null;
+  asin?: string | null;
+  seriesId?: string | null;
+  authorId?: string | null;
+  sequence?: string | null;
+  libraryId?: string | null;
+}): string | undefined {
+  const trackedId = params.trackedBookId?.trim();
+  if (trackedId) {
+    return `/tracked-books/${encodeURIComponent(trackedId)}`;
+  }
+
+  const basePrefix = params.libraryId ? `/library/${encodeURIComponent(params.libraryId)}` : '';
+  const asin = params.asin?.trim().toUpperCase();
+  if (asin) {
+    const qs = new URLSearchParams();
+    if (params.seriesId) qs.set('seriesId', params.seriesId);
+    if (params.authorId) qs.set('authorId', params.authorId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return `${basePrefix}/missing-books/${encodeURIComponent(asin)}${suffix}`;
+  }
+
+  const seriesId = params.seriesId?.trim();
+  const sequence = params.sequence?.trim();
+  if (seriesId && sequence) {
+    return `${basePrefix}/missing-books/gap/${encodeURIComponent(seriesId)}/${encodeURIComponent(sequence)}`;
+  }
+
+  return undefined;
+}
+
+export function buildMissingBookDetailPreview(
+  item: MissingSeriesBookItem,
+  context?: { seriesId?: string | null; seriesName?: string | null }
+): MissingBookDetailPreview {
+  return {
+    title: item.title,
+    authorLabel: item.authorLabel,
+    narrators: item.narrators,
+    coverUrl: item.coverUrl,
+    publishedDate: item.publishedDate,
+    publishedYear: item.publishedYear,
+    durationSec: item.durationSec,
+    rating: item.rating ?? null,
+    ratingCount: item.ratingCount ?? null,
+    asin: item.asin,
+    audibleUrl: item.audibleUrl,
+    sequence: item.sequence,
+    seriesId: context?.seriesId ?? null,
+    seriesName: context?.seriesName ?? null,
+    source: item.source,
+    isUpcoming: item.isUpcoming,
+    isUnmonitored: item.isUnmonitored,
+  };
 }
 
 export function isUpcomingRelease(

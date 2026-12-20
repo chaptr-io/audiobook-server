@@ -538,6 +538,8 @@ export const PlayerPreferencesSchema = z
     longForwardSec: z.number().int().min(1).max(3600),
     smartRewindEnabled: z.boolean(),
     smartRewindMaxSec: z.number().int().min(5).max(120),
+    autoPlayNextInSeries: z.boolean(),
+    autoPlayNextIncludeDecimals: z.boolean(),
     shakeToResetSleepTimer: z.boolean(),
     shakeToResetIntensity: ShakeIntensitySchema,
     shakeToResetWindowSec: ShakeResetWindowSecSchema,

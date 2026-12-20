@@ -654,6 +654,12 @@ export const userPreferences = sqliteTable('user_preferences', {
   longForwardSec: integer('long_forward_sec').notNull().default(300),
   smartRewindEnabled: integer('smart_rewind_enabled', { mode: 'boolean' }).notNull().default(false),
   smartRewindMaxSec: integer('smart_rewind_max_sec').notNull().default(30),
+  autoPlayNextInSeries: integer('auto_play_next_in_series', { mode: 'boolean' })
+    .notNull()
+    .default(true),
+  autoPlayNextIncludeDecimals: integer('auto_play_next_include_decimals', { mode: 'boolean' })
+    .notNull()
+    .default(true),
   shakeToResetSleepTimer: integer('shake_to_reset_sleep_timer', { mode: 'boolean' })
     .notNull()
     .default(false),

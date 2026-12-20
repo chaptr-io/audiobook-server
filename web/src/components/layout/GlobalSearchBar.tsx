@@ -27,6 +27,7 @@ import {
   searchLibraryEntities,
 } from '../../lib/global-search';
 import { libraryPaths } from '../../lib/library-routes';
+import { buildMissingBookDetailHref } from '../../lib/series-missing';
 import { loadAddSeriesPage, loadSearchResultsPage } from '../../lib/route-preload';
 import { buildLibraryNameMap } from '../../lib/useAllLibrariesSearchData';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
@@ -323,12 +324,26 @@ export function GlobalSearchBar({
 
   const resolveMissingEntryHref = useCallback(
     (entry: GlobalSearchMissingBook): string => {
-      if (entry.trackedBookId) return `/tracked-books/${entry.trackedBookId}`;
+      const detailHref = buildMissingBookDetailHref({
+        trackedBookId: entry.trackedBookId,
+        asin: entry.item.asin,
+        seriesId: entry.seriesId,
+        authorId: entry.authorId,
+        sequence: entry.item.sequence,
+        libraryId: isSearchingAllLibraries ? null : activeLibraryId,
+      });
+      if (detailHref) return detailHref;
       if (entry.seriesId) return resolveSeriesHref(entry.seriesId);
       if (entry.authorId) return resolveAuthorHref(entry.authorId);
       return searchResultsUrl;
     },
-    [resolveAuthorHref, resolveSeriesHref, searchResultsUrl]
+    [
+      activeLibraryId,
+      isSearchingAllLibraries,
+      resolveAuthorHref,
+      resolveSeriesHref,
+      searchResultsUrl,
+    ]
   );
 
   // Flattened list for keyboard navigation

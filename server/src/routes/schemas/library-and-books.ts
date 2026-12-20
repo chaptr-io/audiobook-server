@@ -322,6 +322,62 @@ export const TrackedBookSummarySchema = z
   })
   .openapi('TrackedBookSummary');
 
+export const MissingBookDetailSeriesRefSchema = z
+  .object({
+    id: z.string().uuid().nullable(),
+    name: z.string(),
+    sequence: z.string().nullable(),
+    libraryId: z.string().uuid().nullable(),
+  })
+  .openapi('MissingBookDetailSeriesRef');
+
+export const MissingBookDetailAuthorRefSchema = z
+  .object({
+    id: z.string().uuid().nullable(),
+    name: z.string(),
+  })
+  .openapi('MissingBookDetailAuthorRef');
+
+export const MissingBookDetailLibraryRefSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: z.string(),
+  })
+  .openapi('MissingBookDetailLibraryRef');
+
+export const MissingBookDetailResponseSchema = z
+  .object({
+    kind: z.enum(['audible', 'gap']),
+    asin: z.string().nullable(),
+    isbn: z.string().nullable(),
+    title: z.string(),
+    subtitle: z.string().nullable(),
+    authors: z.array(MissingBookDetailAuthorRefSchema),
+    narrators: z.array(z.string()),
+    series: z.array(MissingBookDetailSeriesRefSchema),
+    libraries: z.array(MissingBookDetailLibraryRefSchema),
+    description: z.string().nullable(),
+    publisher: z.string().nullable(),
+    language: z.string().nullable(),
+    genres: z.array(z.string()),
+    publishedDate: z.string().nullable(),
+    publishedYear: z.number().int().nullable(),
+    durationSec: z.number().nonnegative().nullable(),
+    coverUrl: z.string().nullable(),
+    rating: z.number().min(0).max(5).nullable(),
+    ratingCount: z.number().int().nonnegative().nullable(),
+    region: AudibleRegionSchema,
+    audibleUrl: z.string(),
+    source: z.enum(['audible', 'gap']),
+    origin: z.enum(['series', 'author', 'both', 'gap']),
+    isUpcoming: z.boolean(),
+    isUnmonitored: z.boolean(),
+    unmonitorKey: z.string(),
+    trackedBookId: z.string().uuid().nullable(),
+    ownedBookId: z.string().uuid().nullable(),
+  })
+  .openapi('MissingBookDetailResponse');
+
 export const SeriesDetailSchema = z
   .object({
     id: z.string().uuid(),

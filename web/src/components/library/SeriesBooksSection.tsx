@@ -4,6 +4,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
 import { formatSeriesBookRef } from '../../lib/series-metadata';
 import {
+  buildMissingBookDetailHref,
+  buildMissingBookDetailPreview,
   getMissingBookUnmonitorKey,
   type MissingSeriesBookItem,
   type SeriesGridItem,
@@ -151,6 +153,8 @@ export function SeriesBooksSection({
                         <MissingSeriesBookCard
                           key={item.key}
                           item={item.missing}
+                          seriesId={seriesId}
+                          seriesName={seriesName}
                           bookHref={trackedBookId ? `/tracked-books/${trackedBookId}` : undefined}
                           trackedBookId={trackedBookId}
                           onRemoveTrackedBook={
@@ -211,25 +215,41 @@ export function SeriesBooksSection({
                     item.missing.publishedYear
                   );
                   const trackedBookId = item.missing.trackedBookId ?? null;
+                  const detailHref = buildMissingBookDetailHref({
+                    trackedBookId,
+                    asin: item.missing.asin,
+                    seriesId,
+                    sequence: item.missing.sequence,
+                  });
+                  const linkState =
+                    detailHref && !trackedBookId
+                      ? {
+                          missingPreview: buildMissingBookDetailPreview(item.missing, {
+                            seriesId,
+                            seriesName,
+                          }),
+                        }
+                      : undefined;
                   return (
                     <tr
                       key={item.key}
                       onClick={
-                        trackedBookId
-                          ? () => navigate(`/tracked-books/${trackedBookId}`)
+                        detailHref
+                          ? () => navigate(detailHref, linkState ? { state: linkState } : undefined)
                           : undefined
                       }
                       className={`border-b border-stone-800/60 bg-stone-950/30 last:border-b-0 ${
-                        trackedBookId ? 'cursor-pointer transition hover:bg-stone-900/70' : ''
+                        detailHref ? 'cursor-pointer transition hover:bg-stone-900/70' : ''
                       }`}
                     >
                       <td className="py-2.5 pl-4 pr-2 font-mono text-xs text-amber-300/80">
                         {item.missing.sequence ? `#${item.missing.sequence}` : '—'}
                       </td>
                       <td className="min-w-0 px-3 py-2.5">
-                        {trackedBookId ? (
+                        {detailHref ? (
                           <Link
-                            to={`/tracked-books/${trackedBookId}`}
+                            to={detailHref}
+                            state={linkState}
                             onClick={(e) => e.stopPropagation()}
                             className="block min-w-0 truncate text-sm font-medium text-stone-200 hover:text-amber-300"
                           >

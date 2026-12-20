@@ -447,6 +447,9 @@ class ApiClient(
     suspend fun getSeries(seriesId: String): SeriesDetailDto =
         getJson("/api/series/$seriesId")
 
+    suspend fun getNextInSeries(bookId: String, includeDecimals: Boolean = true): NextInSeriesResponse =
+        getJson("/api/books/$bookId/next-in-series?includeDecimals=${if (includeDecimals) "true" else "false"}")
+
     suspend fun listAuthors(): List<AuthorSummaryDto> =
         getJson<AuthorsListResponse>("/api/authors").items
 

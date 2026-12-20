@@ -37,8 +37,8 @@ function formatClockLabel(seconds: number): string {
 const CreateBookmarkBodySchema = z
   .object({
     trackId: z.string().uuid().nullable().optional(),
-    positionSec: z.number().min(0).optional(),
-    timeSec: z.number().min(0).optional(),
+    positionSec: z.number().min(0).nullable().optional(),
+    timeSec: z.number().min(0).nullable().optional(),
     title: z.string().trim().max(250).nullable().optional(),
   })
   .openapi('CreateBookmarkRequest');
@@ -287,7 +287,7 @@ export function createBookmarkRoutes(deps: AppDependencies) {
       }
       resolvedTrackId = targetTrack.id;
       resolvedTimeSec = round2(priorDuration + resolvedPositionSec);
-    } else if (body.timeSec !== undefined) {
+    } else if (body.timeSec !== undefined && body.timeSec !== null) {
       const userProgress = deps.db
         .select({ preferredVersionId: progress.preferredVersionId })
         .from(progress)

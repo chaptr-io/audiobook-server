@@ -1,6 +1,7 @@
 import type {
   AudibleAuthorMissingBook,
   AudibleMissingBook,
+  MissingBookDetail,
   AudibleRegion,
   AudnexusAuthorMatch,
   AuthorAudibleMissingResponse,
@@ -335,6 +336,30 @@ export const browseApi = {
     apiRequest<{ ok: boolean }>(`/api/missing-books/unmonitored/${encodeURIComponent(key)}`, {
       method: 'DELETE',
     }),
+  getMissingAudibleBookDetail: (
+    asin: string,
+    options?: {
+      seriesId?: string | null;
+      authorId?: string | null;
+      region?: AudibleRegion;
+      signal?: AbortSignal;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (options?.seriesId) qs.set('seriesId', options.seriesId);
+    if (options?.authorId) qs.set('authorId', options.authorId);
+    if (options?.region) qs.set('region', options.region);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<MissingBookDetail>(
+      `/api/missing-books/audible/${encodeURIComponent(asin)}${suffix}`,
+      options?.signal ? { signal: options.signal } : {}
+    );
+  },
+  getMissingGapBookDetail: (seriesId: string, sequence: string, signal?: AbortSignal) =>
+    apiRequest<MissingBookDetail>(
+      `/api/missing-books/gap/${encodeURIComponent(seriesId)}/${encodeURIComponent(sequence)}`,
+      signal ? { signal } : {}
+    ),
 
   listTrackedBooks: (libraryId?: string, signal?: AbortSignal) => {
     const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';

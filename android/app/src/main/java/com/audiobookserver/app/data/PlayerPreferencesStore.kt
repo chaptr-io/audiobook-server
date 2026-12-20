@@ -49,6 +49,14 @@ class PlayerPreferencesStore(
         get() = prefs.getInt(KEY_SMART_REWIND_MAX_SEC, 30).coerceIn(5, 120)
         set(value) = prefs.edit().putInt(KEY_SMART_REWIND_MAX_SEC, value.coerceIn(5, 120)).apply()
 
+    var autoPlayNextInSeries: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_PLAY_NEXT_IN_SERIES, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_PLAY_NEXT_IN_SERIES, value).apply()
+
+    var autoPlayNextIncludeDecimals: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_PLAY_NEXT_INCLUDE_DECIMALS, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_PLAY_NEXT_INCLUDE_DECIMALS, value).apply()
+
     var useChapterTrack: Boolean
         get() = prefs.getBoolean(KEY_USE_CHAPTER_TRACK, true)
         set(value) = prefs.edit().putBoolean(KEY_USE_CHAPTER_TRACK, value).apply()
@@ -293,6 +301,8 @@ class PlayerPreferencesStore(
             putInt(KEY_LONG_FORWARD_SEC, prefsDto.longForwardSec.coerceIn(1, 3600))
             putBoolean(KEY_SMART_REWIND_ENABLED, prefsDto.smartRewindEnabled)
             putInt(KEY_SMART_REWIND_MAX_SEC, prefsDto.smartRewindMaxSec.coerceIn(5, 120))
+            putBoolean(KEY_AUTO_PLAY_NEXT_IN_SERIES, prefsDto.autoPlayNextInSeries)
+            putBoolean(KEY_AUTO_PLAY_NEXT_INCLUDE_DECIMALS, prefsDto.autoPlayNextIncludeDecimals)
             putBoolean(KEY_USE_CHAPTER_TRACK, prefsDto.useChapterTrack)
             putBoolean(KEY_SHOW_CHAPTER_SKIP_BUTTONS, prefsDto.showChapterSkipButtons)
             putBoolean(KEY_SHAKE_TO_RESET_SLEEP_TIMER, prefsDto.shakeToResetSleepTimer)
@@ -354,6 +364,8 @@ class PlayerPreferencesStore(
         longForwardSec = longForwardSec,
         smartRewindEnabled = smartRewindEnabled,
         smartRewindMaxSec = smartRewindMaxSec,
+        autoPlayNextInSeries = autoPlayNextInSeries,
+        autoPlayNextIncludeDecimals = autoPlayNextIncludeDecimals,
         autoNormalizeEnabled = defaultAutoNormalizeEnabled,
         drcEnabled = defaultDrcEnabled,
         sleepTimerKind = sleepTimerKind,
@@ -389,6 +401,8 @@ class PlayerPreferencesStore(
         private const val KEY_LONG_FORWARD_SEC = "long_forward_sec"
         private const val KEY_SMART_REWIND_ENABLED = "smart_rewind_enabled"
         private const val KEY_SMART_REWIND_MAX_SEC = "smart_rewind_max_sec"
+        private const val KEY_AUTO_PLAY_NEXT_IN_SERIES = "auto_play_next_in_series"
+        private const val KEY_AUTO_PLAY_NEXT_INCLUDE_DECIMALS = "auto_play_next_include_decimals"
         private const val KEY_USE_CHAPTER_TRACK = "use_chapter_track"
         private const val KEY_SHOW_CHAPTER_SKIP_BUTTONS = "show_chapter_skip_buttons"
         private const val KEY_SLEEP_TIMER_KIND = "sleep_timer_kind"

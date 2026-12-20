@@ -155,6 +155,8 @@ export interface StoredPlayerPreferences {
   longForwardSec: number;
   smartRewindEnabled: boolean;
   smartRewindMaxSec: number;
+  autoPlayNextInSeries: boolean;
+  autoPlayNextIncludeDecimals: boolean;
   defaultPlaybackRate: number;
   defaultVolumeBoostDb: number;
   autoNormalizeEnabled: boolean;
@@ -199,6 +201,8 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   longForwardSec: 300,
   smartRewindEnabled: DEFAULT_SMART_REWIND_ENABLED,
   smartRewindMaxSec: DEFAULT_SMART_REWIND_MAX_SEC,
+  autoPlayNextInSeries: true,
+  autoPlayNextIncludeDecimals: true,
   defaultPlaybackRate: 1,
   defaultVolumeBoostDb: 0,
   autoNormalizeEnabled: true,
@@ -327,6 +331,14 @@ export function normalizePreferences(
       raw.smartRewindMaxSec,
       DEFAULT_PREFS.smartRewindMaxSec
     ),
+    autoPlayNextInSeries:
+      raw.autoPlayNextInSeries === undefined
+        ? DEFAULT_PREFS.autoPlayNextInSeries
+        : Boolean(raw.autoPlayNextInSeries),
+    autoPlayNextIncludeDecimals:
+      raw.autoPlayNextIncludeDecimals === undefined
+        ? DEFAULT_PREFS.autoPlayNextIncludeDecimals
+        : Boolean(raw.autoPlayNextIncludeDecimals),
     defaultPlaybackRate:
       typeof raw.defaultPlaybackRate === 'number' && Number.isFinite(raw.defaultPlaybackRate)
         ? Math.max(0.5, Math.min(3, Math.round(raw.defaultPlaybackRate * 40) / 40))

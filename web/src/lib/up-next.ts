@@ -1,5 +1,5 @@
 import type { BookSummary, SeriesSummary } from '../types/api';
-import { isBookFinished, isBookInProgress } from './progress';
+import { isBookFinished, isBookInProgress, isBookNearlyFinished } from './progress';
 import { getBookLastPlayedKey } from './sort';
 
 export interface UpNextSeriesBook {
@@ -12,8 +12,8 @@ export interface UpNextSeriesBook {
 
 /**
  * Computes the next unstarted book for every series where the user has finished
- * at least one book, has no book currently in progress, and the series is not
- * yet complete, sorted by most recent finish/play activity.
+ * (or nearly finished) at least one book, has no other book currently in progress,
+ * and the series is not yet complete, sorted by most recent finish/play activity.
  */
 export function computeUpNextInSeries(
   seriesList: SeriesSummary[],
@@ -42,9 +42,10 @@ export function computeUpNextInSeries(
       }
 
       const isFinished = isBookFinished(full);
+      const isNearlyFinished = !isFinished && isBookNearlyFinished(full);
       const isStarted = isBookInProgress(full) || Boolean(inProgressIds?.has(full.id));
 
-      if (isFinished) {
+      if (isFinished || isNearlyFinished) {
         completedCount++;
         const finTs = full.progress?.finishedAt ?? full.progress?.serverUpdatedAt ?? '';
         if (finTs && (!lastFinishedAt || finTs > lastFinishedAt)) {

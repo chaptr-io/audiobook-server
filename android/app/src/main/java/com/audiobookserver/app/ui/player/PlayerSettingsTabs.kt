@@ -217,6 +217,36 @@ internal fun PlaybackSettingsTab(
             }
         }
 
+        // 3b. Series Auto-Play
+        CollapsibleSettingsPanel(
+            title = "Series Auto-Play",
+            summary = when {
+                !prefs.autoPlayNextInSeries -> "Off"
+                prefs.autoPlayNextIncludeDecimals -> "On · Incl. decimals"
+                else -> "On · Integers only"
+            },
+        ) {
+            SettingsToggleRow(
+                title = "Auto-play next book in series",
+                subtitle = "When a book finishes, automatically load and play the next consecutive book in the same series. Never skips a missing number.",
+                checked = prefs.autoPlayNextInSeries,
+                onCheckedChange = { checked ->
+                    onUpdate { it.copy(autoPlayNextInSeries = checked) }
+                },
+            )
+            if (prefs.autoPlayNextInSeries) {
+                HorizontalDivider(color = theme.border)
+                SettingsToggleRow(
+                    title = "Include decimal / novella entries",
+                    subtitle = "Play intermediate decimal entries (e.g. 1 → 1.5 → 2). Turn off for strict whole numbers only (1 → 2).",
+                    checked = prefs.autoPlayNextIncludeDecimals,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(autoPlayNextIncludeDecimals = checked) }
+                    },
+                )
+            }
+        }
+
         // 4. Headset Controls
         CollapsibleSettingsPanel(
             title = "Headset Controls",

@@ -127,6 +127,8 @@ export const playerApi = {
     longForwardSec?: number;
     smartRewindEnabled?: boolean;
     smartRewindMaxSec?: number;
+    autoPlayNextInSeries?: boolean;
+    autoPlayNextIncludeDecimals?: boolean;
     shakeToResetSleepTimer?: boolean;
     shakeToResetIntensity?: number;
     pageTransitionMs?: number;
@@ -251,4 +253,17 @@ export const playerApi = {
       `/api/stats/server-year-in-review/${year}${q ? `?${q}` : ''}`
     );
   },
+  getNextInSeries: (bookId: string, includeDecimals = true) =>
+    apiRequest<{
+      book: {
+        id: string;
+        title: string;
+        author: string | null;
+        series: string | null;
+        seriesIndex: string | null;
+        coverUrl: string | null;
+        durationSec: number;
+        isFinished: boolean;
+      } | null;
+    }>(`/api/books/${bookId}/next-in-series?includeDecimals=${includeDecimals ? 'true' : 'false'}`),
 };

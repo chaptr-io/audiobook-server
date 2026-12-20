@@ -48,7 +48,7 @@ const UpsertProgressBodySchema = z
     overallPositionSec: z.number().min(0).nullable().optional(),
     isFinished: z.boolean().optional().default(false),
     finishedAt: z.string().datetime({ offset: true }).nullable().optional(),
-    creditDuration: z.boolean().optional(),
+    creditDuration: z.boolean().nullable().optional(),
     playbackRate: z.number().min(0.5).max(3).nullable().optional(),
     volumeBoostDb: z.number().int().min(0).max(12).nullable().optional(),
     autoNormalizeEnabled: z.boolean().nullable().optional(),

@@ -309,6 +309,8 @@ describe('Bookmarks & Player Preferences API', () => {
       longForwardSec: 300,
       smartRewindEnabled: false,
       smartRewindMaxSec: 30,
+      autoPlayNextInSeries: true,
+      autoPlayNextIncludeDecimals: true,
       shakeToResetSleepTimer: false,
       shakeToResetIntensity: 50,
       shakeToResetWindowSec: 0,

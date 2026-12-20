@@ -79,7 +79,7 @@ const createPlaybackHistoryRoute = createRoute({
             positionSec: z.number().min(0),
             chapterTitle: z.string().max(300).nullable().optional(),
             reason: PlaybackPositionHistoryReasonSchema.optional().default('seek'),
-            createdAt: z.string().datetime({ offset: true }).optional(),
+            createdAt: z.string().datetime({ offset: true }).nullable().optional(),
           }),
         },
       },

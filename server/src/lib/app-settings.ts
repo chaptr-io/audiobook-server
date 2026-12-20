@@ -533,7 +533,7 @@ export const DEFAULT_AUTO_MATCH_SETTINGS: AutoMatchSettings = {
   ],
   enrichAudibleWithAudnexus: true,
   minConfidence: 60,
-  confidentMatchThreshold: 75,
+  confidentMatchThreshold: 85,
 };
 
 const VALID_PROVIDER_SET = new Set<string>(METADATA_PROVIDERS);

@@ -27,6 +27,9 @@ export function extractLibrarySection(pathname: string): LibrarySection | null {
   ) {
     return seg;
   }
+  if (seg === 'tracked-books' || seg === 'missing-books' || seg === 'add') {
+    return 'books';
+  }
   return 'home';
 }
 
@@ -53,6 +56,9 @@ export function libraryPaths(libraryId: string | null | undefined) {
       addBook: '/add?tab=books',
       addSeries: '/add?tab=series',
       trackedBookDetail: (id: string) => `/tracked-books/${id}`,
+      missingBookDetail: (asin: string) => `/missing-books/${encodeURIComponent(asin)}`,
+      missingGapBookDetail: (seriesId: string, sequence: string) =>
+        `/missing-books/gap/${encodeURIComponent(seriesId)}/${encodeURIComponent(sequence)}`,
       seriesDetail: (id: string) => `/series/${id}`,
       authors: '/authors',
       authorDetail: (id: string) => `/authors/${id}`,
@@ -72,6 +78,9 @@ export function libraryPaths(libraryId: string | null | undefined) {
     addBook: `${base}/add?tab=books`,
     addSeries: `${base}/add?tab=series`,
     trackedBookDetail: (id: string) => `/tracked-books/${id}`,
+    missingBookDetail: (asin: string) => `${base}/missing-books/${encodeURIComponent(asin)}`,
+    missingGapBookDetail: (seriesId: string, sequence: string) =>
+      `${base}/missing-books/gap/${encodeURIComponent(seriesId)}/${encodeURIComponent(sequence)}`,
     seriesDetail: (id: string) => `${base}/series/${id}`,
     authors: `${base}/authors`,
     authorDetail: (id: string) => `${base}/authors/${id}`,
@@ -154,6 +163,8 @@ export function getActiveNavKey(
     normalized === '/books' ||
     normalized.startsWith('/books/') ||
     normalized.startsWith('/tracked-books/') ||
+    normalized.startsWith('/missing-books/') ||
+    /^\/library\/[^/]+\/(?:tracked-books|missing-books)\//.test(normalized) ||
     normalized === '/series' ||
     normalized.startsWith('/series/') ||
     normalized === '/add' ||
@@ -236,7 +247,8 @@ export function getExactTopLevelNavKey(pathname: string, isAdmin: boolean): NavP
   return null;
 }
 
-const LIBRARY_DETAIL_ROUTE_RE = /^\/library\/[^/]+\/(?:series|authors|narrators)\/[^/]+$/;
+const LIBRARY_DETAIL_ROUTE_RE =
+  /^\/library\/[^/]+\/(?:series|authors|narrators|tracked-books|missing-books)\/.+$/;
 
 /**
  * Returns true for library-scoped detail routes that fetch their own entity payload

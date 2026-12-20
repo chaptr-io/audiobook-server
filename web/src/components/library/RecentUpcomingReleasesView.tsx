@@ -27,7 +27,12 @@ import {
   UPCOMING_WINDOW_OPTIONS,
   type UpcomingReleaseWindowDays,
 } from '../../lib/release-window';
-import { getMissingBookUnmonitorKey, type MissingSeriesBookItem } from '../../lib/series-missing';
+import {
+  buildMissingBookDetailHref,
+  buildMissingBookDetailPreview,
+  getMissingBookUnmonitorKey,
+  type MissingSeriesBookItem,
+} from '../../lib/series-missing';
 import {
   computeGridColumnCount,
   useContainerWidth,
@@ -596,9 +601,22 @@ function ReleaseSectionContent({
               const unmonitorKey = getMissingBookUnmonitorKey(missing, entry.seriesId);
               const isToggling = togglingKey === unmonitorKey;
 
-              const rowHref = entry.trackedBookId
-                ? `/tracked-books/${entry.trackedBookId}`
-                : entry.seriesHref;
+              const detailHref = buildMissingBookDetailHref({
+                trackedBookId: entry.trackedBookId,
+                asin: missing.asin,
+                seriesId: entry.seriesId,
+                sequence: missing.sequence,
+              });
+              const rowHref = detailHref ?? entry.seriesHref;
+              const rowState =
+                detailHref && !entry.trackedBookId
+                  ? {
+                      missingPreview: buildMissingBookDetailPreview(missing, {
+                        seriesId: entry.seriesId,
+                        seriesName: entry.seriesName,
+                      }),
+                    }
+                  : undefined;
 
               return (
                 <tr
@@ -607,7 +625,11 @@ function ReleaseSectionContent({
                 >
                   <td className="py-2.5 pl-4 pr-3">
                     {rowHref ? (
-                      <Link to={rowHref} className="group flex min-w-0 items-center gap-3">
+                      <Link
+                        to={rowHref}
+                        state={rowState}
+                        className="group flex min-w-0 items-center gap-3"
+                      >
                         <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-950/80">
                           {missing.coverUrl ? (
                             <img

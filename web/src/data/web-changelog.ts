@@ -7,6 +7,31 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.51.1',
+    date: '2026-12-20',
+    title: 'Up Next for nearly-finished books',
+    changes: [
+      'Surface the next book in a series in Up Next when the previous book is nearly finished (>= 95% with <= 15 minutes remaining, or >= 98%) without auto-marking it finished',
+    ],
+  },
+  {
+    version: '1.51.0',
+    date: '2026-12-20',
+    title: 'Auto-Play Next Book in Series',
+    changes: [
+      'Automatically load and play the next consecutive book in the same series when playback finishes (never skipping a missing number).',
+      'Added synced Player Settings toggles for Series Auto-Play and optional decimal/novella entries.',
+    ],
+  },
+  {
+    version: '1.50.8',
+    date: '2026-12-20',
+    title: 'Fix Android progress sync validation',
+    changes: [
+      'Accept explicit null values for creditDuration and optional Android client fields on progress, bookmark, playback history, and activity endpoints',
+    ],
+  },
+  {
     version: '1.50.7',
     date: '2026-12-20',
     title: 'Fix homepage layout shift on back navigation',

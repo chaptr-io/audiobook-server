@@ -332,6 +332,8 @@ data class PlayerPreferencesDto(
     val longForwardSec: Int = 300,
     val smartRewindEnabled: Boolean = false,
     val smartRewindMaxSec: Int = 30,
+    val autoPlayNextInSeries: Boolean = true,
+    val autoPlayNextIncludeDecimals: Boolean = true,
     val autoNormalizeEnabled: Boolean = true,
     val drcEnabled: Boolean = false,
     val sleepTimerKind: String = "off",
@@ -369,6 +371,8 @@ data class PlayerPreferencesDto(
         longForwardSec = longForwardSec,
         smartRewindEnabled = smartRewindEnabled,
         smartRewindMaxSec = smartRewindMaxSec,
+        autoPlayNextInSeries = autoPlayNextInSeries,
+        autoPlayNextIncludeDecimals = autoPlayNextIncludeDecimals,
         autoNormalizeEnabled = autoNormalizeEnabled,
         drcEnabled = drcEnabled,
         shakeToResetSleepTimer = shakeToResetSleepTimer,
@@ -397,6 +401,23 @@ data class PlayerPreferencesDto(
 }
 
 @Serializable
+data class NextInSeriesBookDto(
+    val id: String,
+    val title: String,
+    val author: String? = null,
+    val series: String? = null,
+    val seriesIndex: String? = null,
+    val coverUrl: String? = null,
+    val durationSec: Double = 0.0,
+    val isFinished: Boolean = false,
+)
+
+@Serializable
+data class NextInSeriesResponse(
+    val book: NextInSeriesBookDto? = null,
+)
+
+@Serializable
 data class UpdatePlayerPreferencesRequest(
     val useChapterTrack: Boolean = true,
     val showChapterSkipButtons: Boolean = false,
@@ -406,6 +427,8 @@ data class UpdatePlayerPreferencesRequest(
     val longForwardSec: Int = 300,
     val smartRewindEnabled: Boolean = false,
     val smartRewindMaxSec: Int = 30,
+    val autoPlayNextInSeries: Boolean = true,
+    val autoPlayNextIncludeDecimals: Boolean = true,
     val autoNormalizeEnabled: Boolean = true,
     val drcEnabled: Boolean = false,
     val shakeToResetSleepTimer: Boolean = false,

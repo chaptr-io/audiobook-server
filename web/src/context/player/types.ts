@@ -73,6 +73,8 @@ export interface PlayerStateContextValue {
   longForwardSec: number;
   smartRewindEnabled: boolean;
   smartRewindMaxSec: number;
+  autoPlayNextInSeries: boolean;
+  autoPlayNextIncludeDecimals: boolean;
   shakeToResetSleepTimer: boolean;
   shakeToResetIntensity: ShakeIntensity;
   shakeToResetWindowSec: number;

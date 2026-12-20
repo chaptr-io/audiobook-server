@@ -400,4 +400,104 @@ describe('Cross-device Progress & Offline Conflict-Safe Sync', () => {
     };
     expect(deltaBody.items.map((i) => i.bookId)).toEqual([allowedBook.id]);
   });
+
+  it('accepts explicit null values for optional Android encodeDefaults fields on progress, bookmarks, playback history, and activity events', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    await createMp3Fixture(join(ctx.audiobooksDir, 'AndroidNulls.mp3'), {
+      durationSec: 5.0,
+      title: 'Android Nulls',
+    });
+
+    await ctx.app.request('/api/admin/scan', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+
+    const bookRow = ctx.deps.sqlite
+      .prepare('SELECT id FROM books WHERE title = ?')
+      .get('Android Nulls') as { id: string };
+    const trackRow = ctx.deps.sqlite
+      .prepare('SELECT id FROM tracks WHERE book_id = ? LIMIT 1')
+      .get(bookRow.id) as { id: string };
+
+    // Regression: Android v1.15.20+ serializes UpsertProgressRequest with encodeDefaults=true,
+    // sending explicit creditDuration: null and audio override nulls on every sync.
+    const putRes = await ctx.app.request(`/api/books/${bookRow.id}/progress`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({
+        trackId: trackRow.id,
+        positionSec: 2.5,
+        overallPositionSec: 2.5,
+        isFinished: false,
+        creditDuration: null,
+        playbackRate: null,
+        volumeBoostDb: null,
+        autoNormalizeEnabled: null,
+        drcEnabled: null,
+        eqPreset: null,
+        eqBands: null,
+        updatedAt: '2026-12-20T11:36:00.000Z',
+      }),
+    });
+    expect(putRes.status).toBe(200);
+    const putBody = (await putRes.json()) as {
+      applied: boolean;
+      progress: { trackId: string | null; positionSec: number };
+    };
+    expect(putBody.applied).toBe(true);
+    expect(putBody.progress.trackId).toBe(trackRow.id);
+    expect(putBody.progress.positionSec).toBe(2.5);
+
+    const bmRes = await ctx.app.request(`/api/books/${bookRow.id}/bookmarks`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        trackId: trackRow.id,
+        positionSec: 1.5,
+        timeSec: null,
+        title: 'Note',
+      }),
+    });
+    expect(bmRes.status).toBe(201);
+
+    const histRes = await ctx.app.request(`/api/books/${bookRow.id}/playback-history`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        trackId: trackRow.id,
+        positionSec: 2.5,
+        chapterTitle: null,
+        reason: 'pause',
+        createdAt: null,
+      }),
+    });
+    expect(histRes.status).toBe(200);
+
+    const actRes = await ctx.app.request('/api/activity/playback-event', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        event: 'play_paused',
+        bookId: bookRow.id,
+        bookTitle: 'Android Nulls',
+        trackId: null,
+        positionSec: null,
+        overallPositionSec: null,
+        chapterTitle: null,
+        sleepTimerLabel: null,
+        remainingSecBeforeReset: null,
+        pauseReason: 'pause',
+        device: 'android',
+        occurredAt: null,
+      }),
+    });
+    expect(actRes.status).toBe(201);
+  });
 });

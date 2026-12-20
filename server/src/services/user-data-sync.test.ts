@@ -325,6 +325,8 @@ describe('user-data-sync service & routes', () => {
         forwardSec: 45,
         smartRewindEnabled: true,
         smartRewindMaxSec: 45,
+        autoPlayNextInSeries: false,
+        autoPlayNextIncludeDecimals: false,
         shakeToResetSleepTimer: false,
         shakeToResetIntensity: 60,
         shakeToResetWindowSec: 30,

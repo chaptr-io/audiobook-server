@@ -1238,6 +1238,8 @@ export async function importUserData(
                 longForwardSec: nextRow.longForwardSec,
                 smartRewindEnabled: nextRow.smartRewindEnabled,
                 smartRewindMaxSec: nextRow.smartRewindMaxSec,
+                autoPlayNextInSeries: nextRow.autoPlayNextInSeries,
+                autoPlayNextIncludeDecimals: nextRow.autoPlayNextIncludeDecimals,
                 shakeToResetSleepTimer: nextRow.shakeToResetSleepTimer,
                 shakeToResetIntensity: nextRow.shakeToResetIntensity,
                 shakeToResetWindowSec: nextRow.shakeToResetWindowSec,

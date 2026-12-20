@@ -75,8 +75,8 @@ const PlaybackEventBodySchema = z.object({
   bookId: z.string().min(1),
   bookTitle: z.string().min(1).max(300),
   trackId: z.string().nullable().optional(),
-  positionSec: z.number().nonnegative().optional(),
-  overallPositionSec: z.number().nonnegative().optional(),
+  positionSec: z.number().nonnegative().nullable().optional(),
+  overallPositionSec: z.number().nonnegative().nullable().optional(),
   chapterTitle: z.string().max(300).nullable().optional(),
   sleepTimerLabel: z.string().max(100).nullable().optional(),
   remainingSecBeforeReset: z.number().nonnegative().nullable().optional(),
@@ -92,7 +92,7 @@ const PlaybackEventBodySchema = z.object({
     .nullable()
     .optional(),
   device: z.enum(['web', 'android']).optional(),
-  occurredAt: z.string().datetime({ offset: true }).optional(),
+  occurredAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 
 const PAUSE_REASON_LABELS: Record<string, string> = {
@@ -310,7 +310,9 @@ export function createActivityRoutes(deps: AppDependencies) {
   router.openapi(playbackEventRoute, (c) => {
     const body = c.req.valid('json');
     const auth = c.get('auth');
-    const posStr = formatPlaybackTimestamp(body.overallPositionSec ?? body.positionSec);
+    const posStr = formatPlaybackTimestamp(
+      body.overallPositionSec ?? body.positionSec ?? undefined
+    );
     const title = body.bookTitle;
 
     let summary: string;
@@ -357,8 +359,8 @@ export function createActivityRoutes(deps: AppDependencies) {
       targetLabel: title,
       details: {
         trackId: body.trackId ?? undefined,
-        positionSec: body.positionSec,
-        overallPositionSec: body.overallPositionSec,
+        positionSec: body.positionSec ?? undefined,
+        overallPositionSec: body.overallPositionSec ?? undefined,
         chapterTitle: body.chapterTitle ?? undefined,
         sleepTimerLabel: body.sleepTimerLabel ?? undefined,
         remainingSecBeforeReset: body.remainingSecBeforeReset ?? undefined,

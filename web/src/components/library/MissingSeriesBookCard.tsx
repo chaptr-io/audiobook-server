@@ -2,7 +2,11 @@ import { BookDashed, CalendarClock, Eye, EyeOff, Loader2, Trash2 } from 'lucide-
 import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
-import type { MissingSeriesBookItem } from '../../lib/series-missing';
+import {
+  buildMissingBookDetailHref,
+  buildMissingBookDetailPreview,
+  type MissingSeriesBookItem,
+} from '../../lib/series-missing';
 import { RatingBadge } from '../shared/RatingBadge';
 import { SeriesSequenceBadge } from './BookCard';
 import { MissingBookSearchLinksMenu } from './MissingBookSearchLinksMenu';
@@ -14,6 +18,8 @@ interface MissingSeriesBookCardProps {
   seriesId?: string | null;
   seriesName?: string;
   seriesHref?: string;
+  authorId?: string | null;
+  libraryId?: string | null;
   libraryLabel?: string;
   trackedBookId?: string | null;
   removingTrackedBook?: boolean;
@@ -33,6 +39,8 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
   seriesId = null,
   seriesName,
   seriesHref,
+  authorId = null,
+  libraryId = null,
   libraryLabel,
   trackedBookId = null,
   removingTrackedBook = false,
@@ -52,6 +60,22 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
   const metaLine = metaParts.join(' · ');
   const isUpcoming = item.isUpcoming;
   const isUnmonitored = isUnmonitoredProp ?? Boolean(item.isUnmonitored);
+  const resolvedTrackedBookId = trackedBookId ?? item.trackedBookId ?? null;
+  const resolvedBookHref =
+    bookHref ??
+    buildMissingBookDetailHref({
+      trackedBookId: resolvedTrackedBookId,
+      asin: item.asin,
+      seriesId,
+      authorId,
+      sequence: item.sequence,
+      libraryId,
+    });
+  const targetHref = resolvedBookHref ?? seriesHref;
+  const targetState =
+    resolvedBookHref && !resolvedTrackedBookId
+      ? { missingPreview: buildMissingBookDetailPreview(item, { seriesId, seriesName }) }
+      : undefined;
 
   const coverContent = showCover ? (
     <>
@@ -98,9 +122,10 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
                 : 'border-amber-500/45 group-hover:border-amber-400/75'
           }`}
         >
-          {bookHref || seriesHref ? (
+          {targetHref ? (
             <Link
-              to={(bookHref ?? seriesHref)!}
+              to={targetHref}
+              state={targetState}
               className="block h-full w-full"
               aria-label={item.title}
             >
@@ -151,9 +176,10 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
 
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 pt-2">
         <div className="flex min-w-0 flex-col">
-          {bookHref || seriesHref ? (
+          {targetHref ? (
             <Link
-              to={(bookHref ?? seriesHref)!}
+              to={targetHref}
+              state={targetState}
               className={`line-clamp-2 font-medium leading-snug text-stone-100 transition hover:text-amber-200 ${
                 compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
               }`}

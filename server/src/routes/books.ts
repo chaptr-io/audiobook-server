@@ -46,6 +46,7 @@ import {
 import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import { buildBookCoverUrl, serializeBookSummary, serializeProgress } from '../lib/serializers';
 import { isStandaloneFileBook } from '../lib/series-folder';
+import { findNextConsecutiveSeriesBook } from '../lib/series-next';
 import { resolveSidecarMetadataPath, writeSidecarMetadata } from '../lib/sidecar';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { generateConvertPreview, getConvertSourceInfo } from '../services/audio-converter';
@@ -197,6 +198,48 @@ const downloadCheckRoute = createRoute({
     },
     401: {
       description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const NextInSeriesBookSchema = z
+  .object({
+    id: z.string().uuid(),
+    title: z.string(),
+    author: z.string().nullable(),
+    series: z.string().nullable(),
+    seriesIndex: z.string().nullable(),
+    coverUrl: z.string().nullable(),
+    durationSec: z.number().nonnegative(),
+    isFinished: z.boolean(),
+  })
+  .openapi('NextInSeriesBook');
+
+const getNextInSeriesRoute = createRoute({
+  method: 'get',
+  path: '/{id}/next-in-series',
+  tags: ['Books'],
+  summary: 'Get the next consecutive book in the same series (never skipping a number)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    query: z.object({
+      includeDecimals: z.enum(['true', 'false']).optional().default('true'),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Next consecutive book in series, or null if none exists',
+      content: {
+        'application/json': {
+          schema: z.object({ book: NextInSeriesBookSchema.nullable() }),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Book not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -914,6 +957,135 @@ export function createBookRoutes(deps: AppDependencies) {
   // like `/audible/search` and `/series-collage` are not captured by `GET /{id}` UUID validation.
   registerBookAudibleRoutes(router, deps);
   registerBookCoverRoutes(router, deps);
+
+  router.openapi(getNextInSeriesRoute, (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const { includeDecimals: includeDecimalsParam } = c.req.valid('query');
+    const includeDecimals = includeDecimalsParam !== 'false';
+
+    const isAdmin = auth.role === 'admin';
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || !canAccessBook(auth, book) || (book.trashedAt !== null && !isAdmin)) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    const primaryJoin = deps.db
+      .select({
+        seriesId: bookSeries.seriesId,
+        sequence: bookSeries.sequence,
+      })
+      .from(bookSeries)
+      .where(eq(bookSeries.bookId, book.id))
+      .orderBy(asc(bookSeries.position))
+      .limit(1)
+      .get();
+
+    type CandidateRow = {
+      id: string;
+      title: string;
+      author: string | null;
+      series: string | null;
+      seriesIndex: string | null;
+      coverPath: string | null;
+      updatedAt: string;
+      durationSec: number;
+      sequence: string | null;
+    };
+
+    let currentSequence: string | null = null;
+    let candidates: CandidateRow[] = [];
+
+    if (primaryJoin) {
+      currentSequence = primaryJoin.sequence ?? book.seriesIndex;
+      const rows = deps.db
+        .select({
+          book: books,
+          sequence: bookSeries.sequence,
+        })
+        .from(bookSeries)
+        .innerJoin(books, eq(books.id, bookSeries.bookId))
+        .where(
+          and(
+            eq(bookSeries.seriesId, primaryJoin.seriesId),
+            isNull(books.missingAt),
+            isNull(books.trashedAt)
+          )
+        )
+        .all();
+
+      candidates = rows
+        .filter((row) => canAccessBook(auth, row.book))
+        .map((row) => ({
+          id: row.book.id,
+          title: row.book.title,
+          author: row.book.author,
+          series: row.book.series,
+          seriesIndex: row.sequence ?? row.book.seriesIndex,
+          coverPath: row.book.coverPath,
+          updatedAt: row.book.updatedAt,
+          durationSec: row.book.durationSec,
+          sequence: row.sequence ?? row.book.seriesIndex,
+        }));
+    } else if (book.series && book.series.trim()) {
+      currentSequence = book.seriesIndex;
+      const normalizedSeries = book.series.trim().toLowerCase();
+      const rows = deps.db
+        .select()
+        .from(books)
+        .where(
+          and(
+            sql`lower(trim(${books.series})) = ${normalizedSeries}`,
+            isNull(books.missingAt),
+            isNull(books.trashedAt)
+          )
+        )
+        .all();
+
+      candidates = rows
+        .filter((b) => canAccessBook(auth, b))
+        .map((b) => ({
+          id: b.id,
+          title: b.title,
+          author: b.author,
+          series: b.series,
+          seriesIndex: b.seriesIndex,
+          coverPath: b.coverPath,
+          updatedAt: b.updatedAt,
+          durationSec: b.durationSec,
+          sequence: b.seriesIndex,
+        }));
+    }
+
+    const nextBook = findNextConsecutiveSeriesBook(book.id, currentSequence, candidates, {
+      includeDecimals,
+    });
+    if (!nextBook) {
+      return c.json({ book: null }, 200);
+    }
+
+    const nextProgress = deps.db
+      .select({ isFinished: progress.isFinished })
+      .from(progress)
+      .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, nextBook.id)))
+      .get();
+
+    return c.json(
+      {
+        book: {
+          id: nextBook.id,
+          title: nextBook.title,
+          author: nextBook.author,
+          series: nextBook.series,
+          seriesIndex: nextBook.seriesIndex,
+          coverUrl: buildBookCoverUrl(nextBook.id, nextBook.coverPath, nextBook.updatedAt),
+          durationSec: nextBook.durationSec,
+          isFinished: Boolean(nextProgress?.isFinished),
+        },
+      },
+      200
+    );
+  });
 
   router.openapi(getBookRoute, (c) => {
     const auth = c.get('auth');

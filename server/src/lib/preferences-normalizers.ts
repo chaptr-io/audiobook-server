@@ -233,6 +233,8 @@ const DEFAULT_PLAYER_PREFERENCES = {
   longForwardSec: 300,
   smartRewindEnabled: false,
   smartRewindMaxSec: 30,
+  autoPlayNextInSeries: true,
+  autoPlayNextIncludeDecimals: true,
   shakeToResetSleepTimer: false,
   shakeToResetIntensity: 50,
   shakeToResetWindowSec: 0,
@@ -987,6 +989,8 @@ export function serializePreferences(row: UserPreference | undefined) {
       longForwardSec: DEFAULT_PLAYER_PREFERENCES.longForwardSec,
       smartRewindEnabled: DEFAULT_PLAYER_PREFERENCES.smartRewindEnabled,
       smartRewindMaxSec: DEFAULT_PLAYER_PREFERENCES.smartRewindMaxSec,
+      autoPlayNextInSeries: DEFAULT_PLAYER_PREFERENCES.autoPlayNextInSeries,
+      autoPlayNextIncludeDecimals: DEFAULT_PLAYER_PREFERENCES.autoPlayNextIncludeDecimals,
       shakeToResetSleepTimer: DEFAULT_PLAYER_PREFERENCES.shakeToResetSleepTimer,
       shakeToResetIntensity: DEFAULT_PLAYER_PREFERENCES.shakeToResetIntensity,
       shakeToResetWindowSec: DEFAULT_PLAYER_PREFERENCES.shakeToResetWindowSec,
@@ -1040,6 +1044,14 @@ export function serializePreferences(row: UserPreference | undefined) {
     longForwardSec: row.longForwardSec ?? DEFAULT_PLAYER_PREFERENCES.longForwardSec,
     smartRewindEnabled: Boolean(row.smartRewindEnabled),
     smartRewindMaxSec: normalizeSmartRewindMaxSec(row.smartRewindMaxSec),
+    autoPlayNextInSeries:
+      row.autoPlayNextInSeries === undefined
+        ? DEFAULT_PLAYER_PREFERENCES.autoPlayNextInSeries
+        : Boolean(row.autoPlayNextInSeries),
+    autoPlayNextIncludeDecimals:
+      row.autoPlayNextIncludeDecimals === undefined
+        ? DEFAULT_PLAYER_PREFERENCES.autoPlayNextIncludeDecimals
+        : Boolean(row.autoPlayNextIncludeDecimals),
     shakeToResetSleepTimer: Boolean(row.shakeToResetSleepTimer),
     shakeToResetIntensity: normalizeShakeIntensity(row.shakeToResetIntensity),
     shakeToResetWindowSec: normalizeShakeWindowSec(row.shakeToResetWindowSec),
@@ -1114,6 +1126,8 @@ export const UpdatePreferencesBodySchema = z
     longForwardSec: z.number().int().min(1).max(3600).optional(),
     smartRewindEnabled: z.boolean().optional(),
     smartRewindMaxSec: z.number().int().min(5).max(120).optional(),
+    autoPlayNextInSeries: z.boolean().optional(),
+    autoPlayNextIncludeDecimals: z.boolean().optional(),
     shakeToResetSleepTimer: z.boolean().optional(),
     shakeToResetIntensity: ShakeIntensitySchema.optional(),
     shakeToResetWindowSec: ShakeResetWindowSecSchema.optional(),
@@ -1243,6 +1257,14 @@ export function buildPreferencesRow(
       (existing
         ? normalizeSmartRewindMaxSec(existing.smartRewindMaxSec)
         : DEFAULT_PLAYER_PREFERENCES.smartRewindMaxSec),
+    autoPlayNextInSeries:
+      body.autoPlayNextInSeries ??
+      existing?.autoPlayNextInSeries ??
+      DEFAULT_PLAYER_PREFERENCES.autoPlayNextInSeries,
+    autoPlayNextIncludeDecimals:
+      body.autoPlayNextIncludeDecimals ??
+      existing?.autoPlayNextIncludeDecimals ??
+      DEFAULT_PLAYER_PREFERENCES.autoPlayNextIncludeDecimals,
     shakeToResetSleepTimer:
       body.shakeToResetSleepTimer ??
       existing?.shakeToResetSleepTimer ??

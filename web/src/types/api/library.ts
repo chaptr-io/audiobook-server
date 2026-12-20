@@ -548,6 +548,74 @@ export interface AudibleMissingBook {
   audibleUrl: string;
 }
 
+export interface MissingBookDetailSeriesRef {
+  id: string | null;
+  name: string;
+  sequence: string | null;
+  libraryId: string | null;
+}
+
+export interface MissingBookDetailAuthorRef {
+  id: string | null;
+  name: string;
+}
+
+export interface MissingBookDetailLibraryRef {
+  id: string;
+  name: string;
+}
+
+export interface MissingBookDetail {
+  kind: 'audible' | 'gap';
+  asin: string | null;
+  isbn: string | null;
+  title: string;
+  subtitle: string | null;
+  authors: MissingBookDetailAuthorRef[];
+  narrators: string[];
+  series: MissingBookDetailSeriesRef[];
+  libraries: MissingBookDetailLibraryRef[];
+  description: string | null;
+  publisher: string | null;
+  language: string | null;
+  genres: string[];
+  publishedDate: string | null;
+  publishedYear: number | null;
+  durationSec: number | null;
+  coverUrl: string | null;
+  rating: number | null;
+  ratingCount: number | null;
+  region: AudibleRegion;
+  audibleUrl: string;
+  source: 'audible' | 'gap';
+  origin: 'series' | 'author' | 'both' | 'gap';
+  isUpcoming: boolean;
+  isUnmonitored: boolean;
+  unmonitorKey: string;
+  trackedBookId: string | null;
+  ownedBookId: string | null;
+}
+
+export interface MissingBookDetailPreview {
+  title: string;
+  authorLabel?: string | null;
+  narrators?: string[];
+  coverUrl?: string | null;
+  publishedDate?: string | null;
+  publishedYear?: number | null;
+  durationSec?: number | null;
+  rating?: number | null;
+  ratingCount?: number | null;
+  asin?: string | null;
+  audibleUrl?: string;
+  sequence?: string | null;
+  seriesId?: string | null;
+  seriesName?: string | null;
+  source?: 'audible' | 'gap';
+  isUpcoming?: boolean;
+  isUnmonitored?: boolean;
+}
+
 export interface SeriesAudibleMissingResponse {
   seriesId: string;
   seriesName: string;
