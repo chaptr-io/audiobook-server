@@ -994,9 +994,10 @@ export class MetadataEmbedder {
           { signal }
         );
 
-        // Step 2 (40% -> 50%): Tag on fast local /tmp with mutagen
+        // Step 2 (40% -> 50%): Embed chapters (if requested) then tag on fast local /tmp with mutagen.
+        // FFmpeg chapter remuxing MUST run before mutagen because FFmpeg's MP4 muxer strips custom
+        // `----:com.apple.iTunes:*` freeform atoms (subtitle, publisher, tags, language, ASIN, etc.).
         const isMp4 = ext === '.m4b' || ext === '.m4a' || ext === '.mp4';
-        let beforeTagStat = statSync(localStagePath);
         this.updateJob(book.id, {
           stage: 'remuxing',
           percent: Math.max(this.jobs.get(book.id)?.percent ?? 0, trackPct(0.4)),
@@ -1005,34 +1006,6 @@ export class MetadataEmbedder {
           totalBytes: null,
         });
 
-        let beforeTagFingerprint = await computeFileFingerprint(
-          localStagePath,
-          beforeTagStat.size,
-          signal
-        );
-        const tagPayload = buildMutagenTagPayload({
-          filePath: localStagePath,
-          ext,
-          book,
-          seriesList,
-          track,
-          isMultiTrack,
-          coverAbsPath,
-        });
-
-        let tagResult = await runMutagenTag(tagPayload, {
-          signal,
-          fileSizeBytes: beforeTagStat.size,
-          onProgress: (frac, processedBytes, bytesPerSec) => {
-            updateTrackPercent(0.4 + frac * 0.1, {
-              bytesPerSec,
-              transferredBytes: processedBytes,
-              totalBytes: beforeTagStat.size,
-            });
-          },
-        });
-
-        // If embedChapters is requested, write current DB chapters for this track via lossless FFmpeg ffmetadata
         let chaptersEmbedded = false;
         if (embedChapters) {
           const trackChapters = this.db
@@ -1051,7 +1024,6 @@ export class MetadataEmbedder {
             const chapterOutPath = `${localStagePath}.chapters${ext}`;
             try {
               writeFileSync(ffmetaPath, generateFfmetadataChapters(trackChapters), 'utf8');
-              const isMp4 = ext === '.m4b' || ext === '.m4a' || ext === '.mp4';
               const ffmpegArgs = [
                 'ffmpeg',
                 '-y',
@@ -1069,7 +1041,7 @@ export class MetadataEmbedder {
                 '1',
                 '-c',
                 'copy',
-                ...(isMp4 ? ['-movflags', '+faststart'] : []),
+                ...(isMp4 ? ['-f', 'mp4', '-movflags', '+faststart'] : []),
                 chapterOutPath,
               ];
               const proc = Bun.spawn(ffmpegArgs, { stdout: 'ignore', stderr: 'pipe' });
@@ -1104,6 +1076,34 @@ export class MetadataEmbedder {
             }
           }
         }
+
+        let beforeTagStat = statSync(localStagePath);
+        let beforeTagFingerprint = await computeFileFingerprint(
+          localStagePath,
+          beforeTagStat.size,
+          signal
+        );
+        const tagPayload = buildMutagenTagPayload({
+          filePath: localStagePath,
+          ext,
+          book,
+          seriesList,
+          track,
+          isMultiTrack,
+          coverAbsPath,
+        });
+
+        let tagResult = await runMutagenTag(tagPayload, {
+          signal,
+          fileSizeBytes: beforeTagStat.size,
+          onProgress: (frac, processedBytes, bytesPerSec) => {
+            updateTrackPercent(0.4 + frac * 0.1, {
+              bytesPerSec,
+              transferredBytes: processedBytes,
+              totalBytes: beforeTagStat.size,
+            });
+          },
+        });
 
         // If mutagen reported no changes and file size/mtime are identical, skip copying back over NAS!
         const firstStagedStat = statSync(localStagePath);

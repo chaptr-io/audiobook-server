@@ -2,7 +2,11 @@ import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, chapters, tracks } from '../db/schema';
 import { AUDIBLE_REGIONS, type AudibleRegion, fetchAudibleChapters } from '../lib/audible';
-import { mapBookChaptersToTracks, parsePlainTextChapters } from '../lib/chapters';
+import {
+  type MappedTrackChapter,
+  mapBookChaptersToTracks,
+  parsePlainTextChapters,
+} from '../lib/chapters';
 import { generateId } from '../lib/crypto';
 import { parseCueSheet } from '../lib/cue';
 import { resolvePathInsideRoot } from '../lib/path-safety';
@@ -14,6 +18,7 @@ import {
   recordBookHistory,
   snapshotBookChapters,
 } from '../services/book-history';
+import { listBookVersions, pickBookVersion } from '../services/book-versions';
 import { getBookRootDir, getTrackRootDir } from '../services/libraries';
 import type { AppDependencies, HonoEnv } from '../types';
 import { BatchJobSchema, ErrorSchema } from './schemas';
@@ -317,24 +322,45 @@ export function registerBookChapterRoutes(
       return c.json({ error: 'Book not found' }, 404);
     }
 
-    const bookTracks = deps.db
+    const allBookTracks = deps.db
       .select()
       .from(tracks)
       .where(and(eq(tracks.bookId, id), isNull(tracks.missingAt)))
       .orderBy(asc(tracks.trackIndex))
       .all();
 
-    if (bookTracks.length === 0) {
+    if (allBookTracks.length === 0) {
       return c.json({ error: 'Book has no active audio tracks' }, 400);
     }
 
-    const existingChapters = deps.db.select().from(chapters).where(eq(chapters.bookId, id)).all();
-    const beforeChapters = snapshotBookChapters(bookTracks, existingChapters);
+    const activeVersions = listBookVersions(deps.db, id, { includeTrashed: false });
+    const primaryVersion = pickBookVersion(activeVersions, {});
+    const primaryVersionTracks = primaryVersion
+      ? allBookTracks.filter((t) => t.versionId === primaryVersion.id)
+      : [];
+    const primaryTracks = primaryVersionTracks.length > 0 ? primaryVersionTracks : allBookTracks;
 
-    const { mapped, normalizedBookChapters } = mapBookChaptersToTracks(
+    const existingChapters = deps.db.select().from(chapters).where(eq(chapters.bookId, id)).all();
+    const beforeChapters = snapshotBookChapters(primaryTracks, existingChapters);
+
+    const { mapped: primaryMapped, normalizedBookChapters } = mapBookChaptersToTracks(
       body.chapters,
-      bookTracks.map((t) => ({ id: t.id, durationSec: t.durationSec }))
+      primaryTracks.map((t) => ({ id: t.id, durationSec: t.durationSec }))
     );
+
+    const altMapped: MappedTrackChapter[] = [];
+    if (primaryVersion) {
+      for (const ver of activeVersions) {
+        if (ver.id === primaryVersion.id) continue;
+        const verTracks = allBookTracks.filter((t) => t.versionId === ver.id);
+        if (verTracks.length === 0) continue;
+        const { mapped } = mapBookChaptersToTracks(
+          body.chapters,
+          verTracks.map((t) => ({ id: t.id, durationSec: t.durationSec }))
+        );
+        altMapped.push(...mapped);
+      }
+    }
 
     const insertedRows: Array<{
       id: string;
@@ -347,7 +373,7 @@ export function registerBookChapterRoutes(
 
     deps.db.transaction((tx) => {
       tx.delete(chapters).where(eq(chapters.bookId, id)).run();
-      for (const ch of mapped) {
+      for (const ch of primaryMapped) {
         const chId = generateId();
         tx.insert(chapters)
           .values({
@@ -368,6 +394,19 @@ export function registerBookChapterRoutes(
           startSec: ch.startSec,
           endSec: ch.endSec,
         });
+      }
+      for (const ch of altMapped) {
+        tx.insert(chapters)
+          .values({
+            id: generateId(),
+            bookId: id,
+            trackId: ch.trackId,
+            chapterIndex: ch.chapterIndex,
+            title: ch.title,
+            startSec: ch.startSec,
+            endSec: ch.endSec,
+          })
+          .run();
       }
       const nowIso = new Date().toISOString();
       tx.update(books)
@@ -448,16 +487,23 @@ export function registerBookChapterRoutes(
       return c.json({ error: 'Book not found' }, 404);
     }
 
-    const bookTracks = deps.db
+    const allBookTracks = deps.db
       .select()
       .from(tracks)
       .where(and(eq(tracks.bookId, id), isNull(tracks.missingAt)))
       .orderBy(asc(tracks.trackIndex))
       .all();
 
-    if (bookTracks.length === 0) {
+    if (allBookTracks.length === 0) {
       return c.json({ error: 'Book has no active audio tracks' }, 400);
     }
+
+    const activeVersions = listBookVersions(deps.db, id, { includeTrashed: false });
+    const primaryVersion = pickBookVersion(activeVersions, {});
+    const primaryVersionTracks = primaryVersion
+      ? allBookTracks.filter((t) => t.versionId === primaryVersion.id)
+      : [];
+    const bookTracks = primaryVersionTracks.length > 0 ? primaryVersionTracks : allBookTracks;
 
     const trackInputs: Array<{ absPath: string; durationSec: number }> = [];
     for (const t of bookTracks) {

@@ -12,7 +12,7 @@ import {
   tracks,
 } from '../db/schema';
 import { getBookHistoryEnabled } from '../lib/app-settings';
-import { mapBookChaptersToTracks } from '../lib/chapters';
+import { type MappedTrackChapter, mapBookChaptersToTracks } from '../lib/chapters';
 import {
   archiveBookCover,
   cleanupBookCoverHistory,
@@ -37,6 +37,7 @@ import {
   writeSidecarMetadata,
 } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
+import { listBookVersions, pickBookVersion } from '../services/book-versions';
 import {
   type BookChapterSnapshot,
   type BookHistoryChange,
@@ -515,22 +516,42 @@ export function registerBookHistoryRoutes(
     let mappedChaptersToInsert: ReturnType<typeof mapBookChaptersToTracks>['mapped'] | null = null;
 
     if (chaptersRevertTarget !== null) {
-      const bookTracks = deps.db
+      const allBookTracks = deps.db
         .select()
         .from(tracks)
         .where(and(eq(tracks.bookId, id), isNull(tracks.missingAt)))
         .orderBy(asc(tracks.trackIndex))
         .all();
-      if (bookTracks.length === 0) {
+      if (allBookTracks.length === 0) {
         return c.json({ error: 'Book has no active audio tracks to restore chapters' }, 400);
       }
+      const activeVersions = listBookVersions(deps.db, id, { includeTrashed: false });
+      const primaryVersion = pickBookVersion(activeVersions, {});
+      const primaryVersionTracks = primaryVersion
+        ? allBookTracks.filter((t) => t.versionId === primaryVersion.id)
+        : [];
+      const primaryTracks = primaryVersionTracks.length > 0 ? primaryVersionTracks : allBookTracks;
+
       const existingChapters = deps.db.select().from(chapters).where(eq(chapters.bookId, id)).all();
-      beforeChapters = snapshotBookChapters(bookTracks, existingChapters);
+      beforeChapters = snapshotBookChapters(primaryTracks, existingChapters);
       const result = mapBookChaptersToTracks(
         chaptersRevertTarget,
-        bookTracks.map((t) => ({ id: t.id, durationSec: t.durationSec }))
+        primaryTracks.map((t) => ({ id: t.id, durationSec: t.durationSec }))
       );
-      mappedChaptersToInsert = result.mapped;
+      const allMapped: MappedTrackChapter[] = [...result.mapped];
+      if (primaryVersion) {
+        for (const ver of activeVersions) {
+          if (ver.id === primaryVersion.id) continue;
+          const verTracks = allBookTracks.filter((t) => t.versionId === ver.id);
+          if (verTracks.length === 0) continue;
+          const altResult = mapBookChaptersToTracks(
+            chaptersRevertTarget,
+            verTracks.map((t) => ({ id: t.id, durationSec: t.durationSec }))
+          );
+          allMapped.push(...altResult.mapped);
+        }
+      }
+      mappedChaptersToInsert = allMapped;
       revertedNormalizedChapters = result.normalizedBookChapters;
     }
 
