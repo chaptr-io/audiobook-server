@@ -1,6 +1,6 @@
 # Self-Hosting Guide
 
-Deploy Powerful Audiobook Server on your own PC, NAS, or home server using Docker Compose with **zero `.env` configuration**.
+Deploy Advanced Audiobook Server on your own PC, NAS, or home server using Docker Compose with **zero `.env` configuration**.
 
 ## Prerequisites
 

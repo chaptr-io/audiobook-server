@@ -229,7 +229,7 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
       ) : !settings?.connected ? (
         <form onSubmit={handleConnect} className="space-y-4">
           <p className="text-xs leading-relaxed text-stone-400">
-            Connect once to your other Powerful Audiobook Server (e.g., dev ↔ prod) to enable
+            Connect once to your other Advanced Audiobook Server (e.g., dev ↔ prod) to enable
             automatic <strong className="text-stone-200">Bi-directional Smart Merge</strong> syncing
             on a schedule. Your password is never saved—only an encrypted, revocable session token
             is stored (revocable anytime from the remote server&apos;s Devices tab).

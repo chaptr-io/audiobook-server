@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.15.26',
+    date: '2026-12-19',
+    title: 'Rebrand to Advanced Audiobooks',
+    changes: [
+      'Updated Android app launcher name to Adv Audiobooks and Now Playing widget, server setup screen, and Android Auto browse title to Advanced Audiobooks.',
+    ],
+  },
+  {
     version: '1.15.25',
     date: '2026-12-19',
     title: 'Wave 5 Android modularization',

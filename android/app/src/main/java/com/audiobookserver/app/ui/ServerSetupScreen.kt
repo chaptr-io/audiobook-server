@@ -176,7 +176,7 @@ fun ServerSetupScreen(
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = if (savedServers.isEmpty()) "Powerful Audiobooks" else "Add Server",
+                    text = if (savedServers.isEmpty()) "Advanced Audiobooks" else "Add Server",
                     color = theme.text,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,

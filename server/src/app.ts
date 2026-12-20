@@ -266,7 +266,7 @@ export function createApp(deps: AppDependencies) {
     app.doc('/api/openapi.json', {
       openapi: '3.1.0',
       info: {
-        title: 'Powerful Audiobook Server API',
+        title: 'Advanced Audiobook Server API',
         version: '0.1.0',
         description:
           'Self-hosted audiobook server API supporting concurrent Web (HttpOnly cookie) and Mobile (Bearer JWT + refresh rotation) clients, Range streaming, and conflict-safe offline progress sync.',
@@ -277,7 +277,7 @@ export function createApp(deps: AppDependencies) {
       '/api/docs',
       Scalar({
         url: '/api/openapi.json',
-        pageTitle: 'Powerful Audiobook Server API Docs',
+        pageTitle: 'Advanced Audiobook Server API Docs',
       })
     );
   }

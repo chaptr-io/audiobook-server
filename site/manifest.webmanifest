@@ -1,6 +1,6 @@
 {
-  "name": "Powerful Audiobook Server",
-  "short_name": "Audiobooks",
+  "name": "Advanced Audiobook Server",
+  "short_name": "Adv Audiobooks",
   "start_url": "./",
   "display": "browser",
   "background_color": "#0c0a09",

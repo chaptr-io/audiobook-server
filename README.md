@@ -1,4 +1,4 @@
-# Powerful Audiobook Server
+# Advanced Audiobook Server
 
 Self-hosted, API-first audiobook server with a **Bun + Hono + SQLite** backend, a **React + Vite + Tailwind** PWA web player, a native **Kotlin + Jetpack Compose + Media3** Android app, and **Audiobookshelf-compatible iOS client support** — 100% Dockerized.
 

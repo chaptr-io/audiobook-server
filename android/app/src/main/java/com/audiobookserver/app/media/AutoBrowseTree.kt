@@ -33,7 +33,7 @@ class AutoBrowseTree(
             .setMediaId(ROOT_ID)
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle("Powerful Audiobooks")
+                    .setTitle("Advanced Audiobooks")
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)

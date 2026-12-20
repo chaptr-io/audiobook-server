@@ -1,4 +1,4 @@
-# Standalone Docker Compose for self-hosting Powerful Audiobook Server.
+# Standalone Docker Compose for self-hosting Advanced Audiobook Server.
 # No .env file or manual secrets required — JWT_SECRET is auto-generated and
 # persisted in /data/.jwt-secret on first startup.
 #

@@ -38,7 +38,7 @@ const BOOK_ADMIN_STATUS_INFO: Record<BookAdminStatusInfoKey, AdminStatusInfoEntr
     title: 'File Metadata',
     ariaLabel: 'About File Metadata status',
     purpose:
-      "Tracks whether the metadata tags and cover art embedded inside the audio files on disk match this book's current metadata in Powerful Audiobook Server, keeping your files self-contained and portable.",
+      "Tracks whether the metadata tags and cover art embedded inside the audio files on disk match this book's current metadata in Advanced Audiobook Server, keeping your files self-contained and portable.",
     whyShown:
       'Shown to admins to flag when embedded file tags are synced, out of sync with edits made here, or not checked yet.',
   },

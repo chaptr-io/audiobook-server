@@ -102,7 +102,7 @@ describe('AppHeader home-to-back button behavior', () => {
 
     expect(html).toContain('data-header-library-switcher="true"');
     expect(html).not.toContain('data-header-brand-details="true"');
-    expect(html).not.toContain('Powerful Audiobook Server');
+    expect(html).not.toContain('Advanced Audiobook Server');
     expect(html).not.toContain('Live sync connected');
   });
 });

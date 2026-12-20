@@ -705,7 +705,7 @@ export class UserRemoteSyncService {
         body: JSON.stringify({
           username: input.username.trim(),
           password: input.password,
-          deviceName: 'Powerful Audiobook Server Auto-Sync',
+          deviceName: 'Advanced Audiobook Server Auto-Sync',
         }),
         redirect: 'error',
         signal: AbortSignal.timeout(15_000),

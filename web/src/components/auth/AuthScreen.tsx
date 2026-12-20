@@ -227,7 +227,7 @@ export function AuthScreen() {
             <Headphones className="h-7 w-7 text-amber-400" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-100">
-            Powerful Audiobook Server
+            Advanced Audiobook Server
           </h1>
           <p className="mt-1 text-sm text-stone-400">
             Self-hosted library with seamless web &amp; mobile sync

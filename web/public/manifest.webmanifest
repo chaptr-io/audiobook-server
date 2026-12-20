@@ -1,6 +1,6 @@
 {
-  "name": "Powerful Audiobook Server",
-  "short_name": "Audiobooks",
+  "name": "Advanced Audiobook Server",
+  "short_name": "Adv Audiobooks",
   "description": "Self-hosted audiobook player with offline downloads and cross-device sync",
   "start_url": "/",
   "display": "standalone",

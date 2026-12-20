@@ -247,7 +247,7 @@ export function DataSyncSettingsTab() {
         setParsedSnapshot(null);
         setImportFileName(null);
         setImportError(
-          'This file is not a valid Powerful Audiobook Server user data export (expected format v1).'
+          'This file is not a valid Advanced Audiobook Server user data export (expected format v1).'
         );
         return;
       }
@@ -439,7 +439,7 @@ export function DataSyncSettingsTab() {
         bodyClassName="space-y-4 p-4"
       >
         <p className="text-xs leading-relaxed text-stone-400">
-          Run a single sync against another Powerful Audiobook Server without saving a persistent
+          Run a single sync against another Advanced Audiobook Server without saving a persistent
           connection. The temporary remote session is automatically logged out immediately after
           syncing.
         </p>

@@ -159,7 +159,7 @@ const server = Bun.serve({
   },
 });
 
-console.log(`Powerful Audiobook Server API listening on http://0.0.0.0:${server.port}`);
+console.log(`Advanced Audiobook Server API listening on http://0.0.0.0:${server.port}`);
 if (config.ENABLE_API_DOCS) {
   console.log(`OpenAPI docs available at http://localhost:${server.port}/api/docs`);
 }

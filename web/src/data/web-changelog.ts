@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.50.6',
+    date: '2026-12-19',
+    title: 'Rebrand to Advanced Audiobook Server',
+    changes: [
+      'Updated Web PWA, login screen, settings copy, API docs, and documentation branding to Advanced Audiobook Server (short name Adv Audiobooks).',
+    ],
+  },
+  {
     version: '1.50.5',
     date: '2026-12-19',
     title: 'Preserve active track timeline on metadata refresh',
