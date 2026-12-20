@@ -1,8 +1,9 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
   books,
+  listeningSessions,
   progress,
   type UserHardcoverBookRow,
   type UserHardcoverSettingsRow,
@@ -15,10 +16,12 @@ import { decryptSecret, encryptSecret, generateId } from '../lib/crypto';
 import {
   buildHardcoverAutoMatchQueries,
   computeHardcoverProgressPayload,
+  HARDCOVER_STATUS,
   HardcoverApiError,
   type HardcoverBookCandidate,
   HardcoverClient,
   type HardcoverEdition,
+  isAudioEdition,
   normalizeHardcoverSearchQuery,
   normalizeHardcoverToken,
   normalizeIdentifier,
@@ -125,6 +128,7 @@ export interface SyncBookResult {
   status: 'succeeded' | 'skipped' | 'failed';
   message: string;
   mapping: SerializedHardcoverBookMapping | null;
+  isAuthError?: boolean;
 }
 
 export interface ProgressSyncSnapshot {
@@ -173,8 +177,12 @@ export function serializeHardcoverMapping(
 
 export class HardcoverSyncService {
   private readonly clients = new Map<string, { tokenHash: string; client: HardcoverClient }>();
-  private readonly pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly pendingTimers = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; force: boolean }
+  >();
   private readonly lastAutoSyncState = new Map<string, { atMs: number; percent: number }>();
+  private readonly bookLocks = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly config: AppConfig,
@@ -183,11 +191,41 @@ export class HardcoverSyncService {
   ) {}
 
   shutdown(): void {
-    for (const timer of this.pendingTimers.values()) {
-      clearTimeout(timer);
+    for (const entry of this.pendingTimers.values()) {
+      clearTimeout(entry.timer);
     }
     this.pendingTimers.clear();
     this.clients.clear();
+  }
+
+  private clearPendingTimersForUser(userId: string): void {
+    const prefix = `${userId}:`;
+    for (const [key, entry] of this.pendingTimers) {
+      if (key.startsWith(prefix)) {
+        clearTimeout(entry.timer);
+        this.pendingTimers.delete(key);
+      }
+    }
+  }
+
+  private withBookLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.bookLocks.get(key) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    this.bookLocks.set(key, tail);
+    void tail.finally(() => {
+      if (this.bookLocks.get(key) === tail) {
+        this.bookLocks.delete(key);
+      }
+    });
+    return run;
+  }
+
+  private hasUndecryptableToken(row: UserHardcoverSettingsRow | null): boolean {
+    return Boolean(row?.encryptedToken) && this.getDecryptedToken(row) === null;
   }
 
   private getSettingsRow(userId: string): UserHardcoverSettingsRow | null {
@@ -265,15 +303,18 @@ export class HardcoverSyncService {
     minProgressPercent: number;
   } {
     const row = this.getSettingsRow(userId);
+    const hasToken = Boolean(this.getDecryptedToken(row));
     return {
-      hasToken: Boolean(row?.encryptedToken),
-      enabled: Boolean(row?.enabled),
+      hasToken,
+      enabled: Boolean(row?.enabled && hasToken),
       minProgressPercent: row?.minProgressPercent ?? DEFAULT_MIN_PROGRESS_PERCENT,
     };
   }
 
   getSettings(userId: string): SerializedHardcoverSettings {
     const row = this.getSettingsRow(userId);
+    const undecryptable = this.hasUndecryptableToken(row);
+    const hasToken = Boolean(row?.encryptedToken) && !undecryptable;
     const counts = this.db
       .select({
         matchedBooksCount: sql<number>`count(*)`,
@@ -287,7 +328,7 @@ export class HardcoverSyncService {
     const syncedBooksCount = Number(counts?.syncedBooksCount ?? 0);
 
     return {
-      hasToken: Boolean(row?.encryptedToken),
+      hasToken,
       hardcoverUserId: row?.hardcoverUserId ?? null,
       hardcoverUsername: row?.hardcoverUsername ?? null,
       enabled: Boolean(row?.enabled),
@@ -295,7 +336,10 @@ export class HardcoverSyncService {
       minProgressPercent: row?.minProgressPercent ?? DEFAULT_MIN_PROGRESS_PERCENT,
       minMatchConfidence: row?.minMatchConfidence ?? DEFAULT_MIN_MATCH_CONFIDENCE,
       lastSyncedAt: row?.lastSyncedAt ?? null,
-      lastError: row?.lastError ?? null,
+      lastError: undecryptable
+        ? row?.lastError ||
+          'Saved Hardcover API token could not be decrypted. Please reconnect your token.'
+        : (row?.lastError ?? null),
       matchedBooksCount,
       syncedBooksCount,
     };
@@ -305,21 +349,21 @@ export class HardcoverSyncService {
     userId: string,
     rawToken?: string | null
   ): Promise<{ ok: boolean; user?: { id: number; username: string }; error?: string }> {
-    const token =
-      rawToken && rawToken.trim().length > 0
-        ? normalizeHardcoverToken(rawToken)
-        : this.getDecryptedToken(this.getSettingsRow(userId));
-
-    if (!token) {
-      return { ok: false, error: 'No Hardcover API token provided or saved' };
-    }
-
     try {
+      const token =
+        rawToken && rawToken.trim().length > 0
+          ? normalizeHardcoverToken(rawToken)
+          : this.getDecryptedToken(this.getSettingsRow(userId));
+
+      if (!token) {
+        return { ok: false, error: 'No Hardcover API token provided or saved' };
+      }
+
       const client = this.createClientForToken(token);
       const me = await client.getMe();
       return { ok: true, user: me };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to connect to Hardcover';
+      const msg = err instanceof HardcoverApiError ? err.message : 'Failed to connect to Hardcover';
       return { ok: false, error: msg };
     }
   }
@@ -342,17 +386,22 @@ export class HardcoverSyncService {
     let nextHardcoverUserId = existing?.hardcoverUserId ?? null;
     let nextHardcoverUsername = existing?.hardcoverUsername ?? null;
     let nextLastError = existing?.lastError ?? null;
+    let shouldResetRemoteMappings = false;
 
     if (patch.clearToken) {
       nextEncryptedToken = null;
       nextHardcoverUserId = null;
       nextHardcoverUsername = null;
       nextLastError = null;
+      shouldResetRemoteMappings = true;
       this.clients.delete(userId);
     } else if (typeof patch.token === 'string' && patch.token.trim().length > 0) {
       const normalized = normalizeHardcoverToken(patch.token);
       const client = this.createClientForToken(normalized);
       const me = await client.getMe();
+      if (existing?.hardcoverUserId != null && me.id !== existing.hardcoverUserId) {
+        shouldResetRemoteMappings = true;
+      }
       nextEncryptedToken = encryptSecret(
         normalized,
         this.config.JWT_SECRET,
@@ -382,40 +431,58 @@ export class HardcoverSyncService {
         ? Math.max(0, Math.min(1, patch.minMatchConfidence))
         : (existing?.minMatchConfidence ?? DEFAULT_MIN_MATCH_CONFIDENCE);
 
-    if (existing) {
-      this.db
-        .update(userHardcoverSettings)
-        .set({
-          encryptedToken: nextEncryptedToken,
-          hardcoverUserId: nextHardcoverUserId,
-          hardcoverUsername: nextHardcoverUsername,
-          enabled: nextEnabled,
-          autoSync: nextAutoSync,
-          minProgressPercent: nextMinProgress,
-          minMatchConfidence: nextMinMatchConfidence,
-          lastError: nextLastError,
-          updatedAt: nowIso,
-        })
-        .where(eq(userHardcoverSettings.userId, userId))
-        .run();
-    } else {
-      this.db
-        .insert(userHardcoverSettings)
-        .values({
-          userId,
-          encryptedToken: nextEncryptedToken,
-          hardcoverUserId: nextHardcoverUserId,
-          hardcoverUsername: nextHardcoverUsername,
-          enabled: nextEnabled,
-          autoSync: nextAutoSync,
-          minProgressPercent: nextMinProgress,
-          minMatchConfidence: nextMinMatchConfidence,
-          lastSyncedAt: null,
-          lastError: nextLastError,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .run();
+    this.db.transaction((tx) => {
+      if (shouldResetRemoteMappings) {
+        tx.update(userHardcoverBooks)
+          .set({
+            hardcoverUserBookId: null,
+            hardcoverReadId: null,
+            lastSyncedAt: null,
+            lastSyncedPositionSec: null,
+            lastSyncedFinished: false,
+            lastError: null,
+            updatedAt: nowIso,
+          })
+          .where(eq(userHardcoverBooks.userId, userId))
+          .run();
+      }
+      if (existing) {
+        tx.update(userHardcoverSettings)
+          .set({
+            encryptedToken: nextEncryptedToken,
+            hardcoverUserId: nextHardcoverUserId,
+            hardcoverUsername: nextHardcoverUsername,
+            enabled: nextEnabled,
+            autoSync: nextAutoSync,
+            minProgressPercent: nextMinProgress,
+            minMatchConfidence: nextMinMatchConfidence,
+            lastError: nextLastError,
+            updatedAt: nowIso,
+          })
+          .where(eq(userHardcoverSettings.userId, userId))
+          .run();
+      } else {
+        tx.insert(userHardcoverSettings)
+          .values({
+            userId,
+            encryptedToken: nextEncryptedToken,
+            hardcoverUserId: nextHardcoverUserId,
+            hardcoverUsername: nextHardcoverUsername,
+            enabled: nextEnabled,
+            autoSync: nextAutoSync,
+            minProgressPercent: nextMinProgress,
+            minMatchConfidence: nextMinMatchConfidence,
+            lastSyncedAt: null,
+            lastError: nextLastError,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .run();
+      }
+    });
+
+    if (patch.clearToken || !nextEnabled || !nextAutoSync) {
+      this.clearPendingTimersForUser(userId);
     }
 
     return this.getSettings(userId);
@@ -481,73 +548,84 @@ export class HardcoverSyncService {
       editionPages?: number | null;
       syncNow?: boolean;
     }
-  ): Promise<{ mapping: SerializedHardcoverBookMapping; syncResult?: SyncBookResult }> {
-    const nowIso = new Date().toISOString();
-    const existing = this.db
-      .select()
-      .from(userHardcoverBooks)
-      .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, bookId)))
-      .get();
+  ): Promise<{ mapping: SerializedHardcoverBookMapping | null; syncResult?: SyncBookResult }> {
+    await this.withBookLock(`${userId}:${bookId}`, async () => {
+      const nowIso = new Date().toISOString();
+      const existing = this.db
+        .select()
+        .from(userHardcoverBooks)
+        .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, bookId)))
+        .get();
 
-    const changedBook = existing && existing.hardcoverBookId !== input.hardcoverBookId;
-    const changedEdition =
-      existing && existing.hardcoverEditionId !== (input.hardcoverEditionId ?? null);
-    const resetSyncState = Boolean(changedBook || changedEdition);
+      const changedBook = Boolean(existing && existing.hardcoverBookId !== input.hardcoverBookId);
+      const changedEdition = Boolean(
+        existing && existing.hardcoverEditionId !== (input.hardcoverEditionId ?? null)
+      );
+      const resetSyncState = changedBook || changedEdition;
 
-    if (existing) {
-      this.db
-        .update(userHardcoverBooks)
-        .set({
-          hardcoverBookId: input.hardcoverBookId,
-          hardcoverEditionId: input.hardcoverEditionId ?? null,
-          hardcoverSlug: input.hardcoverSlug ?? existing.hardcoverSlug,
-          hardcoverTitle: input.hardcoverTitle ?? existing.hardcoverTitle,
-          hardcoverUserBookId: changedBook ? null : existing.hardcoverUserBookId,
-          hardcoverReadId: changedBook ? null : existing.hardcoverReadId,
-          matchMethod: 'manual',
-          editionAudioSeconds: input.editionAudioSeconds ?? null,
-          editionPages: input.editionPages ?? null,
-          lastSyncedPositionSec: resetSyncState ? null : existing.lastSyncedPositionSec,
-          lastSyncedFinished: resetSyncState ? false : existing.lastSyncedFinished,
-          lastSyncedAt: resetSyncState ? null : existing.lastSyncedAt,
-          lastError: null,
-          updatedAt: nowIso,
-        })
-        .where(eq(userHardcoverBooks.id, existing.id))
-        .run();
-    } else {
-      this.db
-        .insert(userHardcoverBooks)
-        .values({
-          id: generateId(),
-          userId,
-          bookId,
-          hardcoverBookId: input.hardcoverBookId,
-          hardcoverEditionId: input.hardcoverEditionId ?? null,
-          hardcoverSlug: input.hardcoverSlug ?? null,
-          hardcoverTitle: input.hardcoverTitle ?? null,
-          hardcoverUserBookId: null,
-          hardcoverReadId: null,
-          matchMethod: 'manual',
-          editionAudioSeconds: input.editionAudioSeconds ?? null,
-          editionPages: input.editionPages ?? null,
-          lastSyncedPositionSec: null,
-          lastSyncedFinished: false,
-          lastSyncedAt: null,
-          lastError: null,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .run();
-    }
+      const nextSlug = changedBook
+        ? (input.hardcoverSlug ?? null)
+        : (input.hardcoverSlug ?? existing?.hardcoverSlug ?? null);
+      const nextTitle = changedBook
+        ? (input.hardcoverTitle ?? null)
+        : (input.hardcoverTitle ?? existing?.hardcoverTitle ?? null);
+
+      if (existing) {
+        this.db
+          .update(userHardcoverBooks)
+          .set({
+            hardcoverBookId: input.hardcoverBookId,
+            hardcoverEditionId: input.hardcoverEditionId ?? null,
+            hardcoverSlug: nextSlug,
+            hardcoverTitle: nextTitle,
+            hardcoverUserBookId: changedBook ? null : existing.hardcoverUserBookId,
+            hardcoverReadId: changedBook ? null : existing.hardcoverReadId,
+            matchMethod: 'manual',
+            editionAudioSeconds: input.editionAudioSeconds ?? null,
+            editionPages: input.editionPages ?? null,
+            lastSyncedPositionSec: resetSyncState ? null : existing.lastSyncedPositionSec,
+            lastSyncedFinished: resetSyncState ? false : existing.lastSyncedFinished,
+            lastSyncedAt: resetSyncState ? null : existing.lastSyncedAt,
+            lastError: null,
+            updatedAt: nowIso,
+          })
+          .where(eq(userHardcoverBooks.id, existing.id))
+          .run();
+      } else {
+        this.db
+          .insert(userHardcoverBooks)
+          .values({
+            id: generateId(),
+            userId,
+            bookId,
+            hardcoverBookId: input.hardcoverBookId,
+            hardcoverEditionId: input.hardcoverEditionId ?? null,
+            hardcoverSlug: input.hardcoverSlug ?? null,
+            hardcoverTitle: input.hardcoverTitle ?? null,
+            hardcoverUserBookId: null,
+            hardcoverReadId: null,
+            matchMethod: 'manual',
+            editionAudioSeconds: input.editionAudioSeconds ?? null,
+            editionPages: input.editionPages ?? null,
+            lastSyncedPositionSec: null,
+            lastSyncedFinished: false,
+            lastSyncedAt: null,
+            lastError: null,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .onConflictDoNothing()
+          .run();
+      }
+    });
 
     if (input.syncNow) {
       const syncResult = await this.syncBook(userId, bookId, { force: true });
-      const updated = this.getBookMapping(userId, bookId)!;
+      const updated = this.getBookMapping(userId, bookId);
       return { mapping: updated, syncResult };
     }
 
-    return { mapping: this.getBookMapping(userId, bookId)! };
+    return { mapping: this.getBookMapping(userId, bookId) };
   }
 
   unlinkBook(userId: string, bookId: string): boolean {
@@ -563,7 +641,7 @@ export class HardcoverSyncService {
 
   scheduleProgressSync(userId: string, bookId: string, snapshot: ProgressSyncSnapshot): void {
     const settings = this.getSettingsRow(userId);
-    if (!settings?.enabled || !settings.autoSync || !settings.encryptedToken) {
+    if (!settings?.enabled || !settings.autoSync || !this.getDecryptedToken(settings)) {
       return;
     }
 
@@ -597,28 +675,40 @@ export class HardcoverSyncService {
     }
 
     const key = `${userId}:${bookId}`;
-    const existingTimer = this.pendingTimers.get(key);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      this.pendingTimers.delete(key);
+    const existingEntry = this.pendingTimers.get(key);
+    // Preserve an existing pending milestone (force: true) timer when a non-milestone tick arrives
+    if (existingEntry && existingEntry.force && !finishedChanged) {
+      return;
     }
 
-    const runNow = () => {
+    const runNow = (forceRun: boolean) => {
       this.pendingTimers.delete(key);
+      const liveSettings = this.getSettingsRow(userId);
+      if (
+        !liveSettings?.enabled ||
+        !liveSettings.autoSync ||
+        !this.getDecryptedToken(liveSettings)
+      ) {
+        return;
+      }
       if (this.lastAutoSyncState.size >= 2000) {
         const oldestKey = this.lastAutoSyncState.keys().next().value;
         if (oldestKey !== undefined) this.lastAutoSyncState.delete(oldestKey);
       }
       this.lastAutoSyncState.set(key, { atMs: Date.now(), percent });
-      void this.syncBook(userId, bookId, { force: finishedChanged }).catch(() => {
+      void this.syncBook(userId, bookId, { force: forceRun }).catch(() => {
         // Errors are already persisted on mapping/settings
       });
     };
 
     if (finishedChanged) {
+      if (existingEntry) {
+        clearTimeout(existingEntry.timer);
+        this.pendingTimers.delete(key);
+      }
       // Milestone change: sync right away (non-blocking)
-      const timer = setTimeout(runNow, this.config.NODE_ENV === 'test' ? 0 : 250);
-      this.pendingTimers.set(key, timer);
+      const timer = setTimeout(() => runNow(true), this.config.NODE_ENV === 'test' ? 0 : 250);
+      this.pendingTimers.set(key, { timer, force: true });
       return;
     }
 
@@ -628,9 +718,13 @@ export class HardcoverSyncService {
     const deltaPercent = prev ? Math.abs(percent - prev.percent) : Infinity;
 
     if (elapsed >= AUTO_SYNC_THROTTLE_MS || deltaPercent >= AUTO_SYNC_DELTA_PERCENT) {
+      if (existingEntry) {
+        clearTimeout(existingEntry.timer);
+        this.pendingTimers.delete(key);
+      }
       const delay = this.config.NODE_ENV === 'test' ? 0 : AUTO_SYNC_DEBOUNCE_MS;
-      const timer = setTimeout(runNow, delay);
-      this.pendingTimers.set(key, timer);
+      const timer = setTimeout(() => runNow(false), delay);
+      this.pendingTimers.set(key, { timer, force: false });
     }
   }
 
@@ -676,14 +770,48 @@ export class HardcoverSyncService {
         }
       );
       if (idCandidates.length > 0) {
-        matchedBook = idCandidates[0]!;
-        matchedEdition = pickBestEdition(matchedBook.editions, {
+        const asinCandidate = cleanAsin
+          ? idCandidates.find((cand) =>
+              cand.editions.some((ed) => normalizeIdentifier(ed.asin) === cleanAsin)
+            )
+          : undefined;
+        let candidateBook = asinCandidate ?? idCandidates[0]!;
+        let candidateEdition = pickBestEdition(candidateBook.editions, {
           localDurationSec: book.durationSec,
           asin: cleanAsin,
           isbn: cleanIsbn,
         });
+
+        // If identifier lookup returned only non-audio editions, fetch all editions of that book
+        // so an audiobook edition can be selected when available.
+        if (!candidateEdition || !isAudioEdition(candidateEdition)) {
+          opts?.onStage?.('Checking audiobook editions on Hardcover…');
+          const enriched = await client.getBooksWithEditions([candidateBook.id], {
+            signal: opts?.signal,
+            onStatus: opts?.onStage,
+            stepLabel: 'Checking editions',
+          });
+          const full = enriched.find((cand) => cand.id === candidateBook.id);
+          if (full && full.editions.length > 0) {
+            candidateBook = {
+              ...full,
+              authors: full.authors.length > 0 ? full.authors : candidateBook.authors,
+              coverUrl: full.coverUrl ?? candidateBook.coverUrl,
+            };
+            candidateEdition = pickBestEdition(candidateBook.editions, {
+              localDurationSec: book.durationSec,
+              asin: cleanAsin,
+              isbn: cleanIsbn,
+            });
+          }
+        }
+
+        matchedBook = candidateBook;
+        matchedEdition = candidateEdition;
         const matchedByAsin =
-          cleanAsin && matchedEdition && normalizeIdentifier(matchedEdition.asin) === cleanAsin;
+          cleanAsin &&
+          (candidateBook.editions.some((ed) => normalizeIdentifier(ed.asin) === cleanAsin) ||
+            (matchedEdition && normalizeIdentifier(matchedEdition.asin) === cleanAsin));
         matchMethod = matchedByAsin ? 'asin' : 'isbn';
       }
     }
@@ -796,8 +924,14 @@ export class HardcoverSyncService {
       updatedAt: nowIso,
     };
 
-    this.db.insert(userHardcoverBooks).values(row).run();
-    return row;
+    this.db.insert(userHardcoverBooks).values(row).onConflictDoNothing().run();
+    return (
+      this.db
+        .select()
+        .from(userHardcoverBooks)
+        .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, book.id)))
+        .get() ?? row
+    );
   }
 
   async syncBook(
@@ -811,233 +945,383 @@ export class HardcoverSyncService {
       onStage?: (stage: string) => void;
     }
   ): Promise<SyncBookResult> {
-    const resolved = this.getClientForUser(userId);
-    if (!resolved) {
-      return { status: 'failed', message: 'Hardcover is not connected', mapping: null };
-    }
-    const { client, settings } = resolved;
+    return this.withBookLock(`${userId}:${bookId}`, async () => {
+      const resolved = this.getClientForUser(userId);
+      if (!resolved) {
+        return {
+          status: 'failed',
+          message: 'Hardcover is not connected',
+          mapping: null,
+          isAuthError: true,
+        };
+      }
+      const { client, settings } = resolved;
 
-    const book = this.db
-      .select({
-        id: books.id,
-        title: books.title,
-        author: books.author,
-        asin: books.asin,
-        isbn: books.isbn,
-        durationSec: books.durationSec,
-        libraryId: books.libraryId,
-        explicit: books.explicit,
-        missingAt: books.missingAt,
-        trashedAt: books.trashedAt,
-      })
-      .from(books)
-      .where(eq(books.id, bookId))
-      .get();
-
-    if (!book) {
-      return { status: 'failed', message: 'Book not found', mapping: null };
-    }
-
-    const auth = this.loadUserAuthContext(userId);
-    if (!auth || !canAccessBook(auth, book) || (book.trashedAt !== null && auth.role !== 'admin')) {
-      return { status: 'skipped', message: 'Book is not accessible', mapping: null };
-    }
-
-    const prog = this.db
-      .select()
-      .from(progress)
-      .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
-      .get();
-
-    if (!prog) {
-      return {
-        status: 'skipped',
-        message: 'No listening progress yet',
-        mapping: this.getBookMapping(userId, bookId),
-      };
-    }
-
-    const offsetSec =
-      opts?.trackOffsetSec !== undefined
-        ? opts.trackOffsetSec
-        : computeSingleProgressTrackOffset(this.db, prog);
-    const overallPositionSec = Math.max(0, offsetSec + prog.positionSec);
-    const durationSec = Math.max(0, book.durationSec || 0);
-    const percent = prog.isFinished
-      ? 100
-      : durationSec > 0
-        ? (overallPositionSec / durationSec) * 100
-        : 0;
-
-    if (
-      !opts?.force &&
-      !prog.isFinished &&
-      (durationSec > 0 ? percent < settings.minProgressPercent : overallPositionSec < 60)
-    ) {
-      return {
-        status: 'skipped',
-        message: `Below ${settings.minProgressPercent}% minimum progress threshold`,
-        mapping: this.getBookMapping(userId, bookId),
-      };
-    }
-
-    const shouldSkipUnchanged = opts?.skipIfUnchanged ?? !opts?.force;
-    if (shouldSkipUnchanged) {
-      const existingRow = this.db
-        .select()
-        .from(userHardcoverBooks)
-        .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, bookId)))
-        .get();
-      if (
-        existingRow &&
-        isHardcoverSyncUpToDate(existingRow, {
-          overallPositionSec,
-          isFinished: prog.isFinished,
+      const book = this.db
+        .select({
+          id: books.id,
+          title: books.title,
+          author: books.author,
+          asin: books.asin,
+          isbn: books.isbn,
+          durationSec: books.durationSec,
+          libraryId: books.libraryId,
+          explicit: books.explicit,
+          missingAt: books.missingAt,
+          trashedAt: books.trashedAt,
         })
+        .from(books)
+        .where(eq(books.id, bookId))
+        .get();
+
+      if (!book) {
+        return { status: 'failed', message: 'Book not found', mapping: null };
+      }
+
+      const auth = this.loadUserAuthContext(userId);
+      if (
+        !auth ||
+        !canAccessBook(auth, book) ||
+        (book.trashedAt !== null && auth.role !== 'admin')
+      ) {
+        return { status: 'skipped', message: 'Book is not accessible', mapping: null };
+      }
+
+      const prog = this.db
+        .select()
+        .from(progress)
+        .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
+        .get();
+
+      if (!prog) {
+        return {
+          status: 'skipped',
+          message: 'No listening progress yet',
+          mapping: this.getBookMapping(userId, bookId),
+        };
+      }
+
+      const offsetSec =
+        opts?.trackOffsetSec !== undefined
+          ? opts.trackOffsetSec
+          : computeSingleProgressTrackOffset(this.db, prog);
+      const overallPositionSec = Math.max(0, offsetSec + prog.positionSec);
+      const durationSec = Math.max(0, book.durationSec || 0);
+      const percent = prog.isFinished
+        ? 100
+        : durationSec > 0
+          ? (overallPositionSec / durationSec) * 100
+          : 0;
+
+      if (
+        !opts?.force &&
+        !prog.isFinished &&
+        (durationSec > 0 ? percent < settings.minProgressPercent : overallPositionSec < 60)
       ) {
         return {
           status: 'skipped',
-          message: 'Already up to date',
-          mapping: serializeHardcoverMapping(existingRow),
-        };
-      }
-    }
-
-    let mapping: UserHardcoverBookRow | null = null;
-    try {
-      mapping = await this.resolveOrCreateMapping(userId, client, book, {
-        minMatchConfidence: settings.minMatchConfidence,
-        signal: opts?.signal,
-        onStage: opts?.onStage,
-      });
-      if (!mapping) {
-        return {
-          status: 'skipped',
-          message: 'No confident Hardcover match found (match manually on Book Detail)',
-          mapping: null,
+          message: `Below ${settings.minProgressPercent}% minimum progress threshold`,
+          mapping: this.getBookMapping(userId, bookId),
         };
       }
 
-      // Fetch remote user_book state if we don't have IDs yet
-      let remoteUserBookId = mapping.hardcoverUserBookId;
-      let remoteReadId = mapping.hardcoverReadId;
-      let startedAt: string | null | undefined;
+      const shouldSkipUnchanged = opts?.skipIfUnchanged ?? !opts?.force;
+      if (shouldSkipUnchanged) {
+        const existingRow = this.db
+          .select()
+          .from(userHardcoverBooks)
+          .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, bookId)))
+          .get();
+        if (
+          existingRow &&
+          isHardcoverSyncUpToDate(existingRow, {
+            overallPositionSec,
+            isFinished: prog.isFinished,
+          })
+        ) {
+          return {
+            status: 'skipped',
+            message: 'Already up to date',
+            mapping: serializeHardcoverMapping(existingRow),
+          };
+        }
+      }
 
-      if (!remoteUserBookId || !remoteReadId) {
+      let mapping: UserHardcoverBookRow | null = null;
+      try {
+        mapping = await this.resolveOrCreateMapping(userId, client, book, {
+          minMatchConfidence: settings.minMatchConfidence,
+          signal: opts?.signal,
+          onStage: opts?.onStage,
+        });
+        if (!mapping) {
+          return {
+            status: 'skipped',
+            message: 'No confident Hardcover match found (match manually on Book Detail)',
+            mapping: null,
+          };
+        }
+
+        const hadCachedIds = Boolean(mapping.hardcoverUserBookId || mapping.hardcoverReadId);
+
+        // Always inspect remote user_book state before writing to preserve DNF status,
+        // avoid regressing higher remote progress, and create new re-reads for completed books.
         opts?.onStage?.('Checking Hardcover shelf…');
         const remote = await client.getUserBook(mapping.hardcoverBookId, {
           signal: opts?.signal,
           onStatus: opts?.onStage,
           stepLabel: 'Checking Hardcover shelf',
         });
+
+        let remoteUserBookId: number | null = remote ? remote.id : null;
+        let remoteReadId: number | null = null;
+
         if (remote) {
-          remoteUserBookId = remote.id;
-          if (remote.latestRead) {
+          if (remote.statusId === HARDCOVER_STATUS.DNF && !opts?.force) {
+            return {
+              status: 'skipped',
+              message: 'Book is marked Did Not Finish on Hardcover (use force sync to override)',
+              mapping: serializeHardcoverMapping(mapping),
+            };
+          }
+
+          const remoteCompleted =
+            remote.latestRead?.finishedAt != null || remote.statusId === HARDCOVER_STATUS.READ;
+          if (remoteCompleted && !prog.isFinished && !mapping.lastSyncedFinished) {
+            // Re-read policy: do NOT overwrite a historical completed read; insert a new read row.
+            remoteReadId = null;
+          } else if (
+            !opts?.force &&
+            !prog.isFinished &&
+            remote.latestRead &&
+            !remote.latestRead.finishedAt
+          ) {
+            let remotePct: number | null = null;
+            const audioDenom =
+              mapping.editionAudioSeconds && mapping.editionAudioSeconds > 0
+                ? mapping.editionAudioSeconds
+                : durationSec;
+            if (remote.latestRead.progressSeconds != null && audioDenom > 0) {
+              remotePct = (remote.latestRead.progressSeconds / audioDenom) * 100;
+            } else if (
+              remote.latestRead.progressPages != null &&
+              mapping.editionPages &&
+              mapping.editionPages > 0
+            ) {
+              remotePct = (remote.latestRead.progressPages / mapping.editionPages) * 100;
+            }
+            if (remotePct !== null && remotePct > percent + 1) {
+              return {
+                status: 'skipped',
+                message: 'Remote Hardcover progress is further ahead (use force sync to override)',
+                mapping: serializeHardcoverMapping(mapping),
+              };
+            }
             remoteReadId = remote.latestRead.id;
-            startedAt = remote.latestRead.startedAt;
+          } else if (remote.latestRead) {
+            remoteReadId = remote.latestRead.id;
           }
         }
-      }
 
-      const payload = computeHardcoverProgressPayload({
-        overallPositionSec,
-        durationSec,
-        isFinished: prog.isFinished,
-        finishedAt: prog.finishedAt,
-        editionAudioSeconds: mapping.editionAudioSeconds,
-        editionPages: mapping.editionPages,
-      });
+        const payload = computeHardcoverProgressPayload({
+          overallPositionSec,
+          durationSec,
+          isFinished: prog.isFinished,
+          finishedAt: prog.finishedAt,
+          editionAudioSeconds: mapping.editionAudioSeconds,
+          editionPages: mapping.editionPages,
+        });
 
-      opts?.onStage?.('Updating Hardcover status…');
-      const userBookId = await client.upsertUserBook(
-        {
-          existingUserBookId: remoteUserBookId,
-          bookId: mapping.hardcoverBookId,
-          editionId: mapping.hardcoverEditionId,
-          statusId: payload.statusId,
-        },
-        {
-          signal: opts?.signal,
-          onStatus: opts?.onStage,
-          stepLabel: 'Updating Hardcover status',
+        const buildProgressMetrics = (
+          latestRead: NonNullable<typeof remote>['latestRead'] | undefined
+        ): { progressSeconds?: number | null; progressPages?: number | null } => {
+          const metrics: { progressSeconds?: number | null; progressPages?: number | null } = {
+            ...(payload.progressSeconds !== undefined
+              ? { progressSeconds: payload.progressSeconds }
+              : {}),
+            ...(payload.progressPages !== undefined
+              ? { progressPages: payload.progressPages }
+              : {}),
+          };
+          if (remoteReadId != null && latestRead) {
+            if (payload.progressSeconds !== undefined && latestRead.progressPages != null) {
+              metrics.progressPages = null;
+            } else if (payload.progressPages !== undefined && latestRead.progressSeconds != null) {
+              metrics.progressSeconds = null;
+            }
+          }
+          return metrics;
+        };
+
+        const resolveNewReadStartedAt = (): string => {
+          const todayIso = new Date().toISOString().slice(0, 10);
+          const earliest = this.db
+            .select({ startedAt: listeningSessions.startedAt })
+            .from(listeningSessions)
+            .where(and(eq(listeningSessions.userId, userId), eq(listeningSessions.bookId, bookId)))
+            .orderBy(asc(listeningSessions.startedAt))
+            .get();
+          const candidate =
+            earliest?.startedAt && /^\d{4}-\d{2}-\d{2}/.test(earliest.startedAt)
+              ? earliest.startedAt.slice(0, 10)
+              : todayIso;
+          if (payload.finishedAt && candidate > payload.finishedAt) {
+            return payload.finishedAt;
+          }
+          return candidate;
+        };
+
+        const performUpsert = async (
+          targetUserBookId: number | null,
+          targetReadId: number | null,
+          latestRead: NonNullable<typeof remote>['latestRead'] | undefined
+        ) => {
+          opts?.onStage?.('Updating Hardcover status…');
+          const userBookId = await client.upsertUserBook(
+            {
+              existingUserBookId: targetUserBookId,
+              bookId: mapping!.hardcoverBookId,
+              editionId: mapping!.hardcoverEditionId,
+              statusId: payload.statusId,
+            },
+            {
+              signal: opts?.signal,
+              onStatus: opts?.onStage,
+              stepLabel: 'Updating Hardcover status',
+            }
+          );
+
+          const startedAtForWrite = targetReadId != null ? undefined : resolveNewReadStartedAt();
+          const metrics = buildProgressMetrics(latestRead);
+          opts?.onStage?.('Updating reading progress…');
+          const readId = await client.upsertUserBookRead(
+            {
+              userBookId,
+              existingReadId: targetReadId,
+              editionId: mapping!.hardcoverEditionId,
+              ...metrics,
+              ...(startedAtForWrite !== undefined ? { startedAt: startedAtForWrite } : {}),
+              finishedAt: payload.finishedAt ?? null,
+            },
+            {
+              signal: opts?.signal,
+              onStatus: opts?.onStage,
+              stepLabel: 'Updating reading progress',
+            }
+          );
+          return { userBookId, readId };
+        };
+
+        let userBookId: number;
+        let readId: number;
+        try {
+          const result = await performUpsert(remoteUserBookId, remoteReadId, remote?.latestRead);
+          userBookId = result.userBookId;
+          readId = result.readId;
+        } catch (upsertErr) {
+          const canRetryStaleIds =
+            upsertErr instanceof HardcoverApiError &&
+            !upsertErr.isAuthError &&
+            !upsertErr.isRateLimited &&
+            !upsertErr.isTransient &&
+            (hadCachedIds || remoteUserBookId != null || remoteReadId != null);
+          if (!canRetryStaleIds) throw upsertErr;
+
+          opts?.onStage?.('Refreshing Hardcover shelf state…');
+          const refreshed = await client.getUserBook(mapping.hardcoverBookId, {
+            signal: opts?.signal,
+            onStatus: opts?.onStage,
+            stepLabel: 'Refreshing Hardcover shelf',
+          });
+          remoteUserBookId = refreshed ? refreshed.id : null;
+          const refreshedCompleted =
+            refreshed != null &&
+            (refreshed.latestRead?.finishedAt != null ||
+              refreshed.statusId === HARDCOVER_STATUS.READ);
+          remoteReadId =
+            refreshed && !(refreshedCompleted && !prog.isFinished && !mapping.lastSyncedFinished)
+              ? (refreshed.latestRead?.id ?? null)
+              : null;
+          const retried = await performUpsert(
+            remoteUserBookId,
+            remoteReadId,
+            refreshed?.latestRead
+          );
+          userBookId = retried.userBookId;
+          readId = retried.readId;
         }
-      );
 
-      const todayIso = new Date().toISOString().slice(0, 10);
-      opts?.onStage?.('Updating reading progress…');
-      const readId = await client.upsertUserBookRead(
-        {
-          userBookId,
-          existingReadId: remoteReadId,
-          editionId: mapping.hardcoverEditionId,
-          progressSeconds: payload.progressSeconds,
-          progressPages: payload.progressPages,
-          startedAt: startedAt ?? todayIso,
-          finishedAt: payload.finishedAt ?? null,
-        },
-        {
-          signal: opts?.signal,
-          onStatus: opts?.onStage,
-          stepLabel: 'Updating reading progress',
-        }
-      );
-
-      const nowIso = new Date().toISOString();
-      const mappingId = mapping.id;
-      this.db.transaction((tx) => {
-        tx.update(userHardcoverBooks)
-          .set({
-            hardcoverUserBookId: userBookId,
-            hardcoverReadId: readId,
-            lastSyncedPositionSec: overallPositionSec,
-            lastSyncedFinished: prog.isFinished,
-            lastSyncedAt: nowIso,
-            lastError: null,
-            updatedAt: nowIso,
-          })
-          .where(eq(userHardcoverBooks.id, mappingId))
-          .run();
-
-        tx.update(userHardcoverSettings)
-          .set({
-            lastSyncedAt: nowIso,
-            lastError: null,
-            updatedAt: nowIso,
-          })
-          .where(eq(userHardcoverSettings.userId, userId))
-          .run();
-      });
-
-      const updated = this.getBookMapping(userId, bookId);
-      const label = prog.isFinished
-        ? 'Marked as Read on Hardcover'
-        : `Synced ${Math.round(percent)}% to Hardcover`;
-      return { status: 'succeeded', message: label, mapping: updated };
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-      const msg = err instanceof Error ? err.message : 'Hardcover sync failed';
-      const nowIso = new Date().toISOString();
-      this.db.transaction((tx) => {
-        if (mapping) {
+        const nowIso = new Date().toISOString();
+        const mappingId = mapping.id;
+        const expectedHardcoverBookId = mapping.hardcoverBookId;
+        this.db.transaction((tx) => {
           tx.update(userHardcoverBooks)
-            .set({ lastError: msg, updatedAt: nowIso })
-            .where(eq(userHardcoverBooks.id, mapping.id))
+            .set({
+              hardcoverUserBookId: userBookId,
+              hardcoverReadId: readId,
+              lastSyncedPositionSec: overallPositionSec,
+              lastSyncedFinished: prog.isFinished,
+              lastSyncedAt: nowIso,
+              lastError: null,
+              updatedAt: nowIso,
+            })
+            .where(
+              and(
+                eq(userHardcoverBooks.id, mappingId),
+                eq(userHardcoverBooks.hardcoverBookId, expectedHardcoverBookId)
+              )
+            )
             .run();
-        }
-        tx.update(userHardcoverSettings)
-          .set({ lastError: msg, updatedAt: nowIso })
-          .where(eq(userHardcoverSettings.userId, userId))
-          .run();
-      });
 
-      return {
-        status: 'failed',
-        message: msg,
-        mapping: this.getBookMapping(userId, bookId),
-      };
-    }
+          tx.update(userHardcoverSettings)
+            .set({
+              lastSyncedAt: nowIso,
+              lastError: null,
+              updatedAt: nowIso,
+            })
+            .where(eq(userHardcoverSettings.userId, userId))
+            .run();
+        });
+
+        const updated = this.getBookMapping(userId, bookId);
+        const label = prog.isFinished
+          ? 'Marked as Read on Hardcover'
+          : `Synced ${Math.round(percent)}% to Hardcover`;
+        return { status: 'succeeded', message: label, mapping: updated };
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          throw err;
+        }
+        const isAuthError = err instanceof HardcoverApiError && err.isAuthError;
+        const msg =
+          err instanceof HardcoverApiError ? err.message : 'Hardcover sync failed unexpectedly';
+        const nowIso = new Date().toISOString();
+        this.db.transaction((tx) => {
+          if (mapping && !isAuthError) {
+            tx.update(userHardcoverBooks)
+              .set({ lastError: msg, updatedAt: nowIso })
+              .where(
+                and(
+                  eq(userHardcoverBooks.id, mapping.id),
+                  eq(userHardcoverBooks.hardcoverBookId, mapping.hardcoverBookId)
+                )
+              )
+              .run();
+          }
+          tx.update(userHardcoverSettings)
+            .set({ lastError: msg, updatedAt: nowIso })
+            .where(eq(userHardcoverSettings.userId, userId))
+            .run();
+        });
+
+        return {
+          status: 'failed',
+          message: msg,
+          mapping: this.getBookMapping(userId, bookId),
+          ...(isAuthError ? { isAuthError: true } : {}),
+        };
+      }
+    });
   }
 
   async syncAllBooksForUser(
@@ -1139,7 +1423,7 @@ export class HardcoverSyncService {
       let result: SyncBookResult;
       try {
         result = await this.syncBook(userId, row.bookId, {
-          force: true,
+          force: Boolean(opts?.force),
           skipIfUnchanged: !opts?.force,
           signal: opts?.signal,
           trackOffsetSec: offsets.get(row.bookId) ?? 0,
@@ -1163,7 +1447,8 @@ export class HardcoverSyncService {
         }
         result = {
           status: 'failed',
-          message: err instanceof Error ? err.message : 'Hardcover sync failed',
+          message:
+            err instanceof HardcoverApiError ? err.message : 'Hardcover sync failed unexpectedly',
           mapping: null,
         };
       }
@@ -1208,9 +1493,15 @@ export class HardcoverSyncService {
         failedCount,
         currentBookId: row.bookId,
         currentBookTitle: row.title,
-        stage: `Synced ${completedBooks}/${totalBooks}`,
+        stage: result.isAuthError
+          ? 'Stopped due to Hardcover authentication error'
+          : `Synced ${completedBooks}/${totalBooks}`,
         itemResult: builtItemResult,
       });
+
+      if (result.isAuthError) {
+        break;
+      }
     }
 
     const inlineResults = itemResults.slice(0, 100);

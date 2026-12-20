@@ -114,6 +114,14 @@ const putSettingsRoute = createRoute({
   },
 });
 
+const TestConnectionBodySchema = z.object({
+  token: z.string().max(2048).nullable().optional(),
+});
+
+const SyncAllBodySchema = z.object({
+  force: z.boolean().optional(),
+});
+
 const testConnectionRoute = createRoute({
   method: 'post',
   path: '/test',
@@ -124,7 +132,7 @@ const testConnectionRoute = createRoute({
     body: {
       content: {
         'application/json': {
-          schema: z.object({ token: z.string().max(2048).nullable().optional() }),
+          schema: TestConnectionBodySchema,
         },
       },
       required: false,
@@ -142,6 +150,10 @@ const testConnectionRoute = createRoute({
           }),
         },
       },
+    },
+    400: {
+      description: 'Invalid request body',
+      content: { 'application/json': { schema: ErrorSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
   },
@@ -164,7 +176,7 @@ const syncAllRoute = createRoute({
       },
     },
     400: {
-      description: 'Hardcover not configured',
+      description: 'Hardcover not configured or invalid request body',
       content: { 'application/json': { schema: ErrorSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
@@ -367,11 +379,7 @@ export function createHardcoverRoutes(deps: AppDependencies) {
       return c.json(updated, 200);
     } catch (err) {
       const msg =
-        err instanceof HardcoverApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : 'Failed to update Hardcover settings';
+        err instanceof HardcoverApiError ? err.message : 'Failed to update Hardcover settings';
       return c.json({ error: msg }, 400);
     }
   });
@@ -379,17 +387,31 @@ export function createHardcoverRoutes(deps: AppDependencies) {
   router.openapi(testConnectionRoute, async (c) => {
     const auth = c.get('auth');
     let token: string | null | undefined;
-    try {
-      const body = await c.req.json<{ token?: string | null }>();
-      token = body?.token;
-    } catch {
-      // Optional body
+    const rawBody = await c.req.text();
+    if (rawBody.trim().length > 0) {
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawBody);
+      } catch {
+        return c.json({ error: 'Invalid JSON body' }, 400);
+      }
+      const parsed = TestConnectionBodySchema.safeParse(parsedJson);
+      if (!parsed.success) {
+        return c.json({ error: 'Invalid token field; expected a string or null' }, 400);
+      }
+      token = parsed.data.token;
     }
     if (!deps.hardcoverSync) {
       return c.json({ ok: false, error: 'Hardcover sync service unavailable' }, 200);
     }
-    const result = await deps.hardcoverSync.testConnection(auth.userId, token);
-    return c.json(result, 200);
+    try {
+      const result = await deps.hardcoverSync.testConnection(auth.userId, token);
+      return c.json(result, 200);
+    } catch (err) {
+      const msg =
+        err instanceof HardcoverApiError ? err.message : 'Failed to test Hardcover connection';
+      return c.json({ ok: false, error: msg }, 200);
+    }
   });
 
   router.openapi(syncAllRoute, async (c) => {
@@ -402,11 +424,19 @@ export function createHardcoverRoutes(deps: AppDependencies) {
       return c.json({ error: 'Connect a Hardcover API token before syncing' }, 400);
     }
     let force = false;
-    try {
-      const body = await c.req.json<{ force?: boolean }>();
-      force = Boolean(body?.force);
-    } catch {
-      // Optional body
+    const rawBody = await c.req.text();
+    if (rawBody.trim().length > 0) {
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawBody);
+      } catch {
+        return c.json({ error: 'Invalid JSON body' }, 400);
+      }
+      const parsed = SyncAllBodySchema.safeParse(parsedJson);
+      if (!parsed.success) {
+        return c.json({ error: 'Invalid force field; expected a boolean' }, 400);
+      }
+      force = parsed.data.force ?? false;
     }
     const job = deps.batchJobs.startHardcoverSync(auth.userId, deps.hardcoverSync, { force });
     return c.json({ jobId: job.jobId }, 202);
@@ -422,7 +452,7 @@ export function createHardcoverRoutes(deps: AppDependencies) {
       const items = await deps.hardcoverSync.searchBooksForUser(auth.userId, q, limit ?? 8);
       return c.json({ items }, 200);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Hardcover search failed';
+      const msg = err instanceof HardcoverApiError ? err.message : 'Hardcover search failed';
       return c.json({ error: msg }, 400);
     }
   });
@@ -453,6 +483,9 @@ export function createHardcoverRoutes(deps: AppDependencies) {
       return c.json({ error: 'Book not found' }, 404);
     }
     const result = await deps.hardcoverSync.setManualMatch(auth.userId, bookId, body);
+    if (!result.mapping) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
     return c.json(
       {
         mapping: result.mapping,

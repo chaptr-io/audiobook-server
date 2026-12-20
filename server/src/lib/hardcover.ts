@@ -1,5 +1,8 @@
 import type { FetchLike } from './audible';
 import { normalizeForMatch, tokenizeForMatch } from './path-metadata';
+import { BodyTooLargeError, readStreamWithLimit } from './read-body';
+
+const MAX_HARDCOVER_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 export const HARDCOVER_GRAPHQL_URL = 'https://api.hardcover.app/v1/graphql';
 
@@ -242,10 +245,17 @@ function classifyNetworkError(err: unknown): {
  * Strips any leading "Bearer " prefix and surrounding whitespace from a Hardcover API token.
  */
 export function normalizeHardcoverToken(raw: string): string {
-  return raw
+  const token = raw
     .trim()
     .replace(/^Bearer\s+/i, '')
     .trim();
+  if (/[\r\n\u0000-\u001f\u007f]/.test(token) || /[^\x20-\x7e]/.test(token)) {
+    throw new HardcoverApiError(
+      'Hardcover API token contains invalid control or non-ASCII characters',
+      { status: 400, isAuthError: true }
+    );
+  }
+  return token;
 }
 
 export function normalizeIdentifier(raw: string | null | undefined): string | null {
@@ -372,19 +382,28 @@ export function pickBestEdition(
 
   const targetAsin = normalizeIdentifier(opts?.asin);
   const targetIsbn = normalizeIdentifier(opts?.isbn);
-  if (targetAsin || targetIsbn) {
-    const exact = editions.find((ed) => {
-      const edAsin = normalizeIdentifier(ed.asin);
-      const edIsbn13 = normalizeIdentifier(ed.isbn13);
-      const edIsbn10 = normalizeIdentifier(ed.isbn10);
-      return (
-        (targetAsin && edAsin === targetAsin) ||
-        (targetIsbn && (edIsbn13 === targetIsbn || edIsbn10 === targetIsbn))
-      );
-    });
-    if (exact) return exact;
+  const matchesIsbn = (ed: HardcoverEdition): boolean =>
+    Boolean(
+      targetIsbn &&
+      (normalizeIdentifier(ed.isbn13) === targetIsbn ||
+        normalizeIdentifier(ed.isbn10) === targetIsbn)
+    );
+
+  // 1. Exact ASIN match (preferring audio format if multiple)
+  if (targetAsin) {
+    const asinMatches = editions.filter((ed) => normalizeIdentifier(ed.asin) === targetAsin);
+    if (asinMatches.length > 0) {
+      return asinMatches.find(isAudioEdition) ?? asinMatches[0]!;
+    }
   }
 
+  // 2. Audio edition matching exact ISBN
+  if (targetIsbn) {
+    const audioIsbnMatch = editions.find((ed) => isAudioEdition(ed) && matchesIsbn(ed));
+    if (audioIsbnMatch) return audioIsbnMatch;
+  }
+
+  // 3. Closest audio edition by audioSeconds (or any audio edition)
   const audioWithDuration = editions.filter(
     (ed) => typeof ed.audioSeconds === 'number' && ed.audioSeconds > 0
   );
@@ -402,6 +421,13 @@ export function pickBestEdition(
   const anyAudio = editions.find(isAudioEdition);
   if (anyAudio) return anyAudio;
 
+  // 4. Exact ISBN match (print/ebook)
+  if (targetIsbn) {
+    const printIsbnMatch = editions.find(matchesIsbn);
+    if (printIsbnMatch) return printIsbnMatch;
+  }
+
+  // 5. Fallback order
   const withPages = editions.find((ed) => typeof ed.pages === 'number' && ed.pages > 0);
   return withPages ?? editions[0]!;
 }
@@ -883,9 +909,15 @@ export class HardcoverClient {
             }, this.slowRequestThresholdMs)
           : null;
 
-      let res: Response;
+      let retryDelayMs: number | null = null;
+      let retryStatusMsg: string | null = null;
+      let json: {
+        data?: T;
+        errors?: Array<{ message?: string; extensions?: { code?: string } }>;
+      } | null = null;
+
       try {
-        res = await this.fetchFn(this.endpoint, {
+        const res = await this.fetchFn(this.endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -895,9 +927,85 @@ export class HardcoverClient {
           body: JSON.stringify({ query, variables }),
           signal: attemptController.signal,
         });
+
+        if (res.status === 401 || res.status === 403) {
+          await res.body?.cancel().catch(() => {});
+          throw new HardcoverApiError('Hardcover rejected the API token (unauthorized)', {
+            status: res.status,
+            isAuthError: true,
+          });
+        }
+
+        if ((res.status === 429 || res.status >= 500) && attempt < this.maxRetries) {
+          const retryAfterHeader = res.headers.get('retry-after');
+          let headerDelayMs: number | null = null;
+          if (retryAfterHeader) {
+            const trimmed = retryAfterHeader.trim();
+            if (/^\d+$/.test(trimmed)) {
+              const retrySec = Number.parseInt(trimmed, 10);
+              if (Number.isFinite(retrySec) && retrySec > 0) {
+                headerDelayMs = Math.min(retrySec * 1000, 15_000);
+              }
+            } else {
+              const parsedDateMs = Date.parse(trimmed);
+              if (Number.isFinite(parsedDateMs)) {
+                const deltaMs = parsedDateMs - Date.now();
+                if (deltaMs > 0) {
+                  headerDelayMs = Math.min(deltaMs, 15_000);
+                }
+              }
+            }
+          }
+          await res.body?.cancel().catch(() => {});
+          attempt++;
+          retryDelayMs =
+            headerDelayMs ?? Math.min(this.retryBaseDelayMs * 2 ** (attempt - 1), 10_000);
+          const waitSec = Math.max(1, Math.ceil(retryDelayMs / 1000));
+          retryStatusMsg =
+            res.status === 429
+              ? `Rate limited by Hardcover (HTTP 429) — retrying in ${waitSec}s (attempt ${attempt + 1}/${totalAttempts})…`
+              : `Hardcover API error (HTTP ${res.status}) — retrying in ${waitSec}s (attempt ${attempt + 1}/${totalAttempts})…`;
+        } else if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          throw new HardcoverApiError(`Hardcover API HTTP ${res.status}`, {
+            status: res.status,
+            isRateLimited: res.status === 429,
+            isTransient: res.status === 429 || res.status >= 500,
+          });
+        } else {
+          let rawText: string;
+          if (res.body) {
+            const bytes = await readStreamWithLimit(
+              res.body,
+              MAX_HARDCOVER_RESPONSE_BYTES,
+              attemptController.signal
+            );
+            rawText = new TextDecoder('utf-8').decode(bytes);
+          } else {
+            rawText = await res.text();
+            if (rawText.length > MAX_HARDCOVER_RESPONSE_BYTES) {
+              throw new BodyTooLargeError(MAX_HARDCOVER_RESPONSE_BYTES);
+            }
+          }
+          try {
+            json = JSON.parse(rawText) as {
+              data?: T;
+              errors?: Array<{ message?: string; extensions?: { code?: string } }>;
+            };
+          } catch {
+            throw new HardcoverApiError('Hardcover returned invalid JSON response', {
+              isTransient: true,
+            });
+          }
+        }
       } catch (err) {
         if (signal?.aborted) {
           throw new DOMException('Aborted', 'AbortError');
+        }
+        if (err instanceof BodyTooLargeError) {
+          throw new HardcoverApiError('Hardcover API response exceeded maximum allowed size', {
+            isTransient: false,
+          });
         }
         if (timedOut) {
           if (attempt < this.maxRetries) {
@@ -913,6 +1021,18 @@ export class HardcoverClient {
             `Hardcover API request timed out after ${Math.max(1, Math.round(this.requestTimeoutMs / 1000))}s`,
             { isTransient: true }
           );
+        }
+        if (err instanceof HardcoverApiError) {
+          if (err.isTransient && attempt < this.maxRetries) {
+            attempt++;
+            const delayMs = Math.min(this.retryBaseDelayMs * 2 ** (attempt - 1), 10_000);
+            onStatus?.(
+              `Hardcover API error — retrying in ${Math.max(1, Math.ceil(delayMs / 1000))}s (attempt ${attempt + 1}/${totalAttempts})…`
+            );
+            await sleepWithSignal(delayMs, signal);
+            continue;
+          }
+          throw err;
         }
 
         const classified = classifyNetworkError(err);
@@ -935,57 +1055,38 @@ export class HardcoverClient {
         signal?.removeEventListener('abort', onExternalAbort);
       }
 
-      if (res.status === 401 || res.status === 403) {
-        throw new HardcoverApiError('Hardcover rejected the API token (unauthorized)', {
-          status: res.status,
-          isAuthError: true,
-        });
-      }
-
-      if ((res.status === 429 || res.status >= 500) && attempt < this.maxRetries) {
-        attempt++;
-        const retryAfterHeader = res.headers.get('retry-after');
-        const retrySec = retryAfterHeader ? Number.parseInt(retryAfterHeader, 10) : Number.NaN;
-        const delayMs =
-          Number.isFinite(retrySec) && retrySec > 0
-            ? Math.min(retrySec * 1000, 15_000)
-            : Math.min(this.retryBaseDelayMs * 2 ** (attempt - 1), 10_000);
-        const waitSec = Math.max(1, Math.ceil(delayMs / 1000));
-        onStatus?.(
-          res.status === 429
-            ? `Rate limited by Hardcover (HTTP 429) — retrying in ${waitSec}s (attempt ${attempt + 1}/${totalAttempts})…`
-            : `Hardcover API error (HTTP ${res.status}) — retrying in ${waitSec}s (attempt ${attempt + 1}/${totalAttempts})…`
-        );
-        await sleepWithSignal(delayMs, signal);
+      if (retryDelayMs !== null) {
+        if (retryStatusMsg) onStatus?.(retryStatusMsg);
+        await sleepWithSignal(retryDelayMs, signal);
         continue;
       }
 
-      if (!res.ok) {
-        throw new HardcoverApiError(`Hardcover API HTTP ${res.status}`, {
-          status: res.status,
-          isRateLimited: res.status === 429,
-          isTransient: res.status === 429 || res.status >= 500,
-        });
-      }
-
-      const json = (await res.json()) as {
-        data?: T;
-        errors?: Array<{ message?: string }>;
-      };
-
-      if (json.errors && json.errors.length > 0) {
-        const msg = json.errors
+      if (json!.errors && json!.errors.length > 0) {
+        const msg = json!.errors
           .map((e) => e.message)
           .filter(Boolean)
           .join('; ');
         const lower = msg.toLowerCase();
+        const isGraphQlRateLimit =
+          json!.errors.some((e) => e.extensions?.code === 'RATE_LIMITED') ||
+          /rate.?limit|too many requests|throttl/i.test(msg);
+        if (isGraphQlRateLimit && attempt < this.maxRetries) {
+          attempt++;
+          const delayMs = Math.min(this.retryBaseDelayMs * 2 ** (attempt - 1), 10_000);
+          onStatus?.(
+            `Rate limited by Hardcover — retrying in ${Math.max(1, Math.ceil(delayMs / 1000))}s (attempt ${attempt + 1}/${totalAttempts})…`
+          );
+          await sleepWithSignal(delayMs, signal);
+          continue;
+        }
         throw new HardcoverApiError(msg || 'Hardcover GraphQL error', {
           isAuthError: lower.includes('unauthorized') || lower.includes('jwt'),
-          isRateLimited: lower.includes('rate limit'),
+          isRateLimited: isGraphQlRateLimit,
+          isTransient: isGraphQlRateLimit,
         });
       }
 
-      if (!json.data) {
+      if (!json?.data) {
         throw new HardcoverApiError('Hardcover returned an empty GraphQL response');
       }
       return json.data;
@@ -1306,8 +1407,8 @@ export class HardcoverClient {
       userBookId: number;
       existingReadId?: number | null;
       editionId?: number | null;
-      progressSeconds?: number;
-      progressPages?: number;
+      progressSeconds?: number | null;
+      progressPages?: number | null;
       startedAt?: string | null;
       finishedAt?: string | null;
     },
@@ -1315,10 +1416,14 @@ export class HardcoverClient {
   ): Promise<number> {
     const payload: Record<string, unknown> = {};
     if (input.editionId) payload.edition_id = input.editionId;
-    if (typeof input.progressSeconds === 'number') {
+    if (input.progressSeconds === null) {
+      payload.progress_seconds = null;
+    } else if (typeof input.progressSeconds === 'number') {
       payload.progress_seconds = Math.max(0, Math.round(input.progressSeconds));
     }
-    if (typeof input.progressPages === 'number') {
+    if (input.progressPages === null) {
+      payload.progress_pages = null;
+    } else if (typeof input.progressPages === 'number') {
       payload.progress_pages = Math.max(0, Math.round(input.progressPages));
     }
     if (input.startedAt !== undefined) {

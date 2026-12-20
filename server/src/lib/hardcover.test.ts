@@ -56,8 +56,53 @@ describe('hardcover helpers', () => {
     ];
 
     expect(pickBestEdition(editions, { asin: 'B000123456' })?.id).toBe(2);
-    expect(pickBestEdition(editions, { isbn: '978-0441172719' })?.id).toBe(1);
+    // Audio edition is preferred over print ISBN when audio editions exist
+    expect(pickBestEdition(editions, { isbn: '978-0441172719' })?.id).toBe(2);
     expect(pickBestEdition(editions, { localDurationSec: 75000 })?.id).toBe(3);
+
+    // When no audio editions exist, exact print ISBN wins over other print editions
+    const printOnly: HardcoverEdition[] = [
+      {
+        id: 10,
+        bookId: 10,
+        title: 'Hardcover',
+        editionFormat: 'Hardcover',
+        isbn10: null,
+        isbn13: '9780000000001',
+        asin: null,
+        audioSeconds: null,
+        pages: 500,
+      },
+      {
+        id: 11,
+        bookId: 10,
+        title: 'Paperback',
+        editionFormat: 'Paperback',
+        isbn10: null,
+        isbn13: '9780441172719',
+        asin: null,
+        audioSeconds: null,
+        pages: 688,
+      },
+    ];
+    expect(pickBestEdition(printOnly, { isbn: '978-0441172719' })?.id).toBe(11);
+
+    // Audio edition matching ISBN beats non-matching audio edition
+    const audioIsbnEditions: HardcoverEdition[] = [
+      ...editions,
+      {
+        id: 4,
+        bookId: 10,
+        title: 'Audiobook ISBN Match',
+        editionFormat: 'Audiobook',
+        isbn10: null,
+        isbn13: '9780441172719',
+        asin: null,
+        audioSeconds: 70000,
+        pages: null,
+      },
+    ];
+    expect(pickBestEdition(audioIsbnEditions, { isbn: '978-0441172719' })?.id).toBe(4);
   });
 
   it('scores strict Title + Author matches accurately and rejects mismatches', () => {
@@ -315,5 +360,88 @@ describe('HardcoverClient', () => {
     expect(results[0]?.authors).toEqual(['Frank Herbert']);
     expect(queries).toHaveLength(1);
     expect(queries[0]).toContain('SearchHardcoverBooks');
+  });
+
+  it('rejects control and non-ASCII characters in normalizeHardcoverToken', () => {
+    expect(() => normalizeHardcoverToken('hc_bad\r\nheader')).toThrow(/control|non-ASCII/i);
+    expect(() => normalizeHardcoverToken('hc_bad\u0000tok')).toThrow(/control|non-ASCII/i);
+    expect(() => normalizeHardcoverToken('hc_café')).toThrow(/control|non-ASCII/i);
+  });
+
+  it('retries malformed JSON, HTTP-date Retry-After, and GraphQL rate-limit errors, and enforces 5 MB body cap', async () => {
+    let calls = 0;
+    let bodyCancelled = false;
+    const retryDate = new Date(Date.now() + 200).toUTCString();
+    const client = new HardcoverClient({
+      token: 'hc_test_token',
+      minRequestIntervalMs: 0,
+      retryBaseDelayMs: 0,
+      maxRetries: 3,
+      fetchFn: async () => {
+        calls++;
+        if (calls === 1) {
+          const stream = new ReadableStream<Uint8Array>({
+            start(c) {
+              c.enqueue(new TextEncoder().encode('rate limited'));
+            },
+            cancel() {
+              bodyCancelled = true;
+            },
+          });
+          return new Response(stream, {
+            status: 429,
+            headers: { 'Retry-After': retryDate },
+          });
+        }
+        if (calls === 2) {
+          return new Response('{bad json', { status: 200 });
+        }
+        if (calls === 3) {
+          return Response.json({
+            errors: [{ message: 'Too many requests', extensions: { code: 'RATE_LIMITED' } }],
+          });
+        }
+        return Response.json({ data: { me: [{ id: 1, username: 'ok' }] } });
+      },
+    });
+
+    const me = await client.getMe();
+    expect(me).toEqual({ id: 1, username: 'ok' });
+    expect(calls).toBe(4);
+    expect(bodyCancelled).toBe(true);
+
+    const oversized = 'x'.repeat(5 * 1024 * 1024 + 10);
+    const bigClient = new HardcoverClient({
+      token: 'hc_test_token',
+      minRequestIntervalMs: 0,
+      maxRetries: 0,
+      fetchFn: async () => new Response(oversized, { status: 200 }),
+    });
+    await expect(bigClient.getMe()).rejects.toThrow(/maximum allowed size/i);
+  });
+
+  it('serializes explicit null progressSeconds/progressPages on upsertUserBookRead', async () => {
+    let sentVars: Record<string, unknown> | undefined;
+    const client = new HardcoverClient({
+      token: 'hc_test_token',
+      minRequestIntervalMs: 0,
+      fetchFn: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          variables?: Record<string, unknown>;
+        };
+        sentVars = body.variables;
+        return Response.json({ data: { update_user_book_read: { id: 55, error: null } } });
+      },
+    });
+    await client.upsertUserBookRead({
+      userBookId: 10,
+      existingReadId: 55,
+      progressSeconds: 1200,
+      progressPages: null,
+    });
+    expect(sentVars?.object).toEqual({
+      progress_seconds: 1200,
+      progress_pages: null,
+    });
   });
 });
