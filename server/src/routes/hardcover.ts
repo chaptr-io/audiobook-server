@@ -337,11 +337,14 @@ export function createHardcoverRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
       })
       .from(books)
       .where(eq(books.id, bookId))
       .get();
-    if (!book || !canAccessBook(auth, book)) return false;
+    if (!book || !canAccessBook(auth, book) || (book.trashedAt !== null && auth.role !== 'admin')) {
+      return false;
+    }
     return true;
   };
 

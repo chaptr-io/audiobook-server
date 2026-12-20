@@ -49,6 +49,7 @@ import {
   parseStringListJson,
   serializeStringListJson,
 } from '../lib/metadata-utils';
+import { canAccessBook } from '../lib/permissions';
 import { serializeBookSummary, toCoverHashToken } from '../lib/serializers';
 import {
   resolveSidecarMetadataPath,
@@ -1426,10 +1427,12 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     const { region, page, sort, provider: requestedProvider, star } = c.req.valid('query');
 
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
-    if (!book) {
+    if (!book || !canAccessBook(auth, book) || (book.trashedAt !== null && auth.role !== 'admin')) {
       return c.json({ error: 'Book not found' }, 404);
     }
 
+    const fetchFn = deps.fetchFn ?? fetch;
+    const signal = c.req.raw.signal;
     const asin = cleanString(book.asin);
     const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
     const availableProviders: Array<'audible' | 'hardcover'> = [];
@@ -1461,75 +1464,91 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       );
     }
 
+    const emptyHardcoverReviews = () => ({
+      source: 'hardcover' as const,
+      availableProviders,
+      region,
+      sourceUrl: null,
+      overallRating: null,
+      performanceRating: null,
+      storyRating: null,
+      ratingCount: null,
+      starCounts: null,
+      page,
+      hasMore: false,
+      reviews: [],
+    });
+
     if (activeProvider === 'hardcover' && hardcoverToken) {
-      const cacheKey = `hc:${book.id}:${sort}:${star ?? 0}:${page}`;
-      const now = Date.now();
-      const cached = reviewsCache.get(cacheKey);
-      if (cached && cached.expiresAt > now) {
-        return c.json({ ...cached.data, availableProviders }, 200);
-      }
+      const client = new HardcoverClient({ token: hardcoverToken, fetchFn });
+      try {
+        let hardcoverBookId: number | null =
+          deps.db
+            .select({ hardcoverBookId: userHardcoverBooks.hardcoverBookId })
+            .from(userHardcoverBooks)
+            .where(
+              and(eq(userHardcoverBooks.userId, auth.userId), eq(userHardcoverBooks.bookId, id))
+            )
+            .get()?.hardcoverBookId ?? null;
 
-      const client = new HardcoverClient({ token: hardcoverToken });
-      let hardcoverBookId: number | null =
-        deps.db
-          .select({ hardcoverBookId: userHardcoverBooks.hardcoverBookId })
-          .from(userHardcoverBooks)
-          .where(and(eq(userHardcoverBooks.userId, auth.userId), eq(userHardcoverBooks.bookId, id)))
-          .get()?.hardcoverBookId ?? null;
+        if (!hardcoverBookId) {
+          const byIds = await client.findEditionsByIdentifiers(
+            {
+              asin: asin ?? undefined,
+              isbn: cleanString(book.isbn) ?? undefined,
+            },
+            { signal }
+          );
+          hardcoverBookId = byIds[0]?.id ?? null;
+        }
+        if (!hardcoverBookId) {
+          const query = [book.title, book.author].filter(Boolean).join(' ');
+          const hits = await client.searchBooks(query, 3, { signal });
+          hardcoverBookId = hits[0]?.id ?? null;
+        }
 
-      if (!hardcoverBookId) {
-        const byIds = await client.findEditionsByIdentifiers({
-          asin: asin ?? undefined,
-          isbn: cleanString(book.isbn) ?? undefined,
-        });
-        hardcoverBookId = byIds[0]?.id ?? null;
-      }
-      if (!hardcoverBookId) {
-        const query = [book.title, book.author].filter(Boolean).join(' ');
-        const hits = await client.searchBooks(query, 3);
-        hardcoverBookId = hits[0]?.id ?? null;
-      }
+        if (!hardcoverBookId) {
+          return c.json(emptyHardcoverReviews(), 200);
+        }
 
-      if (!hardcoverBookId) {
-        return c.json(
-          {
-            source: 'hardcover',
-            availableProviders,
-            region,
-            sourceUrl: null,
-            overallRating: null,
-            performanceRating: null,
-            storyRating: null,
-            ratingCount: null,
-            starCounts: null,
-            page,
-            hasMore: false,
-            reviews: [],
-          },
-          200
+        const cacheKey = `hc:${hardcoverBookId}:${sort}:${star ?? 0}:${page}`;
+        const now = Date.now();
+        const cached = reviewsCache.get(cacheKey);
+        if (cached && cached.expiresAt > now) {
+          return c.json({ ...cached.data, availableProviders }, 200);
+        }
+
+        const hcRes = await client.getBookReviews(
+          hardcoverBookId,
+          { page, sort, star },
+          { signal }
         );
+        const payload = {
+          source: 'hardcover',
+          region,
+          sourceUrl: hcRes.slug ? `https://hardcover.app/books/${hcRes.slug}` : null,
+          overallRating: hcRes.rating,
+          performanceRating: null,
+          storyRating: null,
+          ratingCount: hcRes.ratingsCount,
+          starCounts: hcRes.starCounts,
+          page: hcRes.page,
+          hasMore: hcRes.hasMore,
+          reviews: hcRes.reviews,
+        };
+        if (reviewsCache.size >= REVIEWS_CACHE_MAX_ENTRIES) {
+          const oldestKey = reviewsCache.keys().next().value;
+          if (oldestKey) reviewsCache.delete(oldestKey);
+        }
+        reviewsCache.set(cacheKey, { expiresAt: now + REVIEWS_CACHE_TTL_MS, data: payload });
+        return c.json({ ...payload, availableProviders }, 200);
+      } catch {
+        if (requestedProvider !== 'hardcover' && asin) {
+          // Fall through to Audible when provider wasn't explicitly pinned
+        } else {
+          return c.json(emptyHardcoverReviews(), 200);
+        }
       }
-
-      const hcRes = await client.getBookReviews(hardcoverBookId, { page, sort, star });
-      const payload = {
-        source: 'hardcover',
-        region,
-        sourceUrl: hcRes.slug ? `https://hardcover.app/books/${hcRes.slug}` : null,
-        overallRating: hcRes.rating,
-        performanceRating: null,
-        storyRating: null,
-        ratingCount: hcRes.ratingsCount,
-        starCounts: hcRes.starCounts,
-        page: hcRes.page,
-        hasMore: hcRes.hasMore,
-        reviews: hcRes.reviews,
-      };
-      if (reviewsCache.size >= REVIEWS_CACHE_MAX_ENTRIES) {
-        const oldestKey = reviewsCache.keys().next().value;
-        if (oldestKey) reviewsCache.delete(oldestKey);
-      }
-      reviewsCache.set(cacheKey, { expiresAt: now + REVIEWS_CACHE_TTL_MS, data: payload });
-      return c.json({ ...payload, availableProviders }, 200);
     }
 
     const cacheKey = `audible:${asin}:${region}:${sort}:${star ?? 0}:${page}`;
@@ -1539,7 +1558,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       return c.json({ ...cached.data, availableProviders }, 200);
     }
 
-    const result = await fetchAudibleBookReviews(asin!, region, fetch, undefined, {
+    const result = await fetchAudibleBookReviews(asin!, region, fetchFn, signal, {
       page,
       sort,
       star,

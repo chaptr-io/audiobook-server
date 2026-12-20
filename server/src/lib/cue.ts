@@ -21,10 +21,10 @@ export interface CueTrackTarget {
   durationSec: number;
 }
 
-const FILE_QUOTED_RE = /^(\s*FILE\s+)"((?:\\.|[^"])*)"(.*)$/i;
+const FILE_QUOTED_RE = /^(\s*FILE\s+)"((?:\\.|[^"\\])*)"(.*)$/i;
 const FILE_UNQUOTED_RE = /^(\s*FILE\s+)(\S+)(.*)$/i;
 const TRACK_RE = /^\s*TRACK\s+(\d+)\s+(\S+)\s*$/i;
-const TITLE_QUOTED_RE = /^\s*TITLE\s+"((?:\\.|[^"])*)"\s*$/i;
+const TITLE_QUOTED_RE = /^\s*TITLE\s+"((?:\\.|[^"\\])*)"\s*$/i;
 const TITLE_UNQUOTED_RE = /^\s*TITLE\s+(.+?)\s*$/i;
 const INDEX_RE = /^\s*INDEX\s+(\d+)\s+(\d+):(\d{1,2}):(\d{1,2})\s*$/i;
 

@@ -1,7 +1,14 @@
 import { ALLOWED_COVER_HOSTS, type FetchLike, MAX_REMOTE_COVER_BYTES } from '../audible';
 import { createAbortError } from '../ffprobe';
 import { BodyTooLargeError, readStreamWithLimit } from '../read-body';
-import { type DnsLookupFn, isPrivateOrReservedIp, validateOutboundUrl } from '../url-safety';
+import {
+  type DnsLookupFn,
+  fetchWithPinnedDns,
+  isPrivateOrReservedIp,
+  validateOutboundUrlWithAddresses,
+} from '../url-safety';
+
+const MAX_IMAGE_REDIRECTS = 5;
 
 export function isAllowedAudibleCoverUrl(rawUrl: string): boolean {
   try {
@@ -15,10 +22,7 @@ export function isAllowedAudibleCoverUrl(rawUrl: string): boolean {
   }
 }
 
-function detectImageExt(
-  bytes: Uint8Array,
-  contentType: string | null
-): '.jpg' | '.png' | '.webp' | null {
+function detectImageExt(bytes: Uint8Array): '.jpg' | '.png' | '.webp' | null {
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return '.jpg';
   }
@@ -27,7 +31,11 @@ function detectImageExt(
     bytes[0] === 0x89 &&
     bytes[1] === 0x50 &&
     bytes[2] === 0x4e &&
-    bytes[3] === 0x47
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
   ) {
     return '.png';
   }
@@ -44,10 +52,6 @@ function detectImageExt(
   ) {
     return '.webp';
   }
-  const mime = contentType?.split(';')[0]?.trim().toLowerCase();
-  if (mime === 'image/jpeg' || mime === 'image/jpg') return '.jpg';
-  if (mime === 'image/png') return '.png';
-  if (mime === 'image/webp') return '.webp';
   return null;
 }
 
@@ -106,7 +110,7 @@ export async function fetchAudibleCoverImage(
       throw new Error('Remote cover image exceeds maximum allowed size (15 MB).');
     }
 
-    const ext = detectImageExt(bytes, res.headers.get('content-type'));
+    const ext = detectImageExt(bytes);
     if (!ext) {
       throw new Error('Downloaded file was not a valid JPEG, PNG, or WebP image.');
     }
@@ -157,37 +161,89 @@ export async function fetchRemoteImage(
   if (signal?.aborted) {
     throw createAbortError('Image download cancelled');
   }
-  if (!isSafeRemoteImageUrl(imageUrl)) {
-    throw new Error('Image URL must be a valid public HTTPS URL.');
-  }
-  await validateOutboundUrl(imageUrl, {
-    allowedProtocols: ['https:'],
-    allowPrivate: false,
-    label: 'Image URL',
-    privateHint: '',
-    dnsLookupFn: options?.dnsLookupFn,
-    skipDnsLookup: options?.skipDnsLookup ?? (fetchFn !== fetch && !options?.dnsLookupFn),
-  });
 
   const controller = new AbortController();
   const onExternalAbort = () => controller.abort();
   signal?.addEventListener('abort', onExternalAbort, { once: true });
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    const res = await fetchFn(imageUrl, {
-      method: 'GET',
-      headers: { 'User-Agent': 'AudiobookServer/1.0' },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (signal?.aborted) {
-      throw createAbortError('Image download cancelled');
+    let currentUrl = imageUrl;
+    let res: Response | null = null;
+
+    for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop++) {
+      if (signal?.aborted) {
+        throw createAbortError('Image download cancelled');
+      }
+      if (!isSafeRemoteImageUrl(currentUrl)) {
+        throw new Error('Image URL must be a valid public HTTPS URL.');
+      }
+      const validated = await validateOutboundUrlWithAddresses(currentUrl, {
+        allowedProtocols: ['https:'],
+        allowPrivate: false,
+        label: 'Image URL',
+        privateHint: '',
+        dnsLookupFn: options?.dnsLookupFn,
+        skipDnsLookup: options?.skipDnsLookup ?? (fetchFn !== fetch && !options?.dnsLookupFn),
+      });
+
+      const usePinned = fetchFn === fetch && validated.resolvedAddresses.length > 0;
+      const attempt = usePinned
+        ? await fetchWithPinnedDns(validated.url, validated.resolvedAddresses, {
+            method: 'GET',
+            headers: { 'User-Agent': 'AudiobookServer/1.0' },
+            signal: controller.signal,
+          })
+        : await fetchFn(currentUrl, {
+            method: 'GET',
+            headers: { 'User-Agent': 'AudiobookServer/1.0' },
+            redirect: 'manual',
+            signal: controller.signal,
+          });
+
+      if (signal?.aborted) {
+        await attempt.body?.cancel().catch(() => {});
+        throw createAbortError('Image download cancelled');
+      }
+
+      if (
+        attempt.status === 301 ||
+        attempt.status === 302 ||
+        attempt.status === 303 ||
+        attempt.status === 307 ||
+        attempt.status === 308
+      ) {
+        const location = attempt.headers.get('location');
+        await attempt.body?.cancel().catch(() => {});
+        if (!location) {
+          throw new Error(
+            `Remote image redirect (HTTP ${attempt.status}) missing Location header.`
+          );
+        }
+        if (hop >= MAX_IMAGE_REDIRECTS) {
+          throw new Error('Remote image exceeded maximum redirect limit.');
+        }
+        try {
+          currentUrl = new URL(location, validated.url).href;
+        } catch {
+          throw new Error('Remote image redirect Location header was invalid.');
+        }
+        continue;
+      }
+
+      res = attempt;
+      break;
+    }
+
+    if (!res) {
+      throw new Error('Remote image exceeded maximum redirect limit.');
     }
     if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
       throw new Error(`Failed to download remote image (HTTP ${res.status})`);
     }
     const contentLength = Number.parseInt(res.headers.get('content-length') ?? '', 10);
     if (Number.isFinite(contentLength) && contentLength > MAX_REMOTE_COVER_BYTES) {
+      await res.body?.cancel().catch(() => {});
       throw new Error('Remote image exceeds maximum allowed size (15 MB).');
     }
 
@@ -212,7 +268,7 @@ export async function fetchRemoteImage(
       throw new Error('Remote image exceeds maximum allowed size (15 MB).');
     }
 
-    const ext = detectImageExt(bytes, res.headers.get('content-type'));
+    const ext = detectImageExt(bytes);
     if (!ext) {
       throw new Error('Downloaded file was not a valid JPEG, PNG, or WebP image.');
     }

@@ -1,9 +1,22 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull, ne } from 'drizzle-orm';
-import { bookNarrators, books, narrators, unmonitoredMissingBooks } from '../../db/schema';
+import {
+  authors,
+  bookAuthors,
+  bookNarrators,
+  books,
+  bookSeries,
+  narrators,
+  series,
+  unmonitoredMissingBooks,
+} from '../../db/schema';
 import { countReleasedMissingBooks } from '../../lib/audible';
 import { naturalCompare } from '../../lib/natural-sort';
-import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
+import {
+  buildAccessibleBooksConditions,
+  canAccessTrackedSeries,
+  isContentRestricted,
+} from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl } from '../../lib/serializers';
 import { MergeEntityError, mergeNarratorGroup } from '../../services/merge-entities';
@@ -470,11 +483,79 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
   });
 
   router.openapi(listUnmonitoredMissingBooksRoute, async (c) => {
-    const rows = deps.db
+    const auth = c.get('auth');
+    const allRows = deps.db
       .select()
       .from(unmonitoredMissingBooks)
       .orderBy(asc(unmonitoredMissingBooks.createdAt))
       .all();
+
+    let rows = allRows;
+    if (isContentRestricted(auth) && allRows.length > 0) {
+      const access = buildAccessibleBooksConditions(auth);
+      const accessibleSeriesIds = new Set<string>();
+      const accessibleAuthorMissingAsins = new Set<string>();
+
+      if (!access.impossible) {
+        const seriesWithAccessibleBooks = deps.db
+          .select({ seriesId: bookSeries.seriesId })
+          .from(bookSeries)
+          .innerJoin(books, eq(bookSeries.bookId, books.id))
+          .where(and(isNull(books.missingAt), isNull(books.trashedAt), ...access.conditions))
+          .all();
+        for (const row of seriesWithAccessibleBooks) {
+          accessibleSeriesIds.add(row.seriesId);
+        }
+
+        const authorsWithAccessibleBooks = deps.db
+          .select({ audibleMissingJson: authors.audibleMissingJson })
+          .from(authors)
+          .innerJoin(bookAuthors, eq(bookAuthors.authorId, authors.id))
+          .innerJoin(books, eq(bookAuthors.bookId, books.id))
+          .where(and(isNull(books.missingAt), isNull(books.trashedAt), ...access.conditions))
+          .all();
+        for (const row of authorsWithAccessibleBooks) {
+          if (!row.audibleMissingJson) continue;
+          try {
+            const parsed = JSON.parse(row.audibleMissingJson) as unknown;
+            if (!Array.isArray(parsed)) continue;
+            for (const entry of parsed) {
+              const asin =
+                entry &&
+                typeof entry === 'object' &&
+                'asin' in entry &&
+                typeof entry.asin === 'string'
+                  ? entry.asin.trim().toUpperCase()
+                  : '';
+              if (asin) accessibleAuthorMissingAsins.add(asin);
+            }
+          } catch {
+            // ignore malformed JSON
+          }
+        }
+      }
+
+      const trackedSeriesRows = deps.db
+        .select({ id: series.id, trackedLibraryId: series.trackedLibraryId })
+        .from(series)
+        .all();
+      for (const s of trackedSeriesRows) {
+        if (!accessibleSeriesIds.has(s.id) && canAccessTrackedSeries(auth, s.trackedLibraryId)) {
+          accessibleSeriesIds.add(s.id);
+        }
+      }
+
+      rows = allRows.filter((row) => {
+        if (row.seriesId) {
+          return accessibleSeriesIds.has(row.seriesId);
+        }
+        if (row.asin && accessibleAuthorMissingAsins.has(row.asin.trim().toUpperCase())) {
+          return true;
+        }
+        return false;
+      });
+    }
+
     return c.json(
       {
         items: rows,

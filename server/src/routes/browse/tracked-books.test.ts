@@ -402,4 +402,51 @@ describe('Tracked Standalone & Single Series Books Lifecycle', () => {
     expect(authorCand?.suggestionMatchType).toBe('author');
     expect(authorCand?.suggestionReason).toContain('Fiction Writer');
   });
+
+  it('rejects non-HTTP(S) coverUrl and audibleUrl schemes on create and update', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const jsAudible = await ctx.app.request('/api/tracked-books', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        title: 'Bad Scheme',
+        audibleUrl: 'javascript:alert(1)',
+      }),
+    });
+    expect(jsAudible.status).toBe(400);
+
+    const dataCover = await ctx.app.request('/api/tracked-books', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        title: 'Bad Cover',
+        coverUrl: 'data:image/svg+xml,<svg onload=alert(1)>',
+      }),
+    });
+    expect(dataCover.status).toBe(400);
+
+    const validCreate = await ctx.app.request('/api/tracked-books', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        title: 'Good Book',
+        audibleUrl: 'https://www.audible.com/pd/B000000001',
+      }),
+    });
+    expect(validCreate.status).toBe(201);
+    const created = (await validCreate.json()) as { book: { id: string } };
+
+    const badPatch = await ctx.app.request(`/api/tracked-books/${created.book.id}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ audibleUrl: 'javascript:alert(2)' }),
+    });
+    expect(badPatch.status).toBe(400);
+  });
 });

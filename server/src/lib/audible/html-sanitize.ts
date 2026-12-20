@@ -1,19 +1,21 @@
+function decodeNumericEntity(raw: string, radix: 10 | 16): string {
+  const code = Number.parseInt(raw, radix);
+  if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return '';
+  if (code >= 0xd800 && code <= 0xdfff) return '';
+  return String.fromCodePoint(code);
+}
+
 function decodeHtmlEntities(input: string): string {
+  // Decode &amp; LAST so &amp;lt;script&amp;gt; becomes &lt;script&gt; instead of <script>.
   return input
     .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
-    .replace(/&#(\d+);/g, (_m, dec: string) => {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCharCode(code) : '';
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCharCode(code) : '';
-    });
+    .replace(/&#(\d+);/g, (_m, dec: string) => decodeNumericEntity(dec, 10))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => decodeNumericEntity(hex, 16))
+    .replace(/&amp;/gi, '&');
 }
 
 export function stripHtmlToText(html: string | null | undefined): string | null {
@@ -32,21 +34,26 @@ export function stripHtmlToText(html: string | null | undefined): string | null 
   return text.length > 0 ? text : null;
 }
 
-const AUDIBLE_HTML_TAG_NAMES =
-  'p|br|b|strong|i|em|u|s|del|strike|ins|mark|small|sub|sup|cite|ul|ol|li|blockquote|div|span|a|h[1-6]|hr|pre|code|font|center|section|article|script|style|noscript|iframe|frame|frameset|object|embed|applet|img|picture|svg|math|template|head|title|meta|link|base|form|input|button|select|option|textarea|table|tr|td|th|thead|tbody|audio|video|source|track|canvas|map|area';
-
-const AUDIBLE_HTML_TAG_PATTERN = new RegExp(
-  `<(?:\\/(?:${AUDIBLE_HTML_TAG_NAMES})\\s*|(?:${AUDIBLE_HTML_TAG_NAMES})(?:\\s*\\/?|\\s+[a-z][a-z0-9:-]*\\s*=[^>]*)?)>`,
-  'i'
-);
-
-const DROP_PAIRED_TAG_NAMES =
-  'script|style|noscript|iframe|frame|frameset|object|applet|svg|math|template|head|title|form|textarea|select|option|button';
-
-const DROP_PAIRED_TAG_PATTERN = new RegExp(
-  `<(?:${DROP_PAIRED_TAG_NAMES})\\b[^>]*>[\\s\\S]*?<\\/(?:${DROP_PAIRED_TAG_NAMES})\\s*>`,
-  'gi'
-);
+const DROP_PAIRED_TAG_NAMES = new Set([
+  'script',
+  'style',
+  'noscript',
+  'iframe',
+  'frame',
+  'frameset',
+  'object',
+  'applet',
+  'svg',
+  'math',
+  'template',
+  'head',
+  'title',
+  'form',
+  'textarea',
+  'select',
+  'option',
+  'button',
+]);
 
 const ALLOWED_VOID_HTML_TAGS = new Set(['br', 'hr']);
 
@@ -79,6 +86,7 @@ const ALLOWED_FORMATTING_HTML_TAGS = new Set([
 const KNOWN_HTML_TAGS = new Set([
   ...ALLOWED_VOID_HTML_TAGS,
   ...ALLOWED_FORMATTING_HTML_TAGS,
+  ...DROP_PAIRED_TAG_NAMES,
   'a',
   'div',
   'span',
@@ -103,6 +111,7 @@ const KNOWN_HTML_TAGS = new Set([
   'th',
   'thead',
   'tbody',
+  'tfoot',
   'audio',
   'video',
   'source',
@@ -110,7 +119,28 @@ const KNOWN_HTML_TAGS = new Set([
   'canvas',
   'map',
   'area',
-  ...DROP_PAIRED_TAG_NAMES.split('|'),
+  'body',
+  'html',
+  'details',
+  'summary',
+  'dialog',
+  'marquee',
+  'figure',
+  'figcaption',
+  'header',
+  'footer',
+  'main',
+  'nav',
+  'aside',
+  'label',
+  'fieldset',
+  'legend',
+  'meter',
+  'progress',
+  'keygen',
+  'bgsound',
+  'xmp',
+  'plaintext',
 ]);
 
 function sanitizeSafeHref(rawHref: string | null | undefined): string | null {
@@ -136,84 +166,285 @@ function escapeHtmlAttr(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-function extractHrefAttribute(attrs: string): string | null {
-  const match = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
-  if (!match) return null;
-  return match[1] ?? match[2] ?? match[3] ?? null;
+interface ParsedTagToken {
+  end: number;
+  isClosing: boolean;
+  selfClosing: boolean;
+  tag: string;
+  rawAttrs: string;
+  hasAttributeAssignmentOrSlash: boolean;
+}
+
+function isTagNameStart(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isTagNameChar(code: number): boolean {
+  return (
+    isTagNameStart(code) ||
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x3a || // :
+    code === 0x2d // -
+  );
+}
+
+function isWhitespaceChar(ch: string): boolean {
+  return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f';
+}
+
+function parseTagToken(input: string, ltIndex: number): ParsedTagToken | null {
+  const len = input.length;
+  let i = ltIndex + 1;
+  if (i >= len) return null;
+
+  let isClosing = false;
+  if (input[i] === '/') {
+    isClosing = true;
+    i++;
+    if (i >= len) return null;
+  }
+
+  if (!isTagNameStart(input.charCodeAt(i))) return null;
+  const nameStart = i;
+  while (i < len && isTagNameChar(input.charCodeAt(i))) {
+    i++;
+  }
+  const tag = input.slice(nameStart, i).toLowerCase();
+
+  // After tag name, a real HTML tag must be followed by whitespace, '/', or '>'.
+  if (i >= len) return null;
+  const afterName = input[i]!;
+  if (afterName !== '>' && afterName !== '/' && !isWhitespaceChar(afterName)) {
+    return null;
+  }
+
+  const attrsStart = i;
+  let quote: '"' | "'" | null = null;
+  let sawSlashAttrDelim = false;
+  if (afterName === '/' && i + 1 < len && input[i + 1] !== '>') {
+    sawSlashAttrDelim = true;
+  }
+
+  while (i < len) {
+    const ch = input[i]!;
+    if (quote) {
+      if (ch === quote) quote = null;
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      i++;
+      continue;
+    }
+    if (ch === '>') {
+      let rawAttrs = input.slice(attrsStart, i);
+      let selfClosing = false;
+      const trimmedEnd = rawAttrs.trimEnd();
+      if (trimmedEnd.endsWith('/')) {
+        selfClosing = true;
+        rawAttrs = trimmedEnd.slice(0, -1);
+      }
+      const hasAttributeAssignmentOrSlash = sawSlashAttrDelim || rawAttrs.includes('=');
+      return {
+        end: i + 1,
+        isClosing,
+        selfClosing,
+        tag,
+        rawAttrs,
+        hasAttributeAssignmentOrSlash,
+      };
+    }
+    i++;
+  }
+
+  // Unclosed tag: treat '<...' up to end of string carefully if it looks like a known/attr tag.
+  const rawAttrs = input.slice(attrsStart);
+  if (KNOWN_HTML_TAGS.has(tag) || sawSlashAttrDelim || rawAttrs.includes('=')) {
+    return {
+      end: len,
+      isClosing,
+      selfClosing: true,
+      tag,
+      rawAttrs,
+      hasAttributeAssignmentOrSlash: sawSlashAttrDelim || rawAttrs.includes('='),
+    };
+  }
+  return null;
+}
+
+function extractHrefFromAttrs(attrs: string): string | null {
+  let i = 0;
+  const len = attrs.length;
+  while (i < len) {
+    while (i < len && (isWhitespaceChar(attrs[i]!) || attrs[i] === '/')) {
+      i++;
+    }
+    if (i >= len) break;
+
+    const nameStart = i;
+    while (
+      i < len &&
+      !isWhitespaceChar(attrs[i]!) &&
+      attrs[i] !== '=' &&
+      attrs[i] !== '/' &&
+      attrs[i] !== '>'
+    ) {
+      i++;
+    }
+    const name = attrs.slice(nameStart, i).toLowerCase();
+
+    while (i < len && isWhitespaceChar(attrs[i]!)) {
+      i++;
+    }
+    if (i >= len || attrs[i] !== '=') {
+      continue;
+    }
+    i++; // skip '='
+    while (i < len && isWhitespaceChar(attrs[i]!)) {
+      i++;
+    }
+    if (i >= len) break;
+
+    let value = '';
+    const first = attrs[i]!;
+    if (first === '"' || first === "'") {
+      i++;
+      const valStart = i;
+      while (i < len && attrs[i] !== first) {
+        i++;
+      }
+      value = attrs.slice(valStart, i);
+      if (i < len) i++;
+    } else {
+      const valStart = i;
+      while (i < len && !isWhitespaceChar(attrs[i]!) && attrs[i] !== '>') {
+        i++;
+      }
+      value = attrs.slice(valStart, i);
+    }
+
+    if (name === 'href') {
+      return value;
+    }
+  }
+  return null;
 }
 
 /**
  * Preserves safe HTML formatting from Audible/Audnexus summaries while stripping
  * scripts, styles, event handlers, unsafe links, and disallowed tags.
- * Plain text (without HTML markup) is returned trimmed as-is.
+ * Plain text (without HTML markup, including LitRPG tags like "<System Alert>")
+ * is returned trimmed as-is.
  */
 export function sanitizeAudibleHtml(html: string | null | undefined): string | null {
   if (!html || typeof html !== 'string') return null;
   const trimmed = html.trim();
   if (!trimmed) return null;
+  if (!trimmed.includes('<')) return trimmed;
 
-  if (!trimmed.includes('<') || !AUDIBLE_HTML_TAG_PATTERN.test(trimmed)) {
-    return trimmed;
-  }
-
-  // 1. Strip HTML comments
-  let cleaned = trimmed.replace(/<!--[\s\S]*?-->/g, '');
-
-  // 2. Drop dangerous elements along with their contents (repeat until stable)
-  let prev = '';
-  while (cleaned !== prev) {
-    prev = cleaned;
-    cleaned = cleaned.replace(DROP_PAIRED_TAG_PATTERN, '');
-  }
-
-  // 3. Filter remaining HTML tags against the strict formatting allowlist
+  const out: string[] = [];
   const linkStack: boolean[] = [];
-  cleaned = cleaned.replace(
-    /<(\/?)([a-z][a-z0-9:-]*)(\s[^>]*)?\/?>/gi,
-    (fullMatch, slash: string, rawTag: string, rawAttrs: string | undefined) => {
-      const tag = rawTag.toLowerCase();
-      const isClosing = slash === '/';
-      const attrs = rawAttrs ?? '';
+  const dropStack: string[] = [];
+  let i = 0;
+  const len = trimmed.length;
 
-      if (ALLOWED_VOID_HTML_TAGS.has(tag)) {
-        return isClosing ? '' : `<${tag}>`;
+  while (i < len) {
+    const lt = trimmed.indexOf('<', i);
+    if (lt === -1) {
+      if (dropStack.length === 0) {
+        out.push(trimmed.slice(i));
       }
+      break;
+    }
 
-      if (ALLOWED_FORMATTING_HTML_TAGS.has(tag)) {
-        return isClosing ? `</${tag}>` : `<${tag}>`;
+    if (dropStack.length === 0 && lt > i) {
+      out.push(trimmed.slice(i, lt));
+    }
+
+    // HTML comments
+    if (trimmed.startsWith('<!--', lt)) {
+      const commentEnd = trimmed.indexOf('-->', lt + 4);
+      i = commentEnd === -1 ? len : commentEnd + 3;
+      continue;
+    }
+
+    const token = parseTagToken(trimmed, lt);
+    if (!token) {
+      if (dropStack.length === 0) {
+        out.push('<');
       }
+      i = lt + 1;
+      continue;
+    }
 
-      if (tag === 'a') {
-        if (isClosing) {
-          const hadValidHref = linkStack.pop();
-          return hadValidHref ? '</a>' : '';
+    i = token.end;
+
+    // Inside a dropped element (<script>, <svg>, <iframe>, ...): skip content until matching close
+    if (dropStack.length > 0) {
+      if (token.isClosing) {
+        const idx = dropStack.lastIndexOf(token.tag);
+        if (idx !== -1) {
+          dropStack.length = idx;
         }
-        const safeHref = sanitizeSafeHref(extractHrefAttribute(attrs));
+      } else if (!token.selfClosing && DROP_PAIRED_TAG_NAMES.has(token.tag)) {
+        dropStack.push(token.tag);
+      }
+      continue;
+    }
+
+    if (DROP_PAIRED_TAG_NAMES.has(token.tag)) {
+      if (!token.isClosing && !token.selfClosing) {
+        dropStack.push(token.tag);
+      }
+      continue;
+    }
+
+    if (ALLOWED_VOID_HTML_TAGS.has(token.tag)) {
+      if (!token.isClosing) {
+        out.push(`<${token.tag}>`);
+      }
+      continue;
+    }
+
+    if (ALLOWED_FORMATTING_HTML_TAGS.has(token.tag)) {
+      out.push(token.isClosing ? `</${token.tag}>` : `<${token.tag}>`);
+      continue;
+    }
+
+    if (token.tag === 'a') {
+      if (token.isClosing) {
+        if (linkStack.pop()) {
+          out.push('</a>');
+        }
+      } else {
+        const safeHref = sanitizeSafeHref(extractHrefFromAttrs(token.rawAttrs));
         if (safeHref) {
           linkStack.push(true);
-          return `<a href="${escapeHtmlAttr(safeHref)}">`;
+          out.push(`<a href="${escapeHtmlAttr(safeHref)}">`);
+        } else {
+          linkStack.push(false);
         }
-        linkStack.push(false);
-        return '';
       }
-
-      // Strip other known HTML tags (or unknown tags with attribute assignments),
-      // while preserving plain-text angle brackets like "<System Alert>".
-      if (KNOWN_HTML_TAGS.has(tag) || /\s+[a-z][a-z0-9:-]*\s*=/i.test(attrs)) {
-        return '';
-      }
-      return fullMatch;
+      continue;
     }
-  );
+
+    // Strip known HTML tags or unknown tags carrying attributes/slash-delimiters,
+    // while preserving plain-text angle brackets like "<System Alert>".
+    if (KNOWN_HTML_TAGS.has(token.tag) || token.hasAttributeAssignmentOrSlash) {
+      continue;
+    }
+    out.push(trimmed.slice(lt, token.end));
+  }
 
   // Close any unclosed safe <a> tags if Audible returned malformed HTML
   while (linkStack.length > 0) {
     if (linkStack.pop()) {
-      cleaned += '</a>';
+      out.push('</a>');
     }
   }
 
-  const finalHtml = cleaned.trim();
+  const finalHtml = out.join('').trim();
   if (!finalHtml || !stripHtmlToText(finalHtml)) {
     return null;
   }

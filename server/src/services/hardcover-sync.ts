@@ -8,6 +8,7 @@ import {
   type UserHardcoverSettingsRow,
   userHardcoverBooks,
   userHardcoverSettings,
+  users,
 } from '../db/schema';
 import type { FetchLike } from '../lib/audible';
 import { decryptSecret, encryptSecret, generateId } from '../lib/crypto';
@@ -25,9 +26,15 @@ import {
   scoreBookMatch,
 } from '../lib/hardcover';
 import {
+  canAccessBook,
+  loadUserAllowedLibraryIds,
+  resolveEffectivePermissions,
+} from '../lib/permissions';
+import {
   computeProgressTrackOffsets,
   computeSingleProgressTrackOffset,
 } from '../lib/progress-offset';
+import type { AuthContext } from '../types';
 import { recordActivity } from './activity-log';
 import { buildItemDetails, formatBatchDuration } from './batch/result-details';
 import type { BatchJobItemResult } from './events';
@@ -200,6 +207,30 @@ export class HardcoverSyncService {
     } catch {
       return null;
     }
+  }
+
+  private loadUserAuthContext(userId: string): AuthContext | null {
+    const user = this.db
+      .select({
+        id: users.id,
+        username: users.username,
+        role: users.role,
+        canAccessAllLibraries: users.canAccessAllLibraries,
+        canDownload: users.canDownload,
+        canAccessExplicit: users.canAccessExplicit,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .get();
+    if (!user) return null;
+    const allowedLibraryIds = loadUserAllowedLibraryIds(this.db, userId);
+    return {
+      userId: user.id,
+      username: user.username,
+      role: user.role,
+      permissions: resolveEffectivePermissions(user, allowedLibraryIds),
+      sessionId: '',
+    };
   }
 
   private createClientForToken(token: string): HardcoverClient {
@@ -794,6 +825,10 @@ export class HardcoverSyncService {
         asin: books.asin,
         isbn: books.isbn,
         durationSec: books.durationSec,
+        libraryId: books.libraryId,
+        explicit: books.explicit,
+        missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
       })
       .from(books)
       .where(eq(books.id, bookId))
@@ -801,6 +836,11 @@ export class HardcoverSyncService {
 
     if (!book) {
       return { status: 'failed', message: 'Book not found', mapping: null };
+    }
+
+    const auth = this.loadUserAuthContext(userId);
+    if (!auth || !canAccessBook(auth, book) || (book.trashedAt !== null && auth.role !== 'admin')) {
+      return { status: 'skipped', message: 'Book is not accessible', mapping: null };
     }
 
     const prog = this.db
@@ -1021,17 +1061,27 @@ export class HardcoverSyncService {
       });
     }
 
+    const auth = this.loadUserAuthContext(userId);
+    if (!auth) {
+      throw new HardcoverApiError('User not found', { isAuthError: true });
+    }
+
     const rows = this.db
       .select({
         progress,
         bookId: books.id,
         title: books.title,
         durationSec: books.durationSec,
+        libraryId: books.libraryId,
+        explicit: books.explicit,
+        missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
       })
       .from(progress)
       .innerJoin(books, eq(progress.bookId, books.id))
       .where(and(eq(progress.userId, userId), isNull(books.missingAt), isNull(books.trashedAt)))
-      .all();
+      .all()
+      .filter((r) => canAccessBook(auth, r));
 
     const offsets = computeProgressTrackOffsets(
       this.db,

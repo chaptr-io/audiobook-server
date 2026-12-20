@@ -1,9 +1,12 @@
+import { createServer } from 'node:http';
 import { describe, expect, it } from 'bun:test';
 import {
+  fetchWithPinnedDns,
   isAlwaysBlockedIp,
   isPrivateOrReservedIp,
   OutboundUrlError,
   validateOutboundUrl,
+  validateOutboundUrlWithAddresses,
 } from './url-safety';
 
 describe('url-safety IP classification', () => {
@@ -140,5 +143,53 @@ describe('validateOutboundUrl', () => {
       dnsLookupFn: async () => ['10.0.0.8'],
     });
     expect(okWithLan.hostname).toBe('lan-alias.example.com');
+  });
+
+  it('blocks 6to4, Teredo, local-use NAT64 embedded private/metadata IPs, discard, and 192.88.99.0/24', async () => {
+    const alwaysBlocked = [
+      '2002:7f00:0001::', // 6to4 -> 127.0.0.1
+      '2002:a9fe:a9fe::', // 6to4 -> 169.254.169.254
+      '64:ff9b:1::127.0.0.1', // local-use NAT64 -> 127.0.0.1
+      '64:ff9b:1::169.254.169.254', // local-use NAT64 -> 169.254.169.254
+      '2001:0000:0000:0000:0000:0000:80ff:fffe', // Teredo -> inverted 127.0.0.1
+      '100::1', // discard RFC 6666
+      '192.88.99.1', // 6to4 relay anycast
+    ];
+    for (const ip of alwaysBlocked) {
+      expect(isAlwaysBlockedIp(ip)).toBe(true);
+      const url = ip.includes(':') ? `http://[${ip}]/` : `http://${ip}/`;
+      await expect(
+        validateOutboundUrl(url, { allowPrivate: true, skipDnsLookup: true })
+      ).rejects.toThrow(OutboundUrlError);
+      await expect(
+        validateOutboundUrl(url, { allowPrivate: false, skipDnsLookup: true })
+      ).rejects.toThrow(OutboundUrlError);
+    }
+  });
+
+  it('pins DNS resolution in fetchWithPinnedDns and preserves Host header', async () => {
+    const validated = await validateOutboundUrlWithAddresses('https://public.example.com/img', {
+      dnsLookupFn: async () => ['93.184.216.34'],
+    });
+    expect(validated.resolvedAddresses).toEqual(['93.184.216.34']);
+
+    let receivedHost = '';
+    const server = createServer((req, res) => {
+      receivedHost = req.headers.host ?? '';
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('pinned-ok');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const addr = server.address() as { port: number };
+      const res = await fetchWithPinnedDns(`http://rebind.example.test:${addr.port}/hello`, [
+        '127.0.0.1',
+      ]);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('pinned-ok');
+      expect(receivedHost).toBe(`rebind.example.test:${addr.port}`);
+    } finally {
+      server.close();
+    }
   });
 });

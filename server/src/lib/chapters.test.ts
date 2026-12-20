@@ -164,4 +164,11 @@ describe('chapters helpers', () => {
     ).toBeCloseTo(3723.5, 2);
     expect(parseFfmpegTimeSec('no time here')).toBeNull();
   });
+
+  test('parsePlainTextChapters avoids quadratic backtracking on long spaced lines', () => {
+    const start = performance.now();
+    const res = parsePlainTextChapters(`a${' '.repeat(50_000)}1:23x`, 600);
+    expect(res).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(20);
+  });
 });

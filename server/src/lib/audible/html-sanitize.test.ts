@@ -22,4 +22,34 @@ describe('audible html-sanitize', () => {
     expect(clean!).not.toContain('<iframe');
     expect(clean!).not.toContain('onclick');
   });
+
+  test('sanitizeAudibleHtml blocks slash-delimited, unmodeled, and quoted-> breakout XSS vectors', () => {
+    const vectors = [
+      '<img/src=x onerror=alert(1)>',
+      '<svg/onload=alert(1)>',
+      '<details open ontoggle=alert(1)>x</details>',
+      '<body onload=alert(1)>hi</body>',
+      '<input autofocus onfocus=alert(1)>',
+      '<p>ok</p><img/onerror=alert(1) src=x>',
+      '<p title="x><svg/onload=alert(1)>">hi</p>',
+    ];
+    for (const v of vectors) {
+      const cleaned = sanitizeAudibleHtml(v) ?? '';
+      expect(cleaned).not.toMatch(/<(?:img|svg|details|body|input)\b/i);
+      expect(cleaned).not.toMatch(/on(?:error|load|toggle|focus)\s*=/i);
+    }
+    expect(sanitizeAudibleHtml('<p title="x><svg/onload=alert(1)>">hi</p>')).toBe('<p>hi</p>');
+  });
+
+  test('sanitizeAudibleHtml preserves plain-text LitRPG angle-bracket expressions', () => {
+    expect(sanitizeAudibleHtml('You gained <System Alert> level 2!')).toBe(
+      'You gained <System Alert> level 2!'
+    );
+  });
+
+  test('stripHtmlToText avoids double-decoding &amp; entities and preserves supplementary code points', () => {
+    expect(stripHtmlToText('&amp;lt;script&amp;gt;')).toBe('&lt;script&gt;');
+    expect(stripHtmlToText('&#128218; Books')).toBe('📚 Books');
+    expect(stripHtmlToText('&#x1F4DA;')).toBe('📚');
+  });
 });

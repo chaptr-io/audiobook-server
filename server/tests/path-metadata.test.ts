@@ -10,6 +10,10 @@ import {
   normalizePathPersonList,
   resolvePathFallbackMetadata,
 } from '../src/lib/path-metadata';
+import {
+  parseParentheticalSeries,
+  parseSeriesPrefixedFolder,
+} from '../src/lib/path-metadata/series-parsing';
 
 describe('Shared Path & Filename Metadata Parser', () => {
   it('parses bucket-prefixed Series/Series NN Title + "Title (Series #N) - Author" filenames cleanly', () => {
@@ -427,5 +431,25 @@ describe('Shared Path & Filename Metadata Parser', () => {
     expect(extractExplicitSequenceFromText('Part 3: Episode 8')).toBe('8');
     expect(extractExplicitSequenceFromText('Part Three - Book One')).toBe('1');
     expect(extractExplicitSequenceFromText('Dune Part 2')).toBe('2');
+  });
+
+  it('avoids exponential/cubic/quadratic ReDoS in series and sequence regexes', () => {
+    const t1 = performance.now();
+    expect(
+      parseSeriesPrefixedFolder(`abc ${'-'.repeat(60)} defg`, `abc ${'- '.repeat(20)}def`)
+    ).toBeNull();
+    expect(performance.now() - t1).toBeLessThan(20);
+
+    const t2 = performance.now();
+    expect(parseParentheticalSeries(`a(${' '.repeat(2000)}x)`)).toEqual({
+      title: `a(${' '.repeat(2000)}x)`,
+      series: null,
+      sequence: null,
+    });
+    expect(performance.now() - t2).toBeLessThan(20);
+
+    const t3 = performance.now();
+    expect(extractExplicitSequenceFromText(`book ${'0'.repeat(5000)}a`)).toBeNull();
+    expect(performance.now() - t3).toBeLessThan(20);
   });
 });

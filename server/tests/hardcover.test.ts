@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { books, userHardcoverSettings } from '../src/db/schema';
+import { books, libraries, userHardcoverSettings } from '../src/db/schema';
 import { isHardcoverSyncUpToDate } from '../src/services/hardcover-sync';
 import { createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
@@ -708,5 +708,137 @@ describe('Hardcover Progress & Status Sync API', () => {
     });
     expect(matchedRes.status).toBe('succeeded');
     expect(matchedRes.mapping?.hardcoverBookId).toBe(1002);
+  });
+
+  it('enforces trashedAt in book routes and excludes revoked-library/explicit books from syncAllBooksForUser', async () => {
+    ctx = createTestContext();
+    const mock = createMockHardcoverFetch();
+    ctx.deps.fetchFn = mock.fetchFn;
+
+    const admin = await registerUser(ctx.app, 'admin');
+    const listener = await registerUser(ctx.app, 'listener');
+    const adminHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const listenerHeaders = {
+      Authorization: `Bearer ${listener.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const now = new Date().toISOString();
+    const libA = '00000000-0000-4000-8000-00000000aa10';
+    const libB = '00000000-0000-4000-8000-00000000bb20';
+    ctx.deps.db
+      .insert(libraries)
+      .values([
+        { id: libA, name: 'Allowed', createdAt: now, updatedAt: now },
+        { id: libB, name: 'Revoked', createdAt: now, updatedAt: now },
+      ])
+      .run();
+
+    const allowedBookId = '00000000-0000-4000-8000-0000000000a1';
+    const revokedBookId = '00000000-0000-4000-8000-0000000000b2';
+    const explicitBookId = '00000000-0000-4000-8000-0000000000c3';
+    const trashedBookId = '00000000-0000-4000-8000-0000000000d4';
+    ctx.deps.db
+      .insert(books)
+      .values([
+        {
+          id: allowedBookId,
+          libraryId: libA,
+          title: 'Dune',
+          author: 'Frank Herbert',
+          asin: 'B00B7NPRY8',
+          durationSec: 1000,
+          relativePath: 'dune',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: revokedBookId,
+          libraryId: libB,
+          title: 'Project Hail Mary',
+          author: 'Andy Weir',
+          asin: 'B08G9PRS1K',
+          durationSec: 1000,
+          relativePath: 'phm',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: explicitBookId,
+          libraryId: libA,
+          title: 'Explicit Novel',
+          author: 'Author X',
+          durationSec: 1000,
+          explicit: true,
+          relativePath: 'exp',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: trashedBookId,
+          libraryId: libA,
+          title: 'Trashed Novel',
+          author: 'Author T',
+          durationSec: 1000,
+          trashedAt: now,
+          relativePath: 'trashed',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    // Seed progress for listener on all three non-trashed books while still unrestricted
+    for (const id of [allowedBookId, revokedBookId, explicitBookId]) {
+      const pRes = await ctx.app.request(`/api/books/${id}/progress`, {
+        method: 'PUT',
+        headers: listenerHeaders,
+        body: JSON.stringify({ positionSec: 500, isFinished: false }),
+      });
+      expect(pRes.status).toBe(200);
+    }
+
+    // Revoke libB and explicit access for listener
+    const patchRes = await ctx.app.request(`/api/admin/users/${listener.body.user.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        canAccessAllLibraries: false,
+        canAccessExplicit: false,
+        allowedLibraryIds: [libA],
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+
+    // Non-admin cannot access Hardcover status for trashed book
+    const trashedGet = await ctx.app.request(`/api/hardcover/books/${trashedBookId}`, {
+      headers: listenerHeaders,
+    });
+    expect(trashedGet.status).toBe(404);
+
+    // Connect Hardcover for listener and run sync-all
+    const putRes = await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers: listenerHeaders,
+      body: JSON.stringify({ token: 'hc_valid_token', enabled: true, autoSync: true }),
+    });
+    expect(putRes.status).toBe(200);
+
+    const syncRes = await ctx.deps.hardcoverSync!.syncAllBooksForUser(listener.body.user.id, {
+      force: true,
+    });
+    expect(syncRes.totalBooks).toBe(1);
+    expect(syncRes.succeededCount).toBe(1);
+
+    // Defense-in-depth: direct syncBook skips revoked and explicit books
+    const directRevoked = await ctx.deps.hardcoverSync!.syncBook(
+      listener.body.user.id,
+      revokedBookId,
+      { force: true }
+    );
+    expect(directRevoked.status).toBe('skipped');
   });
 });

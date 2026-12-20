@@ -203,4 +203,13 @@ describe('CUE Sheet Parser & Rewriter', () => {
     );
     expect(secondPass).toBe(false);
   });
+
+  it('handles unterminated quoted FILE and TITLE lines with many backslashes without ReDoS', () => {
+    const evilCue = `FILE "${'\\'.repeat(1000)}\nTITLE "${'\\'.repeat(1000)}`;
+    const start = performance.now();
+    const parsed = parseCueSheet(evilCue);
+    const elapsedMs = performance.now() - start;
+    expect(parsed).toEqual([]);
+    expect(elapsedMs).toBeLessThan(50);
+  });
 });

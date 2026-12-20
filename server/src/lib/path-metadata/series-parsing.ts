@@ -1,6 +1,28 @@
 import { cleanQueryTitle, normalizeForMatch, normalizeSequenceValue } from './normalize';
 import { GENERIC_TRACK_STEM_REGEX } from './types-and-patterns';
 
+const TRAILING_SERIES_INNER_REGEX =
+  /^([^()[\]]+?)(?:\s*,\s*|\s+)(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)(\d+(?:\.\d+)?(?:\s*[-–—]\s*\d+(?:\.\d+)?)?)$/i;
+const BOOK_OF_INNER_REGEX =
+  /^(?:book|bk\.?|vol\.?|volume|part)\s*#?\s*(\d+(?:\.\d+)?)\s+(?:of|in)\s+(?:the\s+)?([^()[\]]+?)$/i;
+const BARE_NUM_INNER_REGEX = /^([^()[\]]+?)\s+(\d+(?:\.\d+)?)$/;
+const BARE_SEQ_ONLY_INNER_REGEX =
+  /^(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)?(\d+(?:\.\d+)?(?:\s*[-–—]\s*\d+(?:\.\d+)?)?)$/i;
+
+function extractTrailingBracketSuffix(input: string): { title: string; inner: string } | null {
+  const lastChar = input[input.length - 1];
+  if (lastChar !== ')' && lastChar !== ']') return null;
+  const openChar = lastChar === ')' ? '(' : '[';
+  const openIdx = input.lastIndexOf(openChar);
+  if (openIdx <= 0) return null;
+  const innerRaw = input.slice(openIdx + 1, input.length - 1);
+  if (/[()[\]]/.test(innerRaw)) return null;
+  const title = input.slice(0, openIdx).trim();
+  const inner = innerRaw.trim();
+  if (!title || !inner) return null;
+  return { title, inner };
+}
+
 export function parseParentheticalSeries(rawTitle: string): {
   title: string;
   series: string | null;
@@ -9,52 +31,46 @@ export function parseParentheticalSeries(rawTitle: string): {
   const trimmed = rawTitle.trim();
   if (!trimmed) return { title: '', series: null, sequence: null };
 
+  const suffix = extractTrailingBracketSuffix(trimmed);
+  if (!suffix) {
+    return { title: trimmed, series: null, sequence: null };
+  }
+  const { title, inner } = suffix;
+
   // "Homecoming (Broken Universe #1)" or "Homecoming (Broken Universe, Book 1)" or "Homecoming [Broken Universe Book 01]"
-  const trailingSeriesMatch = trimmed.match(
-    /^(.+?)\s*[([]\s*([^()[\]]+?)(?:\s*,\s*|\s+)(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)0*(\d+(?:\.\d+)?(?:\s*[-–—]\s*0*\d+(?:\.\d+)?)?)\s*[)\]]\s*$/i
-  );
-  if (trailingSeriesMatch?.[1] && trailingSeriesMatch[2] && trailingSeriesMatch[3]) {
-    const title = trailingSeriesMatch[1].trim();
-    const series = trailingSeriesMatch[2].replace(/[,:\-–—]+$/, '').trim();
-    const sequence = normalizeSequenceValue(trailingSeriesMatch[3]);
+  const trailingSeriesMatch = inner.match(TRAILING_SERIES_INNER_REGEX);
+  if (trailingSeriesMatch?.[1] && trailingSeriesMatch[2]) {
+    const series = trailingSeriesMatch[1].replace(/[,:\-–—]+$/, '').trim();
+    const sequence = normalizeSequenceValue(trailingSeriesMatch[2]);
     if (title.length >= 2 && series.length >= 2) {
       return { title, series, sequence };
     }
   }
 
   // "Homecoming (Book 1 of Broken Universe)" / "Homecoming (Book 1 in the Broken Universe Series)"
-  const bookOfMatch = trimmed.match(
-    /^(.+?)\s*[([]\s*(?:book|bk\.?|vol\.?|volume|part)\s*#?\s*0*(\d+(?:\.\d+)?)\s+(?:of|in)\s+(?:the\s+)?([^()[\]]+?)\s*[)\]]\s*$/i
-  );
-  if (bookOfMatch?.[1] && bookOfMatch[2] && bookOfMatch[3]) {
-    const title = bookOfMatch[1].trim();
-    const sequence = normalizeSequenceValue(bookOfMatch[2]);
-    const series = bookOfMatch[3].replace(/\s+series$/i, '').trim();
+  const bookOfMatch = inner.match(BOOK_OF_INNER_REGEX);
+  if (bookOfMatch?.[1] && bookOfMatch[2]) {
+    const sequence = normalizeSequenceValue(bookOfMatch[1]);
+    const series = bookOfMatch[2].replace(/\s+series$/i, '').trim();
     if (title.length >= 2 && series.length >= 2) {
       return { title, series, sequence };
     }
   }
 
   // "Homecoming (Broken Universe 1)"
-  const bareNumMatch = trimmed.match(
-    /^(.+?)\s*[([]\s*([^()[\]]+?)\s+0*(\d+(?:\.\d+)?)\s*[)\]]\s*$/
-  );
-  if (bareNumMatch?.[1] && bareNumMatch[2] && bareNumMatch[3]) {
-    const title = bareNumMatch[1].trim();
-    const series = bareNumMatch[2].replace(/[,:\-–—]+$/, '').trim();
-    const num = Number.parseFloat(bareNumMatch[3]);
+  const bareNumMatch = inner.match(BARE_NUM_INNER_REGEX);
+  if (bareNumMatch?.[1] && bareNumMatch[2]) {
+    const series = bareNumMatch[1].replace(/[,:\-–—]+$/, '').trim();
+    const num = Number.parseFloat(bareNumMatch[2]);
     if (title.length >= 2 && series.length >= 2 && Number.isFinite(num) && num > 0 && num <= 200) {
       return { title, series, sequence: String(num) };
     }
   }
 
   // "Eric (Book 09)", "Eric (#9)", "Eric [Vol. 9]", "Eric (09)", "Eric [9]"
-  const bareSeqOnlyMatch = trimmed.match(
-    /^(.+?)\s*[([]\s*(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)?(\d+(?:\.\d+)?(?:\s*[-–—]\s*\d+(?:\.\d+)?)?)\s*[)\]]\s*$/i
-  );
-  if (bareSeqOnlyMatch?.[1] && bareSeqOnlyMatch[2]) {
-    const title = bareSeqOnlyMatch[1].trim();
-    const rawSeq = bareSeqOnlyMatch[2].trim();
+  const bareSeqOnlyMatch = inner.match(BARE_SEQ_ONLY_INNER_REGEX);
+  if (bareSeqOnlyMatch?.[1]) {
+    const rawSeq = bareSeqOnlyMatch[1].trim();
     if (title.length >= 2 && !/^00\d/.test(rawSeq)) {
       const normalized = normalizeSequenceValue(rawSeq);
       if (normalized) {
@@ -379,6 +395,42 @@ export function parseSeriesCodePrefixedStem(
   return null;
 }
 
+const SERIES_PREFIX_DELIM_RE = /[\s_\-–—.:]/;
+
+function matchSeriesPrefixLinear(folder: string, parent: string): number | null {
+  const tokens = parent
+    .split(/[\s_\-–—.:]+/)
+    .map((t) => t.toLowerCase())
+    .filter((t) => t.length > 0);
+  if (tokens.length === 0) return null;
+
+  const lowerFolder = folder.toLowerCase();
+  let pos = 0;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (i > 0) {
+      const sepStart = pos;
+      while (pos < lowerFolder.length && SERIES_PREFIX_DELIM_RE.test(lowerFolder[pos]!)) {
+        pos++;
+      }
+      if (pos === sepStart) return null;
+    }
+    if (!lowerFolder.startsWith(token, pos)) return null;
+    pos += token.length;
+  }
+
+  if (pos < lowerFolder.length) {
+    const delimStart = pos;
+    while (pos < lowerFolder.length && SERIES_PREFIX_DELIM_RE.test(lowerFolder[pos]!)) {
+      pos++;
+    }
+    if (pos === delimStart) return null;
+  }
+
+  return pos;
+}
+
 export function parseSeriesPrefixedFolder(
   folderName: string,
   parentFolderName: string
@@ -389,19 +441,12 @@ export function parseSeriesPrefixedFolder(
     return null;
   }
 
-  const escapedWords = parentFolderName
-    .trim()
-    .split(/\s+/)
-    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (escapedWords.length === 0) return null;
-  const prefixRegex = new RegExp(
-    `^${escapedWords.join('[\\s_\\-–—.:]+')}(?:[\\s_\\-–—.:]+|$)`,
-    'i'
-  );
-  const match = folderName.trim().match(prefixRegex);
-  if (!match) return null;
+  const trimmedFolder = folderName.trim().normalize('NFC');
+  const trimmedParent = parentFolderName.trim().normalize('NFC');
+  const consumed = matchSeriesPrefixLinear(trimmedFolder, trimmedParent);
+  if (consumed === null) return null;
 
-  const remainder = folderName.trim().slice(match[0].length).trim();
+  const remainder = trimmedFolder.slice(consumed).trim();
   if (!remainder) return null;
 
   // Case 1: Remainder is pure sequence ("Book 04", "04", "#1")

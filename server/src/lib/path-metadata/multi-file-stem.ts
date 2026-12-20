@@ -4,15 +4,32 @@ import { GENERIC_TRACK_STEM_REGEX } from './types-and-patterns';
 
 const PART_LABEL_WORD =
   '(?:part|pt\\.?|cd|disc|disk|track|trk|chapter|ch\\.?|chap\\.?|section|sec\\.?|file|segment|seg\\.?|side)';
-const MULTI_TRAILING_EXPLICIT_PART_REGEX = new RegExp(
-  `^(.+?)(?:\\s*[-–_,.:]+\\s*|\\s+|\\s*[(\\[]\\s*)(?:${PART_LABEL_WORD}\\s*[-–_.:#]?\\s*(\\d+)(?:\\s*(?:of|\\/)\\s*\\d+)?|(\\d+)\\s*(?:of|\\/)\\s*\\d+)\\s*[)\\]]?$`,
+const MULTI_TRAILING_EXPLICIT_PART_SUFFIX_REGEX = new RegExp(
+  `(?:${PART_LABEL_WORD}\\s*[-–_.:#]?\\s*(\\d+)(?:\\s*(?:of|\\/)\\s*\\d+)?|(\\d+)\\s*(?:of|\\/)\\s*\\d+)\\s*[)\\]]?$`,
   'i'
 );
-const MULTI_TRAILING_DELIMITED_NUMBER_REGEX = /^(.+?)\s*[-–_.]+\s*(\d+)$/;
-const MULTI_TRAILING_BRACKET_NUMBER_REGEX = /^(.+?)\s*(?:\((\d+)\)|\[(\d+)\])$/;
-const MULTI_TRAILING_SPACE_ZERO_PAD_REGEX = /^(.+?)\s+(0\d+|\d+)$/;
+const MULTI_TRAILING_EXPLICIT_SEP_REGEX = /(?:\s*[-–_,.:]+\s*|\s+|\s*[([])\s*$/;
+const MULTI_TRAILING_DELIMITED_NUMBER_SUFFIX_REGEX = /(\d+)$/;
+const MULTI_TRAILING_DELIMITED_SEP_REGEX = /\s*[-–_.]+\s*$/;
+const MULTI_TRAILING_BRACKET_NUMBER_SUFFIX_REGEX = /(?:\((\d+)\)|\[(\d+)\])$/;
+const MULTI_TRAILING_SPACE_ZERO_PAD_SUFFIX_REGEX = /(\d+)$/;
 const MULTI_LEADING_NUMBER_REGEX = /^(\d+)\s*[-–_.:)]+\s*(.+)$/;
 const TRAILING_BOOK_KEYWORD_REGEX = /(?:^|[\s\-–_,.:([])(?:book|bk\.?|vol\.?|volume|tome|#)\s*$/i;
+
+function matchTrailingWithSep(
+  stem: string,
+  suffixRegex: RegExp,
+  sepRegex: RegExp
+): { base: string; match: RegExpMatchArray } | null {
+  const suffixMatch = stem.match(suffixRegex);
+  if (!suffixMatch || suffixMatch.index === undefined) return null;
+  const before = stem.slice(0, suffixMatch.index);
+  const sepMatch = before.match(sepRegex);
+  if (!sepMatch || sepMatch.index === undefined) return null;
+  const base = before.slice(0, sepMatch.index);
+  if (!base) return null;
+  return { base, match: suffixMatch };
+}
 
 /**
  * When a multi-file audiobook's filenames share a common non-generic base stem
@@ -52,10 +69,14 @@ export function extractSharedMultiFileStem(filenames: string[]): string | null {
 
   // 1. Explicit part/disc/chapter/N-of-M suffix ("Title - Part 1", "Title (1 of 3)")
   const fromExplicit = tryExtractor((stem) => {
-    const m = stem.match(MULTI_TRAILING_EXPLICIT_PART_REGEX);
-    const base = m?.[1];
-    const num = m?.[2] ?? m?.[3];
-    return base && num ? { base, num } : null;
+    const res = matchTrailingWithSep(
+      stem,
+      MULTI_TRAILING_EXPLICIT_PART_SUFFIX_REGEX,
+      MULTI_TRAILING_EXPLICIT_SEP_REGEX
+    );
+    if (!res) return null;
+    const num = res.match[1] ?? res.match[2];
+    return num ? { base: res.base, num } : null;
   });
   if (fromExplicit) return fromExplicit;
 
@@ -68,25 +89,31 @@ export function extractSharedMultiFileStem(filenames: string[]): string | null {
 
   // 3. Delimited or bracketed trailing number ("Title - 01", "Title (01)")
   const fromDelimited = tryExtractor((stem) => {
-    const m =
-      stem.match(MULTI_TRAILING_DELIMITED_NUMBER_REGEX) ??
-      stem.match(MULTI_TRAILING_BRACKET_NUMBER_REGEX);
-    const base = m?.[1];
-    const num = m?.[2] ?? m?.[3];
-    if (!base || !num || TRAILING_BOOK_KEYWORD_REGEX.test(base)) return null;
-    return { base, num };
+    const delim = matchTrailingWithSep(
+      stem,
+      MULTI_TRAILING_DELIMITED_NUMBER_SUFFIX_REGEX,
+      MULTI_TRAILING_DELIMITED_SEP_REGEX
+    );
+    if (delim?.['match'][1] && !TRAILING_BOOK_KEYWORD_REGEX.test(delim.base)) {
+      return { base: delim.base, num: delim.match[1] };
+    }
+    const bracket = matchTrailingWithSep(stem, MULTI_TRAILING_BRACKET_NUMBER_SUFFIX_REGEX, /\s*$/);
+    const num = bracket?.match[1] ?? bracket?.match[2];
+    if (bracket && num && !TRAILING_BOOK_KEYWORD_REGEX.test(bracket.base)) {
+      return { base: bracket.base, num };
+    }
+    return null;
   });
   if (fromDelimited) return fromDelimited;
 
   // 4. Space + zero-padded trailing number ("Dune 01", "Dune 02", "Dune 10")
   let sawZeroPad = false;
   const fromSpaceZeroPad = tryExtractor((stem) => {
-    const m = stem.match(MULTI_TRAILING_SPACE_ZERO_PAD_REGEX);
-    const base = m?.[1];
-    const num = m?.[2];
-    if (!base || !num || TRAILING_BOOK_KEYWORD_REGEX.test(base)) return null;
+    const res = matchTrailingWithSep(stem, MULTI_TRAILING_SPACE_ZERO_PAD_SUFFIX_REGEX, /\s+$/);
+    if (!res || !res.match[1] || TRAILING_BOOK_KEYWORD_REGEX.test(res.base)) return null;
+    const num = res.match[1];
     if (/^0\d+$/.test(num)) sawZeroPad = true;
-    return { base, num };
+    return { base: res.base, num };
   });
   if (fromSpaceZeroPad && sawZeroPad) return fromSpaceZeroPad;
 

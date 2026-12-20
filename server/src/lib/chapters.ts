@@ -213,15 +213,17 @@ export function parsePlainTextChapters(
       }
     }
 
-    // Trailing timestamp: `Title - 00:12:34`
-    const trailMatch = line.match(
-      /^(.*?)(?:\s*[-–—|]\s*|\s+)\[?(\d+:\d{1,2}(?::\d{1,2})?(?:\.\d+)?)\]?$/
-    );
-    if (trailMatch) {
-      const startSec = parseTimestampToSec(trailMatch[2]!);
-      if (startSec !== null) {
-        const title = trailMatch[1]?.trim() || `Chapter ${entries.length + 1}`;
-        entries.push({ title, startSec });
+    // Trailing timestamp: `Title - 00:12:34` (anchored suffix scan avoids O(N^2) backtracking)
+    const trailTsMatch = line.match(/\[?(\d+:\d{1,2}(?::\d{1,2})?(?:\.\d+)?)\]?$/);
+    if (trailTsMatch && trailTsMatch.index !== undefined) {
+      const beforeTs = line.slice(0, trailTsMatch.index);
+      const sepMatch = beforeTs.match(/(?:\s*[-–—|]\s*|\s+)$/);
+      if (sepMatch && sepMatch.index !== undefined) {
+        const startSec = parseTimestampToSec(trailTsMatch[1]!);
+        if (startSec !== null) {
+          const title = beforeTs.slice(0, sepMatch.index).trim() || `Chapter ${entries.length + 1}`;
+          entries.push({ title, startSec });
+        }
       }
     }
   }

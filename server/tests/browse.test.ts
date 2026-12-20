@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { books, bookSeries, libraries, series } from '../src/db/schema';
 import { createM4bWithChaptersAndCover, createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -1599,5 +1600,127 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     ) as { author?: string };
     expect(sidecarOneAfterRename.author).toBe('John Ronald Reuel Tolkien');
     expect(sidecarTwoAfterRename.author).toBe('John Ronald Reuel Tolkien');
+  });
+
+  it('scopes GET /api/missing-books/unmonitored to accessible libraries and explicit permissions', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const listener = await registerUser(ctx.app, 'listener');
+    const adminHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const listenerHeaders = {
+      Authorization: `Bearer ${listener.body.accessToken}`,
+    };
+
+    const now = new Date().toISOString();
+    const libA = '00000000-0000-4000-8000-00000000aa01';
+    const libB = '00000000-0000-4000-8000-00000000bb02';
+    ctx.deps.db
+      .insert(libraries)
+      .values([
+        { id: libA, name: 'Allowed Lib', createdAt: now, updatedAt: now },
+        { id: libB, name: 'Secret Lib', createdAt: now, updatedAt: now },
+      ])
+      .run();
+
+    // Restrict listener to libA only and disallow explicit
+    const updateUserRes = await ctx.app.request(`/api/admin/users/${listener.body.user.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        canAccessAllLibraries: false,
+        canAccessExplicit: false,
+        allowedLibraryIds: [libA],
+      }),
+    });
+    expect(updateUserRes.status).toBe(200);
+
+    const seriesA = '00000000-0000-4000-8000-00000000aa11';
+    const seriesB = '00000000-0000-4000-8000-00000000bb22';
+    const seriesExplicit = '00000000-0000-4000-8000-00000000cc33';
+    ctx.deps.db
+      .insert(series)
+      .values([
+        {
+          id: seriesA,
+          name: 'Allowed Series',
+          nameLower: 'allowed series',
+          trackedLibraryId: libA,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: seriesB,
+          name: 'Secret Series',
+          nameLower: 'secret series',
+          trackedLibraryId: libB,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: seriesExplicit,
+          name: 'Explicit Series',
+          nameLower: 'explicit series',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const expBookId = '00000000-0000-4000-8000-00000000cc44';
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: expBookId,
+        libraryId: libA,
+        title: 'Explicit Book',
+        relativePath: 'explicit-book',
+        explicit: true,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(bookSeries)
+      .values({ bookId: expBookId, seriesId: seriesExplicit, sequence: '1' })
+      .run();
+
+    for (const item of [
+      { key: 'asin:B0ALLOWED', asin: 'B0ALLOWED', seriesId: seriesA, title: 'Allowed Missing' },
+      { key: 'asin:B0SECRET', asin: 'B0SECRET', seriesId: seriesB, title: 'Secret Missing' },
+      {
+        key: 'asin:B0EXPLICIT',
+        asin: 'B0EXPLICIT',
+        seriesId: seriesExplicit,
+        title: 'Explicit Missing',
+      },
+      { key: 'asin:B0ORPHAN', asin: 'B0ORPHAN', seriesId: null, title: 'Orphan Missing' },
+    ]) {
+      const res = await ctx.app.request('/api/missing-books/unmonitored', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify(item),
+      });
+      expect(res.status).toBe(200);
+    }
+
+    const restrictedRes = await ctx.app.request('/api/missing-books/unmonitored', {
+      headers: listenerHeaders,
+    });
+    expect(restrictedRes.status).toBe(200);
+    const restrictedBody = (await restrictedRes.json()) as {
+      items: Array<{ key: string; title: string }>;
+      keys: string[];
+    };
+    expect(restrictedBody.keys).toEqual(['asin:B0ALLOWED']);
+
+    const adminRes = await ctx.app.request('/api/missing-books/unmonitored', {
+      headers: adminHeaders,
+    });
+    expect(adminRes.status).toBe(200);
+    const adminBody = (await adminRes.json()) as { keys: string[] };
+    expect(adminBody.keys.length).toBe(4);
   });
 });

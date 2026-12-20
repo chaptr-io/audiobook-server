@@ -1028,6 +1028,12 @@ export const UpdateBookMetadataSchema = z
 
 export const BookDiscoveryProviderSchema = z.enum(['audible', 'hardcover']);
 
+const TrackedBookHttpUrlSchema = z
+  .string()
+  .url()
+  .max(2000)
+  .refine((u) => /^https?:\/\//i.test(u), 'URL must use http:// or https://');
+
 export const UpdateTrackedBookRequestSchema = z
   .object({
     title: z.string().trim().min(1).max(500).optional(),
@@ -1045,10 +1051,10 @@ export const UpdateTrackedBookRequestSchema = z
       .optional(),
     publishedYear: z.number().int().min(1000).max(2999).nullable().optional(),
     durationSec: z.number().nonnegative().nullable().optional(),
-    coverUrl: z.string().url().max(2000).nullable().optional(),
+    coverUrl: TrackedBookHttpUrlSchema.nullable().optional(),
     asin: z.string().trim().max(64).nullable().optional(),
     isbn: z.string().trim().max(64).nullable().optional(),
-    audibleUrl: z.string().url().max(2000).nullable().optional(),
+    audibleUrl: TrackedBookHttpUrlSchema.nullable().optional(),
     region: AudibleRegionSchema.optional(),
     libraryId: z.string().uuid().nullable().optional(),
   })
@@ -1122,10 +1128,10 @@ export const CreateTrackedBookRequestSchema = z
       .optional(),
     publishedYear: z.number().int().min(1000).max(2999).nullable().optional(),
     durationSec: z.number().nonnegative().nullable().optional(),
-    coverUrl: z.string().url().max(2000).nullable().optional(),
+    coverUrl: TrackedBookHttpUrlSchema.nullable().optional(),
     asin: z.string().trim().max(64).nullable().optional(),
     isbn: z.string().trim().max(64).nullable().optional(),
-    audibleUrl: z.string().url().max(2000).nullable().optional(),
+    audibleUrl: TrackedBookHttpUrlSchema.nullable().optional(),
     region: AudibleRegionSchema.optional().default('us'),
     source: TrackedBookSourceSchema.optional().default('audible'),
     externalId: z.string().trim().max(200).nullable().optional(),

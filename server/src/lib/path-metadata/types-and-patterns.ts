@@ -136,15 +136,15 @@ export const CURLY_NARRATOR_REGEX = /\{([^{}]+)\}/g;
 export const PAREN_NARRATOR_REGEX = /\s*[([]\s*(?:narrated|read)\s+by\s+([^()[\]]+?)\s*[)\]]/gi;
 
 export const EXPLICIT_PRIMARY_SEQ_RANGE_REGEX =
-  /(?:\b(?:books?|bk\.?|episodes?|ep\.?|vols?\.?|volumes?|tomes?)\s*#?\s*|#\s*)0*(\d+(?:\.\d+)?)\s*(?:-|–|—|to|&)\s*0*(\d+(?:\.\d+)?)\b/i;
+  /(?:\b(?:books?|bk\.?|episodes?|ep\.?|vols?\.?|volumes?|tomes?)\s*#?\s*|#\s*)(\d+(?:\.\d+)?)\s*(?:-|–|—|to|&)\s*(\d+(?:\.\d+)?)\b/i;
 
 export const EXPLICIT_PART_SEQ_RANGE_REGEX =
-  /\b(?:parts?|pts?\.?)\s*#?\s*0*(\d+(?:\.\d+)?)\s*(?:-|–|—|to|&)\s*0*(\d+(?:\.\d+)?)\b/i;
+  /\b(?:parts?|pts?\.?)\s*#?\s*(\d+(?:\.\d+)?)\s*(?:-|–|—|to|&)\s*(\d+(?:\.\d+)?)\b/i;
 
 export const EXPLICIT_PRIMARY_SEQ_NUM_REGEX =
-  /(?:\b(?:book|bk\.?|episode|ep\.?|vol\.?|volume|tome|no\.?|number)\s*#?\s*|#\s*)0*(\d+(?:\.\d+)?)\b/i;
+  /(?:\b(?:book|bk\.?|episode|ep\.?|vol\.?|volume|tome|no\.?|number)\s*#?\s*|#\s*)(\d+(?:\.\d+)?)\b/i;
 
-export const EXPLICIT_PART_SEQ_NUM_REGEX = /\b(?:part|pt\.?)\s*#?\s*0*(\d+(?:\.\d+)?)\b/i;
+export const EXPLICIT_PART_SEQ_NUM_REGEX = /\b(?:part|pt\.?)\s*#?\s*(\d+(?:\.\d+)?)\b/i;
 
 export const EXPLICIT_PRIMARY_SEQ_WORD_REGEX =
   /\b(?:book|bk\.?|episode|ep\.?|vol\.?|volume|tome)\s+(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/i;

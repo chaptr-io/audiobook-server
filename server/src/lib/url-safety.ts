@@ -1,5 +1,8 @@
 import { lookup } from 'node:dns/promises';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
+import { Readable } from 'node:stream';
 
 export type DnsLookupFn = (hostname: string) => Promise<string[]>;
 
@@ -57,10 +60,11 @@ function parseIpv4Octets(ip: string): [number, number, number, number] | null {
   return [a, b, c, d];
 }
 
-function isAlwaysBlockedIpv4Octets(a: number, b: number, _c: number, _d: number): boolean {
+function isAlwaysBlockedIpv4Octets(a: number, b: number, c: number, _d: number): boolean {
   if (a === 0) return true; // 0.0.0.0/8 unspecified / current network
   if (a === 127) return true; // 127.0.0.0/8 loopback
   if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / cloud metadata
+  if (a === 192 && b === 88 && c === 99) return true; // 192.88.99.0/24 6to4 relay anycast
   if (a >= 224) return true; // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved + broadcast
   return false;
 }
@@ -145,6 +149,8 @@ function extractEmbeddedIpv4FromIpv6(groups: number[]): [number, number, number,
   // 64:ff9b::/96 (NAT64 well-known prefix)
   const isNat64WellKnown =
     g0 === 0x0064 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0;
+  // 64:ff9b:1::/48 (NAT64 local-use prefix, RFC 8215)
+  const isNat64LocalUse = g0 === 0x0064 && g1 === 0xff9b && g2 === 1;
   // ::/96 (deprecated IPv4-compatible, excluding :: and ::1)
   const isIpv4Compatible =
     g0 === 0 &&
@@ -155,11 +161,26 @@ function extractEmbeddedIpv4FromIpv6(groups: number[]): [number, number, number,
     g5 === 0 &&
     !(g6 === 0 && (g7 === 0 || g7 === 1));
 
-  if (!isIpv4Mapped && !isIpv4Translated && !isNat64WellKnown && !isIpv4Compatible) {
-    return null;
+  if (isIpv4Mapped || isIpv4Translated || isNat64WellKnown || isNat64LocalUse || isIpv4Compatible) {
+    return [(g6 >> 8) & 0xff, g6 & 0xff, (g7 >> 8) & 0xff, g7 & 0xff];
   }
 
-  return [(g6 >> 8) & 0xff, g6 & 0xff, (g7 >> 8) & 0xff, g7 & 0xff];
+  // 2002::/16 (6to4, RFC 3056 — embeds IPv4 in g1..g2)
+  if (g0 === 0x2002) {
+    return [(g1 >> 8) & 0xff, g1 & 0xff, (g2 >> 8) & 0xff, g2 & 0xff];
+  }
+
+  // 2001::/32 (Teredo, RFC 4380 — embeds bitwise-inverted client IPv4 in g6..g7)
+  if (g0 === 0x2001 && g1 === 0x0000) {
+    return [
+      ((g6 >> 8) & 0xff) ^ 0xff,
+      (g6 & 0xff) ^ 0xff,
+      ((g7 >> 8) & 0xff) ^ 0xff,
+      (g7 & 0xff) ^ 0xff,
+    ];
+  }
+
+  return null;
 }
 
 function isAlwaysBlockedIpv6Groups(groups: number[]): boolean {
@@ -175,6 +196,10 @@ function isAlwaysBlockedIpv6Groups(groups: number[]): boolean {
 
   // :: (unspecified) and ::1 (loopback)
   if (allZeroPrefix && (groups[7] === 0 || groups[7] === 1)) {
+    return true;
+  }
+  // 0100::/64 discard prefix (RFC 6666)
+  if (g0 === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) {
     return true;
   }
   // fe80::/10 link-local
@@ -288,10 +313,19 @@ async function defaultDnsLookup(hostname: string): Promise<string[]> {
  * - Blocks RFC1918 / LAN / Docker / ULA addresses unless `allowPrivate` is true
  * - Resolves DNS (unless `skipDnsLookup` is set) and checks every resolved IP against the policy
  */
-export async function validateOutboundUrl(
+export interface ValidatedOutboundUrl {
+  url: URL;
+  resolvedAddresses: string[];
+}
+
+/**
+ * Validates an outbound URL and returns both the parsed URL and validated resolved IP addresses
+ * so callers can pin DNS resolution and prevent DNS-rebinding TOCTOU attacks.
+ */
+export async function validateOutboundUrlWithAddresses(
   rawUrl: string,
   options: ValidateOutboundUrlOptions = {}
-): Promise<URL> {
+): Promise<ValidatedOutboundUrl> {
   const label = options.label ?? 'Remote server URL';
   const privateHint = options.privateHint ?? '';
   const trimmed = rawUrl.trim();
@@ -353,7 +387,7 @@ export async function validateOutboundUrl(
         'BLOCKED_HOST'
       );
     }
-    return parsed;
+    return { url: parsed, resolvedAddresses: [bareIp] };
   }
 
   if (!allowPrivate) {
@@ -368,40 +402,200 @@ export async function validateOutboundUrl(
     }
   }
 
-  if (!options.skipDnsLookup) {
-    const resolveFn = options.dnsLookupFn ?? defaultDnsLookup;
-    let addresses: string[];
-    try {
-      addresses = await resolveFn(normalizedHost);
-    } catch {
-      throw new OutboundUrlError(
-        `Could not resolve ${label.toLowerCase()} hostname.`,
-        'DNS_RESOLUTION_FAILED'
-      );
-    }
-
-    if (addresses.length === 0) {
-      throw new OutboundUrlError(
-        `Could not resolve ${label.toLowerCase()} hostname.`,
-        'DNS_RESOLUTION_FAILED'
-      );
-    }
-
-    for (const addr of addresses) {
-      if (isAlwaysBlockedIp(addr)) {
-        throw new OutboundUrlError(
-          `${label} hostname resolves to a blocked loopback, link-local, or reserved address.`,
-          'BLOCKED_HOST'
-        );
-      }
-      if (!allowPrivate && isPrivateOrReservedIp(addr)) {
-        throw new OutboundUrlError(
-          `${label} hostname resolves to a private network address${privateHint}.`,
-          'BLOCKED_HOST'
-        );
-      }
-    }
+  if (options.skipDnsLookup) {
+    return { url: parsed, resolvedAddresses: [] };
   }
 
-  return parsed;
+  const resolveFn = options.dnsLookupFn ?? defaultDnsLookup;
+  let addresses: string[];
+  try {
+    addresses = await resolveFn(normalizedHost);
+  } catch {
+    throw new OutboundUrlError(
+      `Could not resolve ${label.toLowerCase()} hostname.`,
+      'DNS_RESOLUTION_FAILED'
+    );
+  }
+
+  if (addresses.length === 0) {
+    throw new OutboundUrlError(
+      `Could not resolve ${label.toLowerCase()} hostname.`,
+      'DNS_RESOLUTION_FAILED'
+    );
+  }
+
+  const resolvedAddresses: string[] = [];
+  for (const addr of addresses) {
+    const bareAddr = stripBracketsAndZone(addr);
+    if (isAlwaysBlockedIp(bareAddr)) {
+      throw new OutboundUrlError(
+        `${label} hostname resolves to a blocked loopback, link-local, or reserved address.`,
+        'BLOCKED_HOST'
+      );
+    }
+    if (!allowPrivate && isPrivateOrReservedIp(bareAddr)) {
+      throw new OutboundUrlError(
+        `${label} hostname resolves to a private network address${privateHint}.`,
+        'BLOCKED_HOST'
+      );
+    }
+    resolvedAddresses.push(bareAddr);
+  }
+
+  return { url: parsed, resolvedAddresses };
+}
+
+export async function validateOutboundUrl(
+  rawUrl: string,
+  options: ValidateOutboundUrlOptions = {}
+): Promise<URL> {
+  const result = await validateOutboundUrlWithAddresses(rawUrl, options);
+  return result.url;
+}
+
+/**
+ * Issues a single HTTP/HTTPS request pinned to previously validated IP addresses
+ * (preventing DNS-rebinding TOCTOU) with TLS SNI preserved and no automatic redirects.
+ */
+export async function fetchWithPinnedDns(
+  url: URL | string,
+  resolvedAddresses: readonly string[],
+  init?: {
+    method?: string;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+  }
+): Promise<Response> {
+  const parsed = typeof url === 'string' ? new URL(url) : url;
+  if (resolvedAddresses.length === 0) {
+    throw new OutboundUrlError(
+      'Cannot perform pinned request without resolved IP addresses.',
+      'DNS_RESOLUTION_FAILED'
+    );
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new OutboundUrlError(
+      'Pinned request only supports http: and https:.',
+      'DISALLOWED_PROTOCOL'
+    );
+  }
+
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const isHttps = parsed.protocol === 'https:';
+  const defaultPort = isHttps ? 443 : 80;
+  const port = parsed.port ? Number.parseInt(parsed.port, 10) : defaultPort;
+  const bareHostname = stripBracketsAndZone(parsed.hostname);
+  const hostHeader = parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
+  const reqHeaders: Record<string, string> = {
+    Host: hostHeader,
+    ...init?.headers,
+  };
+
+  const entries = resolvedAddresses.map((rawAddr) => {
+    const address = stripBracketsAndZone(rawAddr);
+    return {
+      address,
+      family: address.includes(':') ? (6 as const) : (4 as const),
+    };
+  });
+
+  const pinnedLookup = (
+    _hostname: string,
+    opts: unknown,
+    cb: (
+      err: NodeJS.ErrnoException | null,
+      address: string | Array<{ address: string; family: number }>,
+      family?: number
+    ) => void
+  ) => {
+    if (opts && typeof opts === 'object' && 'all' in opts && opts.all) {
+      cb(null, entries);
+    } else {
+      cb(null, entries[0]!.address, entries[0]!.family);
+    }
+  };
+
+  return new Promise<Response>((resolve, reject) => {
+    const signal = init?.signal;
+    if (signal?.aborted) {
+      reject(
+        signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError')
+      );
+      return;
+    }
+
+    let settled = false;
+    const reqFn = isHttps ? httpsRequest : httpRequest;
+    const req = reqFn(
+      {
+        protocol: parsed.protocol,
+        hostname: bareHostname,
+        port,
+        path: `${parsed.pathname}${parsed.search}`,
+        method,
+        headers: reqHeaders,
+        ...(isHttps ? { servername: bareHostname } : {}),
+        lookup: pinnedLookup as never,
+      },
+      (res) => {
+        if (settled) {
+          res.destroy();
+          return;
+        }
+        settled = true;
+        cleanupAbort();
+
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(res.headers)) {
+          if (value === undefined) continue;
+          if (Array.isArray(value)) {
+            for (const v of value) headers.append(key, v);
+          } else {
+            headers.set(key, value);
+          }
+        }
+
+        const status = res.statusCode ?? 500;
+        const noBodyStatus =
+          status === 204 || status === 205 || status === 304 || method === 'HEAD';
+        let body: ReadableStream<Uint8Array> | null = null;
+        if (!noBodyStatus) {
+          body = Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>;
+        } else {
+          res.resume();
+        }
+        resolve(
+          new Response(body, {
+            status,
+            statusText: res.statusMessage ?? '',
+            headers,
+          })
+        );
+      }
+    );
+
+    const onAbort = () => {
+      const reason =
+        signal?.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
+      req.destroy(reason);
+      if (!settled) {
+        settled = true;
+        reject(reason);
+      }
+    };
+    const cleanupAbort = () => {
+      signal?.removeEventListener('abort', onAbort);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    req.on('error', (err) => {
+      cleanupAbort();
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+
+    req.end();
+  });
 }
