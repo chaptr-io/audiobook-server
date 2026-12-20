@@ -49,7 +49,7 @@ describe('readStreamWithLimit', () => {
 });
 
 describe('fetchRemoteImage security', () => {
-  test('passes redirect: error to fetch', async () => {
+  test('uses redirect: manual to re-validate every redirect hop', async () => {
     let capturedRedirect: RequestRedirect | undefined;
     const mockFetch = async (_input: string | URL | Request, init?: RequestInit) => {
       capturedRedirect = init?.redirect;
@@ -60,7 +60,7 @@ describe('fetchRemoteImage security', () => {
       });
     };
     const result = await fetchRemoteImage('https://example.com/cover.jpg', mockFetch);
-    expect(capturedRedirect).toBe('error');
+    expect(capturedRedirect).toBe('manual');
     expect(result.ext).toBe('.jpg');
   });
 

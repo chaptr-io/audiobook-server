@@ -8,6 +8,7 @@ import {
   tracks,
   userHardcoverSettings,
 } from '../db/schema';
+import { encryptSecret } from '../lib/crypto';
 
 describe('Book summary & detail pop-in prevention fields', () => {
   let ctx: TestContext;
@@ -108,7 +109,7 @@ describe('Book summary & detail pop-in prevention fields', () => {
       .insert(userHardcoverSettings)
       .values({
         userId: user.id,
-        encryptedToken: 'encrypted-placeholder',
+        encryptedToken: encryptSecret('hc_test_token', ctx.config.JWT_SECRET, 'hardcover-token'),
         enabled: true,
         autoSync: true,
         minProgressPercent: 12,

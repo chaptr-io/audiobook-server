@@ -332,13 +332,16 @@ export function startBatchQuickMatch(
             const liveGenres = parseStringListJson(liveBook.genresJson);
             const liveTags = parseStringListJson(liveBook.tagsJson);
 
+            const isAuthoritativeAudible =
+              match.source === 'audible' || match.source === 'audnexus';
             const nextTitle =
               canOverwrite('title') && incomingTitle ? incomingTitle : liveBook.title;
-            const nextSubtitle = pickText(
-              liveBook.subtitle,
-              match.subtitle,
-              canOverwrite('subtitle')
-            );
+            const nextSubtitle =
+              canOverwrite('subtitle') && isAuthoritativeAudible
+                ? match.subtitle && match.subtitle.trim().length > 0
+                  ? match.subtitle
+                  : null
+                : pickText(liveBook.subtitle, match.subtitle, canOverwrite('subtitle'));
             const nextAuthors =
               incomingAuthors.length > 0 && (canOverwrite('authors') || liveAuthors.length === 0)
                 ? incomingAuthors
