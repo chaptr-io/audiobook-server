@@ -1236,7 +1236,16 @@ export function createBookRoutes(deps: AppDependencies) {
         .where(eq(books.id, id))
         .run();
 
-      if (body.title !== undefined || body.asin !== undefined) {
+      if (
+        body.title !== undefined ||
+        body.asin !== undefined ||
+        body.isbn !== undefined ||
+        body.author !== undefined ||
+        body.authors !== undefined ||
+        body.series !== undefined ||
+        body.seriesIndex !== undefined ||
+        body.seriesList !== undefined
+      ) {
         reconcileBookSeriesAudibleMissing(deps.db, id);
       }
 

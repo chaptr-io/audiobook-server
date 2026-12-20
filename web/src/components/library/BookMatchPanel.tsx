@@ -713,6 +713,43 @@ export function BookMatchPanel({
                     className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
                   />
                 </div>
+              ) : provider === 'auto' ? (
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="audible-match-auto-id"
+                    className="mb-1 block text-[11px] text-stone-400"
+                  >
+                    ASIN / ISBN
+                  </label>
+                  <ClearableInput
+                    id="audible-match-auto-id"
+                    name="asinOrIsbn"
+                    type="text"
+                    clearSize="sm"
+                    value={searchAsin || searchIsbn}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const trimmed = val.trim();
+                      if (!trimmed) {
+                        setSearchAsin('');
+                        setSearchIsbn('');
+                      } else if (/^B0[A-Z0-9]{8}$/i.test(trimmed)) {
+                        setSearchAsin(val);
+                        setSearchIsbn('');
+                      } else {
+                        setSearchIsbn(val);
+                        setSearchAsin('');
+                      }
+                    }}
+                    onClear={() => {
+                      setSearchAsin('');
+                      setSearchIsbn('');
+                    }}
+                    clearLabel="Clear ASIN or ISBN"
+                    placeholder="B0... or 978..."
+                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
+                  />
+                </div>
               ) : (
                 <div className="sm:col-span-2">
                   <label

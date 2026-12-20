@@ -1098,13 +1098,13 @@ export function SeriesMetadataHeader({
                     </span>
                   ))}
 
-                {upcomingCount > 0 &&
+                {filterCounts.upcoming > 0 &&
                   (showFilterBar ? (
                     <button
                       type="button"
                       aria-pressed={activeFilter === 'upcoming'}
                       onClick={() => handleFilterClick('upcoming')}
-                      title={`${upcomingCount} upcoming ${upcomingCount === 1 ? 'release' : 'releases'} on Audible`}
+                      title={`${filterCounts.upcoming} upcoming ${filterCounts.upcoming === 1 ? 'release' : 'releases'} on Audible`}
                       className={`inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2.5 py-0.5 text-xs font-semibold transition ${
                         activeFilter === 'upcoming'
                           ? 'ring-1 ring-current brightness-110'
@@ -1113,15 +1113,15 @@ export function SeriesMetadataHeader({
                     >
                       <CalendarClock className="h-3 w-3 shrink-0" />
                       <span>Upcoming</span>
-                      <span className="opacity-80">{upcomingCount}</span>
+                      <span className="opacity-80">{filterCounts.upcoming}</span>
                     </button>
                   ) : (
                     <span
-                      title={`${upcomingCount} upcoming ${upcomingCount === 1 ? 'release' : 'releases'} on Audible`}
+                      title={`${filterCounts.upcoming} upcoming ${filterCounts.upcoming === 1 ? 'release' : 'releases'} on Audible`}
                       className="inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2.5 py-0.5 text-xs font-semibold"
                     >
                       <CalendarClock className="h-3 w-3 shrink-0" />
-                      <span>{upcomingCount} upcoming</span>
+                      <span>{filterCounts.upcoming} upcoming</span>
                     </span>
                   ))}
 

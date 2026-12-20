@@ -480,7 +480,8 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
       expect(titleInput.value).toBe('Custom Query');
       expect(calls).toHaveLength(1);
 
-      // Submit manual search in default 'auto' mode -> forwards ASIN
+      // Submit manual search in default 'auto' mode -> forwards ASIN, and ASIN/ISBN input is rendered
+      expect(document.getElementById('audible-match-auto-id')).not.toBeNull();
       const form = titleInput.closest('form')!;
       fireEvent.submit(form);
       await waitFor(() => expect(calls).toHaveLength(2));
@@ -488,5 +489,65 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('RecentUpcomingReleasesView keeps Upcoming tab badge count accurate when Recent sourceFilter is owned', () => {
+    setupDomEnvironment();
+    saveReleaseViewSettings({ groupBySeries: false, activeTab: 'recent', sourceFilter: 'owned' });
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const futureDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const { getByRole } = render(
+      <MemoryRouter>
+        <RecentUpcomingReleasesView
+          books={[]}
+          seriesMissing={[
+            {
+              key: 's1:up1',
+              seriesId: 's1',
+              seriesName: 'Future Saga',
+              seriesHref: '/series/s1',
+              missing: {
+                key: 'asin:B0FUT1',
+                source: 'audible',
+                title: 'Upcoming Book',
+                sequence: '2',
+                sequenceSort: 2,
+                authorLabel: 'Jane Doe',
+                publishedYear: Number(futureDate.slice(0, 4)),
+                publishedDate: futureDate,
+                durationSec: 3600,
+                coverUrl: null,
+                asin: 'B0FUT1',
+                audibleUrl: 'https://www.audible.com/pd/B0FUT1',
+                audibleTld: 'com',
+                customSearchLinks: [],
+                isUpcoming: true,
+                isUnmonitored: false,
+              },
+            },
+          ]}
+          trackedBooks={[]}
+          customSearchLinks={[]}
+          libraryId="lib-1"
+          pastDays={30}
+          futureDays={90}
+          showUnmonitoredMissing={false}
+          onToggleShowUnmonitored={() => {}}
+          unmonitoredKeys={new Set()}
+          search=""
+          selectedAuthor=""
+          coverVersions={{}}
+          isAdmin
+          viewMode="grid"
+          cardSizePx={180}
+          togglingKey={null}
+          onToggleUnmonitor={() => {}}
+          libraryNamesById={{ 'lib-1': 'Main' }}
+        />
+      </MemoryRouter>
+    );
+    const upcomingTab = getByRole('tab', { name: /Upcoming Releases/i });
+    expect(upcomingTab.textContent).toContain('1');
+    expect(todayIso.length).toBe(10);
   });
 });

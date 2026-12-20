@@ -787,7 +787,12 @@ export function RecentUpcomingReleasesView({
     saveReleaseViewSettings({ groupBySeries: next });
   };
 
-  const { recent, upcoming, unmonitoredRecentCount, unmonitoredUpcomingCount } = useMemo(
+  const {
+    recent: allRecent,
+    upcoming,
+    unmonitoredRecentCount,
+    unmonitoredUpcomingCount,
+  } = useMemo(
     () =>
       buildReleaseWindowEntries({
         books,
@@ -797,7 +802,7 @@ export function RecentUpcomingReleasesView({
         libraryId,
         pastDays,
         futureDays,
-        sourceFilter: activeTab === 'upcoming' ? 'all' : sourceFilter,
+        sourceFilter: 'all',
         includeUnmonitored: showUnmonitoredMissing,
         unmonitoredKeys,
         search,
@@ -812,8 +817,6 @@ export function RecentUpcomingReleasesView({
       libraryId,
       pastDays,
       futureDays,
-      activeTab,
-      sourceFilter,
       showUnmonitoredMissing,
       unmonitoredKeys,
       search,
@@ -821,8 +824,17 @@ export function RecentUpcomingReleasesView({
       libraryNamesById,
     ]
   );
+  const recent = useMemo(() => {
+    if (sourceFilter === 'all') return allRecent;
+    if (sourceFilter === 'owned') return allRecent.filter((e) => e.kind === 'owned');
+    return allRecent.filter((e) => e.kind === 'missing');
+  }, [allRecent, sourceFilter]);
   const activeUnmonitoredCount =
-    activeTab === 'upcoming' ? unmonitoredUpcomingCount : unmonitoredRecentCount;
+    activeTab === 'upcoming'
+      ? unmonitoredUpcomingCount
+      : sourceFilter === 'owned'
+        ? 0
+        : unmonitoredRecentCount;
 
   return (
     <div className="space-y-4">

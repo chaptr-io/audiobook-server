@@ -470,5 +470,44 @@ describe('Wave 6 audit regressions (discovery, tracking, reconciliation, ETags &
       headers: { ...headers, 'If-None-Match': relEtag1 },
     });
     expect(relRes2.status).toBe(200);
+
+    // PATCH /api/books/:id editing ISBN reconciles tracked_books
+    const lib = ctx.deps.db.select().from(libraries).get()!;
+    const bookId = crypto.randomUUID();
+    const tbId = crypto.randomUUID();
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: lib.id,
+        title: 'ISBN Reconcile Test',
+        relativePath: 'isbn-test',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+    ctx.deps.db
+      .insert(trackedBooks)
+      .values({
+        id: tbId,
+        title: 'Different Title',
+        authorsJson: JSON.stringify(['Author']),
+        isbn: '9780441172719',
+        region: 'us',
+        source: 'manual',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+
+    const patchBookRes = await ctx.app.request(`/api/books/${bookId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ isbn: '9780441172719' }),
+    });
+    expect(patchBookRes.status).toBe(200);
+    expect(
+      ctx.deps.db.select().from(trackedBooks).where(eq(trackedBooks.id, tbId)).get()
+    ).toBeUndefined();
   });
 });
