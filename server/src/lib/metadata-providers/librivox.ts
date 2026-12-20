@@ -1,4 +1,10 @@
-import { type AudibleBookMatch, type AudibleRegion, cleanString } from '../audible';
+import {
+  type AudibleBookMatch,
+  type AudibleRegion,
+  cleanString,
+  fetchJsonWithTimeout,
+  stripHtmlToText,
+} from '../audible';
 import { normalizeStringList } from '../metadata-utils';
 import type { ProviderSearchOptions } from './types';
 
@@ -31,26 +37,16 @@ interface LibriVoxResponse {
   error?: string;
 }
 
-function stripHtmlTags(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const cleaned = raw
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/\s+/g, ' ')
-    .replace(/\s+([.,!?;:])/g, '$1')
-    .trim();
-  return cleaned.length > 0 ? cleaned : null;
-}
-
 function extractArchiveIdentifier(url: string | null | undefined): string | null {
   if (!url) return null;
   const match = url.match(/archive\.org\/details\/([^/?#]+)/i);
-  return match?.[1] ? match[1].trim() : null;
+  if (!match?.[1]) return null;
+  const raw = match[1].trim();
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 export function parseLibriVoxBook(
@@ -110,7 +106,7 @@ export function parseLibriVoxBook(
     isbn: null,
     explicit: false,
     abridged: false,
-    description: stripHtmlTags(book.description),
+    description: stripHtmlToText(book.description),
     coverUrl,
     durationSec,
     source: 'librivox',
@@ -141,19 +137,11 @@ export async function searchLibriVoxMetadata(
   }
 
   const url = `https://librivox.org/api/feed/audiobooks/?${params.toString()}`;
-  const res = await fetchFn(url, {
-    headers: { Accept: 'application/json' },
-    signal: opts.signal,
+  const data = await fetchJsonWithTimeout<LibriVoxResponse>(url, 12_000, fetchFn, opts.signal, {
+    throwOnError: true,
   });
-
-  // LibriVox returns 404 with {"error":"Audiobooks could not be found"} when no matches exist
-  if (res.status === 404) return [];
-  if (!res.ok) {
-    throw new Error(`LibriVox search failed with status ${res.status}`);
-  }
-
-  const data = (await res.json()) as LibriVoxResponse;
-  if (!data.books) return [];
+  // LibriVox returns 404 when no matches exist (fetchJsonWithTimeout returns null on 404)
+  if (!data?.books) return [];
 
   const rawBooks = Array.isArray(data.books) ? data.books : Object.values(data.books);
   const matches: AudibleBookMatch[] = [];

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { eq } from 'drizzle-orm';
 import { createTestContext, registerUser, type TestContext } from '../../tests/helpers/test-app';
 import { books, libraries, userHardcoverBooks } from '../db/schema';
 
@@ -210,5 +211,100 @@ describe('book-audible routes (reviews authz & cache isolation)', () => {
     expect(errRes.status).toBe(200);
     const errBody = (await errRes.json()) as { reviews: unknown[] };
     expect(errBody.reviews).toEqual([]);
+  });
+
+  it('preserves book title on non-Audible auto search when path contains ASIN, supports ISBN-only auto manual search, and stamps metadataUpdatedAt/coverUpdatedAt', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const capturedUrls: string[] = [];
+    ctx.deps.fetchFn = async (input) => {
+      const url = String(input);
+      capturedUrls.push(url);
+      if (url.includes('openlibrary.org/search.json')) {
+        return Response.json({
+          numFound: 1,
+          docs: [
+            {
+              key: '/works/OL1W',
+              title: 'Dune',
+              author_name: ['Frank Herbert'],
+              isbn: ['9780441172719'],
+            },
+          ],
+        });
+      }
+      if (url.includes('googleapis.com/books/v1/volumes')) {
+        return Response.json({
+          items: [
+            {
+              id: 'gb1',
+              volumeInfo: {
+                title: 'Dune',
+                authors: ['Frank Herbert'],
+                industryIdentifiers: [{ type: 'ISBN_13', identifier: '9780441172719' }],
+              },
+            },
+          ],
+        });
+      }
+      return Response.json({ products: [] });
+    };
+
+    const now = new Date().toISOString();
+    const bookId = '00000000-0000-4000-8000-000000005001';
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        title: 'Dune',
+        author: 'Frank Herbert',
+        relativePath: 'Frank Herbert/Dune [B00B7NPRY8]',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    // 1. Path ASIN must NOT send empty title to Open Library in mode=auto
+    const olRes = await ctx.app.request(
+      `/api/books/${bookId}/audible/search?provider=open_library&mode=auto`,
+      { headers }
+    );
+    expect(olRes.status).toBe(200);
+    const olUrl = capturedUrls.find((u) => u.includes('openlibrary.org'));
+    expect(olUrl).toBeTruthy();
+    expect(new URL(olUrl!).searchParams.get('title')).toBe('Dune');
+
+    // 2. Manual ISBN-only search in default provider=auto succeeds instead of 400
+    const isbnRes = await ctx.app.request(
+      `/api/books/${bookId}/audible/search?provider=auto&mode=manual&isbn=9780441172719`,
+      { headers }
+    );
+    expect(isbnRes.status).toBe(200);
+    const isbnBody = (await isbnRes.json()) as { items: Array<{ title: string }> };
+    expect(isbnBody.items[0]?.title).toBe('Dune');
+
+    // 3. Apply, mark manual, and clear match stamp metadataUpdatedAt
+    const applyRes = await ctx.app.request(`/api/books/${bookId}/audible/apply`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ title: 'Dune', asin: 'B00B7NPRY8', writeSidecar: false }),
+    });
+    expect(applyRes.status).toBe(200);
+    const afterApply = ctx.deps.db.select().from(books).where(eq(books.id, bookId)).get()!;
+    expect(afterApply.metadataUpdatedAt).toBeTruthy();
+
+    const clearRes = await ctx.app.request(`/api/books/${bookId}/match?writeSidecar=false`, {
+      method: 'DELETE',
+      headers,
+    });
+    expect(clearRes.status).toBe(200);
+    const afterClear = ctx.deps.db.select().from(books).where(eq(books.id, bookId)).get()!;
+    expect(afterClear.metadataUpdatedAt).toBeTruthy();
+    expect(afterClear.metadataUpdatedAt! >= afterApply.metadataUpdatedAt!).toBe(true);
   });
 });

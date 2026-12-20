@@ -1110,4 +1110,48 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
       'https://m.media-amazon.com/images/I/live-final-cover.jpg'
     );
   });
+
+  it('stops fallback cascade on 429 and preserves ratingCount on direct ASIN lookup', async () => {
+    let callCount = 0;
+    const rateLimitedFetch = async () => {
+      callCount++;
+      return new Response('rate limited', { status: 429, headers: { 'Retry-After': '10' } });
+    };
+    const res = await searchAudibleCatalog(
+      { title: 'Dune', author: 'Frank Herbert', region: 'us' },
+      rateLimitedFetch
+    );
+    expect(res.items).toEqual([]);
+    expect(callCount).toBe(1);
+
+    const directFetch = async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes('api.audnex.us/books/')) {
+        return Response.json({
+          asin: 'B0DIRECT01',
+          title: 'Dune',
+          authors: [{ name: 'Frank Herbert' }],
+          narrators: [],
+          description: '',
+          runtimeLengthMin: 1200,
+        });
+      }
+      return Response.json({
+        product: {
+          asin: 'B0DIRECT01',
+          title: 'Dune',
+          authors: [{ name: 'Frank Herbert' }],
+          narrators: [{ name: 'Scott Brick' }],
+          publisher_summary: '<p>Arrakis awaits.</p>',
+          rating: { overall_distribution: { display_average_rating: 4.8, num_ratings: 9999 } },
+          product_images: { '1024': 'https://m.media-amazon.com/images/I/dune.jpg' },
+        },
+      });
+    };
+    const direct = await searchAudibleCatalog({ asin: 'B0DIRECT01', region: 'us' }, directFetch);
+    expect(direct.items[0]?.rating).toBe(4.8);
+    expect(direct.items[0]?.ratingCount).toBe(9999);
+    expect(direct.items[0]?.narrators).toEqual(['Scott Brick']);
+    expect(direct.items[0]?.description).toBe('<p>Arrakis awaits.</p>');
+  });
 });

@@ -950,4 +950,24 @@ describe('BatchJobManager persistence, synced dismissals & entity merges', () =>
       await liveManager.cancelJob(retried.job.jobId, 1000);
     }
   });
+
+  test('strips non-serializable updatedRatingBookIds Set from check_series_audible pause state', async () => {
+    const { sanitizePauseState } = await import('./batch/pause-state');
+    const sanitized = sanitizePauseState({
+      kind: 'check_series_audible',
+      queue: [
+        {
+          id: 's1',
+          options: {
+            region: 'us',
+            updatedRatingBookIds: new Set(['b1']),
+          } as { region?: 'us' },
+        },
+      ],
+    });
+    expect(sanitized.kind).toBe('check_series_audible');
+    if (sanitized.kind === 'check_series_audible') {
+      expect('updatedRatingBookIds' in sanitized.queue[0]!.options).toBe(false);
+    }
+  });
 });

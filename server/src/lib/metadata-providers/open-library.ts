@@ -28,7 +28,7 @@ interface OpenLibrarySearchResponse {
   docs?: OpenLibraryDoc[];
 }
 
-const OL_LANG_MAP: Record<string, string> = {
+export const OL_LANG_MAP: Record<string, string> = {
   eng: 'English',
   ger: 'German',
   deu: 'German',

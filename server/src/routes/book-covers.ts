@@ -260,7 +260,7 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
   router.openapi(searchCoverImagesRoute, async (c) => {
     const { q } = c.req.valid('query');
     try {
-      const response = await searchCoverImages(q);
+      const response = await searchCoverImages(q, { signal: c.req.raw.signal });
       return c.json(response, 200);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Image search failed';

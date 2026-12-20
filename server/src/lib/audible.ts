@@ -1,6 +1,77 @@
-import { sanitizeAudibleHtml } from './audible/html-sanitize';
+import { sanitizeAudibleHtml, stripHtmlToText } from './audible/html-sanitize';
+import { BodyTooLargeError, readStreamWithLimit } from './read-body';
 
 export { sanitizeAudibleHtml, stripHtmlToText } from './audible/html-sanitize';
+
+export const MAX_AUDIBLE_JSON_BYTES = 5 * 1024 * 1024;
+
+export class AudibleUpstreamError extends Error {
+  readonly status: number | null;
+  readonly isRateLimited: boolean;
+  readonly isTransient: boolean;
+  readonly retryAfterMs: number | null;
+
+  constructor(
+    message: string,
+    opts: {
+      status?: number | null;
+      isRateLimited?: boolean;
+      isTransient?: boolean;
+      retryAfterMs?: number | null;
+    } = {}
+  ) {
+    super(message);
+    this.name = 'AudibleUpstreamError';
+    this.status = opts.status ?? null;
+    this.isRateLimited = opts.isRateLimited ?? opts.status === 429;
+    this.isTransient =
+      opts.isTransient ??
+      (this.isRateLimited || (opts.status != null && opts.status >= 500) || opts.status == null);
+    this.retryAfterMs = opts.retryAfterMs ?? null;
+  }
+}
+
+function parseRetryAfterHeaderMs(header: string | null): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  if (!trimmed) return null;
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const sec = Number.parseFloat(trimmed);
+    return Number.isFinite(sec) && sec >= 0 ? Math.min(60_000, Math.round(sec * 1000)) : null;
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, Math.min(60_000, dateMs - Date.now()));
+  }
+  return null;
+}
+
+export function mergeAudnexusWithAudible(
+  audnexus: AudibleBookMatch,
+  audible: AudibleBookMatch | null | undefined
+): AudibleBookMatch {
+  if (!audible) return audnexus;
+  return {
+    ...audible,
+    ...audnexus,
+    subtitle: audnexus.subtitle ?? audible.subtitle ?? null,
+    authors: audnexus.authors.length > 0 ? audnexus.authors : audible.authors,
+    narrators: audnexus.narrators.length > 0 ? audnexus.narrators : audible.narrators,
+    seriesList: audnexus.seriesList.length > 0 ? audnexus.seriesList : audible.seriesList,
+    publisher: audnexus.publisher ?? audible.publisher ?? null,
+    publishedYear: audnexus.publishedYear ?? audible.publishedYear ?? null,
+    publishedDate: audnexus.publishedDate ?? audible.publishedDate ?? null,
+    genres: audnexus.genres.length > 0 ? audnexus.genres : audible.genres,
+    tags: audnexus.tags.length > 0 ? audnexus.tags : audible.tags,
+    language: audnexus.language ?? audible.language ?? null,
+    isbn: audnexus.isbn ?? audible.isbn ?? null,
+    description: audnexus.description ?? audible.description ?? null,
+    coverUrl: audible.coverUrl ?? audnexus.coverUrl ?? null,
+    durationSec: audnexus.durationSec ?? audible.durationSec ?? null,
+    rating: audible.rating ?? audnexus.rating ?? null,
+    ratingCount: audible.ratingCount ?? audnexus.ratingCount ?? null,
+  };
+}
 export {
   type AudibleAuthorBookItem,
   type AudibleSeriesBookItem,
@@ -408,11 +479,14 @@ export async function fetchJsonWithTimeout<T>(
   url: string,
   timeoutMs: number,
   fetchFn: FetchLike,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  opts?: { throwOnError?: boolean; maxBytes?: number }
 ): Promise<T | null> {
   if (signal?.aborted) {
     throw createAbortError('Audible request cancelled');
   }
+  const throwOnError = opts?.throwOnError ?? false;
+  const maxBytes = opts?.maxBytes ?? MAX_AUDIBLE_JSON_BYTES;
   const controller = new AbortController();
   const onExternalAbort = () => controller.abort();
   signal?.addEventListener('abort', onExternalAbort, { once: true });
@@ -427,17 +501,62 @@ export async function fetchJsonWithTimeout<T>(
       signal: controller.signal,
     });
     if (signal?.aborted) {
+      await res.body?.cancel().catch(() => {});
       throw createAbortError('Audible request cancelled');
     }
-    if (!res.ok) return null;
-    const data = (await res.json()) as T;
+    if (!res.ok) {
+      const retryAfterMs = parseRetryAfterHeaderMs(res.headers.get('retry-after'));
+      await res.body?.cancel().catch(() => {});
+      if (res.status === 404 || !throwOnError) return null;
+      throw new AudibleUpstreamError(
+        res.status === 429
+          ? 'Audible rate limited the request (HTTP 429)'
+          : `Audible request failed (HTTP ${res.status})`,
+        {
+          status: res.status,
+          isRateLimited: res.status === 429,
+          isTransient: res.status === 429 || res.status >= 500,
+          retryAfterMs,
+        }
+      );
+    }
+
+    let rawText: string;
+    if (res.body) {
+      const bytes = await readStreamWithLimit(res.body, maxBytes, controller.signal);
+      rawText = new TextDecoder('utf-8').decode(bytes);
+    } else {
+      rawText = await res.text();
+      if (rawText.length > maxBytes) {
+        throw new BodyTooLargeError(maxBytes, `Response exceeded ${maxBytes} bytes`);
+      }
+    }
     if (signal?.aborted) {
       throw createAbortError('Audible request cancelled');
     }
-    return data;
-  } catch {
+    return JSON.parse(rawText) as T;
+  } catch (err) {
     if (signal?.aborted) {
       throw createAbortError('Audible request cancelled');
+    }
+    if (err instanceof AudibleUpstreamError) {
+      throw err;
+    }
+    if (throwOnError) {
+      if (err instanceof BodyTooLargeError) {
+        throw new AudibleUpstreamError('Audible response exceeded maximum allowed size', {
+          isTransient: false,
+        });
+      }
+      const isTimeout = err instanceof Error && err.name === 'AbortError';
+      throw new AudibleUpstreamError(
+        isTimeout
+          ? `Audible request timed out after ${timeoutMs}ms`
+          : err instanceof Error
+            ? `Audible request failed: ${err.message}`
+            : 'Audible request failed',
+        { isTransient: true }
+      );
     }
     return null;
   } finally {
@@ -633,11 +752,7 @@ export async function fetchAudibleBookReviews(
       if (!rev) continue;
       const rawBody = cleanString(rev.body);
       if (!rawBody) continue;
-      const body = rawBody
-        .replace(/<br\s*\/?>/gi, '\n')
-        .replace(/<[^>]+>/g, '')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+      const body = stripHtmlToText(rawBody);
       if (!body) continue;
       const revRating = normalizeRating(rev.ratings?.overall_rating);
       if (starFilter != null && (revRating == null || Math.round(revRating) !== starFilter)) {
@@ -931,13 +1046,7 @@ export async function enrichAudibleCandidate(
 
   const audnexus = await fetchAudnexusByAsin(asin, region, fetchFn, signal);
   if (audnexus) {
-    return {
-      ...audnexus,
-      coverUrl: candidate.coverUrl ?? audnexus.coverUrl ?? null,
-      durationSec: audnexus.durationSec ?? candidate.durationSec ?? null,
-      rating: candidate.rating ?? audnexus.rating ?? null,
-      ratingCount: candidate.ratingCount ?? audnexus.ratingCount ?? null,
-    };
+    return mergeAudnexusWithAudible(audnexus, candidate);
   }
   return candidate;
 }
@@ -998,13 +1107,7 @@ export async function searchAudibleCatalog(
     if (signal?.aborted) {
       throw createAbortError('Audible search cancelled');
     }
-    const merged = fromAudnexus
-      ? {
-          ...fromAudnexus,
-          coverUrl: fromAudible?.coverUrl ?? fromAudnexus.coverUrl ?? null,
-          durationSec: fromAudnexus.durationSec ?? fromAudible?.durationSec ?? null,
-        }
-      : fromAudible;
+    const merged = fromAudnexus ? mergeAudnexusWithAudible(fromAudnexus, fromAudible) : fromAudible;
     if (merged || (cleanedAsin && /^[A-Z0-9]{10}$/.test(cleanedAsin))) {
       return {
         items: merged ? [merged] : [],
@@ -1068,12 +1171,22 @@ export async function searchAudibleCatalog(
     attempts++;
     lastStep = step;
 
-    const catalogRes = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
-      buildSearchUrl(step),
-      8000,
-      fetchFn,
-      signal
-    );
+    let catalogRes: { products?: RawAudibleProduct[] } | null;
+    try {
+      catalogRes = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
+        buildSearchUrl(step),
+        8000,
+        fetchFn,
+        signal,
+        { throwOnError: true }
+      );
+    } catch (err) {
+      if (err instanceof AudibleUpstreamError && (err.isRateLimited || err.isTransient)) {
+        // Stop fallback cascade immediately on 429/5xx/timeout to avoid amplifying rate-limit storms
+        break;
+      }
+      throw err;
+    }
 
     const rawProducts = catalogRes?.products ?? [];
     if (rawProducts.length > 0) {

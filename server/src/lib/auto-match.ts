@@ -14,6 +14,7 @@ import {
 } from './audible-match';
 import { createAbortError, isAbortError } from './ffprobe';
 import {
+  getMatchKey,
   type MetadataProvider,
   resolveAutoMatchProviders,
   searchExternalMetadataProvider,
@@ -180,7 +181,7 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
           hardcoverToken,
         });
         for (const item of extItems) {
-          const key = `${item.source}:${item.asin.toUpperCase()}`;
+          const key = `${item.source}:${getMatchKey(item).toUpperCase()}`;
           if (!seenKeys.has(key)) {
             seenKeys.add(key);
             pooledCandidates.push(item);

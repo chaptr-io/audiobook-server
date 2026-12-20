@@ -614,4 +614,23 @@ describe('Audible Quick Match search & scoring', () => {
     const best = pickBestAudibleMatch(book, [wrongBook8, rightBook1]);
     expect(best?.asin).toBe('B0B3NH83JZ');
   });
+
+  it('rejects sequence-conflicting candidates even when minConfidence <= 50', () => {
+    const book: QuickMatchBookInput = {
+      title: 'Dune Saga',
+      series: 'Dune',
+      seriesIndex: '3',
+      authors: ['Frank Herbert'],
+      relativePath: 'Frank Herbert/Dune Saga',
+      trackFilenames: ['01.m4b'],
+    };
+    const wrongInstallment = makeCandidate({
+      asin: 'B0WRONG004',
+      title: 'Dune Saga',
+      authors: ['Frank Herbert'],
+      seriesList: [{ name: 'Dune', sequence: '4' }],
+    });
+    expect(scoreAudibleCandidate(book, wrongInstallment).sequenceStatus).toBe('conflict');
+    expect(pickBestAudibleMatch(book, [wrongInstallment], 45)).toBeNull();
+  });
 });

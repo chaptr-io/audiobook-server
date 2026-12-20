@@ -4,6 +4,7 @@ import {
   cleanString,
   normalizeRating,
   normalizeRatingCount,
+  sanitizeAudibleHtml,
 } from '../audible';
 import {
   type HardcoverBookCandidate,
@@ -13,6 +14,27 @@ import {
 } from '../hardcover';
 import { normalizeStringList } from '../metadata-utils';
 import type { ProviderSearchOptions } from './types';
+
+const metadataHardcoverClients = new Map<string, HardcoverClient>();
+
+function getMetadataHardcoverClient(
+  token: string,
+  fetchFn?: ProviderSearchOptions['fetchFn']
+): HardcoverClient {
+  if (fetchFn && fetchFn !== fetch) {
+    return new HardcoverClient({ token, fetchFn, minRequestIntervalMs: 0 });
+  }
+  let client = metadataHardcoverClients.get(token);
+  if (!client) {
+    if (metadataHardcoverClients.size >= 50) {
+      const oldestKey = metadataHardcoverClients.keys().next().value;
+      if (oldestKey !== undefined) metadataHardcoverClients.delete(oldestKey);
+    }
+    client = new HardcoverClient({ token, minRequestIntervalMs: 1050 });
+    metadataHardcoverClients.set(token, client);
+  }
+  return client;
+}
 
 function normalizeForCompare(s: string): string {
   return s
@@ -99,7 +121,7 @@ export function mapHardcoverBookToMatch(
     isbn,
     explicit: false,
     abridged: false,
-    description: cleanString(book.description),
+    description: sanitizeAudibleHtml(book.description),
     coverUrl: preferredCoverUrl,
     durationSec,
     rating: normalizeRating(book.rating),
@@ -124,18 +146,17 @@ export async function searchHardcoverMetadata(
   const author = cleanString(opts.author);
   const isbn = cleanString(opts.isbn);
 
-  const client = new HardcoverClient({
-    token,
-    fetchFn: opts.fetchFn,
-    minRequestIntervalMs: 0,
-  });
+  const client = getMetadataHardcoverClient(token, opts.fetchFn);
 
   if (isbn) {
     const byId = await client.findEditionsByIdentifiers({ isbn }, opts.signal);
     if (byId.length > 0) {
+      const uniqueIds = Array.from(new Set(byId.map((h) => h.id))).slice(0, limit);
+      const enriched = await client.getBooksWithEditions(uniqueIds, opts.signal);
+      const sourceBooks = enriched.length > 0 ? enriched : byId;
       const seen = new Set<number>();
       const matches: AudibleBookMatch[] = [];
-      for (const hit of byId) {
+      for (const hit of sourceBooks) {
         if (seen.has(hit.id)) continue;
         seen.add(hit.id);
         const mapped = mapHardcoverBookToMatch(hit, region);

@@ -64,13 +64,16 @@ import { isInsideRoot } from './path-safety';
 
 export async function inspectBookMetadataSources(params: {
   audiobooksDir: string;
+  trackRootDir?: string;
   coversDir: string;
   book: Book;
   relations: BookRelationsDTO | undefined;
   track: Track | null;
 }): Promise<MetadataSourcesResult> {
   const { audiobooksDir, coversDir, book, relations, track } = params;
+  const effectiveTrackRootDir = params.trackRootDir ?? audiobooksDir;
   const baseDir = audiobooksDir.replace(/\/+$/, '');
+  const trackBaseDir = effectiveTrackRootDir.replace(/\/+$/, '');
   const cacheBust = Date.now();
 
   // 1. Database Metadata Snapshot + Cached Cover Info
@@ -220,7 +223,7 @@ export async function inspectBookMetadataSources(params: {
     trackId: track?.id ?? null,
     filename: track?.filename ?? null,
     relativePath: track?.relativePath ?? null,
-    fullPath: track ? `${baseDir}/${track.relativePath.replace(/^\/+/, '')}` : null,
+    fullPath: track ? `${trackBaseDir}/${track.relativePath.replace(/^\/+/, '')}` : null,
     exists: false,
     metadata: null,
     cover: null,
@@ -233,8 +236,8 @@ export async function inspectBookMetadataSources(params: {
   };
 
   if (track) {
-    const absTrackPath = resolve(audiobooksDir, track.relativePath);
-    if (isInsideRoot(audiobooksDir, absTrackPath) && existsSync(absTrackPath)) {
+    const absTrackPath = resolve(effectiveTrackRootDir, track.relativePath);
+    if (isInsideRoot(effectiveTrackRootDir, absTrackPath) && existsSync(absTrackPath)) {
       file.exists = true;
       try {
         // Fast path for MP3: read tags, chapters, and APIC cover art in a single buffered

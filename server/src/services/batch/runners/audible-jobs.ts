@@ -85,466 +85,528 @@ export function startBatchQuickMatch(
     hardcoverToken: options.hardcoverToken,
   };
 
-  return host.launchQueueableJob('quick_match', bookIds, resolvedOptions, (jobId, queue, signal) =>
-    host.runSequentialJob(
-      jobId,
-      queue,
-      async (bookId, book, jobSignal, itemOptions) => {
-        const {
-          region,
-          provider,
-          overwriteFieldList,
-          overwriteCover,
-          skipMatched,
-          skipIfAsin,
-          writeSidecar,
-          excludeTranslators,
-          hardcoverToken,
-        } = itemOptions;
-        const overwriteFieldSet = new Set<QuickMatchOverwriteField>(
-          Array.isArray(overwriteFieldList) ? overwriteFieldList : []
-        );
-        const canOverwrite = (field: QuickMatchOverwriteField): boolean =>
-          overwriteFieldSet.has(field);
+  return host.launchQueueableJob(
+    'quick_match',
+    bookIds,
+    resolvedOptions,
+    (jobId, queue, signal) =>
+      host.runSequentialJob(
+        jobId,
+        queue,
+        async (bookId, book, jobSignal, itemOptions) => {
+          const {
+            region,
+            provider,
+            overwriteFieldList,
+            overwriteCover,
+            skipMatched,
+            skipIfAsin,
+            writeSidecar,
+            excludeTranslators,
+            hardcoverToken,
+          } = itemOptions;
+          const overwriteFieldSet = new Set<QuickMatchOverwriteField>(
+            Array.isArray(overwriteFieldList) ? overwriteFieldList : []
+          );
+          const canOverwrite = (field: QuickMatchOverwriteField): boolean =>
+            overwriteFieldSet.has(field);
 
-        if (jobSignal.aborted) {
-          throw createAbortError('Quick match cancelled');
-        }
+          if (jobSignal.aborted) {
+            throw createAbortError('Quick match cancelled');
+          }
 
-        if (!book || book.missingAt !== null) {
-          return { status: 'failed', message: 'Book not found or missing' };
-        }
+          if (!book || book.missingAt !== null) {
+            return { status: 'failed', message: 'Book not found or missing' };
+          }
+          if (book.trashedAt !== null) {
+            return { status: 'failed', message: 'Book is in the recycle bin' };
+          }
 
-        if (skipMatched && isBookMatched(book)) {
-          const sourceLabel = book.matchedSource
-            ? formatMatchSourceLabel(book.matchedSource)
-            : null;
-          const methodLabel =
-            book.matchedMethod === 'quick'
-              ? 'Quick Match'
-              : book.matchedMethod === 'manual'
-                ? 'Manual Match'
-                : null;
-          const detail = [sourceLabel, methodLabel].filter(Boolean).join(' · ');
-          return {
-            status: 'skipped',
-            message: detail ? `Already matched (${detail})` : 'Already matched',
-            details: buildItemDetails([
-              sourceLabel && { label: 'Existing source', value: sourceLabel },
-              book.asin && { label: 'ASIN', value: book.asin, mono: true },
-            ]),
+          if (skipMatched && isBookMatched(book)) {
+            const sourceLabel = book.matchedSource
+              ? formatMatchSourceLabel(book.matchedSource)
+              : null;
+            const methodLabel =
+              book.matchedMethod === 'quick'
+                ? 'Quick Match'
+                : book.matchedMethod === 'manual'
+                  ? 'Manual Match'
+                  : null;
+            const detail = [sourceLabel, methodLabel].filter(Boolean).join(' · ');
+            return {
+              status: 'skipped',
+              message: detail ? `Already matched (${detail})` : 'Already matched',
+              details: buildItemDetails([
+                sourceLabel && { label: 'Existing source', value: sourceLabel },
+                book.asin && { label: 'ASIN', value: book.asin, mono: true },
+              ]),
+            };
+          }
+
+          if (skipIfAsin && book.asin && book.asin.trim().length > 0) {
+            return {
+              status: 'skipped',
+              message: `Already has ASIN (${book.asin})`,
+              details: buildItemDetails([
+                { label: 'ASIN', value: book.asin, mono: true },
+                book.matchedSource && {
+                  label: 'Existing source',
+                  value: formatMatchSourceLabel(book.matchedSource),
+                },
+              ]),
+            };
+          }
+
+          const existingRel = loadBookRelationsMap(host.db, [bookId]).get(bookId);
+          const existingAuthors =
+            existingRel && existingRel.authors.length > 0
+              ? existingRel.authors.map((a) => a.name)
+              : splitNames(book.author);
+          const existingNarrators =
+            existingRel && existingRel.narrators.length > 0
+              ? existingRel.narrators.map((n) => n.name)
+              : splitNames(book.narrator);
+          const existingSeries: SeriesEntryInput[] =
+            existingRel && existingRel.seriesList.length > 0
+              ? existingRel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
+              : book.series
+                ? [{ name: book.series, sequence: book.seriesIndex }]
+                : [];
+
+          const bookTracks = host.db
+            .select({ filename: tracks.filename })
+            .from(tracks)
+            .where(and(eq(tracks.bookId, bookId), isNull(tracks.missingAt)))
+            .orderBy(asc(tracks.trackIndex))
+            .all();
+          const trackFilenames = bookTracks.map((t) => t.filename);
+
+          const matchInput: QuickMatchBookInput = {
+            title: book.title,
+            subtitle: book.subtitle,
+            author: book.author,
+            authors: existingAuthors,
+            narrator: book.narrator,
+            narrators: existingNarrators,
+            series: book.series,
+            seriesIndex: book.seriesIndex,
+            seriesList: existingSeries,
+            publishedYear: book.publishedYear,
+            durationSec: book.durationSec,
+            asin: book.asin,
+            relativePath: book.relativePath,
+            primaryTrackFilename: trackFilenames[0] ?? null,
+            trackFilenames,
           };
-        }
 
-        if (skipIfAsin && book.asin && book.asin.trim().length > 0) {
-          return {
-            status: 'skipped',
-            message: `Already has ASIN (${book.asin})`,
-            details: buildItemDetails([
-              { label: 'ASIN', value: book.asin, mono: true },
-              book.matchedSource && {
-                label: 'Existing source',
-                value: formatMatchSourceLabel(book.matchedSource),
-              },
-            ]),
-          };
-        }
+          const fetchFn = host.getFetchFn();
+          const autoMatchSettings = getAutoMatchSettings(host.db);
+          const { match, confidence } = await runAutoMatchForBook({
+            input: matchInput,
+            region,
+            fetchFn,
+            signal: jobSignal,
+            abortMessage: 'Quick match cancelled',
+            isbn: book.isbn,
+            googleBooksApiKey: getGoogleBooksApiKey(host.db, host.config).apiKey ?? undefined,
+            hardcoverToken,
+            provider,
+            autoMatchSettings,
+            onBeforeEnrich: () => {
+              const currentForEnrich = host.getJobRef(jobId);
+              if (currentForEnrich && currentForEnrich.currentBookId === bookId) {
+                host.applyBookTelemetry(currentForEnrich, {
+                  stage: 'Fetching metadata details',
+                  bookFraction: 0.45,
+                });
+              }
+            },
+          });
 
-        const existingRel = loadBookRelationsMap(host.db, [bookId]).get(bookId);
-        const existingAuthors =
-          existingRel && existingRel.authors.length > 0
-            ? existingRel.authors.map((a) => a.name)
-            : splitNames(book.author);
-        const existingNarrators =
-          existingRel && existingRel.narrators.length > 0
-            ? existingRel.narrators.map((n) => n.name)
-            : splitNames(book.narrator);
-        const existingSeries: SeriesEntryInput[] =
-          existingRel && existingRel.seriesList.length > 0
-            ? existingRel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
-            : book.series
-              ? [{ name: book.series, sequence: book.seriesIndex }]
-              : [];
-        const existingGenres = parseStringListJson(book.genresJson);
-        const existingTags = parseStringListJson(book.tagsJson);
+          if (jobSignal.aborted) {
+            throw createAbortError('Quick match cancelled');
+          }
 
-        const bookTracks = host.db
-          .select({ filename: tracks.filename })
-          .from(tracks)
-          .where(and(eq(tracks.bookId, bookId), isNull(tracks.missingAt)))
-          .orderBy(asc(tracks.trackIndex))
-          .all();
-        const trackFilenames = bookTracks.map((t) => t.filename);
+          if (!match) {
+            return {
+              status: 'skipped',
+              message:
+                provider === 'audible'
+                  ? 'No confident Audible match found'
+                  : 'No confident match found across providers',
+              details: buildItemDetails([
+                { label: 'Provider', value: provider },
+                { label: 'Region', value: region.toUpperCase() },
+                confidence != null && {
+                  label: 'Best score',
+                  value: `${Math.round(confidence)}%`,
+                  tone: 'warning',
+                },
+              ]),
+            };
+          }
 
-        const matchInput: QuickMatchBookInput = {
-          title: book.title,
-          subtitle: book.subtitle,
-          author: book.author,
-          authors: existingAuthors,
-          narrator: book.narrator,
-          narrators: existingNarrators,
-          series: book.series,
-          seriesIndex: book.seriesIndex,
-          seriesList: existingSeries,
-          publishedYear: book.publishedYear,
-          durationSec: book.durationSec,
-          asin: book.asin,
-          relativePath: book.relativePath,
-          primaryTrackFilename: trackFilenames[0] ?? null,
-          trackFilenames,
-        };
-
-        const fetchFn = host.getFetchFn();
-        const autoMatchSettings = getAutoMatchSettings(host.db);
-        const { match, confidence } = await runAutoMatchForBook({
-          input: matchInput,
-          region,
-          fetchFn,
-          signal: jobSignal,
-          abortMessage: 'Quick match cancelled',
-          isbn: book.isbn,
-          googleBooksApiKey: getGoogleBooksApiKey(host.db, host.config).apiKey ?? undefined,
-          hardcoverToken,
-          provider,
-          autoMatchSettings,
-          onBeforeEnrich: () => {
-            const currentForEnrich = host.getJobRef(jobId);
-            if (currentForEnrich && currentForEnrich.currentBookId === bookId) {
-              host.applyBookTelemetry(currentForEnrich, {
-                stage: 'Fetching metadata details',
-                bookFraction: 0.45,
+          // Fetch remote cover image BEFORE mutating the DB so cancelling mid-download
+          // leaves the in-flight book completely untouched.
+          let remoteCover: { bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' } | null = null;
+          if (match.coverUrl && (overwriteCover || !book.coverPath)) {
+            const currentForCover = host.getJobRef(jobId);
+            if (currentForCover && currentForCover.currentBookId === bookId) {
+              host.applyBookTelemetry(currentForCover, {
+                stage: 'Downloading cover artwork',
+                bookFraction: 0.7,
               });
             }
-          },
-        });
+            try {
+              remoteCover =
+                match.source === 'audible' || match.source === 'audnexus'
+                  ? await fetchAudibleCoverImage(match.coverUrl, fetchFn, jobSignal)
+                  : await fetchRemoteImage(match.coverUrl, fetchFn, jobSignal);
+            } catch (err) {
+              if (jobSignal.aborted) throw err;
+              // Don't fail the metadata match if only cover download fails
+            }
+          }
 
-        if (jobSignal.aborted) {
-          throw createAbortError('Quick match cancelled');
-        }
+          if (jobSignal.aborted) {
+            throw createAbortError('Quick match cancelled');
+          }
 
-        if (!match) {
-          return {
-            status: 'skipped',
-            message:
-              provider === 'audible'
-                ? 'No confident Audible match found'
-                : 'No confident match found across providers',
-            details: buildItemDetails([
-              { label: 'Provider', value: provider },
-              { label: 'Region', value: region.toUpperCase() },
-              confidence != null && {
-                label: 'Best score',
-                value: `${Math.round(confidence)}%`,
-                tone: 'warning',
+          const pickText = (
+            current: string | null,
+            incoming: string | null | undefined,
+            shouldOverwrite: boolean
+          ): string | null => {
+            const cleanIncoming =
+              typeof incoming === 'string' && incoming.trim().length > 0 ? incoming : null;
+            const cleanCurrent =
+              typeof current === 'string' && current.trim().length > 0 ? current : null;
+            // Never erase a populated DB value with null/empty data from sparse fallback providers
+            if (!cleanIncoming) return cleanCurrent;
+            if (shouldOverwrite) return cleanIncoming;
+            return cleanCurrent ?? cleanIncoming;
+          };
+
+          const incomingAsin =
+            typeof match.asin === 'string' && match.asin.trim().length > 0
+              ? match.asin.trim()
+              : null;
+          const incomingTitle =
+            typeof match.title === 'string' && match.title.trim().length > 0 ? match.title : null;
+          const incomingAuthors = normalizeAuthorNames(
+            excludeTranslators ? filterTranslatorAuthors(match.authors) : match.authors
+          );
+          const incomingSeries: SeriesEntryInput[] = match.seriesList.map((s) => ({
+            name: s.name,
+            sequence: s.sequence ?? null,
+          }));
+          const incomingGenres = normalizeStringList(match.genres);
+          const incomingTags = normalizeStringList(match.tags);
+
+          const nowIso = new Date().toISOString();
+          let beforeBookForHistory = book;
+          let bookDeletedDuringMatch = false;
+          let siblingBookIds: string[] = [];
+          const tx = host.sqlite.transaction(() => {
+            const liveBook = host.db.select().from(books).where(eq(books.id, bookId)).get();
+            if (!liveBook || liveBook.missingAt !== null || liveBook.trashedAt !== null) {
+              bookDeletedDuringMatch = true;
+              return;
+            }
+            beforeBookForHistory = liveBook;
+
+            const liveRel = loadBookRelationsMap(host.db, [bookId]).get(bookId);
+            const liveAuthors =
+              liveRel && liveRel.authors.length > 0
+                ? liveRel.authors.map((a) => a.name)
+                : existingAuthors;
+            const liveNarrators =
+              liveRel && liveRel.narrators.length > 0
+                ? liveRel.narrators.map((n) => n.name)
+                : existingNarrators;
+            const liveSeries: SeriesEntryInput[] =
+              liveRel && liveRel.seriesList.length > 0
+                ? liveRel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
+                : existingSeries;
+            const liveGenres = parseStringListJson(liveBook.genresJson);
+            const liveTags = parseStringListJson(liveBook.tagsJson);
+
+            const nextTitle =
+              canOverwrite('title') && incomingTitle ? incomingTitle : liveBook.title;
+            const nextSubtitle = pickText(
+              liveBook.subtitle,
+              match.subtitle,
+              canOverwrite('subtitle')
+            );
+            const nextAuthors =
+              incomingAuthors.length > 0 && (canOverwrite('authors') || liveAuthors.length === 0)
+                ? incomingAuthors
+                : liveAuthors;
+            const nextNarrators =
+              match.narrators.length > 0 &&
+              (canOverwrite('narrators') || liveNarrators.length === 0)
+                ? match.narrators
+                : liveNarrators;
+            const nextSeries: SeriesEntryInput[] =
+              incomingSeries.length > 0 && (canOverwrite('series') || liveSeries.length === 0)
+                ? incomingSeries
+                : liveSeries;
+            const nextPublisher = pickText(
+              liveBook.publisher,
+              match.publisher,
+              canOverwrite('publisher')
+            );
+            const nextDescription = pickText(
+              liveBook.description,
+              match.description,
+              canOverwrite('description')
+            );
+            const nextPublishedYear =
+              match.publishedYear != null &&
+              (canOverwrite('published') || liveBook.publishedYear == null)
+                ? match.publishedYear
+                : liveBook.publishedYear;
+            const nextPublishedDate = pickText(
+              liveBook.publishedDate,
+              match.publishedDate,
+              canOverwrite('published')
+            );
+            const nextGenres =
+              incomingGenres.length > 0 && (canOverwrite('genres') || liveGenres.length === 0)
+                ? incomingGenres
+                : liveGenres;
+            const nextTags =
+              incomingTags.length > 0 && (canOverwrite('tags') || liveTags.length === 0)
+                ? incomingTags
+                : liveTags;
+            const nextLanguage = pickText(
+              liveBook.language,
+              match.language,
+              canOverwrite('language')
+            );
+            const nextAsin = pickText(liveBook.asin, incomingAsin, canOverwrite('asin'));
+            const nextIsbn = pickText(liveBook.isbn, match.isbn, canOverwrite('isbn'));
+            const nextExplicit = canOverwrite('explicit')
+              ? match.explicit
+              : liveBook.explicit || match.explicit;
+            const nextAbridged = canOverwrite('abridged')
+              ? match.abridged
+              : liveBook.abridged || match.abridged;
+
+            const summaries = syncBookRelations(
+              host.db,
+              bookId,
+              {
+                authors: nextAuthors,
+                narrators: nextNarrators,
+                series: nextSeries,
               },
+              nowIso,
+              {
+                updateEntityCasing: {
+                  authors: canOverwrite('authors'),
+                  narrators: canOverwrite('narrators'),
+                  series: canOverwrite('series'),
+                },
+              }
+            );
+            siblingBookIds = summaries.siblingBookIds;
+
+            host.db
+              .update(books)
+              .set({
+                title: nextTitle,
+                subtitle: nextSubtitle,
+                author: summaries.authorSummary,
+                narrator: summaries.narratorSummary,
+                series: summaries.seriesSummary,
+                seriesIndex: summaries.seriesIndexSummary,
+                publisher: nextPublisher,
+                description: nextDescription,
+                publishedYear: nextPublishedYear,
+                publishedDate: nextPublishedDate,
+                genresJson: serializeStringListJson(nextGenres),
+                tagsJson: serializeStringListJson(nextTags),
+                language: nextLanguage,
+                asin: nextAsin,
+                isbn: nextIsbn,
+                explicit: nextExplicit,
+                abridged: nextAbridged,
+                matchedSource: match.source === 'audnexus' ? 'audible' : match.source,
+                matchedMethod: 'quick',
+                matchedAt: nowIso,
+                metadataUpdatedAt: nowIso,
+                ...(match.rating != null && match.rating > 0
+                  ? {
+                      rating: match.rating,
+                      ratingCount: match.ratingCount ?? null,
+                      ratingSource: match.source === 'audnexus' ? 'audible' : match.source,
+                      ratingCheckedAt: nowIso,
+                    }
+                  : {}),
+                updatedAt: nowIso,
+              })
+              .where(eq(books.id, bookId))
+              .run();
+
+            cleanupOrphanedEntities(host.db);
+          });
+          tx();
+          if (bookDeletedDuringMatch) {
+            return { status: 'failed', message: 'Book was removed or trashed during quick match' };
+          }
+
+          if (siblingBookIds.length > 0) {
+            syncBookSidecars(host, siblingBookIds);
+          }
+
+          const updatedBook = host.db.select().from(books).where(eq(books.id, bookId)).get()!;
+          const updatedRel = loadBookRelationsMap(host.db, [bookId]).get(bookId);
+          const bookRootDir = getBookRootDir(host.db, host.config, updatedBook);
+
+          if (writeSidecar) {
+            const sidecarPath = resolveSidecarMetadataPath(bookRootDir, updatedBook.relativePath);
+            if (sidecarPath) {
+              writeSidecarMetadata(sidecarPath, {
+                title: updatedBook.title,
+                subtitle: updatedBook.subtitle,
+                author: updatedBook.author,
+                narrator: updatedBook.narrator,
+                series: updatedBook.series,
+                seriesIndex: updatedBook.seriesIndex,
+                seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
+                  name: s.name,
+                  sequence: s.sequence,
+                })),
+                publisher: updatedBook.publisher,
+                description: updatedBook.description,
+                publishedYear: updatedBook.publishedYear,
+                publishedDate: updatedBook.publishedDate,
+                genres: parseStringListJson(updatedBook.genresJson),
+                tags: parseStringListJson(updatedBook.tagsJson),
+                language: updatedBook.language,
+                asin: updatedBook.asin,
+                isbn: updatedBook.isbn,
+                explicit: updatedBook.explicit,
+                abridged: updatedBook.abridged,
+                matchedSource: updatedBook.matchedSource,
+                matchedMethod: updatedBook.matchedMethod,
+                matchedAt: updatedBook.matchedAt,
+              });
+            }
+          }
+
+          if (remoteCover) {
+            const ext = remoteCover.ext;
+            const tempPath = join(tmpdir(), `batch-match-cover-${bookId}-${Date.now()}${ext}`);
+            try {
+              writeFileSync(tempPath, remoteCover.bytes);
+              const historyEnabled = getBookHistoryEnabled(host.db);
+              if (historyEnabled) {
+                archiveBookCover(host.config.coversDir, bookId, book.coverPath, book.coverHash);
+              }
+              const coverFilename = `${bookId}.jpg`;
+              const cachedDest = join(host.config.coversDir, coverFilename);
+              const resized = await extractAndResizeCover(tempPath, cachedDest);
+              if (resized) {
+                writeSidecarCover(
+                  bookRootDir,
+                  updatedBook.relativePath,
+                  ext,
+                  remoteCover.bytes,
+                  cachedDest
+                );
+                invalidateCoverThumbnail(host.config.coversDir, bookId);
+
+                const meta = inspectImageFile(cachedDest);
+                const newCoverHash = toCoverHashToken(meta?.sha256);
+                const newCoverPaletteJson = await extractCoverPaletteJsonFromFile(cachedDest);
+                if (historyEnabled) {
+                  archiveBookCover(host.config.coversDir, bookId, coverFilename, newCoverHash);
+                }
+                const coverUpdatedAt = new Date().toISOString();
+                host.db
+                  .update(books)
+                  .set({
+                    coverPath: coverFilename,
+                    coverMime: meta?.mimeType ?? 'image/jpeg',
+                    coverHash: newCoverHash,
+                    coverPaletteJson: newCoverPaletteJson,
+                    coverUpdatedAt,
+                    updatedAt: coverUpdatedAt,
+                  })
+                  .where(eq(books.id, bookId))
+                  .run();
+                host.events.emitLibraryUpdated('cover_updated', bookId);
+              }
+            } finally {
+              rmSync(tempPath, { force: true });
+            }
+          }
+
+          const finalMatchedBook = host.db.select().from(books).where(eq(books.id, bookId)).get();
+          if (finalMatchedBook) {
+            recordBookDiff(host.db, {
+              before: beforeBookForHistory,
+              after: finalMatchedBook,
+              action: 'match',
+              source: match.source === 'audnexus' ? 'audible' : match.source,
+            });
+          }
+
+          if (host.config.NODE_ENV !== 'test') {
+            await sleepAbortable(150, jobSignal);
+          }
+
+          const firstSeries = match.seriesList?.[0];
+          const seriesText = firstSeries
+            ? firstSeries.sequence
+              ? `${firstSeries.name} #${firstSeries.sequence}`
+              : firstSeries.name
+            : null;
+          return {
+            status: 'succeeded',
+            message: `Matched "${match.title}" (${match.asin})`,
+            details: buildItemDetails([
+              { label: 'Matched', value: match.title, fullWidth: true },
+              {
+                label: 'Provider',
+                value: `${formatMatchSourceLabel(match.source)}${region ? ` (${region.toUpperCase()})` : ''}`,
+              },
+              (match.asin || match.externalId) && {
+                label: 'ID',
+                value: match.asin || match.externalId || '',
+                mono: true,
+              },
+              confidence != null && {
+                label: 'Confidence',
+                value: `${Math.round(confidence)}%`,
+                tone: 'positive',
+              },
+              match.authors &&
+                match.authors.length > 0 && {
+                  label: 'Authors',
+                  value: match.authors.join(', '),
+                },
+              seriesText && { label: 'Series', value: seriesText },
+              match.rating != null &&
+                match.rating > 0 && {
+                  label: 'Rating',
+                  value: `${match.rating.toFixed(1)}★${match.ratingCount ? ` (${match.ratingCount.toLocaleString()})` : ''}`,
+                },
+              { label: 'Cover', value: remoteCover ? 'Updated' : 'Unchanged' },
+              writeSidecar && { label: 'Sidecar', value: 'Wrote metadata.json' },
             ]),
           };
-        }
-
-        // Fetch remote cover image BEFORE mutating the DB so cancelling mid-download
-        // leaves the in-flight book completely untouched.
-        let remoteCover: { bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' } | null = null;
-        if (match.coverUrl && (overwriteCover || !book.coverPath)) {
-          const currentForCover = host.getJobRef(jobId);
-          if (currentForCover && currentForCover.currentBookId === bookId) {
-            host.applyBookTelemetry(currentForCover, {
-              stage: 'Downloading cover artwork',
-              bookFraction: 0.7,
-            });
-          }
-          try {
-            remoteCover =
-              match.source === 'audible' || match.source === 'audnexus'
-                ? await fetchAudibleCoverImage(match.coverUrl, fetchFn, jobSignal)
-                : await fetchRemoteImage(match.coverUrl, fetchFn, jobSignal);
-          } catch (err) {
-            if (jobSignal.aborted) throw err;
-            // Don't fail the metadata match if only cover download fails
-          }
-        }
-
-        if (jobSignal.aborted) {
-          throw createAbortError('Quick match cancelled');
-        }
-
-        const pickText = (
-          current: string | null,
-          incoming: string | null,
-          shouldOverwrite: boolean
-        ): string | null => {
-          if (shouldOverwrite) {
-            return incoming;
-          }
-          return current && current.trim().length > 0 ? current : incoming;
-        };
-
-        const nextTitle = canOverwrite('title') ? match.title || book.title : book.title;
-        const nextSubtitle = pickText(book.subtitle, match.subtitle, canOverwrite('subtitle'));
-        const incomingAuthors = normalizeAuthorNames(
-          excludeTranslators ? filterTranslatorAuthors(match.authors) : match.authors
-        );
-        const nextAuthors = canOverwrite('authors')
-          ? incomingAuthors
-          : existingAuthors.length > 0
-            ? existingAuthors
-            : incomingAuthors;
-        const nextNarrators = canOverwrite('narrators')
-          ? match.narrators
-          : existingNarrators.length > 0
-            ? existingNarrators
-            : match.narrators;
-        const incomingSeries: SeriesEntryInput[] = match.seriesList.map((s) => ({
-          name: s.name,
-          sequence: s.sequence ?? null,
-        }));
-        const nextSeries: SeriesEntryInput[] = canOverwrite('series')
-          ? incomingSeries
-          : existingSeries.length > 0
-            ? existingSeries
-            : incomingSeries;
-        const nextPublisher = pickText(book.publisher, match.publisher, canOverwrite('publisher'));
-        const nextDescription = pickText(
-          book.description,
-          match.description,
-          canOverwrite('description')
-        );
-        const nextPublishedYear = canOverwrite('published')
-          ? match.publishedYear
-          : (book.publishedYear ?? match.publishedYear);
-        const nextPublishedDate = pickText(
-          book.publishedDate,
-          match.publishedDate,
-          canOverwrite('published')
-        );
-        const incomingGenres = normalizeStringList(match.genres);
-        const nextGenres = canOverwrite('genres')
-          ? incomingGenres
-          : existingGenres.length > 0
-            ? existingGenres
-            : incomingGenres;
-        const incomingTags = normalizeStringList(match.tags);
-        const nextTags = canOverwrite('tags')
-          ? incomingTags
-          : existingTags.length > 0
-            ? existingTags
-            : incomingTags;
-        const nextLanguage = pickText(book.language, match.language, canOverwrite('language'));
-        const nextAsin = pickText(book.asin, match.asin, canOverwrite('asin'));
-        const nextIsbn = pickText(book.isbn, match.isbn, canOverwrite('isbn'));
-        const nextExplicit = canOverwrite('explicit')
-          ? match.explicit
-          : book.explicit || match.explicit;
-        const nextAbridged = canOverwrite('abridged')
-          ? match.abridged
-          : book.abridged || match.abridged;
-
-        const nowIso = new Date().toISOString();
-        let siblingBookIds: string[] = [];
-        const tx = host.sqlite.transaction(() => {
-          const summaries = syncBookRelations(
-            host.db,
-            bookId,
-            {
-              authors: nextAuthors,
-              narrators: nextNarrators,
-              series: nextSeries,
-            },
-            nowIso,
-            {
-              updateEntityCasing: {
-                authors: canOverwrite('authors'),
-                narrators: canOverwrite('narrators'),
-                series: canOverwrite('series'),
-              },
-            }
-          );
-          siblingBookIds = summaries.siblingBookIds;
-
-          host.db
-            .update(books)
-            .set({
-              title: nextTitle,
-              subtitle: nextSubtitle,
-              author: summaries.authorSummary,
-              narrator: summaries.narratorSummary,
-              series: summaries.seriesSummary,
-              seriesIndex: summaries.seriesIndexSummary,
-              publisher: nextPublisher,
-              description: nextDescription,
-              publishedYear: nextPublishedYear,
-              publishedDate: nextPublishedDate,
-              genresJson: serializeStringListJson(nextGenres),
-              tagsJson: serializeStringListJson(nextTags),
-              language: nextLanguage,
-              asin: nextAsin,
-              isbn: nextIsbn,
-              explicit: nextExplicit,
-              abridged: nextAbridged,
-              matchedSource: match.source === 'audnexus' ? 'audible' : match.source,
-              matchedMethod: 'quick',
-              matchedAt: nowIso,
-              ...(match.rating != null && match.rating > 0
-                ? {
-                    rating: match.rating,
-                    ratingCount: match.ratingCount ?? null,
-                    ratingSource: match.source === 'audnexus' ? 'audible' : match.source,
-                    ratingCheckedAt: nowIso,
-                  }
-                : {}),
-              updatedAt: nowIso,
-            })
-            .where(eq(books.id, bookId))
-            .run();
-
-          cleanupOrphanedEntities(host.db);
-        });
-        tx();
-
-        if (siblingBookIds.length > 0) {
-          syncBookSidecars(host, siblingBookIds);
-        }
-
-        const updatedBook = host.db.select().from(books).where(eq(books.id, bookId)).get()!;
-        const updatedRel = loadBookRelationsMap(host.db, [bookId]).get(bookId);
-        const bookRootDir = getBookRootDir(host.db, host.config, updatedBook);
-
-        if (writeSidecar) {
-          const sidecarPath = resolveSidecarMetadataPath(bookRootDir, updatedBook.relativePath);
-          if (sidecarPath) {
-            writeSidecarMetadata(sidecarPath, {
-              title: updatedBook.title,
-              subtitle: updatedBook.subtitle,
-              author: updatedBook.author,
-              narrator: updatedBook.narrator,
-              series: updatedBook.series,
-              seriesIndex: updatedBook.seriesIndex,
-              seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
-                name: s.name,
-                sequence: s.sequence,
-              })),
-              publisher: updatedBook.publisher,
-              description: updatedBook.description,
-              publishedYear: updatedBook.publishedYear,
-              publishedDate: updatedBook.publishedDate,
-              genres: parseStringListJson(updatedBook.genresJson),
-              tags: parseStringListJson(updatedBook.tagsJson),
-              language: updatedBook.language,
-              asin: updatedBook.asin,
-              isbn: updatedBook.isbn,
-              explicit: updatedBook.explicit,
-              abridged: updatedBook.abridged,
-              matchedSource: updatedBook.matchedSource,
-              matchedMethod: updatedBook.matchedMethod,
-              matchedAt: updatedBook.matchedAt,
-            });
-          }
-        }
-
-        if (remoteCover) {
-          const ext = remoteCover.ext;
-          const tempPath = join(tmpdir(), `batch-match-cover-${bookId}-${Date.now()}${ext}`);
-          try {
-            writeFileSync(tempPath, remoteCover.bytes);
-            const historyEnabled = getBookHistoryEnabled(host.db);
-            if (historyEnabled) {
-              archiveBookCover(host.config.coversDir, bookId, book.coverPath, book.coverHash);
-            }
-            const coverFilename = `${bookId}.jpg`;
-            const cachedDest = join(host.config.coversDir, coverFilename);
-            const resized = await extractAndResizeCover(tempPath, cachedDest);
-            if (resized) {
-              writeSidecarCover(
-                bookRootDir,
-                updatedBook.relativePath,
-                ext,
-                remoteCover.bytes,
-                cachedDest
-              );
-              invalidateCoverThumbnail(host.config.coversDir, bookId);
-
-              const meta = inspectImageFile(cachedDest);
-              const newCoverHash = toCoverHashToken(meta?.sha256);
-              const newCoverPaletteJson = await extractCoverPaletteJsonFromFile(cachedDest);
-              if (historyEnabled) {
-                archiveBookCover(host.config.coversDir, bookId, coverFilename, newCoverHash);
-              }
-              host.db
-                .update(books)
-                .set({
-                  coverPath: coverFilename,
-                  coverMime: meta?.mimeType ?? 'image/jpeg',
-                  coverHash: newCoverHash,
-                  coverPaletteJson: newCoverPaletteJson,
-                  updatedAt: new Date().toISOString(),
-                })
-                .where(eq(books.id, bookId))
-                .run();
-              host.events.emitLibraryUpdated('cover_updated', bookId);
-            }
-          } finally {
-            rmSync(tempPath, { force: true });
-          }
-        }
-
-        const finalMatchedBook = host.db.select().from(books).where(eq(books.id, bookId)).get();
-        if (finalMatchedBook) {
-          recordBookDiff(host.db, {
-            before: book,
-            after: finalMatchedBook,
-            action: 'match',
-            source: match.source === 'audnexus' ? 'audible' : match.source,
-          });
-        }
-
-        if (host.config.NODE_ENV !== 'test') {
-          await sleepAbortable(150, jobSignal);
-        }
-
-        const firstSeries = match.seriesList?.[0];
-        const seriesText = firstSeries
-          ? firstSeries.sequence
-            ? `${firstSeries.name} #${firstSeries.sequence}`
-            : firstSeries.name
-          : null;
-        return {
-          status: 'succeeded',
-          message: `Matched "${match.title}" (${match.asin})`,
-          details: buildItemDetails([
-            { label: 'Matched', value: match.title, fullWidth: true },
-            {
-              label: 'Provider',
-              value: `${formatMatchSourceLabel(match.source)}${region ? ` (${region.toUpperCase()})` : ''}`,
-            },
-            (match.asin || match.externalId) && {
-              label: 'ID',
-              value: match.asin || match.externalId || '',
-              mono: true,
-            },
-            confidence != null && {
-              label: 'Confidence',
-              value: `${Math.round(confidence)}%`,
-              tone: 'positive',
-            },
-            match.authors &&
-              match.authors.length > 0 && {
-                label: 'Authors',
-                value: match.authors.join(', '),
-              },
-            seriesText && { label: 'Series', value: seriesText },
-            match.rating != null &&
-              match.rating > 0 && {
-                label: 'Rating',
-                value: `${match.rating.toFixed(1)}★${match.ratingCount ? ` (${match.ratingCount.toLocaleString()})` : ''}`,
-              },
-            { label: 'Cover', value: remoteCover ? 'Updated' : 'Unchanged' },
-            writeSidecar && { label: 'Sidecar', value: 'Wrote metadata.json' },
-          ]),
-        };
-      },
-      'book_updated',
-      signal,
-      { notifyPerItem: true }
-    )
+        },
+        'book_updated',
+        signal,
+        { notifyPerItem: true }
+      ),
+    {
+      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan', 'embed'],
+      requiresNoAnyScan: true,
+    }
   );
 }
 
@@ -586,7 +648,9 @@ export function applyAudibleSeriesRatingsToOwnedBooks(
       })
       .where(eq(books.id, book.id))
       .run();
-    options.updatedBookIds?.add(book.id);
+    if (options.updatedBookIds instanceof Set) {
+      options.updatedBookIds.add(book.id);
+    }
     updated++;
   }
   return updated;
@@ -1033,6 +1097,7 @@ export function startBatchMatchAuthors(
                 const destPath = join(host.config.coversDir, relImagePath);
                 const resized = await extractAndResizeCover(tempPath, destPath, jobSignal);
                 if (resized) {
+                  invalidateCoverThumbnail(host.config.coversDir, `author-${authorId}`);
                   nextImagePath = relImagePath;
                   const meta = inspectImageFile(destPath);
                   nextImageHash = meta ? toCoverHashToken(meta.sha256) : null;

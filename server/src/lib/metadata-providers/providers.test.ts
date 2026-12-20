@@ -424,4 +424,100 @@ describe('metadata-providers', () => {
       helpfulCount: 42,
     });
   });
+
+  it('formats Google Books multi-field queries with spaces (not %2B), decodes entities in LibriVox/IA, normalizes IA language, and sanitizes/enriches Hardcover ISBN lookups', async () => {
+    const gbUrls: string[] = [];
+    const { searchGoogleBooks } = await import('./google-books');
+    await searchGoogleBooks({
+      title: 'Dune',
+      author: 'Frank Herbert',
+      fetchFn: async (input) => {
+        gbUrls.push(String(input));
+        return Response.json({ items: [] });
+      },
+    });
+    expect(gbUrls[0]).not.toContain('%2B');
+    expect(new URL(gbUrls[0]!).searchParams.get('q')).toBe('intitle:Dune inauthor:"Frank Herbert"');
+
+    const { parseLibriVoxBook } = await import('./librivox');
+    const lv = parseLibriVoxBook(
+      {
+        id: '42',
+        title: 'Pride & Prejudice',
+        description: '<p>Jane&#8217;s &amp;lt;classic&amp;gt;</p>',
+        url_iarchive: 'https://archive.org/details/pride%20prejudice',
+      },
+      'us'
+    );
+    expect(lv?.description).toBe('Jane’s &lt;classic&gt;');
+    expect(lv?.coverUrl).toBe('https://archive.org/services/img/pride%20prejudice');
+
+    const { parseInternetArchiveDoc } = await import('./internet-archive');
+    const ia = parseInternetArchiveDoc(
+      {
+        identifier: 'book-1',
+        title: 'IA Book',
+        language: 'eng',
+        description: '<p>Test &#8220;quote&#8221;</p>',
+      },
+      'us'
+    );
+    expect(ia?.language).toBe('English');
+    expect(ia?.description).toBe('Test “quote”');
+
+    const { searchHardcoverMetadata } = await import('./hardcover');
+    const hcQueries: string[] = [];
+    const hcResults = await searchHardcoverMetadata({
+      isbn: '9780441172719',
+      hardcoverToken: 'tok_test',
+      fetchFn: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { query: string };
+        hcQueries.push(body.query);
+        if (body.query.includes('EditionsByIdentifiers')) {
+          return Response.json({
+            data: {
+              editions: [
+                {
+                  id: 1,
+                  isbn_13: '9780441172719',
+                  pages: 600,
+                  book: { id: 1001, title: 'Dune', slug: 'dune' },
+                },
+              ],
+            },
+          });
+        }
+        return Response.json({
+          data: {
+            books: [
+              {
+                id: 1001,
+                title: 'Dune',
+                slug: 'dune',
+                description: '<p>Desert <b>planet</b><script>evil()</script></p>',
+                cached_contributors: [
+                  { author: { name: 'Frank Herbert' }, contribution: null },
+                  { author: { name: 'Scott Brick' }, contribution: 'Narrator' },
+                ],
+                cached_tags: { Genre: [{ tag: 'Sci-Fi' }] },
+                editions: [
+                  {
+                    id: 2,
+                    audio_seconds: 75000,
+                    reading_format: { format: 'Audiobook' },
+                    publisher: { name: 'Macmillan Audio' },
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      },
+    });
+    expect(hcQueries.some((q) => q.includes('BooksWithEditions'))).toBe(true);
+    expect(hcResults[0]?.description).toBe('<p>Desert <b>planet</b></p>');
+    expect(hcResults[0]?.authors).toEqual(['Frank Herbert']);
+    expect(hcResults[0]?.narrators).toEqual(['Scott Brick']);
+    expect(hcResults[0]?.genres).toEqual(['Sci-Fi']);
+  });
 });

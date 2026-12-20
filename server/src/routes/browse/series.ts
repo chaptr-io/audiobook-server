@@ -178,6 +178,10 @@ const getSeriesRoute = createRoute({
       description: 'Series not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    502: {
+      description: 'Upstream Audible lookup failed',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -202,6 +206,10 @@ const getSeriesAudibleMissingRoute = createRoute({
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     404: {
       description: 'Series not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Upstream Audible lookup failed',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -331,6 +339,10 @@ const deleteSeriesRoute = createRoute({
     },
     404: {
       description: 'Series not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Upstream Audible lookup failed',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -1181,14 +1193,19 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       region
     );
 
-    const audibleBooks = await searchAudibleSeriesBooks({
-      seriesName: s.name,
-      author: primaryAuthor,
-      region,
-      language: preferredLanguage,
-      fetchFn: deps.fetchFn,
-      signal: c.req.raw.signal,
-    });
+    let audibleBooks;
+    try {
+      audibleBooks = await searchAudibleSeriesBooks({
+        seriesName: s.name,
+        author: primaryAuthor,
+        region,
+        language: preferredLanguage,
+        fetchFn: deps.fetchFn,
+        signal: c.req.raw.signal,
+      });
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : 'Audible lookup failed' }, 502);
+    }
 
     const missing = filterMissingAudibleSeriesBooks(
       audibleBooks,

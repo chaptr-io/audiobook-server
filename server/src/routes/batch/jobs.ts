@@ -74,7 +74,9 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       targetBookIds = deps.db
         .select({ id: books.id })
         .from(books)
-        .where(and(eq(books.libraryId, body.libraryId), isNull(books.missingAt)))
+        .where(
+          and(eq(books.libraryId, body.libraryId), isNull(books.missingAt), isNull(books.trashedAt))
+        )
         .orderBy(asc(books.title))
         .all()
         .map((b) => b.id);
@@ -104,7 +106,9 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       targetBookIds = deps.db
         .select({ id: books.id })
         .from(books)
-        .where(and(eq(books.libraryId, body.libraryId), isNull(books.missingAt)))
+        .where(
+          and(eq(books.libraryId, body.libraryId), isNull(books.missingAt), isNull(books.trashedAt))
+        )
         .orderBy(asc(books.title))
         .all()
         .map((b) => b.id);

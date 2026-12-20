@@ -75,6 +75,9 @@ export function startBatchEmbed(
           if (!book || book.missingAt !== null) {
             return { status: 'failed', message: 'Book not found or missing' };
           }
+          if (book.trashedAt !== null) {
+            return { status: 'failed', message: 'Book is in the recycle bin' };
+          }
 
           const unsubscribe = host.events.subscribe((event) => {
             if (event.type !== 'embed_progress') return;
@@ -275,6 +278,9 @@ export function startBatchImportFileMetadata(
           if (!book || book.missingAt !== null) {
             return { status: 'failed', message: 'Book not found or missing' };
           }
+          if (book.trashedAt !== null) {
+            return { status: 'failed', message: 'Book is in the recycle bin' };
+          }
 
           const res = await importFileMetadataForBook({
             db: host.db,
@@ -341,7 +347,11 @@ export function startBatchImportFileMetadata(
         'book_updated',
         signal,
         { notifyPerItem: true }
-      )
+      ),
+    {
+      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan', 'embed'],
+      requiresNoAnyScan: true,
+    }
   );
 }
 
@@ -549,7 +559,10 @@ export function startBatchSyncSidecars(
         'book_updated',
         signal
       ),
-    { conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan'] }
+    {
+      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan', 'embed'],
+      requiresNoAnyScan: true,
+    }
   );
 }
 
@@ -694,11 +707,11 @@ export function startBatchAnalyzeLoudness(
                         for (const frac of activeBookFractions.values()) {
                           inFlightSum += frac;
                         }
+                        const effectiveTotal = Math.max(1, current.totalBooks || queue.length);
                         const livePercent = Math.min(
                           99,
                           Math.round(
-                            ((current.completedBooks + inFlightSum) / Math.max(1, queue.length)) *
-                              100
+                            ((current.completedBooks + inFlightSum) / effectiveTotal) * 100
                           )
                         );
                         current.currentBookId = bookId;
@@ -839,18 +852,18 @@ export function startBatchAnalyzeLoudness(
           });
         }
 
-        if (signal.aborted && nextIdx < queue.length) {
+        const done = host.getJobRef(jobId)!;
+        const effectiveTotal = Math.max(1, done.totalBooks || queue.length);
+        if (signal.aborted && done.completedBooks < effectiveTotal) {
           cancelled = true;
         }
-
-        const done = host.getJobRef(jobId)!;
         done.currentBookId = null;
         done.currentBookTitle = null;
         host.clearJobTelemetry(done);
         done.finishedAt = new Date().toISOString();
         if (cancelled) {
           done.status = 'cancelled';
-          done.percent = Math.round((done.completedBooks / Math.max(1, queue.length)) * 100);
+          done.percent = Math.min(100, Math.round((done.completedBooks / effectiveTotal) * 100));
         } else {
           done.status = 'completed';
           done.percent = 100;
@@ -871,6 +884,10 @@ export function startBatchAnalyzeLoudness(
       } finally {
         host.cleanupActiveJob(jobId);
       }
+    },
+    {
+      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan', 'embed'],
+      requiresNoAnyScan: true,
     }
   );
 }
@@ -932,6 +949,13 @@ export function startBatchCheckFileMetadata(
                   title,
                   status: 'failed',
                   message: 'Book not found or missing',
+                };
+              } else if (book.trashedAt !== null) {
+                itemResult = {
+                  bookId,
+                  title,
+                  status: 'failed',
+                  message: 'Book is in the recycle bin',
                 };
               } else {
                 const nonPrimaryVersionIds = getNonPrimaryVersionIds(host.db, book.id);
@@ -1139,6 +1163,10 @@ export function startBatchCheckFileMetadata(
       } finally {
         host.cleanupActiveJob(jobId);
       }
+    },
+    {
+      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'embed', 'rescan'],
+      requiresNoAnyScan: true,
     }
   );
 }
@@ -1156,125 +1184,136 @@ export function startDetectSilenceJob(
     }
   }
 
-  return host.launchJob('detect_silence', 1, async (jobId, signal) => {
-    const initial = host.getJobRef(jobId)!;
-    initial.currentBookId = bookId;
-    initial.currentBookTitle = bookTitle;
-    initial.stage = 'Starting silence detection…';
-    host.events.emitBatchProgress(initial);
+  return host.launchJob(
+    'detect_silence',
+    1,
+    async (jobId, signal) => {
+      const initial = host.getJobRef(jobId)!;
+      initial.currentBookId = bookId;
+      initial.currentBookTitle = bookTitle;
+      initial.stage = 'Starting silence detection…';
+      host.events.emitBatchProgress(initial);
 
-    try {
-      const result = await detectSilenceChapters(
-        trackInputs,
-        {
-          noiseDb: options.noiseDb,
-          minSilenceSec: options.minSilenceSec,
-          minChapterSec: options.minChapterSec,
-          timeoutMs: options.timeoutMs,
-          onProgress: (update) => {
-            const current = host.getJobRef(jobId);
-            if (!current) return;
-            const gapLabel =
-              update.silenceCount === 1
-                ? '1 silence gap found'
-                : `${update.silenceCount} silence gaps found`;
-            const nextStage =
-              update.trackCount > 1
-                ? `Analyzing track ${update.trackIndex + 1}/${update.trackCount} (${gapLabel})`
-                : `Analyzing audio (${gapLabel})`;
-            const stageChanged = current.stage !== nextStage;
-            current.stage = nextStage;
-            current.currentFile = update.trackName;
-            current.percent = Math.max(current.percent, Math.min(99, update.percent));
+      try {
+        const result = await detectSilenceChapters(
+          trackInputs,
+          {
+            noiseDb: options.noiseDb,
+            minSilenceSec: options.minSilenceSec,
+            minChapterSec: options.minChapterSec,
+            timeoutMs: options.timeoutMs,
+            onProgress: (update) => {
+              const current = host.getJobRef(jobId);
+              if (!current) return;
+              const gapLabel =
+                update.silenceCount === 1
+                  ? '1 silence gap found'
+                  : `${update.silenceCount} silence gaps found`;
+              const nextStage =
+                update.trackCount > 1
+                  ? `Analyzing track ${update.trackIndex + 1}/${update.trackCount} (${gapLabel})`
+                  : `Analyzing audio (${gapLabel})`;
+              const stageChanged = current.stage !== nextStage;
+              current.stage = nextStage;
+              current.currentFile = update.trackName;
+              current.percent = Math.max(current.percent, Math.min(99, update.percent));
 
-            const now = Date.now();
-            const lastEmit = host.lastTelemetryEmitMs.get(jobId) ?? 0;
-            if (stageChanged || now - lastEmit >= 200) {
-              host.lastTelemetryEmitMs.set(jobId, now);
-              host.events.emitBatchProgress(current);
-            }
+              const now = Date.now();
+              const lastEmit = host.lastTelemetryEmitMs.get(jobId) ?? 0;
+              if (stageChanged || now - lastEmit >= 200) {
+                host.lastTelemetryEmitMs.set(jobId, now);
+                host.events.emitBatchProgress(current);
+              }
+            },
           },
-        },
-        signal
-      );
+          signal
+        );
 
-      host.silenceDetectResults.set(jobId, { bookId, result });
-      while (host.silenceDetectResults.size > 20) {
-        const oldestKey = host.silenceDetectResults.keys().next().value;
-        if (!oldestKey || oldestKey === jobId) break;
-        host.silenceDetectResults.delete(oldestKey);
-      }
+        host.silenceDetectResults.set(jobId, { bookId, result });
+        while (host.silenceDetectResults.size > 20) {
+          const oldestKey = host.silenceDetectResults.keys().next().value;
+          if (!oldestKey || oldestKey === jobId) break;
+          host.silenceDetectResults.delete(oldestKey);
+        }
 
-      const done = host.getJobRef(jobId)!;
-      done.status = 'completed';
-      done.completedBooks = 1;
-      done.succeededCount = 1;
-      done.skippedCount = 0;
-      done.failedCount = 0;
-      done.currentBookId = null;
-      done.currentBookTitle = null;
-      host.clearJobTelemetry(done);
-      done.percent = 100;
-      const thresholdParts: string[] = [];
-      if (options.noiseDb !== undefined) thresholdParts.push(`${options.noiseDb} dB`);
-      if (options.minSilenceSec !== undefined)
-        thresholdParts.push(`≥${options.minSilenceSec}s gap`);
-      if (options.minChapterSec !== undefined)
-        thresholdParts.push(`≥${options.minChapterSec}s chapter`);
-      const silenceDetails = buildItemDetails([
-        { label: 'Chapters detected', value: String(result.chapters.length) },
-        { label: 'Silence gaps', value: String(result.silenceCount) },
-        result.durationSec > 0 && {
-          label: 'Duration',
-          value: formatBatchDuration(result.durationSec),
-        },
-        { label: 'Tracks', value: String(trackInputs.length) },
-        thresholdParts.length > 0 && {
-          label: 'Thresholds',
-          value: thresholdParts.join(' · '),
-          mono: true,
-          fullWidth: true,
-        },
-      ]);
-      done.results = [
-        {
-          bookId,
-          title: bookTitle,
-          status: 'succeeded',
-          message: `Detected ${result.chapters.length} chapter${result.chapters.length === 1 ? '' : 's'} from ${result.silenceCount} silence gap${result.silenceCount === 1 ? '' : 's'}`,
-          ...(silenceDetails ? { details: silenceDetails } : {}),
-        },
-      ];
-      done.finishedAt = new Date().toISOString();
-      host.events.emitBatchProgress(done);
-      return host.cloneJob(done);
-    } catch (err) {
-      const current = host.getJobRef(jobId)!;
-      current.currentBookId = null;
-      current.currentBookTitle = null;
-      host.clearJobTelemetry(current);
-      current.finishedAt = new Date().toISOString();
-      if (isAbortError(err) || signal.aborted) {
-        current.status = 'cancelled';
-      } else {
-        current.status = 'failed';
-        const msg = err instanceof Error ? err.message : String(err);
-        current.error = msg;
-        current.failedCount = 1;
-        current.completedBooks = 1;
-        current.results = [
+        const done = host.getJobRef(jobId)!;
+        done.status = 'completed';
+        done.completedBooks = 1;
+        done.succeededCount = 1;
+        done.skippedCount = 0;
+        done.failedCount = 0;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.percent = 100;
+        const thresholdParts: string[] = [];
+        if (options.noiseDb !== undefined) thresholdParts.push(`${options.noiseDb} dB`);
+        if (options.minSilenceSec !== undefined)
+          thresholdParts.push(`≥${options.minSilenceSec}s gap`);
+        if (options.minChapterSec !== undefined)
+          thresholdParts.push(`≥${options.minChapterSec}s chapter`);
+        const silenceDetails = buildItemDetails([
+          { label: 'Chapters detected', value: String(result.chapters.length) },
+          { label: 'Silence gaps', value: String(result.silenceCount) },
+          result.durationSec > 0 && {
+            label: 'Duration',
+            value: formatBatchDuration(result.durationSec),
+          },
+          { label: 'Tracks', value: String(trackInputs.length) },
+          thresholdParts.length > 0 && {
+            label: 'Thresholds',
+            value: thresholdParts.join(' · '),
+            mono: true,
+            fullWidth: true,
+          },
+        ]);
+        done.results = [
           {
             bookId,
             title: bookTitle,
-            status: 'failed',
-            message: msg,
+            status: 'succeeded',
+            message: `Detected ${result.chapters.length} chapter${result.chapters.length === 1 ? '' : 's'} from ${result.silenceCount} silence gap${result.silenceCount === 1 ? '' : 's'}`,
+            ...(silenceDetails ? { details: silenceDetails } : {}),
           },
         ];
+        done.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(done);
+        return host.cloneJob(done);
+      } catch (err) {
+        const current = host.getJobRef(jobId)!;
+        current.currentBookId = null;
+        current.currentBookTitle = null;
+        host.clearJobTelemetry(current);
+        current.finishedAt = new Date().toISOString();
+        if (isAbortError(err) || signal.aborted) {
+          current.status = 'cancelled';
+        } else {
+          current.status = 'failed';
+          const msg = err instanceof Error ? err.message : String(err);
+          current.error = msg;
+          current.failedCount = 1;
+          current.completedBooks = 1;
+          current.results = [
+            {
+              bookId,
+              title: bookTitle,
+              status: 'failed',
+              message: msg,
+            },
+          ];
+        }
+        host.events.emitBatchProgress(current);
+        return host.cloneJob(current);
+      } finally {
+        host.cleanupActiveJob(jobId);
       }
-      host.events.emitBatchProgress(current);
-      return host.cloneJob(current);
-    } finally {
-      host.cleanupActiveJob(jobId);
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'embed', 'rescan'],
+      requiresNoAnyScan: true,
     }
-  });
+  );
 }

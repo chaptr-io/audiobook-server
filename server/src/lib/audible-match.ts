@@ -1054,7 +1054,7 @@ export function pickBestAudibleMatch(
   let best: ScoredAudibleCandidate | null = null;
   for (const cand of candidates) {
     const scored = scoreAudibleCandidate(book, cand, effectiveMinScore);
-    if (scored.disqualified) continue;
+    if (scored.disqualified || scored.sequenceStatus === 'conflict') continue;
     if (minConfidence > 0 && scored.confidencePercent < minConfidence) continue;
     if (!best || scored.score > best.score) {
       best = scored;

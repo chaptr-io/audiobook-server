@@ -148,16 +148,20 @@ export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<Au
   const title = cleanString(opts.title);
   const author = cleanString(opts.author);
 
+  const formatGoogleTerm = (value: string) => {
+    const cleaned = value.replace(/"/g, ' ').replace(/\s+/g, ' ').trim();
+    return cleaned.includes(' ') ? `"${cleaned}"` : cleaned;
+  };
   if (isbn) {
     queryParts.push(`isbn:${isbn}`);
   } else {
-    if (title) queryParts.push(`intitle:${title}`);
-    if (author) queryParts.push(`inauthor:${author}`);
+    if (title) queryParts.push(`intitle:${formatGoogleTerm(title)}`);
+    if (author) queryParts.push(`inauthor:${formatGoogleTerm(author)}`);
   }
   if (queryParts.length === 0) return [];
 
   const params = new URLSearchParams({
-    q: queryParts.join('+'),
+    q: queryParts.join(' '),
     maxResults: String(limit),
     printType: 'books',
   });

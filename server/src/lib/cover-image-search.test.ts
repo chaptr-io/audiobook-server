@@ -36,4 +36,28 @@ describe('searchCoverImages', () => {
     const res = await searchCoverImages('   ');
     expect(res.results).toEqual([]);
   });
+
+  test('filters out http:// URLs, decodes &amp; last, and honors AbortSignal', async () => {
+    const html = `
+      <a class="iusc" m="{&quot;murl&quot;:&quot;http://insecure.example.com/a.jpg&quot;,&quot;t&quot;:&quot;HTTP&quot;}"></a>
+      <a class="iusc" m="{&quot;murl&quot;:&quot;https://cdn.example.com/b.jpg&quot;,&quot;t&quot;:&quot;Title &amp;lt;tag&amp;gt;&quot;}"></a>
+    `;
+    const fetchImpl = mockFetchSequence([() => new Response(html, { status: 200 })]);
+    const res = await searchCoverImages('dune', { fetchImpl });
+    expect(res.results).toHaveLength(1);
+    expect(res.results[0]?.imageUrl).toBe('https://cdn.example.com/b.jpg');
+    expect(res.results[0]?.title).toBe('Title &lt;tag&gt;');
+
+    const controller = new AbortController();
+    controller.abort();
+    const abortedFetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      return new Response('', { status: 200 });
+    }) as unknown as typeof fetch;
+    await expect(
+      searchCoverImages('dune', { fetchImpl: abortedFetch, signal: controller.signal })
+    ).rejects.toThrow();
+  });
 });

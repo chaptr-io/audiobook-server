@@ -448,7 +448,8 @@ async function fetchAudibleSeriesHits(params: {
     url,
     10_000,
     params.fetchFn,
-    params.signal
+    params.signal,
+    { throwOnError: true }
   );
 
   const hits: RawSeriesHit[] = [];

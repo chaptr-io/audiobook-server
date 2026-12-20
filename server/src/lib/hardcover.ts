@@ -544,12 +544,28 @@ export function computeHardcoverProgressPayload(input: {
   };
 }
 
+const NON_AUTHOR_CONTRIBUTION_ROLES = [
+  'narrat',
+  'illustrat',
+  'translat',
+  'editor',
+  'foreword',
+  'introduction',
+  'afterword',
+  'cover artist',
+  'cover design',
+  'preface',
+];
+
 function parseContributors(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
-  const names: string[] = [];
+  const primaryAuthors: string[] = [];
+  const allNames: string[] = [];
   for (const item of raw) {
     if (typeof item === 'string' && item.trim()) {
-      names.push(item.trim());
+      const trimmed = item.trim();
+      primaryAuthors.push(trimmed);
+      allNames.push(trimmed);
     } else if (item && typeof item === 'object') {
       const obj = item as Record<string, unknown>;
       const author = obj.author as Record<string, unknown> | undefined;
@@ -557,12 +573,23 @@ function parseContributors(raw: unknown): string[] {
         (typeof author?.name === 'string' && author.name) ||
         (typeof obj.name === 'string' && obj.name) ||
         null;
-      if (name?.trim()) {
-        names.push(name.trim());
+      const trimmed = name?.trim();
+      if (!trimmed) continue;
+      allNames.push(trimmed);
+      const contribution =
+        typeof obj.contribution === 'string' ? obj.contribution.trim().toLowerCase() : '';
+      const isNonAuthor =
+        contribution.length > 0 &&
+        !contribution.includes('author') &&
+        !contribution.includes('writer') &&
+        NON_AUTHOR_CONTRIBUTION_ROLES.some((role) => contribution.includes(role));
+      if (!isNonAuthor) {
+        primaryAuthors.push(trimmed);
       }
     }
   }
-  return Array.from(new Set(names));
+  const chosen = primaryAuthors.length > 0 ? primaryAuthors : allNames;
+  return Array.from(new Set(chosen));
 }
 
 function parseNarrators(raw: unknown): string[] {

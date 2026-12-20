@@ -211,8 +211,13 @@ export function registerBookMetadataSourceRoutes(
     const relMap = loadBookRelationsMap(deps.db, [book.id]);
     const bookRootDir = getBookRootDir(deps.db, deps.config, book);
 
+    const trackRootDir = selectedTrack
+      ? getTrackRootDir(deps.db, deps.config, selectedTrack)
+      : bookRootDir;
+
     const sources = await inspectBookMetadataSources({
       audiobooksDir: bookRootDir,
+      trackRootDir,
       coversDir: deps.config.coversDir,
       book,
       relations: relMap.get(book.id),
@@ -413,18 +418,30 @@ export function registerBookMetadataSourceRoutes(
       return c.json({ error: reason }, 400);
     }
 
-    const parsedSeries: SeriesEntryInput[] = targetSnapshot.series.map((raw) => {
-      const m = raw.match(/^(.+?)\s+#([^#\s]+)$/);
-      if (m?.[1] && m[2]) {
-        return { name: m[1].trim(), sequence: m[2].trim() };
-      }
-      return { name: raw.trim(), sequence: null };
-    });
-
     const sidecarPathForImport = resolveSidecarMetadataPath(bookRootDir, book.relativePath);
     const rawSidecarForImport = sidecarPathForImport
       ? readSidecarMetadata(sidecarPathForImport)
       : null;
+    const parsedSeries: SeriesEntryInput[] =
+      rawSidecarForImport?.seriesList && rawSidecarForImport.seriesList.length > 0
+        ? rawSidecarForImport.seriesList.map((s) => ({
+            name: s.name.trim(),
+            sequence: s.sequence ?? null,
+          }))
+        : rawSidecarForImport?.series
+          ? [
+              {
+                name: rawSidecarForImport.series.trim(),
+                sequence: rawSidecarForImport.seriesIndex ?? null,
+              },
+            ]
+          : targetSnapshot.series.map((raw) => {
+              const m = raw.match(/^(.+?)\s+#([^#\s]+)$/);
+              if (m?.[1] && m[2]) {
+                return { name: m[1].trim(), sequence: m[2].trim() };
+              }
+              return { name: raw.trim(), sequence: null };
+            });
     const hasSidecarMatch = Boolean(
       rawSidecarForImport &&
       (rawSidecarForImport.matchedSource !== undefined ||
@@ -474,6 +491,7 @@ export function registerBookMetadataSourceRoutes(
             ? (rawSidecarForImport?.matchedMethod ?? null)
             : book.matchedMethod,
           matchedAt: hasSidecarMatch ? (rawSidecarForImport?.matchedAt ?? null) : book.matchedAt,
+          metadataUpdatedAt: nowIso,
           updatedAt: nowIso,
         })
         .where(eq(books.id, id))
@@ -515,6 +533,7 @@ export function registerBookMetadataSourceRoutes(
           if (historyEnabled) {
             archiveBookCover(deps.config.coversDir, id, coverFilename, coverHash);
           }
+          const coverUpdatedAt = new Date().toISOString();
           deps.db
             .update(books)
             .set({
@@ -522,7 +541,8 @@ export function registerBookMetadataSourceRoutes(
               coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
               coverHash,
               coverPaletteJson,
-              updatedAt: new Date().toISOString(),
+              coverUpdatedAt,
+              updatedAt: coverUpdatedAt,
             })
             .where(eq(books.id, id))
             .run();

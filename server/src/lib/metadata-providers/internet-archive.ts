@@ -1,6 +1,19 @@
-import { type AudibleBookMatch, type AudibleRegion, cleanString } from '../audible';
+import {
+  type AudibleBookMatch,
+  type AudibleRegion,
+  cleanString,
+  fetchJsonWithTimeout,
+  stripHtmlToText,
+} from '../audible';
 import { normalizeStringList } from '../metadata-utils';
+import { OL_LANG_MAP } from './open-library';
 import type { ProviderSearchOptions } from './types';
+
+function normalizeArchiveLanguage(raw: string | null): string | null {
+  if (!raw) return null;
+  const lower = raw.trim().toLowerCase();
+  return OL_LANG_MAP[lower] ?? raw;
+}
 
 interface InternetArchiveDoc {
   identifier?: string;
@@ -67,12 +80,7 @@ export function parseInternetArchiveDoc(
   const authors = normalizeStringList(toStringArray(doc.creator));
   const subjects = normalizeStringList(toStringArray(doc.subject).slice(0, 6));
   const rawDescription = firstString(doc.description);
-  const description = rawDescription
-    ? rawDescription
-        .replace(/<[^>]*>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim() || null
-    : null;
+  const description = stripHtmlToText(rawDescription);
 
   return {
     asin: '',
@@ -89,7 +97,7 @@ export function parseInternetArchiveDoc(
     publishedDate: publishedYear ? String(publishedYear) : null,
     genres: subjects,
     tags: [],
-    language: firstString(doc.language),
+    language: normalizeArchiveLanguage(firstString(doc.language)),
     isbn: null,
     explicit: false,
     abridged: false,
@@ -149,17 +157,14 @@ export async function searchInternetArchiveMetadata(
   }
 
   const url = `https://archive.org/advancedsearch.php?${params.toString()}`;
-  const res = await fetchFn(url, {
-    headers: { Accept: 'application/json' },
-    signal: opts.signal,
-  });
-
-  if (!res.ok) {
-    throw new Error(`Internet Archive search failed with status ${res.status}`);
-  }
-
-  const data = (await res.json()) as InternetArchiveResponse;
-  const docs = data.response?.docs ?? [];
+  const data = await fetchJsonWithTimeout<InternetArchiveResponse>(
+    url,
+    12_000,
+    fetchFn,
+    opts.signal,
+    { throwOnError: true }
+  );
+  const docs = data?.response?.docs ?? [];
   const matches: AudibleBookMatch[] = [];
   for (const doc of docs) {
     const parsed = parseInternetArchiveDoc(doc, region);

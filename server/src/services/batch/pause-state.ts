@@ -74,6 +74,21 @@ export function sanitizePauseState(state: BatchJobPauseState): BatchJobPauseStat
       })),
     };
   }
+  if (state.kind === 'check_series_audible') {
+    return {
+      kind: 'check_series_audible',
+      queue: state.queue.map((item) => {
+        const { updatedRatingBookIds: _drop, ...safeOptions } = item.options as Record<
+          string,
+          unknown
+        >;
+        return {
+          id: item.id,
+          options: safeOptions as { region?: AudibleRegion },
+        };
+      }),
+    };
+  }
   return state;
 }
 

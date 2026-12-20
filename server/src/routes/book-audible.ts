@@ -410,7 +410,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         asin: query.asin,
         region: query.region,
       },
-      deps.fetchFn ?? fetch
+      deps.fetchFn ?? fetch,
+      c.req.raw.signal
     );
 
     return c.json(
@@ -449,6 +450,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         matchedSource: null,
         matchedMethod: null,
         matchedAt: null,
+        metadataUpdatedAt: nowIso,
         updatedAt: nowIso,
       })
       .where(eq(books.id, id))
@@ -544,6 +546,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         matchedSource: 'manual',
         matchedMethod: 'manual',
         matchedAt: nowIso,
+        metadataUpdatedAt: nowIso,
         updatedAt: nowIso,
       })
       .where(eq(books.id, id))
@@ -768,6 +771,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             region: query.region,
             limit: 12,
             fetchFn,
+            signal: c.req.raw.signal,
             googleBooksApiKey,
             hardcoverToken,
           });
@@ -813,10 +817,13 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       };
     };
 
+    const requestSignal = c.req.raw.signal;
     if (query.provider !== 'audible' && query.provider !== 'auto') {
       const effectiveTitle =
         query.title ||
-        (query.mode === 'auto' ? (suggestedQueries[0]?.title ?? book.title) : undefined);
+        (query.mode === 'auto'
+          ? suggestedQueries.find((q) => q.title.trim())?.title || book.title
+          : undefined);
       const effectiveAuthor =
         query.author ||
         (query.mode === 'auto'
@@ -838,6 +845,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           region: query.region,
           limit: 12,
           fetchFn,
+          signal: requestSignal,
           googleBooksApiKey: getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined,
           hardcoverToken:
             getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined,
@@ -869,10 +877,38 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
     // Manual mode: honor explicit user inputs with query hygiene & fallback cascade
     if (query.mode === 'manual') {
-      if (!query.title && !query.author && !query.asin) {
+      const hasIsbnOnlyAuto =
+        query.provider === 'auto' &&
+        !query.title &&
+        !query.author &&
+        !query.asin &&
+        Boolean(query.isbn);
+      if (!query.title && !query.author && !query.asin && !hasIsbnOnlyAuto) {
         return c.json(
           { error: 'Provide at least a title, author, or ASIN to search Audible' },
           400
+        );
+      }
+      if (hasIsbnOnlyAuto) {
+        const fallbackRes = await runAutoFallbackProviders(undefined, undefined, query.isbn, 0, []);
+        if (fallbackRes) {
+          return c.json(fallbackRes, 200);
+        }
+        return c.json(
+          {
+            items: [],
+            confidences: {},
+            suggestedQueries,
+            searchInfo: {
+              appliedTitle: query.isbn ?? '',
+              appliedAuthor: '',
+              mode: 'title' as const,
+              fallbackUsed: true,
+              note: 'No ISBN matches found across fallback providers',
+              attempts: 1,
+            },
+          },
+          200
         );
       }
       const res = await searchAudibleBooksWithMeta(
@@ -883,7 +919,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           region: query.region,
           numResults: 10,
         },
-        fetchFn
+        fetchFn,
+        requestSignal
       );
       const ranked = scoreAndSort(res.items);
       if (query.provider === 'auto' && !isConfidentTopMatch(ranked)) {
@@ -921,7 +958,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     if (directAsin && /^[A-Z0-9]{10}$/.test(directAsin)) {
       const asinRes = await searchAudibleBooksWithMeta(
         { asin: directAsin, region: query.region },
-        fetchFn
+        fetchFn,
+        requestSignal
       );
       if (asinRes.items.length > 0) {
         const ranked = scoreAndSort(asinRes.items);
@@ -966,7 +1004,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           numResults: 10,
           preferKeywords: q.preferKeywords,
         },
-        fetchFn
+        fetchFn,
+        requestSignal
       );
       totalAttempts += batchRes.info.attempts;
       lastInfo = batchRes.info;
@@ -1252,6 +1291,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           matchedSource: body.source ?? 'audible',
           matchedMethod: 'manual',
           matchedAt: nowIso,
+          metadataUpdatedAt: nowIso,
           ...(body.rating !== undefined && body.rating !== null && body.rating > 0
             ? {
                 rating: Math.round(body.rating * 100) / 100,
@@ -1270,7 +1310,15 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         .where(eq(books.id, id))
         .run();
 
-      if (body.title !== undefined || body.asin !== undefined) {
+      if (
+        body.title !== undefined ||
+        body.asin !== undefined ||
+        body.isbn !== undefined ||
+        body.author !== undefined ||
+        body.authors !== undefined ||
+        body.series !== undefined ||
+        body.seriesList !== undefined
+      ) {
         reconcileBookSeriesAudibleMissing(deps.db, id);
       }
 
@@ -1291,8 +1339,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         const matchSource = body.source ?? 'audible';
         const { bytes, ext } =
           matchSource === 'audible'
-            ? await fetchAudibleCoverImage(body.coverUrl, deps.fetchFn ?? fetch)
-            : await fetchRemoteImage(body.coverUrl, deps.fetchFn ?? fetch);
+            ? await fetchAudibleCoverImage(body.coverUrl, deps.fetchFn ?? fetch, c.req.raw.signal)
+            : await fetchRemoteImage(body.coverUrl, deps.fetchFn ?? fetch, c.req.raw.signal);
         tempPath = join(tmpdir(), `match-cover-${id}-${Date.now()}${ext}`);
         writeFileSync(tempPath, bytes);
 
@@ -1318,6 +1366,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           archiveBookCover(deps.config.coversDir, id, coverFilename, coverHash);
         }
         invalidateCoverThumbnail(deps.config.coversDir, id);
+        const coverUpdatedAt = new Date().toISOString();
         deps.db
           .update(books)
           .set({
@@ -1325,7 +1374,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
             coverHash,
             coverPaletteJson,
-            updatedAt: new Date().toISOString(),
+            coverUpdatedAt,
+            updatedAt: coverUpdatedAt,
           })
           .where(eq(books.id, id))
           .run();

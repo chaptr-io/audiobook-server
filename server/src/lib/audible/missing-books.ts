@@ -334,7 +334,8 @@ export async function searchAudibleSeriesBooks(params: {
       url,
       8000,
       fetchFn,
-      params.signal
+      params.signal,
+      { throwOnError: true }
     );
     const rawProducts = res?.products ?? [];
     for (const prod of rawProducts) {
@@ -591,7 +592,8 @@ export async function searchAudibleAuthorBooks(params: {
       url,
       8000,
       fetchFn,
-      params.signal
+      params.signal,
+      { throwOnError: true }
     );
     const rawProducts = res?.products ?? [];
     if (rawProducts.length === 0) break;
