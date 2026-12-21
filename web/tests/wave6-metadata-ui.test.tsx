@@ -14,8 +14,10 @@ import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setu
 
 let activeDom: DomTestEnvironment | null = null;
 
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  await act(async () => {
+    cleanup();
+  });
   activeDom?.cleanup();
   activeDom = null;
 });
