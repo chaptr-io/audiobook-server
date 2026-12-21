@@ -27,6 +27,7 @@ import {
   type Progress,
   progress,
   tracks,
+  userBookRatings,
   userHardcoverBooks,
 } from '../db/schema';
 import { computeWeakEtag, isNotModified } from '../lib/etag';
@@ -382,8 +383,17 @@ export function createBookRoutes(deps: AppDependencies) {
       .from(bookVersions)
       .get();
 
+    const userRatingStamp = deps.db
+      .select({
+        count: sql<number>`count(*)`,
+        maxUpdatedAt: sql<string>`coalesce(max(${userBookRatings.updatedAt}), '')`,
+      })
+      .from(userBookRatings)
+      .where(eq(userBookRatings.userId, auth.userId))
+      .get();
+
     const etag = computeWeakEtag([
-      'books-v4',
+      'books-v5',
       auth.userId,
       getAccessScopeEtagKey(auth),
       query.libraryId,
@@ -418,6 +428,8 @@ export function createBookRoutes(deps: AppDependencies) {
       hardcoverMinProgressPercent,
       hardcoverStamp?.count ?? 0,
       hardcoverStamp?.maxUpdatedAt ?? '',
+      userRatingStamp?.count ?? 0,
+      userRatingStamp?.maxUpdatedAt ?? '',
     ]);
     c.header('ETag', etag);
     c.header('Cache-Control', 'private, no-cache');
@@ -704,6 +716,24 @@ export function createBookRoutes(deps: AppDependencies) {
     for (const p of userProgressRows) {
       progressByBook.set(p.bookId, p);
     }
+    const userRatingRows = deps.db
+      .select()
+      .from(userBookRatings)
+      .where(
+        and(eq(userBookRatings.userId, auth.userId), inArray(userBookRatings.bookId, pagedIds))
+      )
+      .all();
+    const userRatingByBook = new Map<
+      string,
+      { rating: number | null; review: string | null; updatedAt: string }
+    >();
+    for (const r of userRatingRows) {
+      userRatingByBook.set(r.bookId, {
+        rating: r.rating,
+        review: r.review,
+        updatedAt: r.updatedAt,
+      });
+    }
     const trackOffsets = computeProgressTrackOffsets(
       deps.db,
       paged.map((b) => progressByBook.get(b.id))
@@ -727,6 +757,7 @@ export function createBookRoutes(deps: AppDependencies) {
             {
               ...(omitDescription ? { omitDescription: true } : {}),
               trackOffsetSec: trackOffsets.get(b.id) ?? 0,
+              userRating: userRatingByBook.get(b.id) ?? null,
             }
           ),
           hardcover: {
@@ -1210,6 +1241,12 @@ export function createBookRoutes(deps: AppDependencies) {
       ? (deps.hardcoverSync?.getBookMapping(auth.userId, book.id) ?? null)
       : null;
 
+    const userRatingRow = deps.db
+      .select()
+      .from(userBookRatings)
+      .where(and(eq(userBookRatings.userId, auth.userId), eq(userBookRatings.bookId, book.id)))
+      .get();
+
     return c.json(
       {
         ...serializeBookSummary(
@@ -1218,7 +1255,16 @@ export function createBookRoutes(deps: AppDependencies) {
           relMap.get(book.id),
           orgStatusMap?.get(book.id) ?? null,
           undefined,
-          { trackOffsetSec: detailTrackOffsetSec }
+          {
+            trackOffsetSec: detailTrackOffsetSec,
+            userRating: userRatingRow
+              ? {
+                  rating: userRatingRow.rating,
+                  review: userRatingRow.review,
+                  updatedAt: userRatingRow.updatedAt,
+                }
+              : null,
+          }
         ),
         activeVersionId: activeVersion?.id ?? null,
         versions: allVersions,
@@ -1229,6 +1275,7 @@ export function createBookRoutes(deps: AppDependencies) {
         pathKind,
         hardcover: {
           enabled: hardcoverEnabled,
+          syncReviews: Boolean(hardcoverSettings?.syncReviews),
           minProgressPercent: hardcoverMinProgressPercent,
           mapping: hardcoverMapping,
         },

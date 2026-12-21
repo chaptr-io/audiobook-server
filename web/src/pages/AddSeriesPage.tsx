@@ -120,7 +120,9 @@ export function AddSeriesPage({
 
   const [queryInput, setQueryInput] = useState(urlQ);
   const [searchedQuery, setSearchedQuery] = useState(urlQ);
-  const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
+  const [resultFilter, setResultFilter] = useState<ResultFilter>(() =>
+    tabParam === 'series' && urlQ ? 'series' : 'all'
+  );
   const [manualType, setManualType] = useState<AddNewTab>(initialType);
   const hasMultipleLibraries = libraries.length > 1;
   const fallbackLibraryId = activeLibraryId ?? libraries[0]?.id ?? '';
@@ -328,10 +330,13 @@ export function AddSeriesPage({
     []
   );
 
-  // Keep query input synced when navigating to a new ?q=... URL parameter
+  // Keep query input and series filter synced when navigating to a new ?q=... URL parameter
   useEffect(() => {
     setQueryInput(urlQ);
-  }, [urlQ]);
+    if (tabParam === 'series' && urlQ) {
+      setResultFilter('series');
+    }
+  }, [urlQ, tabParam]);
 
   // Auto-search when navigating with ?q=... or changing region/providers
   useEffect(() => {
@@ -438,6 +443,7 @@ export function AddSeriesPage({
         description: candidate.description,
         libraryId: resolvedLibId,
         region,
+        discoveredBooks: candidate.books,
       });
       setTrackedSeriesOverrides((prev) => ({
         ...prev,
@@ -614,7 +620,7 @@ export function AddSeriesPage({
   const switchToSeriesSearch = (seriesName: string) => {
     setResultFilter('series');
     const next = new URLSearchParams(searchParams);
-    next.delete('tab');
+    next.set('tab', 'series');
     next.set('q', seriesName);
     setSearchParams(next, { replace: false });
   };
@@ -1515,10 +1521,30 @@ export function AddSeriesPage({
               const cardKey = `series:${candidate.key}`;
               const resolvedTarget = resolveCardTarget(cardKey, candidate.suggestedLibraryId);
               const targetLibForLink = trackedLibId || fallbackLibraryId;
+              const isExistingSeriesLink = Boolean(existingId && (isInLibrary || isAlreadyTracked));
               const seriesDetailHref =
-                existingId && (isInLibrary || isAlreadyTracked)
+                isExistingSeriesLink && existingId
                   ? libraryPaths(targetLibForLink).seriesDetail(existingId)
-                  : null;
+                  : libraryPaths(targetLibForLink).missingSeriesDetail(candidate.name, {
+                      author: candidate.primaryAuthor,
+                    });
+              const seriesDetailState = isExistingSeriesLink
+                ? undefined
+                : {
+                    missingSeriesPreview: {
+                      name: candidate.name,
+                      primaryAuthor: candidate.primaryAuthor,
+                      authors: candidate.authors,
+                      narrators: candidate.narrators,
+                      description: candidate.description,
+                      genres: candidate.genres,
+                      tags: candidate.tags,
+                      coverUrls: candidate.coverUrls,
+                      bookCount: candidate.bookCount,
+                      releasedCount: candidate.releasedCount,
+                      upcomingCount: candidate.upcomingCount,
+                    },
+                  };
 
               return (
                 <article
@@ -1528,19 +1554,16 @@ export function AddSeriesPage({
                   <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start">
                     {/* Cover collage */}
                     <div className="theme-cover-shadow h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-stone-800 bg-stone-950 sm:h-28 sm:w-28">
-                      {seriesDetailHref ? (
-                        <Link to={seriesDetailHref} className="block h-full w-full">
-                          <CandidateCoverCollage
-                            coverUrls={candidate.coverUrls}
-                            name={candidate.name}
-                          />
-                        </Link>
-                      ) : (
+                      <Link
+                        to={seriesDetailHref}
+                        state={seriesDetailState}
+                        className="block h-full w-full"
+                      >
                         <CandidateCoverCollage
                           coverUrls={candidate.coverUrls}
                           name={candidate.name}
                         />
-                      )}
+                      </Link>
                     </div>
 
                     {/* Series metadata */}
@@ -1548,18 +1571,13 @@ export function AddSeriesPage({
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            {seriesDetailHref ? (
-                              <Link
-                                to={seriesDetailHref}
-                                className="text-base font-semibold text-stone-100 transition hover:text-amber-300"
-                              >
-                                {candidate.name}
-                              </Link>
-                            ) : (
-                              <h2 className="text-base font-semibold text-stone-100">
-                                {candidate.name}
-                              </h2>
-                            )}
+                            <Link
+                              to={seriesDetailHref}
+                              state={seriesDetailState}
+                              className="text-base font-semibold text-stone-100 transition hover:text-amber-300"
+                            >
+                              {candidate.name}
+                            </Link>
                             {candidate.providers.map((provider) => (
                               <span
                                 key={provider}

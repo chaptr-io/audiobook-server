@@ -248,7 +248,7 @@ describe('progress-archive', () => {
       ]
     );
 
-    expect(restored).toEqual({ restoredProgress: 1, restoredBookmarks: 1 });
+    expect(restored).toEqual({ restoredProgress: 1, restoredBookmarks: 1, restoredRatings: 0 });
 
     const liveProgress = conn.db
       .select()
@@ -407,7 +407,7 @@ describe('progress-archive', () => {
       [{ id: 'book-2-t0', trackIndex: 0 }]
     );
 
-    expect(restored).toEqual({ restoredProgress: 0, restoredBookmarks: 0 });
+    expect(restored).toEqual({ restoredProgress: 0, restoredBookmarks: 0, restoredRatings: 0 });
     expect(conn.db.select().from(archivedBookProgress).all()).toHaveLength(1);
   });
 });

@@ -3,6 +3,21 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { BookExternalAiSection } from '../src/components/book-detail/BookExternalAiSection';
 
 describe('BookExternalAiSection layout', () => {
+  it('renders collapsed by default like other book detail accordion panels', () => {
+    const html = renderToStaticMarkup(
+      <BookExternalAiSection
+        bookId="book-0"
+        bookTitle="Collapsed Book"
+        bookAuthor="Author Name"
+        hasSeries={false}
+      />
+    );
+
+    expect(html).toContain('Spoiler-Free AI Info');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('Characters &amp; World');
+  });
+
   it('renders a symmetrical 2-col/3-col grid with full-width Characters & World on mobile when book has a series', () => {
     const html = renderToStaticMarkup(
       <BookExternalAiSection
@@ -12,9 +27,11 @@ describe('BookExternalAiSection layout', () => {
         seriesName="Test Series"
         seriesIndex="2"
         hasSeries={true}
+        defaultOpen={true}
       />
     );
 
+    expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('grid grid-cols-2 gap-2 sm:grid-cols-3');
     expect(html).toContain('col-span-2 sm:col-span-1');
     expect(html).toContain('Characters &amp; World');
@@ -29,6 +46,7 @@ describe('BookExternalAiSection layout', () => {
         bookTitle="Standalone Novel"
         bookAuthor="Author Name"
         hasSeries={false}
+        defaultOpen={true}
       />
     );
 

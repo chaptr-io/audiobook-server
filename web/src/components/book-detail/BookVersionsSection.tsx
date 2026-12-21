@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Layers,
   Loader2,
   Pause,
   Play,
@@ -16,6 +17,7 @@ import { usePlayerState } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api, apiRequest } from '../../lib/api';
 import { formatBytes, formatDuration } from '../../lib/format';
+import { formatExpiryCountdown } from '../../lib/recycle-bin-list';
 import type { BookVersion } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 
@@ -28,15 +30,6 @@ interface BookVersionsSectionProps {
   onPlayVersion: (versionId: string) => void;
   onConvertFromVersion?: (versionId: string) => void;
   onChanged: () => void | Promise<void>;
-}
-
-function formatVersionExpiry(expiresAt?: string | null): string | null {
-  if (!expiresAt) return null;
-  const diffMs = Date.parse(expiresAt) - Date.now();
-  if (!Number.isFinite(diffMs)) return null;
-  if (diffMs <= 0) return 'Expires soon';
-  const days = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
-  return days === 1 ? 'Auto-purges in 1 day' : `Auto-purges in ${days} days`;
 }
 
 export function BookVersionsSection({
@@ -53,6 +46,7 @@ export function BookVersionsSection({
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
+  const [pendingRestoreVersion, setPendingRestoreVersion] = useState<BookVersion | null>(null);
   const [pendingPurgeVersion, setPendingPurgeVersion] = useState<BookVersion | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -112,6 +106,7 @@ export function BookVersionsSection({
         }`}
       >
         <div className="flex items-center gap-2.5">
+          <Layers className="h-4 w-4 shrink-0 text-amber-400" />
           <span className="text-sm font-semibold text-stone-100">Audio Versions</span>
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
@@ -278,7 +273,7 @@ export function BookVersionsSection({
                   const isCurrentPreview = player.book?.id === v.id;
                   const isPlayingPreview = isCurrentPreview && player.isPlaying;
                   const isLoadingPreview = loadingPreviewId === v.id;
-                  const expiryText = formatVersionExpiry(v.expiresAt);
+                  const expiryText = formatExpiryCountdown(v.expiresAt);
                   return (
                     <div
                       key={v.id}
@@ -329,14 +324,7 @@ export function BookVersionsSection({
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() =>
-                            void runAction(v.id, async () => {
-                              await apiRequest(
-                                `/api/books/${encodeURIComponent(bookId)}/versions/${encodeURIComponent(v.id)}/restore`,
-                                { method: 'POST' }
-                              );
-                            })
-                          }
+                          onClick={() => setPendingRestoreVersion(v)}
                           className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
                         >
                           {isBusy ? (
@@ -364,6 +352,40 @@ export function BookVersionsSection({
             </div>
           )}
         </div>
+      )}
+
+      {pendingRestoreVersion && (
+        <ConfirmModal
+          title="Restore Audio Version?"
+          confirmLabel="Restore"
+          confirmingLabel="Restoring…"
+          busy={busyId === pendingRestoreVersion.id}
+          message={
+            <div className="space-y-2">
+              <p>
+                Restore{' '}
+                <span className="font-semibold text-stone-100">{pendingRestoreVersion.label}</span>{' '}
+                ({pendingRestoreVersion.trackCount}{' '}
+                {pendingRestoreVersion.trackCount === 1 ? 'file' : 'files'} ·{' '}
+                {formatBytes(pendingRestoreVersion.totalSizeBytes)})?
+              </p>
+              <p className="text-stone-400">
+                The recycled audio files will be moved back and reattached to this audiobook.
+              </p>
+            </div>
+          }
+          onClose={() => setPendingRestoreVersion(null)}
+          onConfirm={async () => {
+            const target = pendingRestoreVersion;
+            await runAction(target.id, async () => {
+              await apiRequest(
+                `/api/books/${encodeURIComponent(bookId)}/versions/${encodeURIComponent(target.id)}/restore`,
+                { method: 'POST' }
+              );
+            });
+            setPendingRestoreVersion(null);
+          }}
+        />
       )}
 
       {pendingPurgeVersion && (

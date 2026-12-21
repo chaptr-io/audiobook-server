@@ -41,9 +41,10 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
   const someSelected = selectionState === 'some';
   const progress = getSeriesProgressSummary(group.books);
   const targetUrl = group.seriesId ? paths.seriesDetail(group.seriesId) : paths.series;
-  const isTrackedEmpty = Boolean(group.tracked && group.books.length === 0);
-  const trackedEmptyMetaLine = (() => {
-    if (!isTrackedEmpty) return null;
+  const isEmptySeries = group.books.length === 0;
+  const isTrackedEmpty = Boolean(group.tracked && isEmptySeries);
+  const emptySeriesMissingLabel = (() => {
+    if (!isEmptySeries) return null;
     const parts: string[] = [];
     if (group.missingCount && group.missingCount > 0) {
       parts.push(`${group.missingCount} missing`);
@@ -53,15 +54,16 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
     }
     return parts.length > 0 ? parts.join(' · ') : null;
   })();
-  const resolvedMetaLine = metaLine ?? progress.activeProgressLabel ?? trackedEmptyMetaLine;
+  const resolvedMetaLine =
+    metaLine ?? progress.activeProgressLabel ?? (isTrackedEmpty ? emptySeriesMissingLabel : null);
 
   const longPressHandlers = useLongPress({
-    enabled: !selectionMode && !isTrackedEmpty,
+    enabled: !selectionMode && !isEmptySeries,
     onLongPress: () => onToggleSelectBooks(group.books),
   });
 
   const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (!isTrackedEmpty && (selectionMode || e.shiftKey)) {
+    if (!isEmptySeries && (selectionMode || e.shiftKey)) {
       e.preventDefault();
       onToggleSelectBooks(group.books);
     }
@@ -95,7 +97,7 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
         />
 
         {/* Select all books in series checkbox */}
-        {!isTrackedEmpty && (
+        {!isEmptySeries && (
           <button
             type="button"
             onClick={(e) => {
@@ -132,10 +134,14 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
           </button>
         )}
 
-        {/* Series book count or Tracked badge */}
+        {/* Series book count or Tracked/Missing badge */}
         {isTrackedEmpty ? (
           <span className="pointer-events-none absolute right-1.5 top-1.5 z-20 rounded-full border border-amber-500/50 bg-stone-950/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300 shadow @[160px]:right-2 @[160px]:top-2">
             Tracked
+          </span>
+        ) : isEmptySeries ? (
+          <span className="pointer-events-none absolute right-1.5 top-1.5 z-20 rounded-full border border-amber-500/50 bg-stone-950/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300 shadow @[160px]:right-2 @[160px]:top-2">
+            Missing
           </span>
         ) : (
           <SeriesBookCountBadge
@@ -192,9 +198,11 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
           {group.author ? `${group.author} · ` : ''}
           {isTrackedEmpty
             ? 'Tracked · 0 in library'
-            : group.books.length === 1
-              ? '1 book'
-              : `${group.books.length} books`}
+            : isEmptySeries
+              ? (emptySeriesMissingLabel ?? '0 books')
+              : group.books.length === 1
+                ? '1 book'
+                : `${group.books.length} books`}
         </p>
         {resolvedMetaLine && (
           <p className="mt-0.5 line-clamp-1 text-[11px] font-medium text-amber-400/80">

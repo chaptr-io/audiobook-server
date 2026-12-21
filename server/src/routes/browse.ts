@@ -3,6 +3,7 @@ import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
 import { registerAuthorBrowseRoutes } from './browse/authors';
 import { registerMissingBookBrowseRoutes } from './browse/missing-books';
+import { registerMissingSeriesBrowseRoutes } from './browse/missing-series';
 import { registerNarratorBrowseRoutes } from './browse/narrators';
 import { registerReleaseBrowseRoutes } from './browse/releases';
 import { registerSeriesBrowseRoutes } from './browse/series';
@@ -39,6 +40,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
     '/missing-books/unmonitored/:key',
     '/missing-books/audible/:asin',
     '/missing-books/gap/:seriesId/:sequence',
+    '/missing-series/detail',
     '/tracked-books',
     '/tracked-books/discover',
     '/tracked-books/:id',
@@ -96,6 +98,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
   registerReleaseBrowseRoutes(router, deps);
   registerTrackedBookBrowseRoutes(router, deps);
   registerMissingBookBrowseRoutes(router, deps);
+  registerMissingSeriesBrowseRoutes(router, deps);
 
   return router;
 }

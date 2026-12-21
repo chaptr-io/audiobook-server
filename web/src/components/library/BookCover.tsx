@@ -21,6 +21,8 @@ interface BookCoverProps {
   coverUrl: string | null;
   coverVersion?: number;
   size?: CoverSize;
+  srcSet?: string;
+  sizes?: string;
   priority?: boolean;
   decoding?: 'async' | 'sync' | 'auto';
   className?: string;
@@ -55,6 +57,8 @@ export const BookCover = memo(function BookCover({
   coverUrl,
   coverVersion = 0,
   size = 'thumb',
+  srcSet,
+  sizes,
   priority = false,
   decoding,
   className = '',
@@ -173,6 +177,8 @@ export const BookCover = memo(function BookCover({
         key={retryAttempt > 0 ? retryAttempt : undefined}
         ref={imgRef}
         src={src}
+        srcSet={src !== localCoverUrl ? srcSet : undefined}
+        sizes={src !== localCoverUrl && srcSet ? sizes : undefined}
         alt={decorative ? '' : title}
         aria-hidden={decorative || undefined}
         loading={priority ? 'eager' : 'lazy'}

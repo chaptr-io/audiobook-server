@@ -323,6 +323,7 @@ export const EmbedToastCard = memo(function EmbedToastCard({
               href={`/books/${encodeURIComponent(embed.bookId)}`}
               linkLabel="View Book"
               onNavigate={onNavigate}
+              directNavigate
               isExpanded={isItemExpanded}
               onToggle={() => setIsItemExpanded((prev) => !prev)}
               compact

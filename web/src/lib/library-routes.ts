@@ -27,7 +27,12 @@ export function extractLibrarySection(pathname: string): LibrarySection | null {
   ) {
     return seg;
   }
-  if (seg === 'tracked-books' || seg === 'missing-books' || seg === 'add') {
+  if (
+    seg === 'tracked-books' ||
+    seg === 'missing-books' ||
+    seg === 'missing-series' ||
+    seg === 'add'
+  ) {
     return 'books';
   }
   return 'home';
@@ -46,6 +51,18 @@ export function libraryPaths(libraryId: string | null | undefined) {
     return `${baseBooksPath}?${search.toString()}`;
   };
 
+  const buildMissingSeriesUrl = (
+    prefix: string,
+    seriesName: string,
+    options?: { author?: string | null; region?: string | null }
+  ) => {
+    const qs = new URLSearchParams();
+    if (options?.author?.trim()) qs.set('author', options.author.trim());
+    if (options?.region?.trim()) qs.set('region', options.region.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return `${prefix}/missing-series/${encodeURIComponent(seriesName)}${suffix}`;
+  };
+
   if (!libraryId) {
     return {
       home: '/',
@@ -59,6 +76,10 @@ export function libraryPaths(libraryId: string | null | undefined) {
       missingBookDetail: (asin: string) => `/missing-books/${encodeURIComponent(asin)}`,
       missingGapBookDetail: (seriesId: string, sequence: string) =>
         `/missing-books/gap/${encodeURIComponent(seriesId)}/${encodeURIComponent(sequence)}`,
+      missingSeriesDetail: (
+        seriesName: string,
+        options?: { author?: string | null; region?: string | null }
+      ) => buildMissingSeriesUrl('', seriesName, options),
       seriesDetail: (id: string) => `/series/${id}`,
       authors: '/authors',
       authorDetail: (id: string) => `/authors/${id}`,
@@ -81,6 +102,10 @@ export function libraryPaths(libraryId: string | null | undefined) {
     missingBookDetail: (asin: string) => `${base}/missing-books/${encodeURIComponent(asin)}`,
     missingGapBookDetail: (seriesId: string, sequence: string) =>
       `${base}/missing-books/gap/${encodeURIComponent(seriesId)}/${encodeURIComponent(sequence)}`,
+    missingSeriesDetail: (
+      seriesName: string,
+      options?: { author?: string | null; region?: string | null }
+    ) => buildMissingSeriesUrl(base, seriesName, options),
     seriesDetail: (id: string) => `${base}/series/${id}`,
     authors: `${base}/authors`,
     authorDetail: (id: string) => `${base}/authors/${id}`,
@@ -164,7 +189,8 @@ export function getActiveNavKey(
     normalized.startsWith('/books/') ||
     normalized.startsWith('/tracked-books/') ||
     normalized.startsWith('/missing-books/') ||
-    /^\/library\/[^/]+\/(?:tracked-books|missing-books)\//.test(normalized) ||
+    normalized.startsWith('/missing-series/') ||
+    /^\/library\/[^/]+\/(?:tracked-books|missing-books|missing-series)\//.test(normalized) ||
     normalized === '/series' ||
     normalized.startsWith('/series/') ||
     normalized === '/add' ||
@@ -248,7 +274,7 @@ export function getExactTopLevelNavKey(pathname: string, isAdmin: boolean): NavP
 }
 
 const LIBRARY_DETAIL_ROUTE_RE =
-  /^\/library\/[^/]+\/(?:series|authors|narrators|tracked-books|missing-books)\/.+$/;
+  /^\/library\/[^/]+\/(?:series|authors|narrators|tracked-books|missing-books|missing-series)\/.+$/;
 
 /**
  * Returns true for library-scoped detail routes that fetch their own entity payload

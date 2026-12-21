@@ -121,7 +121,11 @@ export function HardcoverSettingsTab() {
     }
   };
 
-  const handleToggle = async (patch: { enabled?: boolean; autoSync?: boolean }) => {
+  const handleToggle = async (patch: {
+    enabled?: boolean;
+    autoSync?: boolean;
+    syncReviews?: boolean;
+  }) => {
     if (!settings) return;
     setSaving(true);
     setStatusMessage(null);
@@ -437,6 +441,27 @@ export function HardcoverSettingsTab() {
             checked={settings.autoSync}
             disabled={!settings.hasToken || !settings.enabled || saving}
             onChange={(e) => void handleToggle({ autoSync: e.target.checked })}
+            className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500 disabled:opacity-40"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-3 p-4">
+          <div>
+            <label htmlFor="hardcover-sync-reviews" className="text-sm font-medium text-stone-100">
+              Sync written reviews (two-way)
+            </label>
+            <p className="mt-0.5 text-xs text-stone-400">
+              Sync your written reviews to and from Hardcover alongside star ratings. Note:
+              Hardcover reviews are public on your Hardcover profile.
+            </p>
+          </div>
+          <input
+            id="hardcover-sync-reviews"
+            name="hardcoverSyncReviews"
+            type="checkbox"
+            checked={settings.syncReviews}
+            disabled={!settings.hasToken || !settings.enabled || saving}
+            onChange={(e) => void handleToggle({ syncReviews: e.target.checked })}
             className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500 disabled:opacity-40"
           />
         </div>

@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.1',
+    date: '2026-12-20',
+    title: 'Download Format Metadata',
+    changes: [
+      'Include local track codec, filename, and MIME type in Android download digests so the Update Downloaded Copy modal displays the downloaded format.',
+    ],
+  },
+  {
     version: '1.16.0',
     date: '2026-12-20',
     title: 'Auto-Play Next Book in Series',

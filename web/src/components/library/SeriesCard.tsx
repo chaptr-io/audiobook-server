@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 import { useIsOnline } from '../../context/DownloadsContext';
-import { buildSeriesCollageUrl } from '../../lib/cover-url';
+import { buildSeriesCollageSrcSet, buildSeriesCollageUrl } from '../../lib/cover-url';
 import { prefetchSeriesDetail } from '../../lib/detail-cache';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
@@ -40,6 +40,8 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
   const hasMissingTiles = shown.some((b) => b.isMissing);
   const collageUrl =
     isOnline && !hasMissingTiles ? buildSeriesCollageUrl(shown, coverVersions, collageSize) : null;
+  const collageSrcSet =
+    !compact && collageUrl ? buildSeriesCollageSrcSet(shown, coverVersions) : undefined;
   const [collageFailed, setCollageFailed] = useState(false);
 
   useEffect(() => {
@@ -118,6 +120,8 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
           title={shown[0]!.title}
           coverUrl={collageUrl}
           size={collageSize}
+          srcSet={collageSrcSet}
+          sizes={collageSrcSet ? '(max-width: 640px) 45vw, 220px' : undefined}
           priority={priority}
           decorative={compact}
           onImageError={() => setCollageFailed(true)}

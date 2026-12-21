@@ -11,6 +11,7 @@ import {
   playbackPositionHistory,
   progress,
   tracks,
+  userBookRatings,
   userNotes,
   userPreferences,
   users,
@@ -613,6 +614,25 @@ export async function exportUserData(
     exported.notes = noteRow ? { content: noteRow.content, updatedAt: noteRow.updatedAt } : null;
   }
 
+  if (categorySet.has('userRatings')) {
+    const rows = deps.db
+      .select()
+      .from(userBookRatings)
+      .where(eq(userBookRatings.userId, userId))
+      .orderBy(asc(userBookRatings.createdAt))
+      .all();
+    exported.userRatings = rows.map((row) => {
+      referencedBookIds.add(row.bookId);
+      return {
+        bookKey: row.bookId,
+        rating: row.rating,
+        review: row.review,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+    });
+  }
+
   const preinspectedBookCovers = categorySet.has('bookCovers')
     ? await preinspectSyncBookCovers(
         deps.config.coversDir,
@@ -786,6 +806,7 @@ export async function importUserData(
     playbackHistory: emptyStats(),
     collections: emptyStats(),
     notes: emptyStats(),
+    userRatings: emptyStats(),
     archivedUserData: emptyStats(),
     hardcoverMappings: emptyStats(),
     missingAndUpcoming: emptyStats(),
@@ -1914,6 +1935,91 @@ export async function importUserData(
           }
         } else {
           stats.notes.skipped++;
+        }
+      }
+    }
+
+    // 8. Personal Book Ratings & Reviews
+    if (categorySet.has('userRatings') && snapshot.userRatings) {
+      const existingRows = deps.db
+        .select()
+        .from(userBookRatings)
+        .where(eq(userBookRatings.userId, userId))
+        .all();
+      const existingByBookId = new Map(existingRows.map((r) => [r.bookId, r]));
+
+      if (mode === 'overwrite' && !dryRun) {
+        deps.db.delete(userBookRatings).where(eq(userBookRatings.userId, userId)).run();
+      }
+
+      for (const entry of snapshot.userRatings) {
+        const matched = bookMap.get(entry.bookKey);
+        if (!matched) {
+          stats.userRatings.unmatched++;
+          continue;
+        }
+        const localBookId = matched.bookId;
+        const bookLabel = snapshot.books[entry.bookKey]?.title ?? localBookId;
+        const existing = existingByBookId.get(localBookId);
+        const srcMs = parseIsoMs(entry.updatedAt);
+        const dstMs = parseIsoMs(existing?.updatedAt);
+
+        if (
+          existing &&
+          mode === 'merge' &&
+          existing.rating === entry.rating &&
+          existing.review === entry.review
+        ) {
+          stats.userRatings.skipped++;
+          continue;
+        }
+
+        const shouldApply = !existing || mode === 'overwrite' || (srcMs > 0 && srcMs > dstMs);
+        if (!shouldApply) {
+          stats.userRatings.skipped++;
+          continue;
+        }
+
+        if (existing) {
+          stats.userRatings.updated++;
+          pushChange({
+            category: 'userRatings',
+            action: 'updated',
+            label: bookLabel,
+            detail: entry.rating != null ? `${entry.rating}★` : 'Review',
+            bookId: localBookId,
+          });
+        } else {
+          stats.userRatings.created++;
+          pushChange({
+            category: 'userRatings',
+            action: 'created',
+            label: bookLabel,
+            detail: entry.rating != null ? `${entry.rating}★` : 'Review',
+            bookId: localBookId,
+          });
+        }
+
+        if (!dryRun) {
+          deps.db
+            .insert(userBookRatings)
+            .values({
+              userId,
+              bookId: localBookId,
+              rating: entry.rating,
+              review: entry.review,
+              createdAt: entry.createdAt,
+              updatedAt: entry.updatedAt,
+            })
+            .onConflictDoUpdate({
+              target: [userBookRatings.userId, userBookRatings.bookId],
+              set: {
+                rating: entry.rating,
+                review: entry.review,
+                updatedAt: entry.updatedAt,
+              },
+            })
+            .run();
         }
       }
     }

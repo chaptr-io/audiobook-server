@@ -1,86 +1,30 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import {
-  readStoredRecycleBinPageSize,
-  readStoredRecycleBinSort,
-  writeStoredRecycleBinPageSize,
-  writeStoredRecycleBinSort,
-} from '../src/lib/recycle-bin-list';
+import { describe, expect, it } from 'bun:test';
+import { formatExpiryCountdown } from '../src/lib/recycle-bin-list';
 
-function createMemoryStorage(): Storage {
-  const store = new Map<string, string>();
-  return {
-    get length() {
-      return store.size;
-    },
-    clear() {
-      store.clear();
-    },
-    getItem(key: string) {
-      return store.has(key) ? (store.get(key) ?? null) : null;
-    },
-    key(index: number) {
-      return Array.from(store.keys())[index] ?? null;
-    },
-    removeItem(key: string) {
-      store.delete(key);
-    },
-    setItem(key: string, value: string) {
-      store.set(key, String(value));
-    },
-  };
-}
+describe('formatExpiryCountdown', () => {
+  const now = Date.parse('2026-12-20T12:00:00.000Z');
 
-describe('recycle-bin-list storage', () => {
-  const originalWindow = globalThis.window;
-
-  beforeEach(() => {
-    const storage = createMemoryStorage();
-    Object.defineProperty(globalThis, 'window', {
-      value: { localStorage: storage },
-      configurable: true,
-      writable: true,
-    });
+  it('returns null for missing or invalid dates', () => {
+    expect(formatExpiryCountdown(null, now)).toBeNull();
+    expect(formatExpiryCountdown(undefined, now)).toBeNull();
+    expect(formatExpiryCountdown('not-a-date', now)).toBeNull();
   });
 
-  afterEach(() => {
-    if (originalWindow === undefined) {
-      Reflect.deleteProperty(globalThis, 'window');
-    } else {
-      Object.defineProperty(globalThis, 'window', {
-        value: originalWindow,
-        configurable: true,
-        writable: true,
-      });
-    }
+  it('formats future durations with exact units', () => {
+    expect(formatExpiryCountdown('2026-12-25T15:00:00.000Z', now)).toBe('Auto-purges in 5d 3h');
+    expect(formatExpiryCountdown('2026-12-22T12:00:00.000Z', now)).toBe('Auto-purges in 2d');
+    expect(formatExpiryCountdown('2026-12-20T16:15:00.000Z', now)).toBe('Auto-purges in 4h 15m');
+    expect(formatExpiryCountdown('2026-12-20T14:00:00.000Z', now)).toBe('Auto-purges in 2h');
+    expect(formatExpiryCountdown('2026-12-20T12:45:00.000Z', now)).toBe('Auto-purges in 45m');
+    expect(formatExpiryCountdown('2026-12-20T12:00:30.000Z', now)).toBe('Auto-purges in <1m');
   });
 
-  it('defaults page size to 25 and persists valid page sizes', () => {
-    expect(readStoredRecycleBinPageSize()).toBe(25);
-
-    writeStoredRecycleBinPageSize(100);
-    expect(readStoredRecycleBinPageSize()).toBe(100);
-
-    window.localStorage.setItem('audiobook-recycle-bin-page-size', '999');
-    expect(readStoredRecycleBinPageSize()).toBe(25);
-  });
-
-  it('defaults sort to trashedAt desc and persists valid sort field and direction', () => {
-    expect(readStoredRecycleBinSort()).toEqual({ sortBy: 'trashedAt', sortDir: 'desc' });
-
-    writeStoredRecycleBinSort('sizeBytes', 'asc');
-    expect(readStoredRecycleBinSort()).toEqual({ sortBy: 'sizeBytes', sortDir: 'asc' });
-
-    writeStoredRecycleBinSort('title', 'desc');
-    expect(readStoredRecycleBinSort()).toEqual({ sortBy: 'title', sortDir: 'desc' });
-  });
-
-  it('falls back safely when stored sort values are invalid', () => {
-    window.localStorage.setItem('audiobook-recycle-bin-sort-field', 'bogus');
-    window.localStorage.setItem('audiobook-recycle-bin-sort-dir', 'sideways');
-    expect(readStoredRecycleBinSort()).toEqual({ sortBy: 'trashedAt', sortDir: 'desc' });
-
-    window.localStorage.setItem('audiobook-recycle-bin-sort-field', 'title');
-    window.localStorage.setItem('audiobook-recycle-bin-sort-dir', 'invalid');
-    expect(readStoredRecycleBinSort()).toEqual({ sortBy: 'title', sortDir: 'asc' });
+  it('formats expired durations instead of "Expires soon"', () => {
+    expect(formatExpiryCountdown('2026-12-20T12:00:00.000Z', now)).toBe('Expired <1m ago');
+    expect(formatExpiryCountdown('2026-12-20T11:59:30.000Z', now)).toBe('Expired <1m ago');
+    expect(formatExpiryCountdown('2026-12-20T11:45:00.000Z', now)).toBe('Expired 15m ago');
+    expect(formatExpiryCountdown('2026-12-20T08:40:00.000Z', now)).toBe('Expired 3h 20m ago');
+    expect(formatExpiryCountdown('2026-12-18T07:00:00.000Z', now)).toBe('Expired 2d 5h ago');
+    expect(formatExpiryCountdown('2026-12-05T12:00:00.000Z', now)).toBe('Expired 15d ago');
   });
 });

@@ -24,9 +24,11 @@ import {
   isValidLibraryRatingFilter,
   isValidLibraryTypeFilter,
   LIBRARY_ISSUE_LABELS,
+  LIBRARY_MY_RATING_LABELS,
   LIBRARY_RATING_LABELS,
   LIBRARY_TYPE_LABELS,
   type LibraryIssueFilter,
+  type LibraryMyRatingFilter,
   type LibraryRatingFilter,
   type LibraryTypeFilter,
 } from '../../lib/library-filters';
@@ -146,6 +148,13 @@ interface LibraryFilterPopoverProps {
   ratingOptions?: Array<{ value: Exclude<LibraryRatingFilter, ''>; label: string; count: number }>;
   selectedRating?: LibraryRatingFilter;
   onSelectRating?: (value: LibraryRatingFilter | null) => void;
+  myRatingOptions?: Array<{
+    value: Exclude<LibraryMyRatingFilter, ''>;
+    label: string;
+    count: number;
+  }>;
+  selectedMyRating?: LibraryMyRatingFilter;
+  onSelectMyRating?: (value: LibraryMyRatingFilter | null) => void;
   onClearAll: () => void;
 }
 
@@ -153,6 +162,7 @@ type FilterCategory =
   | 'type'
   | 'status'
   | 'rating'
+  | 'myRating'
   | 'author'
   | 'genre'
   | 'tag'
@@ -216,6 +226,9 @@ export function LibraryFilterPopover({
   ratingOptions,
   selectedRating = '',
   onSelectRating,
+  myRatingOptions,
+  selectedMyRating = '',
+  onSelectMyRating,
   onClearAll,
 }: LibraryFilterPopoverProps) {
   const [open, setOpen] = useState(false);
@@ -261,6 +274,15 @@ export function LibraryFilterPopover({
         pluralLabel: 'ratings',
         activeValue: selectedRating ? LIBRARY_RATING_LABELS[selectedRating] : null,
         count: ratingOptions.filter((r) => r.count > 0).length,
+      });
+    }
+    if (myRatingOptions && myRatingOptions.length > 0 && onSelectMyRating) {
+      list.push({
+        key: 'myRating',
+        label: 'My Rating',
+        pluralLabel: 'my ratings',
+        activeValue: selectedMyRating ? LIBRARY_MY_RATING_LABELS[selectedMyRating] : null,
+        count: myRatingOptions.filter((r) => r.count > 0).length,
       });
     }
     if (authors.length > 0 || selectedAuthor) {
@@ -378,12 +400,15 @@ export function LibraryFilterPopover({
     selectedStatus,
     selectedType,
     selectedRating,
+    selectedMyRating,
     statusOptions,
     typeOptions,
     ratingOptions,
+    myRatingOptions,
     onSelectStatus,
     onSelectType,
     onSelectRating,
+    onSelectMyRating,
     selectedNarrator,
     selectedOrganization,
     selectedTag,
@@ -412,6 +437,13 @@ export function LibraryFilterPopover({
         category: 'rating',
         label: `Rating: ${LIBRARY_RATING_LABELS[selectedRating]}`,
         onClear: () => onSelectRating(null),
+      });
+    }
+    if (selectedMyRating && onSelectMyRating) {
+      items.push({
+        category: 'myRating',
+        label: `My Rating: ${LIBRARY_MY_RATING_LABELS[selectedMyRating]}`,
+        onClear: () => onSelectMyRating(null),
       });
     }
     if (selectedAuthor) {
@@ -503,6 +535,8 @@ export function LibraryFilterPopover({
     selectedNarrator,
     selectedOrganization,
     selectedRating,
+    selectedMyRating,
+    onSelectMyRating,
     selectedStatus,
     selectedTag,
     selectedType,
@@ -638,6 +672,23 @@ export function LibraryFilterPopover({
             count: item.count,
             isSelected,
             onSelect: () => onSelectRating(isSelected ? null : item.value),
+          };
+        }),
+      });
+    }
+    if (myRatingOptions && myRatingOptions.length > 0 && onSelectMyRating) {
+      list.push({
+        key: 'myRating',
+        label: 'My Rating',
+        pluralLabel: 'my ratings',
+        options: myRatingOptions.map((item) => {
+          const isSelected = selectedMyRating === item.value;
+          return {
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected,
+            onSelect: () => onSelectMyRating(isSelected ? null : item.value),
           };
         }),
       });
@@ -837,6 +888,8 @@ export function LibraryFilterPopover({
     selectedNarrator,
     selectedOrganization,
     selectedRating,
+    selectedMyRating,
+    onSelectMyRating,
     selectedStatus,
     selectedTag,
     selectedType,
@@ -1499,6 +1552,17 @@ export function LibraryFilterPopover({
                   selectedValue={selectedRating}
                   onSelect={(value, isSelected) => {
                     onSelectRating(isSelected ? null : value);
+                    setOpen(false);
+                  }}
+                />
+              )}
+
+              {activeCategory === 'myRating' && myRatingOptions && onSelectMyRating && (
+                <FilterOptionList
+                  options={myRatingOptions}
+                  selectedValue={selectedMyRating}
+                  onSelect={(value, isSelected) => {
+                    onSelectMyRating(isSelected ? null : value);
                     setOpen(false);
                   }}
                 />

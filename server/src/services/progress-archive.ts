@@ -6,10 +6,12 @@ import {
   type ArchivedBookProgress,
   archivedBookBookmarks,
   archivedBookProgress,
+  archivedUserBookRatings,
   bookmarks,
   books,
   progress,
   tracks,
+  userBookRatings,
 } from '../db/schema';
 
 const SQLITE_CHUNK_SIZE = 400;
@@ -58,15 +60,16 @@ import { chunkArray } from '../lib/sql-chunks';
 export function archiveBooksUserData(
   db: AppDatabase,
   bookIds: string[]
-): { archivedProgress: number; archivedBookmarks: number } {
+): { archivedProgress: number; archivedBookmarks: number; archivedRatings: number } {
   const uniqueBookIds = [...new Set(bookIds.filter((id) => id.length > 0))];
   if (uniqueBookIds.length === 0) {
-    return { archivedProgress: 0, archivedBookmarks: 0 };
+    return { archivedProgress: 0, archivedBookmarks: 0, archivedRatings: 0 };
   }
 
   const bookById = new Map<string, ArchiveBookIdentity>();
   const progressRows: Array<typeof progress.$inferSelect> = [];
   const bookmarkRows: Array<typeof bookmarks.$inferSelect> = [];
+  const ratingRows: Array<typeof userBookRatings.$inferSelect> = [];
   const trackIndexById = new Map<string, number>();
 
   for (const chunk of chunkArray(uniqueBookIds, SQLITE_CHUNK_SIZE)) {
@@ -92,10 +95,17 @@ export function archiveBooksUserData(
 
     const bRows = db.select().from(bookmarks).where(inArray(bookmarks.bookId, chunk)).all();
     bookmarkRows.push(...bRows);
+
+    const rRows = db
+      .select()
+      .from(userBookRatings)
+      .where(inArray(userBookRatings.bookId, chunk))
+      .all();
+    ratingRows.push(...rRows);
   }
 
-  if (progressRows.length === 0 && bookmarkRows.length === 0) {
-    return { archivedProgress: 0, archivedBookmarks: 0 };
+  if (progressRows.length === 0 && bookmarkRows.length === 0 && ratingRows.length === 0) {
+    return { archivedProgress: 0, archivedBookmarks: 0, archivedRatings: 0 };
   }
 
   const neededTrackIds = [
@@ -119,6 +129,7 @@ export function archiveBooksUserData(
   const nowIso = new Date().toISOString();
   let archivedProgress = 0;
   let archivedBookmarks = 0;
+  let archivedRatings = 0;
 
   for (const p of progressRows) {
     const book = bookById.get(p.bookId);
@@ -187,7 +198,35 @@ export function archiveBooksUserData(
     archivedBookmarks++;
   }
 
-  return { archivedProgress, archivedBookmarks };
+  for (const r of ratingRows) {
+    const book = bookById.get(r.bookId);
+    if (!book) continue;
+    const normalizedTitle = normalizeIdentityText(book.title) ?? book.relativePath.toLowerCase();
+    const normalizedAuthor = normalizeIdentityText(book.author);
+    const asin = normalizeIdentifier(book.asin);
+    const isbn = normalizeIdentifier(book.isbn);
+
+    db.insert(archivedUserBookRatings)
+      .values({
+        id: randomUUID(),
+        userId: r.userId,
+        asin,
+        isbn,
+        normalizedTitle,
+        normalizedAuthor,
+        relativePath: book.relativePath,
+        durationSec: book.durationSec,
+        rating: r.rating,
+        review: r.review,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        archivedAt: nowIso,
+      })
+      .run();
+    archivedRatings++;
+  }
+
+  return { archivedProgress, archivedBookmarks, archivedRatings };
 }
 
 function getMatchTier(
@@ -231,7 +270,10 @@ function getMatchTier(
 }
 
 function buildMatchCondition(
-  table: typeof archivedBookProgress | typeof archivedBookBookmarks,
+  table:
+    | typeof archivedBookProgress
+    | typeof archivedBookBookmarks
+    | typeof archivedUserBookRatings,
   target: {
     asin: string | null;
     isbn: string | null;
@@ -271,7 +313,7 @@ export function restoreArchivedUserDataForBook(
   db: AppDatabase,
   book: ArchiveBookIdentity,
   bookTracks: RestoreTrackRef[]
-): { restoredProgress: number; restoredBookmarks: number } {
+): { restoredProgress: number; restoredBookmarks: number; restoredRatings: number } {
   const target = {
     asin: normalizeIdentifier(book.asin),
     isbn: normalizeIdentifier(book.isbn),
@@ -288,6 +330,7 @@ export function restoreArchivedUserDataForBook(
 
   let restoredProgress = 0;
   let restoredBookmarks = 0;
+  let restoredRatings = 0;
 
   // 1. Restore progress
   const progressCondition = buildMatchCondition(archivedBookProgress, target);
@@ -403,5 +446,62 @@ export function restoreArchivedUserDataForBook(
     }
   }
 
-  return { restoredProgress, restoredBookmarks };
+  // 3. Restore user ratings & reviews
+  const ratingCondition = buildMatchCondition(archivedUserBookRatings, target);
+  if (ratingCondition) {
+    const candidates = db.select().from(archivedUserBookRatings).where(ratingCondition).all();
+    const matchedByUser = new Map<
+      string,
+      {
+        best: typeof archivedUserBookRatings.$inferSelect;
+        bestTier: number;
+        allIds: string[];
+      }
+    >();
+
+    for (const row of candidates) {
+      const tier = getMatchTier(row, target);
+      if (tier === null) continue;
+      const existing = matchedByUser.get(row.userId);
+      if (!existing) {
+        matchedByUser.set(row.userId, { best: row, bestTier: tier, allIds: [row.id] });
+      } else {
+        existing.allIds.push(row.id);
+        if (
+          tier < existing.bestTier ||
+          (tier === existing.bestTier && row.updatedAt > existing.best.updatedAt)
+        ) {
+          existing.best = row;
+          existing.bestTier = tier;
+        }
+      }
+    }
+
+    const consumedRatingIds: string[] = [];
+    for (const { best, allIds } of matchedByUser.values()) {
+      const inserted = db
+        .insert(userBookRatings)
+        .values({
+          userId: best.userId,
+          bookId: book.id,
+          rating: best.rating,
+          review: best.review,
+          createdAt: best.createdAt,
+          updatedAt: best.updatedAt,
+        })
+        .onConflictDoNothing()
+        .returning({ userId: userBookRatings.userId })
+        .get();
+      if (inserted) {
+        restoredRatings++;
+      }
+      consumedRatingIds.push(...allIds);
+    }
+
+    for (const chunk of chunkArray(consumedRatingIds, SQLITE_CHUNK_SIZE)) {
+      db.delete(archivedUserBookRatings).where(inArray(archivedUserBookRatings.id, chunk)).run();
+    }
+  }
+
+  return { restoredProgress, restoredBookmarks, restoredRatings };
 }

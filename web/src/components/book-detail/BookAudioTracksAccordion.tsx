@@ -1,4 +1,5 @@
 import {
+  AudioLines,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -58,6 +59,7 @@ export function BookAudioTracksAccordion({
         }`}
       >
         <div className="flex items-center gap-2.5">
+          <AudioLines className="h-4 w-4 shrink-0 text-amber-400" />
           <span className="text-sm font-semibold text-stone-100">Audio Tracks</span>
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${

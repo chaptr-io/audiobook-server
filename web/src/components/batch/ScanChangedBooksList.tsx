@@ -219,6 +219,7 @@ export function ScanChangedBooksList({
                   href={item.bookId ? `/books/${encodeURIComponent(item.bookId)}` : null}
                   linkLabel="View Book"
                   onNavigate={onNavigate}
+                  directNavigate
                   isExpanded={expandedKeys.has(rowKey)}
                   onToggle={() => toggleItem(rowKey)}
                   compact={!isPanel}

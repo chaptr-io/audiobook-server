@@ -545,6 +545,21 @@ data class DownloadTrackDigestDto(
     val fingerprint: String = "",
     val sizeBytes: Long = 0L,
     val durationSec: Double = 0.0,
+    val filename: String? = null,
+    val title: String? = null,
+    val codec: String? = null,
+    val mimeType: String? = null,
+)
+
+fun TrackDto.toDownloadDigest(): DownloadTrackDigestDto = DownloadTrackDigestDto(
+    id = id,
+    fingerprint = fingerprint,
+    sizeBytes = sizeBytes,
+    durationSec = durationSec,
+    filename = filename.takeIf { it.isNotBlank() },
+    title = title,
+    codec = codec,
+    mimeType = mimeType.takeIf { it.isNotBlank() },
 )
 
 @Serializable

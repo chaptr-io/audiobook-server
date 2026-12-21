@@ -475,6 +475,7 @@ export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
                         href={`/books/${encodeURIComponent(item.bookId)}`}
                         linkLabel="View Book"
                         onNavigate={onNavigate}
+                        directNavigate
                         trailingSlot={trailingActions}
                         isExpanded={expandedBookIds.has(item.bookId)}
                         onToggle={() => toggleBookExpanded(item.bookId)}

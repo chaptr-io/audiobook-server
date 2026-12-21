@@ -301,6 +301,7 @@ export function LibraryPage({
     ungroupedMissingBooks,
     selectedType,
     selectedRating,
+    selectedMyRating,
     selectedAuthor,
     selectedAuthorId,
     selectedTag,
@@ -324,6 +325,7 @@ export function LibraryPage({
     handleColumnSort,
     typeOptions,
     ratingOptions,
+    myRatingOptions,
     authorOptions,
     genreOptions,
     tagOptions,
@@ -623,7 +625,7 @@ export function LibraryPage({
     };
 
     const buildEmptyTrackedSeriesEntry = (
-      s: SeriesSummary,
+      s: Pick<SeriesSummary, 'id' | 'name' | 'tracked' | 'trackedAuthorHint' | 'createdAt'>,
       seriesMissingEntries: MissingBookEntry[]
     ): LibraryDisplayEntry | null => {
       const derivedAuthor =
@@ -698,7 +700,7 @@ export function LibraryPage({
         seriesId: s.id,
         name: s.name,
         author: derivedAuthor,
-        tracked: true,
+        tracked: Boolean(s.tracked),
         books: [],
         coverBooks,
         missingItems: seriesMissingEntries.length > 0 ? seriesMissingEntries : undefined,
@@ -914,12 +916,156 @@ export function LibraryPage({
         }
       }
 
-      const standaloneOrUnrepresented = monitoredEntries.filter(
-        (entry) =>
-          (!entry.seriesId || !representedSeriesIds.has(entry.seriesId)) &&
-          matchesMissingEntryFilters(entry)
+      const standaloneOrUnrepresented = dedupeMissingEntries(
+        monitoredEntries.filter(
+          (entry) =>
+            (!entry.seriesId || !representedSeriesIds.has(entry.seriesId)) &&
+            matchesMissingEntryFilters(entry)
+        )
       );
-      combined.push(...dedupeMissingEntries(standaloneOrUnrepresented));
+
+      if (selectedType === 'standalone') {
+        combined.push(...standaloneOrUnrepresented);
+      } else {
+        const seriesById = new Map<string, SeriesSummary>();
+        for (const s of seriesList) {
+          seriesById.set(s.id, s);
+        }
+        const unrepresentedBySeriesId = new Map<string, MissingBookEntry[]>();
+        const ungroupedMissing: MissingBookEntry[] = [];
+
+        for (const entry of standaloneOrUnrepresented) {
+          if (!entry.seriesId) {
+            ungroupedMissing.push(entry);
+            continue;
+          }
+          const list = unrepresentedBySeriesId.get(entry.seriesId);
+          if (list) list.push(entry);
+          else unrepresentedBySeriesId.set(entry.seriesId, [entry]);
+        }
+
+        for (const [seriesId, entries] of unrepresentedBySeriesId.entries()) {
+          // Group unrepresented series (e.g. secondary series whose owned books live under
+          // another primary series) into a collapsed series card when there are 2+ missing
+          // books, or when explicitly filtered to Series.
+          if (entries.length < 2 && selectedType !== 'series') {
+            ungroupedMissing.push(...entries);
+            continue;
+          }
+          const meta = seriesById.get(seriesId);
+          const ownedInSeries = filteredBooks
+            .filter((b) => b.seriesList.some((s) => s.id === seriesId))
+            .sort((a, b) => {
+              const seqA = a.seriesList.find((s) => s.id === seriesId)?.sequence ?? null;
+              const seqB = b.seriesList.find((s) => s.id === seriesId)?.sequence ?? null;
+              return compareSeriesSequence(seqA, seqB, a.title, b.title);
+            });
+
+          if (ownedInSeries.length > 0) {
+            let completedCount = 0;
+            let totalDurationSec = 0;
+            let totalSizeBytes = 0;
+            let minCreatedAt = ownedInSeries[0]!.createdAt;
+            let maxCreatedAt = ownedInSeries[0]!.createdAt;
+            let minPublishedKey: string | null = null;
+            let maxPublishedKey: string | null = null;
+            let maxLastPlayedKey: string | null = null;
+            const authorsSet = new Set<string>();
+
+            for (const b of ownedInSeries) {
+              if (b.progress?.isFinished) completedCount++;
+              totalDurationSec += b.durationSec || 0;
+              totalSizeBytes += b.sizeBytes || 0;
+              if (b.createdAt < minCreatedAt) minCreatedAt = b.createdAt;
+              if (b.createdAt > maxCreatedAt) maxCreatedAt = b.createdAt;
+              const pub = getBookPublishedSortKey(b);
+              if (pub) {
+                if (!minPublishedKey || pub < minPublishedKey) minPublishedKey = pub;
+                if (!maxPublishedKey || pub > maxPublishedKey) maxPublishedKey = pub;
+              }
+              const played = getBookLastPlayedKey(b);
+              if (played && (!maxLastPlayedKey || played > maxLastPlayedKey)) {
+                maxLastPlayedKey = played;
+              }
+              if (b.author?.trim()) authorsSet.add(b.author.trim());
+            }
+
+            const authorList = Array.from(authorsSet);
+            const authorLabel =
+              authorList.length === 1
+                ? authorList[0]!
+                : authorList.length > 1
+                  ? `${authorList[0]} +${authorList.length - 1}`
+                  : null;
+
+            let missingCount = 0;
+            let upcomingCount = 0;
+            for (const m of entries) {
+              if (m.missing.isUpcoming) upcomingCount++;
+              else missingCount++;
+            }
+
+            const { avgRating, weightedRating, totalRatingCount } = computeSeriesRatingStats(
+              ownedInSeries,
+              entries.map((e) => e.missing)
+            );
+            const coverBooks = buildCollapsedSeriesCoverBooks(
+              ownedInSeries,
+              entries.map((e) => ({
+                asin: e.missing.asin,
+                key: e.key,
+                title: e.missing.title,
+                coverUrl: e.missing.coverUrl,
+                authorLabel: e.missing.authorLabel,
+                sequence: e.missing.sequence,
+              }))
+            );
+
+            combined.push({
+              kind: 'series',
+              key: `series:${seriesId}`,
+              seriesId,
+              name: meta?.name ?? entries[0]!.seriesName ?? 'Unknown Series',
+              author: authorLabel,
+              books: ownedInSeries,
+              coverBooks,
+              missingItems: entries,
+              missingCount,
+              upcomingCount,
+              completedCount,
+              totalDurationSec,
+              totalSizeBytes,
+              minCreatedAt,
+              maxCreatedAt,
+              minPublishedKey,
+              maxPublishedKey,
+              maxLastPlayedKey,
+              avgRating,
+              weightedRating,
+              totalRatingCount,
+            });
+            representedSeriesIds.add(seriesId);
+            continue;
+          }
+
+          const seriesStub = meta ?? {
+            id: seriesId,
+            name: entries[0]!.seriesName ?? 'Unknown Series',
+            tracked: false,
+            trackedAuthorHint: null,
+            createdAt: entries[0]!.createdAt ?? '',
+          };
+          const groupedEntry = buildEmptyTrackedSeriesEntry(seriesStub, entries);
+          if (groupedEntry) {
+            combined.push(groupedEntry);
+            representedSeriesIds.add(seriesId);
+          } else {
+            ungroupedMissing.push(...entries);
+          }
+        }
+
+        combined.push(...ungroupedMissing);
+      }
     }
 
     combined.sort((a, b) =>
@@ -1239,6 +1385,7 @@ export function LibraryPage({
         hasSecondaryFilters={hasSecondaryFilters}
         selectedType={selectedType}
         selectedRating={selectedRating}
+        selectedMyRating={selectedMyRating}
         selectedAuthor={selectedAuthor}
         selectedAuthorId={selectedAuthorId}
         selectedGenre={selectedGenre}
@@ -1253,6 +1400,7 @@ export function LibraryPage({
         statusPills={statusPills}
         typeOptions={typeOptions}
         ratingOptions={ratingOptions}
+        myRatingOptions={myRatingOptions}
         authorOptions={authorOptions}
         genreOptions={genreOptions}
         tagOptions={tagOptions}

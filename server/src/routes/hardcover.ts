@@ -14,6 +14,7 @@ const HardcoverSettingsSchema = z
     hardcoverUsername: z.string().nullable(),
     enabled: z.boolean(),
     autoSync: z.boolean(),
+    syncReviews: z.boolean(),
     minProgressPercent: z.number(),
     minMatchConfidence: z.number(),
     lastSyncedAt: z.string().nullable(),
@@ -29,6 +30,7 @@ const UpdateHardcoverSettingsBodySchema = z
     clearToken: z.boolean().optional(),
     enabled: z.boolean().optional(),
     autoSync: z.boolean().optional(),
+    syncReviews: z.boolean().optional(),
     minProgressPercent: z.number().min(0).max(100).optional(),
     minMatchConfidence: z.number().min(0).max(1).optional(),
   })

@@ -460,7 +460,7 @@ describe('ServerBatchJobToastCard', () => {
     expect(scrollContainer!.scrollTop).toBe(0);
   });
 
-  it('allows multiple result rows to stay expanded simultaneously with structured details and link navigation', () => {
+  it('navigates directly to book detail pages when clicking result rows', () => {
     let navigatedCount = 0;
     const job: BatchJob = {
       jobId: 'job-convert-expand',
@@ -507,7 +507,7 @@ describe('ServerBatchJobToastCard', () => {
       ],
     };
 
-    const { getByRole, getByText, getAllByRole } = render(
+    const { getByRole, queryByText } = render(
       <MemoryRouter>
         <ServerBatchJobToastCard
           job={job}
@@ -524,25 +524,13 @@ describe('ServerBatchJobToastCard', () => {
       </MemoryRouter>
     );
 
-    const firstToggle = getByRole('button', { name: /Alien Arcana/i });
-    const secondToggle = getByRole('button', { name: /Starship's Mage/i });
-    expect(firstToggle.getAttribute('aria-expanded')).toBe('false');
-    expect(secondToggle.getAttribute('aria-expanded')).toBe('false');
+    const firstLink = getByRole('link', { name: /Alien Arcana/i });
+    const secondLink = getByRole('link', { name: /Starship's Mage/i });
+    expect(firstLink.getAttribute('href')).toBe('/books/book-a');
+    expect(secondLink.getAttribute('href')).toBe('/books/book-b');
+    expect(queryByText('Author/Alien Arcana.m4b')).toBeNull();
 
-    // Expand both rows simultaneously
-    fireEvent.click(firstToggle);
-    fireEvent.click(secondToggle);
-    expect(firstToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(secondToggle.getAttribute('aria-expanded')).toBe('true');
-
-    expect(getByText('-6.1 MB (-3%)')).toBeTruthy();
-    expect(getByText('Author/Alien Arcana.m4b')).toBeTruthy();
-    expect(getByText('-14.3 MB (-6%)')).toBeTruthy();
-
-    const links = getAllByRole('link', { name: 'View Book' });
-    expect(links).toHaveLength(2);
-    expect(links[0]!.getAttribute('href')).toBe('/books/book-a');
-    fireEvent.click(links[0]!);
+    fireEvent.click(firstLink);
     expect(navigatedCount).toBe(1);
   });
 
@@ -595,7 +583,7 @@ describe('ServerBatchJobToastCard', () => {
     }
   });
 
-  it('keeps multiple expanded rows open across live updates in virtualized lists without resetting scroll', () => {
+  it('renders direct book links in virtualized lists without resetting scroll across live updates', () => {
     const job = {
       ...makeLargeRefreshRatingsJob(120),
       status: 'running' as const,
@@ -617,12 +605,8 @@ describe('ServerBatchJobToastCard', () => {
       </MemoryRouter>
     );
 
-    const row0 = getByRole('button', { name: /Book 0/i });
-    const row1 = getByRole('button', { name: /Book 1\b/i });
-    fireEvent.click(row0);
-    fireEvent.click(row1);
-    expect(row0.getAttribute('aria-expanded')).toBe('true');
-    expect(row1.getAttribute('aria-expanded')).toBe('true');
+    expect(getByRole('link', { name: /Book 0/i }).getAttribute('href')).toBe('/books/book-0');
+    expect(getByRole('link', { name: /Book 1\b/i }).getAttribute('href')).toBe('/books/book-1');
 
     const scrollContainer = container.querySelector('.overflow-y-auto') as HTMLDivElement;
     scrollContainer.scrollTop = 24;
@@ -653,8 +637,8 @@ describe('ServerBatchJobToastCard', () => {
       </MemoryRouter>
     );
 
-    expect(getByRole('button', { name: /Book 0/i }).getAttribute('aria-expanded')).toBe('true');
-    expect(getByRole('button', { name: /Book 1\b/i }).getAttribute('aria-expanded')).toBe('true');
+    expect(getByRole('link', { name: /Book 0/i }).getAttribute('href')).toBe('/books/book-0');
+    expect(getByRole('link', { name: /Book 1\b/i }).getAttribute('href')).toBe('/books/book-1');
     expect(scrollContainer.scrollTop).toBe(24);
     expect(container.querySelectorAll('li').length).toBeLessThan(30);
   });

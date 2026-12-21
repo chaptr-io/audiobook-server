@@ -5,10 +5,13 @@ import {
   fetchRemoteImage,
   filterMissingAudibleAuthorBooks,
   inferPreferredLanguage,
+  mergeHardcoverAuthorBooks,
   searchAudibleAuthorBooks,
   searchAudnexusAuthors,
 } from '../../lib/audible';
+import { HardcoverClient } from '../../lib/hardcover';
 import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
+import { getUserHardcoverToken } from '../../services/hardcover-sync';
 import { loadBookRelationsMap, refreshBookSummaries } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
 import {
@@ -342,6 +345,13 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       region
     );
 
+    const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
+    const hardcoverPromise = hardcoverToken
+      ? new HardcoverClient({ token: hardcoverToken, fetchFn: deps.fetchFn })
+          .searchAuthorBooks(a.name, c.req.raw.signal)
+          .catch(() => [])
+      : Promise.resolve([]);
+
     let audibleBooks;
     try {
       audibleBooks = await searchAudibleAuthorBooks({
@@ -355,6 +365,9 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       return c.json({ error: err instanceof Error ? err.message : 'Audible lookup failed' }, 502);
     }
 
+    const hardcoverBooks = await hardcoverPromise;
+    const combinedBooks = mergeHardcoverAuthorBooks(audibleBooks, hardcoverBooks, region);
+
     const ownedForFilter = ownedRows.map((b) => ({
       asin: b.asin,
       title: b.title,
@@ -364,17 +377,43 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       })),
     }));
 
-    const missing = filterMissingAudibleAuthorBooks(audibleBooks, ownedForFilter);
+    const missing = filterMissingAudibleAuthorBooks(combinedBooks, ownedForFilter);
     const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
     const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
     const checkedAt = new Date().toISOString();
 
-    if (auth.role === 'admin' && !libraryId) {
+    if (auth.role === 'admin') {
+      let cacheMissing = missing;
+      let cacheReleasedCount = releasedCount;
+      if (libraryId) {
+        const allOwnedRows = deps.db
+          .select({ book: books })
+          .from(bookAuthors)
+          .innerJoin(books, and(eq(bookAuthors.bookId, books.id), isNull(books.missingAt)))
+          .where(eq(bookAuthors.authorId, id))
+          .all()
+          .map((r) => r.book);
+        const allRelMap = loadBookRelationsMap(
+          deps.db,
+          allOwnedRows.map((b) => b.id)
+        );
+        const allOwnedForFilter = allOwnedRows.map((b) => ({
+          asin: b.asin,
+          title: b.title,
+          series: (allRelMap.get(b.id)?.seriesList ?? []).map((s) => ({
+            name: s.name,
+            sequence: s.sequence,
+          })),
+        }));
+        cacheMissing = filterMissingAudibleAuthorBooks(combinedBooks, allOwnedForFilter);
+        cacheReleasedCount = countMonitoredReleasedMissingBooks(cacheMissing, unmonitoredKeys);
+      }
+
       deps.db
         .update(authors)
         .set({
-          audibleMissingCount: releasedCount,
-          audibleMissingJson: JSON.stringify(missing),
+          audibleMissingCount: cacheReleasedCount,
+          audibleMissingJson: JSON.stringify(cacheMissing),
           audibleCheckedAt: checkedAt,
           audibleCheckedRegion: region,
           updatedAt: checkedAt,

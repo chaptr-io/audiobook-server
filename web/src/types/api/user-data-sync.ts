@@ -6,6 +6,7 @@ export type UserDataSyncCategory =
   | 'playbackHistory'
   | 'collections'
   | 'notes'
+  | 'userRatings'
   | 'archivedUserData'
   | 'hardcoverMappings'
   | 'missingAndUpcoming'

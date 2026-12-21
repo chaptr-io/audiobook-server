@@ -80,6 +80,12 @@ export const USER_DATA_SYNC_CATEGORY_OPTIONS: Array<{
     description: 'Your saved scratchpad notes',
   },
   {
+    id: 'userRatings',
+    group: 'user',
+    label: 'My Ratings & Reviews',
+    description: 'Your personal half-star ratings and private book reviews',
+  },
+  {
     id: 'archivedUserData',
     group: 'user',
     label: 'Archived Progress & Bookmarks',

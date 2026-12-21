@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
 import type { CoverThumbResult } from './cover-thumbs';
 
-export type SeriesCollageVariant = 'thumb' | 'small';
+export type SeriesCollageVariant = 'thumb' | 'medium' | 'small';
 
 export interface SeriesCollageSource {
   bookId: string;
@@ -14,6 +14,7 @@ export interface SeriesCollageSource {
 }
 
 const COLLAGE_THUMB_DIMENSION = 500;
+const COLLAGE_MEDIUM_DIMENSION = 256;
 const COLLAGE_SMALL_DIMENSION = 160;
 const MAX_CONCURRENT_COLLAGE_ENCODES = Math.min(6, Math.max(2, availableParallelism()));
 
@@ -29,7 +30,7 @@ export function computeSeriesCollageCacheKey(
   variant: SeriesCollageVariant
 ): string {
   const hash = createHash('sha256');
-  hash.update(`v2:${variant}:`);
+  hash.update(`v3:${variant}:`);
   for (const s of sources) {
     hash.update(`${s.bookId}:${s.versionToken}|`);
   }
@@ -112,7 +113,7 @@ async function runFfmpegCollage(
   const filterComplex = buildCollageFilterComplex(sourcePaths.length, dimension);
   const codecArgs =
     format === 'webp'
-      ? ['-c:v', 'libwebp', '-quality', '82', '-compression_level', '2']
+      ? ['-c:v', 'libwebp', '-quality', '75', '-compression_level', '4']
       : ['-c:v', 'mjpeg', '-q:v', '4'];
 
   const proc = Bun.spawn(
@@ -164,7 +165,12 @@ async function generateCollage(
   variant: SeriesCollageVariant
 ): Promise<CoverThumbResult | null> {
   await mkdir(collagesDir, { recursive: true });
-  const dimension = variant === 'small' ? COLLAGE_SMALL_DIMENSION : COLLAGE_THUMB_DIMENSION;
+  const dimension =
+    variant === 'small'
+      ? COLLAGE_SMALL_DIMENSION
+      : variant === 'medium'
+        ? COLLAGE_MEDIUM_DIMENSION
+        : COLLAGE_THUMB_DIMENSION;
   const uniqueSuffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const sourcePaths = sources.map((s) => s.sourceAbsPath);
 

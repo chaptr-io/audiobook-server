@@ -71,6 +71,75 @@ export function matchesBookRatingFilter(
   return true;
 }
 
+export type LibraryMyRatingFilter =
+  | ''
+  | 'rated'
+  | 'unrated'
+  | 'has_review'
+  | '5'
+  | '4_plus'
+  | '3_plus'
+  | '2_plus'
+  | '1_plus';
+
+export const LIBRARY_MY_RATING_ORDER: ReadonlyArray<Exclude<LibraryMyRatingFilter, ''>> = [
+  'rated',
+  'unrated',
+  'has_review',
+  '5',
+  '4_plus',
+  '3_plus',
+  '2_plus',
+  '1_plus',
+];
+
+export const LIBRARY_MY_RATING_LABELS: Record<Exclude<LibraryMyRatingFilter, ''>, string> = {
+  rated: 'Rated',
+  unrated: 'Unrated',
+  has_review: 'Has Review',
+  '5': '5 ★',
+  '4_plus': '4+ ★',
+  '3_plus': '3+ ★',
+  '2_plus': '2+ ★',
+  '1_plus': '1+ ★',
+};
+
+export function isValidLibraryMyRatingFilter(
+  val: string | null | undefined
+): val is Exclude<LibraryMyRatingFilter, ''> {
+  return (
+    val === 'rated' ||
+    val === 'unrated' ||
+    val === 'has_review' ||
+    val === '5' ||
+    val === '4_plus' ||
+    val === '3_plus' ||
+    val === '2_plus' ||
+    val === '1_plus'
+  );
+}
+
+export function matchesBookMyRatingFilter(
+  book: { userRating?: number | null; userReview?: string | null },
+  filter: LibraryMyRatingFilter
+): boolean {
+  if (!filter) return true;
+  const rating =
+    typeof book.userRating === 'number' && Number.isFinite(book.userRating) && book.userRating > 0
+      ? book.userRating
+      : null;
+  if (filter === 'rated') return rating !== null;
+  if (filter === 'unrated') return rating === null;
+  if (filter === 'has_review') return Boolean(book.userReview?.trim());
+  if (rating === null) return false;
+  if (filter === '5') return rating >= 5;
+  if (filter === '4_plus') return rating >= 4;
+  if (filter === '3_plus') return rating >= 3;
+  if (filter === '2_plus') return rating >= 2;
+  if (filter === '1_plus') return rating >= 1;
+  return true;
+}
+
 export const LIBRARY_TYPE_LABELS: Record<Exclude<LibraryTypeFilter, 'all'>, string> = {
   series: 'Series',
   standalone: 'Standalones',
@@ -175,6 +244,7 @@ export function matchesBookCodecFilter(
 export const LIBRARY_FILTER_QUERY_KEYS = [
   'type',
   'rating',
+  'myRating',
   'author',
   'genre',
   'tag',
@@ -195,6 +265,7 @@ const LIBRARY_FILTERS_STORAGE_PREFIX = 'audiobook_library_filters:';
 export interface PersistedLibraryFilters {
   type?: Exclude<LibraryTypeFilter, 'all'>;
   rating?: Exclude<LibraryRatingFilter, ''>;
+  myRating?: Exclude<LibraryMyRatingFilter, ''>;
   author?: string;
   genre?: string;
   tag?: string;
@@ -296,6 +367,7 @@ export function extractLibraryFiltersFromSearchParams(
     {
       type: searchParams.get('type') ?? undefined,
       rating: searchParams.get('rating') ?? undefined,
+      myRating: searchParams.get('myRating') ?? undefined,
       author: searchParams.get('author') ?? undefined,
       genre: searchParams.get('genre') ?? undefined,
       tag: searchParams.get('tag') ?? undefined,

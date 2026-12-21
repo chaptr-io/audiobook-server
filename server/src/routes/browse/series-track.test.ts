@@ -485,4 +485,103 @@ describe('Tracked Series Discovery & Lifecycle', () => {
     const missingLibBody = (await missingLibRes.json()) as { error: string };
     expect(missingLibBody.error).toBe('Library not found');
   });
+
+  it('persists Hardcover-only upcoming discoveredBooks as tracked books without duplicating Audible results', async () => {
+    const fetchFn: FetchLike = async () =>
+      mockAudibleProductsResponse([
+        {
+          asin: 'B0H2PPP4CY',
+          title: 'Spirit Blade',
+          authors: [{ name: 'Glynn Stewart' }],
+          narrators: [{ name: 'Nick Cracknell' }],
+          language: 'english',
+          release_date: '2026-08-18',
+          product_images: { '500': 'https://m.media-amazon.com/images/spirit-blade.jpg' },
+          series: [{ title: 'Spirit Knight', sequence: '1' }],
+        },
+      ]);
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+    const libId = '00000000-0000-4000-8000-000000000750';
+    ctx.deps.db
+      .insert(libraries)
+      .values({ id: libId, name: 'SciFi', createdAt: now, updatedAt: now })
+      .run();
+
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const trackRes = await ctx.app.request('/api/series/track', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: 'Spirit Knight',
+        authorHint: 'Glynn Stewart',
+        libraryId: libId,
+        region: 'us',
+        discoveredBooks: [
+          {
+            title: 'Spirit Blade',
+            sequence: '1',
+            publishedDate: '2026-08-18',
+            coverUrl: 'https://m.media-amazon.com/images/spirit-blade.jpg',
+            asin: 'B0H2PPP4CY',
+            audibleUrl: 'https://www.audible.com/pd/B0H2PPP4CY',
+            isUpcoming: false,
+            authors: ['Glynn Stewart'],
+            narrators: ['Nick Cracknell'],
+            source: 'audible',
+          },
+          {
+            title: 'Sisters in Magic',
+            sequence: '2',
+            publishedDate: '2027-01-21',
+            coverUrl: 'https://assets.hardcover.app/sisters-in-magic.jpg',
+            asin: null,
+            audibleUrl: null,
+            isUpcoming: true,
+            authors: ['Glynn Stewart'],
+            narrators: [],
+            source: 'hardcover',
+          },
+        ],
+      }),
+    });
+    expect(trackRes.status).toBe(201);
+    const trackBody = (await trackRes.json()) as {
+      series: { id: string; audibleMissingBooks: Array<{ title: string }> | null };
+    };
+    const seriesId = trackBody.series.id;
+
+    // GET /api/series/:id should include the Hardcover-only upcoming book in trackedBooks
+    // and NOT duplicate Book #1 (which Audible already returned).
+    const detailRes = await ctx.app.request(`/api/series/${seriesId}`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as {
+      audibleMissingBooks: Array<{ title: string }> | null;
+      trackedBooks?: Array<{
+        title: string;
+        seriesSequence: string | null;
+        publishedDate: string | null;
+        isUpcoming: boolean;
+        source: string;
+      }>;
+    };
+    expect(detail.audibleMissingBooks?.map((b) => b.title)).toEqual(['Spirit Blade']);
+    expect(detail.trackedBooks).toHaveLength(1);
+    expect(detail.trackedBooks?.[0]).toMatchObject({
+      title: 'Sisters in Magic',
+      seriesSequence: '2',
+      publishedDate: '2027-01-21',
+      isUpcoming: true,
+      source: 'hardcover',
+    });
+  });
 });

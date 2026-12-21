@@ -25,6 +25,7 @@ import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import {
   filterAndSortRecycleItems,
+  formatExpiryCountdown,
   RECYCLE_BIN_PAGE_SIZES,
   RECYCLE_BIN_SORT_OPTIONS,
   type RecycleBinPageSize,
@@ -64,6 +65,7 @@ function getRecycleItemNoun(items: RecycledBookItem[], count = items.length): st
 }
 
 type PendingRecycleConfirm =
+  | { kind: 'restore_books'; items: RecycledBookItem[] }
   | { kind: 'delete_books'; items: RecycledBookItem[] }
   | { kind: 'empty_bin'; items: RecycledBookItem[]; libraryName: string | null };
 
@@ -83,15 +85,128 @@ function RecycleBinConfirmModal({
   const [confirmStep, setConfirmStep] = useState<1 | 2>(1);
 
   const { items } = confirmState;
+  const isRestore = confirmState.kind === 'restore_books';
   const isEmptyBin = confirmState.kind === 'empty_bin';
   const count = items.length;
   const allVersions = count > 0 && items.every((i) => i.source === 'version');
   const hasVersions = items.some((i) => i.source === 'version');
+  const allInbox = count > 0 && items.every((i) => i.source === 'inbox');
   const nounSingular = allVersions ? 'audio version' : hasVersions ? 'item' : 'audiobook';
   const noun = getRecycleItemNoun(items, count);
   const previewItems = items.slice(0, 8);
   const extraCount = Math.max(0, count - previewItems.length);
   const totalBytes = items.reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0);
+
+  if (isRestore) {
+    const restoreHeading =
+      count === 1
+        ? `Restore ${allVersions ? 'Audio Version' : hasVersions ? 'Item' : 'Audiobook'}?`
+        : `Restore ${count} ${allVersions ? 'Audio Versions' : hasVersions ? 'Items' : 'Audiobooks'}?`;
+    const restoreSubtitle =
+      count === 1
+        ? `This ${nounSingular} will be moved back out of the Recycle Bin.`
+        : `These ${count} selected ${noun} will be moved back out of the Recycle Bin.`;
+    const restoreConfirmLabel = count === 1 ? 'Restore' : `Restore ${count}`;
+
+    return (
+      <Modal
+        onClose={onClose}
+        disableClose={busy}
+        ariaLabelledBy="recycle-bin-restore-confirm-title"
+        panelClassName="max-w-lg rounded-2xl border border-emerald-500/40 bg-stone-900 shadow-2xl"
+      >
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+              <ArchiveRestore className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <h2
+                id="recycle-bin-restore-confirm-title"
+                className="text-base font-semibold text-stone-100"
+              >
+                {restoreHeading}
+              </h2>
+              <p className="mt-0.5 text-xs text-stone-400">{restoreSubtitle}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            aria-label="Close confirmation dialog"
+            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-medium text-stone-400">
+              <span>
+                {count} {noun} to restore
+              </span>
+              {totalBytes > 0 && (
+                <span className="inline-flex items-center gap-1 text-stone-300">
+                  <HardDrive className="h-3 w-3 text-stone-500" />
+                  {formatBytes(totalBytes)}
+                </span>
+              )}
+            </div>
+            <ul className="max-h-36 space-y-1 overflow-y-auto text-xs text-stone-300">
+              {previewItems.map((item) => (
+                <li key={item.id} className="truncate">
+                  • <span className="font-medium text-stone-100">{item.title}</span>
+                  {item.versionLabel && (
+                    <span className="text-stone-400"> ({item.versionLabel})</span>
+                  )}
+                  {item.author && <span className="text-stone-500"> — {item.author}</span>}
+                </li>
+              ))}
+              {extraCount > 0 && (
+                <li className="pt-1 font-medium text-stone-400">
+                  …and {extraCount} more {getRecycleItemNoun(items, extraCount)}
+                </li>
+              )}
+            </ul>
+          </div>
+
+          <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2.5 text-xs leading-relaxed text-stone-300">
+            {allVersions
+              ? 'Recycled audio version files will be moved back and reattached to their audiobook.'
+              : allInbox
+                ? 'Recycled files will be moved back to the Inbox.'
+                : 'Recycled files will be moved back to their original location and restored to your library.'}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-stone-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            className="w-full rounded-xl border border-stone-700 bg-stone-800/80 px-4 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-700 disabled:opacity-50 sm:w-auto"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 sm:w-auto"
+          >
+            {busy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ArchiveRestore className="h-3.5 w-3.5" />
+            )}
+            {restoreConfirmLabel}
+          </button>
+        </div>
+      </Modal>
+    );
+  }
 
   const heading = isEmptyBin
     ? 'Empty Recycle Bin?'
@@ -377,15 +492,6 @@ function formatRelativeDate(iso: string): string {
   });
 }
 
-function formatExpiryCountdown(expiresAt: string | null): string | null {
-  if (!expiresAt) return null;
-  const diffMs = Date.parse(expiresAt) - Date.now();
-  if (!Number.isFinite(diffMs)) return null;
-  if (diffMs <= 0) return 'Expires soon';
-  const days = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
-  return days === 1 ? 'Auto-purges in 1 day' : `Auto-purges in ${days} days`;
-}
-
 export function RecycleBinSection({
   libraries,
   batchJobs = [],
@@ -635,10 +741,23 @@ export function RecycleBinSection({
     });
   };
 
+  const requestRestore = (bookIds: string[]) => {
+    if (bookIds.length === 0) return;
+    if (bookIds.length > 2000) {
+      setError('Select at most 2,000 items per restore operation.');
+      return;
+    }
+    const idSet = new Set(bookIds);
+    const targetItems = items.filter((item) => idSet.has(item.id));
+    if (targetItems.length === 0) return;
+    setPendingConfirm({ kind: 'restore_books', items: targetItems });
+  };
+
   const handleRestore = async (bookIds: string[]) => {
     if (bookIds.length === 0 || busy) return;
     if (bookIds.length > 2000) {
       setError('Select at most 2,000 items per restore operation.');
+      setPendingConfirm(null);
       return;
     }
     setSubmitting(true);
@@ -665,6 +784,7 @@ export function RecycleBinSection({
     try {
       const job = await api.startRecycleRestore(bookIds);
       onBatchJobStarted?.(job);
+      setPendingConfirm(null);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Failed to restore from Recycle Bin';
       if (singleId) {
@@ -672,6 +792,7 @@ export function RecycleBinSection({
       } else {
         setError(msg);
       }
+      setPendingConfirm(null);
     } finally {
       setSubmitting(false);
     }
@@ -769,6 +890,7 @@ export function RecycleBinSection({
         title="Recycle Bin"
         summary={recycleBinSummary}
         defaultOpen
+        persist={false}
         bodyClassName="space-y-4 p-4"
       >
         {error && (
@@ -960,7 +1082,7 @@ export function RecycleBinSection({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void handleRestore(Array.from(selectedIds))}
+                  onClick={() => requestRestore(Array.from(selectedIds))}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/90 px-3 py-1.5 font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
                 >
                   {busy ? (
@@ -1201,7 +1323,7 @@ export function RecycleBinSection({
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => void handleRestore([item.id])}
+                        onClick={() => requestRestore([item.id])}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
                       >
                         <ArchiveRestore className="h-3.5 w-3.5" />
@@ -1286,7 +1408,13 @@ export function RecycleBinSection({
           confirmState={pendingConfirm}
           busy={busy}
           onClose={() => setPendingConfirm(null)}
-          onConfirm={() => void handleConfirmDelete()}
+          onConfirm={() => {
+            if (pendingConfirm.kind === 'restore_books') {
+              void handleRestore(pendingConfirm.items.map((item) => item.id));
+            } else {
+              void handleConfirmDelete();
+            }
+          }}
         />
       )}
     </>

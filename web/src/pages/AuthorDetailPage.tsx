@@ -21,7 +21,7 @@ import { libraryPaths } from '../lib/library-routes';
 import { canUserDownload } from '../lib/permissions';
 import { isBookFinished } from '../lib/progress';
 import { summarizeSeriesDownloads } from '../lib/series-downloads';
-import { buildAuthorMissingBookItems } from '../lib/series-missing';
+import { buildAuthorMissingBookItems, isUpcomingRelease } from '../lib/series-missing';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import type { AuthorDetail, BookSummary, SeriesSummary } from '../types/api';
 import { LibraryPage } from './LibraryPage';
@@ -228,7 +228,9 @@ export function AuthorDetailPage({
         return next;
       });
       setShowMissing(true);
-      const upcomingOnCheck = res.items.length - res.missingCount;
+      const upcomingOnCheck = res.items.filter(
+        (item) => !unmonitoredKeys.has(`asin:${item.asin}`) && isUpcomingRelease(item.publishedDate)
+      ).length;
       if (res.missingCount > 0 && upcomingOnCheck > 0) {
         setStatusMsg(
           `Found ${res.missingCount} missing ${res.missingCount === 1 ? 'book' : 'books'} and ${upcomingOnCheck} upcoming ${upcomingOnCheck === 1 ? 'release' : 'releases'} on Audible.`

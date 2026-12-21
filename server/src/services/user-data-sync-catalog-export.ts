@@ -190,6 +190,7 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         updatedAt: r.updatedAt,
         archivedAt: r.archivedAt,
       })),
+      userRatings: [],
     };
   }
 

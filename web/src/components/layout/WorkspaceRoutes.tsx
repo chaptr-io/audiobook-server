@@ -3,6 +3,11 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-do
 const MissingBookDetailPage = lazy(() =>
   import('../../pages/MissingBookDetailPage').then((m) => ({ default: m.MissingBookDetailPage }))
 );
+const MissingSeriesDetailPage = lazy(() =>
+  import('../../pages/MissingSeriesDetailPage').then((m) => ({
+    default: m.MissingSeriesDetailPage,
+  }))
+);
 import type { usePlayerState } from '../../context/PlayerContext';
 import { WEB_APP_VERSION } from '../../lib/app-version';
 import type { ConvertTarget } from '../../lib/convert-route';
@@ -468,6 +473,26 @@ export function WorkspaceRoutes({
         element={
           <MissingBookDetailPage
             mode="audible"
+            activeLibraryId={activeLibraryId}
+            libraries={libraries}
+            onEntityUpdated={onEntityUpdated}
+          />
+        }
+      />
+      <Route
+        path="/missing-series/:seriesName"
+        element={
+          <MissingSeriesDetailPage
+            activeLibraryId={activeLibraryId}
+            libraries={libraries}
+            onEntityUpdated={onEntityUpdated}
+          />
+        }
+      />
+      <Route
+        path="/library/:libraryId/missing-series/:seriesName"
+        element={
+          <MissingSeriesDetailPage
             activeLibraryId={activeLibraryId}
             libraries={libraries}
             onEntityUpdated={onEntityUpdated}

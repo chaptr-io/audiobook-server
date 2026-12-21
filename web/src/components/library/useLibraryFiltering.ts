@@ -13,14 +13,19 @@ import {
   hasAnyPersistedLibraryFilters,
   hasExplicitLibraryFilterParams,
   isLibraryFilterQueryKey,
+  isValidLibraryMyRatingFilter,
   isValidLibraryRatingFilter,
   isValidLibraryStatusFilter,
+  LIBRARY_MY_RATING_LABELS,
+  LIBRARY_MY_RATING_ORDER,
   LIBRARY_RATING_LABELS,
   LIBRARY_RATING_ORDER,
+  type LibraryMyRatingFilter,
   type LibraryRatingFilter,
   type LibraryStatusFilter,
   loadPersistedLibraryFilters,
   matchesBookCodecFilter,
+  matchesBookMyRatingFilter,
   matchesBookRatingFilter,
   normalizeLibraryCodecKey,
   parseLibraryCodecFilterParam,
@@ -369,6 +374,10 @@ export function useLibraryFiltering({
   const selectedRating: LibraryRatingFilter = isValidLibraryRatingFilter(ratingParam)
     ? ratingParam
     : '';
+  const myRatingParam = effectiveSearchParams.get('myRating');
+  const selectedMyRating: LibraryMyRatingFilter = isValidLibraryMyRatingFilter(myRatingParam)
+    ? myRatingParam
+    : '';
   const selectedAuthor = hideAuthorFilter ? '' : (effectiveSearchParams.get('author') ?? '');
   const selectedTag = effectiveSearchParams.get('tag') ?? '';
   const selectedGenre = effectiveSearchParams.get('genre') ?? '';
@@ -561,6 +570,7 @@ export function useLibraryFiltering({
   const {
     typeOptions,
     ratingOptions,
+    myRatingOptions,
     authorOptions,
     authorIdByName,
     genreOptions,
@@ -588,6 +598,16 @@ export function useLibraryFiltering({
       '3_plus': 0,
       below_3: 0,
       unrated: 0,
+    };
+    const myRatingCounts: Record<Exclude<LibraryMyRatingFilter, ''>, number> = {
+      rated: 0,
+      unrated: 0,
+      has_review: 0,
+      '5': 0,
+      '4_plus': 0,
+      '3_plus': 0,
+      '2_plus': 0,
+      '1_plus': 0,
     };
     let matchedCount = 0;
     let unmatchedCount = 0;
@@ -688,6 +708,9 @@ export function useLibraryFiltering({
       for (const bucket of LIBRARY_RATING_ORDER) {
         if (matchesBookRatingFilter(b, bucket)) ratingCounts[bucket]++;
       }
+      for (const bucket of LIBRARY_MY_RATING_ORDER) {
+        if (matchesBookMyRatingFilter(b, bucket)) myRatingCounts[bucket]++;
+      }
     }
 
     if (showMissingInLibrary) {
@@ -756,6 +779,11 @@ export function useLibraryFiltering({
         value,
         label: LIBRARY_RATING_LABELS[value],
         count: ratingCounts[value],
+      })),
+      myRatingOptions: LIBRARY_MY_RATING_ORDER.map((value) => ({
+        value,
+        label: LIBRARY_MY_RATING_LABELS[value],
+        count: myRatingCounts[value],
       })),
       authorOptions: toSortedList(authorMap),
       authorIdByName: authorIds,
@@ -955,6 +983,9 @@ export function useLibraryFiltering({
       if (selectedRating && !matchesBookRatingFilter(b, selectedRating)) {
         return false;
       }
+      if (selectedMyRating && !matchesBookMyRatingFilter(b, selectedMyRating)) {
+        return false;
+      }
       if (targetAuthor) {
         const matchesRel = b.authors.some((a) => a.name.trim().toLowerCase() === targetAuthor);
         const matchesLegacy = (b.author ?? '').trim().toLowerCase() === targetAuthor;
@@ -1007,6 +1038,7 @@ export function useLibraryFiltering({
     selectedMatch,
     selectedNarrator,
     selectedOrganization,
+    selectedMyRating,
     selectedRating,
     selectedTag,
     selectedType,
@@ -1206,6 +1238,7 @@ export function useLibraryFiltering({
   const hasSecondaryFilters = Boolean(
     selectedType !== 'all' ||
     selectedRating ||
+    selectedMyRating ||
     selectedAuthor ||
     selectedGenre ||
     selectedTag ||
@@ -1249,6 +1282,7 @@ export function useLibraryFiltering({
     // URL-synced filters & sort
     selectedType,
     selectedRating,
+    selectedMyRating,
     selectedAuthor,
     selectedAuthorId,
     selectedTag,
@@ -1276,6 +1310,7 @@ export function useLibraryFiltering({
     seriesIssueSets,
     typeOptions,
     ratingOptions,
+    myRatingOptions,
     authorOptions,
     genreOptions,
     tagOptions,

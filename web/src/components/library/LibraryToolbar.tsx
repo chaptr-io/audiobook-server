@@ -19,7 +19,11 @@ import { readStoredAudibleRegion } from '../../lib/external-links';
 import { formatBytes, formatDuration } from '../../lib/format';
 import { formatLibraryHeaderCount, type LibraryDisplayEntry } from '../../lib/library-display';
 import { formatAudioCodecLabel } from '../../lib/series-metadata';
-import type { LibraryStatusFilter } from '../../lib/library-filters';
+import {
+  LIBRARY_MY_RATING_LABELS,
+  type LibraryMyRatingFilter,
+  type LibraryStatusFilter,
+} from '../../lib/library-filters';
 import type { libraryPaths } from '../../lib/library-routes';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import type { LibrarySort, SortDirection } from '../../lib/sort';
@@ -125,6 +129,7 @@ interface LibraryToolbarProps {
   hasSecondaryFilters: boolean;
   selectedType: LibraryTypeFilter;
   selectedRating: LibraryRatingFilter;
+  selectedMyRating: LibraryMyRatingFilter;
   selectedAuthor: string;
   selectedAuthorId: string | null;
   selectedGenre: string;
@@ -139,6 +144,11 @@ interface LibraryToolbarProps {
   statusPills: Array<{ key: LibraryStatusFilter; label: string; count: number }>;
   typeOptions: Array<{ value: Exclude<LibraryTypeFilter, 'all'>; label: string; count: number }>;
   ratingOptions: Array<{ value: Exclude<LibraryRatingFilter, ''>; label: string; count: number }>;
+  myRatingOptions: Array<{
+    value: Exclude<LibraryMyRatingFilter, ''>;
+    label: string;
+    count: number;
+  }>;
   authorOptions: FilterOptionCount[];
   genreOptions: FilterOptionCount[];
   tagOptions: FilterOptionCount[];
@@ -211,6 +221,7 @@ export function LibraryToolbar({
   hasSecondaryFilters,
   selectedType,
   selectedRating,
+  selectedMyRating,
   selectedAuthor,
   selectedAuthorId,
   selectedGenre,
@@ -225,6 +236,7 @@ export function LibraryToolbar({
   statusPills,
   typeOptions,
   ratingOptions,
+  myRatingOptions,
   authorOptions,
   genreOptions,
   tagOptions,
@@ -361,6 +373,10 @@ export function LibraryToolbar({
     (v: string | null) => onUpdateQueryParam('rating', v),
     [onUpdateQueryParam]
   );
+  const handleSelectMyRating = useCallback(
+    (v: string | null) => onUpdateQueryParam('myRating', v),
+    [onUpdateQueryParam]
+  );
   const handleClearAllFilters = useCallback(() => {
     onClearSecondaryFilters();
     if (statusFilter !== 'all') onUpdateQueryParam('filter', 'all');
@@ -458,6 +474,11 @@ export function LibraryToolbar({
               }
               selectedRating={selectedRating}
               onSelectRating={handleSelectRating}
+              myRatingOptions={
+                !isShowingMissingBooks && totalBookCount > 0 ? myRatingOptions : undefined
+              }
+              selectedMyRating={selectedMyRating}
+              onSelectMyRating={handleSelectMyRating}
               onClearAll={handleClearAllFilters}
             />
 
@@ -555,15 +576,15 @@ export function LibraryToolbar({
                               {authorMissingActions.checking
                                 ? 'Checking Audible…'
                                 : authorMissingActions.checkedAt
-                                  ? 'Refresh Missing Books'
-                                  : 'Check Audible for Missing'}
+                                  ? 'Refresh Missing & Upcoming'
+                                  : 'Check for Missing & Upcoming'}
                             </span>
                             <span className="block truncate text-[11px] text-stone-400">
                               {!isOnline
                                 ? 'Reconnect to check Audible'
                                 : authorMissingActions.checkedAt
                                   ? `Last checked ${new Date(authorMissingActions.checkedAt).toLocaleDateString()}`
-                                  : 'Find missing series & standalone books'}
+                                  : 'Find missing & upcoming books'}
                             </span>
                           </span>
                         </button>
@@ -593,11 +614,15 @@ export function LibraryToolbar({
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
                                 {(() => {
-                                  const total =
-                                    authorMissingActions.missingCount +
-                                    (authorMissingActions.upcomingCount ?? 0);
+                                  const missing = authorMissingActions.missingCount;
+                                  const upcoming = authorMissingActions.upcomingCount ?? 0;
+                                  const total = missing + upcoming;
                                   const label =
-                                    authorMissingActions.missingCount > 0 ? 'Missing' : 'Upcoming';
+                                    missing > 0 && upcoming > 0
+                                      ? 'Missing & Upcoming'
+                                      : missing > 0
+                                        ? 'Missing'
+                                        : 'Upcoming';
                                   return authorMissingActions.showMissing
                                     ? `Hide ${label} (${total})`
                                     : `Show ${label} (${total})`;
@@ -883,6 +908,16 @@ export function LibraryToolbar({
               className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25"
             >
               Rating: {LIBRARY_RATING_LABELS[selectedRating]}
+              <X className="h-3 w-3" />
+            </button>
+          )}
+          {selectedMyRating && (
+            <button
+              type="button"
+              onClick={() => onUpdateQueryParam('myRating', null)}
+              className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25"
+            >
+              My Rating: {LIBRARY_MY_RATING_LABELS[selectedMyRating]}
               <X className="h-3 w-3" />
             </button>
           )}

@@ -38,6 +38,10 @@ describe('Missing Books Detail API', () => {
               subtitle: 'A Court of Thorns and Roses, Book 2',
               authors: [{ name: 'Sarah J. Maas' }],
               narrators: [{ name: 'Jennifer Ikeda' }],
+              series: [
+                { title: 'Maasverse', sequence: '2' },
+                { title: 'A Court of Thorns and Roses', sequence: '2' },
+              ],
               publisher_summary:
                 '<p>Feyre has undergone more trials than one human woman can carry.</p>',
               publisher_name: 'Recorded Books',
@@ -169,6 +173,12 @@ describe('Missing Books Detail API', () => {
     expect(body.publisher).toBe('Recorded Books');
     expect(body.authors).toEqual([{ id: authorId, name: 'Sarah J. Maas' }]);
     expect(body.series[0]).toMatchObject({ id: seriesId, name: 'Maasverse', sequence: '2' });
+    expect(body.series[1]).toMatchObject({
+      id: null,
+      name: 'A Court of Thorns and Roses',
+      sequence: '2',
+      libraryId: null,
+    });
     expect(body.libraries).toEqual([{ id: libId, name: 'scifi' }]);
     expect(body.origin).toBe('series');
     expect(body.isUnmonitored).toBe(false);

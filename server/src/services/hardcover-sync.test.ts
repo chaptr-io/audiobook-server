@@ -511,4 +511,296 @@ describe('Wave 4 Hardcover sync service & route hardening', () => {
       ctx.deps.hardcoverSync!.syncBook = origSync;
     }
   });
+
+  test('adopts auto-created read on first sync instead of inserting a duplicate', async () => {
+    ctx = createTestContext();
+    const { userId, bookId, headers } = await seedUserAndBook({
+      durationSec: 1000,
+      positionSec: 300,
+      isFinished: false,
+    });
+
+    let insertedUserBook = false;
+    const ops: Array<{ op: string; variables: Record<string, unknown> }> = [];
+
+    ctx.deps.fetchFn = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        query: string;
+        variables?: Record<string, unknown>;
+      };
+      if (body.query.includes('HardcoverMe')) {
+        return Response.json({ data: { me: [{ id: 1, username: 'alice' }] } });
+      }
+      if (body.query.includes('GetUserBook')) {
+        ops.push({ op: 'getUserBook', variables: body.variables ?? {} });
+        if (!insertedUserBook) {
+          return Response.json({ data: { me: [{ user_books: [] }] } });
+        }
+        // Simulate Hardcover auto-creating a read when insert_user_book ran
+        return Response.json({
+          data: {
+            me: [
+              {
+                user_books: [
+                  {
+                    id: 700,
+                    status_id: 2,
+                    edition_id: 202,
+                    rating: null,
+                    user_book_reads: [
+                      {
+                        id: 850,
+                        edition_id: 202,
+                        progress_seconds: null,
+                        progress_pages: null,
+                        started_at: '2026-12-19',
+                        finished_at: null,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      }
+      if (body.query.includes('InsertUserBook(')) {
+        insertedUserBook = true;
+        ops.push({ op: 'insertUserBook', variables: body.variables ?? {} });
+        return Response.json({ data: { insert_user_book: { id: 700, error: null } } });
+      }
+      if (body.query.includes('UpdateUserBookRead')) {
+        ops.push({ op: 'updateUserBookRead', variables: body.variables ?? {} });
+        return Response.json({ data: { update_user_book_read: { id: 850, error: null } } });
+      }
+      if (body.query.includes('InsertUserBookRead')) {
+        ops.push({ op: 'insertUserBookRead', variables: body.variables ?? {} });
+        return Response.json({ data: { insert_user_book_read: { id: 999, error: null } } });
+      }
+      return Response.json({ data: {} });
+    };
+
+    await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ token: 'hc_tok_1', enabled: true, autoSync: false }),
+    });
+
+    ctx.deps.db
+      .insert(userHardcoverBooks)
+      .values({
+        id: 'hc-map-auto-read',
+        userId,
+        bookId,
+        hardcoverBookId: 101,
+        hardcoverEditionId: 202,
+        editionAudioSeconds: 1000,
+        matchMethod: 'manual',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+      .run();
+
+    const res = await ctx.deps.hardcoverSync!.syncBook(userId, bookId, { force: true });
+    expect(res.status).toBe('succeeded');
+    expect(ops.map((o) => o.op)).toEqual([
+      'getUserBook',
+      'insertUserBook',
+      'getUserBook',
+      'updateUserBookRead',
+    ]);
+    const updateRead = ops.find((o) => o.op === 'updateUserBookRead');
+    expect(updateRead?.variables.id).toBe(850);
+    expect((updateRead?.variables.object as Record<string, unknown>)?.started_at).toMatch(
+      /^\d{4}-\d{2}-\d{2}$/
+    );
+  });
+
+  test('updates existing read before transitioning user_book status to READ when finishing', async () => {
+    ctx = createTestContext();
+    const { userId, bookId, headers } = await seedUserAndBook({
+      durationSec: 1000,
+      positionSec: 1000,
+      isFinished: true,
+    });
+
+    const ops: string[] = [];
+
+    ctx.deps.fetchFn = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { query: string };
+      if (body.query.includes('HardcoverMe')) {
+        return Response.json({ data: { me: [{ id: 1, username: 'alice' }] } });
+      }
+      if (body.query.includes('GetUserBook')) {
+        return Response.json({
+          data: {
+            me: [
+              {
+                user_books: [
+                  {
+                    id: 700,
+                    status_id: 2,
+                    edition_id: 202,
+                    rating: null,
+                    user_book_reads: [
+                      {
+                        id: 801,
+                        edition_id: 202,
+                        progress_seconds: 500,
+                        progress_pages: null,
+                        started_at: '2026-12-06',
+                        finished_at: null,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      }
+      if (body.query.includes('UpdateUserBookRead')) {
+        ops.push('updateUserBookRead');
+        return Response.json({ data: { update_user_book_read: { id: 801, error: null } } });
+      }
+      if (body.query.includes('UpdateUserBook(')) {
+        ops.push('updateUserBook');
+        return Response.json({ data: { update_user_book: { id: 700, error: null } } });
+      }
+      return Response.json({ data: {} });
+    };
+
+    await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ token: 'hc_tok_1', enabled: true, autoSync: false }),
+    });
+
+    ctx.deps.db
+      .insert(userHardcoverBooks)
+      .values({
+        id: 'hc-map-finish-order',
+        userId,
+        bookId,
+        hardcoverBookId: 101,
+        hardcoverEditionId: 202,
+        editionAudioSeconds: 1000,
+        hardcoverUserBookId: 700,
+        hardcoverReadId: 801,
+        matchMethod: 'manual',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+      .run();
+
+    const res = await ctx.deps.hardcoverSync!.syncBook(userId, bookId, { force: true });
+    expect(res.status).toBe('succeeded');
+    expect(ops).toEqual(['updateUserBookRead', 'updateUserBook']);
+  });
+
+  test('treats restarting a server-finished book >24h later as a new re-read, and within 24h as undoing the finish', async () => {
+    ctx = createTestContext();
+    const { userId, bookId, headers } = await seedUserAndBook({
+      durationSec: 1000,
+      positionSec: 150,
+      isFinished: false,
+    });
+
+    const ops: Array<{ op: string; variables: Record<string, unknown> }> = [];
+    ctx.deps.fetchFn = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        query: string;
+        variables?: Record<string, unknown>;
+      };
+      if (body.query.includes('HardcoverMe')) {
+        return Response.json({ data: { me: [{ id: 1, username: 'alice' }] } });
+      }
+      if (body.query.includes('GetUserBook')) {
+        return Response.json({
+          data: {
+            me: [
+              {
+                user_books: [
+                  {
+                    id: 700,
+                    status_id: 3,
+                    edition_id: 202,
+                    rating: null,
+                    user_book_reads: [
+                      {
+                        id: 801,
+                        edition_id: 202,
+                        progress_seconds: 1000,
+                        progress_pages: null,
+                        started_at: '2026-12-01',
+                        finished_at: '2026-12-05',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      }
+      if (body.query.includes('UpdateUserBook(')) {
+        ops.push({ op: 'updateUserBook', variables: body.variables ?? {} });
+        return Response.json({ data: { update_user_book: { id: 700, error: null } } });
+      }
+      if (body.query.includes('UpdateUserBookRead')) {
+        ops.push({ op: 'updateUserBookRead', variables: body.variables ?? {} });
+        return Response.json({ data: { update_user_book_read: { id: 801, error: null } } });
+      }
+      if (body.query.includes('InsertUserBookRead')) {
+        ops.push({ op: 'insertUserBookRead', variables: body.variables ?? {} });
+        return Response.json({ data: { insert_user_book_read: { id: 902, error: null } } });
+      }
+      return Response.json({ data: {} });
+    };
+
+    await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ token: 'hc_tok_1', enabled: true, autoSync: false }),
+    });
+
+    // 1. Finished 2 hours ago -> undoes finish (updates existing read 801)
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    ctx.deps.db
+      .insert(userHardcoverBooks)
+      .values({
+        id: 'hc-map-reread-24h',
+        userId,
+        bookId,
+        hardcoverBookId: 101,
+        hardcoverEditionId: 202,
+        editionAudioSeconds: 1000,
+        hardcoverUserBookId: 700,
+        hardcoverReadId: 801,
+        lastSyncedFinished: true,
+        lastSyncedAt: twoHoursAgo,
+        matchMethod: 'manual',
+        createdAt: twoHoursAgo,
+        updatedAt: twoHoursAgo,
+      })
+      .run();
+
+    const undoRes = await ctx.deps.hardcoverSync!.syncBook(userId, bookId, { force: true });
+    expect(undoRes.status).toBe('succeeded');
+    expect(ops.map((o) => o.op)).toEqual(['updateUserBookRead', 'updateUserBook']);
+    expect(ops[0]?.variables.id).toBe(801);
+
+    // 2. Finished 48 hours ago -> creates a new re-read (insertUserBookRead, does not overwrite 801)
+    ops.length = 0;
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    ctx.deps.db
+      .update(userHardcoverBooks)
+      .set({ lastSyncedFinished: true, lastSyncedAt: twoDaysAgo })
+      .where(eq(userHardcoverBooks.id, 'hc-map-reread-24h'))
+      .run();
+
+    const rereadRes = await ctx.deps.hardcoverSync!.syncBook(userId, bookId, { force: true });
+    expect(rereadRes.status).toBe('succeeded');
+    expect(ops.map((o) => o.op)).toEqual(['updateUserBook', 'insertUserBookRead']);
+  });
 });

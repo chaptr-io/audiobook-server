@@ -1,4 +1,13 @@
-import { AlertTriangle, ArrowLeft, ChevronDown, Loader2, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ChevronDown,
+  Database,
+  History,
+  Loader2,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   type FormEvent,
   lazy,
@@ -23,6 +32,7 @@ import { BookHeroSection } from '../components/book-detail/BookHeroSection';
 import { BookLibraryFilesAccordion } from '../components/book-detail/BookLibraryFilesAccordion';
 import { BookMetadataEditor } from '../components/book-detail/BookMetadataEditor';
 import { BookMetadataGrid } from '../components/book-detail/BookMetadataGrid';
+import { BookUserReviewSection } from '../components/book-detail/BookUserReviewSection';
 import { BookVersionsSection } from '../components/book-detail/BookVersionsSection';
 import { TrackedBookDetailView } from '../components/book-detail/TrackedBookDetailView';
 import { useBookDetailFiles } from '../components/book-detail/useBookDetailFiles';
@@ -30,7 +40,7 @@ import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
 import { BookManageMenu } from '../components/library/BookManageMenu';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
-import { ExpandableRichText } from '../components/ui/RichText';
+import { BookDescriptionAccordion } from '../components/book-detail/BookDescriptionAccordion';
 import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
@@ -1104,41 +1114,54 @@ export function BookDetailPage({
         />
       )}
 
-      {/* Full Description with smooth collapse for long blurbs */}
-      {displayBook.description ? (
-        <section className="border-t border-stone-800/80 pt-5">
-          <div className="max-w-4xl">
-            <ExpandableRichText
-              content={displayBook.description}
-              collapsedLines={5}
-              resetKey={displayBook.id}
-            />
-          </div>
-        </section>
-      ) : !hasFullDetail && displayBook.hasDescription ? (
-        <section aria-hidden="true" className="border-t border-stone-800/80 pt-5">
-          <div className="max-w-4xl space-y-2.5">
-            <div className="h-4 w-full animate-pulse rounded bg-stone-800/60" />
-            <div className="h-4 w-[96%] animate-pulse rounded bg-stone-800/60" />
-            <div className="h-4 w-[92%] animate-pulse rounded bg-stone-800/60" />
-            <div className="h-4 w-[88%] animate-pulse rounded bg-stone-800/60" />
-            <div className="h-4 w-2/3 animate-pulse rounded bg-stone-800/60" />
-          </div>
-        </section>
-      ) : null}
-
-      {/* Spoiler-Free External AI Links */}
-      <BookExternalAiSection
-        bookId={displayBook.id}
-        bookTitle={displayBook.title}
-        bookAuthor={displayBook.author}
-        seriesName={displayBook.series}
-        seriesIndex={displayBook.seriesIndex}
-        hasSeries={Boolean(displayBook.series)}
-      />
-
-      {/* Collapsible Accordions: Metadata (admin), Chapters, Audio Tracks, Library Files */}
+      {/* Collapsible Accordions: Description, My Rating & Review, Spoiler-Free AI Info, Metadata (admin), Chapters, Audio Tracks, Library Files */}
       <section className="space-y-3">
+        <BookDescriptionAccordion
+          description={displayBook.description}
+          hasDescription={displayBook.hasDescription}
+          hasFullDetail={hasFullDetail}
+        />
+
+        <BookUserReviewSection
+          bookId={displayBook.id}
+          initialRating={displayBook.userRating ?? null}
+          initialReview={displayBook.userReview ?? null}
+          updatedAt={displayBook.userRatingUpdatedAt ?? null}
+          hardcoverLinked={Boolean(detail?.hardcover?.enabled && detail?.hardcover?.mapping)}
+          hardcoverSyncReviews={Boolean(
+            detail?.hardcover?.enabled &&
+            detail?.hardcover?.syncReviews &&
+            detail?.hardcover?.mapping
+          )}
+          onUpdated={({ rating, review, updatedAt }) => {
+            setDetail((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    userRating: rating,
+                    userReview: review,
+                    userRatingUpdatedAt: updatedAt,
+                  }
+                : prev
+            );
+            onBookUpdated({
+              ...displayBook,
+              userRating: rating,
+              userReview: review,
+              userRatingUpdatedAt: updatedAt,
+            });
+          }}
+        />
+
+        <BookExternalAiSection
+          bookId={displayBook.id}
+          bookTitle={displayBook.title}
+          bookAuthor={displayBook.author}
+          seriesName={displayBook.series}
+          seriesIndex={displayBook.seriesIndex}
+          hasSeries={Boolean(displayBook.series)}
+        />
+
         {isAdmin &&
           (metadataInspectorMounted ? (
             detail ? (
@@ -1146,6 +1169,7 @@ export function BookDetailPage({
                 fallback={
                   <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
                     <div className="flex items-center gap-2.5">
+                      <Database className="h-4 w-4 shrink-0 text-amber-400" />
                       <span className="font-semibold text-stone-100">Metadata</span>
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
                     </div>
@@ -1183,6 +1207,7 @@ export function BookDetailPage({
             ) : (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
                 <div className="flex items-center gap-2.5">
+                  <Database className="h-4 w-4 shrink-0 text-amber-400" />
                   <span className="font-semibold text-stone-100">Metadata</span>
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
                 </div>
@@ -1197,6 +1222,7 @@ export function BookDetailPage({
                 className="flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3.5 text-left transition hover:bg-stone-800/40"
               >
                 <div className="flex items-center gap-2.5">
+                  <Database className="h-4 w-4 shrink-0 text-amber-400" />
                   <span className="text-sm font-semibold text-stone-100">Metadata</span>
                   <span className="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-stone-300">
                     3 sources
@@ -1377,6 +1403,7 @@ export function BookDetailPage({
                 fallback={
                   <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
                     <div className="flex items-center gap-2.5">
+                      <History className="h-4 w-4 shrink-0 text-amber-400" />
                       <span className="font-semibold text-stone-100">Change History</span>
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
                     </div>
@@ -1398,6 +1425,7 @@ export function BookDetailPage({
             ) : (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
                 <div className="flex items-center gap-2.5">
+                  <History className="h-4 w-4 shrink-0 text-amber-400" />
                   <span className="font-semibold text-stone-100">Change History</span>
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
                 </div>
@@ -1411,7 +1439,10 @@ export function BookDetailPage({
                 onClick={() => setHistoryAccordionMounted(true)}
                 className="flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3.5 text-left transition hover:bg-stone-800/40"
               >
-                <span className="text-sm font-semibold text-stone-100">Change History</span>
+                <div className="flex items-center gap-2.5">
+                  <History className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span className="text-sm font-semibold text-stone-100">Change History</span>
+                </div>
                 <ChevronDown className="h-4 w-4 text-stone-400" />
               </button>
             </div>

@@ -444,4 +444,131 @@ describe('HardcoverClient', () => {
       progress_pages: null,
     });
   });
+
+  it('parses review_raw in getUserBook and sends review_raw in upsertUserBook', async () => {
+    let sentVars: Record<string, unknown> | undefined;
+    const client = new HardcoverClient({
+      token: 'hc_test_token',
+      minRequestIntervalMs: 0,
+      fetchFn: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          query?: string;
+          variables?: Record<string, unknown>;
+        };
+        if (body.query?.includes('GetUserBook')) {
+          return Response.json({
+            data: {
+              me: [
+                {
+                  user_books: [
+                    {
+                      id: 99,
+                      status_id: 3,
+                      edition_id: 12,
+                      rating: 4.5,
+                      review_raw: '  Loved the narration!  ',
+                      user_book_reads: [],
+                    },
+                  ],
+                },
+              ],
+            },
+          });
+        }
+        sentVars = body.variables;
+        return Response.json({ data: { update_user_book: { id: 99, error: null } } });
+      },
+    });
+
+    const userBook = await client.getUserBook(500);
+    expect(userBook?.rating).toBe(4.5);
+    expect(userBook?.reviewRaw).toBe('Loved the narration!');
+
+    await client.upsertUserBook({
+      existingUserBookId: 99,
+      bookId: 500,
+      rating: 5,
+      reviewRaw: 'Updated review',
+    });
+    expect(sentVars?.object).toEqual({
+      rating: 5,
+      review_raw: 'Updated review',
+    });
+
+    await client.upsertUserBook({
+      existingUserBookId: 99,
+      bookId: 500,
+      reviewRaw: null,
+    });
+    expect(sentVars?.object).toEqual({
+      review_raw: '',
+    });
+  });
+
+  it('searchAuthorBooks finds matching author and parses upcoming books and series metadata', async () => {
+    const client = new HardcoverClient({
+      token: 'hc_test_token',
+      minRequestIntervalMs: 0,
+      fetchFn: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { query?: string };
+        if (body.query?.includes('SearchHardcoverAuthors')) {
+          return Response.json({
+            data: {
+              search: {
+                results: {
+                  hits: [{ document: { id: 77, name: 'Glynn Stewart' } }],
+                },
+              },
+            },
+          });
+        }
+        return Response.json({
+          data: {
+            books: [
+              {
+                id: 9001,
+                title: 'Starship Future',
+                subtitle: 'Book 22',
+                slug: 'starship-future',
+                release_year: 2099,
+                release_date: '2099-11-01',
+                rating: 4.8,
+                ratings_count: 12,
+                cached_contributors: [{ author: { name: 'Glynn Stewart' }, contribution: null }],
+                book_series: [{ position: 22, series: { name: "Starship's Mage" } }],
+                image: { url: 'https://assets.hardcover.app/9001.jpg' },
+                editions: [
+                  {
+                    asin: 'B0HC9001',
+                    audio_seconds: 42000,
+                    edition_format: 'Audiobook',
+                    reading_format: { format: 'Audiobook' },
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      },
+    });
+
+    const books = await client.searchAuthorBooks('Glynn Stewart');
+    expect(books).toEqual([
+      {
+        hardcoverBookId: 9001,
+        asin: 'B0HC9001',
+        title: 'Starship Future',
+        subtitle: 'Book 22',
+        slug: 'starship-future',
+        authors: ['Glynn Stewart'],
+        seriesName: "Starship's Mage",
+        sequence: '22',
+        coverUrl: 'https://assets.hardcover.app/9001.jpg',
+        publishedDate: '2099-11-01',
+        durationSec: 42000,
+        rating: 4.8,
+        ratingCount: 12,
+      },
+    ]);
+  });
 });

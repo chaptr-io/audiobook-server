@@ -17,6 +17,7 @@ import { createBackupRoutes } from './routes/backups';
 import { createBatchRoutes } from './routes/batch';
 import { createBookmarkRoutes } from './routes/bookmarks';
 import { createBookRoutes } from './routes/books';
+import { createUserRatingRoutes } from './routes/user-ratings';
 import { createBrowseRoutes } from './routes/browse';
 import { createChangelogRoutes } from './routes/changelog';
 import { createCollectionRoutes } from './routes/collections';
@@ -244,6 +245,7 @@ export function createApp(deps: AppDependencies) {
   app.route('/api', createProgressRoutes(deps));
   app.route('/api', createPlaybackHistoryRoutes(deps));
   app.route('/api', createBookmarkRoutes(deps));
+  app.route('/api', createUserRatingRoutes(deps));
   app.route('/api/preferences', createPreferenceRoutes(deps));
   app.route('/api/user-data', createUserDataSyncRoutes(deps));
   app.route('/api/hardcover', createHardcoverRoutes(deps));

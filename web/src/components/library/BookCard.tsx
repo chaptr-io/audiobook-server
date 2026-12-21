@@ -282,6 +282,16 @@ export const BookCard = memo(function BookCard({
             />
           </div>
         )}
+        {book.userRating != null && book.userRating > 0 && (
+          <div
+            className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-amber-400"
+            title={`My rating: ${book.userRating.toFixed(1)} / 5`}
+          >
+            <span>★</span>
+            <span className="tabular-nums">{book.userRating.toFixed(1)}</span>
+            <span className="text-muted-foreground/80">Mine</span>
+          </div>
+        )}
       </Link>
     </div>
   );

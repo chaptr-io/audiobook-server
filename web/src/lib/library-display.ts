@@ -42,6 +42,7 @@ export const LIBRARY_SORT_OPTIONS: Array<SortDropdownOption<LibrarySort>> = [
   { value: 'author_last_first', label: 'Author (Last, First)', defaultDirection: 'asc' },
   { value: 'series_books', label: 'Books in Series', defaultDirection: 'desc' },
   { value: 'rating', label: 'Rating', defaultDirection: 'desc' },
+  { value: 'my_rating', label: 'My Rating', defaultDirection: 'desc' },
   { value: 'published', label: 'Publish Year', defaultDirection: 'desc' },
   { value: 'size', label: 'Size', defaultDirection: 'desc' },
   { value: 'duration', label: 'Length', defaultDirection: 'desc' },

@@ -22,6 +22,7 @@ export const USER_DATA_SYNC_CATEGORIES = [
   'playbackHistory',
   'collections',
   'notes',
+  'userRatings',
   'archivedUserData',
   'hardcoverMappings',
   'missingAndUpcoming',
@@ -202,9 +203,34 @@ export const PortableArchivedBookmarkSchema = z.object({
 });
 export type PortableArchivedBookmark = z.infer<typeof PortableArchivedBookmarkSchema>;
 
+export const PortableArchivedUserRatingSchema = z.object({
+  asin: z.string().nullable().optional().default(null),
+  isbn: z.string().nullable().optional().default(null),
+  normalizedTitle: z.string().min(1),
+  normalizedAuthor: z.string().nullable().optional().default(null),
+  relativePath: z.string(),
+  durationSec: z.number().finite().min(0).default(0),
+  rating: z.number().finite().min(0.5).max(5).nullable().optional().default(null),
+  review: z.string().nullable().optional().default(null),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+  archivedAt: z.string().min(1),
+});
+export type PortableArchivedUserRating = z.infer<typeof PortableArchivedUserRatingSchema>;
+
+export const PortableUserRatingSchema = z.object({
+  bookKey: z.string().min(1),
+  rating: z.number().finite().min(0.5).max(5).nullable().optional().default(null),
+  review: z.string().nullable().optional().default(null),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+});
+export type PortableUserRating = z.infer<typeof PortableUserRatingSchema>;
+
 export const PortableArchivedUserDataSchema = z.object({
   progress: z.array(PortableArchivedProgressSchema).default([]),
   bookmarks: z.array(PortableArchivedBookmarkSchema).default([]),
+  userRatings: z.array(PortableArchivedUserRatingSchema).optional().default([]),
 });
 export type PortableArchivedUserData = z.infer<typeof PortableArchivedUserDataSchema>;
 
@@ -474,6 +500,7 @@ export const UserDataExportV1Schema = z.object({
   playbackHistory: z.array(PortablePlaybackHistorySchema).optional(),
   collections: z.array(PortableCollectionSchema).optional(),
   notes: PortableNotesSchema.nullable().optional(),
+  userRatings: z.array(PortableUserRatingSchema).optional(),
   archivedUserData: PortableArchivedUserDataSchema.optional(),
   hardcoverMappings: PortableHardcoverMappingsSchema.optional(),
   missingAndUpcoming: PortableMissingAndUpcomingSchema.optional(),

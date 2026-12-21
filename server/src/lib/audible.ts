@@ -82,6 +82,7 @@ export {
   inferPreferredLanguage,
   isBoxSetOrComboBook,
   isReleasedAudibleBook,
+  mergeHardcoverAuthorBooks,
   normalizeAudibleLanguage,
   normalizeSeriesMatchKey,
   parseSequenceSortValue,

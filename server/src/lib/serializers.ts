@@ -68,7 +68,11 @@ export function serializeBookSummary(
   rel?: BookRelationsDTO,
   isOrganized?: boolean | null,
   fileMetadataStatus?: FileMetadataSyncStatus,
-  options?: { omitDescription?: boolean; trackOffsetSec?: number }
+  options?: {
+    omitDescription?: boolean;
+    trackOffsetSec?: number;
+    userRating?: { rating: number | null; review: string | null; updatedAt: string } | null;
+  }
 ) {
   const hasCover = b.coverPath !== null;
   const resolvedFileMeta = fileMetadataStatus ?? evaluateBookFileMetadataStatus(b, rel);
@@ -141,6 +145,15 @@ export function serializeBookSummary(
     createdAt: b.createdAt,
     updatedAt: b.updatedAt,
     progress: serializeProgress(userProgress, options?.trackOffsetSec ?? 0),
+    userRating:
+      typeof options?.userRating?.rating === 'number' &&
+      Number.isFinite(options.userRating.rating) &&
+      options.userRating.rating > 0 &&
+      options.userRating.rating <= 5
+        ? options.userRating.rating
+        : null,
+    userReview: options?.userRating?.review ?? null,
+    userRatingUpdatedAt: options?.userRating?.updatedAt ?? null,
   };
 }
 

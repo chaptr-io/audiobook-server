@@ -4,6 +4,7 @@ export interface HardcoverSettings {
   hardcoverUsername: string | null;
   enabled: boolean;
   autoSync: boolean;
+  syncReviews: boolean;
   minProgressPercent: number;
   minMatchConfidence: number;
   lastSyncedAt: string | null;
@@ -17,6 +18,7 @@ export interface UpdateHardcoverSettingsInput {
   clearToken?: boolean;
   enabled?: boolean;
   autoSync?: boolean;
+  syncReviews?: boolean;
   minProgressPercent?: number;
   minMatchConfidence?: number;
 }
@@ -70,6 +72,7 @@ export interface HardcoverBookMapping {
 
 export interface BookHardcoverStatusResponse {
   enabled: boolean;
+  syncReviews?: boolean;
   minProgressPercent?: number;
   mapping: HardcoverBookMapping | null;
 }

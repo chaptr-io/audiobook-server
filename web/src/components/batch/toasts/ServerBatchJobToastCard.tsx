@@ -162,6 +162,7 @@ const BatchJobResultRow = memo(function BatchJobResultRow({
       href={itemHref}
       linkLabel={linkLabel}
       onNavigate={onNavigate}
+      directNavigate
       isExpanded={isExpanded}
       onToggle={handleToggle}
       onHeightChange={onHeightChange ? handleHeightChange : undefined}

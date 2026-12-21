@@ -659,6 +659,20 @@
       "when": 1798868000000,
       "tag": "0094_auto_play_next_in_series",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "6",
+      "when": 1798954400000,
+      "tag": "0095_user_book_ratings",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "6",
+      "when": 1799040800000,
+      "tag": "0096_hardcover_review_sync",
+      "breakpoints": true
     }
   ]
 }

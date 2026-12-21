@@ -214,10 +214,22 @@ function isNonRetryableAuthPath(path: string): boolean {
   return NON_RETRYABLE_AUTH_PATHS.has(pathname) || pathname.startsWith('/api/auth/saved-accounts/');
 }
 
-export async function apiRequest<T>(
+const inFlightGetRequests = new Map<string, Promise<unknown>>();
+
+function canDedupeGetRequest(init: RequestInit): boolean {
+  return (
+    isIdempotentGet(init) &&
+    !init.signal &&
+    init.cache !== 'no-store' &&
+    !init.headers &&
+    !init.body
+  );
+}
+
+async function executeApiRequest<T>(
   path: string,
-  init: RequestInit = {},
-  options: { retryAuth?: boolean; timeoutMs?: number } = {}
+  init: RequestInit,
+  options: { retryAuth?: boolean; timeoutMs?: number }
 ): Promise<T> {
   const retryAuth = options.retryAuth ?? true;
   const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
@@ -258,4 +270,25 @@ export async function apiRequest<T>(
   }
 
   return (await res.json()) as T;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  options: { retryAuth?: boolean; timeoutMs?: number } = {}
+): Promise<T> {
+  if (!canDedupeGetRequest(init)) {
+    return executeApiRequest<T>(path, init, options);
+  }
+  const existing = inFlightGetRequests.get(path);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+  const promise = executeApiRequest<T>(path, init, options).finally(() => {
+    if (inFlightGetRequests.get(path) === promise) {
+      inFlightGetRequests.delete(path);
+    }
+  });
+  inFlightGetRequests.set(path, promise);
+  return promise;
 }

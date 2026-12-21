@@ -2,6 +2,7 @@ import type {
   AudibleAuthorMissingBook,
   AudibleMissingBook,
   MissingBookDetail,
+  MissingSeriesDetail,
   AudibleRegion,
   AudnexusAuthorMatch,
   AuthorAudibleMissingResponse,
@@ -360,6 +361,22 @@ export const browseApi = {
       `/api/missing-books/gap/${encodeURIComponent(seriesId)}/${encodeURIComponent(sequence)}`,
       signal ? { signal } : {}
     ),
+  getMissingSeriesDetail: (
+    name: string,
+    options?: {
+      author?: string | null;
+      region?: AudibleRegion;
+      signal?: AbortSignal;
+    }
+  ) => {
+    const qs = new URLSearchParams({ name });
+    if (options?.author) qs.set('author', options.author);
+    if (options?.region) qs.set('region', options.region);
+    return apiRequest<MissingSeriesDetail>(
+      `/api/missing-series/detail?${qs.toString()}`,
+      options?.signal ? { signal: options.signal } : {}
+    );
+  },
 
   listTrackedBooks: (libraryId?: string, signal?: AbortSignal) => {
     const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';

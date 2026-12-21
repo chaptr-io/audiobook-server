@@ -605,29 +605,7 @@ export async function searchAudibleAuthorBooks(params: {
   const seenAsins = new Set<string>();
   const matched: AudibleAuthorBookItem[] = [];
 
-  for (let page = 0; page < maxPages; page++) {
-    if (params.signal?.aborted) {
-      throw createAbortError('Audible author search cancelled');
-    }
-    const qs = new URLSearchParams({
-      num_results: '50',
-      page: String(page),
-      products_sort_by: 'Relevance',
-      response_groups: 'contributors,media,product_attrs,series,rating',
-      image_sizes: '500',
-      author: authorName,
-    });
-    const url = `https://api.audible.${tld}/1.0/catalog/products?${qs.toString()}`;
-    const res = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
-      url,
-      8000,
-      fetchFn,
-      params.signal,
-      { throwOnError: true }
-    );
-    const rawProducts = res?.products ?? [];
-    if (rawProducts.length === 0) break;
-
+  const collectProducts = (rawProducts: RawAudibleProduct[]) => {
     for (const prod of rawProducts) {
       const parsed = parseAudibleProduct(prod, region);
       if (!parsed || seenAsins.has(parsed.asin)) continue;
@@ -655,8 +633,62 @@ export async function searchAudibleAuthorBooks(params: {
         audibleUrl: buildAudibleProductUrl(parsed.asin, region),
       });
     }
+  };
+
+  for (let page = 0; page < maxPages; page++) {
+    if (params.signal?.aborted) {
+      throw createAbortError('Audible author search cancelled');
+    }
+    const qs = new URLSearchParams({
+      num_results: '50',
+      page: String(page),
+      products_sort_by: 'Relevance',
+      response_groups: 'contributors,media,product_attrs,series,rating',
+      image_sizes: '500',
+      author: authorName,
+    });
+    const url = `https://api.audible.${tld}/1.0/catalog/products?${qs.toString()}`;
+    const res = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
+      url,
+      8000,
+      fetchFn,
+      params.signal,
+      { throwOnError: true }
+    );
+    const rawProducts = res?.products ?? [];
+    if (rawProducts.length === 0) break;
+
+    collectProducts(rawProducts);
 
     if (rawProducts.length < 50) break;
+  }
+
+  // Also fetch newest/upcoming releases sorted by -ReleaseDate so pre-orders for
+  // prolific authors are always discovered even if they fall outside Relevance pages.
+  if (!params.signal?.aborted) {
+    try {
+      const newestQs = new URLSearchParams({
+        num_results: '50',
+        page: '0',
+        products_sort_by: '-ReleaseDate',
+        response_groups: 'contributors,media,product_attrs,series,rating',
+        image_sizes: '500',
+        author: authorName,
+      });
+      const newestUrl = `https://api.audible.${tld}/1.0/catalog/products?${newestQs.toString()}`;
+      const newestRes = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
+        newestUrl,
+        8000,
+        fetchFn,
+        params.signal,
+        { throwOnError: false }
+      );
+      if (newestRes?.products && newestRes.products.length > 0) {
+        collectProducts(newestRes.products);
+      }
+    } catch (err) {
+      if (params.signal?.aborted) throw err;
+    }
   }
 
   matched.sort((a, b) => {
@@ -842,4 +874,100 @@ export function filterMissingAudibleAuthorBooks(
   }
 
   return missing;
+}
+
+export interface HardcoverAuthorBookInput {
+  hardcoverBookId: number;
+  asin: string | null;
+  title: string;
+  subtitle: string | null;
+  slug: string | null;
+  authors: string[];
+  seriesName: string | null;
+  sequence: string | null;
+  coverUrl: string | null;
+  publishedDate: string | null;
+  durationSec: number | null;
+  rating: number | null;
+  ratingCount: number | null;
+}
+
+/**
+ * Merges Hardcover author books into an Audible author book list, deduplicating
+ * by ASIN, normalized title, and (series + sequence) so Audible entries win
+ * when both sources have the same book.
+ */
+export function mergeHardcoverAuthorBooks(
+  audibleBooks: AudibleAuthorBookItem[],
+  hardcoverBooks: HardcoverAuthorBookInput[],
+  region: AudibleRegion = 'us'
+): AudibleAuthorBookItem[] {
+  if (hardcoverBooks.length === 0) return audibleBooks;
+
+  const seenAsins = new Set<string>();
+  const seenTitleKeys = new Set<string>();
+  const seenSeriesSeqKeys = new Set<string>();
+
+  for (const item of audibleBooks) {
+    if (item.asin) seenAsins.add(item.asin.trim().toUpperCase());
+    const tKey = normalizeBookTitleKey(item.title);
+    if (tKey) seenTitleKeys.add(tKey);
+    const sKey = item.seriesName ? normalizeSeriesMatchKey(item.seriesName) : '';
+    if (sKey) {
+      for (const n of extractCoveredSequenceNumbers([item.sequence])) {
+        seenSeriesSeqKeys.add(`${sKey}::${n}`);
+      }
+    }
+  }
+
+  const merged = [...audibleBooks];
+
+  for (const hc of hardcoverBooks) {
+    const cleanAsin = hc.asin?.trim().toUpperCase() || null;
+    if (cleanAsin && seenAsins.has(cleanAsin)) continue;
+
+    const tKey = normalizeBookTitleKey(hc.title);
+    if (tKey && seenTitleKeys.has(tKey)) continue;
+
+    const sKey = hc.seriesName ? normalizeSeriesMatchKey(hc.seriesName) : '';
+    const seqNums = sKey ? Array.from(extractCoveredSequenceNumbers([hc.sequence])) : [];
+    if (sKey && seqNums.some((n) => seenSeriesSeqKeys.has(`${sKey}::${n}`))) {
+      continue;
+    }
+
+    const stableAsin = cleanAsin ?? `hc:${hc.hardcoverBookId}`;
+    if (seenAsins.has(stableAsin.toUpperCase())) continue;
+
+    seenAsins.add(stableAsin.toUpperCase());
+    if (tKey) seenTitleKeys.add(tKey);
+    for (const n of seqNums) {
+      seenSeriesSeqKeys.add(`${sKey}::${n}`);
+    }
+
+    const url = cleanAsin
+      ? buildAudibleProductUrl(cleanAsin, region)
+      : hc.slug
+        ? `https://hardcover.app/books/${encodeURIComponent(hc.slug)}`
+        : 'https://hardcover.app';
+
+    merged.push({
+      asin: stableAsin,
+      title: hc.title,
+      subtitle: hc.subtitle,
+      authors: hc.authors,
+      narrators: [],
+      seriesName: hc.seriesName,
+      sequence: hc.sequence,
+      coverUrl: hc.coverUrl,
+      publishedDate: hc.publishedDate,
+      durationSec: hc.durationSec,
+      rating: hc.rating,
+      ratingCount: hc.ratingCount,
+      language: null,
+      region,
+      audibleUrl: url,
+    });
+  }
+
+  return merged;
 }

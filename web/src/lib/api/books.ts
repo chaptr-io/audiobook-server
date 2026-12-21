@@ -379,4 +379,20 @@ export const booksApi = {
       `/api/books/${encodeURIComponent(id)}/reviews${query ? `?${query}` : ''}`
     );
   },
+  saveBookUserRating: (id: string, body: { rating?: number | null; review?: string | null }) =>
+    apiRequest<{
+      bookId: string;
+      rating: number | null;
+      review: string | null;
+      createdAt: string | null;
+      updatedAt: string | null;
+    }>(`/api/books/${encodeURIComponent(id)}/user-rating`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  deleteBookUserRating: (id: string) =>
+    apiRequest<{ ok: true }>(`/api/books/${encodeURIComponent(id)}/user-rating`, {
+      method: 'DELETE',
+    }),
 };

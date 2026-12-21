@@ -253,15 +253,29 @@ export function MissingBookDetailShell({
                         </Link>
                       );
                     }
+                    const missingSeriesHref = targetPaths.missingSeriesDetail(s.name, {
+                      author: authors[0]?.name,
+                    });
                     return (
                       <span
                         key={`${s.name}-${idx}`}
                         className="inline-flex flex-wrap items-center gap-2"
                       >
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
+                        <Link
+                          to={missingSeriesHref}
+                          state={{
+                            missingSeriesPreview: {
+                              name: s.name,
+                              primaryAuthor: authors[0]?.name ?? null,
+                              authors: authors.map((a) => a.name),
+                            },
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
+                        >
                           <Layers className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>{label}</span>
-                        </span>
+                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                        </Link>
                         {isAdmin && (
                           <Link
                             to={`${targetPaths.addSeries}&q=${encodeURIComponent(s.name)}`}

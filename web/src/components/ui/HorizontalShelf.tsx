@@ -51,8 +51,8 @@ export function HorizontalShelf({
     const el = scrollerRef.current;
     if (!el) return;
 
-    updateScrollState();
-    const observer = new ResizeObserver(updateScrollState);
+    scheduleScrollStateUpdate();
+    const observer = new ResizeObserver(scheduleScrollStateUpdate);
     observer.observe(el);
     return () => {
       observer.disconnect();
@@ -61,7 +61,7 @@ export function HorizontalShelf({
         scrollRafRef.current = null;
       }
     };
-  }, [itemCount, layoutKey, updateScrollState]);
+  }, [itemCount, layoutKey, scheduleScrollStateUpdate]);
 
   const scrollByPage = (direction: -1 | 1) => {
     const el = scrollerRef.current;

@@ -99,7 +99,7 @@ export function PageAmbientBackdropView({
       });
     };
 
-    syncForScroll();
+    onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', onScroll);

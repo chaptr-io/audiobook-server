@@ -112,9 +112,9 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
         menuOpen ? 'z-30' : ''
       } ${isUnmonitored ? 'opacity-65 hover:opacity-90' : ''}`}
     >
-      <div className="relative aspect-square w-full">
+      <div className="relative aspect-square w-full shrink-0 overflow-hidden">
         <div
-          className={`relative h-full w-full overflow-hidden border border-dashed bg-stone-950/70 theme-card-elevation transition ${
+          className={`absolute inset-0 overflow-hidden border border-dashed bg-stone-950/70 theme-card-elevation transition ${
             isUnmonitored
               ? 'border-stone-700/70 group-hover:border-stone-500/70'
               : isUpcoming

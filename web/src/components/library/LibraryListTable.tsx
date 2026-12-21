@@ -613,7 +613,8 @@ function LibraryListSeriesRow({
 }) {
   const progress = getSeriesProgressSummary(entry.books);
   const targetUrl = entry.seriesId ? paths.seriesDetail(entry.seriesId) : paths.series;
-  const isTrackedEmpty = Boolean(entry.tracked && entry.books.length === 0);
+  const isEmptySeries = entry.books.length === 0;
+  const isTrackedEmpty = Boolean(entry.tracked && isEmptySeries);
   const missingItemsCount = entry.missingItems?.length ?? 0;
   const canExpand = entry.books.length + missingItemsCount > 0;
 
@@ -626,13 +627,17 @@ function LibraryListSeriesRow({
   }
   const subtitleText = isTrackedEmpty
     ? ['Tracked · 0 in library', ...missingSubtitleParts].join(' · ')
-    : [
-        `Series · ${entry.books.length === 1 ? '1 book' : `${entry.books.length} books`}`,
-        ...missingSubtitleParts,
-      ].join(' · ');
+    : isEmptySeries
+      ? ['Series', ...(missingSubtitleParts.length > 0 ? missingSubtitleParts : ['0 books'])].join(
+          ' · '
+        )
+      : [
+          `Series · ${entry.books.length === 1 ? '1 book' : `${entry.books.length} books`}`,
+          ...missingSubtitleParts,
+        ].join(' · ');
 
   const longPressHandlers = useLongPress({
-    enabled: !selectionMode && !isTrackedEmpty,
+    enabled: !selectionMode && !isEmptySeries,
     onLongPress: () => onToggleSelectBooks(entry.books),
   });
 
@@ -640,7 +645,7 @@ function LibraryListSeriesRow({
     <tr
       {...longPressHandlers}
       onClick={() => {
-        if (!isTrackedEmpty && selectionMode) {
+        if (!isEmptySeries && selectionMode) {
           onToggleSelectBooks(entry.books);
         } else if (canExpand) {
           onToggleSeriesExpanded(entry.key);
@@ -725,6 +730,10 @@ function LibraryListSeriesRow({
               <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded-full border border-amber-500/40 bg-stone-950/90 px-1 py-0.2 text-[8px] font-semibold uppercase tracking-wide text-amber-300">
                 T
               </span>
+            ) : isEmptySeries ? (
+              <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded-full border border-amber-500/40 bg-stone-950/90 px-1 py-0.2 text-[8px] font-semibold uppercase tracking-wide text-amber-300">
+                M
+              </span>
             ) : (
               <SeriesBookCountBadge
                 count={entry.books.length}
@@ -739,7 +748,7 @@ function LibraryListSeriesRow({
                 to={targetUrl}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (!isTrackedEmpty && (selectionMode || e.shiftKey)) {
+                  if (!isEmptySeries && (selectionMode || e.shiftKey)) {
                     e.preventDefault();
                     onToggleSelectBooks(entry.books);
                   }
@@ -766,6 +775,10 @@ function LibraryListSeriesRow({
         {isTrackedEmpty ? (
           <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
             Tracked
+          </span>
+        ) : isEmptySeries ? (
+          <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+            Missing
           </span>
         ) : (
           <SeriesBookCountBadge count={entry.books.length} surface="inline" />

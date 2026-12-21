@@ -10,6 +10,15 @@ interface UseAppVersionAndInboxOptions {
   startupReady: boolean;
 }
 
+function scheduleIdleCallback(cb: () => void, timeoutMs = 1500): () => void {
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(() => cb(), { timeout: timeoutMs });
+    return () => window.cancelIdleCallback(id);
+  }
+  const timer = globalThis.setTimeout(cb, timeoutMs);
+  return () => globalThis.clearTimeout(timer);
+}
+
 export function useAppVersionAndInbox({
   user,
   isAdmin,
@@ -178,10 +187,12 @@ export function useAppVersionAndInbox({
       refreshInboxCount({ force: true });
       return;
     }
+    let cancelIdle: (() => void) | undefined;
     if (startupReady) {
-      refreshInboxCount();
+      cancelIdle = scheduleIdleCallback(() => refreshInboxCount());
     }
     return () => {
+      cancelIdle?.();
       inboxCountAbortRef.current?.abort();
     };
   }, [isAdmin, refreshInboxCount, startupReady]);
@@ -205,9 +216,8 @@ export function useAppVersionAndInbox({
   }, [isAdmin, refreshInboxCount, startupReady]);
 
   useEffect(() => {
-    if (startupReady) {
-      refreshWebVersion();
-    }
+    if (!startupReady) return;
+    return scheduleIdleCallback(() => refreshWebVersion());
   }, [refreshWebVersion, startupReady]);
 
   useEffect(() => {
@@ -232,9 +242,8 @@ export function useAppVersionAndInbox({
       refreshAndroidApk({ force: true });
       return;
     }
-    if (startupReady) {
-      refreshAndroidApk();
-    }
+    if (!startupReady) return;
+    return scheduleIdleCallback(() => refreshAndroidApk());
   }, [refreshAndroidApk, startupReady, user]);
 
   useEffect(() => {

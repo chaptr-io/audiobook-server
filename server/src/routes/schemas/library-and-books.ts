@@ -378,6 +378,45 @@ export const MissingBookDetailResponseSchema = z
   })
   .openapi('MissingBookDetailResponse');
 
+export const MissingSeriesDetailBookSchema = z
+  .object({
+    asin: z.string().nullable(),
+    title: z.string(),
+    sequence: z.string().nullable(),
+    publishedDate: z.string().nullable(),
+    coverUrl: z.string().nullable(),
+    audibleUrl: z.string().nullable(),
+    isUpcoming: z.boolean(),
+    authors: z.array(z.string()),
+    narrators: z.array(z.string()),
+    ownedBookId: z.string().uuid().nullable(),
+    trackedBookId: z.string().uuid().nullable(),
+    isUnmonitored: z.boolean(),
+    unmonitorKey: z.string().nullable(),
+  })
+  .openapi('MissingSeriesDetailBook');
+
+export const MissingSeriesDetailResponseSchema = z
+  .object({
+    name: z.string(),
+    existingSeriesId: z.string().uuid().nullable(),
+    existingSeriesLibraryId: z.string().uuid().nullable(),
+    primaryAuthor: z.string().nullable(),
+    authors: z.array(MissingBookDetailAuthorRefSchema),
+    narrators: z.array(z.string()),
+    description: z.string().nullable(),
+    publisher: z.string().nullable(),
+    genres: z.array(z.string()),
+    tags: z.array(z.string()),
+    coverUrls: z.array(z.string()),
+    bookCount: z.number().int().nonnegative(),
+    releasedCount: z.number().int().nonnegative(),
+    upcomingCount: z.number().int().nonnegative(),
+    region: AudibleRegionSchema,
+    books: z.array(MissingSeriesDetailBookSchema),
+  })
+  .openapi('MissingSeriesDetailResponse');
+
 export const SeriesDetailSchema = z
   .object({
     id: z.string().uuid(),
@@ -716,6 +755,7 @@ export const TrackSeriesRequestSchema = z
     description: z.string().max(10000).nullable().optional(),
     libraryId: z.string().uuid().nullable().optional(),
     region: AudibleRegionSchema.optional().default('us'),
+    discoveredBooks: z.array(DiscoverSeriesBookSchema).max(200).optional(),
   })
   .openapi('TrackSeriesRequest');
 

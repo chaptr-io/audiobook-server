@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
@@ -7,6 +7,7 @@ import {
   progress,
   type UserHardcoverBookRow,
   type UserHardcoverSettingsRow,
+  userBookRatings,
   userHardcoverBooks,
   userHardcoverSettings,
   users,
@@ -100,6 +101,7 @@ export interface SerializedHardcoverSettings {
   hardcoverUsername: string | null;
   enabled: boolean;
   autoSync: boolean;
+  syncReviews: boolean;
   minProgressPercent: number;
   minMatchConfidence: number;
   lastSyncedAt: string | null;
@@ -300,6 +302,7 @@ export class HardcoverSyncService {
   getUserSyncConfig(userId: string): {
     hasToken: boolean;
     enabled: boolean;
+    syncReviews: boolean;
     minProgressPercent: number;
   } {
     const row = this.getSettingsRow(userId);
@@ -307,6 +310,7 @@ export class HardcoverSyncService {
     return {
       hasToken,
       enabled: Boolean(row?.enabled && hasToken),
+      syncReviews: Boolean(row?.syncReviews),
       minProgressPercent: row?.minProgressPercent ?? DEFAULT_MIN_PROGRESS_PERCENT,
     };
   }
@@ -333,6 +337,7 @@ export class HardcoverSyncService {
       hardcoverUsername: row?.hardcoverUsername ?? null,
       enabled: Boolean(row?.enabled),
       autoSync: row ? Boolean(row.autoSync) : true,
+      syncReviews: Boolean(row?.syncReviews),
       minProgressPercent: row?.minProgressPercent ?? DEFAULT_MIN_PROGRESS_PERCENT,
       minMatchConfidence: row?.minMatchConfidence ?? DEFAULT_MIN_MATCH_CONFIDENCE,
       lastSyncedAt: row?.lastSyncedAt ?? null,
@@ -375,6 +380,7 @@ export class HardcoverSyncService {
       clearToken?: boolean;
       enabled?: boolean;
       autoSync?: boolean;
+      syncReviews?: boolean;
       minProgressPercent?: number;
       minMatchConfidence?: number;
     }
@@ -422,6 +428,8 @@ export class HardcoverSyncService {
           : Boolean(nextEncryptedToken);
     const nextAutoSync =
       patch.autoSync !== undefined ? patch.autoSync : existing ? existing.autoSync : true;
+    const nextSyncReviews =
+      patch.syncReviews !== undefined ? patch.syncReviews : existing ? existing.syncReviews : false;
     const nextMinProgress =
       patch.minProgressPercent !== undefined
         ? Math.max(0, Math.min(100, patch.minProgressPercent))
@@ -454,6 +462,7 @@ export class HardcoverSyncService {
             hardcoverUsername: nextHardcoverUsername,
             enabled: nextEnabled,
             autoSync: nextAutoSync,
+            syncReviews: nextSyncReviews,
             minProgressPercent: nextMinProgress,
             minMatchConfidence: nextMinMatchConfidence,
             lastError: nextLastError,
@@ -470,6 +479,7 @@ export class HardcoverSyncService {
             hardcoverUsername: nextHardcoverUsername,
             enabled: nextEnabled,
             autoSync: nextAutoSync,
+            syncReviews: nextSyncReviews,
             minProgressPercent: nextMinProgress,
             minMatchConfidence: nextMinMatchConfidence,
             lastSyncedAt: null,
@@ -918,6 +928,8 @@ export class HardcoverSyncService {
       editionPages: matchedEdition?.pages ?? null,
       lastSyncedPositionSec: null,
       lastSyncedFinished: false,
+      lastSyncedRating: null,
+      lastSyncedReview: null,
       lastSyncedAt: null,
       lastError: null,
       createdAt: nowIso,
@@ -1076,6 +1088,34 @@ export class HardcoverSyncService {
         let remoteUserBookId: number | null = remote ? remote.id : null;
         let remoteReadId: number | null = null;
 
+        const REREAD_GRACE_MS = 24 * 60 * 60 * 1000;
+        const isRereadOfCompletedBook = (
+          remoteBook: NonNullable<typeof remote> | null | undefined
+        ): boolean => {
+          if (!remoteBook || prog.isFinished) return false;
+          const completed =
+            remoteBook.latestRead?.finishedAt != null ||
+            remoteBook.statusId === HARDCOVER_STATUS.READ;
+          if (!completed) return false;
+          if (!mapping!.lastSyncedFinished) return true;
+          // Finished through this server: treat restarting >24h later as a re-read,
+          // and within 24h as undoing an accidental finish.
+          if (mapping!.lastSyncedAt) {
+            const syncedMs = Date.parse(mapping!.lastSyncedAt);
+            if (Number.isFinite(syncedMs)) {
+              return Date.now() - syncedMs > REREAD_GRACE_MS;
+            }
+          }
+          if (remoteBook.latestRead?.finishedAt) {
+            const finishedMs = Date.parse(`${remoteBook.latestRead.finishedAt}T23:59:59Z`);
+            if (Number.isFinite(finishedMs)) {
+              return Date.now() - finishedMs > REREAD_GRACE_MS;
+            }
+          }
+          return false;
+        };
+
+        let isReread = false;
         if (remote) {
           if (remote.statusId === HARDCOVER_STATUS.DNF && !opts?.force) {
             return {
@@ -1085,10 +1125,9 @@ export class HardcoverSyncService {
             };
           }
 
-          const remoteCompleted =
-            remote.latestRead?.finishedAt != null || remote.statusId === HARDCOVER_STATUS.READ;
-          if (remoteCompleted && !prog.isFinished && !mapping.lastSyncedFinished) {
+          if (isRereadOfCompletedBook(remote)) {
             // Re-read policy: do NOT overwrite a historical completed read; insert a new read row.
+            isReread = true;
             remoteReadId = null;
           } else if (
             !opts?.force &&
@@ -1153,12 +1192,27 @@ export class HardcoverSyncService {
           return metrics;
         };
 
-        const resolveNewReadStartedAt = (): string => {
+        const resolveNewReadStartedAt = (
+          reread: boolean,
+          previousFinishedAt?: string | null
+        ): string => {
           const todayIso = new Date().toISOString().slice(0, 10);
+          const rereadAfter = reread
+            ? (mapping!.lastSyncedAt ??
+              (previousFinishedAt ? `${previousFinishedAt}T23:59:59.999Z` : null))
+            : null;
           const earliest = this.db
             .select({ startedAt: listeningSessions.startedAt })
             .from(listeningSessions)
-            .where(and(eq(listeningSessions.userId, userId), eq(listeningSessions.bookId, bookId)))
+            .where(
+              rereadAfter
+                ? and(
+                    eq(listeningSessions.userId, userId),
+                    eq(listeningSessions.bookId, bookId),
+                    gt(listeningSessions.startedAt, rereadAfter)
+                  )
+                : and(eq(listeningSessions.userId, userId), eq(listeningSessions.bookId, bookId))
+            )
             .orderBy(asc(listeningSessions.startedAt))
             .get();
           const candidate =
@@ -1171,11 +1225,115 @@ export class HardcoverSyncService {
           return candidate;
         };
 
+        const localRatingRow = this.db
+          .select()
+          .from(userBookRatings)
+          .where(and(eq(userBookRatings.userId, userId), eq(userBookRatings.bookId, bookId)))
+          .get();
+        let effectiveLocalRating: number | null = localRatingRow?.rating ?? null;
+        let effectiveLocalReview: string | null = localRatingRow?.review ?? null;
+
+        const shouldPullRemoteRating =
+          remote?.rating != null &&
+          (effectiveLocalRating === null ||
+            (remote.rating !== mapping.lastSyncedRating &&
+              effectiveLocalRating === mapping.lastSyncedRating));
+
+        const shouldPullRemoteReview =
+          Boolean(settings.syncReviews) &&
+          remote?.reviewRaw != null &&
+          (effectiveLocalReview === null ||
+            (remote.reviewRaw !== mapping.lastSyncedReview &&
+              effectiveLocalReview === mapping.lastSyncedReview));
+
+        if (shouldPullRemoteRating || shouldPullRemoteReview) {
+          const pullNowIso = new Date().toISOString();
+          const nextPulledRating = shouldPullRemoteRating ? remote!.rating : effectiveLocalRating;
+          const nextPulledReview = shouldPullRemoteReview
+            ? remote!.reviewRaw
+            : effectiveLocalReview;
+          this.db
+            .insert(userBookRatings)
+            .values({
+              userId,
+              bookId,
+              rating: nextPulledRating,
+              review: nextPulledReview,
+              createdAt: localRatingRow?.createdAt ?? pullNowIso,
+              updatedAt: pullNowIso,
+            })
+            .onConflictDoUpdate({
+              target: [userBookRatings.userId, userBookRatings.bookId],
+              set: {
+                rating: nextPulledRating,
+                review: nextPulledReview,
+                updatedAt: pullNowIso,
+              },
+            })
+            .run();
+          effectiveLocalRating = nextPulledRating;
+          effectiveLocalReview = nextPulledReview;
+        }
+
+        const ratingToPush =
+          effectiveLocalRating !== mapping.lastSyncedRating &&
+          (effectiveLocalRating !== null || mapping.lastSyncedRating !== null)
+            ? effectiveLocalRating
+            : undefined;
+
+        const reviewToPush =
+          Boolean(settings.syncReviews) &&
+          effectiveLocalReview !== mapping.lastSyncedReview &&
+          (effectiveLocalReview !== null || mapping.lastSyncedReview !== null)
+            ? effectiveLocalReview
+            : undefined;
+
         const performUpsert = async (
           targetUserBookId: number | null,
           targetReadId: number | null,
           latestRead: NonNullable<typeof remote>['latestRead'] | undefined
         ) => {
+          const metrics = buildProgressMetrics(latestRead);
+
+          if (targetUserBookId != null && targetReadId != null) {
+            // Update the existing read first (including finished_at) before updating
+            // user_book status_id so transitioning to READ does not cause Hardcover
+            // to auto-create a duplicate finished read.
+            opts?.onStage?.('Updating reading progress…');
+            const readId = await client.upsertUserBookRead(
+              {
+                userBookId: targetUserBookId,
+                existingReadId: targetReadId,
+                editionId: mapping!.hardcoverEditionId,
+                ...metrics,
+                finishedAt: payload.finishedAt ?? null,
+              },
+              {
+                signal: opts?.signal,
+                onStatus: opts?.onStage,
+                stepLabel: 'Updating reading progress',
+              }
+            );
+
+            opts?.onStage?.('Updating Hardcover status…');
+            const userBookId = await client.upsertUserBook(
+              {
+                existingUserBookId: targetUserBookId,
+                bookId: mapping!.hardcoverBookId,
+                editionId: mapping!.hardcoverEditionId,
+                statusId: payload.statusId,
+                ...(ratingToPush !== undefined ? { rating: ratingToPush } : {}),
+                ...(reviewToPush !== undefined ? { reviewRaw: reviewToPush } : {}),
+              },
+              {
+                signal: opts?.signal,
+                onStatus: opts?.onStage,
+                stepLabel: 'Updating Hardcover status',
+              }
+            );
+            return { userBookId, readId };
+          }
+
           opts?.onStage?.('Updating Hardcover status…');
           const userBookId = await client.upsertUserBook(
             {
@@ -1183,6 +1341,8 @@ export class HardcoverSyncService {
               bookId: mapping!.hardcoverBookId,
               editionId: mapping!.hardcoverEditionId,
               statusId: payload.statusId,
+              ...(ratingToPush !== undefined ? { rating: ratingToPush } : {}),
+              ...(reviewToPush !== undefined ? { reviewRaw: reviewToPush } : {}),
             },
             {
               signal: opts?.signal,
@@ -1191,16 +1351,31 @@ export class HardcoverSyncService {
             }
           );
 
-          const startedAtForWrite = targetReadId != null ? undefined : resolveNewReadStartedAt();
-          const metrics = buildProgressMetrics(latestRead);
+          // Hardcover's insert_user_book / update_user_book automatically creates a
+          // user_book_read row when setting status_id to CURRENTLY_READING or READ.
+          // Re-fetch to adopt any newly auto-created read instead of inserting a duplicate.
+          let effectiveReadId: number | null = targetReadId;
+          if (effectiveReadId == null) {
+            const afterUpsert = await client.getUserBook(mapping!.hardcoverBookId, {
+              signal: opts?.signal,
+              onStatus: opts?.onStage,
+              stepLabel: 'Checking Hardcover shelf',
+            });
+            const autoCreatedRead = afterUpsert?.latestRead;
+            if (autoCreatedRead && autoCreatedRead.id !== latestRead?.id) {
+              effectiveReadId = autoCreatedRead.id;
+            }
+          }
+
+          const startedAtForWrite = resolveNewReadStartedAt(isReread, latestRead?.finishedAt);
           opts?.onStage?.('Updating reading progress…');
           const readId = await client.upsertUserBookRead(
             {
               userBookId,
-              existingReadId: targetReadId,
+              existingReadId: effectiveReadId,
               editionId: mapping!.hardcoverEditionId,
               ...metrics,
-              ...(startedAtForWrite !== undefined ? { startedAt: startedAtForWrite } : {}),
+              startedAt: startedAtForWrite,
               finishedAt: payload.finishedAt ?? null,
             },
             {
@@ -1234,14 +1409,8 @@ export class HardcoverSyncService {
             stepLabel: 'Refreshing Hardcover shelf',
           });
           remoteUserBookId = refreshed ? refreshed.id : null;
-          const refreshedCompleted =
-            refreshed != null &&
-            (refreshed.latestRead?.finishedAt != null ||
-              refreshed.statusId === HARDCOVER_STATUS.READ);
-          remoteReadId =
-            refreshed && !(refreshedCompleted && !prog.isFinished && !mapping.lastSyncedFinished)
-              ? (refreshed.latestRead?.id ?? null)
-              : null;
+          isReread = isRereadOfCompletedBook(refreshed);
+          remoteReadId = refreshed && !isReread ? (refreshed.latestRead?.id ?? null) : null;
           const retried = await performUpsert(
             remoteUserBookId,
             remoteReadId,
@@ -1261,6 +1430,12 @@ export class HardcoverSyncService {
               hardcoverReadId: readId,
               lastSyncedPositionSec: overallPositionSec,
               lastSyncedFinished: prog.isFinished,
+              ...(ratingToPush !== undefined || shouldPullRemoteRating
+                ? { lastSyncedRating: effectiveLocalRating }
+                : {}),
+              ...(reviewToPush !== undefined || shouldPullRemoteReview
+                ? { lastSyncedReview: effectiveLocalReview }
+                : {}),
               lastSyncedAt: nowIso,
               lastError: null,
               updatedAt: nowIso,
@@ -1529,5 +1704,67 @@ export class HardcoverSyncService {
     });
 
     return { totalBooks, succeededCount, skippedCount, failedCount, cancelled };
+  }
+
+  async syncBookRatingToHardcover(
+    userId: string,
+    bookId: string,
+    patch: { rating?: number | null; review?: string | null }
+  ): Promise<void> {
+    try {
+      const settings = this.getUserSyncConfig(userId);
+      if (!settings?.enabled || !settings.hasToken) return;
+
+      const hasRatingUpdate = patch.rating !== undefined;
+      const hasReviewUpdate = settings.syncReviews && patch.review !== undefined;
+      if (!hasRatingUpdate && !hasReviewUpdate) return;
+
+      const token = getUserHardcoverToken(this.db, this.config, userId);
+      if (!token) return;
+
+      const mapping = this.db
+        .select()
+        .from(userHardcoverBooks)
+        .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, bookId)))
+        .get();
+      if (!mapping) return;
+
+      const client = new HardcoverClient({ token });
+      let existingUserBookId = mapping.hardcoverUserBookId ?? null;
+      if (!existingUserBookId) {
+        const remote = await client.getUserBook(mapping.hardcoverBookId);
+        existingUserBookId = remote?.id ?? null;
+      }
+
+      const isOnlyClearing =
+        (!hasRatingUpdate || patch.rating === null) && (!hasReviewUpdate || patch.review === null);
+      // Avoid creating a brand new Hardcover shelf entry just to clear a null rating/review.
+      if (!existingUserBookId && isOnlyClearing) {
+        return;
+      }
+
+      const userBookId = await client.upsertUserBook({
+        existingUserBookId,
+        bookId: mapping.hardcoverBookId,
+        editionId: mapping.hardcoverEditionId,
+        ...(existingUserBookId ? {} : { statusId: HARDCOVER_STATUS.READ }),
+        ...(hasRatingUpdate ? { rating: patch.rating } : {}),
+        ...(hasReviewUpdate ? { reviewRaw: patch.review } : {}),
+      });
+
+      const nowIso = new Date().toISOString();
+      this.db
+        .update(userHardcoverBooks)
+        .set({
+          hardcoverUserBookId: userBookId,
+          ...(hasRatingUpdate ? { lastSyncedRating: patch.rating } : {}),
+          ...(hasReviewUpdate ? { lastSyncedReview: patch.review } : {}),
+          updatedAt: nowIso,
+        })
+        .where(eq(userHardcoverBooks.id, mapping.id))
+        .run();
+    } catch {
+      // Non-blocking: local rating/review is already persisted; ignore transient Hardcover errors.
+    }
   }
 }

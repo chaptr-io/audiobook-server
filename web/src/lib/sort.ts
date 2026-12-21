@@ -10,6 +10,7 @@ export type LibrarySort =
   | 'series_books'
   | 'missing_released'
   | 'rating'
+  | 'my_rating'
   | 'published'
   | 'size'
   | 'duration'
@@ -24,6 +25,7 @@ export const LIBRARY_SORT_DEFAULTS: Record<LibrarySort, SortDirection> = {
   series_books: 'desc',
   missing_released: 'desc',
   rating: 'desc',
+  my_rating: 'desc',
   published: 'desc',
   size: 'desc',
   duration: 'desc',
@@ -40,6 +42,7 @@ export function isValidLibrarySort(val: string | null): val is LibrarySort {
     val === 'series_books' ||
     val === 'missing_released' ||
     val === 'rating' ||
+    val === 'my_rating' ||
     val === 'published' ||
     val === 'size' ||
     val === 'duration' ||
@@ -388,6 +391,22 @@ export function compareBooks(
       ratingPrior
     );
     if (cmp !== 0) return cmp;
+    return naturalCompare(a.title, b.title);
+  }
+
+  if (sort === 'my_rating') {
+    const rA =
+      typeof a.userRating === 'number' && Number.isFinite(a.userRating) && a.userRating > 0
+        ? a.userRating
+        : null;
+    const rB =
+      typeof b.userRating === 'number' && Number.isFinite(b.userRating) && b.userRating > 0
+        ? b.userRating
+        : null;
+    if (rA === null && rB === null) return naturalCompare(a.title, b.title);
+    if (rA === null) return 1;
+    if (rB === null) return -1;
+    if (rA !== rB) return (rA - rB) * mult;
     return naturalCompare(a.title, b.title);
   }
 

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Loader2, Pencil } from 'lucide-react';
+import { ChevronDown, ChevronUp, ListOrdered, Loader2, Pencil } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { usePlayerState, usePlayerTime } from '../../context/PlayerContext';
 import { formatClock } from '../../lib/format';
@@ -136,6 +136,7 @@ export function BookChaptersAccordion({
           onClick={onToggle}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-4 py-3.5 text-left"
         >
+          <ListOrdered className="h-4 w-4 shrink-0 text-amber-400" />
           <span className="text-sm font-semibold text-stone-100">Chapters</span>
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${

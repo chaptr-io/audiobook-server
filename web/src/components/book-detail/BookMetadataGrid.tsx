@@ -46,6 +46,7 @@ import type {
 } from '../../types/api';
 import { HardcoverBookRow } from '../books/HardcoverBookRow';
 import { AdminStatusTerm } from '../shared/AdminStatusTerm';
+import { ExpandableMetadataLinks } from '../shared/ExpandableMetadataLinks';
 import { RatingBadge } from '../shared/RatingBadge';
 import { DateInput } from '../ui/DateInput';
 import { BookReviewsModal } from './BookReviewsModal';
@@ -251,21 +252,21 @@ export function BookMetadataGrid({
             {displayBook.authors.length > 1 ? 'Authors' : 'Author'}
           </dt>
           <dd className="min-w-0 text-stone-200">
-            {displayBook.authors.length > 0
-              ? displayBook.authors.map((a, idx) => (
-                  <span key={a.id}>
-                    <Link
-                      to={paths.authorDetail(a.id)}
-                      className="text-amber-300/90 transition hover:text-amber-200"
-                    >
-                      {a.name}
-                    </Link>
-                    {idx < displayBook.authors.length - 1 && (
-                      <span className="text-stone-500">, </span>
-                    )}
-                  </span>
-                ))
-              : displayBook.author}
+            {displayBook.authors.length > 0 ? (
+              <ExpandableMetadataLinks
+                items={displayBook.authors.map((a) => ({
+                  key: a.id,
+                  label: a.name,
+                  href: paths.authorDetail(a.id),
+                }))}
+                singularLabel="author"
+                pluralLabel="authors"
+                initialVisibleCount={1}
+                resetKey={displayBook.id}
+              />
+            ) : (
+              displayBook.author
+            )}
           </dd>
         </>
       )}
@@ -276,21 +277,21 @@ export function BookMetadataGrid({
             {displayBook.narrators.length > 1 ? 'Narrators' : 'Narrator'}
           </dt>
           <dd className="min-w-0 text-stone-200">
-            {displayBook.narrators.length > 0
-              ? displayBook.narrators.map((n, idx) => (
-                  <span key={n.id}>
-                    <Link
-                      to={paths.narratorDetail(n.id)}
-                      className="text-amber-300/90 transition hover:text-amber-200"
-                    >
-                      {n.name}
-                    </Link>
-                    {idx < displayBook.narrators.length - 1 && (
-                      <span className="text-stone-500">, </span>
-                    )}
-                  </span>
-                ))
-              : displayBook.narrator}
+            {displayBook.narrators.length > 0 ? (
+              <ExpandableMetadataLinks
+                items={displayBook.narrators.map((n) => ({
+                  key: n.id,
+                  label: n.name,
+                  href: paths.narratorDetail(n.id),
+                }))}
+                singularLabel="narrator"
+                pluralLabel="narrators"
+                initialVisibleCount={1}
+                resetKey={displayBook.id}
+              />
+            ) : (
+              displayBook.narrator
+            )}
           </dd>
         </>
       )}
@@ -380,17 +381,13 @@ export function BookMetadataGrid({
         <>
           <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Genres</dt>
           <dd className="min-w-0 text-stone-200">
-            {displayBook.genres.map((genre, idx) => (
-              <span key={genre}>
-                <Link
-                  to={`${paths.books}?genre=${encodeURIComponent(genre)}`}
-                  className="text-amber-300/90 transition hover:text-amber-200"
-                >
-                  {genre}
-                </Link>
-                {idx < displayBook.genres.length - 1 && <span className="text-stone-500">, </span>}
-              </span>
-            ))}
+            <ExpandableMetadataLinks
+              items={displayBook.genres}
+              singularLabel="genre"
+              pluralLabel="genres"
+              getHref={(genre) => `${paths.books}?genre=${encodeURIComponent(genre)}`}
+              resetKey={displayBook.id}
+            />
           </dd>
         </>
       )}
@@ -399,17 +396,13 @@ export function BookMetadataGrid({
         <>
           <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Tags</dt>
           <dd className="min-w-0 text-stone-200">
-            {displayBook.tags.map((tag, idx) => (
-              <span key={tag}>
-                <Link
-                  to={`${paths.books}?tag=${encodeURIComponent(tag)}`}
-                  className="text-amber-300/90 transition hover:text-amber-200"
-                >
-                  {tag}
-                </Link>
-                {idx < displayBook.tags.length - 1 && <span className="text-stone-500">, </span>}
-              </span>
-            ))}
+            <ExpandableMetadataLinks
+              items={displayBook.tags}
+              singularLabel="tag"
+              pluralLabel="tags"
+              getHref={(tag) => `${paths.books}?tag=${encodeURIComponent(tag)}`}
+              resetKey={displayBook.id}
+            />
           </dd>
         </>
       )}

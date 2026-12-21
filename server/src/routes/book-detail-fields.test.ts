@@ -94,12 +94,18 @@ describe('Book summary & detail pop-in prevention fields', () => {
       id: string;
       description: string | null;
       hasDescription?: boolean;
-      hardcover?: { enabled: boolean; minProgressPercent?: number; mapping: unknown };
+      hardcover?: {
+        enabled: boolean;
+        syncReviews?: boolean;
+        minProgressPercent?: number;
+        mapping: unknown;
+      };
     };
     expect(detailBody.description).toBe('A long audiobook synopsis.');
     expect(detailBody.hasDescription).toBe(true);
     expect(detailBody.hardcover).toEqual({
       enabled: false,
+      syncReviews: false,
       minProgressPercent: 5,
       mapping: null,
     });
@@ -124,10 +130,16 @@ describe('Book summary & detail pop-in prevention fields', () => {
     });
     expect(updatedDetailRes.status).toBe(200);
     const updatedDetailBody = (await updatedDetailRes.json()) as {
-      hardcover?: { enabled: boolean; minProgressPercent?: number; mapping: unknown };
+      hardcover?: {
+        enabled: boolean;
+        syncReviews?: boolean;
+        minProgressPercent?: number;
+        mapping: unknown;
+      };
     };
     expect(updatedDetailBody.hardcover).toEqual({
       enabled: true,
+      syncReviews: false,
       minProgressPercent: 12,
       mapping: null,
     });

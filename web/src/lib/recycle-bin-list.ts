@@ -172,3 +172,32 @@ export function filterAndSortRecycleItems(
 
   return filtered;
 }
+
+function formatCompactDuration(ms: number): string {
+  const totalMinutes = Math.floor(ms / 60_000);
+  if (totalMinutes < 1) return '<1m';
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  return `${minutes}m`;
+}
+
+export function formatExpiryCountdown(
+  expiresAt?: string | null,
+  nowMs: number = Date.now()
+): string | null {
+  if (!expiresAt) return null;
+  const expiresMs = Date.parse(expiresAt);
+  if (!Number.isFinite(expiresMs)) return null;
+  const diffMs = expiresMs - nowMs;
+  if (diffMs <= 0) {
+    return `Expired ${formatCompactDuration(Math.abs(diffMs))} ago`;
+  }
+  return `Auto-purges in ${formatCompactDuration(diffMs)}`;
+}

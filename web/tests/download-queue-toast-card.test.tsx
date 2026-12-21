@@ -224,7 +224,7 @@ describe('DownloadQueueToastCard', () => {
     expect(onCancelDownload).toHaveBeenCalledWith('b-active');
   });
 
-  it('expands multiple download rows to show details and View Book link without firing trailing actions', () => {
+  it('navigates directly to book detail on row click without firing trailing actions', () => {
     const onCancelDownload = mock(() => {});
     const onRetryDownload = mock(() => {});
     const onNavigate = mock(() => {});
@@ -264,26 +264,20 @@ describe('DownloadQueueToastCard', () => {
     );
 
     const scope = within(container);
-    const failedToggle = scope.getByRole('button', { name: /Book Failed/i, expanded: false });
-    const activeToggle = scope.getByRole('button', { name: /Book Active/i, expanded: false });
-
-    fireEvent.click(failedToggle);
-    fireEvent.click(activeToggle);
-    expect(failedToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(activeToggle.getAttribute('aria-expanded')).toBe('true');
+    const failedLink = scope.getByRole('link', { name: /Book Failed/i });
+    const activeLink = scope.getByRole('link', { name: /Book Active/i });
+    expect(failedLink.getAttribute('href')).toBe('/books/b-fail');
+    expect(activeLink.getAttribute('href')).toBe('/books/b-active');
     expect(scope.getByText('Network timeout while reading chunk 4')).toBeTruthy();
 
-    // Trailing Cancel/Retry stay outside the toggle button and don't collapse rows
+    // Trailing Cancel/Retry stay outside the link and don't trigger navigation
     fireEvent.click(scope.getByTitle('Retry download'));
     fireEvent.click(scope.getByTitle('Cancel download'));
     expect(onRetryDownload).toHaveBeenCalledWith('b-fail');
     expect(onCancelDownload).toHaveBeenCalledWith('b-active');
-    expect(failedToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(activeToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(onNavigate).toHaveBeenCalledTimes(0);
 
-    const links = scope.getAllByRole('link', { name: 'View Book' });
-    expect(links).toHaveLength(2);
-    fireEvent.click(links[0]!);
+    fireEvent.click(failedLink);
     expect(onNavigate).toHaveBeenCalledTimes(1);
   });
 });

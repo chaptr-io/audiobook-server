@@ -343,4 +343,87 @@ describe('LibraryPage missing books and 0-book tracked series', () => {
     expect(queryByText('Mystery Bare Series')).toBeNull();
     expect(queryByText('Tracked Standalone Book')).toBeNull();
   });
+
+  it('groups missing books from an unrepresented secondary series into a series card instead of individual missing cards', async () => {
+    const ccBook1 = makeBook({
+      id: 'cc-1',
+      title: 'House of Earth and Blood',
+      author: 'Sarah J. Maas',
+      authors: [{ id: 'author-sjm', name: 'Sarah J. Maas' }],
+      series: 'Crescent City',
+      seriesSequence: '1',
+      seriesList: [
+        { id: 'series-cc', name: 'Crescent City', sequence: '1' },
+        { id: 'series-maas', name: 'Maasverse', sequence: null },
+      ],
+    });
+    const ccBook2 = makeBook({
+      id: 'cc-2',
+      title: 'House of Sky and Breath',
+      author: 'Sarah J. Maas',
+      authors: [{ id: 'author-sjm', name: 'Sarah J. Maas' }],
+      series: 'Crescent City',
+      seriesSequence: '2',
+      seriesList: [
+        { id: 'series-cc', name: 'Crescent City', sequence: '2' },
+        { id: 'series-maas', name: 'Maasverse', sequence: null },
+      ],
+    });
+
+    const { queryByRole, queryAllByText } = await renderLibrary({
+      books: [ccBook1, ccBook2],
+      trackedBooks: [],
+      seriesList: [
+        {
+          id: 'series-cc',
+          name: 'Crescent City',
+          bookCount: 2,
+          books: [
+            { id: 'cc-1', title: 'House of Earth and Blood', sequence: '1', hasCover: true },
+            { id: 'cc-2', title: 'House of Sky and Breath', sequence: '2', hasCover: true },
+          ],
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'series-maas',
+          name: 'Maasverse',
+          bookCount: 2,
+          books: [
+            { id: 'cc-1', title: 'House of Earth and Blood', sequence: null, hasCover: true },
+            { id: 'cc-2', title: 'House of Sky and Breath', sequence: null, hasCover: true },
+          ],
+          audibleMissingBooks: [
+            {
+              asin: 'B01MAAS001',
+              title: 'A Court of Mist and Fury',
+              sequence: null,
+              authors: ['Sarah J. Maas'],
+              publishedDate: '2016-05-03',
+              rating: 4.8,
+              ratingCount: 61400,
+              coverUrl: null,
+            },
+            {
+              asin: 'B01MAAS002',
+              title: 'A Court of Thorns and Roses',
+              sequence: null,
+              authors: ['Sarah J. Maas'],
+              publishedDate: '2015-05-05',
+              rating: 4.6,
+              ratingCount: 80100,
+              coverUrl: null,
+            },
+          ],
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(queryByRole('heading', { name: 'Crescent City' })).toBeTruthy();
+    expect(queryByRole('heading', { name: 'Maasverse' })).toBeTruthy();
+    expect(queryByRole('heading', { name: 'A Court of Mist and Fury' })).toBeNull();
+    expect(queryByRole('heading', { name: 'A Court of Thorns and Roses' })).toBeNull();
+    // Both Crescent City and Maasverse cards reflect the 2 owned books in their series
+    expect(queryAllByText('Sarah J. Maas · 2 books')).toHaveLength(2);
+  });
 });

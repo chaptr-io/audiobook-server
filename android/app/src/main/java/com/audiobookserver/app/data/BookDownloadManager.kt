@@ -538,14 +538,7 @@ class BookDownloadManager(
                 totalBytes = rec.totalBytes,
                 downloadedAt = rec.downloadedAt,
                 progress = rec.book.progress,
-                tracks = rec.book.tracks.map { t ->
-                    DownloadTrackDigestDto(
-                        id = t.id,
-                        fingerprint = t.fingerprint,
-                        sizeBytes = t.sizeBytes,
-                        durationSec = t.durationSec,
-                    )
-                },
+                tracks = rec.book.tracks.map { it.toDownloadDigest() },
                 libraryId = rec.book.libraryId.takeIf { it.isNotBlank() },
                 series = resolvedSeries,
                 seriesId = resolvedSeriesId,

@@ -141,16 +141,29 @@ export function AuthorMissingBooksSection({
     return { groups, standalones };
   }, [filteredAuthorMissingBooks, groupSeries, seriesIdByName]);
 
+  const visibleUpcomingCount = useMemo(
+    () => filteredAuthorMissingBooks.filter((entry) => entry.missing.isUpcoming).length,
+    [filteredAuthorMissingBooks]
+  );
+  const visibleReleasedMissingCount = filteredAuthorMissingBooks.length - visibleUpcomingCount;
+
   if (filteredAuthorMissingBooks.length === 0 && authorUnmonitoredCount === 0) {
     return null;
   }
+
+  const sectionHeadingLabel =
+    visibleReleasedMissingCount > 0 && visibleUpcomingCount > 0
+      ? `Missing & Upcoming (${filteredAuthorMissingBooks.length})`
+      : visibleUpcomingCount > 0
+        ? `Upcoming Releases (${visibleUpcomingCount})`
+        : `Missing from Library (${filteredAuthorMissingBooks.length})`;
 
   return (
     <div className="space-y-4 border-t border-stone-800/70 pt-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-300">
           <BookDashed className="h-4 w-4" />
-          <span>Missing from Library ({filteredAuthorMissingBooks.length})</span>
+          <span>{sectionHeadingLabel}</span>
         </h3>
         <div className="flex flex-wrap items-center gap-2">
           {authorUnmonitoredCount > 0 && (
@@ -190,6 +203,20 @@ export function AuthorMissingBooksSection({
               >
                 {authorMissingCollapsed.groups.map((group) => {
                   const isExpanded = expandedMissingSeriesKeys.has(group.key);
+                  const groupUpcomingCount = group.items.filter((e) => e.missing.isUpcoming).length;
+                  const groupMissingCount = group.items.length - groupUpcomingCount;
+                  const groupBadgeLabel =
+                    groupMissingCount > 0 && groupUpcomingCount > 0
+                      ? `${groupMissingCount} Missing · ${groupUpcomingCount} Upcoming`
+                      : groupUpcomingCount > 0
+                        ? `${groupUpcomingCount} Upcoming`
+                        : `${groupMissingCount} Missing`;
+                  const groupExpandedLabel =
+                    groupMissingCount > 0 && groupUpcomingCount > 0
+                      ? `(${groupMissingCount} missing, ${groupUpcomingCount} upcoming)`
+                      : groupUpcomingCount > 0
+                        ? `(${groupUpcomingCount} upcoming)`
+                        : `(${groupMissingCount} missing)`;
                   const covers = group.items
                     .map((e) => e.missing.coverUrl)
                     .filter((u): u is string => Boolean(u))
@@ -229,7 +256,7 @@ export function AuthorMissingBooksSection({
                             </div>
                           )}
                           <div className="pointer-events-none absolute left-2 top-2 rounded-full border border-amber-500/40 bg-stone-950/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300 shadow">
-                            {group.items.length} Missing
+                            {groupBadgeLabel}
                           </div>
                           <div className="pointer-events-none absolute bottom-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-stone-950/85 text-amber-300 shadow">
                             {isExpanded ? (
@@ -256,12 +283,30 @@ export function AuthorMissingBooksSection({
                               <h4 className="text-sm font-semibold text-amber-200">
                                 {group.seriesName}
                               </h4>
-                              <span className="text-xs text-stone-400">
-                                ({group.items.length} missing)
-                              </span>
-                              {group.seriesId && (
+                              <span className="text-xs text-stone-400">{groupExpandedLabel}</span>
+                              {group.seriesId ? (
                                 <Link
                                   to={paths.seriesDetail(group.seriesId)}
+                                  className="text-xs font-medium text-amber-400 transition hover:text-amber-300"
+                                >
+                                  Open Series →
+                                </Link>
+                              ) : (
+                                <Link
+                                  to={paths.missingSeriesDetail(group.seriesName, {
+                                    author: group.items[0]?.missing.authorLabel ?? null,
+                                  })}
+                                  state={{
+                                    missingSeriesPreview: {
+                                      name: group.seriesName,
+                                      primaryAuthor: group.items[0]?.missing.authorLabel ?? null,
+                                      coverUrls: group.items
+                                        .map((i) => i.missing.coverUrl)
+                                        .filter((u): u is string => Boolean(u))
+                                        .slice(0, 4),
+                                      bookCount: group.items.length,
+                                    },
+                                  }}
                                   className="text-xs font-medium text-amber-400 transition hover:text-amber-300"
                                 >
                                   Open Series →
@@ -292,7 +337,11 @@ export function AuthorMissingBooksSection({
                                   seriesId={group.seriesId}
                                   seriesName={entry.seriesName ?? undefined}
                                   seriesHref={
-                                    group.seriesId ? paths.seriesDetail(group.seriesId) : undefined
+                                    group.seriesId
+                                      ? paths.seriesDetail(group.seriesId)
+                                      : paths.missingSeriesDetail(group.seriesName, {
+                                          author: entry.missing.authorLabel ?? null,
+                                        })
                                   }
                                   isUnmonitored={Boolean(entry.missing.isUnmonitored)}
                                   togglingUnmonitor={togglingKey === unmonitorKey}

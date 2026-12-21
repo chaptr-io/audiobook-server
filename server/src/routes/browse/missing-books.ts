@@ -421,6 +421,35 @@ export function registerMissingBookBrowseRoutes(
     // 6. Enrich on demand from Audible + Audnexus (cached in memory, graceful fallback)
     const enriched = await fetchEnrichedAudibleMetadata(asinKey, region, deps, c.req.raw.signal);
 
+    // Merge any additional series from Audible/Audnexus (e.g. a book belonging to both
+    // "Maasverse" and "A Court of Thorns and Roses" where only one series exists locally)
+    if (enriched?.seriesList && enriched.seriesList.length > 0) {
+      const existingByLower = new Map<string, (typeof matchedSeries)[number]>();
+      for (const s of matchedSeries) {
+        existingByLower.set(s.name.trim().toLowerCase(), s);
+      }
+      for (const s of enriched.seriesList) {
+        const trimmedName = s.name?.trim();
+        if (!trimmedName) continue;
+        const lower = trimmedName.toLowerCase();
+        const existing = existingByLower.get(lower);
+        if (existing) {
+          if (!existing.sequence && s.sequence?.trim()) {
+            existing.sequence = s.sequence.trim();
+          }
+        } else {
+          const added = {
+            id: null,
+            name: trimmedName,
+            sequence: s.sequence?.trim() || null,
+            libraryId: null,
+          };
+          matchedSeries.push(added);
+          existingByLower.set(lower, added);
+        }
+      }
+    }
+
     const title = bestItem?.title?.trim() || enriched?.title?.trim() || asinKey;
     const subtitle = bestItem?.subtitle?.trim() || enriched?.subtitle?.trim() || null;
     const authorNames = dedupeStrings([...(bestItem?.authors ?? []), ...(enriched?.authors ?? [])]);

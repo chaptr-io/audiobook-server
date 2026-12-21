@@ -69,6 +69,7 @@ export function BookLibraryFilesAccordion({
         }`}
       >
         <div className="flex items-center gap-2.5">
+          <FolderOpen className="h-4 w-4 shrink-0 text-amber-400" />
           <span className="text-sm font-semibold text-stone-100">Library Files</span>
           {bookFiles !== null && (
             <span className="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-stone-300">

@@ -7,6 +7,83 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.52.3',
+    date: '2026-12-21',
+    title: 'Multi-page performance fixes',
+    changes: [
+      'Use size=small cover thumbnails in OrganizePlanItemRow to eliminate 506 kB image waste',
+      'Reserve stable category-chip height on HistoryPage to cut CLS from 0.16 to 0.01',
+      'Defer useContainerWidth initial measurement to requestAnimationFrame to eliminate ForcedReflow on virtualized pages',
+    ],
+  },
+  {
+    version: '1.52.2',
+    date: '2026-12-21',
+    title: 'Responsive series collage srcSet & backdrop reflow fix',
+    changes: [
+      'Add 256px medium series-collage variant and responsive 160w/256w/500w srcSet on SeriesCard',
+      'Defer PageAmbientBackdrop initial scrollY read to requestAnimationFrame',
+    ],
+  },
+  {
+    version: '1.52.1',
+    date: '2026-12-21',
+    title: 'Performance optimizations',
+    changes: [
+      'Defer HorizontalShelf scroll-state measurement to requestAnimationFrame to eliminate forced synchronous layout',
+      'Tighten series-collage WebP compression (quality 75, level 4) while preserving 500x500 resolution for resized cards',
+      'Deduplicate concurrent in-flight GET API requests and defer non-critical startup version/inbox checks to idle',
+    ],
+  },
+  {
+    version: '1.52.0',
+    date: '2026-12-20',
+    title: 'Missing series detail pages',
+    changes: [
+      'Added /missing-series/:seriesName detail pages and clickable links from author missing books, missing/tracked book pages, and series discovery.',
+    ],
+  },
+  {
+    version: '1.51.6',
+    date: '2026-12-20',
+    title: 'Author Upcoming Books & Hardcover Lookup',
+    changes: [
+      'Query Audible (-ReleaseDate) and Hardcover during Author Refresh Missing & Upcoming and surface upcoming counts in the Manage menu and section badges',
+    ],
+  },
+  {
+    version: '1.51.5',
+    date: '2026-12-20',
+    title: 'Group missing books for secondary series in Library',
+    changes: [
+      'Group missing books belonging to unrepresented secondary series (such as Maasverse) into a collapsed series card in the Library grid and list views instead of scattering them as individual missing book cards.',
+    ],
+  },
+  {
+    version: '1.51.4',
+    date: '2026-12-20',
+    title: 'Recycle Bin Restore Confirmation',
+    changes: [
+      'Require a confirmation modal before restoring single or bulk items from the Recycle Bin and recycled audio versions on book detail pages.',
+    ],
+  },
+  {
+    version: '1.51.3',
+    date: '2026-12-20',
+    title: 'Recycle bin exact expiry durations',
+    changes: [
+      "Show exact auto-purge countdown and overdue duration (e.g. 'Auto-purges in 5d 3h' or 'Expired 2d 5h ago') in the Recycle Bin and trashed book versions instead of 'Expires soon'.",
+    ],
+  },
+  {
+    version: '1.51.2',
+    date: '2026-12-20',
+    title: 'Direct book navigation in toast notifications',
+    changes: [
+      'Clicking a book row in toast notifications now navigates directly to its detail page instead of expanding an inline dropdown',
+    ],
+  },
+  {
     version: '1.51.1',
     date: '2026-12-20',
     title: 'Up Next for nearly-finished books',

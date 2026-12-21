@@ -40,7 +40,7 @@ const getSeriesCollageRoute = createRoute({
   request: {
     query: z.object({
       ids: z.string().min(1).max(200),
-      size: z.enum(['thumb', 'small']).optional().default('thumb'),
+      size: z.enum(['thumb', 'medium', 'small']).optional().default('thumb'),
       v: z.string().max(128).optional(),
     }),
   },

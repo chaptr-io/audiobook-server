@@ -437,6 +437,8 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             lastSyncedFinished: entry.lastSyncedFinished,
             lastSyncedAt: entry.lastSyncedAt ?? null,
             lastError: null,
+            lastSyncedRating: null,
+            lastSyncedReview: null,
             createdAt: entry.createdAt,
             updatedAt: entry.updatedAt,
           };

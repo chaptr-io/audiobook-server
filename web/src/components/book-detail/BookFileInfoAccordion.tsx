@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Info, Loader2 } from 'lucide-react';
 import type { BookDetail, Track } from '../../types/api';
 import { FileInfoContent, formatBitrate, formatCodec } from '../player/FileInfoModal';
 
@@ -58,6 +58,7 @@ export function BookFileInfoAccordion({
         }`}
       >
         <div className="flex items-center gap-2.5">
+          <Info className="h-4 w-4 shrink-0 text-amber-400" />
           <span className="text-sm font-semibold text-stone-100">File Info</span>
           {summaryLabel && (
             <span className="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-stone-300">

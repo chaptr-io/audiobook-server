@@ -39,10 +39,12 @@ const BOOK_COVER_ENDPOINT_RE = /^\/api\/books\/([^/?#]+)\/cover(?:$|[?#])/;
  * server `/api/books/:id/cover` URLs. Returns `null` if fewer than 2 books
  * are provided or any book lacks a server cover URL.
  */
+export type SeriesCollageSize = 'thumb' | 'medium' | 'small';
+
 export function buildSeriesCollageUrl(
   books: ReadonlyArray<{ id: string; coverUrl: string | null }>,
   coverVersions: Record<string, number>,
-  size: 'thumb' | 'small' = 'thumb'
+  size: SeriesCollageSize = 'thumb'
 ): string | null {
   const shown = books.slice(0, 4);
   if (shown.length < 2) return null;
@@ -67,4 +69,15 @@ export function buildSeriesCollageUrl(
   params.set('size', size);
   params.set('v', `v2-${versionTokens.join('-')}`);
   return `/api/books/series-collage?${params.toString()}`;
+}
+
+export function buildSeriesCollageSrcSet(
+  books: ReadonlyArray<{ id: string; coverUrl: string | null }>,
+  coverVersions: Record<string, number>
+): string | undefined {
+  const small = buildSeriesCollageUrl(books, coverVersions, 'small');
+  const medium = buildSeriesCollageUrl(books, coverVersions, 'medium');
+  const thumb = buildSeriesCollageUrl(books, coverVersions, 'thumb');
+  if (!small || !medium || !thumb) return undefined;
+  return `${small} 160w, ${medium} 256w, ${thumb} 500w`;
 }

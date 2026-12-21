@@ -470,6 +470,7 @@ export function MetadataInspectorAccordion({
           onClick={() => setOpen((v) => !v)}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-4 py-3.5 text-left"
         >
+          <Database className="h-4 w-4 shrink-0 text-amber-400" />
           <span className="text-sm font-semibold text-stone-100">Metadata</span>
           {data && (hasAnyLoadedSources || hasSourceError) ? (
             hasSourceError ? (

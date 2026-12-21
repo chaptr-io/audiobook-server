@@ -159,7 +159,7 @@ describe('async BatchDeleteModal and RecycleBinSection (H16)', () => {
       </MemoryRouter>
     );
 
-    // Wait for initial listRecycleBin load (SettingsPanel is expanded by default)
+    // Wait for initial listRecycleBin load (SettingsPanel is expanded by default on every load)
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
@@ -172,6 +172,15 @@ describe('async BatchDeleteModal and RecycleBinSection (H16)', () => {
     const restoreBtn = within(document.body).getByRole('button', { name: 'Restore' });
     await act(async () => {
       fireEvent.click(restoreBtn);
+    });
+
+    // Clicking Restore should open the confirmation modal rather than restoring immediately
+    expect(startRestoreSpy).not.toHaveBeenCalled();
+    const restoreDialog = within(document.body).getByRole('dialog');
+    expect(within(restoreDialog).getByText('Restore Audiobook?')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(within(restoreDialog).getByRole('button', { name: 'Restore' }));
     });
 
     expect(startRestoreSpy).toHaveBeenCalledWith(['rec-1']);

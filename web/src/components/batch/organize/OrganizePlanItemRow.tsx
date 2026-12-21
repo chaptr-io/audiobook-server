@@ -75,7 +75,7 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
 }: OrganizePlanItemRowProps) {
   const isMovable = item.status === 'move';
   const coverBaseUrl = `/api/books/${encodeURIComponent(item.bookId)}/cover`;
-  const coverThumbUrl = buildCoverUrl(coverBaseUrl, { size: 'thumb' }) ?? coverBaseUrl;
+  const coverThumbUrl = buildCoverUrl(coverBaseUrl, { size: 'small' }) ?? coverBaseUrl;
   const displaySeries = item.series
     ? item.seriesIndex
       ? `${item.series} #${item.seriesIndex}`

@@ -157,6 +157,9 @@ export interface BookSummary {
   rating?: number | null;
   ratingCount?: number | null;
   ratingSource?: string | null;
+  userRating?: number | null;
+  userReview?: string | null;
+  userRatingUpdatedAt?: string | null;
   missingAt: string | null;
   loudness?: BookLoudness | null;
   createdAt: string;
@@ -401,6 +404,7 @@ export interface TrackSeriesPayload {
   description?: string | null;
   libraryId?: string | null;
   region?: AudibleRegion;
+  discoveredBooks?: DiscoverSeriesBook[];
 }
 
 export interface TrackSeriesResponse {
@@ -614,6 +618,56 @@ export interface MissingBookDetailPreview {
   source?: 'audible' | 'gap';
   isUpcoming?: boolean;
   isUnmonitored?: boolean;
+}
+
+export interface MissingSeriesDetailBook {
+  asin: string | null;
+  title: string;
+  sequence: string | null;
+  publishedDate: string | null;
+  coverUrl: string | null;
+  audibleUrl: string | null;
+  isUpcoming: boolean;
+  authors: string[];
+  narrators: string[];
+  ownedBookId: string | null;
+  trackedBookId: string | null;
+  isUnmonitored: boolean;
+  unmonitorKey: string | null;
+}
+
+export interface MissingSeriesDetail {
+  name: string;
+  existingSeriesId: string | null;
+  existingSeriesLibraryId: string | null;
+  primaryAuthor: string | null;
+  authors: MissingBookDetailAuthorRef[];
+  narrators: string[];
+  description: string | null;
+  publisher: string | null;
+  genres: string[];
+  tags: string[];
+  coverUrls: string[];
+  bookCount: number;
+  releasedCount: number;
+  upcomingCount: number;
+  region: AudibleRegion;
+  books: MissingSeriesDetailBook[];
+}
+
+export interface MissingSeriesDetailPreview {
+  name: string;
+  primaryAuthor?: string | null;
+  authors?: string[];
+  narrators?: string[];
+  description?: string | null;
+  publisher?: string | null;
+  genres?: string[];
+  tags?: string[];
+  coverUrls?: string[];
+  bookCount?: number;
+  releasedCount?: number;
+  upcomingCount?: number;
 }
 
 export interface SeriesAudibleMissingResponse {

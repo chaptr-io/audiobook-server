@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ExpandableMetadataLinks } from '../shared/ExpandableMetadataLinks';
 import { useHeaderBackAction } from '../../context/HeaderBackContext';
 import {
   copyTextToClipboard,
@@ -423,17 +424,17 @@ export function SeriesMetadataHeader({
               {seriesAuthors.length > 1 ? 'Authors' : 'Author'}
             </dt>
             <dd className="min-w-0 text-stone-200">
-              {seriesAuthors.map((author, idx) => (
-                <span key={author.id}>
-                  <Link
-                    to={paths.authorDetail(author.id)}
-                    className="text-amber-300/90 transition hover:text-amber-200"
-                  >
-                    {author.name}
-                  </Link>
-                  {idx < seriesAuthors.length - 1 && <span className="text-stone-500">, </span>}
-                </span>
-              ))}
+              <ExpandableMetadataLinks
+                items={seriesAuthors.map((author) => ({
+                  key: author.id,
+                  label: author.name,
+                  href: paths.authorDetail(author.id),
+                }))}
+                singularLabel="author"
+                pluralLabel="authors"
+                initialVisibleCount={1}
+                resetKey={detail.name}
+              />
             </dd>
           </>
         ) : detail.trackedAuthorHint ? (
@@ -449,19 +450,17 @@ export function SeriesMetadataHeader({
               {seriesBookStatus.narrators.length > 1 ? 'Narrators' : 'Narrator'}
             </dt>
             <dd className="min-w-0 text-stone-200">
-              {seriesBookStatus.narrators.map((narrator, idx) => (
-                <span key={narrator.id}>
-                  <Link
-                    to={paths.narratorDetail(narrator.id)}
-                    className="text-amber-300/90 transition hover:text-amber-200"
-                  >
-                    {narrator.name}
-                  </Link>
-                  {idx < seriesBookStatus.narrators.length - 1 && (
-                    <span className="text-stone-500">, </span>
-                  )}
-                </span>
-              ))}
+              <ExpandableMetadataLinks
+                items={seriesBookStatus.narrators.map((narrator) => ({
+                  key: narrator.id,
+                  label: narrator.name,
+                  href: paths.narratorDetail(narrator.id),
+                }))}
+                singularLabel="narrator"
+                pluralLabel="narrators"
+                initialVisibleCount={1}
+                resetKey={detail.name}
+              />
             </dd>
           </>
         )}
@@ -479,19 +478,13 @@ export function SeriesMetadataHeader({
           <>
             <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Genres</dt>
             <dd className="min-w-0 text-stone-200">
-              {seriesBookStatus.genres.map((genre, idx) => (
-                <span key={genre}>
-                  <Link
-                    to={`${paths.books}?genre=${encodeURIComponent(genre)}`}
-                    className="text-amber-300/90 transition hover:text-amber-200"
-                  >
-                    {genre}
-                  </Link>
-                  {idx < seriesBookStatus.genres.length - 1 && (
-                    <span className="text-stone-500">, </span>
-                  )}
-                </span>
-              ))}
+              <ExpandableMetadataLinks
+                items={seriesBookStatus.genres}
+                singularLabel="genre"
+                pluralLabel="genres"
+                getHref={(genre) => `${paths.books}?genre=${encodeURIComponent(genre)}`}
+                resetKey={detail.name}
+              />
             </dd>
           </>
         )}

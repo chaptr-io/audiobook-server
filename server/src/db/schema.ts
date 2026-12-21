@@ -573,6 +573,27 @@ export const bookmarks = sqliteTable(
   ]
 );
 
+export const userBookRatings = sqliteTable(
+  'user_book_ratings',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    rating: real('rating'),
+    review: text('review'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.bookId] }),
+    index('idx_user_book_ratings_user_id').on(table.userId),
+    index('idx_user_book_ratings_book_id').on(table.bookId),
+  ]
+);
+
 export const archivedBookProgress = sqliteTable(
   'archived_book_progress',
   {
@@ -637,6 +658,37 @@ export const archivedBookBookmarks = sqliteTable(
     index('idx_archived_bookmarks_isbn').on(table.isbn),
     index('idx_archived_bookmarks_rel_path').on(table.relativePath),
     index('idx_archived_bookmarks_title_author').on(table.normalizedTitle, table.normalizedAuthor),
+  ]
+);
+
+export const archivedUserBookRatings = sqliteTable(
+  'archived_user_book_ratings',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    asin: text('asin'),
+    isbn: text('isbn'),
+    normalizedTitle: text('normalized_title').notNull(),
+    normalizedAuthor: text('normalized_author'),
+    relativePath: text('relative_path').notNull(),
+    durationSec: real('duration_sec').notNull().default(0),
+    rating: real('rating'),
+    review: text('review'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    archivedAt: text('archived_at').notNull(),
+  },
+  (table) => [
+    index('idx_archived_user_ratings_user_id').on(table.userId),
+    index('idx_archived_user_ratings_asin').on(table.asin),
+    index('idx_archived_user_ratings_isbn').on(table.isbn),
+    index('idx_archived_user_ratings_rel_path').on(table.relativePath),
+    index('idx_archived_user_ratings_title_author').on(
+      table.normalizedTitle,
+      table.normalizedAuthor
+    ),
   ]
 );
 
@@ -927,6 +979,7 @@ export const userHardcoverSettings = sqliteTable('user_hardcover_settings', {
   hardcoverUsername: text('hardcover_username'),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
   autoSync: integer('auto_sync', { mode: 'boolean' }).notNull().default(true),
+  syncReviews: integer('sync_reviews', { mode: 'boolean' }).notNull().default(false),
   minProgressPercent: real('min_progress_percent').notNull().default(5),
   minMatchConfidence: real('min_match_confidence').notNull().default(0.85),
   lastSyncedAt: text('last_synced_at'),
@@ -958,6 +1011,8 @@ export const userHardcoverBooks = sqliteTable(
     lastSyncedFinished: integer('last_synced_finished', { mode: 'boolean' })
       .notNull()
       .default(false),
+    lastSyncedRating: real('last_synced_rating'),
+    lastSyncedReview: text('last_synced_review'),
     lastSyncedAt: text('last_synced_at'),
     lastError: text('last_error'),
     createdAt: text('created_at').notNull(),

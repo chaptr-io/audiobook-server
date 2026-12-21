@@ -373,7 +373,7 @@ export function HistoryPage() {
               </div>
 
               {/* Category chips */}
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex min-h-[60px] flex-wrap content-start gap-1.5">
                 <button
                   type="button"
                   onClick={() => updateParam('category', null)}

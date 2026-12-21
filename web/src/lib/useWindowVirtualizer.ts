@@ -243,6 +243,7 @@ export function useContainerWidth(ref: RefObject<HTMLElement | null>): {
   });
   const observedElRef = useRef<HTMLElement | null>(null);
   const observerRef = useRef<ResizeObserver | null>(null);
+  const measureRafRef = useRef<number | null>(null);
 
   const measure = useCallback(() => {
     const el = ref.current;
@@ -256,6 +257,18 @@ export function useContainerWidth(ref: RefObject<HTMLElement | null>): {
     );
   }, [ref]);
 
+  const scheduleMeasure = useCallback(() => {
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      measure();
+      return;
+    }
+    if (measureRafRef.current !== null) return;
+    measureRafRef.current = window.requestAnimationFrame(() => {
+      measureRafRef.current = null;
+      measure();
+    });
+  }, [measure]);
+
   // Attach / re-attach ResizeObserver whenever ref.current mounts, unmounts, or swaps
   useLayoutEffect(() => {
     const el = ref.current;
@@ -266,23 +279,27 @@ export function useContainerWidth(ref: RefObject<HTMLElement | null>): {
     observedElRef.current = el;
 
     if (el && typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(measure);
+      const observer = new ResizeObserver(scheduleMeasure);
       observer.observe(el);
       observerRef.current = observer;
     }
-    measure();
+    scheduleMeasure();
   });
 
   // Global window resize listener + unmount cleanup
   useEffect(() => {
-    window.addEventListener('resize', measure, { passive: true });
+    window.addEventListener('resize', scheduleMeasure, { passive: true });
     return () => {
       observerRef.current?.disconnect();
       observerRef.current = null;
       observedElRef.current = null;
-      window.removeEventListener('resize', measure);
+      if (measureRafRef.current !== null) {
+        window.cancelAnimationFrame(measureRafRef.current);
+        measureRafRef.current = null;
+      }
+      window.removeEventListener('resize', scheduleMeasure);
     };
-  }, [measure]);
+  }, [scheduleMeasure]);
 
   return size;
 }

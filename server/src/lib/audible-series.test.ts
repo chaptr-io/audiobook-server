@@ -9,6 +9,7 @@ import {
   inferPreferredLanguage,
   isBoxSetOrComboBook,
   isReleasedAudibleBook,
+  mergeHardcoverAuthorBooks,
   normalizeAudibleLanguage,
   searchAudibleAuthorBooks,
   searchAudibleSeriesBooks,
@@ -641,5 +642,117 @@ describe('box set and combo book filtering', () => {
     ]);
 
     expect(missing.map((b) => b.asin)).toEqual(['B-HC-8', 'B-HC-12']);
+  });
+
+  it('searchAudibleAuthorBooks also queries -ReleaseDate to discover upcoming pre-orders', async () => {
+    const requestedSorts: string[] = [];
+    const results = await searchAudibleAuthorBooks({
+      authorName: 'Glynn Stewart',
+      region: 'us',
+      maxPages: 1,
+      fetchFn: async (input) => {
+        const url = new URL(String(input));
+        const sort = url.searchParams.get('products_sort_by') ?? '';
+        requestedSorts.push(sort);
+        if (sort === '-ReleaseDate') {
+          return Response.json({
+            products: [
+              {
+                asin: 'B0UPCOMING1',
+                title: 'Future Star',
+                authors: [{ name: 'Glynn Stewart' }],
+                release_date: '2099-05-01',
+                language: 'english',
+                series: [{ title: "Starship's Mage", sequence: '21' }],
+              },
+            ],
+          });
+        }
+        return Response.json({
+          products: [
+            {
+              asin: 'B0RELEASED1',
+              title: "Starship's Mage",
+              authors: [{ name: 'Glynn Stewart' }],
+              release_date: '2016-01-01',
+              language: 'english',
+              series: [{ title: "Starship's Mage", sequence: '1' }],
+            },
+          ],
+        });
+      },
+    });
+
+    expect(requestedSorts).toEqual(['Relevance', '-ReleaseDate']);
+    expect(results.map((b) => b.asin)).toEqual(['B0RELEASED1', 'B0UPCOMING1']);
+  });
+
+  it('mergeHardcoverAuthorBooks appends unique Hardcover upcoming books and deduplicates against Audible', () => {
+    const audibleBooks = [
+      {
+        asin: 'B0AUDIBLE1',
+        title: 'Existing Book',
+        subtitle: null,
+        authors: ['Glynn Stewart'],
+        narrators: ['Jeffrey Kafer'],
+        seriesName: 'Castle Federation',
+        sequence: '1',
+        coverUrl: null,
+        publishedDate: '2020-01-01',
+        durationSec: 36000,
+        rating: 4.5,
+        ratingCount: 100,
+        language: 'english',
+        region: 'us' as const,
+        audibleUrl: 'https://www.audible.com/pd/B0AUDIBLE1',
+      },
+    ];
+
+    const merged = mergeHardcoverAuthorBooks(
+      audibleBooks,
+      [
+        {
+          hardcoverBookId: 101,
+          asin: 'B0AUDIBLE1',
+          title: 'Existing Book',
+          subtitle: null,
+          slug: 'existing-book',
+          authors: ['Glynn Stewart'],
+          seriesName: 'Castle Federation',
+          sequence: '1',
+          coverUrl: null,
+          publishedDate: '2020-01-01',
+          durationSec: 36000,
+          rating: 4.4,
+          ratingCount: 50,
+        },
+        {
+          hardcoverBookId: 202,
+          asin: null,
+          title: 'Upcoming Hardcover Exclusive',
+          subtitle: null,
+          slug: 'upcoming-hardcover-exclusive',
+          authors: ['Glynn Stewart'],
+          seriesName: 'Castle Federation',
+          sequence: '7',
+          coverUrl: 'https://assets.hardcover.app/cover.jpg',
+          publishedDate: '2099-09-15',
+          durationSec: null,
+          rating: null,
+          ratingCount: null,
+        },
+      ],
+      'us'
+    );
+
+    expect(merged).toHaveLength(2);
+    expect(merged[1]).toMatchObject({
+      asin: 'hc:202',
+      title: 'Upcoming Hardcover Exclusive',
+      seriesName: 'Castle Federation',
+      sequence: '7',
+      publishedDate: '2099-09-15',
+      audibleUrl: 'https://hardcover.app/books/upcoming-hardcover-exclusive',
+    });
   });
 });
