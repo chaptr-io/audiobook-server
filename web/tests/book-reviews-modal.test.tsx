@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { BookReviewsModal } from '../src/components/book-detail/BookReviewsModal';
 import { api } from '../src/lib/api';
 import type { BookReviewsResponse } from '../src/types/api';
@@ -42,9 +42,11 @@ beforeEach(() => {
   dom = setupDomEnvironment();
 });
 
-afterEach(() => {
+afterEach(async () => {
   api.getBookReviews = originalGetBookReviews;
-  cleanup();
+  await act(async () => {
+    cleanup();
+  });
   dom.cleanup();
 });
 
