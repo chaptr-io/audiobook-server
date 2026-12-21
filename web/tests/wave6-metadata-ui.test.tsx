@@ -10,10 +10,14 @@ import { api } from '../src/lib/api';
 import { buildReleaseWindowEntries, saveReleaseViewSettings } from '../src/lib/release-window';
 import { mergeSeriesBooksWithMissing } from '../src/lib/series-missing';
 import type { BookDetail, BookSummary, SeriesDetail } from '../src/types/api';
-import { setupDomEnvironment } from './helpers/dom-setup';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
+
+let activeDom: DomTestEnvironment | null = null;
 
 afterEach(() => {
   cleanup();
+  activeDom?.cleanup();
+  activeDom = null;
 });
 
 describe('Wave 6 metadata, release window & UI regressions', () => {
@@ -191,7 +195,7 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
   });
 
   it('SeriesMetadataHeader does not fall back to audibleMissingCount when audibleMissingBooks is an empty array', () => {
-    setupDomEnvironment();
+    activeDom = setupDomEnvironment();
     const detail = {
       id: 's1',
       name: 'Empty Missing',
@@ -292,7 +296,7 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
   });
 
   it('RecentUpcomingReleasesView targets only monitorable series missing items when unmonitoring grouped cards', () => {
-    setupDomEnvironment();
+    activeDom = setupDomEnvironment();
     saveReleaseViewSettings({ groupBySeries: true, activeTab: 'recent' });
     const unmonitorCalls: string[] = [];
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -382,7 +386,7 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
   });
 
   it('MetadataInspectorAccordion passes AbortSignal and discards stale book response when bookId changes', async () => {
-    setupDomEnvironment();
+    activeDom = setupDomEnvironment();
     let passedSignal: AbortSignal | undefined;
     let resolveFirst!: (val: unknown) => void;
     const spy = spyOn(api, 'getMetadataSources').mockImplementation((_id, _trackId, signal) => {
@@ -411,7 +415,7 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
   });
 
   it('BookMatchPanel preserves user-edited search inputs on non-detail.id rerenders and forwards ASIN in auto mode', async () => {
-    setupDomEnvironment();
+    activeDom = setupDomEnvironment();
     const calls: Array<{ mode?: string; asin?: string; provider?: string }> = [];
     const spy = spyOn(api, 'searchBookAudible').mockImplementation(async (_id, opts) => {
       calls.push({ mode: opts.mode, asin: opts.asin, provider: opts.provider });
@@ -492,7 +496,7 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
   });
 
   it('RecentUpcomingReleasesView keeps Upcoming tab badge count accurate when Recent sourceFilter is owned', () => {
-    setupDomEnvironment();
+    activeDom = setupDomEnvironment();
     saveReleaseViewSettings({ groupBySeries: false, activeTab: 'recent', sourceFilter: 'owned' });
     const todayIso = new Date().toISOString().slice(0, 10);
     const futureDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
