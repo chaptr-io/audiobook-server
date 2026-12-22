@@ -32,7 +32,6 @@ import {
   isNativeAndroid,
   nativeSyncRemoteProgress,
 } from '../lib/native-bridge';
-import { listOfflineBooks } from '../lib/offline-db';
 import { findNextConsecutiveSeriesBook } from '../lib/series-next';
 import { getBookPrimarySeries } from '../lib/sort';
 import { classifyPlaybackError, isBenignPlayRejection } from '../lib/playback-error';
@@ -1131,7 +1130,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     applyActiveEqRef,
     eqDiffersFromDefaultRef,
     ensureWebAudioReadyForGestureRef,
-    lastNativeAudioRef,
     lastNativeEqRef,
   });
 
@@ -1231,6 +1229,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           try {
             const primary = getBookPrimarySeries(finishedBook);
             if (primary) {
+              const { listOfflineBooks } = await loadOfflineDb();
               const offlineBooks = await listOfflineBooks();
               const targetSeriesName = primary.name?.trim().toLowerCase() ?? null;
               const candidates = offlineBooks

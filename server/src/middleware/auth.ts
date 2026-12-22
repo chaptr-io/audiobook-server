@@ -100,7 +100,7 @@ export function createAuthMiddleware(deps: AppDependencies) {
     }
 
     const payload = await verifyAccessToken(token, deps.config.JWT_SECRET);
-    if (!payload) {
+    if (!payload || payload.aud === 'abs') {
       return c.json({ error: 'Invalid or expired access token' }, 401);
     }
 

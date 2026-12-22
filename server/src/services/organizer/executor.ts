@@ -10,6 +10,7 @@ import { isAbortError } from '../../lib/ffprobe';
 import { findExistingSidecarCoverPath } from '../../lib/image-info';
 import {
   isEmptyDir,
+  isRealPathInsideAnyRoot,
   isStrictlyDescendantCaseInsensitive,
   isStrictlyInsideRoot,
   normalizeRelPosix,
@@ -510,7 +511,9 @@ export async function executeSingleBookMove(deps: {
 
   if (
     !isStrictlyInsideRoot(srcFolderRoot, srcAbs) ||
-    !isStrictlyInsideRoot(dstFolderRoot, dstAbs)
+    !isStrictlyInsideRoot(dstFolderRoot, dstAbs) ||
+    !isRealPathInsideAnyRoot([srcFolderRoot], srcAbs) ||
+    !isRealPathInsideAnyRoot([dstFolderRoot], dstAbs)
   ) {
     return { status: 'failed', message: 'Unsafe path outside library root' };
   }
@@ -689,8 +692,12 @@ export async function executeSingleBookMove(deps: {
       };
     });
 
+    let case2TracksMoved = false;
+    const case2MovedCompanions: Array<{ from: string; to: string }> = [];
+    const case2RollbackOpts = { ...moveOptions, signal: undefined };
     try {
       await renameBookTracksTwoPhase(dstAbs, trackMoves, audioMoveOptions);
+      case2TracksMoved = true;
 
       // Move direct metadata.json / cover.* only if no audio files remain directly in srcAbs
       const remainingDirectEntries = readdirSync(srcAbs, { withFileTypes: true });
@@ -714,6 +721,7 @@ export async function executeSingleBookMove(deps: {
           const dstCue = join(dstAbs, entry.name);
           if (!existsSync(dstCue)) {
             await movePathSafe(srcCue, dstCue, effectiveMoveOptions);
+            case2MovedCompanions.push({ from: srcCue, to: dstCue });
           }
           if (case2RenameMap.size > 0 && existsSync(dstCue)) {
             rewriteCueFileReferences(dstCue, case2RenameMap);
@@ -722,39 +730,70 @@ export async function executeSingleBookMove(deps: {
       }
       if (!remainingDirectAudio) {
         const srcMeta = join(srcAbs, 'metadata.json');
-        if (existsSync(srcMeta) && !existsSync(join(dstAbs, 'metadata.json'))) {
-          await movePathSafe(srcMeta, join(dstAbs, 'metadata.json'), effectiveMoveOptions);
+        const dstMeta = join(dstAbs, 'metadata.json');
+        if (existsSync(srcMeta) && !existsSync(dstMeta)) {
+          await movePathSafe(srcMeta, dstMeta, effectiveMoveOptions);
+          case2MovedCompanions.push({ from: srcMeta, to: dstMeta });
         }
         for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
           const srcCover = join(srcAbs, `cover${imgExt}`);
-          if (existsSync(srcCover) && !existsSync(join(dstAbs, `cover${imgExt}`))) {
-            await movePathSafe(srcCover, join(dstAbs, `cover${imgExt}`), effectiveMoveOptions);
+          const dstCover = join(dstAbs, `cover${imgExt}`);
+          if (existsSync(srcCover) && !existsSync(dstCover)) {
+            await movePathSafe(srcCover, dstCover, effectiveMoveOptions);
+            case2MovedCompanions.push({ from: srcCover, to: dstCover });
           }
         }
       }
+
+      updateBookAndTracksInDb(
+        db,
+        sqlite,
+        item.bookId,
+        targetRel,
+        item.tracks.map((t) => {
+          const cur = curTracksById.get(t.trackId) ?? t;
+          return {
+            trackId: t.trackId,
+            oldRelPath: cur.currentRelativePath,
+            newRelPath: t.targetRelativePath,
+            newFilename: t.targetFilename,
+            absPath: resolve(dstFolderRoot, t.targetRelativePath),
+          };
+        }),
+        targetLocation,
+        { rewriteNonPrimaryVersions: false }
+      );
     } catch (err) {
+      for (let i = case2MovedCompanions.length - 1; i >= 0; i--) {
+        const m = case2MovedCompanions[i]!;
+        try {
+          if (existsSync(m.to) && !existsSync(m.from)) {
+            mkdirSync(dirname(m.from), { recursive: true });
+            await movePathSafe(m.to, m.from, case2RollbackOpts);
+          }
+        } catch {
+          // Best-effort rollback of companion file
+        }
+      }
+      if (case2TracksMoved) {
+        try {
+          const reverseMoves = trackMoves
+            .filter((m) => existsSync(m.dstAbs) && !existsSync(m.srcAbs))
+            .map((m) => ({
+              trackId: m.trackId,
+              srcAbs: m.dstAbs,
+              dstAbs: m.srcAbs,
+            }));
+          if (reverseMoves.length > 0) {
+            await renameBookTracksTwoPhase(srcAbs, reverseMoves, case2RollbackOpts);
+          }
+        } catch {
+          // Best-effort rollback of moved tracks
+        }
+      }
       cleanupEmptyAncestorDirs(dstAbs, dstFolderRoot);
       throw err;
     }
-
-    updateBookAndTracksInDb(
-      db,
-      sqlite,
-      item.bookId,
-      targetRel,
-      item.tracks.map((t) => {
-        const cur = curTracksById.get(t.trackId) ?? t;
-        return {
-          trackId: t.trackId,
-          oldRelPath: cur.currentRelativePath,
-          newRelPath: t.targetRelativePath,
-          newFilename: t.targetFilename,
-          absPath: resolve(dstFolderRoot, t.targetRelativePath),
-        };
-      }),
-      targetLocation,
-      { rewriteNonPrimaryVersions: false }
-    );
 
     if (cleanEmptyFolders) {
       cleanupEmptyAncestorDirs(srcAbs, srcFolderRoot);
@@ -891,8 +930,11 @@ export async function executeSingleBookMove(deps: {
     };
   });
 
+  let case3TracksRenamed = false;
+  let case3MovedCue: { from: string; to: string } | null = null;
   try {
     await renameBookTracksTwoPhase(dstAbs, trackMovesInDst, effectiveMoveOptions);
+    case3TracksRenamed = true;
 
     // Update .cue FILE references (and standalone .cue stem if staged from a single-file book)
     const renamesByDir = new Map<string, Map<string, string>>();
@@ -915,6 +957,7 @@ export async function executeSingleBookMove(deps: {
         const newCue = join(dirname(onlyMove.dstAbs), `${newStem}.cue`);
         if (existsSync(oldCue) && !existsSync(newCue)) {
           await movePathSafe(oldCue, newCue, effectiveMoveOptions);
+          case3MovedCue = { from: oldCue, to: newCue };
         }
       }
     }
@@ -939,8 +982,31 @@ export async function executeSingleBookMove(deps: {
       targetLocation
     );
   } catch (err) {
+    const rollbackOpts = { ...moveOptions, signal: undefined };
+    if (case3MovedCue && existsSync(case3MovedCue.to) && !existsSync(case3MovedCue.from)) {
+      try {
+        await movePathSafe(case3MovedCue.to, case3MovedCue.from, rollbackOpts);
+      } catch {
+        // Best-effort rollback of cue rename
+      }
+    }
+    if (case3TracksRenamed) {
+      try {
+        const reverseTrackMoves = trackMovesInDst
+          .filter((m) => m.srcAbs !== m.dstAbs && existsSync(m.dstAbs))
+          .map((m) => ({
+            trackId: m.trackId,
+            srcAbs: m.dstAbs,
+            dstAbs: m.srcAbs,
+          }));
+        if (reverseTrackMoves.length > 0) {
+          await renameBookTracksTwoPhase(dstAbs, reverseTrackMoves, rollbackOpts);
+        }
+      } catch {
+        // Best-effort rollback of track renames
+      }
+    }
     if (folderMovedOnDisk && existsSync(dstAbs) && !existsSync(srcAbs)) {
-      const rollbackOpts = { ...moveOptions, signal: undefined };
       try {
         const isAncestorDescendant =
           isSameRoot &&

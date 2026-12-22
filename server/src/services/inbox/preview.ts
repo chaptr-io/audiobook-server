@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
-import { asc } from 'drizzle-orm';
-import { books, type LibraryFolder, libraries, libraryFolders } from '../../db/schema';
+import { asc, inArray } from 'drizzle-orm';
+import { books, type LibraryFolder, libraries, libraryFolders, tracks } from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
 import {
   extractSequenceMaxInt,
@@ -34,6 +34,26 @@ import {
   InboxValidationError,
 } from './types';
 import { computeQuickFileFingerprint } from './upload';
+
+function extractAudioExtensions(filenames: ReadonlyArray<string>): string[] {
+  const exts = new Set<string>();
+  for (const filename of filenames) {
+    const ext = extname(filename).trim().toLowerCase();
+    if (ext) exts.add(ext);
+  }
+  return Array.from(exts).sort();
+}
+
+function formatExtensionDiffSuffix(
+  itemExts: ReadonlyArray<string>,
+  otherExts: ReadonlyArray<string>
+): string {
+  if (itemExts.length === 0 || otherExts.length === 0) return '';
+  const itemKey = itemExts.join('/');
+  const otherKey = otherExts.join('/');
+  if (itemKey === otherKey) return '';
+  return ` (different format: ${itemKey} vs ${otherKey})`;
+}
 
 export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]): InboxStagedItem[] {
   const { db } = deps;
@@ -470,6 +490,46 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     });
   }
 
+  // Enrich DB duplicate warnings when the staged item and existing library book use different audio formats
+  const dbDuplicateBookIds = Array.from(
+    new Set(
+      stagedItems
+        .map((item) => item.duplicate?.bookId)
+        .filter((bookId): bookId is string => Boolean(bookId))
+    )
+  );
+  if (dbDuplicateBookIds.length > 0) {
+    const dbTrackRows = db
+      .select({ bookId: tracks.bookId, filename: tracks.filename })
+      .from(tracks)
+      .where(inArray(tracks.bookId, dbDuplicateBookIds))
+      .all();
+    const filenamesByBookId = new Map<string, string[]>();
+    for (const row of dbTrackRows) {
+      const list = filenamesByBookId.get(row.bookId) ?? [];
+      list.push(row.filename);
+      filenamesByBookId.set(row.bookId, list);
+    }
+    const dbBookById = new Map(allDbBooks.map((b) => [b.id, b]));
+    for (const item of stagedItems) {
+      const dupBookId = item.duplicate?.bookId;
+      if (!dupBookId || !item.duplicate) continue;
+      const bookFilenames = filenamesByBookId.get(dupBookId) ?? [];
+      if (bookFilenames.length === 0) {
+        const dbBook = dbBookById.get(dupBookId);
+        if (dbBook && isStandaloneAudioRelativePath(dbBook.relativePath)) {
+          bookFilenames.push(dbBook.relativePath);
+        }
+      }
+      const itemExts = extractAudioExtensions(item.tracks.map((t) => t.filename));
+      const bookExts = extractAudioExtensions(bookFilenames);
+      const diffSuffix = formatExtensionDiffSuffix(itemExts, bookExts);
+      if (diffSuffix) {
+        item.duplicate.reason = `${item.duplicate.reason}${diffSuffix}`;
+      }
+    }
+  }
+
   // Intra-batch duplicate book detection among selected items
   const inboxCfgForPreview = getInboxConfig(db, deps.config);
   const previewInboxRoot = inboxCfgForPreview.inboxPath
@@ -483,8 +543,9 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
 
   const makeBatchDuplicate = (peer: InboxStagedItem, reason: string): InboxDuplicateWarning => ({
     bookId: '',
-    libraryId: peer.targetLibraryId || null,
-    libraryName: peer.targetLibraryId ? (libById.get(peer.targetLibraryId)?.name ?? null) : null,
+    peerItemId: peer.id,
+    libraryId: null,
+    libraryName: null,
     title: peer.title,
     author: peer.authors.join(', ') || null,
     reason,
@@ -529,11 +590,19 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     }
 
     if (peer) {
+      const itemExts = extractAudioExtensions(item.tracks.map((t) => t.filename));
+      const peerExts = extractAudioExtensions(peer.tracks.map((t) => t.filename));
       if (!item.duplicate) {
-        item.duplicate = makeBatchDuplicate(peer, peerReason);
+        item.duplicate = makeBatchDuplicate(
+          peer,
+          `${peerReason}${formatExtensionDiffSuffix(itemExts, peerExts)}`
+        );
       }
       if (!peer.duplicate) {
-        peer.duplicate = makeBatchDuplicate(item, peerReason);
+        peer.duplicate = makeBatchDuplicate(
+          item,
+          `${peerReason}${formatExtensionDiffSuffix(peerExts, itemExts)}`
+        );
       }
     }
 

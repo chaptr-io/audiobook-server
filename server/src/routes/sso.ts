@@ -17,7 +17,7 @@ import {
   generatePkcePair,
   verifyIdToken,
 } from '../lib/oidc';
-import { getClientIp } from '../lib/rate-limit';
+import { createRateLimiter, getClientIp } from '../lib/rate-limit';
 import { getRequestOrigin, isRequestSecure } from '../lib/request-security';
 import { recordActivity } from '../services/activity-log';
 import type { AppDependencies, HonoEnv } from '../types';
@@ -112,6 +112,30 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
   const app = new OpenAPIHono<HonoEnv>();
   const pendingTxs = new Map<string, PendingOidcTransaction>();
   const pendingTickets = new Map<string, PendingAndroidTicket>();
+  const SSO_WINDOW_MS = 60_000;
+  const ssoStartLimiter = createRateLimiter({ windowMs: SSO_WINDOW_MS, max: 30 });
+  const ssoCallbackLimiter = createRateLimiter({ windowMs: SSO_WINDOW_MS, max: 30 });
+  const ssoExchangeLimiter = createRateLimiter({ windowMs: SSO_WINDOW_MS, max: 30 });
+
+  const makeSsoRateLimit =
+    (limiter: ReturnType<typeof createRateLimiter>, scope: string, method: 'GET' | 'POST') =>
+    async (c: import('hono').Context<HonoEnv>, next: () => Promise<void>) => {
+      if (c.req.method !== method) {
+        await next();
+        return;
+      }
+      const ip = getClientIp(c, deps.config.TRUST_PROXY);
+      const result = limiter.check(`${scope}:${ip}`);
+      if (!result.allowed) {
+        c.header('Retry-After', String(result.retryAfterSec));
+        return c.json({ error: 'Too many requests. Please try again later.' }, 429);
+      }
+      await next();
+    };
+
+  app.use('/:slug/start', makeSsoRateLimit(ssoStartLimiter, 'sso-start', 'GET'));
+  app.use('/:slug/callback', makeSsoRateLimit(ssoCallbackLimiter, 'sso-callback', 'GET'));
+  app.use('/exchange', makeSsoRateLimit(ssoExchangeLimiter, 'sso-exchange', 'POST'));
 
   app.get('/:slug/start', async (c) => {
     const slug = c.req.param('slug').trim().toLowerCase();
@@ -505,7 +529,8 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       deps,
       user,
       body.deviceName ?? ticketEntry.deviceName ?? 'Android App',
-      body.setCookies
+      body.setCookies,
+      true
     );
 
     return c.json(sessionResult, 200);

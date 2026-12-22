@@ -1,0 +1,378 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { cleanup, fireEvent, render } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { InboxStagedItemCard } from '../src/components/inbox/InboxStagedItemCard';
+import type { InboxStagedItem, LibrarySummary } from '../src/types/api';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
+
+let dom: DomTestEnvironment;
+
+beforeEach(() => {
+  dom = setupDomEnvironment();
+});
+
+afterEach(() => {
+  cleanup();
+  dom.cleanup();
+});
+
+const LIBRARIES: LibrarySummary[] = [
+  {
+    id: 'lib-fantasy',
+    name: 'fantasy',
+    mediaType: 'audiobook',
+    folders: [{ id: 'folder-1', fullPath: '/audiobooks/fantasy' }],
+  } as LibrarySummary,
+];
+
+const LIBRARY_BY_ID = new Map(LIBRARIES.map((lib) => [lib.id, lib]));
+
+function makeStagedItem(overrides: Partial<InboxStagedItem> = {}): InboxStagedItem {
+  return {
+    id: 'item-1',
+    selected: true,
+    status: 'ready',
+    conflictReason: null,
+    duplicate: null,
+    warnings: [],
+    sourceKind: 'file',
+    sourceRelativePath: 'Dragonsteel Prime.m4b',
+    title: 'Dragonsteel Prime',
+    authors: ['Brandon Sanderson'],
+    narrators: [],
+    series: null,
+    seriesIndex: null,
+    subtitle: null,
+    description: null,
+    publisher: null,
+    publishedYear: null,
+    language: null,
+    isbn: null,
+    asin: null,
+    genres: [],
+    tags: [],
+    coverUrl: null,
+    hasLocalCover: false,
+    matchStatus: 'unmatched',
+    matchConfidence: null,
+    matchedSource: null,
+    targetLibraryId: 'lib-fantasy',
+    targetFolderId: 'folder-1',
+    targetRelativePath: 'Brandon Sanderson/Dragonsteel Prime',
+    suggestionMatchType: 'default',
+    suggestionReason: 'Default library',
+    trackCount: 1,
+    durationSec: 3600,
+    sizeBytes: 1024 * 1024,
+    tracks: [
+      {
+        filename: 'Dragonsteel Prime.m4b',
+        sourceRelativePath: 'Dragonsteel Prime.m4b',
+        targetFilename: 'Dragonsteel Prime.m4b',
+        title: 'Dragonsteel Prime',
+        discNumber: null,
+        trackNumber: 1,
+        durationSec: 3600,
+        sizeBytes: 1024 * 1024,
+      },
+    ],
+    ...overrides,
+  } as InboxStagedItem;
+}
+
+describe('InboxStagedItemCard metadata editor', () => {
+  it('stages edits locally and only commits on Save', () => {
+    const item = makeStagedItem();
+    let currentItems = [item];
+    const updates: Array<{ next: InboxStagedItem[]; debounceMs: number | undefined }> = [];
+
+    const { getByLabelText, getByRole, queryByLabelText } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={currentItems}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={(updater, debounceMs) => {
+            currentItems = updater(currentItems);
+            updates.push({ next: currentItems, debounceMs });
+          }}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const saveBtn = getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+
+    fireEvent.change(getByLabelText('Title'), { target: { value: 'Dragonsteel Prime (Revised)' } });
+    fireEvent.change(getByLabelText('Author(s)'), {
+      target: { value: 'Brandon Sanderson, Co-Author' },
+    });
+    fireEvent.change(getByLabelText('Series'), { target: { value: 'Cosmere' } });
+    fireEvent.change(getByLabelText('Book #'), { target: { value: '0' } });
+
+    // Typing alone does not commit or trigger preview
+    expect(updates).toHaveLength(0);
+    expect(saveBtn.disabled).toBe(false);
+
+    fireEvent.click(saveBtn);
+
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.debounceMs).toBe(0);
+    expect(updates[0]?.next[0]).toMatchObject({
+      title: 'Dragonsteel Prime (Revised)',
+      authors: ['Brandon Sanderson', 'Co-Author'],
+      series: 'Cosmere',
+      seriesIndex: '0',
+    });
+    // Panel collapses after saving
+    expect(queryByLabelText('Title')).toBeNull();
+  });
+
+  it('reverts draft changes and collapses on Cancel without committing', () => {
+    const item = makeStagedItem();
+    let updateCalls = 0;
+
+    const { getByLabelText, getByRole, queryByLabelText } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {
+            updateCalls += 1;
+          }}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    fireEvent.change(getByLabelText('Title'), { target: { value: 'Temporary Title' } });
+    fireEvent.click(getByRole('button', { name: 'Cancel' }));
+
+    expect(updateCalls).toBe(0);
+    expect(queryByLabelText('Title')).toBeNull();
+
+    // Reopening shows original committed value
+    fireEvent.click(getByRole('button', { name: /Edit metadata/i }));
+    expect((getByLabelText('Title') as HTMLInputElement).value).toBe('Dragonsteel Prime');
+  });
+
+  it('syncs sibling series edits on Save when Syncing N books is enabled', () => {
+    const item1 = makeStagedItem({ id: 'item-1', series: 'The Ten Realms', seriesIndex: '1' });
+    const item2 = makeStagedItem({ id: 'item-2', series: 'The Ten Realms', seriesIndex: '2' });
+    let currentItems = [item1, item2];
+
+    const { getByLabelText, getByRole } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item1}
+          allItems={currentItems}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={(updater) => {
+            currentItems = updater(currentItems);
+          }}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getByRole('button', { name: 'Syncing 2 books' })).toBeTruthy();
+
+    fireEvent.change(getByLabelText('Series'), { target: { value: 'Ten Realms' } });
+    fireEvent.click(getByRole('button', { name: 'Save' }));
+
+    expect(currentItems.map((it) => it.series)).toEqual(['Ten Realms', 'Ten Realms']);
+  });
+
+  it('displays audio file extension(s) on the card stats line and duplicate format reason', () => {
+    const item = makeStagedItem({
+      trackCount: 2,
+      tracks: [
+        {
+          filename: '01.MP3',
+          sourceRelativePath: 'Alloy/01.MP3',
+          targetFilename: '01.mp3',
+          title: 'Part 1',
+          discNumber: null,
+          trackNumber: 1,
+          durationSec: 1800,
+          sizeBytes: 1024 * 1024,
+        },
+        {
+          filename: '02.mp3',
+          sourceRelativePath: 'Alloy/02.mp3',
+          targetFilename: '02.mp3',
+          title: 'Part 2',
+          discNumber: null,
+          trackNumber: 2,
+          durationSec: 1800,
+          sizeBytes: 1024 * 1024,
+        },
+      ],
+      duplicate: {
+        bookId: '',
+        peerItemId: 'item-2',
+        libraryId: null,
+        libraryName: null,
+        title: 'The Alloy of Law',
+        author: 'Brandon Sanderson',
+        reason: 'Duplicate title & author in this inbox batch (different format: .mp3 vs .m4b)',
+      },
+    });
+
+    const { getByText } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getByText('2 tracks (.mp3)')).toBeTruthy();
+    expect(
+      getByText(/Duplicate title & author in this inbox batch \(different format: \.mp3 vs \.m4b\)/)
+    ).toBeTruthy();
+  });
+
+  it('lists all unique extensions sorted alphabetically for mixed-format items', () => {
+    const item = makeStagedItem({
+      trackCount: 2,
+      tracks: [
+        {
+          filename: '01.mp3',
+          sourceRelativePath: 'Mixed/01.mp3',
+          targetFilename: '01.mp3',
+          title: 'Part 1',
+          discNumber: null,
+          trackNumber: 1,
+          durationSec: 1800,
+          sizeBytes: 1024 * 1024,
+        },
+        {
+          filename: '02.m4b',
+          sourceRelativePath: 'Mixed/02.m4b',
+          targetFilename: '02.m4b',
+          title: 'Part 2',
+          discNumber: null,
+          trackNumber: 2,
+          durationSec: 1800,
+          sizeBytes: 1024 * 1024,
+        },
+      ],
+    });
+
+    const { getByText } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getByText('2 tracks (.m4b, .mp3)')).toBeTruthy();
+  });
+});

@@ -721,4 +721,27 @@ describe('Audiobookshelf (/abs) compatibility layer', () => {
     expect(found?.updatedAt).toBeGreaterThan(0);
     expect(found?.numBooks).toBe(1);
   });
+
+  it('supports ?token= on /file/:ino/download and guards non-numeric ?limit on /personalized', async () => {
+    await registerUser(ctx.app, 'admin', 'Password123!');
+    const loginRes = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'Password123!' }),
+    });
+    const loginBody = (await loginRes.json()) as { user: { token: string } };
+    const accessToken = loginBody.user.token;
+    const seeded = seedBook({ title: 'Token Download Book' });
+
+    const dlRes = await ctx.app.request(
+      `/abs/api/items/${seeded.bookId}/file/${seeded.trackId}/download?token=${encodeURIComponent(accessToken)}`
+    );
+    expect(dlRes.status).toBe(200);
+
+    const lib = ctx.deps.db.select().from(libraries).all()[0]!;
+    const persRes = await ctx.app.request(`/abs/api/libraries/${lib.id}/personalized?limit=abc`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    expect(persRes.status).toBe(200);
+  });
 });

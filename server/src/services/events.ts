@@ -470,7 +470,10 @@ export class EventBus {
   emitBatchProgress(job: BatchJobState): void {
     if (this.listeners.size === 0) return;
     const isLive =
-      job.status === 'queued' || job.status === 'running' || job.status === 'cancelling';
+      job.status === 'queued' ||
+      job.status === 'running' ||
+      job.status === 'pausing' ||
+      job.status === 'cancelling';
     const resultsSlice =
       isLive && job.results.length > MAX_LIVE_BATCH_RESULTS
         ? job.results.slice(-MAX_LIVE_BATCH_RESULTS)

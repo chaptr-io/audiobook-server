@@ -652,6 +652,9 @@ export function startInboxScanJob(
             force: options.force,
             hardcoverToken: options.hardcoverToken,
             signal,
+            onPartialResult: (partial) => {
+              host.inboxScanResults.set(jobId, partial);
+            },
             onProgress: (update) => {
               const current = host.getJobRef(jobId);
               if (!current) return;

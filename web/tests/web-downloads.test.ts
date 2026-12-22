@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { saveTrackAudioStream } from '../src/lib/offline-db';
+import { deleteBookAudio, saveTrackAudioStream } from '../src/lib/offline-db';
 import {
   createProgressTrackingStream,
   flushWebOfflineSyncQueueWithDeps,
@@ -173,5 +173,136 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
     expect(sessionsListed).toBe(false);
     expect(bookmarksListed).toBe(false);
     expect(result).toEqual({ syncedProgress: [], remainingCount: 2 });
+  });
+
+  test('persists local-to-server bookmark ID remap so follow-up ops survive a network hiccup', async () => {
+    const queue = [
+      {
+        id: 'op-1',
+        bookId: 'book-1',
+        bookmarkId: 'local-bm-1',
+        op: 'create' as const,
+        timeSec: 42,
+        title: 'Initial',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+      {
+        id: 'op-2',
+        bookId: 'book-1',
+        bookmarkId: 'local-bm-1',
+        op: 'update' as const,
+        title: 'Renamed',
+        createdAt: '2026-01-01T00:01:00Z',
+      },
+    ];
+    let updateAttempts = 0;
+    const updatedTargets: Array<{ id: string; title: string }> = [];
+
+    const makeDeps = () => ({
+      listPendingProgress: async () => [],
+      putProgress: async () => ({ progress: {} as never }),
+      deletePendingProgressIfUnchanged: async () => true,
+      updateOfflineBookProgress: async () => {},
+      listPendingSessions: async () => [],
+      upsertListeningSession: async () => ({ session: {} as never }),
+      deletePendingSession: async () => {},
+      listPendingBookmarkOps: async () => queue.map((q) => ({ ...q })),
+      createBookmark: async () => ({ bookmark: { id: 'server-bm-99' } as never }),
+      updateBookmark: async (_bookId: string, id: string, body: { title?: string }) => {
+        updateAttempts += 1;
+        if (updateAttempts === 1) {
+          throw new TypeError('Failed to fetch');
+        }
+        updatedTargets.push({ id, title: body.title ?? '' });
+        return { bookmark: { id } as never };
+      },
+      deleteBookmark: async () => {},
+      deletePendingBookmarkOp: async (id: string) => {
+        const idx = queue.findIndex((q) => q.id === id);
+        if (idx >= 0) queue.splice(idx, 1);
+      },
+      remapPendingBookmarkOpIds: async (localId: string, serverId: string) => {
+        for (const item of queue) {
+          if (item.bookmarkId === localId) {
+            item.bookmarkId = serverId;
+          }
+        }
+      },
+      countPendingSyncItems: async () => queue.length,
+    });
+
+    // First flush: create succeeds & remaps op-2, then update hits a transient network error
+    const first = await flushWebOfflineSyncQueueWithDeps(makeDeps());
+    expect(first.remainingCount).toBe(1);
+    expect(queue[0]?.bookmarkId).toBe('server-bm-99');
+
+    // Second flush: op-2 replays cleanly against server-bm-99 instead of being dropped as orphaned
+    const second = await flushWebOfflineSyncQueueWithDeps(makeDeps());
+    expect(second.remainingCount).toBe(0);
+    expect(updatedTargets).toEqual([{ id: 'server-bm-99', title: 'Renamed' }]);
+  });
+});
+
+describe('deleteBookAudio (IndexedDB)', () => {
+  test('deletes only the specified trackIds when trackIds is non-empty', async () => {
+    const deletedKeys: string[] = [];
+    let getAllKeysCalled = false;
+    const fakeStore = {
+      delete(key: string) {
+        deletedKeys.push(key);
+      },
+      index() {
+        return {
+          getAllKeys() {
+            getAllKeysCalled = true;
+            const req = {
+              result: ['book-1:t1', 'book-1:t2'],
+              onsuccess: null as (() => void) | null,
+            };
+            queueMicrotask(() => req.onsuccess?.());
+            return req;
+          },
+        };
+      },
+    };
+    const fakeDb = {
+      transaction() {
+        const tx = {
+          objectStore: () => fakeStore,
+          oncomplete: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onabort: null as (() => void) | null,
+        };
+        queueMicrotask(() => tx.oncomplete?.());
+        return tx;
+      },
+      onclose: null,
+      onversionchange: null,
+    };
+    const origIdb = (globalThis as { indexedDB?: unknown }).indexedDB;
+    const origWindow = (globalThis as { window?: unknown }).window;
+    try {
+      (globalThis as { window?: unknown }).window = {};
+      (globalThis as { indexedDB?: unknown }).indexedDB = {
+        open() {
+          const req = {
+            result: fakeDb,
+            onsuccess: null as (() => void) | null,
+            onerror: null as (() => void) | null,
+            onupgradeneeded: null as (() => void) | null,
+            onblocked: null as (() => void) | null,
+          };
+          queueMicrotask(() => req.onsuccess?.());
+          return req;
+        },
+      };
+
+      await deleteBookAudio('book-1', ['t1']);
+      expect(deletedKeys).toEqual(['book-1:t1']);
+      expect(getAllKeysCalled).toBe(false);
+    } finally {
+      (globalThis as { indexedDB?: unknown }).indexedDB = origIdb;
+      (globalThis as { window?: unknown }).window = origWindow;
+    }
   });
 });

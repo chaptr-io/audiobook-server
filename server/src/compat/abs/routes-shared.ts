@@ -143,7 +143,12 @@ export function chunkIds<T>(items: T[], size = ABS_SQL_IN_CHUNK_SIZE): T[][] {
   return chunks;
 }
 
-export function loadBookRelations(deps: AppDependencies, bookIds: string[]) {
+export function loadBookRelations(
+  deps: AppDependencies,
+  bookIds: string[],
+  options?: { includeTracksAndChapters?: boolean }
+) {
+  const includeTracksAndChapters = options?.includeTracksAndChapters ?? true;
   const tracksByBook = new Map<string, (typeof tracks.$inferSelect)[]>();
   const chaptersByBook = new Map<string, (typeof chapters.$inferSelect)[]>();
   const authorsByBook = new Map<string, BookAuthorEntry[]>();
@@ -155,40 +160,42 @@ export function loadBookRelations(deps: AppDependencies, bookIds: string[]) {
   }
 
   const bookIdChunks = chunkIds(bookIds);
-  const nonPrimaryVersionIds = new Set<string>();
-  for (const chunk of bookIdChunks) {
-    const rows = deps.db
-      .select({ id: bookVersions.id })
-      .from(bookVersions)
-      .where(and(inArray(bookVersions.bookId, chunk), eq(bookVersions.isPrimary, false)))
-      .all();
-    for (const v of rows) nonPrimaryVersionIds.add(v.id);
-  }
-
-  for (const chunk of bookIdChunks) {
-    const allTracks = deps.db
-      .select()
-      .from(tracks)
-      .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
-      .all();
-    for (const t of allTracks) {
-      if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
-      const list = tracksByBook.get(t.bookId) ?? [];
-      list.push(t);
-      tracksByBook.set(t.bookId, list);
+  if (includeTracksAndChapters) {
+    const nonPrimaryVersionIds = new Set<string>();
+    for (const chunk of bookIdChunks) {
+      const rows = deps.db
+        .select({ id: bookVersions.id })
+        .from(bookVersions)
+        .where(and(inArray(bookVersions.bookId, chunk), eq(bookVersions.isPrimary, false)))
+        .all();
+      for (const v of rows) nonPrimaryVersionIds.add(v.id);
     }
-  }
 
-  for (const chunk of bookIdChunks) {
-    const allChapters = deps.db
-      .select()
-      .from(chapters)
-      .where(inArray(chapters.bookId, chunk))
-      .all();
-    for (const ch of allChapters) {
-      const list = chaptersByBook.get(ch.bookId) ?? [];
-      list.push(ch);
-      chaptersByBook.set(ch.bookId, list);
+    for (const chunk of bookIdChunks) {
+      const allTracks = deps.db
+        .select()
+        .from(tracks)
+        .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
+        .all();
+      for (const t of allTracks) {
+        if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
+        const list = tracksByBook.get(t.bookId) ?? [];
+        list.push(t);
+        tracksByBook.set(t.bookId, list);
+      }
+    }
+
+    for (const chunk of bookIdChunks) {
+      const allChapters = deps.db
+        .select()
+        .from(chapters)
+        .where(inArray(chapters.bookId, chunk))
+        .all();
+      for (const ch of allChapters) {
+        const list = chaptersByBook.get(ch.bookId) ?? [];
+        list.push(ch);
+        chaptersByBook.set(ch.bookId, list);
+      }
     }
   }
 

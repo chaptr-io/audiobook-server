@@ -111,7 +111,7 @@ export async function registerUser(
   const res = await app.request('/api/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password, deviceName }),
+    body: JSON.stringify({ username, password, deviceName, setCookies: true, includeTokens: true }),
   });
   const body = (await res.json()) as {
     accessToken: string;

@@ -57,8 +57,8 @@ export const SessionSchema = z
 
 export const AuthTokensResponseSchema = z
   .object({
-    accessToken: z.string(),
-    refreshToken: z.string(),
+    accessToken: z.string().optional(),
+    refreshToken: z.string().optional(),
     expiresIn: z.number().int(),
     sessionId: z.string().uuid(),
     user: UserSchema,

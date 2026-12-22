@@ -9,6 +9,27 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.4',
+    date: '2026-12-22',
+    title: 'Android Security Hardening',
+    changes: [
+      'Restrict external media controllers to playback transport commands only',
+      'Verify downloaded APK package name and signing certificate before launching updates',
+    ],
+  },
+  {
+    version: '1.16.3',
+    date: '2026-12-21',
+    title: 'Shorter App Icon Label',
+    changes: ['Changed the Android launcher app name to Audiobooks.'],
+  },
+  {
+    version: '1.16.2',
+    date: '2026-12-21',
+    title: 'Dependency updates',
+    changes: ['Updated Media3 to 1.11.2 and Activity Compose to 1.13.1'],
+  },
+  {
     version: '1.16.1',
     date: '2026-12-20',
     title: 'Download Format Metadata',

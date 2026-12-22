@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { type UserRemoteSyncSettingsRow, userRemoteSyncSettings, users } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../lib/crypto';
 import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
-import { OutboundUrlError, validateOutboundUrl } from '../lib/url-safety';
+import {
+  fetchWithPinnedDns,
+  OutboundUrlError,
+  validateOutboundUrlWithAddresses,
+} from '../lib/url-safety';
 import type { AppDependencies } from '../types';
 import { recordActivity } from './activity-log';
 import {
@@ -58,13 +62,18 @@ export class RemoteSyncAuthExpiredError extends RemoteSyncError {
   }
 }
 
-export async function validateRemoteSyncBaseUrl(
+export interface ResolvedRemoteSyncTarget {
+  baseUrl: string;
+  resolvedAddresses: string[];
+}
+
+export async function resolveRemoteSyncTarget(
   deps: AppDependencies,
   rawUrl: string
-): Promise<string> {
-  let parsed: URL;
+): Promise<ResolvedRemoteSyncTarget> {
+  let validated: { url: URL; resolvedAddresses: string[] };
   try {
-    parsed = await validateOutboundUrl(rawUrl, {
+    validated = await validateOutboundUrlWithAddresses(rawUrl, {
       allowPrivate: true,
       dnsLookupFn: deps.dnsLookupFn,
       skipDnsLookup: Boolean(deps.fetchFn && !deps.dnsLookupFn),
@@ -75,8 +84,46 @@ export async function validateRemoteSyncBaseUrl(
     }
     throw new RemoteSyncError('Remote server URL must be a valid http:// or https:// URL.', 400);
   }
-  const cleanPath = parsed.pathname.replace(/\/+$/, '').replace(/\/api$/i, '');
-  return `${parsed.origin}${cleanPath}`;
+  const cleanPath = validated.url.pathname.replace(/\/+$/, '').replace(/\/api$/i, '');
+  return {
+    baseUrl: `${validated.url.origin}${cleanPath}`,
+    resolvedAddresses: validated.resolvedAddresses,
+  };
+}
+
+export async function validateRemoteSyncBaseUrl(
+  deps: AppDependencies,
+  rawUrl: string
+): Promise<string> {
+  const target = await resolveRemoteSyncTarget(deps, rawUrl);
+  return target.baseUrl;
+}
+
+export function createPinnedRemoteSyncFetch(
+  deps: AppDependencies,
+  resolvedAddresses: readonly string[]
+): NonNullable<AppDependencies['fetchFn']> {
+  if (deps.fetchFn) {
+    return deps.fetchFn;
+  }
+  return (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const headers: Record<string, string> = {};
+    if (init?.headers) {
+      new Headers(init.headers).forEach((value, key) => {
+        headers[key] = value;
+      });
+    }
+    const body =
+      typeof init?.body === 'string' || init?.body instanceof Uint8Array ? init.body : undefined;
+    return fetchWithPinnedDns(url, resolvedAddresses, {
+      method: init?.method,
+      headers,
+      body,
+      signal: init?.signal ?? undefined,
+    });
+  };
 }
 
 export function formatRemoteSyncFetchError(err: unknown, prefix: string): string {
@@ -369,8 +416,9 @@ export async function executeRemoteSyncWithToken(
   userId: string,
   params: ExecuteRemoteSyncParams
 ): Promise<ExecuteRemoteSyncOutput> {
-  const fetchImpl = deps.fetchFn ?? fetch;
-  const baseUrl = await validateRemoteSyncBaseUrl(deps, params.baseUrl);
+  const target = await resolveRemoteSyncTarget(deps, params.baseUrl);
+  const baseUrl = target.baseUrl;
+  const fetchImpl = createPinnedRemoteSyncFetch(deps, target.resolvedAddresses);
   const { accessToken, remoteUsername, direction, mode, categories, dryRun } = params;
 
   let pullResult: UserDataImportResult | undefined;
@@ -675,10 +723,10 @@ export class UserRemoteSyncService {
     } catch {
       return;
     }
-    const fetchImpl = this.deps.fetchFn ?? fetch;
     try {
-      const safeBaseUrl = await validateRemoteSyncBaseUrl(this.deps, baseUrl);
-      await fetchImpl(`${safeBaseUrl}/api/auth/logout`, {
+      const target = await resolveRemoteSyncTarget(this.deps, baseUrl);
+      const fetchImpl = createPinnedRemoteSyncFetch(this.deps, target.resolvedAddresses);
+      await fetchImpl(`${target.baseUrl}/api/auth/logout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
@@ -694,9 +742,10 @@ export class UserRemoteSyncService {
     userId: string,
     input: ConnectAutoSyncInput
   ): Promise<SerializedUserRemoteSyncSettings> {
-    const baseUrl = await validateRemoteSyncBaseUrl(this.deps, input.remoteUrl);
+    const target = await resolveRemoteSyncTarget(this.deps, input.remoteUrl);
+    const baseUrl = target.baseUrl;
 
-    const fetchImpl = this.deps.fetchFn ?? fetch;
+    const fetchImpl = createPinnedRemoteSyncFetch(this.deps, target.resolvedAddresses);
     let loginRes: Response;
     try {
       loginRes = await fetchImpl(`${baseUrl}/api/auth/login`, {
@@ -706,6 +755,7 @@ export class UserRemoteSyncService {
           username: input.username.trim(),
           password: input.password,
           deviceName: 'Advanced Audiobook Server Auto-Sync',
+          setCookies: false,
         }),
         redirect: 'error',
         signal: AbortSignal.timeout(15_000),
@@ -768,10 +818,28 @@ export class UserRemoteSyncService {
       ? new Date(Date.now() + intervalMinutes * 60_000).toISOString()
       : null;
 
-    if (existing) {
-      this.deps.db
-        .update(userRemoteSyncSettings)
-        .set({
+    this.deps.db
+      .insert(userRemoteSyncSettings)
+      .values({
+        userId,
+        remoteUrl: baseUrl,
+        remoteUsername,
+        encryptedRefreshToken,
+        direction,
+        categoriesJson: JSON.stringify(categories),
+        autoSyncEnabled,
+        intervalMinutes,
+        nextSyncAt,
+        lastSyncedAt: null,
+        lastStatus: null,
+        lastSummary: null,
+        lastError: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .onConflictDoUpdate({
+        target: userRemoteSyncSettings.userId,
+        set: {
           remoteUrl: baseUrl,
           remoteUsername,
           encryptedRefreshToken,
@@ -782,31 +850,9 @@ export class UserRemoteSyncService {
           nextSyncAt,
           lastError: null,
           updatedAt: nowIso,
-        })
-        .where(eq(userRemoteSyncSettings.userId, userId))
-        .run();
-    } else {
-      this.deps.db
-        .insert(userRemoteSyncSettings)
-        .values({
-          userId,
-          remoteUrl: baseUrl,
-          remoteUsername,
-          encryptedRefreshToken,
-          direction,
-          categoriesJson: JSON.stringify(categories),
-          autoSyncEnabled,
-          intervalMinutes,
-          nextSyncAt,
-          lastSyncedAt: null,
-          lastStatus: null,
-          lastSummary: null,
-          lastError: null,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .run();
-    }
+        },
+      })
+      .run();
 
     return this.getSettings(userId);
   }
@@ -916,7 +962,6 @@ export class UserRemoteSyncService {
 
     this.inFlightUsers.add(userId);
     const startedAtMs = Date.now();
-    const fetchImpl = this.deps.fetchFn ?? fetch;
 
     try {
       let refreshToken: string;
@@ -934,9 +979,9 @@ export class UserRemoteSyncService {
       }
 
       // Re-validate saved remote URL before outbound connection (guards against DNS rebinding / policy changes)
-      let safeRemoteUrl: string;
+      let safeTarget: ResolvedRemoteSyncTarget;
       try {
-        safeRemoteUrl = await validateRemoteSyncBaseUrl(this.deps, row.remoteUrl);
+        safeTarget = await resolveRemoteSyncTarget(this.deps, row.remoteUrl);
       } catch (err) {
         const msg =
           err instanceof RemoteSyncError ? err.message : 'Remote server URL is no longer allowed.';
@@ -945,6 +990,8 @@ export class UserRemoteSyncService {
         }
         throw err instanceof RemoteSyncError ? err : new RemoteSyncError(msg, 400);
       }
+      const safeRemoteUrl = safeTarget.baseUrl;
+      const fetchImpl = createPinnedRemoteSyncFetch(this.deps, safeTarget.resolvedAddresses);
 
       // Refresh accessToken + rotate stored refreshToken
       let refreshRes: Response;
@@ -1052,8 +1099,16 @@ export class UserRemoteSyncService {
         }
 
         const nowIso = new Date().toISOString();
-        const nextSyncAt = row.autoSyncEnabled
-          ? new Date(Date.now() + row.intervalMinutes * 60_000).toISOString()
+        const latestSchedule = this.deps.db
+          .select({
+            autoSyncEnabled: userRemoteSyncSettings.autoSyncEnabled,
+            intervalMinutes: userRemoteSyncSettings.intervalMinutes,
+          })
+          .from(userRemoteSyncSettings)
+          .where(eq(userRemoteSyncSettings.userId, userId))
+          .get();
+        const nextSyncAt = latestSchedule?.autoSyncEnabled
+          ? new Date(Date.now() + latestSchedule.intervalMinutes * 60_000).toISOString()
           : null;
 
         this.deps.db
@@ -1160,8 +1215,16 @@ export class UserRemoteSyncService {
     actorUsername: string | null
   ) {
     const nowIso = new Date().toISOString();
-    const nextSyncAt = row.autoSyncEnabled
-      ? new Date(Date.now() + row.intervalMinutes * 60_000).toISOString()
+    const latestSchedule = this.deps.db
+      .select({
+        autoSyncEnabled: userRemoteSyncSettings.autoSyncEnabled,
+        intervalMinutes: userRemoteSyncSettings.intervalMinutes,
+      })
+      .from(userRemoteSyncSettings)
+      .where(eq(userRemoteSyncSettings.userId, row.userId))
+      .get();
+    const nextSyncAt = latestSchedule?.autoSyncEnabled
+      ? new Date(Date.now() + latestSchedule.intervalMinutes * 60_000).toISOString()
       : null;
 
     this.deps.db

@@ -4,8 +4,20 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq, inArray } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { libraries } from '../db/schema';
-import { getInboxConfig, INBOX_ROUTING_RULE_FIELDS, setInboxConfig } from '../lib/app-settings';
-import { searchAudibleBooksWithMeta } from '../lib/audible';
+import {
+  getAutoMatchSettings,
+  getGoogleBooksApiKey,
+  getInboxConfig,
+  INBOX_ROUTING_RULE_FIELDS,
+  setInboxConfig,
+} from '../lib/app-settings';
+import { type AudibleBookMatch, searchAudibleBooksWithMeta } from '../lib/audible';
+import { scoreAudibleCandidate } from '../lib/audible-match';
+import {
+  type ExternalMetadataProvider,
+  resolveAutoMatchProviders,
+  searchExternalMetadataProvider,
+} from '../lib/metadata-providers';
 import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { serveAudioFile } from '../lib/range';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
@@ -36,6 +48,7 @@ import {
   ErrorSchema,
   InboxHistoryResponseSchema,
   MatchMethodSchema,
+  QuickMatchProviderSchema,
 } from './schemas';
 
 const InboxRoutingRuleFieldSchema = z.enum(INBOX_ROUTING_RULE_FIELDS);
@@ -111,6 +124,7 @@ const InboxTrackInfoSchema = z
 const InboxDuplicateWarningSchema = z
   .object({
     bookId: z.string().uuid(),
+    peerItemId: z.string().uuid().nullable().optional(),
     libraryId: z.string().uuid().nullable(),
     libraryName: z.string().nullable(),
     title: z.string(),
@@ -506,7 +520,9 @@ const audibleSearchInboxRoute = createRoute({
       title: z.string().trim().optional(),
       author: z.string().trim().optional(),
       asin: z.string().trim().optional(),
+      isbn: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
+      provider: QuickMatchProviderSchema.optional().default('auto'),
     }),
   },
   responses: {
@@ -631,9 +647,11 @@ export function createInboxRoutes(deps: AppDependencies) {
 
   router.use('*', requireAuth, requireAdmin);
 
+  const protectedInboxDirs = [deps.config.DATA_DIR, deps.config.coversDir, deps.config.backupsDir];
+
   router.openapi(getInboxConfigRoute, (c) => {
     const cfg = getInboxConfig(deps.db, deps.config);
-    const val = validateInboxPath(deps.db, cfg.inboxPath);
+    const val = validateInboxPath(deps.db, cfg.inboxPath, protectedInboxDirs);
     return c.json(
       {
         ...cfg,
@@ -655,7 +673,7 @@ export function createInboxRoutes(deps: AppDependencies) {
     const body = c.req.valid('json');
     let nextInboxPath = body.inboxPath;
     if (body.inboxPath !== undefined && body.inboxPath !== null && body.inboxPath.trim() !== '') {
-      const val = validateInboxPath(deps.db, body.inboxPath);
+      const val = validateInboxPath(deps.db, body.inboxPath, protectedInboxDirs);
       if (!val.valid) {
         return c.json({ error: val.error ?? 'Invalid inbox path' }, 400);
       }
@@ -692,7 +710,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       ...(nextInboxPath !== undefined ? { inboxPath: nextInboxPath } : {}),
     });
     invalidateInboxListingCache();
-    const val = validateInboxPath(deps.db, updated.inboxPath);
+    const val = validateInboxPath(deps.db, updated.inboxPath, protectedInboxDirs);
     return c.json(
       {
         ...updated,
@@ -815,6 +833,20 @@ export function createInboxRoutes(deps: AppDependencies) {
       ) {
         return c.body(null, 204);
       }
+
+      if (result.items.length > 0) {
+        try {
+          const refreshedItems = previewInboxItems(
+            { config: deps.config, db: deps.db, fetchFn: deps.fetchFn },
+            result.items as InboxPreviewInput[]
+          );
+          return c.json({ ...result, items: refreshedItems }, 200);
+        } catch (err) {
+          if (!(err instanceof InboxValidationError)) {
+            throw err;
+          }
+        }
+      }
     }
 
     return c.json(result, 200);
@@ -838,24 +870,179 @@ export function createInboxRoutes(deps: AppDependencies) {
   });
 
   router.openapi(audibleSearchInboxRoute, async (c) => {
-    const { title, author, asin, region } = c.req.valid('query');
-    if (!title?.trim() && !author?.trim() && !asin?.trim()) {
+    const { title, author, asin, isbn, region, provider } = c.req.valid('query');
+    const cleanTitle = title?.trim() || undefined;
+    const cleanAuthor = author?.trim() || undefined;
+    const cleanAsin = asin?.trim() || undefined;
+    const cleanIsbn = isbn?.trim() || undefined;
+    const fetchFn = deps.fetchFn ?? fetch;
+    const requestSignal = c.req.raw.signal;
+
+    const scoreBookInput = {
+      title: cleanTitle ?? '',
+      author: cleanAuthor ?? null,
+      authors: cleanAuthor ? [cleanAuthor] : [],
+      series: null,
+      seriesIndex: null,
+      relativePath: cleanTitle ?? '',
+      asin: cleanAsin ?? null,
+    };
+
+    const scoreItems = (items: AudibleBookMatch[]): AudibleBookMatch[] => {
+      if (!cleanTitle && !cleanAuthor) return items;
+      return [...items].sort(
+        (a, b) =>
+          scoreAudibleCandidate(scoreBookInput, b).score -
+          scoreAudibleCandidate(scoreBookInput, a).score
+      );
+    };
+
+    const isConfidentMatch = (items: AudibleBookMatch[], threshold: number): boolean => {
+      const top = items[0];
+      if (!top) return false;
+      if (!cleanTitle && !cleanAuthor) return true;
+      const scored = scoreAudibleCandidate(scoreBookInput, top);
+      return scored.sequenceStatus !== 'conflict' && scored.score >= threshold;
+    };
+
+    if (provider !== 'audible' && provider !== 'auto') {
+      if (!cleanTitle && !cleanAuthor && !cleanIsbn) {
+        return c.json({ error: 'Provide a title, author, or ISBN to search' }, 400);
+      }
+      try {
+        const rawItems = await searchExternalMetadataProvider(provider, {
+          title: cleanTitle,
+          author: cleanAuthor,
+          isbn: cleanIsbn,
+          region,
+          limit: 12,
+          fetchFn,
+          signal: requestSignal,
+          googleBooksApiKey: getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined,
+          hardcoverToken:
+            getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined,
+        });
+        return c.json(
+          {
+            items: scoreItems(rawItems),
+            searchInfo: {
+              appliedTitle: cleanTitle ?? '',
+              appliedAuthor: cleanAuthor ?? '',
+              mode: 'title' as const,
+              fallbackUsed: false,
+              note: null,
+              attempts: 1,
+            },
+          },
+          200
+        );
+      } catch (err) {
+        return c.json(
+          { error: err instanceof Error ? err.message : 'External metadata search failed' },
+          400
+        );
+      }
+    }
+
+    const hasIsbnOnlyAuto =
+      provider === 'auto' && !cleanTitle && !cleanAuthor && !cleanAsin && Boolean(cleanIsbn);
+    if (!cleanTitle && !cleanAuthor && !cleanAsin && !hasIsbnOnlyAuto) {
       return c.json({ error: 'Provide a title, author, or ASIN to search Audible' }, 400);
+    }
+
+    const runAutoFallbacks = async (baseAttempts: number, initialItems: AudibleBookMatch[]) => {
+      const hardcoverToken =
+        getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
+      const googleBooksApiKey = getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined;
+      const autoSettings = getAutoMatchSettings(deps.db);
+      const fallbackOrder = resolveAutoMatchProviders(autoSettings, Boolean(hardcoverToken)).filter(
+        (p): p is ExternalMetadataProvider => p !== 'audible'
+      );
+      const pooled: AudibleBookMatch[] = [...initialItems];
+      let attempts = baseAttempts;
+      for (const extProvider of fallbackOrder) {
+        attempts += 1;
+        try {
+          const extItems = await searchExternalMetadataProvider(extProvider, {
+            title: cleanTitle,
+            author: cleanAuthor,
+            isbn: cleanIsbn,
+            region,
+            limit: 12,
+            fetchFn,
+            signal: requestSignal,
+            googleBooksApiKey,
+            hardcoverToken,
+          });
+          if (extItems.length > 0) {
+            pooled.push(...extItems);
+            if (isConfidentMatch(scoreItems(extItems), autoSettings.confidentMatchThreshold)) {
+              break;
+            }
+          }
+        } catch {
+          // Continue to next fallback provider
+        }
+      }
+      if (pooled.length === initialItems.length) return null;
+      return {
+        items: scoreItems(pooled),
+        searchInfo: {
+          appliedTitle: cleanTitle ?? cleanIsbn ?? '',
+          appliedAuthor: cleanAuthor ?? '',
+          mode: 'title' as const,
+          fallbackUsed: true,
+          note: 'Searched fallback providers',
+          attempts,
+        },
+      };
+    };
+
+    if (hasIsbnOnlyAuto) {
+      const fallbackRes = await runAutoFallbacks(0, []);
+      if (fallbackRes) {
+        return c.json(fallbackRes, 200);
+      }
+      return c.json(
+        {
+          items: [],
+          searchInfo: {
+            appliedTitle: cleanIsbn ?? '',
+            appliedAuthor: '',
+            mode: 'title' as const,
+            fallbackUsed: true,
+            note: 'No ISBN matches found across fallback providers',
+            attempts: 1,
+          },
+        },
+        200
+      );
     }
 
     const res = await searchAudibleBooksWithMeta(
       {
-        title: title?.trim() || undefined,
-        author: author?.trim() || undefined,
-        asin: asin?.trim() || undefined,
+        title: cleanTitle,
+        author: cleanAuthor,
+        asin: cleanAsin,
         region,
         numResults: 10,
       },
-      deps.fetchFn ?? fetch
+      fetchFn,
+      requestSignal
     );
+    const rankedAudible = scoreItems(res.items);
+    if (provider === 'auto') {
+      const autoSettings = getAutoMatchSettings(deps.db);
+      if (!isConfidentMatch(rankedAudible, autoSettings.confidentMatchThreshold)) {
+        const fallbackRes = await runAutoFallbacks(res.info.attempts, res.items);
+        if (fallbackRes) {
+          return c.json(fallbackRes, 200);
+        }
+      }
+    }
     return c.json(
       {
-        items: res.items,
+        items: rankedAudible,
         searchInfo: res.info,
       },
       200
@@ -865,7 +1052,7 @@ export function createInboxRoutes(deps: AppDependencies) {
   router.openapi(executeInboxImportRoute, (c) => {
     const body = c.req.valid('json');
     const cfg = getInboxConfig(deps.db, deps.config);
-    const val = validateInboxPath(deps.db, cfg.inboxPath);
+    const val = validateInboxPath(deps.db, cfg.inboxPath, protectedInboxDirs);
     if (!val.valid || !val.normalizedPath) {
       return c.json({ error: val.error ?? 'Inbox folder is not configured or invalid' }, 400);
     }
@@ -916,7 +1103,7 @@ export function createInboxRoutes(deps: AppDependencies) {
 
     const { relativePath } = c.req.valid('query');
     const cfg = getInboxConfig(deps.db, deps.config);
-    const val = validateInboxPath(deps.db, cfg.inboxPath);
+    const val = validateInboxPath(deps.db, cfg.inboxPath, protectedInboxDirs);
     if (!val.valid || !val.normalizedPath) {
       return c.json({ error: val.error ?? 'Inbox folder is not configured or invalid' }, 400);
     }
@@ -1146,7 +1333,7 @@ export function createInboxRoutes(deps: AppDependencies) {
 
   async function handleInboxStream(c: Context<HonoEnv>, relativePath: string) {
     const inboxConfig = getInboxConfig(deps.db, deps.config);
-    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath);
+    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
     if (!validation.valid || !inboxConfig.inboxPath) {
       return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
     }

@@ -711,6 +711,7 @@ describe('Batch Operations API (Phase 1)', () => {
       method: 'POST',
       headers: {
         Cookie: regular.cookieHeader,
+        Origin: 'http://localhost',
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: `bookIds=${encodeURIComponent(JSON.stringify(ids))}`,

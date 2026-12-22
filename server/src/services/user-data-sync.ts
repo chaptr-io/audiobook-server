@@ -18,6 +18,7 @@ import {
 } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import { canAccessBook, loadUserAllowedLibraryIds } from '../lib/permissions';
+import { queryInChunks } from '../lib/sql-chunks';
 import {
   buildPreferencesRow,
   HOME_ALL_LIBRARIES_SECTION_IDS,
@@ -26,11 +27,58 @@ import {
 } from '../routes/preferences';
 import type { AppDependencies, AuthContext } from '../types';
 import { recordActivity } from './activity-log';
-import {
-  computeOverallPositionForTrack,
-  mapOverallPositionToVersion,
-  resolveBookVersion,
-} from './book-versions';
+import { mapOverallPositionToVersion, resolveBookVersion } from './book-versions';
+
+function computeTrackStartOffsetsByTrackId(
+  db: AppDependencies['db'],
+  bookIds: Iterable<string>
+): Map<string, number> {
+  const uniqueBookIds = Array.from(new Set(bookIds));
+  const offsets = new Map<string, number>();
+  if (uniqueBookIds.length === 0) return offsets;
+
+  const allTracks = queryInChunks(uniqueBookIds, (chunk) =>
+    db
+      .select({
+        id: tracks.id,
+        bookId: tracks.bookId,
+        versionId: tracks.versionId,
+        trackIndex: tracks.trackIndex,
+        durationSec: tracks.durationSec,
+        missingAt: tracks.missingAt,
+      })
+      .from(tracks)
+      .where(inArray(tracks.bookId, chunk))
+      .orderBy(asc(tracks.bookId), asc(tracks.trackIndex))
+      .all()
+  );
+
+  const byGroup = new Map<string, typeof allTracks>();
+  for (const t of allTracks) {
+    const groupKey = t.versionId ? `v:${t.versionId}` : `b:${t.bookId}`;
+    const list = byGroup.get(groupKey);
+    if (list) list.push(t);
+    else byGroup.set(groupKey, [t]);
+  }
+
+  for (const groupTracks of byGroup.values()) {
+    groupTracks.sort((a, b) => a.trackIndex - b.trackIndex);
+    let activeRunning = 0;
+    let allRunning = 0;
+    for (const t of groupTracks) {
+      const dur = Math.max(0, t.durationSec || 0);
+      if (t.missingAt === null) {
+        offsets.set(t.id, activeRunning);
+        activeRunning += dur;
+      } else {
+        offsets.set(t.id, allRunning);
+      }
+      allRunning += dur;
+    }
+  }
+
+  return offsets;
+}
 import { exportExtendedCategories, importExtendedCategories } from './user-data-sync-catalog';
 import { preinspectSyncAuthorImages, preinspectSyncBookCovers } from './user-data-sync-assets';
 import {
@@ -441,11 +489,13 @@ export async function exportUserData(
     );
     const versionById = new Map<string, PortablePreferredVersion>();
     if (prefVerIds.length > 0) {
-      const verRows = deps.db
-        .select()
-        .from(bookVersions)
-        .where(and(inArray(bookVersions.id, prefVerIds), isNull(bookVersions.trashedAt)))
-        .all();
+      const verRows = queryInChunks(prefVerIds, (chunk) =>
+        deps.db
+          .select()
+          .from(bookVersions)
+          .where(and(inArray(bookVersions.id, chunk), isNull(bookVersions.trashedAt)))
+          .all()
+      );
       for (const v of verRows) {
         versionById.set(v.id, {
           isPrimary: Boolean(v.isPrimary),
@@ -458,12 +508,16 @@ export async function exportUserData(
       }
     }
 
+    const progressTrackOffsets = computeTrackStartOffsetsByTrackId(
+      deps.db,
+      rows.filter((r) => Boolean(r.trackId)).map((r) => r.bookId)
+    );
     exported.progress = rows.map((row) => {
       referencedBookIds.add(row.bookId);
       if (row.trackId) referencedTrackIds.add(row.trackId);
       const overallPositionSec = row.trackId
-        ? computeOverallPositionForTrack(deps.db, row.trackId, row.positionSec)
-        : row.positionSec;
+        ? (progressTrackOffsets.get(row.trackId) ?? 0) + Math.max(0, row.positionSec)
+        : Math.max(0, row.positionSec);
       return {
         bookKey: row.bookId,
         trackKey: row.trackId ?? null,
@@ -550,12 +604,16 @@ export async function exportUserData(
       .orderBy(asc(playbackPositionHistory.createdAt))
       .all()
       .filter((row) => !trashedBookIds.has(row.bookId));
+    const historyTrackOffsets = computeTrackStartOffsetsByTrackId(
+      deps.db,
+      rows.filter((r) => Boolean(r.trackId)).map((r) => r.bookId)
+    );
     exported.playbackHistory = rows.map((row) => {
       referencedBookIds.add(row.bookId);
       if (row.trackId) referencedTrackIds.add(row.trackId);
       const overallPositionSec = row.trackId
-        ? computeOverallPositionForTrack(deps.db, row.trackId, row.positionSec)
-        : row.positionSec;
+        ? (historyTrackOffsets.get(row.trackId) ?? 0) + Math.max(0, row.positionSec)
+        : Math.max(0, row.positionSec);
       return {
         id: row.id,
         bookKey: row.bookId,
@@ -679,32 +737,36 @@ export async function exportUserData(
   // Batch-load referenced books and their tracks
   const bookIdList = Array.from(referencedBookIds);
   if (bookIdList.length > 0) {
-    const bookRows = deps.db
-      .select({
-        id: books.id,
-        relativePath: books.relativePath,
-        asin: books.asin,
-        isbn: books.isbn,
-        title: books.title,
-        author: books.author,
-        durationSec: books.durationSec,
-      })
-      .from(books)
-      .where(inArray(books.id, bookIdList))
-      .all();
+    const bookRows = queryInChunks(bookIdList, (chunk) =>
+      deps.db
+        .select({
+          id: books.id,
+          relativePath: books.relativePath,
+          asin: books.asin,
+          isbn: books.isbn,
+          title: books.title,
+          author: books.author,
+          durationSec: books.durationSec,
+        })
+        .from(books)
+        .where(inArray(books.id, chunk))
+        .all()
+    );
 
-    const trackRows = deps.db
-      .select({
-        id: tracks.id,
-        bookId: tracks.bookId,
-        fingerprint: tracks.fingerprint,
-        relativePath: tracks.relativePath,
-        filename: tracks.filename,
-        trackIndex: tracks.trackIndex,
-      })
-      .from(tracks)
-      .where(inArray(tracks.bookId, bookIdList))
-      .all();
+    const trackRows = queryInChunks(bookIdList, (chunk) =>
+      deps.db
+        .select({
+          id: tracks.id,
+          bookId: tracks.bookId,
+          fingerprint: tracks.fingerprint,
+          relativePath: tracks.relativePath,
+          filename: tracks.filename,
+          trackIndex: tracks.trackIndex,
+        })
+        .from(tracks)
+        .where(inArray(tracks.bookId, chunk))
+        .all()
+    );
 
     const tracksByBook = new Map<string, typeof trackRows>();
     for (const t of trackRows) {
@@ -1372,18 +1434,20 @@ export async function importUserData(
         Array<{ chapterIndex: number; title: string; startSec: number; endSec: number }>
       >();
       if (matchedProgressBookIds.length > 0) {
-        const chapterRows = deps.db
-          .select({
-            trackId: chapters.trackId,
-            chapterIndex: chapters.chapterIndex,
-            title: chapters.title,
-            startSec: chapters.startSec,
-            endSec: chapters.endSec,
-          })
-          .from(chapters)
-          .where(inArray(chapters.bookId, matchedProgressBookIds))
-          .orderBy(asc(chapters.chapterIndex))
-          .all();
+        const chapterRows = queryInChunks(matchedProgressBookIds, (chunk) =>
+          deps.db
+            .select({
+              trackId: chapters.trackId,
+              chapterIndex: chapters.chapterIndex,
+              title: chapters.title,
+              startSec: chapters.startSec,
+              endSec: chapters.endSec,
+            })
+            .from(chapters)
+            .where(inArray(chapters.bookId, chunk))
+            .orderBy(asc(chapters.chapterIndex))
+            .all()
+        );
         for (const ch of chapterRows) {
           const list = chaptersByTrackId.get(ch.trackId);
           if (list) list.push(ch);
@@ -1443,16 +1507,13 @@ export async function importUserData(
 
       const targetVersionsByBookId = new Map<string, Array<typeof bookVersions.$inferSelect>>();
       if (matchedProgressBookIds.length > 0) {
-        const verRows = deps.db
-          .select()
-          .from(bookVersions)
-          .where(
-            and(
-              inArray(bookVersions.bookId, matchedProgressBookIds),
-              isNull(bookVersions.trashedAt)
-            )
-          )
-          .all();
+        const verRows = queryInChunks(matchedProgressBookIds, (chunk) =>
+          deps.db
+            .select()
+            .from(bookVersions)
+            .where(and(inArray(bookVersions.bookId, chunk), isNull(bookVersions.trashedAt)))
+            .all()
+        );
         for (const v of verRows) {
           const list = targetVersionsByBookId.get(v.bookId);
           if (list) list.push(v);
@@ -1580,31 +1641,49 @@ export async function importUserData(
               detail:
                 detailParts.length > 0 ? detailParts.join(' · ') : `At ${formatSinglePos(nextPos)}`,
             });
+            const updatedProgressRow = {
+              ...existing,
+              trackId: targetTrackId,
+              preferredVersionId:
+                entry.preferredVersion !== undefined
+                  ? targetPreferredVersionId
+                  : existing.preferredVersionId,
+              positionSec: targetPositionSec,
+              isFinished: entry.isFinished,
+              finishedAt: entry.finishedAt ?? null,
+              creditDuration: entry.creditDuration,
+              playbackRate: entry.playbackRate ?? null,
+              volumeBoostDb: entry.volumeBoostDb ?? null,
+              autoNormalizeEnabled: entry.autoNormalizeEnabled ?? null,
+              drcEnabled: entry.drcEnabled ?? null,
+              eqPreset: entry.eqPreset ?? null,
+              eqBands: entry.eqBands ?? null,
+              clientUpdatedAt: entry.clientUpdatedAt,
+              serverUpdatedAt: entry.serverUpdatedAt,
+            };
             if (!dryRun) {
               deps.db
                 .update(progress)
                 .set({
-                  trackId: targetTrackId,
-                  preferredVersionId:
-                    entry.preferredVersion !== undefined
-                      ? targetPreferredVersionId
-                      : existing.preferredVersionId,
-                  positionSec: targetPositionSec,
-                  isFinished: entry.isFinished,
-                  finishedAt: entry.finishedAt ?? null,
-                  creditDuration: entry.creditDuration,
-                  playbackRate: entry.playbackRate ?? null,
-                  volumeBoostDb: entry.volumeBoostDb ?? null,
-                  autoNormalizeEnabled: entry.autoNormalizeEnabled ?? null,
-                  drcEnabled: entry.drcEnabled ?? null,
-                  eqPreset: entry.eqPreset ?? null,
-                  eqBands: entry.eqBands ?? null,
-                  clientUpdatedAt: entry.clientUpdatedAt,
-                  serverUpdatedAt: entry.serverUpdatedAt,
+                  trackId: updatedProgressRow.trackId,
+                  preferredVersionId: updatedProgressRow.preferredVersionId,
+                  positionSec: updatedProgressRow.positionSec,
+                  isFinished: updatedProgressRow.isFinished,
+                  finishedAt: updatedProgressRow.finishedAt,
+                  creditDuration: updatedProgressRow.creditDuration,
+                  playbackRate: updatedProgressRow.playbackRate,
+                  volumeBoostDb: updatedProgressRow.volumeBoostDb,
+                  autoNormalizeEnabled: updatedProgressRow.autoNormalizeEnabled,
+                  drcEnabled: updatedProgressRow.drcEnabled,
+                  eqPreset: updatedProgressRow.eqPreset,
+                  eqBands: updatedProgressRow.eqBands,
+                  clientUpdatedAt: updatedProgressRow.clientUpdatedAt,
+                  serverUpdatedAt: updatedProgressRow.serverUpdatedAt,
                 })
                 .where(and(eq(progress.userId, userId), eq(progress.bookId, matched.bookId)))
                 .run();
             }
+            existingByBookId.set(matched.bookId, updatedProgressRow);
           } else {
             stats.progress.skipped++;
           }

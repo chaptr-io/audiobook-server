@@ -26,7 +26,8 @@ import type {
 } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ConfirmModal } from '../ui/ConfirmModal';
-import { ScheduleModal } from './ScheduleModal';
+import { InfoPopover } from '../ui/InfoPopover';
+import { getScheduledTaskTypeInfo, ScheduleModal } from './ScheduleModal';
 
 interface SchedulesTabProps {
   libraries: LibrarySummary[];
@@ -461,6 +462,7 @@ export function SchedulesTab({
               const isExpanded = expandedTaskId === task.id;
               const runs = runsByTask[task.id] ?? [];
               const runFeedback = runFeedbackById[task.id];
+              const taskTypeInfo = getScheduledTaskTypeInfo(task.taskType);
               const scopeLabel =
                 task.taskType === 'recycle_bin_purge'
                   ? null
@@ -480,8 +482,15 @@ export function SchedulesTab({
                           <h3 className="break-words text-sm font-semibold text-stone-100">
                             {task.name}
                           </h3>
-                          <span className="rounded-md bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-300">
-                            {TASK_TYPE_LABELS[task.taskType]}
+                          <span className="inline-flex items-center gap-1 rounded-md bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-300">
+                            <span>{TASK_TYPE_LABELS[task.taskType]}</span>
+                            <InfoPopover
+                              label={`About ${taskTypeInfo.label}`}
+                              title={taskTypeInfo.label}
+                              buttonClassName="text-stone-400 hover:text-stone-200"
+                            >
+                              <p>{taskTypeInfo.description}</p>
+                            </InfoPopover>
                           </span>
                           {scopeLabel && (
                             <span className="rounded-md bg-stone-800/60 px-2 py-0.5 text-[11px] text-stone-400">

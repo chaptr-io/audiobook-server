@@ -62,7 +62,7 @@ export function PaginationBar({
           <span>Prev</span>
         </button>
 
-        <span className="px-2 text-xs font-medium text-stone-300 tabular-nums">
+        <span className="whitespace-nowrap px-2 text-xs font-medium text-stone-300 tabular-nums">
           Page {clampedPage} of {totalPages}
         </span>
 

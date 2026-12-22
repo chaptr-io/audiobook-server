@@ -7,6 +7,82 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.52.12',
+    date: '2026-12-22',
+    title: 'Inbox Low Confidence Tab',
+    changes: [
+      'Added an exclusive Low Confidence tab to Audiobook Inbox separating low-confidence and unmatched items from matched ready items',
+    ],
+  },
+  {
+    version: '1.52.11',
+    date: '2026-12-22',
+    title: 'Inbox Format Indicators',
+    changes: [
+      'Indicate differing audio file extensions (e.g., .mp3 vs .m4b) on inbox duplicate warnings for both intra-batch and existing library matches',
+      'Show audio file extension(s) alongside the track count on Audiobook Inbox cards',
+    ],
+  },
+  {
+    version: '1.52.10',
+    date: '2026-12-22',
+    title: 'Audit security, backup, sync, and offline fixes',
+    changes: [
+      'Preserved cover art during backup restore crash retries and prevented concurrent restore staging races',
+      'Hardened SSO email verification, rate limiting, reverse-proxy IP detection, and DNS-pinned OIDC fetches',
+      'Fixed IndexedDB partial track deletion, offline bookmark sync ID remapping, ABS compat routes, and organizer/inbox file safety',
+    ],
+  },
+  {
+    version: '1.52.9',
+    date: '2026-12-21',
+    title: 'Inbox Metadata Editor Save & Cancel',
+    changes: [
+      'Added explicit Save and Cancel buttons with local draft state to the Edit metadata panel on staged Audiobook Inbox cards.',
+    ],
+  },
+  {
+    version: '1.52.8',
+    date: '2026-12-21',
+    title: 'Inbox Files & Paths Collapsed by Default',
+    changes: [
+      'Collapsed the Files & paths panel by default on staged Audiobook Inbox cards to reduce clutter.',
+    ],
+  },
+  {
+    version: '1.52.7',
+    date: '2026-12-21',
+    title: 'Inbox duplicate links & collapsed paths',
+    changes: [
+      'Link intra-batch possible duplicates in Audiobook Inbox to their matching staged item',
+      'Collapse Source, Destination, and Track filenames by default in FilePathsPreviewPanel',
+    ],
+  },
+  {
+    version: '1.52.6',
+    date: '2026-12-21',
+    title: 'Inbox Match Provider Badges',
+    changes: [
+      'Show the matched metadata provider (e.g. Audible, Google Books, Open Library) on inbox book cards for confident, low-confidence, and manual matches',
+    ],
+  },
+  {
+    version: '1.52.5',
+    date: '2026-12-21',
+    title: 'Tasks popover swipe-up-to-dismiss',
+    changes: [
+      'Allow swiping the Tasks popover upward to dismiss it on touch devices once scrolled to the bottom or via a mobile bottom grab handle.',
+    ],
+  },
+  {
+    version: '1.52.4',
+    date: '2026-12-21',
+    title: 'Scheduled Task Type Info Popover',
+    changes: [
+      'Added an info icon popover to each scheduled task type badge in Admin → Schedules explaining what the task does.',
+    ],
+  },
+  {
     version: '1.52.3',
     date: '2026-12-21',
     title: 'Multi-page performance fixes',

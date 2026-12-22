@@ -281,10 +281,16 @@ export async function deleteBookAudio(bookId: string, trackIds: string[]): Promi
     const db = await openDb();
     const tx = db.transaction(STORE_TRACK_BLOBS, 'readwrite');
     const store = tx.objectStore(STORE_TRACK_BLOBS);
-    const index = store.index('byBookId');
-    const keys = await idbRequest(index.getAllKeys(bookId));
-    for (const k of keys) {
-      store.delete(k);
+    if (trackIds.length > 0) {
+      for (const tid of trackIds) {
+        store.delete(`${bookId}:${tid}`);
+      }
+    } else {
+      const index = store.index('byBookId');
+      const keys = await idbRequest(index.getAllKeys(bookId));
+      for (const k of keys) {
+        store.delete(k);
+      }
     }
     await idbTxDone(tx);
   } catch {
@@ -561,6 +567,27 @@ export async function deletePendingBookmarkOp(id: string): Promise<void> {
     const db = await openDb();
     const tx = db.transaction(STORE_PENDING_BOOKMARKS, 'readwrite');
     tx.objectStore(STORE_PENDING_BOOKMARKS).delete(id);
+    await idbTxDone(tx);
+  } catch {
+    // ignore
+  }
+}
+
+export async function remapPendingBookmarkOpIds(
+  localBookmarkId: string,
+  serverBookmarkId: string
+): Promise<void> {
+  if (!localBookmarkId || !serverBookmarkId || localBookmarkId === serverBookmarkId) return;
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_BOOKMARKS, 'readwrite');
+    const store = tx.objectStore(STORE_PENDING_BOOKMARKS);
+    const items = (await idbRequest(store.getAll())) as PendingBookmarkOpRecord[];
+    for (const item of items) {
+      if (item.bookmarkId === localBookmarkId) {
+        store.put({ ...item, bookmarkId: serverBookmarkId });
+      }
+    }
     await idbTxDone(tx);
   } catch {
     // ignore

@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -12,14 +13,17 @@ import {
   Search,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
-import { type Dispatch, memo, type SetStateAction, useState } from 'react';
+import { type FormEvent, memo, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatBytes, formatClock, formatDuration } from '../../lib/format';
+import { formatMatchSourceLabel } from '../../lib/match-sources';
 import {
   applySeriesEditToItems,
   findSameSeriesItemIds,
   getDefaultInboxCardExpansion,
+  getInboxItemFormatLabel,
   getInboxPreviewTrackPath,
   getSourceDisplayInfo,
   getSuggestionBadgeClass,
@@ -38,12 +42,6 @@ import { FilePathsPreviewPanel } from '../shared/FilePathsPreviewPanel';
 import { AutoExpandInput } from '../ui/AutoExpandInput';
 import { Select } from '../ui/Select';
 
-export interface SeriesEditSession {
-  itemId: string;
-  linkedIds: string[];
-  syncAll: boolean;
-}
-
 interface InboxStagedItemCardProps {
   item: InboxStagedItem;
   allItems: InboxStagedItem[];
@@ -55,13 +53,14 @@ interface InboxStagedItemCardProps {
   customSearchLinks: CustomSearchLink[];
   searchLinksLayout?: SearchLinkLayoutItem[] | null;
   tracksExpanded: boolean;
-  seriesEditSession: SeriesEditSession | null;
   previewItemId: string | null;
   previewPlaying: boolean;
   previewLoading: boolean;
   previewTimeSec: number;
   previewError: { itemId: string; message: string } | null;
   disableDelete: boolean;
+  isHighlighted?: boolean;
+  onJumpToItem?: (itemId: string) => void;
   onUpdateItemAndPreview: (
     itemId: string,
     updater: (item: InboxStagedItem) => InboxStagedItem,
@@ -71,7 +70,6 @@ interface InboxStagedItemCardProps {
     updater: (prevItems: InboxStagedItem[]) => InboxStagedItem[],
     debounceMs?: number
   ) => void;
-  onSeriesEditSessionChange: Dispatch<SetStateAction<SeriesEditSession | null>>;
   onToggleTracksExpanded: (id: string) => void;
   onToggleItemPreview: (item: InboxStagedItem) => void;
   onOpenAudibleSearchModal: (item: InboxStagedItem) => void;
@@ -92,16 +90,16 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   customSearchLinks,
   searchLinksLayout,
   tracksExpanded,
-  seriesEditSession,
   previewItemId,
   previewPlaying,
   previewLoading,
   previewTimeSec,
   previewError,
   disableDelete,
+  isHighlighted = false,
+  onJumpToItem,
   onUpdateItemAndPreview,
   onUpdateItemsAndPreview,
-  onSeriesEditSessionChange,
   onToggleTracksExpanded,
   onToggleItemPreview,
   onOpenAudibleSearchModal,
@@ -113,6 +111,99 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   const defaultExpansion = getDefaultInboxCardExpansion(item);
   const [metadataExpanded, setMetadataExpanded] = useState(defaultExpansion.metadata);
   const [filesExpanded, setFilesExpanded] = useState(defaultExpansion.files);
+
+  const committedAuthorsText = item.authors.join(', ');
+  const committedSeries = item.series ?? '';
+  const committedSeriesIndex = item.seriesIndex ?? '';
+
+  const [draftTitle, setDraftTitle] = useState(item.title);
+  const [draftAuthors, setDraftAuthors] = useState(committedAuthorsText);
+  const [draftSeries, setDraftSeries] = useState(committedSeries);
+  const [draftSeriesIndex, setDraftSeriesIndex] = useState(committedSeriesIndex);
+  const [syncSeriesAll, setSyncSeriesAll] = useState(true);
+
+  useEffect(() => {
+    setDraftTitle(item.title);
+    setDraftAuthors(committedAuthorsText);
+    setDraftSeries(committedSeries);
+    setDraftSeriesIndex(committedSeriesIndex);
+    setSyncSeriesAll(true);
+  }, [item.title, committedAuthorsText, committedSeries, committedSeriesIndex]);
+
+  const linkedSeriesIds = useMemo(
+    () => findSameSeriesItemIds(allItems, item.id),
+    [allItems, item.id]
+  );
+
+  const parsedDraftAuthors = useMemo(
+    () =>
+      draftAuthors
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    [draftAuthors]
+  );
+
+  const normalizedDraftSeries = draftSeries || null;
+  const normalizedDraftSeriesIndex = draftSeriesIndex || null;
+  const authorsChanged =
+    parsedDraftAuthors.length !== item.authors.length ||
+    parsedDraftAuthors.some((author, idx) => author !== item.authors[idx]);
+  const seriesChanged = normalizedDraftSeries !== (item.series ?? null);
+  const hasUnsavedChanges =
+    draftTitle !== item.title ||
+    authorsChanged ||
+    seriesChanged ||
+    normalizedDraftSeriesIndex !== (item.seriesIndex ?? null);
+
+  const resetDraft = () => {
+    setDraftTitle(item.title);
+    setDraftAuthors(committedAuthorsText);
+    setDraftSeries(committedSeries);
+    setDraftSeriesIndex(committedSeriesIndex);
+    setSyncSeriesAll(true);
+  };
+
+  const handleToggleMetadataExpanded = () => {
+    setMetadataExpanded((prev) => {
+      resetDraft();
+      return !prev;
+    });
+  };
+
+  const handleCancelMetadata = () => {
+    resetDraft();
+    setMetadataExpanded(false);
+  };
+
+  const handleSaveMetadata = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!hasUnsavedChanges) {
+      setMetadataExpanded(false);
+      return;
+    }
+    const targetSeriesIds =
+      seriesChanged && syncSeriesAll && linkedSeriesIds.length > 1
+        ? new Set(linkedSeriesIds)
+        : new Set([item.id]);
+    onUpdateItemsAndPreview((prev) => {
+      const withItemUpdates = prev.map((cur) =>
+        cur.id === item.id
+          ? {
+              ...cur,
+              title: draftTitle,
+              authors: parsedDraftAuthors,
+              series: normalizedDraftSeries,
+              seriesIndex: normalizedDraftSeriesIndex,
+            }
+          : cur
+      );
+      return seriesChanged
+        ? applySeriesEditToItems(withItemUpdates, targetSeriesIds, normalizedDraftSeries)
+        : withItemUpdates;
+    }, 0);
+    setMetadataExpanded(false);
+  };
 
   const isFilesOpen = filesExpanded;
 
@@ -143,15 +234,19 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
       ? `${item.series} #${item.seriesIndex}`
       : item.series
     : null;
+  const formatLabel = useMemo(() => getInboxItemFormatLabel(item.tracks), [item.tracks]);
 
   return (
     <div
-      className={`rounded-2xl border p-3.5 transition sm:p-4 ${
-        item.status === 'conflict'
-          ? 'border-rose-500/40 bg-rose-950/15'
-          : item.selected
-            ? 'border-stone-700 bg-stone-900/75'
-            : 'border-stone-800/80 bg-stone-900/40 opacity-75'
+      id={`inbox-item-${item.id}`}
+      className={`scroll-mt-24 rounded-2xl border p-3.5 transition sm:p-4 ${
+        isHighlighted
+          ? 'border-amber-400 bg-amber-950/20 ring-2 ring-amber-400/60'
+          : item.status === 'conflict'
+            ? 'border-rose-500/40 bg-rose-950/15'
+            : item.selected
+              ? 'border-stone-700 bg-stone-900/75'
+              : 'border-stone-800/80 bg-stone-900/40 opacity-75'
       }`}
     >
       <div className="space-y-3">
@@ -176,43 +271,50 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
           title={displayTitle}
           author={displayAuthors || null}
           series={displaySeries}
-          badges={
-            <>
-              {item.matchStatus === 'matched' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-                  <Sparkles className="h-3 w-3" />
-                  Audible Match
-                  {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
-                </span>
-              )}
-              {item.matchStatus === 'low_confidence' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30">
-                  <AlertTriangle className="h-3 w-3" />
-                  Low Confidence
-                  {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
-                </span>
-              )}
-              {item.matchStatus === 'manual' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-                  <CheckCircle2 className="h-3 w-3" />
-                  Manual Audible Match
-                </span>
-              )}
-              {item.matchStatus === 'unmatched' && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-400">
-                  Unmatched
-                </span>
-              )}
+          badges={(() => {
+            const matchProviderLabel = item.matchedSource
+              ? formatMatchSourceLabel(item.matchedSource)
+              : null;
+            return (
+              <>
+                {item.matchStatus === 'matched' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
+                    <Sparkles className="h-3 w-3" />
+                    {matchProviderLabel ? `${matchProviderLabel} Match` : 'Matched'}
+                    {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
+                  </span>
+                )}
+                {item.matchStatus === 'low_confidence' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30">
+                    <AlertTriangle className="h-3 w-3" />
+                    Low Confidence
+                    {matchProviderLabel ? ` • ${matchProviderLabel}` : ''}
+                    {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
+                  </span>
+                )}
+                {item.matchStatus === 'manual' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
+                    <CheckCircle2 className="h-3 w-3" />
+                    {matchProviderLabel ? `Manual ${matchProviderLabel} Match` : 'Manual Match'}
+                  </span>
+                )}
+                {item.matchStatus === 'unmatched' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-400">
+                    Unmatched
+                  </span>
+                )}
 
-              <span className="inline-flex flex-wrap items-center gap-1 text-[11px] text-stone-400">
-                <span>
-                  {item.trackCount} track{item.trackCount === 1 ? '' : 's'}
+                <span className="inline-flex flex-wrap items-center gap-1 text-[11px] text-stone-400">
+                  <span>
+                    {item.trackCount} track{item.trackCount === 1 ? '' : 's'}
+                    {formatLabel ? ` (${formatLabel})` : ''}
+                  </span>
+                  {item.durationSec > 0 && <span>• {formatDuration(item.durationSec)}</span>}
+                  <span>• {formatBytes(item.sizeBytes)}</span>
                 </span>
-                {item.durationSec > 0 && <span>• {formatDuration(item.durationSec)}</span>}
-                <span>• {formatBytes(item.sizeBytes)}</span>
-              </span>
-            </>
-          }
+              </>
+            );
+          })()}
         />
 
         {/* Target Library + Quick Actions */}
@@ -357,7 +459,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             type="button"
             aria-expanded={metadataExpanded}
             aria-controls={metadataSectionId}
-            onClick={() => setMetadataExpanded((prev) => !prev)}
+            onClick={handleToggleMetadataExpanded}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
               metadataExpanded
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
@@ -396,141 +498,120 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
 
         {/* Collapsible 1: Editable Metadata Fields */}
         {metadataExpanded && (
-          <div
+          <form
             id={metadataSectionId}
-            className="grid gap-2.5 rounded-xl border border-stone-800/90 bg-stone-950/50 p-3 sm:grid-cols-2 lg:grid-cols-4"
+            onSubmit={handleSaveMetadata}
+            className="space-y-3 rounded-xl border border-stone-800/90 bg-stone-950/50 p-3"
           >
-            <div>
-              <label
-                htmlFor={`inbox-title-${item.id}`}
-                className="mb-1 block text-[11px] font-medium text-stone-400"
-              >
-                Title
-              </label>
-              <AutoExpandInput
-                id={`inbox-title-${item.id}`}
-                name="title"
-                type="text"
-                value={item.title}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  onUpdateItemAndPreview(item.id, (cur) => ({ ...cur, title: val }), 350);
-                }}
-                className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor={`inbox-authors-${item.id}`}
-                className="mb-1 block text-[11px] font-medium text-stone-400"
-              >
-                Author(s)
-              </label>
-              <AutoExpandInput
-                id={`inbox-authors-${item.id}`}
-                name="authors"
-                type="text"
-                value={item.authors.join(', ')}
-                onChange={(e) => {
-                  const nextAuthors = e.target.value
-                    .split(',')
-                    .map((s) => s.trim())
-                    .filter(Boolean);
-                  onUpdateItemAndPreview(item.id, (cur) => ({ ...cur, authors: nextAuthors }), 350);
-                }}
-                placeholder="Author Name"
-                className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <div className="mb-1 flex items-center justify-between gap-2">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
                 <label
-                  htmlFor={`inbox-series-${item.id}`}
-                  className="block text-[11px] font-medium text-stone-400"
+                  htmlFor={`inbox-title-${item.id}`}
+                  className="mb-1 block text-[11px] font-medium text-stone-400"
                 >
-                  Series
+                  Title
                 </label>
-                {seriesEditSession?.itemId === item.id &&
-                  seriesEditSession.linkedIds.length > 1 && (
+                <AutoExpandInput
+                  id={`inbox-title-${item.id}`}
+                  name="title"
+                  type="text"
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor={`inbox-authors-${item.id}`}
+                  className="mb-1 block text-[11px] font-medium text-stone-400"
+                >
+                  Author(s)
+                </label>
+                <AutoExpandInput
+                  id={`inbox-authors-${item.id}`}
+                  name="authors"
+                  type="text"
+                  value={draftAuthors}
+                  onChange={(e) => setDraftAuthors(e.target.value)}
+                  placeholder="Author Name"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor={`inbox-series-${item.id}`}
+                    className="block text-[11px] font-medium text-stone-400"
+                  >
+                    Series
+                  </label>
+                  {linkedSeriesIds.length > 1 && (
                     <button
                       type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() =>
-                        onSeriesEditSessionChange((prev) =>
-                          prev && prev.itemId === item.id
-                            ? { ...prev, syncAll: !prev.syncAll }
-                            : prev
-                        )
-                      }
+                      onClick={() => setSyncSeriesAll((prev) => !prev)}
                       title={
-                        seriesEditSession.syncAll
+                        syncSeriesAll
                           ? 'Editing all staged books in this series together. Click to edit only this book.'
                           : 'Editing only this book. Click to sync all staged books in this series.'
                       }
                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium transition ${
-                        seriesEditSession.syncAll
+                        syncSeriesAll
                           ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25'
                           : 'bg-stone-800 text-stone-400 ring-1 ring-stone-700 hover:text-stone-200'
                       }`}
                     >
-                      {seriesEditSession.syncAll
-                        ? `Syncing ${seriesEditSession.linkedIds.length} books`
-                        : 'This book only'}
+                      {syncSeriesAll ? `Syncing ${linkedSeriesIds.length} books` : 'This book only'}
                     </button>
                   )}
+                </div>
+                <AutoExpandInput
+                  id={`inbox-series-${item.id}`}
+                  name="series"
+                  type="text"
+                  value={draftSeries}
+                  onChange={(e) => setDraftSeries(e.target.value)}
+                  placeholder="Optional series"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
+                />
               </div>
-              <AutoExpandInput
-                id={`inbox-series-${item.id}`}
-                name="series"
-                type="text"
-                value={item.series ?? ''}
-                onFocus={() => {
-                  const linkedIds = findSameSeriesItemIds(allItems, item.id);
-                  onSeriesEditSessionChange({
-                    itemId: item.id,
-                    linkedIds,
-                    syncAll: true,
-                  });
-                }}
-                onBlur={() => {
-                  onSeriesEditSessionChange((prev) => (prev?.itemId === item.id ? null : prev));
-                }}
-                onChange={(e) => {
-                  const val = e.target.value || null;
-                  const targetIds =
-                    seriesEditSession?.itemId === item.id
-                      ? new Set(seriesEditSession.syncAll ? seriesEditSession.linkedIds : [item.id])
-                      : new Set(findSameSeriesItemIds(allItems, item.id));
-                  onUpdateItemsAndPreview(
-                    (prev) => applySeriesEditToItems(prev, targetIds, val),
-                    350
-                  );
-                }}
-                placeholder="Optional series"
-                className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
-              />
+              <div>
+                <label
+                  htmlFor={`inbox-series-index-${item.id}`}
+                  className="mb-1 block text-[11px] font-medium text-stone-400"
+                >
+                  Book #
+                </label>
+                <AutoExpandInput
+                  id={`inbox-series-index-${item.id}`}
+                  name="seriesIndex"
+                  type="text"
+                  value={draftSeriesIndex}
+                  onChange={(e) => setDraftSeriesIndex(e.target.value)}
+                  placeholder="e.g. 1"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
             </div>
-            <div>
-              <label
-                htmlFor={`inbox-series-index-${item.id}`}
-                className="mb-1 block text-[11px] font-medium text-stone-400"
+
+            <div className="flex items-center justify-end gap-2 border-t border-stone-800/80 pt-2.5">
+              <button
+                type="button"
+                onClick={handleCancelMetadata}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
               >
-                Book #
-              </label>
-              <AutoExpandInput
-                id={`inbox-series-index-${item.id}`}
-                name="seriesIndex"
-                type="text"
-                value={item.seriesIndex ?? ''}
-                onChange={(e) => {
-                  const val = e.target.value || null;
-                  onUpdateItemAndPreview(item.id, (cur) => ({ ...cur, seriesIndex: val }), 350);
-                }}
-                placeholder="e.g. 1"
-                className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
-              />
+                <X className="h-3.5 w-3.5" />
+                <span>Cancel</span>
+              </button>
+              <button
+                type="submit"
+                disabled={!hasUnsavedChanges}
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Check className="h-3.5 w-3.5" />
+                <span>Save</span>
+              </button>
             </div>
-          </div>
+          </form>
         )}
 
         {/* Collapsible 2: Destination & Source Files/Paths */}
@@ -579,11 +660,21 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                 >
                   {item.duplicate.title}
                 </Link>
+              ) : item.duplicate.peerItemId && onJumpToItem ? (
+                <button
+                  type="button"
+                  onClick={() => onJumpToItem(item.duplicate!.peerItemId!)}
+                  className="font-semibold underline decoration-amber-400/50 underline-offset-2 transition hover:text-amber-100"
+                >
+                  {item.duplicate.title}
+                </button>
               ) : (
                 <strong>{item.duplicate.title}</strong>
               )}
-              {item.duplicate.libraryName ? ` in ${item.duplicate.libraryName}` : ''} —{' '}
-              {item.duplicate.reason}
+              {item.duplicate.bookId && item.duplicate.libraryName
+                ? ` in ${item.duplicate.libraryName}`
+                : ''}{' '}
+              — {item.duplicate.reason}
             </span>
           </div>
         )}

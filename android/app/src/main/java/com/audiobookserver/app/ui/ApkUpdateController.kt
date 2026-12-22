@@ -137,18 +137,23 @@ internal class ApkUpdateController(
         }
     }
 
-    fun launchApkInstaller(apkFile: File?, fallbackUri: Uri?) {
-        val apkUri = if (apkFile != null && apkFile.exists() && apkFile.length() > 0L) {
-            runCatching {
-                FileProvider.getUriForFile(
-                    activity,
-                    "${BuildConfig.APPLICATION_ID}.fileprovider",
-                    apkFile,
-                )
-            }.getOrNull()
-        } else {
-            fallbackUri
+    fun launchApkInstaller(apkFile: File?, @Suppress("UNUSED_PARAMETER") fallbackUri: Uri?) {
+        if (apkFile == null || !apkFile.exists() || apkFile.length() <= 0L) {
+            showToast("Unable to verify downloaded APK")
+            return
         }
+        if (!isDownloadedApkTrusted(activity.packageManager, apkFile, BuildConfig.APPLICATION_ID)) {
+            runCatching { apkFile.delete() }
+            showToast("Blocked APK install: package or signature verification failed", Toast.LENGTH_LONG)
+            return
+        }
+        val apkUri = runCatching {
+            FileProvider.getUriForFile(
+                activity,
+                "${BuildConfig.APPLICATION_ID}.fileprovider",
+                apkFile,
+            )
+        }.getOrNull()
         if (apkUri == null) {
             showToast("Unable to open downloaded APK")
             return

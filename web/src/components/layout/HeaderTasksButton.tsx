@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useId, useRef } from 'react';
 import type { ToastTraySummary } from '../../lib/toast-stack';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useSwipeUpToDismiss } from '../../lib/useSwipeUpToDismiss';
 
 export interface HeaderTasksButtonProps {
   summary: ToastTraySummary;
@@ -31,6 +32,7 @@ export function HeaderTasksButton({
   const panelId = useId();
 
   useModalBackHandler(onClose, { enabled: open });
+  useSwipeUpToDismiss({ enabled: open, panelRef, anchorRef: triggerRef, onDismiss: onClose });
 
   const popoverStyle = usePopoverPosition({
     open,
@@ -211,6 +213,13 @@ export function HeaderTasksButton({
           className={`${popoverStyle.visibility === 'hidden' ? '' : 'animate-popover-in '}absolute z-40 flex w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden overscroll-contain rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-md`}
         >
           {children}
+          <div
+            data-swipe-dismiss-handle
+            aria-hidden="true"
+            className="flex shrink-0 touch-none items-center justify-center border-t border-stone-800/60 py-1.5 sm:hidden"
+          >
+            <span className="h-1 w-9 rounded-full bg-stone-600/70" />
+          </div>
         </div>
       )}
     </div>

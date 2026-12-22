@@ -178,7 +178,7 @@ describe('Multi-device Auth & Sessions', () => {
     const web = await registerUser(ctx.app, 'alice', 'password1234', 'Firefox');
     const refreshRes = await ctx.app.request('/api/auth/refresh', {
       method: 'POST',
-      headers: { Cookie: web.cookieHeader },
+      headers: { Cookie: web.cookieHeader, Origin: 'http://localhost' },
     });
     expect(refreshRes.status).toBe(200);
     const refreshedCookies = extractCookieHeader(refreshRes);
@@ -191,6 +191,7 @@ describe('Multi-device Auth & Sessions', () => {
         username: 'alice',
         password: 'password1234',
         deviceName: 'Lost Phone',
+        setCookies: false,
       }),
     });
     const phone = (await phoneRes.json()) as { accessToken: string; sessionId: string };
@@ -198,7 +199,7 @@ describe('Multi-device Auth & Sessions', () => {
     // Revoke the lost phone from Web session
     const revokeRes = await ctx.app.request(`/api/auth/sessions/${phone.sessionId}`, {
       method: 'DELETE',
-      headers: { Cookie: refreshedCookies },
+      headers: { Cookie: refreshedCookies, Origin: 'http://localhost' },
     });
     expect(revokeRes.status).toBe(200);
 
@@ -230,6 +231,7 @@ describe('Multi-device Auth & Sessions', () => {
       headers: {
         'Content-Type': 'application/json',
         Cookie: user.cookieHeader,
+        Origin: 'http://localhost',
       },
       body: JSON.stringify({
         currentPassword: 'wrongpassword',
@@ -295,6 +297,7 @@ describe('Multi-device Auth & Sessions', () => {
       headers: {
         'Content-Type': 'application/json',
         Cookie: web.cookieHeader,
+        Origin: 'http://localhost',
       },
       body: JSON.stringify({
         currentPassword: 'password1234',
@@ -574,6 +577,7 @@ describe('Multi-device Auth & Sessions', () => {
         password: 'password1234',
         deviceName: 'Web Browser',
         setCookies: true,
+        includeTokens: true,
       }),
     });
     expect(regRes.status).toBe(201);

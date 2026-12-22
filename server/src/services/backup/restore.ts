@@ -16,12 +16,15 @@ import { validateBackupArchiveEntries } from './archive-inspect';
 import { createBackup } from './create';
 import { runTar, uniqueTempDir } from './tar';
 import {
+  BackupAlreadyRunningError,
   type BackupManifest,
   PENDING_RESTORE_DIR_NAME,
   REQUIRED_SCHEMA_TABLES,
   type StageRestoreOptions,
   type StageRestoreResult,
 } from './types';
+
+let restoreStagingInFlight = false;
 
 function validateAndPrepareStagedDatabase(dbPath: string, clearSessions: boolean): void {
   const stagedDb = new Database(dbPath);
@@ -68,17 +71,23 @@ export async function stageRestoreFromArchive(
     throw new Error('Backup archive not found');
   }
 
-  // 1. Validate tar entries before extracting anything
-  options.onProgress?.({
-    stage: 'Validating backup archive',
-    percent: 10,
-    currentFile: basename(archivePath),
-  });
-  await validateBackupArchiveEntries(archivePath, { signal: options.signal });
+  if (restoreStagingInFlight) {
+    throw new BackupAlreadyRunningError('Another backup restore is already being staged');
+  }
+  restoreStagingInFlight = true;
 
-  // 2. Extract into a temporary staging directory and validate SQLite integrity
-  const stageDir = uniqueTempDir(config.backupsDir, 'restore-stage');
+  // 1. Validate tar entries before extracting anything
+  let stageDir: string | null = null;
   try {
+    options.onProgress?.({
+      stage: 'Validating backup archive',
+      percent: 10,
+      currentFile: basename(archivePath),
+    });
+    await validateBackupArchiveEntries(archivePath, { signal: options.signal });
+
+    // 2. Extract into a temporary staging directory and validate SQLite integrity
+    stageDir = uniqueTempDir(config.backupsDir, 'restore-stage');
     options.onProgress?.({
       stage: 'Extracting backup archive',
       percent: 22,
@@ -189,7 +198,9 @@ export async function stageRestoreFromArchive(
       restarting,
     };
   } catch (err) {
-    rmSync(stageDir, { recursive: true, force: true });
+    if (stageDir) {
+      rmSync(stageDir, { recursive: true, force: true });
+    }
     const message = err instanceof Error ? err.message : String(err);
     recordActivity(db, {
       category: 'admin',
@@ -208,19 +219,8 @@ export async function stageRestoreFromArchive(
       },
     });
     throw err;
-  }
-}
-
-function copyFileExdevSafe(src: string, dest: string): void {
-  mkdirSync(dirname(dest), { recursive: true });
-  try {
-    renameSync(src, dest);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'EXDEV') {
-      copyFileSync(src, dest);
-    } else {
-      throw err;
-    }
+  } finally {
+    restoreStagingInFlight = false;
   }
 }
 
@@ -253,7 +253,7 @@ export function applyPendingRestoreIfPresent(config: AppConfig): boolean {
     mkdirSync(stagedCoversDir, { recursive: true });
     for (const entry of readdirSync(pendingCoversDir, { withFileTypes: true })) {
       if (!entry.isFile()) continue;
-      copyFileExdevSafe(join(pendingCoversDir, entry.name), join(stagedCoversDir, entry.name));
+      copyFileSync(join(pendingCoversDir, entry.name), join(stagedCoversDir, entry.name));
     }
     const pendingAuthorsDir = join(pendingCoversDir, 'authors');
     if (existsSync(pendingAuthorsDir)) {
@@ -261,7 +261,7 @@ export function applyPendingRestoreIfPresent(config: AppConfig): boolean {
       mkdirSync(stagedAuthorsDir, { recursive: true });
       for (const entry of readdirSync(pendingAuthorsDir, { withFileTypes: true })) {
         if (!entry.isFile()) continue;
-        copyFileExdevSafe(join(pendingAuthorsDir, entry.name), join(stagedAuthorsDir, entry.name));
+        copyFileSync(join(pendingAuthorsDir, entry.name), join(stagedAuthorsDir, entry.name));
       }
     }
   }

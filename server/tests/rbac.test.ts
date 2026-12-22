@@ -687,7 +687,11 @@ describe('Tier 1 Granular RBAC', () => {
     const loginEnabled = await ctx.app.request('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'target_user', password: 'password1234' }),
+      body: JSON.stringify({
+        username: 'target_user',
+        password: 'password1234',
+        setCookies: false,
+      }),
     });
     expect(loginEnabled.status).toBe(200);
     const promotedTokens = (await loginEnabled.json()) as { accessToken: string };

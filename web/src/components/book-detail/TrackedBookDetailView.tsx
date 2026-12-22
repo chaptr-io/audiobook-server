@@ -1,4 +1,4 @@
-import { Loader2, Pencil, Trash2, X } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDownloads } from '../../context/DownloadsContext';
@@ -6,7 +6,8 @@ import { usePlayerState } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import { buildMissingBookExternalLinks, readStoredAudibleRegion } from '../../lib/external-links';
 import { libraryPaths } from '../../lib/library-routes';
-import { buildTrackedBookMissingItem } from '../../lib/series-missing';
+import { buildTrackedBookMissingItem, getMissingBookUnmonitorKey } from '../../lib/series-missing';
+import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
 import type { LibrarySummary, TrackedBookSummary } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Select, type SelectOption } from '../ui/Select';
@@ -46,6 +47,8 @@ export function TrackedBookDetailView({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const { unmonitoredKeys, togglingKey, toggleUnmonitor } = useUnmonitoredMissingBooks(isAdmin);
+
   // Edit form fields
   const [title, setTitle] = useState(book.title);
   const [subtitle, setSubtitle] = useState(book.subtitle ?? '');
@@ -75,6 +78,12 @@ export function TrackedBookDetailView({
     () => buildTrackedBookMissingItem(book, customSearchLinks),
     [book, customSearchLinks]
   );
+  const unmonitorKey = useMemo(
+    () => getMissingBookUnmonitorKey(missingItem, book.existingSeriesId),
+    [missingItem, book.existingSeriesId]
+  );
+  const isUnmonitored = unmonitoredKeys.has(unmonitorKey);
+  const isTogglingUnmonitor = togglingKey === unmonitorKey;
 
   const externalLinks = useMemo(
     () =>
@@ -183,6 +192,30 @@ export function TrackedBookDetailView({
             </button>
             <button
               type="button"
+              disabled={!downloads.isOnline || isTogglingUnmonitor}
+              onClick={() =>
+                void toggleUnmonitor(missingItem, {
+                  seriesId: book.existingSeriesId,
+                  seriesName: book.seriesName,
+                })
+              }
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                isUnmonitored
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
+                  : 'border-stone-700/80 bg-stone-900/80 text-stone-200 hover:border-amber-500/50 hover:text-amber-200'
+              }`}
+            >
+              {isTogglingUnmonitor ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : isUnmonitored ? (
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{isUnmonitored ? 'Re-monitor' : 'Unmonitor'}</span>
+            </button>
+            <button
+              type="button"
               disabled={!downloads.isOnline || deleting}
               onClick={() => setConfirmDeleteOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:border-rose-400/60 hover:bg-rose-500/20 disabled:opacity-50"
@@ -196,8 +229,8 @@ export function TrackedBookDetailView({
       title={book.title}
       subtitle={book.subtitle}
       coverUrl={book.coverUrl}
-      coverBadgeLabel={book.isUpcoming ? 'Upcoming' : 'Tracked'}
-      coverBadgeTone={book.isUpcoming ? 'accent2' : 'amber'}
+      coverBadgeLabel={isUnmonitored ? 'Unmonitored' : book.isUpcoming ? 'Upcoming' : 'Tracked'}
+      coverBadgeTone={isUnmonitored ? 'muted' : book.isUpcoming ? 'accent2' : 'amber'}
       coverFallbackLabel={book.isUpcoming ? 'Upcoming release' : 'Tracked audiobook'}
       isUpcoming={book.isUpcoming}
       sourceLabel={sourceLabel}

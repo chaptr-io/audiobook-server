@@ -1,9 +1,14 @@
 package com.audiobookserver.app.ui
 
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import java.io.File
+import java.security.MessageDigest
 
 internal enum class ApkInstallAction {
     LAUNCH_INSTALLER,
@@ -47,6 +52,86 @@ internal fun pruneStaleApkFiles(directory: File?, keepFileName: String? = null):
         }
     }
     return deleted
+}
+
+internal fun verifyApkIdentity(
+    archivePackageName: String?,
+    expectedPackageName: String,
+    archiveCertDigests: Set<String>,
+    installedCertDigests: Set<String>,
+): Boolean {
+    if (archivePackageName.isNullOrBlank() || archivePackageName != expectedPackageName) {
+        return false
+    }
+    if (archiveCertDigests.isEmpty() || installedCertDigests.isEmpty()) {
+        return false
+    }
+    return archiveCertDigests.any { it in installedCertDigests }
+}
+
+private fun sha256Hex(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+    return digest.joinToString("") { "%02x".format(it) }
+}
+
+@Suppress("DEPRECATION")
+private fun extractCertDigests(packageInfo: PackageInfo?): Set<String> {
+    if (packageInfo == null) return emptySet()
+    val signatures: Array<Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val signingInfo = packageInfo.signingInfo
+        if (signingInfo == null) {
+            null
+        } else if (signingInfo.hasMultipleSigners()) {
+            signingInfo.apkContentsSigners
+        } else {
+            signingInfo.signingCertificateHistory
+        }
+    } else {
+        packageInfo.signatures
+    }
+    return signatures?.map { sha256Hex(it.toByteArray()) }?.toSet() ?: emptySet()
+}
+
+@Suppress("DEPRECATION")
+internal fun isDownloadedApkTrusted(
+    packageManager: PackageManager,
+    apkFile: File,
+    expectedPackageName: String,
+): Boolean {
+    if (!apkFile.exists() || !apkFile.isFile || apkFile.length() <= 0L) return false
+    val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        PackageManager.GET_SIGNING_CERTIFICATES
+    } else {
+        PackageManager.GET_SIGNATURES
+    }
+    val archiveInfo = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageArchiveInfo(
+                apkFile.absolutePath,
+                PackageManager.PackageInfoFlags.of(flags.toLong()),
+            )
+        } else {
+            packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
+        }
+    }.getOrNull() ?: return false
+
+    val installedInfo = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(
+                expectedPackageName,
+                PackageManager.PackageInfoFlags.of(flags.toLong()),
+            )
+        } else {
+            packageManager.getPackageInfo(expectedPackageName, flags)
+        }
+    }.getOrNull() ?: return false
+
+    return verifyApkIdentity(
+        archivePackageName = archiveInfo.packageName,
+        expectedPackageName = expectedPackageName,
+        archiveCertDigests = extractCertDigests(archiveInfo),
+        installedCertDigests = extractCertDigests(installedInfo),
+    )
 }
 
 internal data class TrackedApkDownload(

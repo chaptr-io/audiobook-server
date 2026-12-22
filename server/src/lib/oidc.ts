@@ -2,7 +2,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import { type SsoProviderRow, users } from '../db/schema';
-import { type DnsLookupFn, validateOutboundUrl } from './url-safety';
+import {
+  type DnsLookupFn,
+  fetchWithPinnedDns,
+  validateOutboundUrl,
+  validateOutboundUrlWithAddresses,
+} from './url-safety';
 
 export const SSO_PROVIDER_PRESETS = ['google', 'pocket_id', 'authentik', 'generic'] as const;
 export type SsoProviderPreset = (typeof SSO_PROVIDER_PRESETS)[number];
@@ -153,6 +158,36 @@ export function generateOidcToken(bytes = 24): string {
   return randomBytes(bytes).toString('base64url');
 }
 
+async function fetchOidcEndpoint(
+  rawUrl: string,
+  label: string,
+  fetchFn: FetchLike,
+  init: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    signal?: AbortSignal;
+  },
+  options?: OidcNetworkOptions
+): Promise<Response> {
+  const skipDnsLookup = options?.skipDnsLookup ?? (fetchFn !== fetch && !options?.dnsLookupFn);
+  const validated = await validateOutboundUrlWithAddresses(rawUrl, {
+    allowedProtocols: ['https:', 'http:'],
+    allowPrivate: true,
+    label,
+    privateHint: '',
+    dnsLookupFn: options?.dnsLookupFn,
+    skipDnsLookup,
+  });
+  if (fetchFn === fetch && !skipDnsLookup && validated.resolvedAddresses.length > 0) {
+    return fetchWithPinnedDns(validated.url, validated.resolvedAddresses, init);
+  }
+  return fetchFn(rawUrl, {
+    ...init,
+    redirect: 'error',
+  });
+}
+
 function createTimeoutSignal(timeoutMs = HTTP_TIMEOUT_MS): AbortSignal {
   return AbortSignal.timeout(timeoutMs);
 }
@@ -174,11 +209,16 @@ export async function discoverOidcProvider(
   }
 
   const discoveryUrl = `${normalized}/.well-known/openid-configuration`;
-  const response = await fetchFn(discoveryUrl, {
-    headers: { Accept: 'application/json' },
-    redirect: 'error',
-    signal: createTimeoutSignal(),
-  });
+  const response = await fetchOidcEndpoint(
+    discoveryUrl,
+    'OIDC discovery URL',
+    fetchFn,
+    {
+      headers: { Accept: 'application/json' },
+      signal: createTimeoutSignal(),
+    },
+    networkOptions
+  );
   if (!response.ok) {
     throw new Error(`OIDC discovery failed (${response.status}) at ${discoveryUrl}`);
   }
@@ -305,16 +345,21 @@ export async function exchangeAuthorizationCode(
     body.set('client_secret', params.clientSecret);
   }
 
-  const response = await fetchFn(params.tokenEndpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json',
+  const response = await fetchOidcEndpoint(
+    params.tokenEndpoint,
+    'OIDC token_endpoint',
+    fetchFn,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
+      body: body.toString(),
+      signal: createTimeoutSignal(),
     },
-    body: body.toString(),
-    redirect: 'error',
-    signal: createTimeoutSignal(),
-  });
+    networkOptions
+  );
 
   if (!response.ok) {
     const text = await response.text().catch(() => '');
@@ -357,11 +402,16 @@ async function fetchJwks(
     }
   }
 
-  const response = await fetchFn(jwksUri, {
-    headers: { Accept: 'application/json' },
-    redirect: 'error',
-    signal: createTimeoutSignal(),
-  });
+  const response = await fetchOidcEndpoint(
+    jwksUri,
+    'OIDC jwks_uri',
+    fetchFn,
+    {
+      headers: { Accept: 'application/json' },
+      signal: createTimeoutSignal(),
+    },
+    networkOptions
+  );
   if (!response.ok) {
     throw new Error(`Failed to fetch JWKS (${response.status})`);
   }
@@ -548,20 +598,19 @@ export async function fetchOidcUserInfo(
   networkOptions?: OidcNetworkOptions
 ): Promise<Record<string, unknown> | null> {
   try {
-    await validateOidcEndpointUrl(
+    const response = await fetchOidcEndpoint(
       userInfoEndpoint,
       'OIDC userinfo_endpoint',
       fetchFn,
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: 'application/json',
+        },
+        signal: createTimeoutSignal(),
+      },
       networkOptions
     );
-    const response = await fetchFn(userInfoEndpoint, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-      },
-      redirect: 'error',
-      signal: createTimeoutSignal(),
-    });
     if (!response.ok) return null;
     const json = (await response.json()) as unknown;
     if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
@@ -600,18 +649,30 @@ export function extractOidcClaims(
       ? userInfoPayload
       : null;
 
-  const rawEmail =
+  const idTokenEmail =
     typeof idTokenPayload.email === 'string' && idTokenPayload.email.trim()
       ? idTokenPayload.email.trim()
-      : typeof safeUserInfo?.email === 'string' && safeUserInfo.email.trim()
-        ? safeUserInfo.email.trim()
-        : null;
+      : null;
+  const userInfoEmail =
+    typeof safeUserInfo?.email === 'string' && safeUserInfo.email.trim()
+      ? safeUserInfo.email.trim()
+      : null;
+  const rawEmail = idTokenEmail ?? userInfoEmail;
 
-  const emailVerified =
-    idTokenPayload.email_verified === true ||
-    idTokenPayload.email_verified === 'true' ||
-    safeUserInfo?.email_verified === true ||
-    safeUserInfo?.email_verified === 'true';
+  const isTrueClaim = (val: unknown): boolean => val === true || val === 'true';
+  let emailVerified = false;
+  if (idTokenEmail) {
+    if (idTokenPayload.email_verified !== undefined) {
+      emailVerified = isTrueClaim(idTokenPayload.email_verified);
+    } else if (
+      safeUserInfo &&
+      (!userInfoEmail || userInfoEmail.toLowerCase() === idTokenEmail.toLowerCase())
+    ) {
+      emailVerified = isTrueClaim(safeUserInfo.email_verified);
+    }
+  } else if (userInfoEmail) {
+    emailVerified = isTrueClaim(safeUserInfo?.email_verified);
+  }
 
   const preferred =
     typeof idTokenPayload.preferred_username === 'string' &&

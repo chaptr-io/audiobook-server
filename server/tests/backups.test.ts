@@ -12,6 +12,7 @@ import {
   getBackupMetaSidecarPath,
   listBackups,
   resolveBackupFilePath,
+  stageRestoreFromArchive,
   validateBackupArchiveEntries,
 } from '../src/services/backup';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
@@ -610,5 +611,32 @@ describe('Admin Backups & Restore API', () => {
     await expect(
       validateBackupArchiveEntries(archivePath, { maxEntries: 10, maxUncompressedBytes: 4096 })
     ).rejects.toThrow(/uncompressed/i);
+  });
+
+  test('applyPendingRestoreIfPresent keeps covers intact in .pending-restore until commit and rejects concurrent staging', async () => {
+    const ctx = makeCtx();
+    // Create a valid backup with a cover
+    writeFileSync(join(ctx.config.coversDir, 'book-cover.jpg'), Buffer.from('fake-jpeg-data'));
+    const { backup } = await createBackup(ctx.deps, {
+      trigger: 'manual',
+      includeCovers: true,
+    });
+    const archivePath = join(ctx.config.backupsDir, backup.filename);
+
+    // Concurrent stageRestoreFromArchive calls must reject the second caller with BackupAlreadyRunningError (409)
+    const [r1, r2] = await Promise.allSettled([
+      stageRestoreFromArchive(ctx.deps, archivePath, { deferRestart: true }),
+      stageRestoreFromArchive(ctx.deps, archivePath, { deferRestart: true }),
+    ]);
+    const fulfilled = [r1, r2].filter((r) => r.status === 'fulfilled');
+    const rejected = [r1, r2].filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0]!.reason as { statusCode?: number }).statusCode).toBe(409);
+
+    // Verify applyPendingRestoreIfPresent restores the cover cleanly
+    rmSync(join(ctx.config.coversDir, 'book-cover.jpg'), { force: true });
+    expect(applyPendingRestoreIfPresent(ctx.config)).toBe(true);
+    expect(existsSync(join(ctx.config.coversDir, 'book-cover.jpg'))).toBe(true);
   });
 });

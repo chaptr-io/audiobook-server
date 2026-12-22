@@ -20,8 +20,8 @@ import {
   resolveEffectivePermissions,
 } from '../../lib/permissions';
 import { createAccountLockoutTracker, createRateLimiter, getClientIp } from '../../lib/rate-limit';
-import { ACCESS_COOKIE_NAME, invalidateAuthCacheForSession } from '../../middleware/auth';
-import { getDummyPasswordHash } from '../../routes/auth';
+import { invalidateAuthCacheForSession } from '../../middleware/auth';
+import { getDummyPasswordHash, pruneExpiredGraceEntries } from '../../routes/auth';
 import type { AppDependencies, AuthContext, HonoEnv } from '../../types';
 import {
   ABS_SERVER_VERSION,
@@ -37,7 +37,8 @@ export type AbsEnv = HonoEnv & {
   };
 };
 
-const ABS_QUERY_TOKEN_STREAM_PATH_RE = /\/api\/items\/[^/]+\/(?:file\/[^/]+|download)\/?$/;
+const ABS_QUERY_TOKEN_STREAM_PATH_RE =
+  /\/api\/items\/[^/]+\/(?:file\/[^/]+(?:\/download)?|download)\/?$/;
 
 function isAbsQueryTokenAllowed(method: string, path: string): boolean {
   return (method === 'GET' || method === 'HEAD') && ABS_QUERY_TOKEN_STREAM_PATH_RE.test(path);
@@ -53,9 +54,6 @@ export function createAbsAuthMiddleware(deps: AppDependencies) {
     }
     if (!token && isAbsQueryTokenAllowed(c.req.method, c.req.path)) {
       token = c.req.query('token')?.trim() || undefined;
-    }
-    if (!token) {
-      token = getCookie(c, ACCESS_COOKIE_NAME);
     }
 
     if (!token) {
@@ -294,6 +292,7 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
         sessionId,
         username: userRow.username,
         role: userRow.role as 'admin' | 'user',
+        aud: 'abs',
       },
       deps.config.JWT_SECRET,
       ttlSec
@@ -399,6 +398,7 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
           sessionId: sessionRow.id,
           username: sessionRow.username,
           role: sessionRow.role as 'admin' | 'user',
+          aud: 'abs',
         },
         deps.config.JWT_SECRET,
         ttlSec
@@ -442,6 +442,7 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       }
 
       if (graceMs > 0) {
+        pruneExpiredGraceEntries(deps);
         deps.refreshGraceCache.set(tokenHash, {
           accessToken: newAccessToken,
           refreshToken: newRefreshToken,
@@ -523,6 +524,7 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
           sessionId: prevRow.id,
           username: prevRow.username,
           role: prevRow.role as 'admin' | 'user',
+          aud: 'abs',
         },
         deps.config.JWT_SECRET,
         ttlSec

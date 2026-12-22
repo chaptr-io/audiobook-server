@@ -63,6 +63,28 @@ export function getUserHardcoverToken(
     return null;
   }
 }
+
+export function getAnyAdminHardcoverToken(db: AppDatabase, config: AppConfig): string | null {
+  const rows = db
+    .select({
+      encryptedToken: userHardcoverSettings.encryptedToken,
+    })
+    .from(userHardcoverSettings)
+    .innerJoin(users, eq(userHardcoverSettings.userId, users.id))
+    .where(eq(users.role, 'admin'))
+    .all();
+
+  for (const row of rows) {
+    if (!row.encryptedToken) continue;
+    try {
+      const token = decryptSecret(row.encryptedToken, config.JWT_SECRET, HARDCOVER_TOKEN_PURPOSE);
+      if (token.trim()) return token;
+    } catch {
+      // Try next admin token if decryption fails
+    }
+  }
+  return null;
+}
 const AUTO_SYNC_THROTTLE_MS = 2 * 60 * 1000; // 2 minutes
 const AUTO_SYNC_DEBOUNCE_MS = 4_000; // 4 seconds
 const AUTO_SYNC_DELTA_PERCENT = 5;

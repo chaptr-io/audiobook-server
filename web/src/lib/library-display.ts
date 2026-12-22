@@ -43,7 +43,7 @@ export const LIBRARY_SORT_OPTIONS: Array<SortDropdownOption<LibrarySort>> = [
   { value: 'series_books', label: 'Books in Series', defaultDirection: 'desc' },
   { value: 'rating', label: 'Rating', defaultDirection: 'desc' },
   { value: 'my_rating', label: 'My Rating', defaultDirection: 'desc' },
-  { value: 'published', label: 'Publish Year', defaultDirection: 'desc' },
+  { value: 'published', label: 'Publish Date', defaultDirection: 'desc' },
   { value: 'size', label: 'Size', defaultDirection: 'desc' },
   { value: 'duration', label: 'Length', defaultDirection: 'desc' },
   { value: 'progress', label: 'Progress', defaultDirection: 'desc' },
@@ -326,6 +326,13 @@ export function getBookSortMetaLine(
   return null;
 }
 
+function formatPublishedSortKey(key: string | null): string | null {
+  if (!key) return null;
+  if (/^\d{4}-00-00$/.test(key)) return key.slice(0, 4);
+  if (/^\d{4}-\d{2}-00$/.test(key)) return formatPublishedDate(key.slice(0, 7), null);
+  return formatPublishedDate(key, null);
+}
+
 function getCollapsedSeriesProgressRatio(group: CollapsedSeriesGroup): number {
   const bookCount = group.books.length;
   if (bookCount === 0) return 0;
@@ -410,7 +417,7 @@ export function getSeriesSortMetaLine(
   }
   if (sort === 'published') {
     const key = direction === 'asc' ? group.minPublishedKey : group.maxPublishedKey;
-    return key ? key.slice(0, 4) : null;
+    return formatPublishedSortKey(key);
   }
   if (sort === 'recent') {
     const iso = direction === 'asc' ? group.minCreatedAt : group.maxCreatedAt;

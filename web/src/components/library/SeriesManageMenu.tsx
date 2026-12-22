@@ -384,8 +384,8 @@ export function SeriesManageMenu({
                   !isOnline
                     ? 'Reconnect to check Audible for missing books and ratings'
                     : audibleChecked
-                      ? 'Re-check Audible for missing books, upcoming releases, and latest ratings'
-                      : 'Check Audible for missing books, upcoming releases, and latest ratings'
+                      ? 'Re-check Audible (and Hardcover when connected) for missing books, upcoming releases, and latest ratings'
+                      : 'Check Audible (and Hardcover when connected) for missing books, upcoming releases, and latest ratings'
                 }
                 onClick={() => {
                   setOpen(false);

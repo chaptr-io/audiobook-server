@@ -55,7 +55,7 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
           .all()
       );
       const bookIds = libBooks.map((b) => b.id);
-      const rels = loadBookRelations(deps, bookIds);
+      const rels = loadBookRelations(deps, bookIds, { includeTracksAndChapters: false });
 
       const authorsMap = new Map<string, string>();
       const seriesMap = new Map<string, string>();
@@ -163,7 +163,7 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
           accessible = accessible.filter((b) => (b.language ?? '').toLowerCase() === filterLower);
         } else if (group === 'authors' || group === 'series' || group === 'narrators') {
           const allIds = accessible.map((b) => b.id);
-          const filterRels = loadBookRelations(deps, allIds);
+          const filterRels = loadBookRelations(deps, allIds, { includeTracksAndChapters: false });
           if (group === 'authors') {
             accessible = accessible.filter((b) =>
               (filterRels.authorsByBook.get(b.id) ?? []).some(
@@ -288,7 +288,8 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
       return c.json({ error: 'Library not found' }, 404);
     }
 
-    const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') ?? 10)));
+    const rawLimit = Number(c.req.query('limit') ?? 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : 10;
     const accessibleBookConds = [
       eq(books.libraryId, libId),
       isNull(books.trashedAt),

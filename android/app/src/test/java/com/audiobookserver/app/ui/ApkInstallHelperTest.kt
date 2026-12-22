@@ -72,4 +72,56 @@ class ApkInstallHelperTest {
         tracker.clear()
         assertEquals(0, tracker.size())
     }
+
+    @Test
+    fun `verifyApkIdentity requires matching package name and signing certificate digest`() {
+        val certA = setOf("a1b2c3")
+        val certB = setOf("d4e5f6")
+
+        assertEquals(
+            true,
+            verifyApkIdentity(
+                archivePackageName = "com.audiobookserver.app",
+                expectedPackageName = "com.audiobookserver.app",
+                archiveCertDigests = certA,
+                installedCertDigests = certA,
+            ),
+        )
+        assertEquals(
+            false,
+            verifyApkIdentity(
+                archivePackageName = "com.evil.spoof",
+                expectedPackageName = "com.audiobookserver.app",
+                archiveCertDigests = certA,
+                installedCertDigests = certA,
+            ),
+        )
+        assertEquals(
+            false,
+            verifyApkIdentity(
+                archivePackageName = "com.audiobookserver.app",
+                expectedPackageName = "com.audiobookserver.app",
+                archiveCertDigests = certB,
+                installedCertDigests = certA,
+            ),
+        )
+        assertEquals(
+            false,
+            verifyApkIdentity(
+                archivePackageName = null,
+                expectedPackageName = "com.audiobookserver.app",
+                archiveCertDigests = certA,
+                installedCertDigests = certA,
+            ),
+        )
+        assertEquals(
+            false,
+            verifyApkIdentity(
+                archivePackageName = "com.audiobookserver.app",
+                expectedPackageName = "com.audiobookserver.app",
+                archiveCertDigests = emptySet(),
+                installedCertDigests = certA,
+            ),
+        )
+    }
 }

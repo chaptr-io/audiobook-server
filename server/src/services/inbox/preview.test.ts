@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../../db';
-import { books, libraries, libraryFolders } from '../../db/schema';
+import { books, libraries, libraryFolders, tracks } from '../../db/schema';
 import { previewInboxItems } from './preview';
 import type { InboxDeps, InboxPreviewInput } from './types';
 
@@ -76,6 +76,28 @@ function seedBook(overrides: Partial<typeof books.$inferInsert> = {}) {
     .run();
 }
 
+function seedTrack(bookId: string, filename: string, trackIndex = 0) {
+  const now = new Date().toISOString();
+  conn.db
+    .insert(tracks)
+    .values({
+      id: `track-${bookId}-${trackIndex}`,
+      bookId,
+      folderId: FOLDER_ID,
+      relativePath: `${bookId}/${filename}`,
+      filename,
+      trackIndex,
+      durationSec: 3600,
+      sizeBytes: 1024,
+      mtimeMs: Date.now(),
+      fingerprint: `fp-${bookId}-${trackIndex}`,
+      mimeType: filename.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+}
+
 function makePreviewInput(overrides: Partial<InboxPreviewInput> = {}): InboxPreviewInput {
   return {
     id: 'staged-1',
@@ -135,5 +157,148 @@ describe('previewInboxItems duplicate detection', () => {
     const [result] = previewInboxItems(makeDeps(), [makePreviewInput({ seriesIndex: null })]);
     expect(result?.duplicate).not.toBeNull();
     expect(result?.duplicate?.bookId).toBe('book-1');
+  });
+
+  test('appends directional format difference for intra-batch duplicates with different extensions', () => {
+    const mp3Item = makePreviewInput({
+      id: 'staged-mp3',
+      sourceRelativePath: 'The Alloy of Law MP3',
+      title: 'The Alloy of Law',
+      authors: ['Brandon Sanderson'],
+      series: 'The Mistborn Saga',
+      seriesIndex: '4',
+      tracks: [
+        {
+          sourceRelativePath: 'The Alloy of Law MP3/01.mp3',
+          filename: '01.mp3',
+          durationSec: 1800,
+          sizeBytes: 1024,
+          trackNumber: 1,
+          discNumber: null,
+          title: 'Part 1',
+        },
+        {
+          sourceRelativePath: 'The Alloy of Law MP3/02.mp3',
+          filename: '02.mp3',
+          durationSec: 1800,
+          sizeBytes: 1024,
+          trackNumber: 2,
+          discNumber: null,
+          title: 'Part 2',
+        },
+      ],
+    });
+    const m4bItem = makePreviewInput({
+      id: 'staged-m4b',
+      sourceRelativePath: 'The Alloy of Law.m4b',
+      sourceKind: 'file',
+      title: 'The Alloy of Law',
+      authors: ['Brandon Sanderson'],
+      series: 'Wax and Wayne',
+      seriesIndex: '1',
+      tracks: [
+        {
+          sourceRelativePath: 'The Alloy of Law.m4b',
+          filename: 'The Alloy of Law.m4b',
+          durationSec: 3600,
+          sizeBytes: 2048,
+          trackNumber: 1,
+          discNumber: null,
+          title: 'The Alloy of Law',
+        },
+      ],
+    });
+
+    const [resMp3, resM4b] = previewInboxItems(makeDeps(), [mp3Item, m4bItem]);
+    expect(resMp3?.duplicate?.reason).toBe(
+      'Duplicate title & author in this inbox batch (different format: .mp3 vs .m4b)'
+    );
+    expect(resM4b?.duplicate?.reason).toBe(
+      'Duplicate title & author in this inbox batch (different format: .m4b vs .mp3)'
+    );
+  });
+
+  test('does not append format difference for intra-batch duplicates with matching extensions', () => {
+    const itemA = makePreviewInput({
+      id: 'staged-a',
+      sourceRelativePath: 'Copy A.m4b',
+      sourceKind: 'file',
+      title: 'The Alloy of Law',
+      authors: ['Brandon Sanderson'],
+      series: 'The Mistborn Saga',
+      seriesIndex: '4',
+    });
+    const itemB = makePreviewInput({
+      id: 'staged-b',
+      sourceRelativePath: 'Copy B.m4b',
+      sourceKind: 'file',
+      title: 'The Alloy of Law',
+      authors: ['Brandon Sanderson'],
+      series: 'Wax and Wayne',
+      seriesIndex: '1',
+    });
+
+    const [resA, resB] = previewInboxItems(makeDeps(), [itemA, itemB]);
+    expect(resA?.duplicate?.reason).toBe('Duplicate title & author in this inbox batch');
+    expect(resB?.duplicate?.reason).toBe('Duplicate title & author in this inbox batch');
+  });
+
+  test('appends format difference for existing library duplicate with different extensions', () => {
+    seedBook({
+      id: 'book-lib',
+      title: 'The Alloy of Law',
+      author: 'Brandon Sanderson',
+      series: 'The Mistborn Saga',
+      seriesIndex: '4',
+    });
+    seedTrack('book-lib', 'The Alloy of Law.m4b');
+
+    const [result] = previewInboxItems(makeDeps(), [
+      makePreviewInput({
+        title: 'The Alloy of Law',
+        authors: ['Brandon Sanderson'],
+        series: 'The Mistborn Saga',
+        seriesIndex: '4',
+        tracks: [
+          {
+            sourceRelativePath: 'The Alloy of Law/01.mp3',
+            filename: '01.mp3',
+            durationSec: 1800,
+            sizeBytes: 1024,
+            trackNumber: 1,
+            discNumber: null,
+            title: 'Part 1',
+          },
+        ],
+      }),
+    ]);
+
+    expect(result?.duplicate?.bookId).toBe('book-lib');
+    expect(result?.duplicate?.reason).toBe(
+      'Matching title & author already exist in library (different format: .mp3 vs .m4b)'
+    );
+  });
+
+  test('does not append format difference for existing library duplicate with matching extensions', () => {
+    seedBook({
+      id: 'book-lib',
+      title: 'The Alloy of Law',
+      author: 'Brandon Sanderson',
+      series: 'The Mistborn Saga',
+      seriesIndex: '4',
+    });
+    seedTrack('book-lib', 'The Alloy of Law.m4b');
+
+    const [result] = previewInboxItems(makeDeps(), [
+      makePreviewInput({
+        title: 'The Alloy of Law',
+        authors: ['Brandon Sanderson'],
+        series: 'The Mistborn Saga',
+        seriesIndex: '4',
+      }),
+    ]);
+
+    expect(result?.duplicate?.bookId).toBe('book-lib');
+    expect(result?.duplicate?.reason).toBe('Matching title & author already exist in library');
   });
 });

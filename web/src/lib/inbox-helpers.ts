@@ -190,6 +190,51 @@ export function getDefaultInboxCardExpansion(
     item.matchStatus === 'unmatched' || item.matchStatus === 'low_confidence';
   return {
     metadata: isConflict || needsMatchReview,
-    files: true,
+    files: false,
   };
+}
+
+export function getInboxItemPage(
+  items: ReadonlyArray<Pick<InboxStagedItem, 'id'>>,
+  targetItemId: string,
+  pageSize: number
+): number | null {
+  if (pageSize <= 0) return null;
+  const idx = items.findIndex((item) => item.id === targetItemId);
+  if (idx === -1) return null;
+  return Math.floor(idx / pageSize) + 1;
+}
+
+export type InboxFilterTab = 'ready' | 'low_confidence' | 'conflicts';
+
+export function getInboxItemTab(
+  item: Pick<InboxStagedItem, 'status' | 'matchStatus'>
+): InboxFilterTab {
+  if (item.status === 'conflict') return 'conflicts';
+  if (item.matchStatus === 'low_confidence' || item.matchStatus === 'unmatched') {
+    return 'low_confidence';
+  }
+  return 'ready';
+}
+
+export function filterInboxItemsByTab<T extends Pick<InboxStagedItem, 'status' | 'matchStatus'>>(
+  items: ReadonlyArray<T>,
+  tab: InboxFilterTab
+): T[] {
+  return items.filter((item) => getInboxItemTab(item) === tab);
+}
+
+export function getInboxItemFormatLabel(
+  tracks: ReadonlyArray<{ filename: string }>
+): string | null {
+  const exts = new Set<string>();
+  for (const track of tracks) {
+    const name = track.filename.trim();
+    const dotIdx = name.lastIndexOf('.');
+    if (dotIdx > 0 && dotIdx < name.length - 1) {
+      exts.add(name.slice(dotIdx).toLowerCase());
+    }
+  }
+  if (exts.size === 0) return null;
+  return Array.from(exts).sort().join(', ');
 }

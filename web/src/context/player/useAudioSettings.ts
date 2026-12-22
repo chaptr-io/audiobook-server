@@ -18,7 +18,7 @@ import {
   getBookPlaybackOverride,
   setBookPlaybackOverride,
 } from '../../lib/book-playback-overrides';
-import { getNativeBridge, syncNativeAudioLeveling } from '../../lib/native-bridge';
+import { getNativeBridge } from '../../lib/native-bridge';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import { clampVolumeBoostDb } from '../../lib/volume-boost';
 import type { BookDetail } from '../../types/api';
@@ -74,13 +74,6 @@ export interface UseAudioSettingsParams {
   applyActiveEqRef: MutableRefObject<(preset: EqPresetId, bands: EqBands) => void>;
   eqDiffersFromDefaultRef: MutableRefObject<(preset: EqPresetId, bands: EqBands) => boolean>;
   ensureWebAudioReadyForGestureRef: MutableRefObject<(() => void) | null>;
-  lastNativeAudioRef: MutableRefObject<{
-    bookId: string;
-    playbackRate: number;
-    volumeBoostDb: number;
-    autoNormalizeEnabled: boolean;
-    drcEnabled: boolean;
-  } | null>;
   lastNativeEqRef: MutableRefObject<{
     bookId: string;
     eqPreset: EqPresetId;
@@ -132,7 +125,6 @@ export function useAudioSettings({
   applyActiveEqRef,
   eqDiffersFromDefaultRef,
   ensureWebAudioReadyForGestureRef,
-  lastNativeAudioRef,
   lastNativeEqRef,
 }: UseAudioSettingsParams) {
   const setPlaybackRate = useCallback(
@@ -601,42 +593,25 @@ export function useAudioSettings({
 
     const nativeBridge = getNativeBridge();
     if (nativeBridge) {
-      lastNativeAudioRef.current = {
-        bookId: activeBook.id,
-        playbackRate: effectiveRate,
-        volumeBoostDb: effectiveBoost,
-        autoNormalizeEnabled: effectiveAutoNormalize,
-        drcEnabled: effectiveDrc,
-      };
-      nativeBridge.setPlaybackRate(effectiveRate);
-      nativeBridge.setVolumeBoost?.(effectiveBoost);
-      syncNativeAudioLeveling(
-        effectiveAutoNormalize,
-        activeBook.loudness?.integratedLufs ?? null,
-        activeBook.loudness?.truePeakDb ?? null
-      );
-      nativeBridge.setDrcEnabled?.(effectiveDrc);
-      const effectiveNativeBands = getPresetBands(effectiveEqPreset, effectiveEqBands);
-      lastNativeEqRef.current = {
-        bookId: activeBook.id,
-        eqPreset: effectiveEqPreset,
-        eqBands: effectiveNativeBands,
-      };
-      nativeBridge.setAudioEq?.(effectiveEqPreset, JSON.stringify(effectiveNativeBands));
-    } else {
-      if (audioRef.current) {
-        audioRef.current.playbackRate = effectiveRate;
-      }
-      applyWebAudioEffects(
-        effectiveBoost,
-        effectiveEqPreset,
-        effectiveEqBands,
-        effectiveAutoNormalize,
-        activeBook.loudness,
-        false,
-        effectiveDrc
-      );
+      // Native Android AudiobookMediaService is the source of truth for per-book audio
+      // settings (persisted in BookAudioOverrideStore and applied in applyResolvedBookAudioSettings).
+      // Do not push WebView localStorage values back over the bridge on book load/reload, or
+      // stale/default WebView state will overwrite native per-book overrides (e.g., volume boost).
+      return;
     }
+
+    if (audioRef.current) {
+      audioRef.current.playbackRate = effectiveRate;
+    }
+    applyWebAudioEffects(
+      effectiveBoost,
+      effectiveEqPreset,
+      effectiveEqBands,
+      effectiveAutoNormalize,
+      activeBook.loudness,
+      false,
+      effectiveDrc
+    );
   }, [book?.id]);
 
   const toggleMute = useCallback(() => {

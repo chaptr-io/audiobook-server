@@ -117,10 +117,10 @@ export const backupsApi = {
         reject(new DOMException('Upload cancelled', 'AbortError'));
       };
 
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('clearSessions', String(options.clearSessions ?? true));
-      xhr.send(formData);
+      xhr.setRequestHeader('Content-Type', 'application/gzip');
+      xhr.setRequestHeader('X-Backup-Filename', encodeURIComponent(file.name));
+      xhr.setRequestHeader('X-Clear-Sessions', String(options.clearSessions ?? true));
+      xhr.send(file);
     });
   },
 };

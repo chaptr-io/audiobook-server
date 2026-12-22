@@ -84,6 +84,39 @@ describe('FilePathsPreviewPanel', () => {
     );
     expect(html).not.toContain('/audiobooks/_litrpg//');
   });
+
+  it('collapses source, destination, and track filenames by default', () => {
+    const html = renderToStaticMarkup(
+      <FilePathsPreviewPanel
+        destination={{
+          rootPrefix: '/audiobooks/_litrpg/',
+          relativePath: 'Author/Book',
+          firstFilename: 'Target.m4b',
+        }}
+        source={{
+          rootPrefix: '/inbox/',
+          relativePath: 'Book',
+          firstFilename: 'Source.m4b',
+        }}
+        tracks={[
+          {
+            key: 't1',
+            currentFilename: 'Source.m4b',
+            targetFilename: 'Target.m4b',
+          },
+        ]}
+        tracksExpanded={false}
+        onToggleTracksExpanded={() => {}}
+      />
+    );
+
+    expect(html).toContain('<span>Source</span>');
+    expect(html).toContain('<span>Destination</span>');
+    expect(html).toContain('Track filenames (1)');
+    expect(html).not.toContain('Source.m4b');
+    expect(html).not.toContain('Target.m4b');
+    expect((html.match(/aria-expanded="false"/g) ?? []).length).toBe(3);
+  });
 });
 
 describe('OrganizePlanItemRow standalone file paths', () => {

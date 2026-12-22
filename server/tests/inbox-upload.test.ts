@@ -84,6 +84,7 @@ describe('Inbox upload API', () => {
       headers: {
         'Content-Type': 'application/json',
         Cookie: adminCookie,
+        Origin: 'http://localhost',
       },
       body: JSON.stringify({ inboxPath: inboxDir }),
     });
@@ -102,6 +103,7 @@ describe('Inbox upload API', () => {
       headers: {
         'Content-Type': 'application/octet-stream',
         Cookie: adminCookie,
+        Origin: 'http://localhost',
       },
       body: payload,
     });
@@ -125,6 +127,7 @@ describe('Inbox upload API', () => {
       headers: {
         'Content-Type': 'application/octet-stream',
         Cookie: adminCookie,
+        Origin: 'http://localhost',
       },
       body: payload,
     });
@@ -140,6 +143,7 @@ describe('Inbox upload API', () => {
         headers: {
           'Content-Type': 'audio/mpeg',
           Cookie: adminCookie,
+          Origin: 'http://localhost',
         },
         body: payload,
       }
@@ -152,6 +156,7 @@ describe('Inbox upload API', () => {
       headers: {
         'Content-Type': 'application/octet-stream',
         Cookie: adminCookie,
+        Origin: 'http://localhost',
       },
       body: payload,
     });
@@ -162,6 +167,7 @@ describe('Inbox upload API', () => {
       headers: {
         'Content-Type': 'application/octet-stream',
         Cookie: adminCookie,
+        Origin: 'http://localhost',
       },
       body: payload,
     });
@@ -177,6 +183,7 @@ describe('Inbox upload API', () => {
       headers: {
         'Content-Type': 'application/octet-stream',
         Cookie: adminCookie,
+        Origin: 'http://localhost',
       },
       body: payloadA,
     });
@@ -188,6 +195,7 @@ describe('Inbox upload API', () => {
       headers: {
         'Content-Type': 'application/octet-stream',
         Cookie: adminCookie,
+        Origin: 'http://localhost',
       },
       body: payloadB,
     });
@@ -212,6 +220,7 @@ describe('Inbox upload API', () => {
       headers: {
         'Content-Type': 'application/octet-stream',
         Cookie: adminCookie,
+        Origin: 'http://localhost',
       },
       body: slowStream,
     });
@@ -224,6 +233,7 @@ describe('Inbox upload API', () => {
       headers: {
         'Content-Type': 'application/octet-stream',
         Cookie: adminCookie,
+        Origin: 'http://localhost',
       },
       body: payloadB,
     });
@@ -243,7 +253,7 @@ describe('Inbox upload API', () => {
 
     const res1 = await app.request('/api/inbox/upload?relativePath=Dune%2F01.mp3', {
       method: 'POST',
-      headers: { 'Content-Type': 'audio/mpeg', Cookie: adminCookie },
+      headers: { 'Content-Type': 'audio/mpeg', Cookie: adminCookie, Origin: 'http://localhost' },
       body: payload1,
     });
     expect(res1.status).toBe(201);
@@ -251,7 +261,7 @@ describe('Inbox upload API', () => {
     // Same file under lowercase parent folder should return 409 Conflict
     const dupCaseFolder = await app.request('/api/inbox/upload?relativePath=dune%2F01.mp3', {
       method: 'POST',
-      headers: { 'Content-Type': 'audio/mpeg', Cookie: adminCookie },
+      headers: { 'Content-Type': 'audio/mpeg', Cookie: adminCookie, Origin: 'http://localhost' },
       body: payload2,
     });
     expect(dupCaseFolder.status).toBe(409);
@@ -259,7 +269,7 @@ describe('Inbox upload API', () => {
     // Different file under lowercase parent folder should reuse "Dune/" instead of creating "dune/"
     const res2 = await app.request('/api/inbox/upload?relativePath=dune%2F02.mp3', {
       method: 'POST',
-      headers: { 'Content-Type': 'audio/mpeg', Cookie: adminCookie },
+      headers: { 'Content-Type': 'audio/mpeg', Cookie: adminCookie, Origin: 'http://localhost' },
       body: payload2,
     });
     expect(res2.status).toBe(201);

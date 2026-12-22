@@ -1,6 +1,8 @@
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { createWriteStream, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import { BodyTooLargeError } from '../lib/read-body';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import {
   BackupAlreadyRunningError,
@@ -23,6 +25,148 @@ const RestoreBackupBodySchema = z.object({
 const FilenameParamSchema = z.object({
   filename: z.string().min(1).max(200),
 });
+
+class BackupUploadError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 413
+  ) {
+    super(message);
+    this.name = 'BackupUploadError';
+  }
+}
+
+function parseClearSessionsFlag(raw: string | null | undefined): boolean {
+  if (typeof raw !== 'string' || !raw.trim()) return true;
+  const normalized = raw.trim().toLowerCase();
+  return normalized !== 'false' && normalized !== '0';
+}
+
+function resolveUploadedBackupFilename(raw: string | undefined): string {
+  if (!raw?.trim()) return 'upload.tar.gz';
+  let decoded = raw.trim();
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    // keep raw if malformed percent-encoding
+  }
+  const base = basename(decoded).trim();
+  return base || 'upload.tar.gz';
+}
+
+async function streamBodyToFile(
+  body: ReadableStream<Uint8Array>,
+  destPath: string
+): Promise<number> {
+  const ws = createWriteStream(destPath);
+  const reader = body.getReader();
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (!ws.write(value)) {
+        await new Promise<void>((resolve, reject) => {
+          ws.once('drain', resolve);
+          ws.once('error', reject);
+        });
+      }
+    }
+    await new Promise<void>((resolve, reject) => {
+      ws.end((err?: Error | null) => (err ? reject(err) : resolve()));
+    });
+    return totalBytes;
+  } catch (err) {
+    ws.destroy();
+    rmSync(destPath, { force: true });
+    throw err;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function saveUploadedBackupToTempFile(
+  c: Context<HonoEnv>,
+  backupsDir: string
+): Promise<{ tmpUploadPath: string; displayName: string; clearSessions: boolean }> {
+  const contentType = (c.req.header('content-type') ?? '').toLowerCase();
+  mkdirSync(backupsDir, { recursive: true });
+  const tmpUploadPath = join(
+    backupsDir,
+    `.restore-upload-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.tar.gz`
+  );
+
+  // Raw streaming upload avoids buffering up to 2 GiB multipart payloads in memory.
+  if (
+    contentType.startsWith('application/gzip') ||
+    contentType.startsWith('application/x-gzip') ||
+    contentType.startsWith('application/octet-stream')
+  ) {
+    const displayName = resolveUploadedBackupFilename(c.req.header('x-backup-filename'));
+    if (!displayName.toLowerCase().endsWith('.tar.gz')) {
+      throw new BackupUploadError('Backup file must be a .tar.gz archive', 400);
+    }
+    const clearSessions = parseClearSessionsFlag(c.req.header('x-clear-sessions'));
+    const body = c.req.raw.body;
+    if (!body) {
+      throw new BackupUploadError('Missing backup archive body', 400);
+    }
+    try {
+      const bytes = await streamBodyToFile(body, tmpUploadPath);
+      if (bytes <= 0) {
+        rmSync(tmpUploadPath, { force: true });
+        throw new BackupUploadError('Uploaded backup archive is empty', 400);
+      }
+    } catch (err) {
+      rmSync(tmpUploadPath, { force: true });
+      if (err instanceof BackupUploadError) throw err;
+      if (err instanceof BodyTooLargeError) {
+        throw new BackupUploadError(err.message, 413);
+      }
+      throw new BackupUploadError('Failed to read uploaded backup archive', 400);
+    }
+    return { tmpUploadPath, displayName, clearSessions };
+  }
+
+  // Backward-compatible multipart/form-data upload path
+  let formData: FormData;
+  try {
+    formData = await c.req.formData();
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      throw new BackupUploadError(err.message, 413);
+    }
+    throw new BackupUploadError(
+      'Expected multipart/form-data or application/gzip backup file',
+      400
+    );
+  }
+
+  const fileEntry = formData.get('file');
+  if (!(fileEntry instanceof File)) {
+    throw new BackupUploadError('Missing "file" field in upload', 400);
+  }
+  if (!fileEntry.name.toLowerCase().endsWith('.tar.gz')) {
+    throw new BackupUploadError('Backup file must be a .tar.gz archive', 400);
+  }
+
+  const clearSessionsRaw = formData.get('clearSessions');
+  const clearSessions = parseClearSessionsFlag(
+    typeof clearSessionsRaw === 'string' ? clearSessionsRaw : undefined
+  );
+
+  try {
+    await Bun.write(tmpUploadPath, fileEntry);
+  } catch (err) {
+    rmSync(tmpUploadPath, { force: true });
+    throw err;
+  }
+
+  return { tmpUploadPath, displayName: fileEntry.name, clearSessions };
+}
 
 export function createBackupRoutes(deps: AppDependencies) {
   const app = new OpenAPIHono<HonoEnv>();
@@ -234,6 +378,9 @@ export function createBackupRoutes(deps: AppDependencies) {
       });
       return c.json(result, 200);
     } catch (err) {
+      if (err instanceof BackupAlreadyRunningError) {
+        return c.json({ error: err.message }, 409 as never);
+      }
       return c.json(
         { error: err instanceof Error ? err.message : 'Failed to restore backup' },
         400
@@ -261,48 +408,33 @@ export function createBackupRoutes(deps: AppDependencies) {
     }
 
     const auth = c.get('auth');
-    let formData: FormData;
+    let uploaded: { tmpUploadPath: string; displayName: string; clearSessions: boolean };
     try {
-      formData = await c.req.formData();
-    } catch {
-      return c.json({ error: 'Expected multipart/form-data with a backup file' }, 400);
+      uploaded = await saveUploadedBackupToTempFile(c, deps.config.backupsDir);
+    } catch (err) {
+      if (err instanceof BackupUploadError) {
+        return c.json({ error: err.message }, err.status as 400);
+      }
+      return c.json({ error: 'Failed to receive uploaded backup' }, 400);
     }
-
-    const fileEntry = formData.get('file');
-    if (!(fileEntry instanceof File)) {
-      return c.json({ error: 'Missing "file" field in upload' }, 400);
-    }
-    if (!fileEntry.name.toLowerCase().endsWith('.tar.gz')) {
-      return c.json({ error: 'Backup file must be a .tar.gz archive' }, 400);
-    }
-
-    const clearSessionsRaw = formData.get('clearSessions');
-    const clearSessions =
-      typeof clearSessionsRaw !== 'string'
-        ? true
-        : clearSessionsRaw.toLowerCase() !== 'false' && clearSessionsRaw !== '0';
-
-    mkdirSync(deps.config.backupsDir, { recursive: true });
-    const tmpUploadPath = join(
-      deps.config.backupsDir,
-      `.restore-upload-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.tar.gz`
-    );
 
     try {
-      await Bun.write(tmpUploadPath, fileEntry);
-      const result = await stageRestoreFromArchive(deps, tmpUploadPath, {
-        clearSessions,
+      const result = await stageRestoreFromArchive(deps, uploaded.tmpUploadPath, {
+        clearSessions: uploaded.clearSessions,
         actorUserId: auth.userId,
         actorUsername: auth.username,
       });
       return c.json(result, 200);
     } catch (err) {
+      if (err instanceof BackupAlreadyRunningError) {
+        return c.json({ error: err.message }, 409 as never);
+      }
       return c.json(
         { error: err instanceof Error ? err.message : 'Failed to restore uploaded backup' },
         400
       );
     } finally {
-      rmSync(tmpUploadPath, { force: true });
+      rmSync(uploaded.tmpUploadPath, { force: true });
     }
   });
 
@@ -378,46 +510,35 @@ export function createBackupRoutes(deps: AppDependencies) {
   });
 
   app.openapi(startRestoreUploadRoute, async (c) => {
+    const hasActiveBackupJob = deps.batchJobs
+      .getActiveJobs()
+      .some((j) => j.kind === 'backup' || j.kind === 'backup_restore');
+    if (hasActiveBackupJob) {
+      return c.json({ error: 'Another backup or restore job is currently running' }, 409);
+    }
+
     const auth = c.get('auth');
-    let formData: FormData;
+    let uploaded: { tmpUploadPath: string; displayName: string; clearSessions: boolean };
     try {
-      formData = await c.req.formData();
-    } catch {
-      return c.json({ error: 'Expected multipart/form-data with a backup file' }, 400);
+      uploaded = await saveUploadedBackupToTempFile(c, deps.config.backupsDir);
+    } catch (err) {
+      if (err instanceof BackupUploadError) {
+        return c.json({ error: err.message }, err.status as 400);
+      }
+      return c.json({ error: 'Failed to receive uploaded backup' }, 400);
     }
-
-    const fileEntry = formData.get('file');
-    if (!(fileEntry instanceof File)) {
-      return c.json({ error: 'Missing "file" field in upload' }, 400);
-    }
-    if (!fileEntry.name.toLowerCase().endsWith('.tar.gz')) {
-      return c.json({ error: 'Backup file must be a .tar.gz archive' }, 400);
-    }
-
-    const clearSessionsRaw = formData.get('clearSessions');
-    const clearSessions =
-      typeof clearSessionsRaw !== 'string'
-        ? true
-        : clearSessionsRaw.toLowerCase() !== 'false' && clearSessionsRaw !== '0';
-
-    mkdirSync(deps.config.backupsDir, { recursive: true });
-    const tmpUploadPath = join(
-      deps.config.backupsDir,
-      `.restore-upload-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.tar.gz`
-    );
 
     try {
-      await Bun.write(tmpUploadPath, fileEntry);
-      const job = deps.batchJobs.startBackupRestoreJob(deps, tmpUploadPath, {
-        clearSessions,
+      const job = deps.batchJobs.startBackupRestoreJob(deps, uploaded.tmpUploadPath, {
+        clearSessions: uploaded.clearSessions,
         actorUserId: auth.userId,
         actorUsername: auth.username,
-        displayName: fileEntry.name,
+        displayName: uploaded.displayName,
         deleteArchiveOnFinish: true,
       });
       return c.json(job, 202);
     } catch (err) {
-      rmSync(tmpUploadPath, { force: true });
+      rmSync(uploaded.tmpUploadPath, { force: true });
       if (err instanceof BackupAlreadyRunningError) {
         return c.json({ error: err.message }, 409);
       }

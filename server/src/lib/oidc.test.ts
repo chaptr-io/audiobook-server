@@ -272,4 +272,30 @@ describe('oidc lib', () => {
     }
     expect(getOidcCacheSizes().discovery).toBeLessThanOrEqual(MAX_OIDC_CACHE_ENTRIES);
   });
+
+  it('extractOidcClaims pairs email_verified with the source of email', () => {
+    // Explicit email_verified=false in ID token must not be overridden by UserInfo
+    const mismatched = extractOidcClaims(
+      { sub: 'u1', email: 'unverified@example.com', email_verified: false },
+      { sub: 'u1', email: 'verified@example.com', email_verified: true }
+    );
+    expect(mismatched.email).toBe('unverified@example.com');
+    expect(mismatched.emailVerified).toBe(false);
+
+    // ID token omits email_verified, UserInfo has a DIFFERENT email -> stays false
+    const diffEmail = extractOidcClaims(
+      { sub: 'u1', email: 'a@example.com' },
+      { sub: 'u1', email: 'b@example.com', email_verified: true }
+    );
+    expect(diffEmail.email).toBe('a@example.com');
+    expect(diffEmail.emailVerified).toBe(false);
+
+    // ID token omits email_verified, UserInfo matches same email case-insensitively -> true
+    const sameEmail = extractOidcClaims(
+      { sub: 'u1', email: 'User@Example.com' },
+      { sub: 'u1', email: 'user@example.com', email_verified: true }
+    );
+    expect(sameEmail.email).toBe('User@Example.com');
+    expect(sameEmail.emailVerified).toBe(true);
+  });
 });

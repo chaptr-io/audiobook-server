@@ -145,9 +145,7 @@ export function usePlayerPreferences({
         if (!hasBookRateOverrideRef.current) {
           setPlaybackRateState(snappedRate);
           const nativeBridge = getNativeBridge();
-          if (nativeBridge) {
-            nativeBridge.setPlaybackRate(snappedRate);
-          } else if (audioRef.current) {
+          if (!nativeBridge && audioRef.current) {
             audioRef.current.playbackRate = snappedRate;
           }
         }
@@ -165,10 +163,6 @@ export function usePlayerPreferences({
         }
         if (!hasBookBoostOverrideRef.current) {
           setVolumeBoostDbState(clampedBoost);
-          const nativeBridge = getNativeBridge();
-          if (nativeBridge) {
-            nativeBridge.setVolumeBoost?.(clampedBoost);
-          }
         }
       }
       if (typeof serverPrefs.eqPreset !== 'string') return;
@@ -185,13 +179,14 @@ export function usePlayerPreferences({
       } catch {
         // ignore
       }
-      getNativeBridge()?.updatePreferences(
-        JSON.stringify({ eqPreset: nextPreset, eqBands: nextBands })
-      );
+      const nativeBridge = getNativeBridge();
+      nativeBridge?.updatePreferences(JSON.stringify({ eqPreset: nextPreset, eqBands: nextBands }));
       if (!hasBookEqOverrideRef.current) {
         setEqPresetState(nextPreset);
         setEqBandsState(nextBands);
-        applyActiveEqRef.current(nextPreset, nextBands);
+        if (!nativeBridge) {
+          applyActiveEqRef.current(nextPreset, nextBands);
+        }
       }
     },
     [

@@ -12,19 +12,19 @@ export function createBatchRoutes(deps: AppDependencies) {
 
   router.use('*', requireAuth);
 
-  // Admin-only routes
-  router.use('/metadata', requireAdmin);
-  router.use('/manual-match', requireAdmin);
-  router.use('/delete', requireAdmin);
-  router.use('/delete/*', requireAdmin);
-  router.use('/embed', requireAdmin);
-  router.use('/quick-match', requireAdmin);
-  router.use('/rescan', requireAdmin);
-  router.use('/import-file-metadata', requireAdmin);
-  router.use('/check-file-metadata', requireAdmin);
-  router.use('/sync-sidecars', requireAdmin);
-  router.use('/analyze-loudness', requireAdmin);
-  // Note: /jobs routes enforce admin-only for global jobs and owner-only for user-scoped jobs (e.g. hardcover_sync)
+  // Default-deny non-admins across /api/books/batch/* so new admin batch endpoints
+  // cannot be accidentally exposed. Only explicitly user-scoped routes are exempt:
+  // - /progress: updates the caller's own listening progress
+  // - /download: downloads books the caller can access
+  // - /jobs and /jobs/*: enforce admin-only for global jobs and owner-only for user-scoped jobs (e.g. hardcover_sync)
+  const nonAdminBatchPathRe = /^\/api\/books\/batch\/(progress|download|jobs(?:\/.*)?)$/;
+  router.use('*', async (c, next) => {
+    if (nonAdminBatchPathRe.test(c.req.path)) {
+      await next();
+      return;
+    }
+    return requireAdmin(c, next);
+  });
 
   registerBatchEditRoutes(router, deps);
   registerBatchDeleteRoutes(router, deps);

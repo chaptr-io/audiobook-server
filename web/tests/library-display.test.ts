@@ -7,6 +7,7 @@ import {
   getBookSortMetaLine,
   getDisplayEntryAlphaKey,
   getSeriesSortMetaLine,
+  LIBRARY_SORT_OPTIONS,
   type LibraryDisplayEntry,
   type MissingBookEntry,
   shouldFlattenSingleBookSeries,
@@ -415,5 +416,37 @@ describe('MissingBookEntry display sorting and alpha keys', () => {
         .sort((a, b) => compareDisplayEntries(a, b, 'series_books', 'desc', counts))
         .map((e) => e.key)
     ).toEqual(['book:b1', 'series:s1', 'missing:1']);
+  });
+
+  it('labels published sort as Publish Date and formats series publish dates cleanly', () => {
+    const publishedOption = LIBRARY_SORT_OPTIONS.find((opt) => opt.value === 'published');
+    expect(publishedOption?.label).toBe('Publish Date');
+
+    const baseGroup: CollapsedSeriesGroup = {
+      seriesId: 's1',
+      name: 'Saga',
+      author: 'Author',
+      books: [],
+      completedCount: 0,
+      totalDurationSec: 0,
+      totalSizeBytes: 0,
+      minCreatedAt: null,
+      maxCreatedAt: null,
+      minPublishedKey: '2024-03-15',
+      maxPublishedKey: '2026-00-00',
+      maxLastPlayedKey: null,
+      avgRating: null,
+      weightedRating: null,
+      totalRatingCount: 0,
+    };
+
+    expect(getSeriesSortMetaLine(baseGroup, 'published', 'asc')).toBe('Mar 15, 2024');
+    expect(getSeriesSortMetaLine(baseGroup, 'published', 'desc')).toBe('2026');
+    expect(
+      getSeriesSortMetaLine({ ...baseGroup, maxPublishedKey: '2026-07-00' }, 'published', 'desc')
+    ).toBe('Jul 2026');
+    expect(
+      getSeriesSortMetaLine({ ...baseGroup, maxPublishedKey: null }, 'published', 'desc')
+    ).toBeNull();
   });
 });

@@ -36,6 +36,7 @@ import {
   serializeStringListJson,
 } from '../../../lib/metadata-utils';
 import { toCoverHashToken } from '../../../lib/serializers';
+import { syncHardcoverTrackedBooksForSeries } from '../../../lib/series-hardcover-sync';
 import {
   resolveSidecarMetadataPath,
   writeSidecarCover,
@@ -44,6 +45,7 @@ import {
 import { syncBookSidecars } from '../../../routes/browse/shared';
 import { recordBookDiff } from '../../book-history';
 import type { BatchJobState } from '../../events';
+import { getAnyAdminHardcoverToken } from '../../hardcover-sync';
 import { getBookRootDir } from '../../libraries';
 import {
   cleanupOrphanedEntities,
@@ -670,6 +672,7 @@ export function startBatchCheckSeriesAudible(
     updateOwnedRatings?: boolean;
     onlyMissingRatings?: boolean;
     updatedRatingBookIds?: Set<string>;
+    hardcoverToken?: string | null;
   } = {}
 ): BatchJobState {
   const resolvedOptions = {
@@ -678,6 +681,7 @@ export function startBatchCheckSeriesAudible(
     updateOwnedRatings: options.updateOwnedRatings ?? true,
     onlyMissingRatings: options.onlyMissingRatings ?? false,
     updatedRatingBookIds: options.updatedRatingBookIds,
+    hardcoverToken: options.hardcoverToken ?? null,
   };
 
   return host.launchQueueableJob(
@@ -812,6 +816,31 @@ export function startBatchCheckSeriesAudible(
             .where(eq(series.id, seriesId))
             .run();
 
+          let hardcoverAdded = 0;
+          if (seriesRow.tracked) {
+            const hardcoverToken =
+              itemOptions.hardcoverToken ?? getAnyAdminHardcoverToken(host.db, host.config);
+            if (hardcoverToken) {
+              hardcoverAdded = await syncHardcoverTrackedBooksForSeries({
+                db: host.db,
+                seriesName: seriesRow.name,
+                authorHint: primaryAuthor,
+                libraryId: seriesRow.trackedLibraryId ?? null,
+                region: itemOptions.region,
+                hardcoverToken,
+                ownedBooks: ownedRows.map((r) => ({
+                  asin: r.book.asin,
+                  sequence: r.sequence,
+                  title: r.book.title,
+                })),
+                audibleMissingBooks: missing,
+                fetchFn,
+                signal: jobSignal,
+                nowIso: now,
+              });
+            }
+          }
+
           const missingMsg =
             releasedCount > 0
               ? `${releasedCount} missing released ${releasedCount === 1 ? 'book' : 'books'}`
@@ -820,11 +849,15 @@ export function startBatchCheckSeriesAudible(
             ratingsUpdated > 0
               ? ` · ${ratingsUpdated} ${ratingsUpdated === 1 ? 'rating' : 'ratings'} updated`
               : '';
+          const hardcoverMsg =
+            hardcoverAdded > 0
+              ? ` · ${hardcoverAdded} Hardcover ${hardcoverAdded === 1 ? 'book' : 'books'} added`
+              : '';
 
           const unreleasedCount = Math.max(0, missing.length - releasedCount);
           return {
             status: 'succeeded',
-            message: `${missingMsg}${ratingMsg}`,
+            message: `${missingMsg}${ratingMsg}${hardcoverMsg}`,
             details: buildItemDetails([
               { label: 'Region', value: itemOptions.region.toUpperCase() },
               {
@@ -839,6 +872,10 @@ export function startBatchCheckSeriesAudible(
               unreleasedCount > 0 && {
                 label: 'Upcoming',
                 value: String(unreleasedCount),
+              },
+              hardcoverAdded > 0 && {
+                label: 'Hardcover added',
+                value: String(hardcoverAdded),
               },
               ratingsUpdated > 0 && {
                 label: 'Ratings updated',

@@ -112,14 +112,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - name: Cache Bun dependencies (server)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.bun/install/cache
-          key: bun-server-1.4.5-${{ runner.os }}-${{ hashFiles('server/bun.lock') }}
+          key: bun-server-1.5.0-${{ runner.os }}-${{ hashFiles('server/bun.lock') }}
           restore-keys: |
-            bun-server-1.4.5-${{ runner.os }}-
+            bun-server-1.5.0-${{ runner.os }}-
       - name: Install ffmpeg & mutagen
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -152,14 +152,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - name: Cache Bun dependencies (web)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.bun/install/cache
-          key: bun-web-1.4.5-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          key: bun-web-1.5.0-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
           restore-keys: |
-            bun-web-1.4.5-${{ runner.os }}-
+            bun-web-1.5.0-${{ runner.os }}-
       - name: Install web dependencies
         working-directory: web
         run: bun install --frozen-lockfile

@@ -53,12 +53,18 @@ describe('account lockout & client IP', () => {
     expect(getClientIp(ctx, false)).toBe('direct');
     expect(getClientIp(ctx, true)).toBe('10.0.0.1');
 
-    const withRealIp = makeCtx({
+    const withRealIpAndXff = makeCtx({
       'cf-connecting-ip': '203.0.113.9',
       'x-forwarded-for': '198.51.100.1, 10.0.0.1',
       'x-real-ip': '192.0.2.5',
     });
-    expect(getClientIp(withRealIp, true)).toBe('192.0.2.5');
+    // Rightmost X-Forwarded-For takes precedence over X-Real-IP to prevent X-Real-IP spoofing behind XFF-only proxies
+    expect(getClientIp(withRealIpAndXff, true)).toBe('10.0.0.1');
+
+    const withRealIpOnly = makeCtx({
+      'x-real-ip': '192.0.2.5',
+    });
+    expect(getClientIp(withRealIpOnly, true)).toBe('192.0.2.5');
 
     const withRemoteAddress = {
       req: {

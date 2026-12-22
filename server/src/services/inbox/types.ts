@@ -78,6 +78,7 @@ export interface InboxLibrarySuggestion {
 
 export interface InboxDuplicateWarning {
   bookId: string;
+  peerItemId?: string | null;
   libraryId: string | null;
   libraryName: string | null;
   title: string;

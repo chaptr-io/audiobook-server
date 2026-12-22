@@ -16,19 +16,19 @@
     "db:migrate": "bun src/db/migrate.ts"
   },
   "dependencies": {
-    "@hono/zod-openapi": "^1.6.4",
-    "@scalar/hono-api-reference": "^0.12.33",
+    "@hono/zod-openapi": "^1.6.5",
+    "@scalar/hono-api-reference": "^0.12.34",
     "drizzle-orm": "^0.45.4",
-    "hono": "^5.0.3",
-    "music-metadata": "^13.6.1",
+    "hono": "^5.0.4",
+    "music-metadata": "^13.6.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "drizzle-kit": "^0.31.11",
-    "oxfmt": "^0.83.0",
-    "oxlint": "^1.98.0",
-    "oxlint-tsgolint": "^7.0.2009",
-    "typescript": "^7.0.2"
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2"
   }
 }

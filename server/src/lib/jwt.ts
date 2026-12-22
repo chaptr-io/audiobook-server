@@ -1,10 +1,13 @@
 import { sign, verify } from 'hono/jwt';
 
+export type AccessTokenAudience = 'abs';
+
 export interface AccessTokenPayload {
   sub: string;
   sid: string;
   username: string;
   role: 'admin' | 'user';
+  aud?: AccessTokenAudience;
   iat: number;
   exp: number;
 }
@@ -15,12 +18,13 @@ export async function signAccessToken(
     sessionId: string;
     username: string;
     role: 'admin' | 'user';
+    aud?: AccessTokenAudience;
   },
   secret: string,
   ttlSec: number
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const payload = {
+  const payload: Record<string, unknown> = {
     sub: params.userId,
     sid: params.sessionId,
     username: params.username,
@@ -28,6 +32,9 @@ export async function signAccessToken(
     iat: now,
     exp: now + ttlSec,
   };
+  if (params.aud) {
+    payload.aud = params.aud;
+  }
   return sign(payload, secret, 'HS256');
 }
 
@@ -47,11 +54,15 @@ export async function verifyAccessToken(
     ) {
       return null;
     }
+    if (decoded.aud !== undefined && decoded.aud !== 'abs') {
+      return null;
+    }
     return {
       sub: decoded.sub,
       sid: decoded.sid,
       username: decoded.username,
       role: decoded.role,
+      ...(decoded.aud ? { aud: decoded.aud } : {}),
       iat: decoded.iat,
       exp: decoded.exp,
     };

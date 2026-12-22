@@ -42,6 +42,7 @@ const RegisterBodySchema = z
     password: z.string().min(8, 'Password must be at least 8 characters').max(256),
     deviceName: z.string().trim().max(120).optional(),
     setCookies: z.boolean().optional().default(true),
+    includeTokens: z.boolean().optional(),
   })
   .openapi('RegisterRequest');
 
@@ -51,6 +52,7 @@ const LoginBodySchema = z
     password: z.string().min(1),
     deviceName: z.string().trim().max(120).optional(),
     setCookies: z.boolean().optional().default(true),
+    includeTokens: z.boolean().optional(),
   })
   .openapi('LoginRequest');
 
@@ -150,12 +152,23 @@ function clearAuthCookies(c: Context, deps: AppDependencies): void {
   deleteCookie(c, REFRESH_COOKIE_NAME, { path: '/api/auth', secure, sameSite: 'Lax' });
 }
 
-function pruneExpiredGraceEntries(deps: AppDependencies): void {
+export const MAX_REFRESH_GRACE_ENTRIES = 5_000;
+
+export function pruneExpiredGraceEntries(
+  deps: AppDependencies,
+  maxEntries = MAX_REFRESH_GRACE_ENTRIES
+): void {
   const nowMs = Date.now();
   for (const [k, v] of deps.refreshGraceCache.entries()) {
     if (v.expiresAtMs <= nowMs) {
       deps.refreshGraceCache.delete(k);
     }
+  }
+  const effectiveMax = Math.max(1, maxEntries);
+  while (deps.refreshGraceCache.size >= effectiveMax) {
+    const oldest = deps.refreshGraceCache.keys().next().value;
+    if (oldest === undefined) break;
+    deps.refreshGraceCache.delete(oldest);
   }
 }
 
@@ -164,7 +177,8 @@ export async function createDeviceSession(
   deps: AppDependencies,
   user: User,
   deviceName?: string,
-  shouldSetCookies = true
+  shouldSetCookies = true,
+  includeTokens = !shouldSetCookies
 ) {
   const now = new Date();
   const nowIso = now.toISOString();
@@ -216,8 +230,7 @@ export async function createDeviceSession(
       : [];
 
   return {
-    accessToken,
-    refreshToken,
+    ...(includeTokens ? { accessToken, refreshToken } : {}),
     expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
     sessionId,
     user: serializeUser(user, allowedLibraryIds),
@@ -586,7 +599,8 @@ export function createAuthRoutes(deps: AppDependencies) {
       deps,
       outcome.user,
       body.deviceName,
-      body.setCookies
+      body.setCookies,
+      !body.setCookies || body.includeTokens === true
     );
     return c.json(result, 201);
   });
@@ -673,7 +687,14 @@ export function createAuthRoutes(deps: AppDependencies) {
 
     accountLockout.recordSuccess(usernameLower);
 
-    const result = await createDeviceSession(c, deps, user, body.deviceName, body.setCookies);
+    const result = await createDeviceSession(
+      c,
+      deps,
+      user,
+      body.deviceName,
+      body.setCookies,
+      !body.setCookies || body.includeTokens === true
+    );
     return c.json(result, 200);
   });
 
@@ -781,10 +802,14 @@ export function createAuthRoutes(deps: AppDependencies) {
             user.role !== 'admin' && !user.canAccessAllLibraries
               ? loadUserAllowedLibraryIds(deps.db, user.id)
               : [];
+          // Only return raw tokens in JSON when authenticated via explicit body refreshToken
+          // (never leak tokens on HttpOnly cookie-authenticated refreshes).
+          const includeTokens = Boolean(bodyToken);
           return c.json(
             {
-              accessToken: cached.accessToken,
-              refreshToken: cached.refreshToken,
+              ...(includeTokens
+                ? { accessToken: cached.accessToken, refreshToken: cached.refreshToken }
+                : {}),
               expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
               sessionId: currentSession.id,
               user: serializeUser(user, allowedLibraryIds),
@@ -797,6 +822,7 @@ export function createAuthRoutes(deps: AppDependencies) {
       }
 
       if (graceMs > 0) {
+        pruneExpiredGraceEntries(deps);
         deps.refreshGraceCache.set(tokenHash, {
           accessToken,
           refreshToken: newRefreshToken,
@@ -817,10 +843,10 @@ export function createAuthRoutes(deps: AppDependencies) {
           ? loadUserAllowedLibraryIds(deps.db, user.id)
           : [];
 
+      const includeTokens = Boolean(bodyToken);
       return c.json(
         {
-          accessToken,
-          refreshToken: newRefreshToken,
+          ...(includeTokens ? { accessToken, refreshToken: newRefreshToken } : {}),
           expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
           sessionId: currentSession.id,
           user: serializeUser(user, allowedLibraryIds),
@@ -881,10 +907,12 @@ export function createAuthRoutes(deps: AppDependencies) {
             refreshToken: cached.refreshToken,
           });
         }
+        const includeTokens = Boolean(bodyToken);
         return c.json(
           {
-            accessToken: cached.accessToken,
-            refreshToken: cached.refreshToken,
+            ...(includeTokens
+              ? { accessToken: cached.accessToken, refreshToken: cached.refreshToken }
+              : {}),
             expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
             sessionId: prevSession.id,
             user: serializeUser(user, allowedLibraryIds),
@@ -924,10 +952,10 @@ export function createAuthRoutes(deps: AppDependencies) {
         });
       }
 
+      const includeTokens = Boolean(bodyToken);
       return c.json(
         {
-          accessToken,
-          refreshToken: fallbackRefresh,
+          ...(includeTokens ? { accessToken, refreshToken: fallbackRefresh } : {}),
           expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
           sessionId: prevSession.id,
           user: serializeUser(user, allowedLibraryIds),

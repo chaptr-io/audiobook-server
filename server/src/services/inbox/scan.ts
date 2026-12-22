@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
@@ -72,9 +72,34 @@ export function normalizeInboxAudioFilename(filename: string): string {
   return `${filename.slice(0, -4)}.m4b`;
 }
 
+const FORBIDDEN_SYSTEM_INBOX_DIRS = [
+  '/etc',
+  '/proc',
+  '/sys',
+  '/dev',
+  '/bin',
+  '/sbin',
+  '/usr',
+  '/lib',
+  '/lib64',
+  '/boot',
+  '/root',
+  '/app',
+];
+
+function resolveCanonicalPath(p: string): string {
+  const abs = resolve(p);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
 export function validateInboxPath(
   db: AppDatabase,
-  rawPath: string | null | undefined
+  rawPath: string | null | undefined,
+  protectedDirs?: string[]
 ): InboxPathValidation {
   if (!rawPath?.trim()) {
     return {
@@ -113,10 +138,59 @@ export function validateInboxPath(
     };
   }
 
-  const inboxResolved = resolve(normalizedPath);
+  const inboxResolved = resolveCanonicalPath(normalizedPath);
+
+  // Reject filesystem root (e.g. "/" or "C:\")
+  if (inboxResolved === resolve(inboxResolved, '..')) {
+    return {
+      valid: false,
+      normalizedPath,
+      exists: true,
+      error: 'Inbox folder cannot be the filesystem root directory',
+    };
+  }
+
+  // Reject sensitive OS / application directories (exact match or nested inside)
+  for (const sysDir of FORBIDDEN_SYSTEM_INBOX_DIRS) {
+    const sysResolved = resolveCanonicalPath(sysDir);
+    if (inboxResolved === sysResolved || inboxResolved.startsWith(sysResolved + sep)) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox folder cannot be inside system directory "${sysDir}"`,
+      };
+    }
+  }
+
+  // Reject server data/covers/backups directories (exact, inside, or containing them)
+  const effectiveProtected = (
+    protectedDirs && protectedDirs.length > 0
+      ? protectedDirs
+      : process.env.DATA_DIR
+        ? [process.env.DATA_DIR]
+        : []
+  ).filter((d): d is string => Boolean(d?.trim()));
+
+  for (const dir of effectiveProtected) {
+    const protectedResolved = resolveCanonicalPath(dir);
+    if (
+      inboxResolved === protectedResolved ||
+      inboxResolved.startsWith(protectedResolved + sep) ||
+      protectedResolved.startsWith(inboxResolved + sep)
+    ) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox folder cannot overlap with server data directory "${dir}"`,
+      };
+    }
+  }
+
   const allFolders = db.select().from(libraryFolders).all();
   for (const folder of allFolders) {
-    const libResolved = resolve(folder.fullPath);
+    const libResolved = resolveCanonicalPath(folder.fullPath);
     if (inboxResolved === libResolved) {
       return {
         valid: false,
@@ -554,6 +628,11 @@ export async function scanInbox(
     hardcoverToken?: string;
     signal?: AbortSignal;
     onProgress?: (update: InboxScanProgressUpdate) => void;
+    onPartialResult?: (result: {
+      scannedAt: string;
+      inboxPath: string;
+      items: InboxStagedItem[];
+    }) => void;
   } = {}
 ): Promise<{
   scannedAt: string;
@@ -563,6 +642,7 @@ export async function scanInbox(
   const { config, db } = deps;
   const fetchFn = deps.fetchFn ?? fetch;
   const onProgress = options.onProgress;
+  const onPartialResult = options.onPartialResult;
   const inboxConfig = getInboxConfig(db, config);
   const validation = validateInboxPath(db, inboxConfig.inboxPath);
   if (!validation.valid || !validation.normalizedPath) {
@@ -634,7 +714,24 @@ export async function scanInbox(
   const nextFingerprints: Record<string, string> = {};
   const lookupCtx = buildLibraryLookupContext(db);
   const probeLimiter = createConcurrencyLimiter(config.SCAN_CONCURRENCY);
-  const audibleLimiter = createConcurrencyLimiter(2);
+  const audibleLimiter = createConcurrencyLimiter(6);
+  const partialInputsByPath = new Map<string, InboxPreviewInput>();
+  let lastPartialEmitMs = 0;
+  const emitPartialSnapshot = (forceEmit = false) => {
+    if (!onPartialResult || partialInputsByPath.size === 0) return;
+    const now = Date.now();
+    if (!forceEmit && now - lastPartialEmitMs < 600) return;
+    lastPartialEmitMs = now;
+    const sorted = Array.from(partialInputsByPath.values()).sort((a, b) =>
+      naturalCompare(a.sourceRelativePath, b.sourceRelativePath)
+    );
+    const previewedPartial = previewInboxItems(deps, sorted);
+    onPartialResult({
+      scannedAt: new Date().toISOString(),
+      inboxPath,
+      items: previewedPartial,
+    });
+  };
 
   if (groups.length === 0) {
     onProgress?.({
@@ -673,6 +770,8 @@ export async function scanInbox(
         if (cachedItem) {
           probedCount += 1;
           matchedCount += 1;
+          partialInputsByPath.set(relPath, cachedItem);
+          emitPartialSnapshot();
           return cachedItem;
         }
       }
@@ -784,6 +883,83 @@ export async function scanInbox(
       let matchedSource: string | null = localMeta.matchedSource;
       let matchedMethod: MatchMethod | null = localMeta.matchedMethod;
       let matchedAt: string | null = localMeta.matchedAt;
+
+      const itemId = generateId();
+      const tracks = probedFiles.map(({ file, probe }) => ({
+        filename: file.filename,
+        sourceRelativePath: normalizeRelPosix(file.relPath),
+        title: probe?.title ?? basename(file.filename, file.ext),
+        discNumber: probe?.discNumber ?? null,
+        trackNumber: probe?.trackNumber ?? null,
+        durationSec: probe?.durationSec ?? 0,
+        sizeBytes: file.sizeBytes,
+      }));
+
+      const buildPreviewInput = (): InboxPreviewInput => {
+        const suggestion = suggestTargetLibrary(
+          lookupCtx,
+          inboxConfig.defaultLibraryId,
+          inboxConfig.routingRules,
+          {
+            sourcePathForSubfolder: probedFiles[0]?.file.relPath ?? group.bookRelPath,
+            title,
+            subtitle,
+            series,
+            authors,
+            narrators,
+            publisher,
+            genres,
+            tags,
+          }
+        );
+
+        return {
+          id: itemId,
+          sourceRelativePath: relPath,
+          sourceKind,
+          selected: true,
+          title,
+          subtitle,
+          authors,
+          narrators,
+          series,
+          seriesIndex,
+          publishedYear,
+          publishedDate,
+          publisher,
+          description,
+          genres,
+          tags,
+          language,
+          asin,
+          isbn,
+          explicit,
+          abridged,
+          durationSec: totalDurationSec,
+          sizeBytes: totalSizeBytes,
+          hasLocalCover,
+          coverUrl,
+          matchStatus,
+          matchConfidence,
+          matchBreakdown,
+          matchedSource,
+          matchedMethod,
+          matchedAt,
+          suggestedLibraryId: suggestion.libraryId,
+          suggestedFolderId: suggestion.folderId,
+          suggestionReason: suggestion.reason,
+          suggestionMatchType: suggestion.matchType,
+          targetLibraryId: suggestion.libraryId,
+          targetFolderId: suggestion.folderId,
+          manualTargetRelativePath: null,
+          tracks,
+        };
+      };
+
+      if (onPartialResult) {
+        partialInputsByPath.set(relPath, buildPreviewInput());
+        emitPartialSnapshot(probedCount === groups.length);
+      }
 
       if (autoQuickMatch) {
         const quickInput: QuickMatchBookInput = {
@@ -897,72 +1073,12 @@ export async function scanInbox(
         }
       }
 
-      const suggestion = suggestTargetLibrary(
-        lookupCtx,
-        inboxConfig.defaultLibraryId,
-        inboxConfig.routingRules,
-        {
-          sourcePathForSubfolder: probedFiles[0]?.file.relPath ?? group.bookRelPath,
-          title,
-          subtitle,
-          series,
-          authors,
-          narrators,
-          publisher,
-          genres,
-          tags,
-        }
-      );
-
-      return {
-        id: generateId(),
-        sourceRelativePath: normalizeRelPosix(group.bookRelPath),
-        sourceKind,
-        selected: true,
-        title,
-        subtitle,
-        authors,
-        narrators,
-        series,
-        seriesIndex,
-        publishedYear,
-        publishedDate,
-        publisher,
-        description,
-        genres,
-        tags,
-        language,
-        asin,
-        isbn,
-        explicit,
-        abridged,
-        durationSec: totalDurationSec,
-        sizeBytes: totalSizeBytes,
-        hasLocalCover,
-        coverUrl,
-        matchStatus,
-        matchConfidence,
-        matchBreakdown,
-        matchedSource,
-        matchedMethod,
-        matchedAt,
-        suggestedLibraryId: suggestion.libraryId,
-        suggestedFolderId: suggestion.folderId,
-        suggestionReason: suggestion.reason,
-        suggestionMatchType: suggestion.matchType,
-        targetLibraryId: suggestion.libraryId,
-        targetFolderId: suggestion.folderId,
-        manualTargetRelativePath: null,
-        tracks: probedFiles.map(({ file, probe }) => ({
-          filename: file.filename,
-          sourceRelativePath: normalizeRelPosix(file.relPath),
-          title: probe?.title ?? basename(file.filename, file.ext),
-          discNumber: probe?.discNumber ?? null,
-          trackNumber: probe?.trackNumber ?? null,
-          durationSec: probe?.durationSec ?? 0,
-          sizeBytes: file.sizeBytes,
-        })),
-      };
+      const finalInput = buildPreviewInput();
+      if (onPartialResult) {
+        partialInputsByPath.set(relPath, finalInput);
+        emitPartialSnapshot();
+      }
+      return finalInput;
     })
   );
 

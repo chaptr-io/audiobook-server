@@ -252,6 +252,7 @@ const shutdown = async (signal: string) => {
 
   // Ensure any still-active batch jobs flush their latest completed item progress before DB close
   deps.batchJobs.persistActiveSnapshots();
+  deps.batchJobs.dispose();
 
   events.emitShutdown();
 

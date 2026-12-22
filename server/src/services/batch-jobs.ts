@@ -217,6 +217,7 @@ export class BatchJobManager {
   private readonly activeJobs = new Map<string, ActiveBatchJobEntry>();
   private readonly queuedJobs: QueuedBatchJobEntry[] = [];
   private readonly organizingLibraryIds = new Set<string>();
+  private unsubscribeEvents: (() => void) | null = null;
   private readonly lastTelemetryEmitMs = new Map<string, number>();
   private readonly inboxScanResults = new Map<string, InboxScanResult>();
   private latestInboxScanJobId: string | null = null;
@@ -327,7 +328,7 @@ export class BatchJobManager {
     this.loadPersistedJobs();
 
     if (typeof this.events?.subscribe === 'function') {
-      this.events.subscribe((event) => {
+      this.unsubscribeEvents = this.events.subscribe((event) => {
         if (
           event.type === 'scan_status' &&
           (event.run.status === 'completed' ||
@@ -342,6 +343,11 @@ export class BatchJobManager {
         }
       });
     }
+  }
+
+  dispose(): void {
+    this.unsubscribeEvents?.();
+    this.unsubscribeEvents = null;
   }
 
   isOrganizingLibrary(libraryId?: string): boolean {
@@ -1105,9 +1111,14 @@ export class BatchJobManager {
       updateOwnedRatings?: boolean;
       onlyMissingRatings?: boolean;
       updatedRatingBookIds?: Set<string>;
+      hardcoverToken?: string | null;
     } = {}
   ): BatchJobState {
-    const { updatedRatingBookIds: _ignored, ...serializableOptions } = options;
+    const {
+      updatedRatingBookIds: _ignored,
+      hardcoverToken: _ignoredToken,
+      ...serializableOptions
+    } = options;
     return this.attachRetryPayload(startBatchCheckSeriesAudible(this.host, seriesIds, options), {
       kind: 'check_series_audible',
       seriesIds: Array.from(new Set(seriesIds)),

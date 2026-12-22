@@ -83,8 +83,6 @@ export function createRateLimiter(options: {
 
 export function getClientIp(c: Context, trustProxy: boolean): string {
   if (trustProxy) {
-    const realIp = c.req.header('x-real-ip')?.trim();
-    if (realIp) return realIp;
     const xff = c.req.header('x-forwarded-for');
     if (xff) {
       const parts = xff
@@ -94,6 +92,8 @@ export function getClientIp(c: Context, trustProxy: boolean): string {
       const rightmost = parts[parts.length - 1];
       if (rightmost) return rightmost;
     }
+    const realIp = c.req.header('x-real-ip')?.trim();
+    if (realIp) return realIp;
   }
   const env = c.env as
     | {

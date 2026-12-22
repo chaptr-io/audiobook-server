@@ -291,5 +291,17 @@ describe('OIDC SSO routes & Admin SSO management', () => {
     expect(wrongCookieCb.headers.get('location')).toBe(
       'audiobookserver://auth/sso-callback?error=invalid_state'
     );
+
+    // 9. SSO /start enforces IP rate limiting (returns 429 after 30 requests in window)
+    let got429 = false;
+    for (let i = 0; i < 35; i += 1) {
+      const r = await ssoApp.request('/google/start?client=web');
+      if (r.status === 429) {
+        got429 = true;
+        expect(r.headers.get('retry-after')).toBeTruthy();
+        break;
+      }
+    }
+    expect(got429).toBe(true);
   });
 });

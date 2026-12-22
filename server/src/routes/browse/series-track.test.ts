@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { createTestContext, registerUser, type TestContext } from '../../../tests/helpers/test-app';
-import { books, libraries, series } from '../../db/schema';
+import { books, libraries, series, trackedBooks, userHardcoverSettings } from '../../db/schema';
 import type { FetchLike } from '../../lib/audible';
+import { encryptSecret } from '../../lib/crypto';
 import { cleanupOrphanedEntities, syncBookRelations } from '../../services/relations';
 
 function mockAudibleProductsResponse(products: unknown[]): Response {
@@ -583,5 +584,296 @@ describe('Tracked Series Discovery & Lifecycle', () => {
       isUpcoming: true,
       source: 'hardcover',
     });
+  });
+
+  it('discovers and persists newly listed upcoming Hardcover books on series audible-missing refresh', async () => {
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('hardcover.app')) {
+        const reqBody = JSON.parse(String(init?.body ?? '{}')) as { query?: string };
+        if (reqBody.query?.includes('BooksWithEditions')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                books: [
+                  {
+                    id: 101,
+                    title: 'Spirit Blade',
+                    slug: 'spirit-blade',
+                    release_date: '2026-08-18',
+                    contributions: [{ author: { name: 'Glynn Stewart' } }],
+                    book_series: [{ position: 1, series: { name: 'Spirit Knight' } }],
+                    editions: [],
+                  },
+                  {
+                    id: 102,
+                    title: 'Sisters in Magic',
+                    slug: 'sisters-in-magic',
+                    release_date: '2027-01-21',
+                    image: { url: 'https://assets.hardcover.app/sisters-in-magic.jpg' },
+                    contributions: [{ author: { name: 'Glynn Stewart' } }],
+                    book_series: [{ position: 2, series: { name: 'Spirit Knight' } }],
+                    editions: [],
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            data: {
+              search: {
+                results: {
+                  hits: [
+                    {
+                      document: {
+                        id: 101,
+                        title: 'Spirit Blade',
+                        author_names: ['Glynn Stewart'],
+                        release_date: '2026-08-18',
+                        featured_series: {
+                          position: 1,
+                          series: { name: 'Spirit Knight' },
+                        },
+                      },
+                    },
+                    {
+                      document: {
+                        id: 102,
+                        title: 'Sisters in Magic',
+                        author_names: ['Glynn Stewart'],
+                        release_date: '2027-01-21',
+                        image: { url: 'https://assets.hardcover.app/sisters-in-magic.jpg' },
+                        featured_series: {
+                          position: 2,
+                          series: { name: 'Spirit Knight' },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return mockAudibleProductsResponse([
+        {
+          asin: 'B0SPIRIT01',
+          title: 'Spirit Blade',
+          authors: [{ name: 'Glynn Stewart' }],
+          language: 'english',
+          release_date: '2026-08-18',
+          series: [{ title: 'Spirit Knight', sequence: '1' }],
+        },
+      ]);
+    };
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+
+    const libId = '00000000-0000-4000-8000-000000000971';
+    const seriesId = '00000000-0000-4000-8000-000000000972';
+    ctx.deps.db
+      .insert(libraries)
+      .values({ id: libId, name: 'scifi', displayOrder: 0, createdAt: now, updatedAt: now })
+      .run();
+    ctx.deps.db
+      .insert(series)
+      .values({
+        id: seriesId,
+        name: 'Spirit Knight',
+        nameLower: 'spirit knight',
+        tracked: true,
+        trackedLibraryId: libId,
+        trackedAuthorHint: 'Glynn Stewart',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(userHardcoverSettings)
+      .values({
+        userId: admin.body.user.id,
+        encryptedToken: encryptSecret(
+          'hc-test-token',
+          ctx.deps.config.JWT_SECRET,
+          'hardcover-token'
+        ),
+        enabled: true,
+        autoSync: false,
+        syncReviews: false,
+        minProgressPercent: 5,
+        minMatchConfidence: 0.85,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const refreshRes = await ctx.app.request(`/api/series/${seriesId}/audible-missing?region=us`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(refreshRes.status).toBe(200);
+
+    const trackedRows = ctx.deps.db.select().from(trackedBooks).all();
+    expect(trackedRows).toHaveLength(1);
+    expect(trackedRows[0]).toMatchObject({
+      title: 'Sisters in Magic',
+      seriesName: 'Spirit Knight',
+      seriesSequence: '2',
+      publishedDate: '2027-01-21',
+      source: 'hardcover',
+      libraryId: libId,
+    });
+
+    // Running refresh again should not duplicate the tracked book.
+    const secondRefreshRes = await ctx.app.request(
+      `/api/series/${seriesId}/audible-missing?region=us`,
+      {
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      }
+    );
+    expect(secondRefreshRes.status).toBe(200);
+    expect(ctx.deps.db.select().from(trackedBooks).all()).toHaveLength(1);
+  });
+
+  it('discovers upcoming Hardcover books in startBatchCheckSeriesAudible and tolerates Hardcover failures', async () => {
+    let failHardcover = false;
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('hardcover.app')) {
+        if (failHardcover) {
+          return new Response('Hardcover error', { status: 400 });
+        }
+        const reqBody = JSON.parse(String(init?.body ?? '{}')) as { query?: string };
+        if (reqBody.query?.includes('BooksWithEditions')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                books: [
+                  {
+                    id: 102,
+                    title: 'Sisters in Magic',
+                    slug: 'sisters-in-magic',
+                    release_date: '2027-01-21',
+                    contributions: [{ author: { name: 'Glynn Stewart' } }],
+                    book_series: [{ position: 2, series: { name: 'Spirit Knight' } }],
+                    editions: [],
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            data: {
+              search: {
+                results: {
+                  hits: [
+                    {
+                      document: {
+                        id: 102,
+                        title: 'Sisters in Magic',
+                        author_names: ['Glynn Stewart'],
+                        release_date: '2027-01-21',
+                        featured_series: {
+                          position: 2,
+                          series: { name: 'Spirit Knight' },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return mockAudibleProductsResponse([
+        {
+          asin: 'B0SPIRIT01',
+          title: 'Spirit Blade',
+          authors: [{ name: 'Glynn Stewart' }],
+          language: 'english',
+          release_date: '2026-08-18',
+          series: [{ title: 'Spirit Knight', sequence: '1' }],
+        },
+      ]);
+    };
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+
+    const libId = '00000000-0000-4000-8000-000000000981';
+    const seriesId = '00000000-0000-4000-8000-000000000982';
+    ctx.deps.db
+      .insert(libraries)
+      .values({ id: libId, name: 'scifi', displayOrder: 0, createdAt: now, updatedAt: now })
+      .run();
+    ctx.deps.db
+      .insert(series)
+      .values({
+        id: seriesId,
+        name: 'Spirit Knight',
+        nameLower: 'spirit knight',
+        tracked: true,
+        trackedLibraryId: libId,
+        trackedAuthorHint: 'Glynn Stewart',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(userHardcoverSettings)
+      .values({
+        userId: admin.body.user.id,
+        encryptedToken: encryptSecret(
+          'hc-test-token',
+          ctx.deps.config.JWT_SECRET,
+          'hardcover-token'
+        ),
+        enabled: true,
+        autoSync: false,
+        syncReviews: false,
+        minProgressPercent: 5,
+        minMatchConfidence: 0.85,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    // 1. Hardcover failure should not fail the Audible check
+    failHardcover = true;
+    const res1 = await ctx.app.request(`/api/series/${seriesId}/audible-missing?region=us`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(res1.status).toBe(200);
+    expect(ctx.deps.db.select().from(trackedBooks).all()).toHaveLength(0);
+
+    // 2. Batch check without explicit token should resolve admin token and persist Hardcover book
+    failHardcover = false;
+    const job = ctx.deps.batchJobs.startBatchCheckSeriesAudible([seriesId], { region: 'us' });
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      const current = ctx.deps.batchJobs.getJob(job.jobId);
+      if (current && (current.status === 'completed' || current.status === 'failed')) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const finalJob = ctx.deps.batchJobs.getJob(job.jobId);
+    expect(finalJob?.status).toBe('completed');
+    const trackedRows = ctx.deps.db.select().from(trackedBooks).all();
+    expect(trackedRows).toHaveLength(1);
+    expect(trackedRows[0]?.title).toBe('Sisters in Magic');
+    expect(trackedRows[0]?.source).toBe('hardcover');
   });
 });

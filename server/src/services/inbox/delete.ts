@@ -87,7 +87,11 @@ export function deleteInboxItems(
 ): InboxDeleteResult {
   const mode: InboxDeleteMode = options.mode ?? 'recycle_bin';
   const inboxConfig = getInboxConfig(deps.db, deps.config);
-  const validation = validateInboxPath(deps.db, inboxConfig.inboxPath);
+  const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, [
+    deps.config.DATA_DIR,
+    deps.config.coversDir,
+    deps.config.backupsDir,
+  ]);
   if (!validation.valid || !validation.normalizedPath) {
     throw new InboxValidationError(
       validation.error ?? 'Inbox folder is not configured or invalid',

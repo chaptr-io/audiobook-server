@@ -1243,7 +1243,13 @@ describe('Audiobook Inbox Importer', () => {
 
     // 5. Intra-batch duplicate detected symmetrically on both items even with different target paths
     expect(byId.get(idBatch1)!.duplicate?.reason).toContain('inbox batch');
+    expect(byId.get(idBatch1)!.duplicate?.peerItemId).toBe(idBatch2);
+    expect(byId.get(idBatch1)!.duplicate?.libraryId).toBeNull();
+    expect(byId.get(idBatch1)!.duplicate?.libraryName).toBeNull();
     expect(byId.get(idBatch2)!.duplicate?.reason).toContain('inbox batch');
+    expect(byId.get(idBatch2)!.duplicate?.peerItemId).toBe(idBatch1);
+    expect(byId.get(idBatch2)!.duplicate?.libraryId).toBeNull();
+    expect(byId.get(idBatch2)!.duplicate?.libraryName).toBeNull();
 
     // 5b. Identical untagged files under different names detected via quick file fingerprint
     const fpBytes = Buffer.alloc(1024, 0x42);
@@ -1388,10 +1394,19 @@ describe('Audiobook Inbox Importer', () => {
       });
     }) as unknown as typeof fetch;
 
+    let sawPartialBeforeAudibleResolved = false;
+    const partialCounts: number[] = [];
+
     await scanInbox(
       { config: ctx.deps.config, db: ctx.deps.db, fetchFn: mockFetch },
       {
         autoQuickMatch: true,
+        onPartialResult: (partial) => {
+          partialCounts.push(partial.items.length);
+          if (!audibleResolved && partial.items.length > 0) {
+            sawPartialBeforeAudibleResolved = true;
+          }
+        },
         onProgress: (u) => {
           updates.push({
             stage: u.stage,
@@ -1407,6 +1422,8 @@ describe('Audiobook Inbox Importer', () => {
     );
 
     expect(sawMatchingBeforeAudibleResolved).toBe(true);
+    expect(sawPartialBeforeAudibleResolved).toBe(true);
+    expect(partialCounts.some((count) => count === 2)).toBe(true);
     expect(
       updates.some(
         (u) => u.stage === 'Quick Matching' && u.completedBooks === 0 && u.percent === 55
@@ -1423,5 +1440,166 @@ describe('Audiobook Inbox Importer', () => {
       );
     }
     expect(matchingUpdates[matchingUpdates.length - 1]?.completedBooks).toBe(2);
+  });
+
+  it('supports explicit external providers and auto fallback on GET /api/inbox/audible-search', async () => {
+    const requestedUrls: string[] = [];
+    const customFetch = async (input: string | URL | Request): Promise<Response> => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.includes('audible')) {
+        return new Response(
+          JSON.stringify({
+            products: [
+              {
+                asin: 'B01K5Q6VWO',
+                title: 'Arcanum Unbounded: The Cosmere Collection',
+                authors: [{ name: 'Brandon Sanderson' }],
+              },
+            ],
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+      }
+      if (url.includes('openlibrary.org/search.json')) {
+        return new Response(
+          JSON.stringify({
+            docs: [
+              {
+                key: '/works/OL12345W',
+                title: 'Dragonsteel Prime',
+                author_name: ['Brandon Sanderson'],
+                first_publish_year: 2024,
+                isbn: ['9781938570421'],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ items: [], results: [], docs: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = customFetch;
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = { Authorization: `Bearer ${admin.body.accessToken}` };
+
+    // Explicit provider=open_library bypasses Audible and returns Open Library results
+    const olRes = await ctx.app.request(
+      '/api/inbox/audible-search?title=Dragonsteel+Prime&author=Brandon+Sanderson&provider=open_library',
+      { headers }
+    );
+    expect(olRes.status).toBe(200);
+    const olBody = (await olRes.json()) as {
+      items: Array<{ title: string; source: string }>;
+    };
+    expect(olBody.items.length).toBeGreaterThan(0);
+    expect(olBody.items[0]?.title).toBe('Dragonsteel Prime');
+    expect(olBody.items[0]?.source).toBe('open_library');
+    expect(requestedUrls.some((u) => u.includes('audible'))).toBe(false);
+
+    // provider=auto falls back to enabled external providers when Audible returns 0 results
+    requestedUrls.length = 0;
+    const autoRes = await ctx.app.request(
+      '/api/inbox/audible-search?title=Dragonsteel+Prime&author=Brandon+Sanderson&provider=auto',
+      { headers }
+    );
+    expect(autoRes.status).toBe(200);
+    const autoBody = (await autoRes.json()) as {
+      items: Array<{ title: string; source: string }>;
+      searchInfo: { fallbackUsed: boolean };
+    };
+    expect(requestedUrls.some((u) => u.includes('audible'))).toBe(true);
+    expect(autoBody.items.length).toBeGreaterThan(0);
+    expect(autoBody.items[0]?.source).toBe('open_library');
+    expect(autoBody.searchInfo.fallbackUsed).toBe(true);
+  });
+
+  it('re-runs previewInboxItems when serving cached GET /api/inbox/scan-result', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const jsonHeaders = { ...headers, 'Content-Type': 'application/json' };
+
+    const libsRes = await ctx.app.request('/api/libraries', { headers });
+    const libsBody = (await libsRes.json()) as {
+      items: Array<{ id: string; folders: Array<{ id: string }> }>;
+    };
+    const mainLibId = libsBody.items[0]!.id;
+
+    const inboxDir = join(ctx.rootDir, 'inbox-cached');
+    mkdirSync(inboxDir, { recursive: true });
+    const cfgRes = await ctx.app.request('/api/inbox/config', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        inboxPath: inboxDir,
+        defaultLibraryId: mainLibId,
+        autoQuickMatch: false,
+      }),
+    });
+    expect(cfgRes.status).toBe(200);
+
+    await createMp3Fixture(join(inboxDir, 'Alloy MP3', '01.mp3'), {
+      title: 'The Alloy of Law',
+      album: 'The Alloy of Law',
+      artist: 'Brandon Sanderson',
+    });
+    await createM4bWithChaptersAndCover(
+      join(inboxDir, 'Alloy M4B', 'The Alloy of Law.m4b'),
+      ctx.rootDir,
+      {
+        title: 'The Alloy of Law',
+        artist: 'Brandon Sanderson',
+        chapters: [{ title: 'Chapter 1', startMs: 0, endMs: 1000 }],
+      }
+    );
+
+    const scanJobRes = await ctx.app.request('/api/inbox/scan/start', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ autoQuickMatch: false }),
+    });
+    expect(scanJobRes.status).toBe(202);
+    const scanJob = (await scanJobRes.json()) as { jobId: string };
+    await ctx.deps.batchJobs.waitForJob(scanJob.jobId);
+
+    const initialRes = await ctx.app.request(`/api/inbox/scan/result?jobId=${scanJob.jobId}`, {
+      headers,
+    });
+    expect(initialRes.status).toBe(200);
+    const initialBody = (await initialRes.json()) as {
+      items: Array<{
+        id: string;
+        sourceRelativePath: string;
+        duplicate: { reason: string } | null;
+      }>;
+    };
+
+    // Simulate a stale cached scan result saved before format-diff enrichment
+    const staleItems = initialBody.items.map((it) => ({
+      ...it,
+      duplicate: it.duplicate
+        ? { ...it.duplicate, reason: 'Duplicate title & author in this inbox batch' }
+        : null,
+    }));
+    ctx.deps.batchJobs.updateLatestInboxScanItems(staleItems as never);
+
+    const res = await ctx.app.request('/api/inbox/scan/result', { headers });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      items: Array<{ sourceRelativePath: string; duplicate: { reason: string } | null }>;
+    };
+    const mp3 = body.items.find((it) => it.sourceRelativePath === 'Alloy MP3');
+    const m4b = body.items.find((it) => it.sourceRelativePath === 'Alloy M4B');
+    expect(mp3?.duplicate?.reason).toContain('(different format: .mp3 vs .m4b)');
+    expect(m4b?.duplicate?.reason).toContain('(different format: .m4b vs .mp3)');
   });
 });

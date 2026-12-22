@@ -79,9 +79,9 @@ export function FilePathsPreviewPanel({
   tracksExpanded,
   onToggleTracksExpanded,
 }: FilePathsPreviewPanelProps) {
-  const [sourceExpanded, setSourceExpanded] = useState(source.defaultExpanded ?? true);
+  const [sourceExpanded, setSourceExpanded] = useState(source.defaultExpanded ?? false);
   const [destinationExpanded, setDestinationExpanded] = useState(
-    destination?.defaultExpanded ?? true
+    destination?.defaultExpanded ?? false
   );
 
   const showDestination = Boolean(

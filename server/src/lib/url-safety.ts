@@ -463,6 +463,7 @@ export async function fetchWithPinnedDns(
   init?: {
     method?: string;
     headers?: Record<string, string>;
+    body?: string | Uint8Array;
     signal?: AbortSignal;
   }
 ): Promise<Response> {
@@ -490,6 +491,14 @@ export async function fetchWithPinnedDns(
     Host: hostHeader,
     ...init?.headers,
   };
+  if (
+    init?.body !== undefined &&
+    !Object.keys(reqHeaders).some((k) => k.toLowerCase() === 'content-length')
+  ) {
+    reqHeaders['Content-Length'] = String(
+      typeof init.body === 'string' ? Buffer.byteLength(init.body, 'utf8') : init.body.byteLength
+    );
+  }
 
   const entries = resolvedAddresses.map((rawAddr) => {
     const address = stripBracketsAndZone(rawAddr);
@@ -596,6 +605,10 @@ export async function fetchWithPinnedDns(
       }
     });
 
-    req.end();
+    if (init?.body !== undefined) {
+      req.end(init.body);
+    } else {
+      req.end();
+    }
   });
 }

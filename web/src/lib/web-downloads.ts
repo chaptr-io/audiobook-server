@@ -20,6 +20,7 @@ import {
   listPendingSessions,
   type OfflineBookRecord,
   putOfflineBook,
+  remapPendingBookmarkOpIds,
   saveTrackAudio,
   saveTrackAudioStream,
   updateOfflineBookDetail,
@@ -506,6 +507,7 @@ export interface OfflineSyncFlushDeps {
   updateBookmark?: typeof api.updateBookmark;
   deleteBookmark?: typeof api.deleteBookmark;
   deletePendingBookmarkOp?: typeof deletePendingBookmarkOp;
+  remapPendingBookmarkOpIds?: typeof remapPendingBookmarkOpIds;
   countPendingSyncItems: typeof countPendingSyncItems;
 }
 
@@ -638,6 +640,7 @@ export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDep
           });
           if (res?.bookmark?.id) {
             localToServerId.set(op.bookmarkId, res.bookmark.id);
+            await deps.remapPendingBookmarkOpIds?.(op.bookmarkId, res.bookmark.id);
           }
           await deps.deletePendingBookmarkOp(op.id);
         } else if (op.op === 'update') {
@@ -699,6 +702,7 @@ export async function flushWebOfflineSyncQueue(): Promise<{
     updateBookmark: api.updateBookmark,
     deleteBookmark: api.deleteBookmark,
     deletePendingBookmarkOp,
+    remapPendingBookmarkOpIds,
     countPendingSyncItems,
   });
 }

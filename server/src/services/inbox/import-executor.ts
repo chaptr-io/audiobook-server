@@ -254,6 +254,25 @@ export async function executeInboxImportItem(
     throw createAbortError('Inbox import cancelled');
   }
 
+  const seenTargetFilenames = new Set<string>();
+  for (const t of item.tracks) {
+    if (
+      !t.targetFilename ||
+      t.targetFilename === '.' ||
+      t.targetFilename === '..' ||
+      t.targetFilename.includes('/') ||
+      t.targetFilename.includes('\\') ||
+      t.targetFilename.includes('\0')
+    ) {
+      throw new Error(`Invalid target track filename: ${t.targetFilename}`);
+    }
+    const lowerTarget = t.targetFilename.toLowerCase();
+    if (seenTargetFilenames.has(lowerTarget)) {
+      throw new Error(`Duplicate target track filename in import item: ${t.targetFilename}`);
+    }
+    seenTargetFilenames.add(lowerTarget);
+  }
+
   mkdirSync(targetAbs, { recursive: true });
 
   const trackRenameMap = new Map<string, string>();
@@ -269,22 +288,15 @@ export async function executeInboxImportItem(
       const t = item.tracks[i]!;
       const trackSize = trackSizes[i] ?? 0;
       const srcTrackAbs = resolve(inboxRoot, normalizeRelPosix(t.sourceRelativePath));
-      if (
-        !t.targetFilename ||
-        t.targetFilename === '.' ||
-        t.targetFilename === '..' ||
-        t.targetFilename.includes('/') ||
-        t.targetFilename.includes('\\') ||
-        t.targetFilename.includes('\0')
-      ) {
-        throw new Error(`Invalid target track filename: ${t.targetFilename}`);
-      }
       const dstTrackAbs = join(targetAbs, t.targetFilename);
       if (
         !isStrictlyInsideRoot(targetAbs, dstTrackAbs) ||
         !isRealPathInsideAnyRoot([targetRoot], dstTrackAbs)
       ) {
         throw new Error(`Target track path escapes book folder: ${t.targetFilename}`);
+      }
+      if (existsSync(dstTrackAbs)) {
+        throw new Error(`Target track file already exists: ${t.targetFilename}`);
       }
       movedTrackParents.push(dirname(srcTrackAbs));
       onProgress?.({

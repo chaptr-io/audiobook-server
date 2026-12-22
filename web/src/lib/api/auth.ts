@@ -1,4 +1,5 @@
 import type { AuthResponse, AuthStatus, Session, User } from '../../types/api';
+import { isNativeAndroid } from '../native-bridge';
 import { apiRequest } from './client';
 
 export const authApi = {
@@ -10,7 +11,13 @@ export const authApi = {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, deviceName, setCookies: true }),
+        body: JSON.stringify({
+          username,
+          password,
+          deviceName,
+          setCookies: true,
+          ...(isNativeAndroid() ? { includeTokens: true } : {}),
+        }),
       },
       { retryAuth: false }
     ),
@@ -20,7 +27,13 @@ export const authApi = {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, deviceName, setCookies: true }),
+        body: JSON.stringify({
+          username,
+          password,
+          deviceName,
+          setCookies: true,
+          ...(isNativeAndroid() ? { includeTokens: true } : {}),
+        }),
       },
       { retryAuth: false }
     ),

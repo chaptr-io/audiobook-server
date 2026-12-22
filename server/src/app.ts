@@ -8,6 +8,7 @@ import { logger } from 'hono/logger';
 import { createAbsCompatApp } from './compat/abs';
 import { resolvePathInsideRoot } from './lib/path-safety';
 import { createBodyLimitMiddleware } from './middleware/body-limit';
+import { createCsrfMiddleware } from './middleware/csrf';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
 import { createActivityRoutes } from './routes/activity';
 import { createAdminRoutes } from './routes/admin';
@@ -184,7 +185,15 @@ export function createApp(deps: AppDependencies) {
       },
       credentials: true,
       allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Authorization', 'Content-Type', 'Range', 'If-None-Match', 'If-Range'],
+      allowHeaders: [
+        'Authorization',
+        'Content-Type',
+        'Range',
+        'If-None-Match',
+        'If-Range',
+        'X-Backup-Filename',
+        'X-Clear-Sessions',
+      ],
       exposeHeaders: [
         'Accept-Ranges',
         'Content-Length',
@@ -201,7 +210,15 @@ export function createApp(deps: AppDependencies) {
     cors({
       origin: '*',
       allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Authorization', 'Content-Type', 'Range', 'If-None-Match', 'If-Range'],
+      allowHeaders: [
+        'Authorization',
+        'Content-Type',
+        'Range',
+        'If-None-Match',
+        'If-Range',
+        'X-Backup-Filename',
+        'X-Clear-Sessions',
+      ],
       exposeHeaders: [
         'Accept-Ranges',
         'Content-Length',
@@ -220,6 +237,7 @@ export function createApp(deps: AppDependencies) {
   });
 
   const bodyLimitMiddleware = createBodyLimitMiddleware();
+  app.use('/api/*', createCsrfMiddleware(deps.config));
   app.use('/api/*', bodyLimitMiddleware);
   app.use('/abs/*', bodyLimitMiddleware);
 

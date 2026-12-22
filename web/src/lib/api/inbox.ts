@@ -7,6 +7,7 @@ import type {
   InboxRoutingRule,
   InboxScanResponse,
   InboxStagedItem,
+  QuickMatchProvider,
 } from '../../types/api';
 import { ApiError, apiRequest } from './client';
 
@@ -58,13 +59,17 @@ export const inboxApi = {
     title?: string;
     author?: string;
     asin?: string;
+    isbn?: string;
     region?: AudibleRegion;
+    provider?: QuickMatchProvider;
   }) => {
     const qs = new URLSearchParams();
     if (params.title?.trim()) qs.set('title', params.title.trim());
     if (params.author?.trim()) qs.set('author', params.author.trim());
     if (params.asin?.trim()) qs.set('asin', params.asin.trim());
+    if (params.isbn?.trim()) qs.set('isbn', params.isbn.trim());
     if (params.region) qs.set('region', params.region);
+    if (params.provider) qs.set('provider', params.provider);
     return apiRequest<InboxAudibleSearchResponse>(`/api/inbox/audible-search?${qs.toString()}`);
   },
   executeInboxImport: (

@@ -320,12 +320,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     markSessionFresh();
     writeCachedAuth(res.user, res.sessionId);
     setIsOfflineAuth(false);
-    syncNativeAuthTokens({
-      accessToken: res.accessToken,
-      refreshToken: res.refreshToken,
-      sessionId: res.sessionId,
-      user: res.user,
-    });
+    if (res.accessToken && res.refreshToken) {
+      syncNativeAuthTokens({
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+        sessionId: res.sessionId,
+        user: res.user,
+      });
+    }
     if (!isNativeAndroid()) {
       setSavedAccounts(
         upsertSavedWebAccount({
@@ -344,12 +346,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     markSessionFresh();
     writeCachedAuth(res.user, res.sessionId);
     setIsOfflineAuth(false);
-    syncNativeAuthTokens({
-      accessToken: res.accessToken,
-      refreshToken: res.refreshToken,
-      sessionId: res.sessionId,
-      user: res.user,
-    });
+    if (res.accessToken && res.refreshToken) {
+      syncNativeAuthTokens({
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+        sessionId: res.sessionId,
+        user: res.user,
+      });
+    }
     if (!isNativeAndroid()) {
       setSavedAccounts(
         upsertSavedWebAccount({

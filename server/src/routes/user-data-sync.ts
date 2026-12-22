@@ -18,15 +18,17 @@ import {
   writeSyncBookCoverBytes,
 } from '../services/user-data-sync-assets';
 import {
+  createPinnedRemoteSyncFetch,
   executeRemoteSyncWithToken,
   extractRemoteError,
   formatRemoteSyncFetchError,
   REMOTE_SYNC_MAX_AUTH_BYTES,
   RemoteSyncError,
+  type ResolvedRemoteSyncTarget,
   readJsonSafe,
+  resolveRemoteSyncTarget,
   UserDataRemoteDirectionSchema,
   UserRemoteSyncService,
-  validateRemoteSyncBaseUrl,
 } from '../services/user-remote-sync';
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
@@ -325,10 +327,9 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
   router.openapi(remoteSyncRoute, async (c) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
-    const fetchImpl = deps.fetchFn ?? fetch;
-    let baseUrl: string;
+    let target: ResolvedRemoteSyncTarget;
     try {
-      baseUrl = await validateRemoteSyncBaseUrl(deps, body.remoteUrl);
+      target = await resolveRemoteSyncTarget(deps, body.remoteUrl);
     } catch (err) {
       return c.json(
         {
@@ -340,6 +341,8 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         400
       );
     }
+    const baseUrl = target.baseUrl;
+    const fetchImpl = createPinnedRemoteSyncFetch(deps, target.resolvedAddresses);
 
     const categories = body.categories ?? [...USER_DATA_SYNC_CATEGORIES];
     const hasBinaryAssets =
@@ -359,6 +362,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
           username: body.username.trim(),
           password: body.password,
           deviceName: 'Advanced Audiobook Server Sync',
+          setCookies: false,
         }),
         redirect: 'error',
         signal: AbortSignal.any([syncSignal, AbortSignal.timeout(15_000)]),

@@ -8,7 +8,6 @@ import {
   libraryFolders,
   progress,
   series,
-  trackedBooks,
   unmonitoredMissingBooks,
 } from '../../db/schema';
 import {
@@ -34,6 +33,10 @@ import {
   SERIES_DISCOVERY_PROVIDERS,
   type SeriesDiscoveryProvider,
 } from '../../lib/series-discovery';
+import {
+  persistDiscoveredTrackedBooks,
+  syncHardcoverTrackedBooksForSeries,
+} from '../../lib/series-hardcover-sync';
 import { resolveSeriesFolders } from '../../lib/series-folder';
 import { recordActivity } from '../../services/activity-log';
 import { applyAudibleSeriesRatingsToOwnedBooks } from '../../services/batch/runners/audible-jobs';
@@ -910,107 +913,38 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
     // Persist any discovered books (e.g. Hardcover-only upcoming releases) that Audible
     // did not return and that are not already owned or tracked for this series.
+    const ownedBookRefs = ownedRows.map((r) => ({
+      asin: r.book.asin,
+      sequence: r.sequence,
+      title: r.book.title,
+    }));
     if (body.discoveredBooks && body.discoveredBooks.length > 0) {
-      const normalizeBookKey = (title: string): string =>
-        title
-          .toLowerCase()
-          .replace(/\([^)]*\)/g, ' ')
-          .replace(/\[[^\]]*\]/g, ' ')
-          .replace(/[^a-z0-9]+/g, ' ')
-          .trim();
-      const normalizeSeqKey = (seq: string | null | undefined): string | null => {
-        const cleaned = seq?.trim().replace(/^#/, '').toLowerCase();
-        return cleaned || null;
-      };
-
-      const coveredAsins = new Set<string>();
-      const coveredSeqs = new Set<string>();
-      const coveredTitles = new Set<string>();
-
-      for (const r of ownedRows) {
-        if (r.book.asin) coveredAsins.add(r.book.asin.trim().toUpperCase());
-        const seq = normalizeSeqKey(r.sequence);
-        if (seq) coveredSeqs.add(seq);
-        const titleKey = normalizeBookKey(r.book.title);
-        if (titleKey) coveredTitles.add(titleKey);
-      }
-
-      if (Array.isArray(audibleMissingBooks)) {
-        for (const item of audibleMissingBooks as Array<{
-          asin?: string | null;
-          sequence?: string | null;
-          title?: string;
-        }>) {
-          if (item.asin) coveredAsins.add(item.asin.trim().toUpperCase());
-          const seq = normalizeSeqKey(item.sequence);
-          if (seq) coveredSeqs.add(seq);
-          if (item.title) {
-            const titleKey = normalizeBookKey(item.title);
-            if (titleKey) coveredTitles.add(titleKey);
-          }
-        }
-      }
-
-      const existingTrackedRows = deps.db
-        .select({
-          asin: trackedBooks.asin,
-          title: trackedBooks.title,
-          seriesName: trackedBooks.seriesName,
-          seriesSequence: trackedBooks.seriesSequence,
-        })
-        .from(trackedBooks)
-        .all();
-
-      const targetSeriesLower = finalRow.name.toLowerCase();
-      for (const tb of existingTrackedRows) {
-        if (tb.asin) coveredAsins.add(tb.asin.trim().toUpperCase());
-        if (tb.seriesName?.trim().toLowerCase() === targetSeriesLower) {
-          const seq = normalizeSeqKey(tb.seriesSequence);
-          if (seq) coveredSeqs.add(seq);
-          const titleKey = normalizeBookKey(tb.title);
-          if (titleKey) coveredTitles.add(titleKey);
-        }
-      }
-
-      for (const disc of body.discoveredBooks) {
-        const discTitle = normalizeEntityTypography(disc.title);
-        if (!discTitle) continue;
-        const discAsin = disc.asin?.trim().toUpperCase() || null;
-        const discSeq = normalizeSeqKey(disc.sequence);
-        const discTitleKey = normalizeBookKey(discTitle);
-
-        if (discAsin && coveredAsins.has(discAsin)) continue;
-        if (discSeq && coveredSeqs.has(discSeq)) continue;
-        if (discTitleKey && coveredTitles.has(discTitleKey)) continue;
-
-        const yearMatch = disc.publishedDate?.match(/^(\d{4})/);
-        const publishedYear = yearMatch ? Number.parseInt(yearMatch[1]!, 10) : null;
-
-        deps.db
-          .insert(trackedBooks)
-          .values({
-            id: generateId(),
-            libraryId: finalRow.trackedLibraryId ?? targetLibraryId,
-            title: discTitle,
-            authorsJson: JSON.stringify(disc.authors),
-            narratorsJson: JSON.stringify(disc.narrators),
-            seriesName: finalRow.name,
-            seriesSequence: disc.sequence?.trim() || null,
-            publishedDate: disc.publishedDate ?? null,
-            publishedYear,
-            coverUrl: disc.coverUrl ?? null,
-            asin: discAsin,
-            audibleUrl: disc.audibleUrl ?? null,
-            region,
-            source: disc.source,
-            createdAt: nowIso,
-            updatedAt: nowIso,
-          })
-          .run();
-
-        if (discAsin) coveredAsins.add(discAsin);
-        if (discSeq) coveredSeqs.add(discSeq);
-        if (discTitleKey) coveredTitles.add(discTitleKey);
+      persistDiscoveredTrackedBooks({
+        db: deps.db,
+        seriesName: finalRow.name,
+        libraryId: finalRow.trackedLibraryId ?? targetLibraryId,
+        region,
+        ownedBooks: ownedBookRefs,
+        audibleMissingBooks,
+        discoveredBooks: body.discoveredBooks,
+        nowIso,
+      });
+    } else {
+      const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
+      if (hardcoverToken) {
+        await syncHardcoverTrackedBooksForSeries({
+          db: deps.db,
+          seriesName: finalRow.name,
+          authorHint: primaryAuthor,
+          libraryId: finalRow.trackedLibraryId ?? targetLibraryId,
+          region,
+          hardcoverToken,
+          ownedBooks: ownedBookRefs,
+          audibleMissingBooks,
+          fetchFn: deps.fetchFn,
+          signal: c.req.raw.signal,
+          nowIso,
+        });
       }
     }
 
@@ -1362,6 +1296,29 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         })
         .where(eq(series.id, s.id))
         .run();
+
+      if (s.tracked) {
+        const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
+        if (hardcoverToken) {
+          await syncHardcoverTrackedBooksForSeries({
+            db: deps.db,
+            seriesName: s.name,
+            authorHint: primaryAuthor,
+            libraryId: s.trackedLibraryId ?? null,
+            region,
+            hardcoverToken,
+            ownedBooks: rows.map((r) => ({
+              asin: r.book.asin,
+              sequence: r.sequence,
+              title: r.book.title,
+            })),
+            audibleMissingBooks: missing,
+            fetchFn: deps.fetchFn,
+            signal: c.req.raw.signal,
+            nowIso: now,
+          });
+        }
+      }
     }
 
     return c.json(
@@ -1417,9 +1374,11 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       return c.json({ error: 'No series to check' }, 400);
     }
 
+    const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
     const job = deps.batchJobs.startBatchCheckSeriesAudible(targetIds, {
       region,
       onlyUnchecked,
+      hardcoverToken,
     });
     return c.json(job, 202);
   });

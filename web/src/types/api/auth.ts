@@ -67,8 +67,8 @@ export interface Session {
 }
 
 export interface AuthResponse {
-  accessToken: string;
-  refreshToken: string;
+  accessToken?: string;
+  refreshToken?: string;
   expiresIn: number;
   sessionId: string;
   user: User;
