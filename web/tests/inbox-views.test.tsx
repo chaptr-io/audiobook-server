@@ -243,5 +243,12 @@ describe('InboxSeriesGroup', () => {
       ['b1', true],
       ['b2', true],
     ]);
+
+    // Clicking the series checkbox itself toggles selection once (does not double-toggle via header onClick)
+    fireEvent.click(getByLabelText('Select all books in series Mistborn'));
+    expect(allItems.map((it) => [it.id, it.selected])).toEqual([
+      ['b1', false],
+      ['b2', false],
+    ]);
   });
 });

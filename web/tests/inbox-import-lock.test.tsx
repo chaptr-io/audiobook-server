@@ -1,0 +1,408 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { PlayerProvider } from '../src/context/PlayerContext';
+import { InboxPage } from '../src/pages/InboxPage';
+import type {
+  BatchJob,
+  InboxConfigResponse,
+  InboxStagedItem,
+  LibrarySummary,
+} from '../src/types/api';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
+
+const LIBRARIES: LibrarySummary[] = [
+  {
+    id: 'lib-1',
+    name: 'Fantasy',
+    mediaType: 'audiobook',
+    folders: [{ id: 'folder-1', fullPath: '/audiobooks/fantasy' }],
+  } as LibrarySummary,
+  {
+    id: 'lib-2',
+    name: 'Sci-Fi',
+    mediaType: 'audiobook',
+    folders: [{ id: 'folder-2', fullPath: '/audiobooks/scifi' }],
+  } as LibrarySummary,
+];
+
+const INBOX_CONFIG: InboxConfigResponse = {
+  inboxPath: '/inbox',
+  valid: true,
+  error: null,
+  defaultLibraryId: 'lib-1',
+  audibleRegion: 'us',
+  autoQuickMatch: true,
+  excludeTranslators: true,
+  writeSidecar: true,
+  analyzeLoudness: true,
+  routingRules: [],
+};
+
+function makeStagedItem(
+  id: string,
+  title: string,
+  overrides: Partial<InboxStagedItem> = {}
+): InboxStagedItem {
+  return {
+    id,
+    selected: true,
+    status: 'ready',
+    conflictReason: null,
+    duplicate: null,
+    warnings: [],
+    sourceKind: 'file',
+    sourceRelativePath: `${title}.m4b`,
+    title,
+    authors: ['Brandon Sanderson'],
+    narrators: ['Michael Kramer'],
+    series: null,
+    seriesIndex: null,
+    subtitle: null,
+    description: null,
+    publisher: null,
+    publishedYear: null,
+    language: null,
+    isbn: null,
+    asin: null,
+    genres: [],
+    tags: [],
+    coverUrl: null,
+    hasLocalCover: false,
+    matchStatus: 'matched',
+    matchConfidence: 95,
+    matchedSource: 'audible:us',
+    targetLibraryId: 'lib-1',
+    targetFolderId: 'folder-1',
+    targetRelativePath: `Brandon Sanderson/${title}`,
+    suggestionMatchType: 'default',
+    suggestionReason: 'Default library',
+    trackCount: 1,
+    durationSec: 3600,
+    sizeBytes: 1024 * 1024,
+    tracks: [
+      {
+        filename: `${title}.m4b`,
+        sourceRelativePath: `${title}.m4b`,
+        targetFilename: `${title}.m4b`,
+        title,
+        discNumber: null,
+        trackNumber: 1,
+        durationSec: 3600,
+        sizeBytes: 1024 * 1024,
+      },
+    ],
+    ...overrides,
+  } as InboxStagedItem;
+}
+
+function makeBatchJob(
+  kind: 'import' | 'inbox_delete',
+  jobId: string,
+  status: BatchJob['status'],
+  overrides: Partial<BatchJob> = {}
+): BatchJob {
+  return {
+    jobId,
+    kind,
+    status,
+    totalBooks: 2,
+    completedBooks: status === 'completed' ? 2 : 1,
+    succeededCount: status === 'completed' ? 2 : 1,
+    skippedCount: 0,
+    failedCount: 0,
+    percent: status === 'completed' ? 100 : 50,
+    currentBookId: status === 'running' ? 'item-1' : null,
+    currentBookTitle: status === 'running' ? 'The Way of Kings' : null,
+    stage: null,
+    error: null,
+    startedAt: '2026-01-01T00:00:00.000Z',
+    finishedAt: status === 'running' ? null : '2026-01-01T00:00:10.000Z',
+    results: [],
+    ...overrides,
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('InboxPage import & delete lockdown', () => {
+  let dom: DomTestEnvironment;
+  const origFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    dom = setupDomEnvironment();
+  });
+
+  afterEach(async () => {
+    globalThis.fetch = origFetch;
+    await act(async () => {
+      cleanup();
+    });
+    dom.cleanup();
+  });
+
+  it('locks all mutating inbox controls during an active import job and unlocks when finished', async () => {
+    const seriesBook1 = makeStagedItem('item-1', 'The Way of Kings', {
+      series: 'Stormlight Archive',
+      seriesIndex: '1',
+    });
+    const seriesBook2 = makeStagedItem('item-2', 'Words of Radiance', {
+      series: 'Stormlight Archive',
+      seriesIndex: '2',
+    });
+    const standaloneBook = makeStagedItem('item-3', 'Warbreaker');
+
+    let previewCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.includes('/api/inbox/config')) return jsonResponse(INBOX_CONFIG);
+      if (url.includes('/api/inbox/history')) return jsonResponse({ items: [] });
+      if (url.includes('/api/inbox/scan/result')) {
+        return jsonResponse({
+          scannedAt: '2026-01-01T00:00:00.000Z',
+          inboxPath: '/inbox',
+          items: [seriesBook1, seriesBook2, standaloneBook],
+        });
+      }
+      if (url.includes('/api/inbox/preview') && method === 'POST') {
+        previewCalls += 1;
+        return jsonResponse({ items: [seriesBook1, seriesBook2, standaloneBook] });
+      }
+      return jsonResponse({});
+    }) as unknown as typeof fetch;
+
+    const noopUpload = () => {};
+
+    const {
+      findByText,
+      getByRole,
+      getAllByRole,
+      getByLabelText,
+      queryByText,
+      container,
+      rerender,
+    } = render(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[]} onStartUpload={noopUpload} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    await findByText('The Way of Kings');
+    await findByText('Warbreaker');
+
+    // Open Configure panel before import starts — it should auto-close once import begins
+    fireEvent.click(getByRole('button', { name: /Configure inbox/i }));
+    await findByText('Inbox Configuration');
+
+    // Start an active import job
+    const runningImport = makeBatchJob('import', 'import-lock-1', 'running');
+    rerender(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[runningImport]} onStartUpload={noopUpload} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    // Banner is shown with progress and lock notice
+    await findByText(/Importing books…/i);
+    expect(queryByText(/Controls are locked until this finishes\./i)).toBeTruthy();
+
+    // Configure panel closed automatically
+    expect(queryByText('Inbox Configuration')).toBeNull();
+
+    // Header buttons are all disabled
+    expect((getByRole('button', { name: /Configure inbox/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((getByRole('button', { name: /Upload books/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((getByRole('button', { name: /Scan inbox/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((getByRole('button', { name: /Import Selected/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+
+    // Bulk toolbar controls are disabled
+    expect((getByRole('button', { name: /Deselect All/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect(
+      (getByRole('button', { name: /Set library for selected items/i }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    for (const delBtn of getAllByRole('button', { name: /Delete Selected/i })) {
+      expect((delBtn as HTMLButtonElement).disabled).toBe(true);
+    }
+
+    // Series group controls are disabled
+    expect(
+      (getByLabelText(/Select all books in series Stormlight Archive/i) as HTMLInputElement)
+        .disabled
+    ).toBe(true);
+    expect((getByRole('button', { name: /Edit series/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect(
+      (
+        getByRole('button', {
+          name: /Target library for series Stormlight Archive/i,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+
+    // Card controls are disabled
+    const cardCheckbox = getByLabelText('Select Warbreaker') as HTMLInputElement;
+    expect(cardCheckbox.disabled).toBe(true);
+    expect(
+      (getByRole('button', { name: /Play preview of Warbreaker/i }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(
+      (getByRole('button', { name: /Delete Warbreaker from inbox/i }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    for (const matchBtn of getAllByRole('button', { name: /Match/i })) {
+      expect((matchBtn as HTMLButtonElement).disabled).toBe(true);
+    }
+
+    // Clicking a card while locked does not toggle selection or call preview
+    const cardEl = container.querySelector('#inbox-item-item-3') as HTMLElement;
+    fireEvent.click(cardEl);
+    expect(cardCheckbox.checked).toBe(true);
+    expect(previewCalls).toBe(0);
+
+    // Read-only inspection remains usable: expanding Edit metadata shows disabled inputs,
+    // and expanding Files & paths still toggles open
+    const warbreakerEditBtn = cardEl.querySelector('button[aria-controls^="inbox-metadata-panel"]');
+    expect(warbreakerEditBtn).toBeTruthy();
+    fireEvent.click(warbreakerEditBtn!);
+    const titleInput = container.querySelector('#inbox-title-item-3') as HTMLInputElement;
+    expect(titleInput).toBeTruthy();
+    expect(titleInput.disabled).toBe(true);
+
+    const warbreakerFilesBtn = cardEl.querySelector('button[aria-controls^="inbox-files-panel"]');
+    expect(warbreakerFilesBtn).toBeTruthy();
+    fireEvent.click(warbreakerFilesBtn!);
+    expect(warbreakerFilesBtn!.getAttribute('aria-expanded')).toBe('true');
+
+    // Finish the import job (importing item-1 only so item-2 and item-3 remain)
+    const completedImport = makeBatchJob('import', 'import-lock-1', 'completed', {
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 1,
+      results: [{ bookId: 'item-1', title: 'The Way of Kings', status: 'succeeded' }],
+    });
+    rerender(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage
+            libraries={LIBRARIES}
+            batchJobs={[completedImport]}
+            onStartUpload={noopUpload}
+          />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(queryByText(/Importing books…/i)).toBeNull();
+    });
+
+    // Controls unlock for remaining items
+    expect((getByRole('button', { name: /Configure inbox/i }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+    expect((getByRole('button', { name: /Upload books/i }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+    expect((getByLabelText('Select Warbreaker') as HTMLInputElement).disabled).toBe(false);
+    expect((container.querySelector('#inbox-title-item-3') as HTMLInputElement).disabled).toBe(
+      false
+    );
+  });
+
+  it('locks controls with a deleting status banner during an active inbox_delete job', async () => {
+    const book = makeStagedItem('item-del-1', 'Mistborn');
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/inbox/config')) return jsonResponse(INBOX_CONFIG);
+      if (url.includes('/api/inbox/history')) return jsonResponse({ items: [] });
+      if (url.includes('/api/inbox/scan/result')) {
+        return jsonResponse({
+          scannedAt: '2026-01-01T00:00:00.000Z',
+          inboxPath: '/inbox',
+          items: [book],
+        });
+      }
+      return jsonResponse({});
+    }) as unknown as typeof fetch;
+
+    const runningDelete = makeBatchJob('inbox_delete', 'delete-lock-1', 'running', {
+      totalBooks: 1,
+      completedBooks: 0,
+      succeededCount: 0,
+      currentBookTitle: 'Mistborn',
+    });
+
+    const { findByText, getByRole, getByLabelText, queryByText, rerender } = render(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[]} onStartUpload={() => {}} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    await findByText('Mistborn');
+
+    rerender(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[runningDelete]} onStartUpload={() => {}} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    await findByText(/Deleting from inbox…/i);
+    expect(queryByText(/Controls are locked until this finishes\./i)).toBeTruthy();
+    expect((getByRole('button', { name: /Configure inbox/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((getByRole('button', { name: /Upload books/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((getByRole('button', { name: /Scan inbox/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((getByLabelText('Select Mistborn') as HTMLInputElement).disabled).toBe(true);
+
+    // Complete delete with 0 succeeded so Mistborn stays visible and unlocks
+    const completedDelete = makeBatchJob('inbox_delete', 'delete-lock-1', 'completed', {
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 0,
+      results: [],
+    });
+    rerender(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[completedDelete]} onStartUpload={() => {}} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(queryByText(/Deleting from inbox…/i)).toBeNull();
+    });
+    expect((getByRole('button', { name: /Configure inbox/i }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+    expect((getByLabelText('Select Mistborn') as HTMLInputElement).disabled).toBe(false);
+  });
+});

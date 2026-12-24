@@ -2,11 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import {
   applyFolderToItems,
   applyLibraryToItems,
+  filterInboxStagedItems,
   getDefaultInboxCardExpansion,
   getInboxItemPage,
   getInboxSelectionState,
   groupInboxItemsBySeries,
   paginateInboxItems,
+  shouldIgnoreInboxCardClick,
   summarizeSeriesLibraryState,
 } from '../src/lib/inbox-helpers';
 import type { InboxStagedItem } from '../src/types/api';
@@ -273,5 +275,132 @@ describe('series-aware inbox pagination', () => {
       [4, 6, 3],
       [7, 7, 1],
     ]);
+  });
+});
+
+describe('shouldIgnoreInboxCardClick', () => {
+  test('allows clicks on non-interactive elements and text nodes inside them, but ignores interactive controls and text selections', () => {
+    const makeEl = (isInteractive: boolean) => ({
+      closest: (selector: string) => (isInteractive && selector.includes('button') ? {} : null),
+    });
+
+    expect(shouldIgnoreInboxCardClick(makeEl(false) as unknown as EventTarget)).toBe(false);
+    expect(shouldIgnoreInboxCardClick(makeEl(true) as unknown as EventTarget)).toBe(true);
+    expect(
+      shouldIgnoreInboxCardClick({ parentElement: makeEl(false) } as unknown as EventTarget)
+    ).toBe(false);
+    expect(
+      shouldIgnoreInboxCardClick({ parentElement: makeEl(true) } as unknown as EventTarget)
+    ).toBe(true);
+    expect(shouldIgnoreInboxCardClick(null)).toBe(true);
+
+    const origWindow = globalThis.window;
+    try {
+      (globalThis as { window?: unknown }).window = {
+        getSelection: () => ({
+          isCollapsed: false,
+          toString: () => 'selected text',
+        }),
+      };
+      expect(shouldIgnoreInboxCardClick(makeEl(false) as unknown as EventTarget)).toBe(true);
+
+      (globalThis as { window?: unknown }).window = {
+        getSelection: () => ({
+          isCollapsed: true,
+          toString: () => '',
+        }),
+      };
+      expect(shouldIgnoreInboxCardClick(makeEl(false) as unknown as EventTarget)).toBe(false);
+    } finally {
+      (globalThis as { window?: unknown }).window = origWindow;
+    }
+  });
+});
+
+describe('filterInboxStagedItems', () => {
+  const libraryNames = new Map([
+    ['lib-1', 'Fantasy'],
+    ['lib-2', 'Sci-Fi'],
+  ]);
+
+  const items = [
+    makeStagedItem({
+      id: '1',
+      title: 'The Final Empire',
+      subtitle: 'Mistborn Book 1',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Michael Kramer'],
+      series: 'Mistborn',
+      seriesIndex: '1',
+      publisher: 'Macmillan Audio',
+      genres: ['Epic Fantasy'],
+      tags: ['Cosmere'],
+      asin: 'B002V0QCYU',
+      isbn: '9781427204387',
+      sourceRelativePath: 'sanderson/mistborn-01.m4b',
+      targetRelativePath: 'Brandon Sanderson/Mistborn/01 - The Final Empire',
+      targetLibraryId: 'lib-1',
+      tracks: [
+        {
+          index: 0,
+          filename: 'mistborn-01-part1.m4b',
+          sourceRelativePath: 'sanderson/mistborn-01-part1.m4b',
+          durationSec: 3600,
+          sizeBytes: 1024,
+        },
+      ],
+    }),
+    makeStagedItem({
+      id: '2',
+      title: 'Project Hail Mary',
+      subtitle: null,
+      authors: ['Andy Weir'],
+      narrators: ['Ray Porter'],
+      series: null,
+      seriesIndex: null,
+      publisher: 'Audible Studios',
+      genres: ['Science Fiction'],
+      tags: ['Space'],
+      asin: 'B08G9PRS1K',
+      isbn: null,
+      sourceRelativePath: 'weir/hail-mary.m4b',
+      targetRelativePath: 'Andy Weir/Project Hail Mary',
+      targetLibraryId: 'lib-2',
+      tracks: [],
+    }),
+  ];
+
+  test('returns all items when query is empty or whitespace', () => {
+    expect(filterInboxStagedItems(items, '', libraryNames).map((it) => it.id)).toEqual(['1', '2']);
+    expect(filterInboxStagedItems(items, '   ', libraryNames).map((it) => it.id)).toEqual([
+      '1',
+      '2',
+    ]);
+  });
+
+  test('matches case-insensitively across metadata, identifiers, paths, tracks, and library names', () => {
+    expect(filterInboxStagedItems(items, 'hail mary', libraryNames).map((it) => it.id)).toEqual([
+      '2',
+    ]);
+    expect(filterInboxStagedItems(items, 'RAY PORTER', libraryNames).map((it) => it.id)).toEqual([
+      '2',
+    ]);
+    expect(filterInboxStagedItems(items, 'cosmere', libraryNames).map((it) => it.id)).toEqual([
+      '1',
+    ]);
+    expect(filterInboxStagedItems(items, 'b002v0qcyu', libraryNames).map((it) => it.id)).toEqual([
+      '1',
+    ]);
+    expect(filterInboxStagedItems(items, 'part1.m4b', libraryNames).map((it) => it.id)).toEqual([
+      '1',
+    ]);
+    expect(filterInboxStagedItems(items, 'sci-fi', libraryNames).map((it) => it.id)).toEqual(['2']);
+  });
+
+  test('requires all whitespace-separated tokens to match', () => {
+    expect(
+      filterInboxStagedItems(items, 'sanderson kramer', libraryNames).map((it) => it.id)
+    ).toEqual(['1']);
+    expect(filterInboxStagedItems(items, 'sanderson porter', libraryNames)).toEqual([]);
   });
 });

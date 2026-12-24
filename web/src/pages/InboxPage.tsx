@@ -6,6 +6,7 @@ import {
   Inbox,
   Loader2,
   RefreshCw,
+  Search,
   Settings,
   Trash2,
   Upload,
@@ -31,6 +32,7 @@ import { InboxSeriesGroup } from '../components/inbox/InboxSeriesGroup';
 import { renderInboxStagedItemCard } from '../components/inbox/InboxViewPrimitives';
 import type { InboxItemSharedProps } from '../components/inbox/inbox-view-types';
 import { useInboxAudioPreview } from '../components/inbox/useInboxAudioPreview';
+import { ClearableInput } from '../components/ui/ClearableInput';
 import { CoverLightbox } from '../components/ui/CoverLightbox';
 import { PaginationBar } from '../components/ui/PaginationBar';
 import { Select } from '../components/ui/Select';
@@ -41,6 +43,7 @@ import { useAppRefresh } from '../lib/app-refresh';
 import { writeStoredAudibleRegion } from '../lib/external-links';
 import {
   assignInboxLibraryToItems,
+  filterInboxStagedItems,
   findSameSeriesItemIds,
   getInboxItemPage,
   groupInboxItemsBySeries,
@@ -212,9 +215,15 @@ export function InboxPage({
     },
   });
 
-  // Pagination state
+  // Search & pagination state
+  const [searchQuery, setSearchQuery] = useState('');
   const [pageSize, setPageSizeState] = useState<InboxPageSize>(readStoredInboxPageSize);
   const [currentPage, setCurrentPage] = useState(1);
+
+  const handleSearchChange = (nextQuery: string) => {
+    setSearchQuery(nextQuery);
+    setCurrentPage(1);
+  };
 
   const handlePageSizeChange = (nextSize: InboxPageSize) => {
     setPageSizeState(nextSize);
@@ -226,7 +235,20 @@ export function InboxPage({
     }
   };
 
-  const pages = useMemo(() => paginateInboxItems(items, pageSize), [items, pageSize]);
+  const libraryNameById = useMemo(
+    () => new Map(libraries.map((lib) => [lib.id, lib.name])),
+    [libraries]
+  );
+  const trimmedSearchQuery = searchQuery.trim();
+  const filteredItems = useMemo(
+    () => filterInboxStagedItems(items, searchQuery, libraryNameById),
+    [items, searchQuery, libraryNameById]
+  );
+
+  const pages = useMemo(
+    () => paginateInboxItems(filteredItems, pageSize),
+    [filteredItems, pageSize]
+  );
   const totalPages = Math.max(1, pages.length);
   const clampedPage = Math.max(1, Math.min(currentPage, totalPages));
   const currentPageSlice = pages[clampedPage - 1];
@@ -241,20 +263,28 @@ export function InboxPage({
 
   const handleJumpToItem = useCallback(
     (targetItemId: string) => {
-      const targetPage = getInboxItemPage(items, targetItemId, pageSize);
-      if (targetPage === null) return;
-      if (targetPage !== clampedPage) {
-        setCurrentPage(targetPage);
-        setPendingJumpItemId(targetItemId);
+      const filteredPage = getInboxItemPage(filteredItems, targetItemId, pageSize);
+      if (filteredPage !== null) {
+        if (filteredPage !== clampedPage) {
+          setCurrentPage(filteredPage);
+          setPendingJumpItemId(targetItemId);
+          return;
+        }
+        const el = document.getElementById(`inbox-item-${targetItemId}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        highlightItem(targetItemId);
         return;
       }
-      const el = document.getElementById(`inbox-item-${targetItemId}`);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      highlightItem(targetItemId);
+
+      const unfilteredPage = getInboxItemPage(items, targetItemId, pageSize);
+      if (unfilteredPage === null) return;
+      setSearchQuery('');
+      setCurrentPage(unfilteredPage);
+      setPendingJumpItemId(targetItemId);
     },
-    [items, pageSize, clampedPage, highlightItem]
+    [filteredItems, items, pageSize, clampedPage, highlightItem]
   );
 
   useEffect(() => {
@@ -331,6 +361,12 @@ export function InboxPage({
     [batchJobs]
   );
 
+  const activeDeleteJob = useMemo(
+    () =>
+      batchJobs.find((job) => job.kind === 'inbox_delete' && isBatchJobRunning(job.status)) ?? null,
+    [batchJobs]
+  );
+
   const activeScanJob = useMemo(
     () =>
       batchJobs.find((job) => job.kind === 'inbox_scan' && isBatchJobRunning(job.status)) ?? null,
@@ -338,6 +374,9 @@ export function InboxPage({
   );
 
   const isScanning = scanning || activeScanJob !== null;
+  const isImporting = importing || activeImportJob !== null;
+  const isDeletingJob = deleting || activeDeleteJob !== null;
+  const isInboxLocked = isImporting || isDeletingJob;
 
   useEffect(() => {
     cachedInboxViewState = { items, scannedAt, config };
@@ -385,7 +424,7 @@ export function InboxPage({
   // Recover the latest fresh inbox scan result or auto-scan when audiobooks are waiting
   useEffect(() => {
     if (recoveredInitialScanRef.current || loadingConfig || !config?.valid) return;
-    if (activeScanJob || activeImportJob) return;
+    if (activeScanJob || activeImportJob || activeDeleteJob) return;
     recoveredInitialScanRef.current = true;
     void (async () => {
       const pendingScanPromise = initialScanResultPromiseRef.current;
@@ -441,6 +480,7 @@ export function InboxPage({
       }
     })();
   }, [
+    activeDeleteJob,
     activeImportJob,
     activeScanJob,
     config?.audibleRegion,
@@ -467,6 +507,29 @@ export function InboxPage({
     setPreviewing(false);
   }, [clearPreviewIndicatorTimer]);
 
+  // Close mutating panels/modals, stop audio preview, and cancel pending previews while locked
+  useEffect(() => {
+    if (!isInboxLocked) return;
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    pendingPreviewItemsRef.current = null;
+    cancelInFlightPreview();
+    if (previewItemId) {
+      stopItemPreview();
+    }
+    setSettingsOpen(false);
+    setUploadModalOpen(false);
+    setScanConfirmOpen(false);
+    setBrowsing(false);
+    setMatchingItem(null);
+    if (!deleting) {
+      setDeleteTargets(null);
+      setDeleteError(null);
+    }
+  }, [cancelInFlightPreview, deleting, isInboxLocked, previewItemId, stopItemPreview]);
+
   const clearItemsForScan = useCallback(
     (snapshotCurrent: boolean) => {
       if (
@@ -489,6 +552,7 @@ export function InboxPage({
       setItems([]);
       setScannedAt(null);
       setExpandedTracksById(new Set());
+      setSearchQuery('');
       setCurrentPage(1);
       setScanError(null);
     },
@@ -711,7 +775,7 @@ export function InboxPage({
   };
 
   const openScanConfirmModal = () => {
-    if (isScanning || !config?.valid || Boolean(activeImportJob)) return;
+    if (isScanning || !config?.valid || isInboxLocked) return;
     setScanConfirmOpen(true);
   };
 
@@ -797,6 +861,7 @@ export function InboxPage({
 
   const updateItemsAndPreview = useCallback(
     (updater: (prevItems: InboxStagedItem[]) => InboxStagedItem[], debounceMs = 0) => {
+      if (isInboxLocked) return;
       cancelInFlightPreview();
       setItems((prev) => {
         const next = updater(prev);
@@ -818,7 +883,7 @@ export function InboxPage({
         return next;
       });
     },
-    [cancelInFlightPreview, runPreview]
+    [cancelInFlightPreview, isInboxLocked, runPreview]
   );
 
   const updateItemAndPreview = useCallback(
@@ -839,12 +904,12 @@ export function InboxPage({
   const allPageSelected = pagedItems.length > 0 && pagedItems.every((it) => it.selected);
 
   const handleToggleAll = () => {
-    if (pagedItems.length === 0) return;
+    if (isInboxLocked || pagedItems.length === 0) return;
     updateItemsAndPreview((prev) => toggleInboxItemsSelection(prev, pagedItems), 250);
   };
 
   const handleBulkAssignLibrary = (libId: string) => {
-    if (!libId || selectedItems.length === 0) return;
+    if (isInboxLocked || !libId || selectedItems.length === 0) return;
     const lib = libraryById.get(libId);
     const defaultFolderId = lib?.folders[0]?.id ?? '';
     const selectedIds = new Set(selectedItems.map((it) => it.id));
@@ -854,7 +919,7 @@ export function InboxPage({
   };
 
   const handleImportSelected = async () => {
-    if (selectedReadyItems.length === 0 || activeImportJob) return;
+    if (selectedReadyItems.length === 0 || isInboxLocked) return;
     if (previewTimerRef.current !== null) {
       window.clearTimeout(previewTimerRef.current);
       previewTimerRef.current = null;
@@ -882,6 +947,7 @@ export function InboxPage({
   };
 
   const openAudibleSearchModal = (item: InboxStagedItem) => {
+    if (isInboxLocked) return;
     setMatchingItem(item);
     setMatchProvider('auto');
     setMatchQueryTitle(item.title);
@@ -993,7 +1059,7 @@ export function InboxPage({
   );
 
   const openDeleteModal = (targets: InboxStagedItem[]) => {
-    if (targets.length === 0) return;
+    if (isInboxLocked || targets.length === 0) return;
     setDeleteError(null);
     setDeleteTargets(targets);
   };
@@ -1029,9 +1095,10 @@ export function InboxPage({
 
   const handleToggleItemPreviewStable = useCallback(
     (target: InboxStagedItem) => {
+      if (isInboxLocked) return;
       void handleToggleItemPreview(target);
     },
-    [handleToggleItemPreview]
+    [handleToggleItemPreview, isInboxLocked]
   );
 
   const handleOpenDeleteSingle = useCallback(
@@ -1068,10 +1135,13 @@ export function InboxPage({
           <>
             <button
               type="button"
-              onClick={() => setSettingsOpen((prev) => !prev)}
+              onClick={() => {
+                if (!isInboxLocked) setSettingsOpen((prev) => !prev);
+              }}
+              disabled={isInboxLocked}
               aria-label="Configure inbox"
               title="Configure"
-              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border text-xs font-medium transition sm:w-auto sm:gap-1.5 sm:px-3 ${
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3 ${
                 settingsOpen
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                   : 'border-stone-700 bg-stone-900 text-stone-200 hover:bg-stone-800'
@@ -1085,7 +1155,7 @@ export function InboxPage({
               <button
                 type="button"
                 onClick={() => setUploadModalOpen(true)}
-                disabled={!config?.valid || isUploading}
+                disabled={!config?.valid || isUploading || isInboxLocked}
                 aria-label={isUploading ? 'Uploading books' : 'Upload books'}
                 title={isUploading ? 'Uploading…' : 'Upload Books'}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-700 bg-stone-900 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
@@ -1104,7 +1174,7 @@ export function InboxPage({
             <button
               type="button"
               onClick={openScanConfirmModal}
-              disabled={isScanning || !config?.valid || Boolean(activeImportJob)}
+              disabled={isScanning || !config?.valid || isInboxLocked}
               aria-label={isScanning ? 'Scanning inbox' : 'Scan inbox'}
               title={isScanning ? 'Scanning…' : 'Scan Inbox'}
               className={`inline-flex h-9 items-center justify-center rounded-xl bg-amber-500 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3 ${
@@ -1126,17 +1196,12 @@ export function InboxPage({
               <button
                 type="button"
                 onClick={() => void handleImportSelected()}
-                disabled={
-                  selectedReadyItems.length === 0 ||
-                  importing ||
-                  isScanning ||
-                  Boolean(activeImportJob)
-                }
+                disabled={selectedReadyItems.length === 0 || isScanning || isInboxLocked}
                 aria-label={`Import Selected (${selectedReadyItems.length})`}
                 title={`Import Selected (${selectedReadyItems.length})`}
                 className="theme-accent-2-solid inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3 md:gap-2 md:px-3.5"
               >
-                {importing ? (
+                {isImporting ? (
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                 ) : (
                   <FolderInput className="h-3.5 w-3.5 shrink-0" />
@@ -1213,6 +1278,34 @@ export function InboxPage({
         </div>
       )}
 
+      {isInboxLocked && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
+        >
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
+          <div className="min-w-0 flex-1 truncate">
+            <span className="font-semibold text-amber-100">
+              {isImporting ? 'Importing books…' : 'Deleting from inbox…'}
+            </span>{' '}
+            {(() => {
+              const job = isImporting ? activeImportJob : activeDeleteJob;
+              if (job && job.totalBooks > 0) {
+                return (
+                  <span>
+                    ({job.completedBooks}/{job.totalBooks})
+                    {job.currentBookTitle ? ` — ${job.currentBookTitle}` : ''} · Controls are locked
+                    until this finishes.
+                  </span>
+                );
+              }
+              return <span>Controls are locked until this finishes.</span>;
+            })()}
+          </div>
+        </div>
+      )}
+
       {isScanning && items.length > 0 && (
         <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
           <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
@@ -1267,7 +1360,7 @@ export function InboxPage({
               <button
                 type="button"
                 onClick={openScanConfirmModal}
-                disabled={Boolean(activeImportJob)}
+                disabled={isInboxLocked}
                 className="mt-4 inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <RefreshCw className="h-4 w-4" />
@@ -1290,98 +1383,145 @@ export function InboxPage({
         </div>
       )}
 
-      {/* Bulk Actions & View Mode Toolbar */}
+      {/* Bulk Actions & Search Toolbar */}
       {items.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-2.5 sm:p-3 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
-          <div className="flex items-center justify-between gap-2 md:justify-start md:gap-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={handleToggleAll}
-                disabled={pagedItems.length === 0}
-                title={
-                  totalPages > 1
-                    ? `${allPageSelected ? 'Deselect' : 'Select'} all ${pagedItems.length} books on this page`
-                    : undefined
-                }
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 md:gap-2 md:px-3"
-              >
-                <Check className="h-3.5 w-3.5 text-amber-400" />
-                {totalPages > 1
-                  ? allPageSelected
-                    ? 'Deselect Page'
-                    : 'Select Page'
-                  : allPageSelected
-                    ? 'Deselect All'
-                    : 'Select All'}
-              </button>
-
-              <span className="min-w-0 truncate text-xs text-stone-400 tabular-nums">
-                {selectedItems.length} selected
-                {selectedItems.length > 0 && selectedReadyItems.length !== selectedItems.length && (
-                  <>
-                    {' · '}
-                    <span className="text-emerald-400">{selectedReadyItems.length} ready</span>
-                  </>
-                )}
-                {previewing && <span className="ml-1.5 text-amber-400">Updating…</span>}
+        <div className="space-y-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-2.5 sm:p-3">
+          <div className="flex items-center gap-2">
+            <ClearableInput
+              id="inbox-search"
+              name="inboxSearch"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              onClear={() => handleSearchChange('')}
+              placeholder="Search title, author, narrator, series, path…"
+              aria-label="Search inbox audiobooks"
+              clearLabel="Clear search"
+              clearSize="sm"
+              wrapperClassName="min-w-0 flex-1"
+              leftAdornment={
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+              }
+              className="min-h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 py-2 pl-8 text-xs leading-4 text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
+            />
+            {trimmedSearchQuery && (
+              <span className="shrink-0 text-xs text-stone-400 tabular-nums">
+                {filteredItems.length} of {items.length}
               </span>
-            </div>
-
-            {selectedItems.length > 0 && (
-              <button
-                type="button"
-                onClick={() => openDeleteModal(selectedItems)}
-                disabled={deleting || importing || isScanning || Boolean(activeImportJob)}
-                aria-label={`Delete Selected (${selectedItems.length})`}
-                title={`Delete Selected (${selectedItems.length})`}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:hidden"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
-            {selectedItems.length > 0 && libraries.length > 1 && (
-              <Select
-                id="inbox-bulk-library"
-                value=""
-                placeholder="Assign library…"
-                onChange={handleBulkAssignLibrary}
-                ariaLabel="Set library for selected items"
-                variant="surface"
-                className="min-w-0 flex-1 md:flex-initial"
-                triggerClassName="h-8 rounded-xl border-stone-700 md:px-3"
-                options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
-              />
-            )}
+          <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
+            <div className="flex items-center justify-between gap-2 md:justify-start md:gap-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleAll}
+                  disabled={pagedItems.length === 0 || isInboxLocked}
+                  title={
+                    totalPages > 1
+                      ? `${allPageSelected ? 'Deselect' : 'Select'} all ${pagedItems.length} books on this page`
+                      : undefined
+                  }
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 md:gap-2 md:px-3"
+                >
+                  <Check className="h-3.5 w-3.5 text-amber-400" />
+                  {totalPages > 1
+                    ? allPageSelected
+                      ? 'Deselect Page'
+                      : 'Select Page'
+                    : allPageSelected
+                      ? 'Deselect All'
+                      : 'Select All'}
+                </button>
 
-            {selectedItems.length > 0 && (
-              <button
-                type="button"
-                onClick={() => openDeleteModal(selectedItems)}
-                disabled={deleting || importing || isScanning || Boolean(activeImportJob)}
-                className="hidden h-8 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:inline-flex"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete Selected ({selectedItems.length})
-              </button>
-            )}
+                <span className="min-w-0 truncate text-xs text-stone-400 tabular-nums">
+                  {selectedItems.length} selected
+                  {selectedItems.length > 0 &&
+                    selectedReadyItems.length !== selectedItems.length && (
+                      <>
+                        {' · '}
+                        <span className="text-emerald-400">{selectedReadyItems.length} ready</span>
+                      </>
+                    )}
+                  {previewing && <span className="ml-1.5 text-amber-400">Updating…</span>}
+                </span>
+              </div>
+
+              {selectedItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openDeleteModal(selectedItems)}
+                  disabled={isScanning || isInboxLocked}
+                  aria-label={`Delete Selected (${selectedItems.length})`}
+                  title={`Delete Selected (${selectedItems.length})`}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:hidden"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
+              {selectedItems.length > 0 && libraries.length > 1 && (
+                <Select
+                  id="inbox-bulk-library"
+                  value=""
+                  placeholder="Assign library…"
+                  disabled={isInboxLocked}
+                  onChange={handleBulkAssignLibrary}
+                  ariaLabel="Set library for selected items"
+                  variant="surface"
+                  className="min-w-0 flex-1 md:flex-initial"
+                  triggerClassName="h-8 rounded-xl border-stone-700 md:px-3"
+                  options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
+                />
+              )}
+
+              {selectedItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openDeleteModal(selectedItems)}
+                  disabled={isScanning || isInboxLocked}
+                  className="hidden h-8 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:inline-flex"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Selected ({selectedItems.length})
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
 
+      {/* Empty Search Results State */}
+      {items.length > 0 && filteredItems.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/40 px-6 py-10 text-center">
+          <Search className="mx-auto h-8 w-8 text-stone-600" />
+          <h3 className="mt-3 text-sm font-semibold text-stone-200">No matching audiobooks</h3>
+          <p className="mx-auto mt-1 max-w-md text-xs text-stone-400">
+            No staged audiobooks match “{trimmedSearchQuery}”.
+          </p>
+          <button
+            type="button"
+            onClick={() => handleSearchChange('')}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
+          >
+            Clear search
+          </button>
+        </div>
+      )}
+
       {/* Pagination & Page Size Controls */}
-      {items.length > 0 && (
+      {filteredItems.length > 0 && (
         <PaginationBar
           currentPage={clampedPage}
           totalPages={totalPages}
-          totalItems={items.length}
+          totalItems={filteredItems.length}
           pageSize={pageSize}
           rangeStart={pageRangeStart}
           rangeEnd={pageRangeEnd}
-          itemLabel={items.length === 1 ? 'book' : 'books'}
+          itemLabel={filteredItems.length === 1 ? 'book' : 'books'}
           onPageChange={handlePageChange}
           pageSizeControl={
             <Select
@@ -1419,7 +1559,8 @@ export function InboxPage({
             previewLoading,
             previewTimeSec,
             previewError,
-            disableDelete: deleting || importing || isScanning || Boolean(activeImportJob),
+            disableDelete: isScanning || isInboxLocked,
+            locked: isInboxLocked,
             highlightedItemId,
             onJumpToItem: handleJumpToItem,
             onUpdateItemAndPreview: updateItemAndPreview,
@@ -1457,6 +1598,7 @@ export function InboxPage({
                     allItems={items}
                     libraries={libraries}
                     libraryById={libraryById}
+                    locked={isInboxLocked}
                     onUpdateItemsAndPreview={updateItemsAndPreview}
                   >
                     {group.items.map((item) =>
@@ -1469,11 +1611,11 @@ export function InboxPage({
           );
         })()}
 
-      {items.length > 0 && totalPages > 1 && (
+      {filteredItems.length > 0 && totalPages > 1 && (
         <PaginationBar
           currentPage={clampedPage}
           totalPages={totalPages}
-          totalItems={items.length}
+          totalItems={filteredItems.length}
           pageSize={pageSize}
           rangeStart={pageRangeStart}
           rangeEnd={pageRangeEnd}

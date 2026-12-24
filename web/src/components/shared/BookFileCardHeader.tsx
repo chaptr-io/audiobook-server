@@ -7,6 +7,7 @@ export interface BookFileCardHeaderProps {
     id: string;
     name: string;
     checked: boolean;
+    disabled?: boolean;
     ariaLabel: string;
     onChange: (checked: boolean) => void;
   };
@@ -50,9 +51,10 @@ export function BookFileCardHeader({
           name={checkbox.name}
           type="checkbox"
           checked={checkbox.checked}
+          disabled={checkbox.disabled}
           onChange={(e) => checkbox.onChange(e.target.checked)}
           aria-label={checkbox.ariaLabel}
-          className="mt-1 h-4 w-4 shrink-0 rounded border-stone-600 bg-stone-950 text-amber-500 accent-amber-500 focus:ring-amber-500"
+          className="mt-1 h-4 w-4 shrink-0 rounded border-stone-600 bg-stone-950 text-amber-500 accent-amber-500 focus:ring-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
         />
       )}
 

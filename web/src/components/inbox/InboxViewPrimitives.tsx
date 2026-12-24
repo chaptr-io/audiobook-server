@@ -8,12 +8,14 @@ export function InboxTriStateCheckbox({
   id,
   name,
   state,
+  disabled = false,
   ariaLabel,
   onChange,
 }: {
   id: string;
   name: string;
   state: InboxSelectionState;
+  disabled?: boolean;
   ariaLabel: string;
   onChange: () => void;
 }) {
@@ -32,10 +34,11 @@ export function InboxTriStateCheckbox({
       name={name}
       type="checkbox"
       checked={state === 'all'}
+      disabled={disabled}
       onChange={onChange}
       onClick={(e) => e.stopPropagation()}
       aria-label={ariaLabel}
-      className="h-4 w-4 shrink-0 cursor-pointer rounded border-stone-600 bg-stone-950 text-amber-500 accent-amber-500 focus:ring-amber-500"
+      className="h-4 w-4 shrink-0 cursor-pointer rounded border-stone-600 bg-stone-950 text-amber-500 accent-amber-500 focus:ring-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
     />
   );
 }
@@ -67,6 +70,7 @@ export function renderInboxStagedItemCard(
       previewTimeSec={item.id === shared.previewItemId ? shared.previewTimeSec : 0}
       previewError={shared.previewError}
       disableDelete={shared.disableDelete}
+      locked={shared.locked}
       isHighlighted={shared.highlightedItemId === item.id}
       libraryManagedByGroup={options?.libraryManagedByGroup}
       hideSuggestionBadge={options?.hideSuggestionBadge}

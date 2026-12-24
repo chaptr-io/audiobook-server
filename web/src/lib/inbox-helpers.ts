@@ -328,6 +328,63 @@ export function sortInboxStagedItems<
   });
 }
 
+type SearchableInboxItem = Pick<
+  InboxStagedItem,
+  | 'title'
+  | 'subtitle'
+  | 'authors'
+  | 'narrators'
+  | 'series'
+  | 'seriesIndex'
+  | 'publisher'
+  | 'genres'
+  | 'tags'
+  | 'asin'
+  | 'isbn'
+  | 'sourceRelativePath'
+  | 'targetRelativePath'
+  | 'targetLibraryId'
+  | 'tracks'
+>;
+
+export function filterInboxStagedItems<T extends SearchableInboxItem>(
+  items: ReadonlyArray<T>,
+  query: string,
+  libraryNameById?: ReadonlyMap<string, string>
+): T[] {
+  const tokens = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((token) => token.length > 0);
+  if (tokens.length === 0) return [...items];
+
+  return items.filter((item) => {
+    const libraryName = libraryNameById?.get(item.targetLibraryId) ?? '';
+    const haystack = [
+      item.title,
+      item.subtitle ?? '',
+      ...item.authors,
+      ...item.narrators,
+      item.series ?? '',
+      item.seriesIndex ?? '',
+      item.publisher ?? '',
+      ...item.genres,
+      ...item.tags,
+      item.asin ?? '',
+      item.isbn ?? '',
+      item.sourceRelativePath,
+      item.targetRelativePath,
+      libraryName,
+      ...item.tracks.map((tr) => tr.filename),
+    ]
+      .join(' ')
+      .toLowerCase();
+
+    return tokens.every((token) => haystack.includes(token));
+  });
+}
+
 export function getDefaultInboxCardExpansion(
   _item?: Pick<InboxStagedItem, 'matchStatus' | 'status'>
 ): { metadata: boolean; files: boolean } {

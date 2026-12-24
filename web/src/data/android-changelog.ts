@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.6',
+    date: '2026-12-23',
+    title: 'Clean up unused media service imports',
+    changes: [
+      'Remove unused Kotlin imports in AudiobookMediaService and AudiobookMediaServicePersistence',
+    ],
+  },
+  {
     version: '1.16.5',
     date: '2026-12-23',
     title: 'Playback, Multi-Server, and Offline Sync Fixes',

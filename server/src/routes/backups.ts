@@ -54,7 +54,7 @@ function resolveUploadedBackupFilename(raw: string | undefined): string {
   return base || 'upload.tar.gz';
 }
 
-async function streamBodyToFile(
+export async function streamBodyToFile(
   body: ReadableStream<Uint8Array>,
   destPath: string
 ): Promise<number> {

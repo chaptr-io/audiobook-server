@@ -7,6 +7,38 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.57.0',
+    date: '2026-12-23',
+    title: 'Inbox Search',
+    changes: [
+      'Added a search bar to the Inbox page to filter staged audiobooks by title, author, narrator, series, identifiers, file paths, or target library',
+    ],
+  },
+  {
+    version: '1.56.6',
+    date: '2026-12-23',
+    title: 'Fix Inbox Links menu transparency',
+    changes: [
+      'Promoted the External Links dropdown menu to the browser top layer so unselected Inbox card dimming no longer makes the popup transparent or traps it behind adjacent cards.',
+    ],
+  },
+  {
+    version: '1.56.5',
+    date: '2026-12-23',
+    title: 'Wrap long paths in history details',
+    changes: [
+      'Wrapped long file and import paths in expanded History activity detail cards so they no longer truncate on narrow screens.',
+    ],
+  },
+  {
+    version: '1.56.4',
+    date: '2026-12-23',
+    title: 'Lock Inbox Controls During Import & Delete',
+    changes: [
+      'Lock all mutating inbox controls, close open edit/action modals, and stop audio previews while an inbox import or delete job is running, while showing an in-page status banner and keeping read-only inspection usable.',
+    ],
+  },
+  {
     version: '1.56.3',
     date: '2026-12-23',
     title: 'Clickable Inbox series headers',

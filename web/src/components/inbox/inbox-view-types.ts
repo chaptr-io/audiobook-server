@@ -22,6 +22,7 @@ export interface InboxItemSharedProps {
   previewTimeSec: number;
   previewError: { itemId: string; message: string } | null;
   disableDelete: boolean;
+  locked: boolean;
   highlightedItemId: string | null;
   onJumpToItem: (itemId: string) => void;
   onUpdateItemAndPreview: (

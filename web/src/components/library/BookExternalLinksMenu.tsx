@@ -123,6 +123,7 @@ export function ExternalLinksMenu({
     side: 'bottom',
     offset: 6,
     recomputeKey: resetKey,
+    topLayer: true,
   });
 
   // Close popover when switching to a different entity
@@ -236,10 +237,11 @@ export function ExternalLinksMenu({
         <div
           id={menuId}
           ref={panelRef}
+          popover="manual"
           role="menu"
           aria-label={ariaLabel}
           style={popoverStyle}
-          className="absolute z-40 w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
+          className="absolute z-40 m-0 w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
         >
           <div className="py-1.5">
             {links.length > 0 ? (

@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { streamBodyToFile } from '../src/routes/backups';
 import {
   applyPendingRestoreIfPresent,
   type BackupProgressUpdate,
@@ -638,5 +639,48 @@ describe('Admin Backups & Restore API', () => {
     rmSync(join(ctx.config.coversDir, 'book-cover.jpg'), { force: true });
     expect(applyPendingRestoreIfPresent(ctx.config)).toBe(true);
     expect(existsSync(join(ctx.config.coversDir, 'book-cover.jpg'))).toBe(true);
+  });
+
+  test('streamBodyToFile writes bytes cleanly, rejects write-stream errors without hanging, and cleans up partial files on reader errors', async () => {
+    const ctx = makeCtx();
+    mkdirSync(ctx.config.backupsDir, { recursive: true });
+    const okPath = join(ctx.config.backupsDir, 'stream-ok.bin');
+    const payload = Buffer.from('hello-backup-stream-payload');
+    const okStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(payload.subarray(0, 10));
+        controller.enqueue(payload.subarray(10));
+        controller.close();
+      },
+    });
+
+    const bytes = await streamBodyToFile(okStream, okPath);
+    expect(bytes).toBe(payload.byteLength);
+    expect(readFileSync(okPath).equals(payload)).toBe(true);
+
+    // Passing an existing directory triggers an async EISDIR write-stream error;
+    // streamBodyToFile must reject cleanly without hanging or leaking an unhandled error.
+    const dirTarget = join(ctx.config.backupsDir, 'not-a-file-dir');
+    mkdirSync(dirTarget, { recursive: true });
+    const errTargetStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Buffer.from('data'));
+        controller.close();
+      },
+    });
+    await expect(streamBodyToFile(errTargetStream, dirTarget)).rejects.toThrow();
+
+    // A mid-stream reader failure must reject and delete the partial destination file
+    const partialPath = join(ctx.config.backupsDir, 'stream-partial.bin');
+    const failingStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Buffer.from('partial-chunk'));
+        controller.error(new Error('client disconnected'));
+      },
+    });
+    await expect(streamBodyToFile(failingStream, partialPath)).rejects.toThrow(
+      'client disconnected'
+    );
+    expect(existsSync(partialPath)).toBe(false);
   });
 });

@@ -60,6 +60,7 @@ interface InboxStagedItemCardProps {
   previewTimeSec: number;
   previewError: { itemId: string; message: string } | null;
   disableDelete: boolean;
+  locked?: boolean;
   isHighlighted?: boolean;
   libraryManagedByGroup?: boolean;
   hideSuggestionBadge?: boolean;
@@ -99,6 +100,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   previewTimeSec,
   previewError,
   disableDelete,
+  locked = false,
   isHighlighted = false,
   libraryManagedByGroup = false,
   hideSuggestionBadge = false,
@@ -148,6 +150,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
     committedSeriesIndex,
     item.targetLibraryId,
     item.targetFolderId,
+    locked,
   ]);
 
   const linkedSeriesIds = useMemo(
@@ -218,6 +221,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
 
   const handleSaveMetadata = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (locked) return;
     if (!hasUnsavedChanges) {
       setMetadataExpanded(false);
       return;
@@ -283,7 +287,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   const formatLabel = useMemo(() => getInboxItemFormatLabel(item.tracks), [item.tracks]);
 
   const handleCardClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (shouldIgnoreInboxCardClick(e.target)) return;
+    if (locked || shouldIgnoreInboxCardClick(e.target)) return;
     onUpdateItemAndPreview(item.id, (cur) => ({ ...cur, selected: !cur.selected }), 250);
   };
 
@@ -291,7 +295,9 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
     <div
       id={`inbox-item-${item.id}`}
       onClick={handleCardClick}
-      className={`scroll-mt-24 cursor-pointer rounded-2xl border p-3.5 transition sm:p-4 ${
+      className={`scroll-mt-24 rounded-2xl border p-3.5 transition sm:p-4 ${
+        locked ? 'cursor-default' : 'cursor-pointer'
+      } ${
         isHighlighted
           ? 'border-amber-400 bg-amber-950/20 ring-2 ring-amber-400/60'
           : item.status === 'conflict'
@@ -308,9 +314,12 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             id: `inbox-select-${item.id}`,
             name: `select-${item.id}`,
             checked: item.selected,
+            disabled: locked,
             ariaLabel: `Select ${item.title}`,
-            onChange: (checked) =>
-              onUpdateItemAndPreview(item.id, (cur) => ({ ...cur, selected: checked }), 250),
+            onChange: (checked) => {
+              if (locked) return;
+              onUpdateItemAndPreview(item.id, (cur) => ({ ...cur, selected: checked }), 250);
+            },
           }}
           cover={{
             thumbSrc: item.coverUrl,
@@ -383,7 +392,9 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   <Select
                     id={`inbox-target-library-${item.id}`}
                     value={item.targetLibraryId}
+                    disabled={locked}
                     onChange={(nextLibId) => {
+                      if (locked) return;
                       const nextFolderId = libraryById.get(nextLibId)?.folders[0]?.id ?? '';
                       onUpdateItemAndPreview(item.id, (cur) => ({
                         ...cur,
@@ -400,7 +411,9 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                       id={`inbox-target-folder-${item.id}`}
                       ariaLabel="Target library folder"
                       value={item.targetFolderId}
+                      disabled={locked}
                       onChange={(nextFolderId) => {
+                        if (locked) return;
                         onUpdateItemAndPreview(item.id, (cur) => ({
                           ...cur,
                           targetFolderId: nextFolderId,
@@ -433,7 +446,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             <button
               type="button"
               onClick={() => onToggleItemPreview(item)}
-              disabled={!previewPath}
+              disabled={!previewPath || locked}
               title={
                 hasThisError
                   ? previewError.message
@@ -472,8 +485,9 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             <button
               type="button"
               onClick={() => onOpenAudibleSearchModal(item)}
+              disabled={locked}
               title="Match Audible"
-              className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-stone-200 hover:bg-stone-800 sm:px-2.5 sm:text-xs"
+              className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 sm:px-2.5 sm:text-xs"
             >
               <Search className="h-3 w-3 text-amber-400" />
               <span className="sm:hidden">Match</span>
@@ -503,7 +517,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             <button
               type="button"
               onClick={() => onOpenDeleteModal(item)}
-              disabled={disableDelete}
+              disabled={disableDelete || locked}
               title="Delete from inbox"
               aria-label={`Delete ${displayTitle} from inbox`}
               className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 sm:px-2.5 sm:text-xs"
@@ -577,8 +591,9 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   name="title"
                   type="text"
                   value={draftTitle}
+                  disabled={locked}
                   onChange={(e) => setDraftTitle(e.target.value)}
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 />
               </div>
               <div>
@@ -593,9 +608,10 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   name="authors"
                   type="text"
                   value={draftAuthors}
+                  disabled={locked}
                   onChange={(e) => setDraftAuthors(e.target.value)}
                   placeholder="Author Name"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 />
               </div>
               <div>
@@ -610,9 +626,10 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   name="narrators"
                   type="text"
                   value={draftNarrators}
+                  disabled={locked}
                   onChange={(e) => setDraftNarrators(e.target.value)}
                   placeholder="Narrator Name"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 />
               </div>
               <div>
@@ -626,13 +643,14 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   {linkedSeriesIds.length > 1 && (
                     <button
                       type="button"
+                      disabled={locked}
                       onClick={() => setSyncSeriesAll((prev) => !prev)}
                       title={
                         syncSeriesAll
                           ? 'Editing all staged books in this series together. Click to edit only this book.'
                           : 'Editing only this book. Click to sync all staged books in this series.'
                       }
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium transition ${
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
                         syncSeriesAll
                           ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25'
                           : 'bg-stone-800 text-stone-400 ring-1 ring-stone-700 hover:text-stone-200'
@@ -647,9 +665,10 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   name="series"
                   type="text"
                   value={draftSeries}
+                  disabled={locked}
                   onChange={(e) => setDraftSeries(e.target.value)}
                   placeholder="Optional series"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 />
               </div>
               <div>
@@ -664,9 +683,10 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   name="seriesIndex"
                   type="text"
                   value={draftSeriesIndex}
+                  disabled={locked}
                   onChange={(e) => setDraftSeriesIndex(e.target.value)}
                   placeholder="e.g. 1"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 />
               </div>
             </div>
@@ -684,6 +704,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                     id={`inbox-override-library-${item.id}`}
                     ariaLabel={`Library override for ${displayTitle}`}
                     value={draftTargetLibraryId}
+                    disabled={locked}
                     onChange={(nextLibId) => {
                       setDraftTargetLibraryId(nextLibId);
                       setDraftTargetFolderId(libraryById.get(nextLibId)?.folders[0]?.id ?? '');
@@ -704,6 +725,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                       id={`inbox-override-folder-${item.id}`}
                       ariaLabel={`Folder override for ${displayTitle}`}
                       value={draftTargetFolderId}
+                      disabled={locked}
                       onChange={setDraftTargetFolderId}
                       size="xs"
                       className="max-w-full"
@@ -722,11 +744,11 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                 className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
               >
                 <X className="h-3.5 w-3.5" />
-                <span>Cancel</span>
+                <span>{locked ? 'Close' : 'Cancel'}</span>
               </button>
               <button
                 type="submit"
-                disabled={!hasUnsavedChanges}
+                disabled={locked || !hasUnsavedChanges}
                 className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Check className="h-3.5 w-3.5" />

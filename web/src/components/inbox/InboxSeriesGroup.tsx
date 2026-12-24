@@ -31,6 +31,7 @@ interface InboxSeriesGroupProps {
   allItems: InboxStagedItem[];
   libraries: LibrarySummary[];
   libraryById: Map<string, LibrarySummary>;
+  locked?: boolean;
   onUpdateItemsAndPreview: (
     updater: (prevItems: InboxStagedItem[]) => InboxStagedItem[],
     debounceMs?: number
@@ -44,6 +45,7 @@ export function InboxSeriesGroup({
   allItems,
   libraries,
   libraryById,
+  locked = false,
   onUpdateItemsAndPreview,
   children,
 }: InboxSeriesGroupProps) {
@@ -57,6 +59,12 @@ export function InboxSeriesGroup({
   useEffect(() => {
     setDraftSeries(seriesName);
   }, [seriesName]);
+
+  useEffect(() => {
+    if (locked) {
+      setEditing(false);
+    }
+  }, [locked]);
 
   const seriesItemIds = useMemo(() => {
     const firstId = items[0]?.id;
@@ -100,15 +108,17 @@ export function InboxSeriesGroup({
   const selectionState = useMemo(() => getInboxSelectionState(items), [items]);
 
   const handleToggleSeriesSelection = () => {
+    if (locked) return;
     onUpdateItemsAndPreview((prev) => toggleInboxItemsSelection(prev, items), 250);
   };
 
   const handleHeaderClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (shouldIgnoreInboxCardClick(e.target)) return;
+    if (locked || shouldIgnoreInboxCardClick(e.target)) return;
     handleToggleSeriesSelection();
   };
 
   const handleOpenEdit = () => {
+    if (locked) return;
     setDraftSeries(seriesName);
     setEditing(true);
   };
@@ -120,6 +130,7 @@ export function InboxSeriesGroup({
 
   const handleSaveSeries = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (locked) return;
     const trimmed = draftSeries.trim();
     const nextSeries = trimmed || null;
     if (nextSeries === seriesName) {
@@ -132,6 +143,7 @@ export function InboxSeriesGroup({
   };
 
   const handleSeriesLibraryChange = (nextLibId: string) => {
+    if (locked) return;
     const nextFolderId = libraryById.get(nextLibId)?.folders[0]?.id ?? '';
     const targetIds = new Set(seriesItemIds);
     onUpdateItemsAndPreview(
@@ -141,6 +153,7 @@ export function InboxSeriesGroup({
   };
 
   const handleSeriesFolderChange = (nextFolderId: string) => {
+    if (locked) return;
     const targetIds = new Set(seriesItemIds);
     onUpdateItemsAndPreview((prev) => applyFolderToItems(prev, targetIds, nextFolderId), 0);
   };
@@ -152,13 +165,16 @@ export function InboxSeriesGroup({
     >
       <div
         onClick={handleHeaderClick}
-        className="-mx-1 -mt-1 flex cursor-pointer items-start gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-stone-800/35"
+        className={`-mx-1 -mt-1 flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition ${
+          locked ? 'cursor-default' : 'cursor-pointer hover:bg-stone-800/35'
+        }`}
       >
         <div className="pt-1">
           <InboxTriStateCheckbox
             id={selectCheckboxId}
             name={`series-select-${seriesName}`}
             state={selectionState}
+            disabled={locked}
             ariaLabel={`Select all books in series ${seriesName}`}
             onChange={handleToggleSeriesSelection}
           />
@@ -175,10 +191,11 @@ export function InboxSeriesGroup({
             <button
               type="button"
               onClick={editing ? handleCancelEdit : handleOpenEdit}
+              disabled={locked}
               aria-expanded={editing}
               aria-label="Edit series"
               title="Edit series"
-              className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition ${
+              className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 editing
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                   : 'border-stone-800 bg-stone-900/80 text-stone-300 hover:border-stone-700 hover:text-stone-100'
@@ -210,6 +227,7 @@ export function InboxSeriesGroup({
                 ariaLabel={`Target library for series ${seriesName}`}
                 value={librarySummary.sharedLibraryId ?? ''}
                 placeholder="Mixed libraries"
+                disabled={locked}
                 onChange={handleSeriesLibraryChange}
                 size="sm"
                 triggerClassName="font-medium"
@@ -222,6 +240,7 @@ export function InboxSeriesGroup({
                   ariaLabel={`Target library folder for series ${seriesName}`}
                   value={librarySummary.sharedFolderId ?? ''}
                   placeholder="Mixed folders"
+                  disabled={locked}
                   onChange={handleSeriesFolderChange}
                   size="xs"
                   className="max-w-full"

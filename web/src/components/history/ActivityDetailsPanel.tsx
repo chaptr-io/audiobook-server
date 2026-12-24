@@ -751,7 +751,7 @@ export function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
               </span>
             )}
             {currentFile && (
-              <span className="truncate max-w-full">
+              <span className="min-w-0 max-w-full break-words">
                 File: <code className="text-stone-300">{currentFile}</code>
               </span>
             )}
@@ -932,7 +932,7 @@ export function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
             )}
           </div>
           {sourcePath && (
-            <div className="truncate font-mono text-[11px] text-stone-400" title={sourcePath}>
+            <div className="min-w-0 break-words font-mono text-[11px] text-stone-400">
               Path: <span className="text-stone-300">{sourcePath}</span>
             </div>
           )}

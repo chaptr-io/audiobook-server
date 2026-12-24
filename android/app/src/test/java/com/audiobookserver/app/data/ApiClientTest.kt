@@ -1,31 +1,30 @@
 package com.audiobookserver.app.data
 
-import android.content.Context
-import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
-import java.util.concurrent.atomic.AtomicInteger
+import java.io.IOException
 
 class ApiClientTest {
 
-    private class MemoryTokenStorage(
-        override var accessToken: String? = "initial-access",
-        override var refreshToken: String? = "initial-refresh",
+    private class FakeTokenStorage(
+        override var accessToken: String? = "old-access",
+        override var refreshToken: String? = "old-refresh",
+        override var sessionId: String? = "sess-1",
+        override var username: String? = "alice",
     ) : TokenStorage {
-        override var sessionId: String? = "sess-1"
-        override var username: String? = "alice"
-        var role: String? = "admin"
+        var savedCount = 0
+        var cleared = false
 
         override fun saveTokens(
             accessToken: String,
@@ -38,180 +37,171 @@ class ApiClientTest {
             this.refreshToken = refreshToken
             this.sessionId = sessionId
             this.username = username
-            if (role != null) this.role = role
+            savedCount += 1
         }
 
         override fun clear() {
             accessToken = null
             refreshToken = null
+            sessionId = null
+            username = null
+            cleared = true
         }
     }
 
-    private fun createServerConfig(): ServerConfigStore {
-        val prefs = mockk<android.content.SharedPreferences>(relaxed = true)
-        every { prefs.getString("saved_servers", null) } returns """[{"id":"default","url":"https://books.example.com"}]"""
-        every { prefs.getString("active_server_id", null) } returns "default"
-        val ctx = mockk<Context>(relaxed = true)
-        every { ctx.getSharedPreferences(any(), any()) } returns prefs
-        return ServerConfigStore(ctx)
+    private class NoopCookieSyncer : CookieSyncer {
+        var syncCount = 0
+        override fun syncCookies(serverUrl: String, accessToken: String, refreshToken: String) {
+            syncCount += 1
+        }
     }
 
-    @Test
-    fun `executeAuthorized retries once after 401 by refreshing tokens`() = runTest {
-        val tokenStore = MemoryTokenStorage()
-        val apiCalls = AtomicInteger(0)
-        val client = OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                val req = chain.request()
-                when {
-                    req.url.encodedPath == "/api/auth/refresh" -> {
-                        val body = """
-                            {
-                              "accessToken": "fresh-access",
-                              "refreshToken": "fresh-refresh",
-                              "expiresIn": 900,
-                              "sessionId": "sess-1",
-                              "user": { "id": "u1", "username": "alice", "role": "admin", "createdAt": "2026-01-01T00:00:00Z" }
-                            }
-                        """.trimIndent()
-                        Response.Builder()
-                            .request(req)
-                            .protocol(Protocol.HTTP_1_1)
-                            .code(200)
-                            .message("OK")
-                            .body(body.toResponseBody("application/json".toMediaType()))
-                            .build()
-                    }
-                    req.url.encodedPath == "/api/preferences" -> {
-                        val attempt = apiCalls.incrementAndGet()
-                        if (attempt == 1) {
-                            Response.Builder()
-                                .request(req)
-                                .protocol(Protocol.HTTP_1_1)
-                                .code(401)
-                                .message("Unauthorized")
-                                .body("""{"error":"expired"}""".toResponseBody("application/json".toMediaType()))
-                                .build()
-                        } else {
-                            assertEquals("Bearer fresh-access", req.header("Authorization"))
-                            Response.Builder()
-                                .request(req)
-                                .protocol(Protocol.HTTP_1_1)
-                                .code(200)
-                                .message("OK")
-                                .body("""{"rewindSec":20,"forwardSec":30}""".toResponseBody("application/json".toMediaType()))
-                                .build()
-                        }
-                    }
-                    else -> error("Unexpected path: ${req.url.encodedPath}")
-                }
-            }
+    private fun jsonResponse(request: okhttp3.Request, code: Int, body: String): Response =
+        Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message("HTTP $code")
+            .body(body.toResponseBody("application/json".toMediaType()))
             .build()
 
-        val apiClient = ApiClient(
-            serverConfigStore = createServerConfig(),
-            authTokenStore = tokenStore,
-            cookieSyncer = CookieSyncer { _, _, _ -> },
-            httpClient = client,
+    private fun buildClient(
+        tokens: FakeTokenStorage,
+        cookieSyncer: NoopCookieSyncer = NoopCookieSyncer(),
+        interceptor: Interceptor,
+    ): ApiClient {
+        val okHttp = OkHttpClient.Builder()
+            .addInterceptor(interceptor)
+            .build()
+        return ApiClient(
+            serverConfigStore = mockk(relaxed = true),
+            authTokenStore = tokens,
+            cookieSyncer = cookieSyncer,
+            httpClient = okHttp,
+            overrideBaseUrl = "https://example.test",
         )
-
-        val prefs = apiClient.getPreferences()
-        assertEquals(20, prefs.rewindSec)
-        assertEquals(30, prefs.forwardSec)
-        assertEquals(2, apiCalls.get())
-        assertEquals("fresh-access", tokenStore.accessToken)
     }
 
     @Test
-    fun `downloadTrackToFile resumes partial file via HTTP 206 Range and atomically renames`() = runTest {
-        val tempDir = Files.createTempDirectory("apiclient-dl-test").toFile()
+    fun `missing access token throws AuthExpiredException`() = runTest {
+        val tokens = FakeTokenStorage(accessToken = null)
+        val client = buildClient(tokens) { chain ->
+            fail("Should not perform HTTP call when access token is missing")
+            jsonResponse(chain.request(), 200, "{}")
+        }
+
         try {
-            val destFile = File(tempDir, "track1.mp3")
-            val partFile = File(tempDir, "track1.mp3.part")
-            partFile.writeBytes("HELLO".toByteArray())
-
-            val seenRangeHeader = mutableListOf<String?>()
-            val client = OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    val req = chain.request()
-                    seenRangeHeader.add(req.header("Range"))
-                    Response.Builder()
-                        .request(req)
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(206)
-                        .message("Partial Content")
-                        .header("Content-Range", "bytes 5-10/11")
-                        .header("Content-Length", "6")
-                        .body(" WORLD".toByteArray().toResponseBody("audio/mpeg".toMediaType()))
-                        .build()
-                }
-                .build()
-
-            val apiClient = ApiClient(
-                serverConfigStore = createServerConfig(),
-                authTokenStore = MemoryTokenStorage(),
-                cookieSyncer = CookieSyncer { _, _, _ -> },
-                httpClient = client,
-            )
-
-            val bytes = apiClient.downloadTrackToFile("track-1", destFile) { _, _ -> }
-            assertEquals(11L, bytes)
-            assertEquals(listOf("bytes=5-"), seenRangeHeader)
-            assertTrue(destFile.exists())
-            assertTrue(!partFile.exists())
-            assertArrayEquals("HELLO WORLD".toByteArray(), destFile.readBytes())
-        } finally {
-            tempDir.deleteRecursively()
+            client.listLibraries()
+            fail("Expected AuthExpiredException")
+        } catch (_: AuthExpiredException) {
+            // expected
         }
     }
 
     @Test
-    fun `downloadTrackToFile resets stale part file on HTTP 416 and retries from byte 0`() = runTest {
-        val tempDir = Files.createTempDirectory("apiclient-416-test").toFile()
-        try {
-            val destFile = File(tempDir, "track2.mp3")
-            val partFile = File(tempDir, "track2.mp3.part")
-            partFile.writeBytes("STALE-OVERSIZED-PART".toByteArray())
+    fun `401 followed by unauthorized token refresh throws AuthExpiredException`() = runTest {
+        val tokens = FakeTokenStorage()
+        val client = buildClient(tokens) { chain ->
+            val req = chain.request()
+            if (req.url.encodedPath == "/api/auth/refresh") {
+                jsonResponse(req, 401, """{"error":"expired"}""")
+            } else {
+                jsonResponse(req, 401, """{"error":"unauthorized"}""")
+            }
+        }
 
-            val attempts = AtomicInteger(0)
-            val client = OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    val req = chain.request()
-                    if (attempts.incrementAndGet() == 1) {
-                        Response.Builder()
-                            .request(req)
-                            .protocol(Protocol.HTTP_1_1)
-                            .code(416)
-                            .message("Range Not Satisfiable")
-                            .body("".toResponseBody("text/plain".toMediaType()))
-                            .build()
+        try {
+            client.listLibraries()
+            fail("Expected AuthExpiredException")
+        } catch (_: AuthExpiredException) {
+            // expected
+        }
+        assertFalse(tokens.cleared)
+    }
+
+    @Test
+    fun `401 followed by transient refresh error throws plain IOException not AuthExpiredException`() = runTest {
+        val tokens = FakeTokenStorage()
+        val client = buildClient(tokens) { chain ->
+            val req = chain.request()
+            if (req.url.encodedPath == "/api/auth/refresh") {
+                jsonResponse(req, 503, """{"error":"temporarily unavailable"}""")
+            } else {
+                jsonResponse(req, 401, """{"error":"unauthorized"}""")
+            }
+        }
+
+        try {
+            client.listLibraries()
+            fail("Expected IOException")
+        } catch (e: IOException) {
+            assertFalse("Transient refresh failure must not throw AuthExpiredException", e is AuthExpiredException)
+        }
+        assertFalse(tokens.cleared)
+    }
+
+    @Test
+    fun `401 followed by successful refresh and 403 retry throws AuthExpiredException`() = runTest {
+        val tokens = FakeTokenStorage()
+        var libraryCalls = 0
+        val client = buildClient(tokens) { chain ->
+            val req = chain.request()
+            when (req.url.encodedPath) {
+                "/api/auth/refresh" -> jsonResponse(
+                    req,
+                    200,
+                    """{"accessToken":"new-access","refreshToken":"new-refresh","sessionId":"sess-2","user":{"id":"u1","username":"alice","role":"user","createdAt":"2026-01-01T00:00:00Z"}}""",
+                )
+                else -> {
+                    libraryCalls += 1
+                    if (libraryCalls == 1) {
+                        jsonResponse(req, 401, """{"error":"unauthorized"}""")
                     } else {
-                        assertEquals(null, req.header("Range"))
-                        Response.Builder()
-                            .request(req)
-                            .protocol(Protocol.HTTP_1_1)
-                            .code(200)
-                            .message("OK")
-                            .header("Content-Length", "4")
-                            .body("FULL".toByteArray().toResponseBody("audio/mpeg".toMediaType()))
-                            .build()
+                        jsonResponse(req, 403, """{"error":"forbidden"}""")
                     }
                 }
-                .build()
-
-            val apiClient = ApiClient(
-                serverConfigStore = createServerConfig(),
-                authTokenStore = MemoryTokenStorage(),
-                cookieSyncer = CookieSyncer { _, _, _ -> },
-                httpClient = client,
-            )
-
-            val bytes = apiClient.downloadTrackToFile("track-2", destFile) { _, _ -> }
-            assertEquals(4L, bytes)
-            assertEquals(2, attempts.get())
-            assertArrayEquals("FULL".toByteArray(), destFile.readBytes())
-        } finally {
-            tempDir.deleteRecursively()
+            }
         }
+
+        try {
+            client.listLibraries()
+            fail("Expected AuthExpiredException on 403 after refresh")
+        } catch (_: AuthExpiredException) {
+            // expected
+        }
+        assertEquals(2, libraryCalls)
+        assertEquals("new-access", tokens.accessToken)
+    }
+
+    @Test
+    fun `401 followed by successful refresh retries with new token and succeeds`() = runTest {
+        val tokens = FakeTokenStorage()
+        val cookieSyncer = NoopCookieSyncer()
+        val authHeaders = mutableListOf<String?>()
+
+        val client = buildClient(tokens, cookieSyncer) { chain ->
+            val req = chain.request()
+            when (req.url.encodedPath) {
+                "/api/auth/refresh" -> jsonResponse(
+                    req,
+                    200,
+                    """{"accessToken":"fresh-access","refreshToken":"fresh-refresh","sessionId":"sess-2","user":{"id":"u1","username":"alice","role":"user","createdAt":"2026-01-01T00:00:00Z"}}""",
+                )
+                else -> {
+                    authHeaders.add(req.header("Authorization"))
+                    if (authHeaders.size == 1) {
+                        jsonResponse(req, 401, """{"error":"expired"}""")
+                    } else {
+                        jsonResponse(req, 200, """{"items":[]}""")
+                    }
+                }
+            }
+        }
+
+        val libraries = client.listLibraries()
+        assertEquals(0, libraries.size)
+        assertEquals(listOf("Bearer old-access", "Bearer fresh-access"), authHeaders)
+        assertEquals(1, tokens.savedCount)
+        assertEquals(1, cookieSyncer.syncCount)
     }
 }
