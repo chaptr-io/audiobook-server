@@ -456,7 +456,7 @@ function MobileBottomNav({
               variant="sheet"
               ariaLabel="More navigation"
               backdropClassName="md:hidden"
-              panelClassName="ambient-glass-popover animate-sheet-up relative max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 pb-[calc(var(--safe-inset-bottom)+1rem)] theme-sheet-shadow backdrop-blur-xl"
+              panelClassName="ambient-glass-popover animate-sheet-up relative overflow-y-auto rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 pb-[calc(var(--safe-inset-bottom)+1rem)] theme-sheet-shadow backdrop-blur-xl"
             >
               <div
                 className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-700"

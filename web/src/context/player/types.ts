@@ -28,6 +28,7 @@ export interface PlayBookOptions {
   trackId?: string;
   positionSec?: number;
   autoplay?: boolean;
+  versionId?: string;
 }
 
 export type PlaybackSource = 'local' | 'stream' | null;

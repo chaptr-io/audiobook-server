@@ -10,7 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { formatClock, formatDurationLong, formatRelativeTime } from '../../lib/format';
@@ -61,6 +61,13 @@ export function SessionsTab({
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [sessionToDelete, setSessionToDelete] = useState<ListeningSessionItem | null>(null);
+  const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      loadSeqRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -76,6 +83,7 @@ export function SessionsTab({
 
   const loadPage = useCallback(
     async (pageIdx: number) => {
+      const seq = ++loadSeqRef.current;
       setLoading(true);
       setError(null);
       try {
@@ -89,14 +97,18 @@ export function SessionsTab({
           offset: pageIdx * PAGE_SIZE,
           minDurationSec: 1,
         });
+        if (loadSeqRef.current !== seq) return;
         setItems(res.items);
         setTotal(res.total);
         setTotalDurationSec(res.totalDurationSec ?? 0);
         setAvgDurationSec(res.avgDurationSec ?? 0);
       } catch (err) {
+        if (loadSeqRef.current !== seq) return;
         setError(err instanceof Error ? err.message : 'Failed to load listening sessions');
       } finally {
-        setLoading(false);
+        if (loadSeqRef.current === seq) {
+          setLoading(false);
+        }
       }
     },
     [dateFilter, debouncedQuery, libraryId, range, timeZone]
@@ -111,7 +123,11 @@ export function SessionsTab({
     await api.deleteListeningSession(sessionToDelete.id);
     setSessionToDelete(null);
     onSessionDeleted();
-    await loadPage(page);
+    if (items.length <= 1 && page > 0) {
+      setPage(page - 1);
+    } else {
+      await loadPage(page);
+    }
   };
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));

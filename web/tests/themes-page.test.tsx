@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { ChromeStyleControls } from '../src/components/settings/ChromeStyleControls';
 import { ThemeStyleControls } from '../src/components/settings/ThemeStyleControls';
 import { applyChromeStyleDefaults, DEFAULT_THEME_STYLE } from '../src/lib/theme-style';
-import { DEFAULT_VISUAL_THEME } from '../src/lib/themes';
+import { DEFAULT_VISUAL_THEME, makeCustomThemeId } from '../src/lib/themes';
 import { ThemesPage } from '../src/pages/ThemesPage';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 describe('ThemesPage', () => {
   it('renders Appearance Sync, Surface & Style, and Color Theme with sync description', () => {
@@ -137,5 +139,72 @@ describe('ThemesPage', () => {
     expect(standardHtml).toContain('title="Reset borders to default"');
     expect(standardHtml).toContain('title="Reset shadows to default"');
     expect(standardHtml).toContain('>Standard</span>');
+  });
+});
+
+describe('ThemesPage custom theme editor regressions', () => {
+  let dom: DomTestEnvironment;
+
+  beforeEach(() => {
+    dom = setupDomEnvironment();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+    dom.cleanup();
+  });
+
+  it('preserves accentSecondary in custom theme draft and avoids clobbering customNameDraft mid-typing', () => {
+    const customTheme = {
+      id: 'my-custom',
+      name: 'My Theme',
+      mode: 'dark' as const,
+      bg: '#111111',
+      surface: '#222222',
+      border: '#333333',
+      text: '#eeeeee',
+      muted: '#999999',
+      accent: '#fbbf24',
+      accentSecondary: '#38bdf8',
+    };
+
+    const patches: Array<Record<string, unknown>> = [];
+    const renderPage = (themes = [customTheme]) => (
+      <MemoryRouter initialEntries={['/themes?tab=custom']}>
+        <ThemesPage
+          theme={makeCustomThemeId('my-custom')}
+          customThemes={themes}
+          themeStyle={DEFAULT_THEME_STYLE}
+          appearanceSyncMode="local"
+          remotePreferencesSnapshot={null}
+          onUpdatePreferences={(patch) => patches.push(patch as Record<string, unknown>)}
+          onSetAppearanceSyncMode={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const view = render(renderPage());
+    // Open the Color Theme SettingsPanel
+    fireEvent.click(view.getByRole('button', { name: /Color Theme/i }));
+
+    // Secondary accent value should be preserved in the editor (not reset to "Auto")
+    expect(view.getByText('#38bdf8')).toBeTruthy();
+
+    // Typing a trailing space in the theme name should not be clobbered on prop re-sync
+    const nameInput = view.getByLabelText('Theme name') as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: 'My Theme ' } });
+    expect(nameInput.value).toBe('My Theme ');
+
+    view.rerender(renderPage([{ ...customTheme }]));
+    expect(nameInput.value).toBe('My Theme ');
+
+    // Clicking Dark/Light mode saves immediately and preserves accentSecondary
+    fireEvent.click(view.getByRole('button', { name: 'light' }));
+    const lastPatch = patches[patches.length - 1] as {
+      customThemes?: Array<{ accentSecondary?: string }>;
+    };
+    expect(lastPatch?.customThemes?.[0]?.accentSecondary).toBe('#38bdf8');
   });
 });

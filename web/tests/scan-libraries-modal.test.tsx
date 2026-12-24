@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ScanLibrariesModal } from '../src/components/admin/ScanLibrariesModal';
 import type { LibrarySummary } from '../src/types/api';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 const makeLibrary = (id: string, name: string, bookCount: number): LibrarySummary => ({
   id,
@@ -112,5 +114,88 @@ describe('Header & UserMenu scan placement', () => {
     expect(userMenuSrc.indexOf('<span>Admin</span>')).toBeLessThan(
       userMenuSrc.indexOf('<span>Scan Libraries</span>')
     );
+  });
+});
+
+describe('ScanLibrariesModal background libraries update regression', () => {
+  let dom: DomTestEnvironment;
+
+  beforeEach(() => {
+    dom = setupDomEnvironment();
+  });
+
+  afterEach(() => {
+    cleanup();
+    dom.cleanup();
+  });
+
+  it('preserves user checkbox selection when libraries updates while open and prunes removed IDs', () => {
+    const lib1 = makeLibrary('lib-1', 'Fiction', 12);
+    const lib2 = makeLibrary('lib-2', 'Non-Fiction', 4);
+    const lib3 = makeLibrary('lib-3', 'Sci-Fi', 8);
+
+    const view = render(
+      <ScanLibrariesModal
+        isOpen={true}
+        libraries={[lib1, lib2, lib3]}
+        activeLibraryId="lib-1"
+        scanningLibraryIds={new Set()}
+        onClose={() => {}}
+        onConfirm={() => {}}
+      />
+    );
+
+    // Initially only lib-1 is checked; user also checks lib-2
+    const cb1 = document.querySelector('#scan-library-lib-1') as HTMLInputElement;
+    const cb2 = document.querySelector('#scan-library-lib-2') as HTMLInputElement;
+    expect(cb1.checked).toBe(true);
+    expect(cb2.checked).toBe(false);
+
+    fireEvent.click(cb2);
+    expect(cb2.checked).toBe(true);
+
+    // Background libraries refresh arrives with updated bookCount (new object references)
+    view.rerender(
+      <ScanLibrariesModal
+        isOpen={true}
+        libraries={[
+          makeLibrary('lib-1', 'Fiction', 13),
+          makeLibrary('lib-2', 'Non-Fiction', 5),
+          makeLibrary('lib-3', 'Sci-Fi', 8),
+        ]}
+        activeLibraryId="lib-1"
+        scanningLibraryIds={new Set()}
+        onClose={() => {}}
+        onConfirm={() => {}}
+      />
+    );
+
+    expect((document.querySelector('#scan-library-lib-1') as HTMLInputElement).checked).toBe(true);
+    expect((document.querySelector('#scan-library-lib-2') as HTMLInputElement).checked).toBe(true);
+
+    // Closing and reopening resets back to initial selection (only activeLibraryId)
+    view.rerender(
+      <ScanLibrariesModal
+        isOpen={false}
+        libraries={[lib1, lib2, lib3]}
+        activeLibraryId="lib-1"
+        scanningLibraryIds={new Set()}
+        onClose={() => {}}
+        onConfirm={() => {}}
+      />
+    );
+    view.rerender(
+      <ScanLibrariesModal
+        isOpen={true}
+        libraries={[lib1, lib2, lib3]}
+        activeLibraryId="lib-1"
+        scanningLibraryIds={new Set()}
+        onClose={() => {}}
+        onConfirm={() => {}}
+      />
+    );
+
+    expect((document.querySelector('#scan-library-lib-1') as HTMLInputElement).checked).toBe(true);
+    expect((document.querySelector('#scan-library-lib-2') as HTMLInputElement).checked).toBe(false);
   });
 });

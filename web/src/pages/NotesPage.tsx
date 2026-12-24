@@ -69,21 +69,29 @@ export function NotesPage({ userId }: NotesPageProps) {
   const latestContentRef = useRef(content);
   latestContentRef.current = content;
 
+  const updatedAtRef = useRef(updatedAt);
+  updatedAtRef.current = updatedAt;
+
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
+
   const pendingSyncRef = useRef(Boolean(initialCache?.pendingSync));
   const debounceTimerRef = useRef<number | null>(null);
   const saveSeqRef = useRef(0);
+  const loadSeqRef = useRef(0);
   const mountedRef = useRef(true);
 
   const syncToServer = useCallback(
     async (textToSave: string) => {
+      const targetUserId = userId;
       if (!navigator.onLine) {
         pendingSyncRef.current = true;
-        writeCachedNote(userId, {
+        writeCachedNote(targetUserId, {
           content: textToSave,
-          updatedAt,
+          updatedAt: updatedAtRef.current,
           pendingSync: true,
         });
-        if (mountedRef.current) {
+        if (mountedRef.current && userIdRef.current === targetUserId) {
           setSyncState('offline');
           setErrorMessage(null);
         }
@@ -91,31 +99,32 @@ export function NotesPage({ userId }: NotesPageProps) {
       }
 
       const seq = ++saveSeqRef.current;
-      if (mountedRef.current) {
+      if (mountedRef.current && userIdRef.current === targetUserId) {
         setSyncState('saving');
         setErrorMessage(null);
       }
 
       try {
         const res = await api.saveUserNote(textToSave);
-        if (seq !== saveSeqRef.current) return;
+        if (seq !== saveSeqRef.current || userIdRef.current !== targetUserId) return;
         pendingSyncRef.current = false;
-        writeCachedNote(userId, {
+        writeCachedNote(targetUserId, {
           content: res.content,
           updatedAt: res.updatedAt,
           pendingSync: false,
         });
         if (mountedRef.current) {
           setUpdatedAt(res.updatedAt);
+          updatedAtRef.current = res.updatedAt;
           setSyncState('saved');
           setErrorMessage(null);
         }
       } catch (err) {
-        if (seq !== saveSeqRef.current) return;
+        if (seq !== saveSeqRef.current || userIdRef.current !== targetUserId) return;
         pendingSyncRef.current = true;
-        writeCachedNote(userId, {
+        writeCachedNote(targetUserId, {
           content: textToSave,
-          updatedAt,
+          updatedAt: updatedAtRef.current,
           pendingSync: true,
         });
         if (mountedRef.current) {
@@ -129,94 +138,144 @@ export function NotesPage({ userId }: NotesPageProps) {
         }
       }
     },
-    [updatedAt, userId]
+    [userId]
   );
 
-  // Re-hydrate when userId changes and fetch latest from server
-  useEffect(() => {
-    mountedRef.current = true;
-    const cached = readCachedNote(userId);
-    if (cached) {
-      setContent(cached.content);
-      latestContentRef.current = cached.content;
-      setUpdatedAt(cached.updatedAt);
-      pendingSyncRef.current = cached.pendingSync;
-    } else {
-      setContent('');
-      latestContentRef.current = '';
-      setUpdatedAt(null);
-      pendingSyncRef.current = false;
+  const loadFromServer = useCallback(async () => {
+    const targetUserId = userId;
+    if (!navigator.onLine) {
+      if (mountedRef.current && userIdRef.current === targetUserId) {
+        setSyncState('offline');
+        setErrorMessage(null);
+      }
+      return;
     }
 
-    let cancelled = false;
+    const seq = ++loadSeqRef.current;
+    if (mountedRef.current && userIdRef.current === targetUserId) {
+      setSyncState('loading');
+      setErrorMessage(null);
+    }
 
-    const load = async () => {
+    try {
+      const res = await api.getUserNote();
+      if (
+        !mountedRef.current ||
+        seq !== loadSeqRef.current ||
+        userIdRef.current !== targetUserId ||
+        pendingSyncRef.current
+      ) {
+        return;
+      }
+      setContent(res.content);
+      latestContentRef.current = res.content;
+      setUpdatedAt(res.updatedAt);
+      updatedAtRef.current = res.updatedAt;
+      writeCachedNote(targetUserId, {
+        content: res.content,
+        updatedAt: res.updatedAt,
+        pendingSync: false,
+      });
+      setSyncState('saved');
+      setErrorMessage(null);
+    } catch (err) {
+      if (
+        !mountedRef.current ||
+        seq !== loadSeqRef.current ||
+        userIdRef.current !== targetUserId ||
+        pendingSyncRef.current
+      ) {
+        return;
+      }
       if (!navigator.onLine) {
         setSyncState('offline');
-        return;
-      }
-
-      if (pendingSyncRef.current) {
-        await syncToServer(latestContentRef.current);
-        return;
-      }
-
-      setSyncState('loading');
-      try {
-        const res = await api.getUserNote();
-        if (cancelled || pendingSyncRef.current) return;
-        setContent(res.content);
-        latestContentRef.current = res.content;
-        setUpdatedAt(res.updatedAt);
-        writeCachedNote(userId, {
-          content: res.content,
-          updatedAt: res.updatedAt,
-          pendingSync: false,
-        });
-        setSyncState('saved');
         setErrorMessage(null);
-      } catch {
-        if (cancelled) return;
-        setSyncState(navigator.onLine ? 'error' : 'offline');
+      } else {
+        setSyncState('error');
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to load note');
       }
-    };
+    }
+  }, [userId]);
 
-    void load();
-
+  // Flush pending note edits only on true unmount (never on userId switch)
+  useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
       mountedRef.current = false;
       if (debounceTimerRef.current !== null) {
         window.clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = null;
       }
       if (pendingSyncRef.current && navigator.onLine) {
+        const flushUserId = userIdRef.current;
         const contentToSave = latestContentRef.current;
         void api
           .saveUserNote(contentToSave)
           .then((res) => {
-            writeCachedNote(userId, {
+            const currentCached = readCachedNote(flushUserId);
+            if (currentCached?.content !== contentToSave) return;
+            writeCachedNote(flushUserId, {
               content: res.content,
               updatedAt: res.updatedAt,
               pendingSync: false,
             });
           })
           .catch(() => {
-            writeCachedNote(userId, {
+            const currentCached = readCachedNote(flushUserId);
+            if (currentCached?.content !== contentToSave) return;
+            writeCachedNote(flushUserId, {
               content: contentToSave,
-              updatedAt: null,
+              updatedAt: currentCached.updatedAt,
               pendingSync: true,
             });
           });
       }
     };
-  }, [userId]);
+  }, []);
+
+  // Re-hydrate when userId changes and fetch latest from server
+  useEffect(() => {
+    const cached = readCachedNote(userId);
+    if (cached) {
+      setContent(cached.content);
+      latestContentRef.current = cached.content;
+      setUpdatedAt(cached.updatedAt);
+      updatedAtRef.current = cached.updatedAt;
+      pendingSyncRef.current = cached.pendingSync;
+    } else {
+      setContent('');
+      latestContentRef.current = '';
+      setUpdatedAt(null);
+      updatedAtRef.current = null;
+      pendingSyncRef.current = false;
+    }
+
+    if (!navigator.onLine) {
+      setSyncState('offline');
+      setErrorMessage(null);
+    } else if (pendingSyncRef.current) {
+      void syncToServer(latestContentRef.current);
+    } else {
+      void loadFromServer();
+    }
+
+    return () => {
+      loadSeqRef.current += 1;
+      saveSeqRef.current += 1;
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [loadFromServer, syncToServer, userId]);
 
   // Auto-sync when coming back online
   useEffect(() => {
     const handleOnline = () => {
       if (pendingSyncRef.current) {
         void syncToServer(latestContentRef.current);
+      } else {
+        void loadFromServer();
       }
     };
     const handleOffline = () => {
@@ -228,7 +287,7 @@ export function NotesPage({ userId }: NotesPageProps) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [syncToServer]);
+  }, [loadFromServer, syncToServer]);
 
   const handleChange = (nextValue: string) => {
     const clamped =
@@ -315,8 +374,17 @@ export function NotesPage({ userId }: NotesPageProps) {
           {syncState === 'error' && (
             <button
               type="button"
-              onClick={() => void syncToServer(latestContentRef.current)}
-              title={errorMessage ?? 'Retry saving note'}
+              onClick={() => {
+                if (pendingSyncRef.current) {
+                  void syncToServer(latestContentRef.current);
+                } else {
+                  void loadFromServer();
+                }
+              }}
+              title={
+                errorMessage ??
+                (pendingSyncRef.current ? 'Retry saving note' : 'Retry loading note')
+              }
               className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-xs font-medium text-red-200 transition hover:bg-red-500/25"
             >
               <RefreshCw className="h-3.5 w-3.5" />

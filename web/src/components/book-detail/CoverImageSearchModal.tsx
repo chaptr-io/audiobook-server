@@ -73,9 +73,14 @@ export function CoverImageSearchModal({
     }
   }, []);
 
+  const detailRef = useRef(detail);
+  detailRef.current = detail;
+
   useEffect(() => {
-    void runSearch(buildDefaultCoverQuery(detail));
-  }, [detail, runSearch]);
+    const defaultQuery = buildDefaultCoverQuery(detailRef.current);
+    setQuery(defaultQuery);
+    void runSearch(defaultQuery);
+  }, [detail.id, runSearch]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();

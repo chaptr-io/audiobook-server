@@ -15,7 +15,7 @@ import {
   Sparkles,
   User,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
 import { useAuth } from '../context/AuthContext';
@@ -92,48 +92,55 @@ export function MissingSeriesDetailPage({
   const [descExpanded, setDescExpanded] = useState(false);
   const [tracking, setTracking] = useState(false);
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
+  const activeCacheKeyRef = useRef(cacheKey);
+  activeCacheKeyRef.current = cacheKey;
 
   const fetchDetail = useCallback(
     async (signal?: AbortSignal) => {
+      const targetCacheKey = cacheKey;
+      const nextCached = getCachedDetail<MissingSeriesDetail>(targetCacheKey);
+      setDetail(nextCached ?? null);
+      setLoading(!nextCached);
+      setError(null);
+      setDescExpanded(false);
+      setTogglingKey(null);
+
       if (!seriesName.trim()) {
         setError('Missing series name.');
         setLoading(false);
         return;
       }
-      setLoading((prev) => (detail ? prev : true));
-      setError(null);
       try {
         const res = await api.getMissingSeriesDetail(seriesName, {
           author: authorParam,
           region: regionParam,
           signal,
         });
-        if (signal?.aborted) return;
+        if (signal?.aborted || activeCacheKeyRef.current !== targetCacheKey) return;
         if (res.existingSeriesId) {
           const targetPaths = libraryPaths(res.existingSeriesLibraryId ?? effectiveLibraryId);
           void navigate(targetPaths.seriesDetail(res.existingSeriesId), { replace: true });
           return;
         }
         setDetail(res);
-        setCachedDetail(cacheKey, res);
+        setCachedDetail(targetCacheKey, res);
       } catch (err) {
-        if (signal?.aborted) return;
+        if (signal?.aborted || activeCacheKeyRef.current !== targetCacheKey) return;
         setError(err instanceof Error ? err.message : 'Failed to load series details.');
       } finally {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && activeCacheKeyRef.current === targetCacheKey) {
           setLoading(false);
         }
       }
     },
-    [seriesName, authorParam, regionParam, effectiveLibraryId, navigate, cacheKey, detail]
+    [seriesName, authorParam, regionParam, effectiveLibraryId, navigate, cacheKey]
   );
 
   useEffect(() => {
     const controller = new AbortController();
     void fetchDetail(controller.signal);
     return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seriesName, authorParam, regionParam]);
+  }, [fetchDetail]);
 
   const handleTrackSeries = async () => {
     if (!isAdmin || tracking) return;
@@ -160,34 +167,41 @@ export function MissingSeriesDetailPage({
   };
 
   const handleToggleUnmonitor = async (book: MissingSeriesDetailBook) => {
-    if (!isAdmin || !book.unmonitorKey) return;
-    setTogglingKey(book.unmonitorKey);
+    if (!isAdmin || !book.unmonitorKey || togglingKey !== null) return;
+    const targetCacheKey = cacheKey;
+    const targetKey = book.unmonitorKey;
+    setTogglingKey(targetKey);
     try {
       if (book.isUnmonitored) {
-        await api.remonitorMissingBook(book.unmonitorKey);
+        await api.remonitorMissingBook(targetKey);
       } else {
         await api.unmonitorMissingBook({
-          key: book.unmonitorKey,
+          key: targetKey,
           title: book.title,
           asin: book.asin ?? undefined,
           seriesName: detail?.name ?? seriesName,
         });
       }
+      if (activeCacheKeyRef.current !== targetCacheKey) return;
       setDetail((prev) => {
         if (!prev) return prev;
         const next: MissingSeriesDetail = {
           ...prev,
           books: prev.books.map((b) =>
-            b.unmonitorKey === book.unmonitorKey ? { ...b, isUnmonitored: !b.isUnmonitored } : b
+            b.unmonitorKey === targetKey ? { ...b, isUnmonitored: !b.isUnmonitored } : b
           ),
         };
-        setCachedDetail(cacheKey, next);
+        setCachedDetail(targetCacheKey, next);
         return next;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update monitoring status');
+      if (activeCacheKeyRef.current === targetCacheKey) {
+        setError(err instanceof Error ? err.message : 'Failed to update monitoring status');
+      }
     } finally {
-      setTogglingKey(null);
+      if (activeCacheKeyRef.current === targetCacheKey) {
+        setTogglingKey(null);
+      }
     }
   };
 

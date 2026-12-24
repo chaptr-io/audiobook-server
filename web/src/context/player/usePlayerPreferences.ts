@@ -87,6 +87,7 @@ export interface UsePlayerPreferencesParams {
   setDefaultEqBandsState: Dispatch<SetStateAction<EqBands>>;
   setEqPresetState: Dispatch<SetStateAction<EqPresetId>>;
   setEqBandsState: Dispatch<SetStateAction<EqBands>>;
+  onServerPrefsHydratedRef?: MutableRefObject<(normalized: StoredPlayerPreferences) => void>;
   activeCoverUrl?: string | null;
   activeCoverPalette?: CoverAmbientPalette | null;
 }
@@ -106,6 +107,7 @@ export function usePlayerPreferences({
   setDefaultEqBandsState,
   setEqPresetState,
   setEqBandsState,
+  onServerPrefsHydratedRef,
   activeCoverUrl = null,
   activeCoverPalette = null,
 }: UsePlayerPreferencesParams) {
@@ -230,6 +232,7 @@ export function usePlayerPreferences({
             JSON.stringify(toNativeBridgePreferencesPayload(normalized))
           );
           hydrateDefaultEqFromServerPrefs(serverPrefs);
+          onServerPrefsHydratedRef?.current(normalized);
         })
         .catch(() => {
           // Keep cached localStorage preferences if offline or transient error
@@ -239,7 +242,7 @@ export function usePlayerPreferences({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [hydrateDefaultEqFromServerPrefs]);
+  }, [hydrateDefaultEqFromServerPrefs, onServerPrefsHydratedRef]);
 
   const updatePreferences = useCallback(
     (patch: PlayerPreferencesPatch) => {
@@ -582,8 +585,9 @@ export function usePlayerPreferences({
         JSON.stringify(toNativeBridgePreferencesPayload(normalized))
       );
       hydrateDefaultEqFromServerPrefs(remote);
+      onServerPrefsHydratedRef?.current(normalized);
     },
-    [hydrateDefaultEqFromServerPrefs]
+    [hydrateDefaultEqFromServerPrefs, onServerPrefsHydratedRef]
   );
 
   const setAppearanceSyncMode = useCallback(

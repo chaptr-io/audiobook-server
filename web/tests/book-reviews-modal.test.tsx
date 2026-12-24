@@ -165,4 +165,87 @@ describe('BookReviewsModal', () => {
     });
     expect(within(dialog).getByText('View all on Hardcover')).toBeTruthy();
   });
+
+  it('discards stale load-more responses when sort changes mid-flight', async () => {
+    let resolveLoadMore: ((value: BookReviewsResponse) => void) | null = null;
+    const getBookReviews = mock((_bookId: string, opts?: { page?: number; sort?: string }) => {
+      if (opts?.page === 2) {
+        return new Promise<BookReviewsResponse>((resolve) => {
+          resolveLoadMore = resolve;
+        });
+      }
+      if (opts?.sort === 'recent') {
+        return Promise.resolve(
+          makeReviewsResponse({
+            page: 1,
+            hasMore: false,
+            reviews: [
+              {
+                id: 'recent-1',
+                authorName: 'Jordan',
+                title: 'Newest review',
+                body: 'Just finished listening.',
+                overallRating: 5,
+                performanceRating: 5,
+                storyRating: 5,
+                submissionDate: '2025-01-10T00:00:00Z',
+                helpfulCount: 0,
+              },
+            ],
+          })
+        );
+      }
+      return Promise.resolve(makeReviewsResponse());
+    });
+    api.getBookReviews = getBookReviews;
+
+    render(
+      <BookReviewsModal
+        isOpen={true}
+        bookId="book-1"
+        bookTitle="Reborn: Apocalypse, Volume 4"
+        region="us"
+        onClose={mock(() => {})}
+      />
+    );
+
+    const dialog = within(document.body).getByRole('dialog');
+    await waitFor(() => {
+      expect(within(dialog).getByText('Worth the wait')).toBeTruthy();
+    });
+
+    // Trigger load more, then immediately switch sort to Most Recent before page 2 resolves
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Load more reviews' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Most Recent' }));
+
+    await waitFor(() => {
+      expect(within(dialog).getByText('Newest review')).toBeTruthy();
+    });
+
+    // Resolve stale page 2 response — must be discarded and not merged into Most Recent list
+    await act(async () => {
+      resolveLoadMore?.(
+        makeReviewsResponse({
+          page: 2,
+          hasMore: false,
+          reviews: [
+            {
+              id: 'stale-page-2',
+              authorName: 'Stale',
+              title: 'Stale helpful page 2',
+              body: 'Should never appear after sort switch.',
+              overallRating: 3,
+              performanceRating: 3,
+              storyRating: 3,
+              submissionDate: '2023-01-01T00:00:00Z',
+              helpfulCount: 1,
+            },
+          ],
+        })
+      );
+    });
+
+    expect(within(dialog).queryByText('Stale helpful page 2')).toBeNull();
+    expect(within(dialog).getByText('Newest review')).toBeTruthy();
+  });
 });

@@ -330,15 +330,14 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     onLongPress: () => triggerLongSkip(player.longForwardSec),
   });
 
-  if (!book || !currentTrack) return null;
-
   const { timeline } = player;
+  const bookTracks = book?.tracks;
   const hasChapters = timeline.hasSelectableChapters;
-  const hasChaptersOrTracks = timeline.chapters.length > 0 || book.tracks.length > 0;
+  const hasChaptersOrTracks = timeline.chapters.length > 0 || (bookTracks?.length ?? 0) > 0;
   const modalChapterSource: 'chapter' | 'track' | 'none' =
     timeline.chapters.length > 0
       ? timeline.chapterSource
-      : book.tracks.length > 0
+      : (bookTracks?.length ?? 0) > 0
         ? 'track'
         : 'none';
   const modalChapterHeading = modalChapterSource === 'track' ? 'Tracks' : 'Chapters';
@@ -346,7 +345,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     () =>
       timeline.chapters.length > 0
         ? timeline.chapters
-        : book.tracks.map((t, idx) => {
+        : (bookTracks ?? []).map((t, idx) => {
             const dur = Math.max(0, t.durationSec || 0);
             const bookStartSec = timeline.trackOffsets[idx] ?? 0;
             const label =
@@ -365,27 +364,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
               source: 'track' as const,
             };
           }),
-    [book.tracks, timeline.chapters, timeline.trackOffsets]
+    [bookTracks, timeline.chapters, timeline.trackOffsets]
   );
-  const prevLabel =
-    timeline.chapterSource === 'track'
-      ? 'Previous track (or restart)'
-      : 'Previous chapter (or restart)';
-  const nextLabel = timeline.chapterSource === 'track' ? 'Next track' : 'Next chapter';
-
-  const openModal = (modal: Exclude<ActivePlayerModal, null>) => {
-    setShowSpeedMenu(false);
-    setShowAudioMenu(false);
-    setShowSleepMenu(false);
-    setShowDownloadMenu(false);
-    if (modal === 'history') {
-      setActiveModal(null);
-      setShowHistoryModal((prev) => !prev);
-      return;
-    }
-    setShowHistoryModal(false);
-    setActiveModal((prev) => (prev === modal ? null : modal));
-  };
 
   const activeTabbedModal: PlayerModalTab | null = showHistoryModal
     ? 'history'
@@ -417,6 +397,28 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     setActiveModal(null);
     setBookmarksBusy(false);
   }, []);
+
+  if (!book || !currentTrack) return null;
+
+  const prevLabel =
+    timeline.chapterSource === 'track'
+      ? 'Previous track (or restart)'
+      : 'Previous chapter (or restart)';
+  const nextLabel = timeline.chapterSource === 'track' ? 'Next track' : 'Next chapter';
+
+  const openModal = (modal: Exclude<ActivePlayerModal, null>) => {
+    setShowSpeedMenu(false);
+    setShowAudioMenu(false);
+    setShowSleepMenu(false);
+    setShowDownloadMenu(false);
+    if (modal === 'history') {
+      setActiveModal(null);
+      setShowHistoryModal((prev) => !prev);
+      return;
+    }
+    setShowHistoryModal(false);
+    setActiveModal((prev) => (prev === modal ? null : modal));
+  };
 
   const tabbedModalAriaLabel =
     activeTabbedModal === 'chapters'
@@ -1018,7 +1020,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
               miniBarRef={miniBarRef}
               miniCoverRef={miniCoverRef}
               suppressMiniClickUntilRef={suppressMiniClickUntilRef}
-              activeModal={activeModal}
+              activeModal={showHistoryModal ? 'history' : activeModal}
               onOpenModal={openModal}
               onExpand={expandMobilePlayer}
               onMinimize={minimizeMobilePlayer}

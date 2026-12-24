@@ -279,6 +279,15 @@ export function AddSeriesPage({
         const nextBooks = booksResult.status === 'fulfilled' ? booksResult.value.candidates : [];
         setSeriesCandidates(nextSeries);
         setBookCandidates(nextBooks);
+        setResultFilter((prev) => {
+          if (prev === 'series' && nextSeries.length === 0 && nextBooks.length > 0) {
+            return 'all';
+          }
+          if (prev === 'books' && nextBooks.length === 0 && nextSeries.length > 0) {
+            return 'all';
+          }
+          return prev;
+        });
 
         const mergedProviderErrors: Array<{ provider: SeriesDiscoveryProvider; message: string }> =
           [];

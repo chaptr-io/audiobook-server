@@ -1,5 +1,5 @@
 import { BookOpen, ExternalLink, Headphones, Loader2, Search, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { formatDurationLong } from '../../lib/format';
 import type {
@@ -71,14 +71,17 @@ export function HardcoverMatchModal({
   const [searching, setSearching] = useState(false);
   const [savingBookId, setSavingBookId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const searchSeqRef = useRef(0);
 
   const runSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
     if (!trimmed) return;
+    const seq = ++searchSeqRef.current;
     setSearching(true);
     setError(null);
     try {
       const res = await api.searchHardcoverBooks(trimmed, 8);
+      if (seq !== searchSeqRef.current) return;
       setResults(res.items);
       const defaults: Record<number, number | null> = {};
       for (const item of res.items) {
@@ -86,14 +89,20 @@ export function HardcoverMatchModal({
       }
       setSelectedEditions(defaults);
     } catch (err) {
+      if (seq !== searchSeqRef.current) return;
       setError(err instanceof ApiError ? err.message : 'Hardcover search failed');
     } finally {
-      setSearching(false);
+      if (seq === searchSeqRef.current) {
+        setSearching(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      searchSeqRef.current += 1;
+      return;
+    }
     const initial = [bookTitle, bookAuthor].filter(Boolean).join(' ').trim();
     setQuery(initial);
     setError(null);

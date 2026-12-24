@@ -1,5 +1,5 @@
 import { ExternalLink, Loader2, MessageSquare, Search, Star, ThumbsUp, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import type {
   AudibleRegion,
@@ -86,6 +86,7 @@ export function BookReviewsModal({
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<Omit<BookReviewsResponse, 'reviews'> | null>(null);
   const [reviews, setReviews] = useState<BookReviewItem[]>([]);
+  const requestGenRef = useRef(0);
 
   if (loadedBookId !== bookId) {
     setLoadedBookId(bookId);
@@ -105,7 +106,9 @@ export function BookReviewsModal({
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
+    const gen = ++requestGenRef.current;
     setLoading(true);
+    setLoadingMore(false);
     setAutoScanning(false);
     setError(null);
 
@@ -118,7 +121,7 @@ export function BookReviewsModal({
           provider,
           star: starFilter > 0 ? starFilter : undefined,
         });
-        if (cancelled) return;
+        if (cancelled || requestGenRef.current !== gen) return;
         const { reviews: firstItems, ...rest } = res;
         setMeta(rest);
         setReviews(firstItems);
@@ -142,7 +145,8 @@ export function BookReviewsModal({
           const maxFollowUpBatches = 4;
 
           for (let batch = 0; batch < maxFollowUpBatches; batch++) {
-            if (cancelled || !hasMore || collectedCount >= 15) break;
+            if (cancelled || requestGenRef.current !== gen || !hasMore || collectedCount >= 15)
+              break;
             const nextRes = await api.getBookReviews(bookId, {
               region,
               page: currentPage + 1,
@@ -150,7 +154,7 @@ export function BookReviewsModal({
               provider: 'audible',
               star: starFilter,
             });
-            if (cancelled) return;
+            if (cancelled || requestGenRef.current !== gen) return;
             currentPage = nextRes.page;
             hasMore = nextRes.hasMore;
 
@@ -169,11 +173,11 @@ export function BookReviewsModal({
           }
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && requestGenRef.current === gen) {
           setError(err instanceof Error ? err.message : 'Failed to load reviews');
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && requestGenRef.current === gen) {
           setLoading(false);
           setAutoScanning(false);
         }
@@ -183,11 +187,13 @@ export function BookReviewsModal({
     void run();
     return () => {
       cancelled = true;
+      requestGenRef.current += 1;
     };
   }, [isOpen, bookId, region, sort, provider, starFilter]);
 
   const handleLoadMore = useCallback(async () => {
     if (!meta?.hasMore || loadingMore) return;
+    const gen = ++requestGenRef.current;
     setLoadingMore(true);
     setError(null);
     try {
@@ -199,6 +205,7 @@ export function BookReviewsModal({
         provider: activeProvider,
         star: starFilter > 0 ? starFilter : undefined,
       });
+      if (requestGenRef.current !== gen) return;
       setMeta((prev) =>
         prev
           ? { ...prev, page: res.page, hasMore: res.hasMore }
@@ -227,9 +234,12 @@ export function BookReviewsModal({
         return merged;
       });
     } catch (err) {
+      if (requestGenRef.current !== gen) return;
       setError(err instanceof Error ? err.message : 'Failed to load more reviews');
     } finally {
-      setLoadingMore(false);
+      if (requestGenRef.current === gen) {
+        setLoadingMore(false);
+      }
     }
   }, [activeProvider, bookId, loadingMore, meta, region, sort, starFilter]);
 

@@ -137,7 +137,10 @@ export const booksApi = {
       { signal }
     );
   },
-  getBook: (id: string) => apiRequest<BookDetail>(`/api/books/${id}`),
+  getBook: (id: string, versionId?: string) => {
+    const qs = versionId ? `?versionId=${encodeURIComponent(versionId)}` : '';
+    return apiRequest<BookDetail>(`/api/books/${id}${qs}`);
+  },
   checkDownloads: (bookIds: string[]) =>
     apiRequest<DownloadCheckResponse>('/api/books/download-check', {
       method: 'POST',

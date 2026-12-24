@@ -35,8 +35,7 @@ export function AddAccountModal({
     setError(null);
     setSubmitting(true);
     try {
-      onBeforeSwitch?.();
-      await addAccount(username, password, deviceName);
+      await addAccount(username, password, deviceName, { onBeforeReload: onBeforeSwitch });
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);

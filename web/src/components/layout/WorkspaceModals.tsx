@@ -229,7 +229,7 @@ export function WorkspaceModals({
           />
         )}
 
-        {pendingBatchProgressAction && (
+        {pendingBatchProgressAction && selectedBooks.length > 0 && (
           <ProgressActionConfirmModal
             action={pendingBatchProgressAction}
             bookCount={batchProgressBookCount}

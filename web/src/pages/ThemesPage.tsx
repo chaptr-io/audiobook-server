@@ -135,6 +135,9 @@ export function ThemesPage({
         text: activeCustomTheme.text,
         muted: activeCustomTheme.muted,
         accent: activeCustomTheme.accent,
+        ...(activeCustomTheme.accentSecondary
+          ? { accentSecondary: activeCustomTheme.accentSecondary }
+          : {}),
         ...(activeCustomTheme.style ? { style: activeCustomTheme.style } : {}),
       }
     : DEFAULT_CUSTOM_VISUAL_THEME;
@@ -154,18 +157,43 @@ export function ThemesPage({
     accent: activeCustomPalette.accent,
   });
   const customSaveTimerRef = useRef<number | null>(null);
+  const prevActiveCustomThemeIdRef = useRef<string | null>(activeCustomTheme?.id ?? null);
   const activeCustomStyleKey = JSON.stringify(activeCustomPalette.style ?? null);
 
   useEffect(() => {
+    const nextThemeId = activeCustomTheme?.id ?? null;
+    const switchedTheme = prevActiveCustomThemeIdRef.current !== nextThemeId;
+    prevActiveCustomThemeIdRef.current = nextThemeId;
+
     setCustomDraft(activeCustomPalette);
-    setCustomNameDraft(activeCustomTheme?.name ?? 'Custom');
-    setHexInputs({
-      bg: activeCustomPalette.bg,
-      surface: activeCustomPalette.surface,
-      border: activeCustomPalette.border,
-      text: activeCustomPalette.text,
-      muted: activeCustomPalette.muted,
-      accent: activeCustomPalette.accent,
+    const nextName = activeCustomTheme?.name ?? 'Custom';
+    setCustomNameDraft((prev) => {
+      if (switchedTheme) return nextName;
+      if (prev.trim() === nextName) return prev;
+      return nextName;
+    });
+    setHexInputs((prev) => {
+      if (switchedTheme) {
+        return {
+          bg: activeCustomPalette.bg,
+          surface: activeCustomPalette.surface,
+          border: activeCustomPalette.border,
+          text: activeCustomPalette.text,
+          muted: activeCustomPalette.muted,
+          accent: activeCustomPalette.accent,
+        };
+      }
+      const next = { ...prev };
+      let changed = false;
+      for (const key of ['bg', 'surface', 'border', 'text', 'muted', 'accent'] as const) {
+        const externalVal = activeCustomPalette[key];
+        const currentNormalized = prev[key].trim().toLowerCase();
+        if (isValidHexColor(currentNormalized) && currentNormalized !== externalVal) {
+          next[key] = externalVal;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
     });
   }, [
     activeCustomTheme?.id,
@@ -177,6 +205,7 @@ export function ThemesPage({
     activeCustomPalette.text,
     activeCustomPalette.muted,
     activeCustomPalette.accent,
+    activeCustomPalette.accentSecondary,
     activeCustomStyleKey,
   ]);
 
@@ -217,13 +246,20 @@ export function ThemesPage({
     const targetId = activeCustomTheme?.id ?? 'default';
     const nextName = nameOverride ?? customNameDraft;
     setCustomDraft(next);
-    setHexInputs({
-      bg: next.bg,
-      surface: next.surface,
-      border: next.border,
-      text: next.text,
-      muted: next.muted,
-      accent: next.accent,
+    setHexInputs((prev) => {
+      const updated = { ...prev };
+      let changed = false;
+      for (const key of ['bg', 'surface', 'border', 'text', 'muted', 'accent'] as const) {
+        const currentNormalized = prev[key].trim().toLowerCase();
+        if (
+          next[key] !== customDraft[key] ||
+          (isValidHexColor(currentNormalized) && currentNormalized !== next[key])
+        ) {
+          updated[key] = next[key];
+          changed = true;
+        }
+      }
+      return changed ? updated : prev;
     });
     if (customSaveTimerRef.current !== null) {
       window.clearTimeout(customSaveTimerRef.current);

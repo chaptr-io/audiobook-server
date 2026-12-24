@@ -8,7 +8,7 @@ import { GoogleBooksSettingsSection } from './GoogleBooksSettingsSection';
 export function AdminIntegrationsTab() {
   const [refreshingRatings, setRefreshingRatings] = useState<'missing' | 'all' | null>(null);
   const [ratingsError, setRatingsError] = useState<string | null>(null);
-  const [openGoogleBooks, setOpenGoogleBooks] = useState(false);
+  const [openGoogleBooksCount, setOpenGoogleBooksCount] = useState(0);
 
   const handleRefreshRatings = async (onlyMissing: boolean) => {
     setRefreshingRatings(onlyMissing ? 'missing' : 'all');
@@ -71,7 +71,7 @@ export function AdminIntegrationsTab() {
 
       <AutoMatchSettingsSection
         onOpenGoogleBooksSettings={() => {
-          setOpenGoogleBooks(true);
+          setOpenGoogleBooksCount((c) => c + 1);
           requestAnimationFrame(() => {
             document
               .getElementById('google-books-settings')
@@ -80,7 +80,7 @@ export function AdminIntegrationsTab() {
         }}
       />
 
-      <GoogleBooksSettingsSection autoOpen={openGoogleBooks} />
+      <GoogleBooksSettingsSection autoOpenKey={openGoogleBooksCount} />
     </div>
   );
 }

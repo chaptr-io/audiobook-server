@@ -993,26 +993,30 @@ export function DownloadsPage() {
                     className={`overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/60 ${cvClass}`}
                   >
                     <div
-                      onClick={() => handleToggleSeries(row.key)}
-                      className="flex cursor-pointer flex-col gap-3 p-3.5 transition hover:bg-stone-900/90 sm:flex-row sm:items-center"
+                      onClick={isSearchActive ? undefined : () => handleToggleSeries(row.key)}
+                      className={`flex flex-col gap-3 p-3.5 transition sm:flex-row sm:items-center ${
+                        isSearchActive ? '' : 'cursor-pointer hover:bg-stone-900/90'
+                      }`}
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <button
-                          type="button"
-                          aria-expanded={isExpanded}
-                          aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${row.seriesName}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleSeries(row.key);
-                          }}
-                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
-                        >
-                          {isExpanded ? (
-                            <ChevronDown className="h-4 w-4" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4" />
-                          )}
-                        </button>
+                        {!isSearchActive && (
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${row.seriesName}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleSeries(row.key);
+                            }}
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+                          >
+                            {isExpanded ? (
+                              <ChevronDown className="h-4 w-4" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4" />
+                            )}
+                          </button>
+                        )}
 
                         <DownloadedSeriesIdentity
                           row={row}

@@ -74,9 +74,13 @@ export function ServerLogViewer() {
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
   const latestSeqRef = useRef<number>(0);
+  const filterEpochRef = useRef<number>(0);
+  const initialFetchInFlightRef = useRef<boolean>(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const fetchInitial = useCallback(async () => {
+    const epoch = ++filterEpochRef.current;
+    initialFetchInFlightRef.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -86,18 +90,25 @@ export function ServerLogViewer() {
         q: searchQuery.trim() || undefined,
         limit: 1000,
       });
+      if (filterEpochRef.current !== epoch) return;
       setEntries(res.entries);
       setScopes(res.scopes);
       setTotalBuffered(res.totalBuffered);
       latestSeqRef.current = res.latestSeq;
     } catch (err) {
+      if (filterEpochRef.current !== epoch) return;
       setError(err instanceof Error ? err.message : 'Failed to load server logs');
     } finally {
-      setLoading(false);
+      if (filterEpochRef.current === epoch) {
+        initialFetchInFlightRef.current = false;
+        setLoading(false);
+      }
     }
   }, [levelFilter, scopeFilter, searchQuery]);
 
   const pollIncremental = useCallback(async () => {
+    if (initialFetchInFlightRef.current) return;
+    const epoch = filterEpochRef.current;
     try {
       const res = await api.getServerLogs({
         level: levelFilter || undefined,
@@ -106,6 +117,7 @@ export function ServerLogViewer() {
         afterSeq: latestSeqRef.current,
         limit: 500,
       });
+      if (filterEpochRef.current !== epoch) return;
       setScopes(res.scopes);
       setTotalBuffered(res.totalBuffered);
       if (res.latestSeq < latestSeqRef.current) {
@@ -127,6 +139,10 @@ export function ServerLogViewer() {
 
   useEffect(() => {
     void fetchInitial();
+    return () => {
+      filterEpochRef.current += 1;
+      initialFetchInFlightRef.current = false;
+    };
   }, [fetchInitial]);
 
   useEffect(() => {
@@ -175,6 +191,7 @@ export function ServerLogViewer() {
     setError(null);
     try {
       await api.clearServerLogs();
+      filterEpochRef.current += 1;
       setEntries([]);
       setTotalBuffered(0);
       latestSeqRef.current = 0;

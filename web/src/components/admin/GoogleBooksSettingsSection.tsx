@@ -13,9 +13,13 @@ interface GoogleBooksSettingsState {
 
 interface GoogleBooksSettingsSectionProps {
   autoOpen?: boolean;
+  autoOpenKey?: number;
 }
 
-export function GoogleBooksSettingsSection({ autoOpen }: GoogleBooksSettingsSectionProps = {}) {
+export function GoogleBooksSettingsSection({
+  autoOpen,
+  autoOpenKey,
+}: GoogleBooksSettingsSectionProps = {}) {
   const apiKeyInputId = useId();
 
   const [loading, setLoading] = useState(true);
@@ -176,6 +180,7 @@ export function GoogleBooksSettingsSection({ autoOpen }: GoogleBooksSettingsSect
         title="Google Books Metadata Provider"
         summary={summary}
         autoOpen={autoOpen}
+        autoOpenKey={autoOpenKey}
         bodyClassName="p-4"
       >
         <div className="space-y-3">

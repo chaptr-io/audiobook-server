@@ -142,7 +142,24 @@ describe('Tabbed player modals sizing consistency', () => {
     expect(playerSettingsSrc).toContain('md:h-[42rem]');
     expect(playerSettingsSrc).not.toContain('md:h-auto');
     expect(playerSettingsSrc).not.toMatch(/\b\d+d?vh\b/);
+    expect(playerSettingsSrc).toContain('max-md:!p-0 max-md:bg-stone-950');
+    expect(playerSettingsSrc).not.toContain('md:!p-4');
     expect(playerSettingsSrc).toContain('role="tablist"');
+
+    const fileInfoSrc = readFileSync(
+      join(import.meta.dir, '../src/components/player/FileInfoModal.tsx'),
+      'utf8'
+    );
+    expect(fileInfoSrc).toContain('max-md:!p-0 max-md:bg-stone-950');
+    expect(fileInfoSrc).not.toContain('md:!p-4');
+    expect(fileInfoSrc).not.toMatch(/\b\d+d?vh\b/);
+
+    const mobileSheetSrc = readFileSync(
+      join(import.meta.dir, '../src/components/player/MobileNowPlayingSheet.tsx'),
+      'utf8'
+    );
+    expect(mobileSheetSrc).not.toContain('max-h-[82dvh]');
+    expect(mobileSheetSrc).toContain("paddingTop: 'var(--safe-inset-top, 0px)'");
 
     const scheduleModalSrc = readFileSync(
       join(import.meta.dir, '../src/components/admin/ScheduleModal.tsx'),

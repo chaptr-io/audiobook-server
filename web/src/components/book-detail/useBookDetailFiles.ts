@@ -42,6 +42,8 @@ export function useBookDetailFiles({
   const [bookFilesError, setBookFilesError] = useState<string | null>(null);
   const bookFilesReqIdRef = useRef(0);
   const filesRefreshInitRef = useRef(false);
+  const activeBookIdRef = useRef<string | undefined>(bookId);
+  activeBookIdRef.current = bookId;
 
   const [collapsedTrackDirs, setCollapsedTrackDirs] = useState<Set<string>>(() => new Set());
   const [collapsedLibraryDirs, setCollapsedLibraryDirs] = useState<Set<string>>(() => new Set());
@@ -95,6 +97,7 @@ export function useBookDetailFiles({
     setExpandedSiblingDirs(new Set());
     setLoadedLibraryDirs({});
     setLoadingLibraryDirs(new Set());
+    setPendingDeleteFile(null);
   }, []);
 
   useEffect(() => {
@@ -165,6 +168,7 @@ export function useBookDetailFiles({
         return;
       }
 
+      const targetBookId = detail.id;
       setLoadingLibraryDirs((prev) => {
         const next = new Set(prev);
         next.add(relativePath);
@@ -172,12 +176,14 @@ export function useBookDetailFiles({
       });
 
       try {
-        const dir = await api.getBookDirectory(detail.id, relativePath);
+        const dir = await api.getBookDirectory(targetBookId, relativePath);
+        if (activeBookIdRef.current !== targetBookId) return;
         setLoadedLibraryDirs((prev) => ({
           ...prev,
           [relativePath]: dir.entries,
         }));
       } catch (err) {
+        if (activeBookIdRef.current !== targetBookId) return;
         setExpandedSiblingDirs((prev) => {
           const next = new Set(prev);
           next.delete(relativePath);
@@ -185,11 +191,13 @@ export function useBookDetailFiles({
         });
         onStatusMsg(err instanceof ApiError ? err.message : 'Failed to load folder contents');
       } finally {
-        setLoadingLibraryDirs((prev) => {
-          const next = new Set(prev);
-          next.delete(relativePath);
-          return next;
-        });
+        if (activeBookIdRef.current === targetBookId) {
+          setLoadingLibraryDirs((prev) => {
+            const next = new Set(prev);
+            next.delete(relativePath);
+            return next;
+          });
+        }
       }
     },
     [detail, expandedSiblingDirs, loadedLibraryDirs, loadingLibraryDirs, onStatusMsg]
@@ -237,24 +245,29 @@ export function useBookDetailFiles({
 
   const confirmDeleteLibraryFile = useCallback(async () => {
     if (!detail || !isAdmin || !pendingDeleteFile) return;
+    const targetBookId = detail.id;
     const file = pendingDeleteFile;
     setDeletingFilePath(file.relativePath);
     onStatusMsg(null);
     try {
-      await releasePlayerIfTargetingBooks(player, [detail.id]);
-      await api.deleteBookFile(detail.id, file.relativePath);
-      const updated = await api.getBook(detail.id);
-      onDetailUpdated(updated);
-      void loadBookFiles(detail.id);
+      await releasePlayerIfTargetingBooks(player, [targetBookId]);
+      await api.deleteBookFile(targetBookId, file.relativePath);
+      const updated = await api.getBook(targetBookId);
       onBookUpdated(updated, false);
+      if (activeBookIdRef.current !== targetBookId) return;
+      onDetailUpdated(updated);
+      void loadBookFiles(targetBookId);
       onMetaInspectorBump();
       onStatusMsg(`Deleted ${file.filename}.`);
       setPendingDeleteFile(null);
     } catch (err) {
+      if (activeBookIdRef.current !== targetBookId) return;
       onStatusMsg(err instanceof ApiError ? err.message : `Failed to delete ${file.filename}`);
       setPendingDeleteFile(null);
     } finally {
-      setDeletingFilePath(null);
+      if (activeBookIdRef.current === targetBookId) {
+        setDeletingFilePath(null);
+      }
     }
   }, [
     detail,

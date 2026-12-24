@@ -111,6 +111,7 @@ import {
   readStoredNumber,
   resolveActivePositionSec,
   resolveServerPreferencesForClient,
+  type StoredPlayerPreferences,
   toNativeBridgePreferencesPayload,
   VOL_STORAGE_KEY,
   VOLUME_BOOST_STORAGE_KEY,
@@ -249,6 +250,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const pendingPlayReasonRef = useRef<PlaybackPositionHistoryReason | null>(null);
   const pendingPauseReasonRef = useRef<PlaybackPositionHistoryReason | null>(null);
   const sleepWarningFiredKeyRef = useRef<string | null>(null);
+  const onServerPrefsHydratedRef = useRef<(normalized: StoredPlayerPreferences) => void>(() => {});
   const {
     prefs,
     setPrefsState,
@@ -280,6 +282,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setDefaultEqBandsState,
     setEqPresetState,
     setEqBandsState,
+    onServerPrefsHydratedRef,
     activeCoverUrl: book?.coverUrl ?? null,
     activeCoverPalette: book?.coverPalette ?? null,
   });
@@ -287,10 +290,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     () => prefs.autoNormalizeEnabled
   );
   const [hasBookAutoNormalizeOverride, setHasBookAutoNormalizeOverride] = useState(false);
+  const hasBookAutoNormalizeOverrideRef = useRef(false);
+  hasBookAutoNormalizeOverrideRef.current = hasBookAutoNormalizeOverride;
   const autoNormalizeEnabledRef = useRef(autoNormalizeEnabled);
   autoNormalizeEnabledRef.current = autoNormalizeEnabled;
   const [drcEnabled, setDrcEnabledState] = useState(() => prefs.drcEnabled);
   const [hasBookDrcOverride, setHasBookDrcOverride] = useState(false);
+  const hasBookDrcOverrideRef = useRef(false);
+  hasBookDrcOverrideRef.current = hasBookDrcOverride;
   const drcEnabledRef = useRef(drcEnabled);
   drcEnabledRef.current = drcEnabled;
   const [coverVersion, setCoverVersion] = useState(0);
@@ -494,6 +501,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     sleepRemainingSec,
     setSleepRemainingSec,
     sleepTimerRef,
+    syncSleepTimerFromPrefs,
     setSleepMinutes,
     setSleepDurationSec,
     setSleepEndOfChapter,
@@ -509,6 +517,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     sleepTimerExpiredJustNowRef,
     actionsRef: sleepTimerActionsRef,
   });
+
+  onServerPrefsHydratedRef.current = (normalized) => {
+    if (!hasBookAutoNormalizeOverrideRef.current) {
+      setAutoNormalizeEnabledState(normalized.autoNormalizeEnabled);
+    }
+    if (!hasBookDrcOverrideRef.current) {
+      setDrcEnabledState(normalized.drcEnabled);
+    }
+    syncSleepTimerFromPrefs(normalized);
+  };
 
   const getCurrentOverallPos = useCallback((): number => {
     const activeBook = bookRef.current;
@@ -1389,6 +1407,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               JSON.stringify(toNativeBridgePreferencesPayload(normalized))
             );
             hydrateDefaultEqFromServerPrefs(serverPrefs);
+            onServerPrefsHydratedRef.current(normalized);
           })
           .catch(() => {
             // ignore

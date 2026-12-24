@@ -1,5 +1,5 @@
 import { Check, ChevronDown, ChevronUp, Lock, Star, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { booksApi } from '../../lib/api/books';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { StarRatingInput } from '../ui/StarRatingInput';
@@ -39,35 +39,87 @@ export function BookUserReviewSection({
   const [isEditingReview, setIsEditingReview] = useState(Boolean(initialReview));
   const [confirmAction, setConfirmAction] = useState<'all' | 'rating' | null>(null);
 
+  const bookIdRef = useRef(bookId);
+  bookIdRef.current = bookId;
+  const prevBookIdRef = useRef(bookId);
+  const reviewRef = useRef(review);
+  reviewRef.current = review;
+  const savedReviewRef = useRef(savedReview);
+  savedReviewRef.current = savedReview;
+  const savedToastTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     setRating(initialRating);
-    setReview(initialReview ?? '');
-    setSavedReview(initialReview ?? '');
-    setIsEditingReview(Boolean(initialReview));
-    setError(null);
-  }, [bookId, initialRating, initialReview]);
+  }, [bookId, initialRating]);
+
+  useEffect(() => {
+    const nextInitial = initialReview ?? '';
+    if (prevBookIdRef.current !== bookId) {
+      prevBookIdRef.current = bookId;
+      setReview(nextInitial);
+      setSavedReview(nextInitial);
+      setIsEditingReview(Boolean(initialReview));
+      setConfirmAction(null);
+      setError(null);
+      setSaving(false);
+      setSavedToast(false);
+      if (savedToastTimerRef.current !== null) {
+        window.clearTimeout(savedToastTimerRef.current);
+        savedToastTimerRef.current = null;
+      }
+      return;
+    }
+    if (reviewRef.current === savedReviewRef.current) {
+      setReview(nextInitial);
+      setSavedReview(nextInitial);
+      if (nextInitial) {
+        setIsEditingReview(true);
+      }
+    } else {
+      setSavedReview(nextInitial);
+    }
+  }, [bookId, initialReview]);
+
+  useEffect(() => {
+    return () => {
+      if (savedToastTimerRef.current !== null) {
+        window.clearTimeout(savedToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const showSavedFeedback = () => {
     setSavedToast(true);
-    window.setTimeout(() => setSavedToast(false), 1800);
+    if (savedToastTimerRef.current !== null) {
+      window.clearTimeout(savedToastTimerRef.current);
+    }
+    savedToastTimerRef.current = window.setTimeout(() => {
+      setSavedToast(false);
+      savedToastTimerRef.current = null;
+    }, 1800);
   };
 
   const applyRatingChange = async (nextRating: number | null) => {
+    const targetBookId = bookId;
     const prevRating = rating;
     setRating(nextRating);
     setError(null);
     setSaving(true);
     try {
-      const res = await booksApi.saveBookUserRating(bookId, { rating: nextRating });
+      const res = await booksApi.saveBookUserRating(targetBookId, { rating: nextRating });
+      if (bookIdRef.current !== targetBookId) return;
       setRating(res.rating);
       setConfirmAction(null);
       onUpdated?.({ rating: res.rating, review: res.review, updatedAt: res.updatedAt });
       showSavedFeedback();
     } catch (err) {
+      if (bookIdRef.current !== targetBookId) return;
       setRating(prevRating);
       setError(err instanceof Error ? err.message : 'Failed to save rating');
     } finally {
-      setSaving(false);
+      if (bookIdRef.current === targetBookId) {
+        setSaving(false);
+      }
     }
   };
 
@@ -80,30 +132,37 @@ export function BookUserReviewSection({
   };
 
   const handleSaveReview = async () => {
+    const targetBookId = bookId;
     setError(null);
     setSaving(true);
     try {
       const trimmed = review.trim();
-      const res = await booksApi.saveBookUserRating(bookId, {
+      const res = await booksApi.saveBookUserRating(targetBookId, {
         review: trimmed.length > 0 ? trimmed : null,
       });
+      if (bookIdRef.current !== targetBookId) return;
       setReview(res.review ?? '');
       setSavedReview(res.review ?? '');
       if (!res.review) setIsEditingReview(false);
       onUpdated?.({ rating: res.rating, review: res.review, updatedAt: res.updatedAt });
       showSavedFeedback();
     } catch (err) {
+      if (bookIdRef.current !== targetBookId) return;
       setError(err instanceof Error ? err.message : 'Failed to save review');
     } finally {
-      setSaving(false);
+      if (bookIdRef.current === targetBookId) {
+        setSaving(false);
+      }
     }
   };
 
   const handleClearAll = async () => {
+    const targetBookId = bookId;
     setError(null);
     setSaving(true);
     try {
-      await booksApi.deleteBookUserRating(bookId);
+      await booksApi.deleteBookUserRating(targetBookId);
+      if (bookIdRef.current !== targetBookId) return;
       setRating(null);
       setReview('');
       setSavedReview('');
@@ -111,9 +170,12 @@ export function BookUserReviewSection({
       setConfirmAction(null);
       onUpdated?.({ rating: null, review: null, updatedAt: null });
     } catch (err) {
+      if (bookIdRef.current !== targetBookId) return;
       setError(err instanceof Error ? err.message : 'Failed to clear rating');
     } finally {
-      setSaving(false);
+      if (bookIdRef.current === targetBookId) {
+        setSaving(false);
+      }
     }
   };
 

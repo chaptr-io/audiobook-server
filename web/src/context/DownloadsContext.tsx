@@ -585,22 +585,27 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
           new CustomEvent<{ bookId: string }>(DOWNLOAD_COMPLETED_EVENT, { detail: { bookId } })
         );
       } catch (err) {
-        speedTrackerRef.current.clear(bookId);
-        setProgressMap((prev) => {
-          if (!(bookId in prev)) return prev;
-          const next = { ...prev };
-          delete next[bookId];
-          return next;
-        });
-        if ((err as Error)?.name === 'AbortError') {
-          abortControllersRef.current.delete(bookId);
-          setItemsMap((prev) => {
+        const isCurrentController = abortControllersRef.current.get(bookId) === controller;
+        if (isCurrentController) {
+          speedTrackerRef.current.clear(bookId);
+          setProgressMap((prev) => {
+            if (!(bookId in prev)) return prev;
             const next = { ...prev };
             delete next[bookId];
             return next;
           });
-          await refreshWebState();
-        } else {
+        }
+        if ((err as Error)?.name === 'AbortError') {
+          if (isCurrentController) {
+            abortControllersRef.current.delete(bookId);
+            setItemsMap((prev) => {
+              const next = { ...prev };
+              delete next[bookId];
+              return next;
+            });
+            await refreshWebState();
+          }
+        } else if (isCurrentController) {
           const status = getSyncErrorStatus(err);
           if (status === null || !isPermanentSyncHttpStatus(status)) {
             retryableFailedIdsRef.current.add(bookId);
@@ -627,8 +632,8 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
           }));
         }
       } finally {
-        speedTrackerRef.current.clear(bookId);
         if (abortControllersRef.current.get(bookId) === controller) {
+          speedTrackerRef.current.clear(bookId);
           abortControllersRef.current.delete(bookId);
         }
       }
@@ -917,6 +922,12 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         controller.abort();
         abortControllersRef.current.delete(bookId);
       }
+      setProgressMap((prev) => {
+        if (!(bookId in prev)) return prev;
+        const next = { ...prev };
+        delete next[bookId];
+        return next;
+      });
       setItemsMap((prev) => {
         const next = { ...prev };
         delete next[bookId];
@@ -930,6 +941,10 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   const cancelDownloads = useCallback(
     async (bookIds: string[]) => {
       if (bookIds.length === 0) return;
+      for (const bookId of bookIds) {
+        retryableFailedIdsRef.current.delete(bookId);
+        speedTrackerRef.current.clear(bookId);
+      }
       if (isNativeAndroid()) {
         for (const bookId of bookIds) {
           nativeCancelDownload(bookId);
@@ -939,13 +954,23 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       const idSet = new Set(bookIds);
       webQueueRef.current = webQueueRef.current.filter((item) => !idSet.has(item.id));
       for (const bookId of bookIds) {
-        speedTrackerRef.current.clear(bookId);
         const controller = abortControllersRef.current.get(bookId);
         if (controller) {
           controller.abort();
           abortControllersRef.current.delete(bookId);
         }
       }
+      setProgressMap((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const bookId of bookIds) {
+          if (bookId in next) {
+            delete next[bookId];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
       setItemsMap((prev) => {
         const next = { ...prev };
         for (const bookId of bookIds) {
@@ -1003,6 +1028,10 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   const deleteDownloads = useCallback(
     async (bookIds: string[]) => {
       if (bookIds.length === 0) return;
+      for (const bookId of bookIds) {
+        retryableFailedIdsRef.current.delete(bookId);
+        speedTrackerRef.current.clear(bookId);
+      }
       if (isNativeAndroid()) {
         for (const bookId of bookIds) {
           nativeDeleteDownload(bookId);
@@ -1013,7 +1042,6 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       webQueueRef.current = webQueueRef.current.filter((item) => !idSet.has(item.id));
       const { deleteOfflineBook } = await loadOfflineDb();
       for (const bookId of bookIds) {
-        speedTrackerRef.current.clear(bookId);
         const controller = abortControllersRef.current.get(bookId);
         if (controller) {
           controller.abort();

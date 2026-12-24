@@ -318,9 +318,7 @@ export function IssuesPage({
           </h2>
           <div className="divide-y divide-stone-800/80 overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/40">
             {booksWithMissingTracks.map((item) => {
-              const bookHref = libraryId
-                ? `/library/${libraryId}/book/${item.bookId}`
-                : `/book/${item.bookId}`;
+              const bookHref = `/books/${item.bookId}`;
               return (
                 <div key={item.bookId} className="flex items-start gap-3 px-4 py-3">
                   <Link

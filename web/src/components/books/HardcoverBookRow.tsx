@@ -163,9 +163,12 @@ export function HardcoverBookRow({
     }
   }, [initialStatus, userCacheKey]);
 
-  // Reset transient feedback/local overrides when switching books
+  // Reset transient feedback/local overrides and open modals when switching books
   useEffect(() => {
     setFeedback(null);
+    setMenuOpen(false);
+    setMatchModalOpen(false);
+    setUnlinkModalOpen(false);
     setLocalStatus((prev) => (prev?.bookId === bookId ? prev : null));
   }, [bookId]);
 

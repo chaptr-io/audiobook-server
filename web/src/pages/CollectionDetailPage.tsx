@@ -10,7 +10,7 @@ import {
   Play,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -79,23 +79,32 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
   const [removingBook, setRemovingBook] = useState(false);
   const [unpinOpen, setUnpinOpen] = useState(false);
   const [manageMenuOpen, setManageMenuOpen] = useState(false);
+  const requestIdRef = useRef(0);
 
   const loadCollection = useCallback(async () => {
     if (!collectionId) return;
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
       const res = await api.getCollection(collectionId);
+      if (requestIdRef.current !== requestId) return;
       setCollection(res.collection);
     } catch (err) {
+      if (requestIdRef.current !== requestId) return;
       setError(err instanceof ApiError ? err.message : 'Failed to load collection');
     } finally {
-      setLoading(false);
+      if (requestIdRef.current === requestId) {
+        setLoading(false);
+      }
     }
   }, [collectionId]);
 
   useEffect(() => {
     void loadCollection();
+    return () => {
+      requestIdRef.current += 1;
+    };
   }, [loadCollection]);
 
   useAppRefresh(loadCollection, Boolean(collectionId));

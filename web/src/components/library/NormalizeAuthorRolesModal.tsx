@@ -100,8 +100,9 @@ export function NormalizeAuthorRolesModal({
         </div>
         <button
           type="button"
+          disabled={applying}
           onClick={onClose}
-          className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
+          className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-200 disabled:cursor-not-allowed disabled:opacity-50"
           aria-label="Close"
         >
           <X className="h-4 w-4" />
@@ -201,8 +202,9 @@ export function NormalizeAuthorRolesModal({
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
         <button
           type="button"
+          disabled={applying}
           onClick={onClose}
-          className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800"
+          className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {result ? 'Done' : 'Cancel'}
         </button>

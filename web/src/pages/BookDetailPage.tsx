@@ -323,6 +323,8 @@ export function BookDetailPage({
   const [purgingBook, setPurgingBook] = useState(false);
   const [confirmPurgeOpen, setConfirmPurgeOpen] = useState(false);
   const prevBookIdRef = useRef<string | undefined>(undefined);
+  const activeBookIdRef = useRef<string | undefined>(bookId);
+  activeBookIdRef.current = bookId;
 
   const [progressBusy, setProgressBusy] = useState<'toggle-finished' | 'reset' | null>(null);
   const [pendingProgressAction, setPendingProgressAction] = useState<ProgressConfirmAction | null>(
@@ -378,8 +380,13 @@ export function BookDetailPage({
       setEditing(isAdmin && shouldOpenEditMetadata);
       setMatchingAudible(false);
       setShowEmbedModal(false);
+      setShowPathHistoryModal(false);
+      setConfirmPurgeOpen(false);
+      setPendingProgressAction(null);
+      setProgressBusy(null);
       setStatusMsg(null);
       setChaptersOpen(false);
+      setChapterEditorOpen(false);
       setBookmarksOpen(false);
       setMetadataInspectorMounted(false);
       setHistoryAccordionMounted(false);
@@ -463,18 +470,23 @@ export function BookDetailPage({
     };
   }, [bookId, refreshKey, resetFilesState, trackedBookMode]);
 
-  useAppRefresh(async () => {
-    if (!bookId) return;
-    try {
-      const fresh = await getOrFetchBookDetail(bookId, { force: true });
-      setCachedDetail(`book:${bookId}`, fresh);
-      setDetail(fresh);
-      downloads.reconcileWithBookDetail(fresh);
-      onBookLoaded?.(fresh);
-    } catch {
-      // Keep existing detail visible on transient refresh error
-    }
-  }, Boolean(bookId));
+  useAppRefresh(
+    async () => {
+      if (!bookId || trackedBookMode) return;
+      const targetId = bookId;
+      try {
+        const fresh = await getOrFetchBookDetail(targetId, { force: true });
+        setCachedDetail(`book:${targetId}`, fresh);
+        if (activeBookIdRef.current !== targetId) return;
+        setDetail(fresh);
+        downloads.reconcileWithBookDetail(fresh);
+        onBookLoaded?.(fresh);
+      } catch {
+        // Keep existing detail visible on transient refresh error
+      }
+    },
+    Boolean(bookId) && !trackedBookMode
+  );
 
   const { subscribeProgress, subscribeBookmarks } = player;
 
@@ -564,11 +576,12 @@ export function BookDetailPage({
 
   const handleSetProgress = async (nextFinished: boolean, action: 'toggle-finished' | 'reset') => {
     if (!detail || progressBusy !== null) return;
+    const targetId = detail.id;
     const lastTrack = detail.tracks[detail.tracks.length - 1];
     setProgressBusy(action);
     try {
       const nowIso = new Date().toISOString();
-      const res = await api.putProgress(detail.id, {
+      const res = await api.putProgress(targetId, {
         trackId: nextFinished ? (lastTrack?.id ?? detail.progress?.trackId ?? null) : null,
         positionSec: nextFinished ? (lastTrack?.durationSec ?? 0) : 0,
         isFinished: nextFinished,
@@ -576,13 +589,17 @@ export function BookDetailPage({
         creditDuration: nextFinished,
         updatedAt: nowIso,
       });
-      player.dismissBooksWithoutSync([detail.id]);
-      setDetail((prev) => (prev ? { ...prev, progress: res.progress } : prev));
+      player.dismissBooksWithoutSync([targetId]);
+      if (activeBookIdRef.current === targetId) {
+        setDetail((prev) => (prev?.id === targetId ? { ...prev, progress: res.progress } : prev));
+      }
       onProgressChanged(res.progress);
     } catch {
       // ignore
     } finally {
-      setProgressBusy(null);
+      if (activeBookIdRef.current === targetId) {
+        setProgressBusy(null);
+      }
     }
   };
 
@@ -599,15 +616,22 @@ export function BookDetailPage({
   const handleCreateDetailBookmark = async (e: FormEvent) => {
     e.preventDefault();
     if (!detail || !isCurrentBook || creatingBookmark) return;
+    const targetId = detail.id;
     setCreatingBookmark(true);
     setBookmarkError(null);
     try {
       await player.createBookmark(newBookmarkTitle);
-      setNewBookmarkTitle('');
+      if (activeBookIdRef.current === targetId) {
+        setNewBookmarkTitle('');
+      }
     } catch (err) {
-      setBookmarkError(err instanceof ApiError ? err.message : 'Failed to create bookmark');
+      if (activeBookIdRef.current === targetId) {
+        setBookmarkError(err instanceof ApiError ? err.message : 'Failed to create bookmark');
+      }
     } finally {
-      setCreatingBookmark(false);
+      if (activeBookIdRef.current === targetId) {
+        setCreatingBookmark(false);
+      }
     }
   };
 
@@ -616,37 +640,58 @@ export function BookDetailPage({
     if (!detail || savingBookmarkId) return;
     const trimmed = editingBookmarkTitle.trim();
     if (!trimmed) return;
+    const targetId = detail.id;
     setSavingBookmarkId(bookmarkId);
     setBookmarkError(null);
     try {
       const updated = await player.updateBookmark(bookmarkId, trimmed);
-      if (updated) {
-        const next = detail.bookmarks.map((bm) => (bm.id === bookmarkId ? updated : bm));
-        setDetail((prev) => (prev ? { ...prev, bookmarks: next } : prev));
+      if (updated && activeBookIdRef.current === targetId) {
+        setDetail((prev) =>
+          prev?.id === targetId
+            ? {
+                ...prev,
+                bookmarks: prev.bookmarks.map((bm) => (bm.id === bookmarkId ? updated : bm)),
+              }
+            : prev
+        );
         setEditingBookmarkId(null);
       }
     } catch (err) {
-      setBookmarkError(err instanceof ApiError ? err.message : 'Failed to update bookmark');
+      if (activeBookIdRef.current === targetId) {
+        setBookmarkError(err instanceof ApiError ? err.message : 'Failed to update bookmark');
+      }
     } finally {
-      setSavingBookmarkId(null);
+      if (activeBookIdRef.current === targetId) {
+        setSavingBookmarkId(null);
+      }
     }
   };
 
   const handleDeleteDetailBookmark = async (bookmarkId: string) => {
     if (!detail || deletingBookmarkId) return;
+    const targetId = detail.id;
     setDeletingBookmarkId(bookmarkId);
     setBookmarkError(null);
     try {
       await player.deleteBookmark(bookmarkId);
-      const next = detail.bookmarks.filter((bm) => bm.id !== bookmarkId);
-      setDetail((prev) => (prev ? { ...prev, bookmarks: next } : prev));
-      if (editingBookmarkId === bookmarkId) {
-        setEditingBookmarkId(null);
+      if (activeBookIdRef.current === targetId) {
+        setDetail((prev) =>
+          prev?.id === targetId
+            ? { ...prev, bookmarks: prev.bookmarks.filter((bm) => bm.id !== bookmarkId) }
+            : prev
+        );
+        if (editingBookmarkId === bookmarkId) {
+          setEditingBookmarkId(null);
+        }
       }
     } catch (err) {
-      setBookmarkError(err instanceof ApiError ? err.message : 'Failed to delete bookmark');
+      if (activeBookIdRef.current === targetId) {
+        setBookmarkError(err instanceof ApiError ? err.message : 'Failed to delete bookmark');
+      }
     } finally {
-      setDeletingBookmarkId(null);
+      if (activeBookIdRef.current === targetId) {
+        setDeletingBookmarkId(null);
+      }
     }
   };
 
@@ -757,18 +802,24 @@ export function BookDetailPage({
 
   const confirmPurgeMissingBook = async () => {
     if (!detail?.missingAt) return;
+    const targetId = detail.id;
+    const targetTitle = detail.title;
     setPurgingBook(true);
     setStatusMsg(null);
     try {
-      await api.pruneMissingBook(detail.id);
+      await api.pruneMissingBook(targetId);
+      onBookPurged?.(targetTitle);
+      if (activeBookIdRef.current !== targetId) return;
       setConfirmPurgeOpen(false);
-      onBookPurged?.(detail.title);
       void navigate(paths.issues, { replace: true });
     } catch (err) {
+      if (activeBookIdRef.current !== targetId) return;
       setStatusMsg(err instanceof ApiError ? err.message : 'Failed to purge audiobook');
       setConfirmPurgeOpen(false);
     } finally {
-      setPurgingBook(false);
+      if (activeBookIdRef.current === targetId) {
+        setPurgingBook(false);
+      }
     }
   };
 
@@ -973,15 +1024,22 @@ export function BookDetailPage({
         onToggleFinished={handleToggleFinished}
         onResetProgress={handleResetProgress}
         onCoverUpdated={(updatedSummary, sidecarWritten, statusText) => {
-          setDetail((prev) =>
-            prev ? { ...prev, hasCover: true, coverUrl: updatedSummary.coverUrl } : prev
-          );
+          const targetId = updatedSummary.id;
+          if (activeBookIdRef.current === targetId) {
+            setDetail((prev) =>
+              prev?.id === targetId
+                ? { ...prev, hasCover: true, coverUrl: updatedSummary.coverUrl }
+                : prev
+            );
+          }
           onBookUpdated(updatedSummary, true);
           player.updateActiveBookMetadata(updatedSummary, true);
-          if (sidecarWritten && detail) {
-            refreshOrInvalidateBookFiles(detail.id);
+          if (sidecarWritten && activeBookIdRef.current === targetId) {
+            refreshOrInvalidateBookFiles(targetId);
           }
-          setStatusMsg(statusText);
+          if (activeBookIdRef.current === targetId) {
+            setStatusMsg(statusText);
+          }
         }}
         onStatusMsg={setStatusMsg}
         metadataGrid={
@@ -1001,22 +1059,28 @@ export function BookDetailPage({
             onOpenPathHistory={() => setShowPathHistoryModal(true)}
             onOpenClientFolderSetup={onOpenClientFolderSetup}
             onFinishedDateSaved={(progress) => {
-              setDetail((prev) => (prev ? { ...prev, progress } : prev));
+              const targetId = progress.bookId;
+              if (activeBookIdRef.current === targetId) {
+                setDetail((prev) => (prev?.id === targetId ? { ...prev, progress } : prev));
+              }
               onProgressChanged(progress);
             }}
             onHardcoverMappingChanged={(mapping) => {
-              setDetail((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      hardcover: {
-                        enabled: true,
-                        minProgressPercent: prev.hardcover?.minProgressPercent,
-                        mapping,
-                      },
-                    }
-                  : prev
-              );
+              const targetId = displayBook.id;
+              if (activeBookIdRef.current === targetId) {
+                setDetail((prev) =>
+                  prev?.id === targetId
+                    ? {
+                        ...prev,
+                        hardcover: {
+                          enabled: true,
+                          minProgressPercent: prev.hardcover?.minProgressPercent,
+                          mapping,
+                        },
+                      }
+                    : prev
+                );
+              }
             }}
           />
         }
@@ -1048,18 +1112,24 @@ export function BookDetailPage({
               onRegionChange={handleAudibleRegionChange}
               onClose={() => setMatchingAudible(false)}
               onApplied={(res) => {
-                setDetail((prev) => (prev ? { ...prev, ...res.book } : prev));
+                const targetId = res.book.id;
+                if (activeBookIdRef.current === targetId) {
+                  setDetail((prev) => (prev?.id === targetId ? { ...prev, ...res.book } : prev));
+                }
                 onBookUpdated(res.book, res.coverUpdated);
                 player.updateActiveBookMetadata(res.book, res.coverUpdated);
                 if (res.embedJob) {
                   onEmbedJobUpdate(res.embedJob);
                 }
+                if (activeBookIdRef.current !== targetId) return;
                 setMatchingAudible(false);
                 bumpMetaInspector();
-                void api.getBook(detail.id).then((fresh) => {
-                  setDetail(fresh);
+                void api.getBook(targetId).then((fresh) => {
+                  if (activeBookIdRef.current === targetId) {
+                    setDetail(fresh);
+                  }
                 });
-                refreshOrInvalidateBookFiles(detail.id);
+                refreshOrInvalidateBookFiles(targetId);
                 const parts = ['Applied Audible metadata'];
                 if (res.coverUpdated) parts.push('updated cover');
                 if (res.sidecarWritten) parts.push('wrote metadata.json');
@@ -1096,12 +1166,16 @@ export function BookDetailPage({
           }}
           onCancel={() => setEditing(false)}
           onSaved={(savedBook, sidecarWritten) => {
-            setDetail((prev) => (prev ? { ...prev, ...savedBook } : prev));
+            const targetId = savedBook.id;
+            if (activeBookIdRef.current === targetId) {
+              setDetail((prev) => (prev?.id === targetId ? { ...prev, ...savedBook } : prev));
+            }
             onBookUpdated(savedBook, false);
             player.updateActiveBookMetadata(savedBook, false);
+            if (activeBookIdRef.current !== targetId) return;
             bumpMetaInspector();
             if (sidecarWritten) {
-              refreshOrInvalidateBookFiles(detail.id);
+              refreshOrInvalidateBookFiles(targetId);
             }
             setEditing(false);
             setStatusMsg(
@@ -1134,16 +1208,19 @@ export function BookDetailPage({
             detail?.hardcover?.mapping
           )}
           onUpdated={({ rating, review, updatedAt }) => {
-            setDetail((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    userRating: rating,
-                    userReview: review,
-                    userRatingUpdatedAt: updatedAt,
-                  }
-                : prev
-            );
+            const targetId = displayBook.id;
+            if (activeBookIdRef.current === targetId) {
+              setDetail((prev) =>
+                prev?.id === targetId
+                  ? {
+                      ...prev,
+                      userRating: rating,
+                      userReview: review,
+                      userRatingUpdatedAt: updatedAt,
+                    }
+                  : prev
+              );
+            }
             onBookUpdated({
               ...displayBook,
               userRating: rating,
@@ -1184,11 +1261,17 @@ export function BookDetailPage({
                     refreshKey + metaInspectorTick + (embedJob?.status === 'completed' ? 1000 : 0)
                   }
                   onImported={(updatedBook, coverUpdated, meta) => {
-                    setDetail((prev) => (prev ? { ...prev, ...updatedBook } : prev));
+                    const targetId = updatedBook.id;
+                    if (activeBookIdRef.current === targetId) {
+                      setDetail((prev) =>
+                        prev?.id === targetId ? { ...prev, ...updatedBook } : prev
+                      );
+                    }
                     onBookUpdated(updatedBook, coverUpdated);
                     player.updateActiveBookMetadata(updatedBook, coverUpdated);
+                    if (activeBookIdRef.current !== targetId) return;
                     if (meta?.sidecarWritten) {
-                      refreshOrInvalidateBookFiles(detail.id);
+                      refreshOrInvalidateBookFiles(targetId);
                     }
                     const sourceLabel =
                       meta?.source === 'file' ? 'embedded file metadata' : 'metadata.json';
@@ -1260,17 +1343,24 @@ export function BookDetailPage({
               onClose={() => setChapterEditorOpen(false)}
               onBatchJobStarted={onBatchJobStarted}
               onSaved={async (embedAfterSave) => {
-                const fresh = await api.getBook(detail.id);
-                setDetail(fresh);
-                setChaptersOpen(true);
+                const targetId = detail.id;
+                const fresh = await api.getBook(targetId);
+                if (activeBookIdRef.current === targetId) {
+                  setDetail(fresh);
+                  setChaptersOpen(true);
+                }
                 if (embedAfterSave) {
-                  await releasePlayerIfTargetingBooks(player, [detail.id]);
-                  const job = await api.startEmbed(detail.id, true, true);
+                  await releasePlayerIfTargetingBooks(player, [targetId]);
+                  const job = await api.startEmbed(targetId, true, true);
                   onEmbedJobUpdate(job);
-                  setStatusMsg('Chapters saved and started embedding into audio file.');
+                  if (activeBookIdRef.current === targetId) {
+                    setStatusMsg('Chapters saved and started embedding into audio file.');
+                  }
                 } else {
                   player.updateActiveBookMetadata(fresh, false, { includeChapters: true });
-                  setStatusMsg('Chapters saved to database and metadata.json.');
+                  if (activeBookIdRef.current === targetId) {
+                    setStatusMsg('Chapters saved to database and metadata.json.');
+                  }
                 }
               }}
             />
@@ -1312,17 +1402,22 @@ export function BookDetailPage({
             activeVersionId={detail.activeVersionId ?? null}
             isAdmin={isAdmin}
             onSelectVersion={async (versionId) => {
+              const targetId = detail.id;
               const fresh = await apiRequest<BookDetail>(
-                `/api/books/${encodeURIComponent(detail.id)}?versionId=${encodeURIComponent(versionId)}`
+                `/api/books/${encodeURIComponent(targetId)}?versionId=${encodeURIComponent(versionId)}`
               );
+              if (activeBookIdRef.current !== targetId) return;
               setDetail(fresh);
             }}
             onPlayVersion={async (versionId) => {
+              const targetId = detail.id;
               const fresh = await apiRequest<BookDetail>(
-                `/api/books/${encodeURIComponent(detail.id)}?versionId=${encodeURIComponent(versionId)}`
+                `/api/books/${encodeURIComponent(targetId)}?versionId=${encodeURIComponent(versionId)}`
               );
+              if (activeBookIdRef.current !== targetId) return;
               setDetail(fresh);
               await player.playBook(fresh.id, {
+                versionId,
                 trackId: fresh.progress?.trackId ?? fresh.tracks[0]?.id,
                 positionSec: fresh.progress?.positionSec ?? 0,
               });
@@ -1331,9 +1426,11 @@ export function BookDetailPage({
               onConvertBook?.(detail, versionId);
             }}
             onChanged={async () => {
+              const targetId = detail.id;
               const fresh = await apiRequest<BookDetail>(
-                `/api/books/${encodeURIComponent(detail.id)}`
+                `/api/books/${encodeURIComponent(targetId)}`
               );
+              if (activeBookIdRef.current !== targetId) return;
               setDetail(fresh);
             }}
           />
@@ -1416,8 +1513,11 @@ export function BookDetailPage({
                   refreshKey={detail.updatedAt}
                   defaultOpen
                   onReverted={() => {
-                    void api.getBook(detail.id).then((fresh) => {
-                      setDetail(fresh);
+                    const targetId = detail.id;
+                    void api.getBook(targetId).then((fresh) => {
+                      if (activeBookIdRef.current === targetId) {
+                        setDetail(fresh);
+                      }
                     });
                   }}
                 />

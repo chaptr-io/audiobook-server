@@ -197,4 +197,40 @@ describe('SearchResultsPage ordering', () => {
     );
     expect(extractSectionHeadings(html)).toEqual(['Series (1)']);
   });
+
+  it('hides the admin-only Unmonitor button on missing and upcoming cards for non-admins', () => {
+    const nonAdminHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/library/lib-1/search?q=Reborn']}>
+        <SearchResultsPage
+          libraryId="lib-1"
+          isAdmin={false}
+          books={[mockBook]}
+          seriesList={[mockSeries]}
+          authorsList={[mockAuthor]}
+          narratorsList={[mockNarrator]}
+          coverVersions={{}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(nonAdminHtml).not.toContain('Unmonitor Reborn Future');
+    expect(nonAdminHtml).not.toContain('Unmonitor Reborn Past');
+
+    const adminHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/library/lib-1/search?q=Reborn']}>
+        <SearchResultsPage
+          libraryId="lib-1"
+          isAdmin={true}
+          books={[mockBook]}
+          seriesList={[mockSeries]}
+          authorsList={[mockAuthor]}
+          narratorsList={[mockNarrator]}
+          coverVersions={{}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(adminHtml).toContain('Unmonitor Reborn Future');
+    expect(adminHtml).toContain('Unmonitor Reborn Past');
+  });
 });

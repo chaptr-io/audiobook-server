@@ -1,4 +1,4 @@
-import { CloudOff } from 'lucide-react';
+import { CloudOff, X } from 'lucide-react';
 import {
   createContext,
   lazy,
@@ -456,12 +456,14 @@ function LibraryWorkspace() {
     'mark-finished' | 'reset-progress' | null
   >(null);
   const [addAccountState, setAddAccountState] = useState<AddAccountState>({ open: false });
+  const [accountSwitchError, setAccountSwitchError] = useState<string | null>(null);
   const [removedNativeProfileIds, setRemovedNativeProfileIds] = useState<Set<string>>(
     () => new Set()
   );
   const [pendingRemoveAccount, setPendingRemoveAccount] = useState<PendingRemoveAccount | null>(
     null
   );
+  const [showSelectionDownloadModal, setShowSelectionDownloadModal] = useState(false);
   const hasMountedPageRef = useRef(false);
 
   // Multi-select & batch action modals
@@ -518,7 +520,12 @@ function LibraryWorkspace() {
     importFileMetadataTarget !== null ||
     embedSeriesTarget !== null ||
     showSignOutConfirm ||
-    pendingBatchProgressAction !== null;
+    pendingBatchProgressAction !== null ||
+    showSelectionDownloadModal ||
+    scanModalLibrary !== null ||
+    showScanLibrariesModal ||
+    addAccountState.open ||
+    pendingRemoveAccount !== null;
 
   const {
     selectedIds,
@@ -544,8 +551,15 @@ function LibraryWorkspace() {
 
   // Close scoped modals when navigating across views or switching libraries
   useEffect(() => {
+    setShowBatchEdit(false);
+    setShowBatchDelete(false);
     setQuickMatchTarget(null);
+    setManualMatchTarget((prev) => (prev?.mode === 'selection' ? null : prev));
+    setImportFileMetadataTarget((prev) => (prev?.mode === 'selection' ? null : prev));
+    setPendingBatchProgressAction(null);
+    setShowSelectionDownloadModal(false);
     setEmbedSeriesTarget(null);
+    setAccountSwitchError(null);
   }, [location.pathname, activeLibraryId]);
 
   const handleSelectLibrary = useCallback(
@@ -660,11 +674,15 @@ function LibraryWorkspace() {
 
   const issuesCount = missingBooks.length > 0 ? missingBooks.length : orphanedMissingTracks;
 
-  const [showSelectionDownloadModal, setShowSelectionDownloadModal] = useState(false);
-
   useEffect(() => {
     if (selectedIds.size === 0) {
       setShowSelectionDownloadModal(false);
+      setShowBatchEdit(false);
+      setShowBatchDelete(false);
+      setQuickMatchTarget((prev) => (prev?.mode === 'selection' ? null : prev));
+      setManualMatchTarget((prev) => (prev?.mode === 'selection' ? null : prev));
+      setImportFileMetadataTarget((prev) => (prev?.mode === 'selection' ? null : prev));
+      setPendingBatchProgressAction(null);
     }
   }, [selectedIds.size]);
 
@@ -1064,15 +1082,19 @@ function LibraryWorkspace() {
                     }
                   : async (targetUserId) => {
                       const target = savedAccounts.find((a) => a.user.id === targetUserId);
-                      clearDetailCache();
-                      clearCachedLibraries();
-                      clearHomeCaches();
-                      clearCachedPlayerStandby();
-                      if (player.book) {
-                        player.closePlayer();
-                      }
+                      setAccountSwitchError(null);
                       try {
-                        await switchAccount(targetUserId);
+                        await switchAccount(targetUserId, {
+                          onBeforeReload: () => {
+                            clearDetailCache();
+                            clearCachedLibraries();
+                            clearHomeCaches();
+                            clearCachedPlayerStandby();
+                            if (player.book) {
+                              player.closePlayer();
+                            }
+                          },
+                        });
                       } catch (err) {
                         if (err instanceof ApiError && err.status === 401 && target) {
                           setAddAccountState({
@@ -1080,6 +1102,12 @@ function LibraryWorkspace() {
                             initialUsername: target.user.username,
                             initialMessage: `Session for ${target.user.username} expired. Please sign in again.`,
                           });
+                        } else {
+                          setAccountSwitchError(
+                            err instanceof Error && err.message
+                              ? err.message
+                              : 'Unable to switch accounts. Please try again.'
+                          );
                         }
                       }
                     }
@@ -1170,6 +1198,22 @@ function LibraryWorkspace() {
               }}
             >
               <OfflineBanner />
+              {accountSwitchError && (
+                <div
+                  role="alert"
+                  className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300"
+                >
+                  <span>{accountSwitchError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAccountSwitchError(null)}
+                    className="rounded-lg p-1 text-rose-300/80 transition hover:bg-rose-500/20 hover:text-rose-200"
+                    aria-label="Dismiss account switch error"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
               {error && (
                 <div className="mb-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
                   {error}

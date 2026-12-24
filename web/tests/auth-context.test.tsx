@@ -222,4 +222,126 @@ describe('AuthProvider (DOM behavioral tests)', () => {
     expect(readCachedHomeCollections()).toHaveLength(0);
     expect(readCachedPlayerStandby()).toBeNull();
   });
+
+  it('ignores stale hydrate() / refreshUser() api.me() resolutions after logout()', async () => {
+    let resolveMe!: (res: Response) => void;
+    let meCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/auth/me')) {
+        meCalls += 1;
+        return new Promise<Response>((resolve) => {
+          resolveMe = resolve;
+        });
+      }
+      if (url.endsWith('/api/auth/logout')) {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as unknown as typeof fetch;
+
+    let latestAuth: ReturnType<typeof useAuth> | null = null;
+    const { getByTestId } = render(
+      <AuthProvider>
+        <AuthProbe
+          onReady={(auth) => {
+            latestAuth = auth;
+          }}
+        />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(meCalls).toBe(1);
+    });
+
+    // User logs out while initial hydrate() /api/auth/me is still in flight
+    await act(async () => {
+      await latestAuth!.logout();
+    });
+
+    // Stale /api/auth/me resolves with USER_A after logout
+    await act(async () => {
+      resolveMe(
+        new Response(JSON.stringify({ user: USER_A, sessionId: 'sess-a' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      await Promise.resolve();
+    });
+
+    expect(getByTestId('user').textContent).toBe('none');
+
+    // Now start refreshUser() and call logout() before it resolves
+    let refreshPromise!: Promise<void>;
+    await act(async () => {
+      refreshPromise = latestAuth!.refreshUser();
+      await waitFor(() => {
+        expect(meCalls).toBe(2);
+      });
+      await latestAuth!.logout();
+      resolveMe(
+        new Response(JSON.stringify({ user: USER_A, sessionId: 'sess-a-2' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      await refreshPromise;
+    });
+
+    expect(getByTestId('user').textContent).toBe('none');
+  });
+
+  it('does not invoke onBeforeReload when addAccount fails', async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/auth/login')) {
+        return new Response(JSON.stringify({ error: 'Invalid credentials' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    let latestAuth: ReturnType<typeof useAuth> | null = null;
+    const { getByTestId } = render(
+      <AuthProvider>
+        <AuthProbe
+          onReady={(auth) => {
+            latestAuth = auth;
+          }}
+        />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('loading').textContent).toBe('false');
+    });
+
+    let beforeReloadCalls = 0;
+    let caughtError: unknown = null;
+    await act(async () => {
+      try {
+        await latestAuth!.addAccount('alice', 'wrong-password', 'Browser', {
+          onBeforeReload: () => {
+            beforeReloadCalls += 1;
+          },
+        });
+      } catch (err) {
+        caughtError = err;
+      }
+    });
+
+    expect(caughtError).not.toBeNull();
+    expect(beforeReloadCalls).toBe(0);
+  });
 });

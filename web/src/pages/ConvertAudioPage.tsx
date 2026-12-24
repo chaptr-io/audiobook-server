@@ -188,6 +188,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
 
   const stopPreviewAudio = useCallback(() => {
     if (audioRef.current) {
+      audioRef.current.onloadedmetadata = null;
       audioRef.current.pause();
       audioRef.current.src = '';
     }
@@ -221,6 +222,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
         previewUrlRef.current = null;
       }
       if (audioRef.current) {
+        audioRef.current.onloadedmetadata = null;
         audioRef.current.pause();
         audioRef.current.src = '';
       }
@@ -234,6 +236,8 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
 
   // Load versions for single-book scope
   useEffect(() => {
+    const initialVersionId = parsedScope.mode === 'book' ? (parsedScope.sourceVersionId ?? '') : '';
+    setSourceVersionId(initialVersionId);
     if (parsedScope.mode !== 'book') {
       setSingleBookVersions([]);
       return;
@@ -244,7 +248,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
         if (cancelled) return;
         const activeVersions = (detail.versions ?? []).filter((v) => !v.trashedAt);
         setSingleBookVersions(activeVersions);
-        if (!sourceVersionId && activeVersions.length > 0) {
+        if (!initialVersionId && activeVersions.length > 0) {
           const primary = activeVersions.find((v) => v.isPrimary) ?? activeVersions[0];
           if (primary) setSourceVersionId(primary.id);
         }
@@ -255,7 +259,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [parsedScope, sourceVersionId]);
+  }, [parsedScope]);
 
   // Load source info (probed for single book, fast DB batch for multiple books)
   useEffect(() => {
@@ -503,16 +507,16 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
       audioRef.current = audio;
 
       if (mode === 'converted') {
+        audio.onloadedmetadata = null;
         audio.src = preview.convertedUrl;
         audio.currentTime = 0;
       } else {
         audio.src = `/api/tracks/${encodeURIComponent(preview.trackId)}/stream`;
         const seekTarget = preview.trackOffsetSec;
-        const onMeta = () => {
-          audio.removeEventListener('loadedmetadata', onMeta);
+        audio.onloadedmetadata = () => {
+          audio.onloadedmetadata = null;
           if (seekTarget > 0) audio.currentTime = seekTarget;
         };
-        audio.addEventListener('loadedmetadata', onMeta);
       }
 
       audio.onended = () => setPlayingMode(null);

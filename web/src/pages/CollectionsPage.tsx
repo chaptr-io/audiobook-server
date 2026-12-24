@@ -22,6 +22,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [editing, setEditing] = useState<CollectionSummary | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -56,6 +57,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
     setName('');
     setDescription('');
     setIsShared(false);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -64,6 +66,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
     setName(col.name);
     setDescription(col.description ?? '');
     setIsShared(col.isShared);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -72,7 +75,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
     const trimmed = name.trim();
     if (!trimmed || saving) return;
     setSaving(true);
-    setError(null);
+    setModalError(null);
     try {
       if (editing) {
         await api.updateCollection(editing.id, {
@@ -90,7 +93,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
       setModalOpen(false);
       await loadCollections();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to save collection');
+      setModalError(err instanceof ApiError ? err.message : 'Failed to save collection');
     } finally {
       setSaving(false);
     }
@@ -292,6 +295,11 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
             </button>
           </div>
           <form onSubmit={handleSave} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+            {modalError && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+                {modalError}
+              </div>
+            )}
             <div className="space-y-1.5">
               <label htmlFor="collection-name" className="block text-xs font-medium text-stone-300">
                 Name

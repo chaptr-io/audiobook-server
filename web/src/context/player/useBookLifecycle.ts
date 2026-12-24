@@ -218,7 +218,12 @@ export function useBookLifecycle({
         };
 
         const offlineBook = getNativeOfflineBookDetail(bookId);
-        if (offlineBook && offlineBook.tracks.length > 0) {
+        const canUseOfflineBook = Boolean(
+          offlineBook &&
+          offlineBook.tracks.length > 0 &&
+          (!options.versionId || offlineBook.activeVersionId === options.versionId)
+        );
+        if (canUseOfflineBook && offlineBook) {
           const target = applyNativeBookSelection(offlineBook, 'local');
           pendingNativeBookRef.current = { bookId, untilMs: Date.now() + 8000 };
           // Let native service reconcile server + offline progress unless caller specified an explicit target
@@ -231,7 +236,7 @@ export function useBookLifecycle({
 
           if (typeof navigator === 'undefined' || navigator.onLine !== false) {
             void api
-              .getBook(bookId)
+              .getBook(bookId, options.versionId)
               .then((freshBook) => {
                 if (playGen !== playBookGenRef.current || bookRef.current?.id !== bookId) {
                   return;
@@ -252,7 +257,7 @@ export function useBookLifecycle({
         let freshBook: BookDetail | null = null;
         if (typeof navigator === 'undefined' || navigator.onLine !== false) {
           try {
-            freshBook = await api.getBook(bookId);
+            freshBook = await api.getBook(bookId, options.versionId);
           } catch {
             freshBook = null;
           }
@@ -321,20 +326,25 @@ export function useBookLifecycle({
       if (playGen !== playBookGenRef.current) return;
       const offline = await getOfflineBook(bookId);
       if (playGen !== playBookGenRef.current) return;
+      const offlineMatchesVersion = Boolean(
+        offline &&
+        offline.detail.tracks.length > 0 &&
+        (!options.versionId || offline.detail.activeVersionId === options.versionId)
+      );
       let serverBook: BookDetail | null = null;
-      if (offline && offline.detail.tracks.length > 0) {
+      if (offlineMatchesVersion && offline) {
         // When online, briefly check the server for fresher cross-device progress before starting
         // playback, while bounding wait time so offline/lie-fi playback never stalls.
         serverBook = await fetchServerBookWithTimeout({
           isOnline: typeof navigator === 'undefined' || navigator.onLine !== false,
           timeoutMs: 1500,
-          fetchBook: () => api.getBook(bookId),
+          fetchBook: () => api.getBook(bookId, options.versionId),
           onLateSuccess: (fresh) => {
             const { usingOfflineTimeline: freshOfflineTimeline } = resolvePlaybackBookDetail(
               fresh,
               offline.detail
             );
-            if (!freshOfflineTimeline) {
+            if (!freshOfflineTimeline && !options.versionId) {
               void loadWebDownloads().then(({ refreshOfflineBookMetadata }) =>
                 refreshOfflineBookMetadata(bookId, fresh)
               );
@@ -343,23 +353,23 @@ export function useBookLifecycle({
         });
       } else {
         try {
-          serverBook = await api.getBook(bookId);
+          serverBook = await api.getBook(bookId, options.versionId);
         } catch (err) {
-          if (!offline) throw err;
+          if (!offlineMatchesVersion) throw err;
         }
       }
       if (playGen !== playBookGenRef.current) return;
 
       const { detail: resolvedBook, usingOfflineTimeline } = resolvePlaybackBookDetail(
         serverBook,
-        offline?.detail ?? null
+        offlineMatchesVersion ? (offline?.detail ?? null) : null
       );
       if (!resolvedBook || resolvedBook.tracks.length === 0) {
         setPlaybackError('No playable audio files found for this book.');
         return;
       }
 
-      if (serverBook && offline && !usingOfflineTimeline) {
+      if (serverBook && offlineMatchesVersion && !usingOfflineTimeline && !options.versionId) {
         void loadWebDownloads().then(({ refreshOfflineBookMetadata }) =>
           refreshOfflineBookMetadata(bookId, serverBook)
         );
@@ -547,10 +557,15 @@ export function useBookLifecycle({
     const nativeBridge = getNativeBridge();
     if (nativeBridge && !wasPreview) {
       nativeBridge.closePlayer();
+      bookRef.current = null;
+      trackIndexRef.current = 0;
+      currentTimeRef.current = 0;
       timeGateRef.current!.clearPending();
       setBook(null);
+      setCurrentTrackIndex(0);
       setIsPlaying(false);
       setIsBuffering(false);
+      setPlaybackSource(null);
       setPlaybackError(null);
       setCurrentTime(0);
       setDuration(0);
@@ -578,8 +593,12 @@ export function useBookLifecycle({
       audio.load();
       revokeActiveObjectUrl();
     }
+    bookRef.current = null;
+    trackIndexRef.current = 0;
+    currentTimeRef.current = 0;
     timeGateRef.current!.clearPending();
     setBook(null);
+    setCurrentTrackIndex(0);
     setIsPlaying(false);
     setIsBuffering(false);
     setPlaybackSource(null);

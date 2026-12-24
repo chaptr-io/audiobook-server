@@ -11,7 +11,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePlayerState } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
@@ -49,6 +49,12 @@ export function BookVersionsSection({
   const [pendingRestoreVersion, setPendingRestoreVersion] = useState<BookVersion | null>(null);
   const [pendingPurgeVersion, setPendingPurgeVersion] = useState<BookVersion | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPendingRestoreVersion(null);
+    setPendingPurgeVersion(null);
+    setError(null);
+  }, [bookId]);
 
   const activeVersions = versions.filter((v) => !v.trashedAt);
   const trashedVersions = versions.filter((v) => Boolean(v.trashedAt));

@@ -1,5 +1,5 @@
 import { HardDrive, RefreshCw, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LibrarySummary } from '../../types/api';
 import { Modal } from '../ui/Modal';
 
@@ -40,11 +40,27 @@ export function ScanLibrariesModal({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() =>
     getInitialSelectedIds(libraries, activeLibraryId)
   );
+  const wasOpenRef = useRef(isOpen);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setSelectedIds(getInitialSelectedIds(libraries, activeLibraryId));
+    } else if (isOpen) {
+      const validIds = new Set(libraries.map((lib) => lib.id));
+      setSelectedIds((prev) => {
+        let changed = false;
+        const next = new Set<string>();
+        for (const id of prev) {
+          if (validIds.has(id)) {
+            next.add(id);
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, libraries, activeLibraryId]);
 
   if (!isOpen) return null;

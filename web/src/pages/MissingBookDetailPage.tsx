@@ -1,5 +1,5 @@
 import { ArrowLeft, BookmarkPlus, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MissingBookDetailShell } from '../components/book-detail/MissingBookDetailShell';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
@@ -98,12 +98,24 @@ export function MissingBookDetailPage({
   const [trackingBook, setTrackingBook] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const activeCacheKeyRef = useRef(cacheKey);
+  activeCacheKeyRef.current = cacheKey;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     const cached = getCachedDetail<MissingBookDetail>(cacheKey) ?? null;
     setDetail(cached);
     setLoading(!cached);
     setError(null);
     setActionError(null);
+    setTogglingUnmonitor(false);
+    setTrackingBook(false);
 
     const controller = new AbortController();
     let active = true;
@@ -278,30 +290,39 @@ export function MissingBookDetailPage({
 
   const handleToggleUnmonitor = async () => {
     if (!detail || !isAdmin || togglingUnmonitor || !downloads.isOnline) return;
+    const targetCacheKey = cacheKey;
+    const targetDetail = detail;
     setTogglingUnmonitor(true);
     setActionError(null);
     try {
-      if (detail.isUnmonitored) {
-        await api.remonitorMissingBook(detail.unmonitorKey);
+      if (targetDetail.isUnmonitored) {
+        await api.remonitorMissingBook(targetDetail.unmonitorKey);
       } else {
         await api.unmonitorMissingBook({
-          key: detail.unmonitorKey,
-          asin: detail.asin,
-          seriesId: detail.series[0]?.id ?? null,
-          sequence: detail.series[0]?.sequence ?? null,
-          title: detail.title,
-          authorLabel: detail.authors.map((a) => a.name).join(', ') || null,
-          seriesName: detail.series[0]?.name ?? null,
+          key: targetDetail.unmonitorKey,
+          asin: targetDetail.asin,
+          seriesId: targetDetail.series[0]?.id ?? null,
+          sequence: targetDetail.series[0]?.sequence ?? null,
+          title: targetDetail.title,
+          authorLabel: targetDetail.authors.map((a) => a.name).join(', ') || null,
+          seriesName: targetDetail.series[0]?.name ?? null,
         });
       }
-      const next = { ...detail, isUnmonitored: !detail.isUnmonitored };
-      setDetail(next);
-      setCachedDetail(cacheKey, next);
+      const next = { ...targetDetail, isUnmonitored: !targetDetail.isUnmonitored };
+      setCachedDetail(targetCacheKey, next);
       onEntityUpdated?.();
+      if (!mountedRef.current || activeCacheKeyRef.current !== targetCacheKey) return;
+      setDetail(next);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Failed to update monitoring status');
+      if (mountedRef.current && activeCacheKeyRef.current === targetCacheKey) {
+        setActionError(
+          err instanceof ApiError ? err.message : 'Failed to update monitoring status'
+        );
+      }
     } finally {
-      setTogglingUnmonitor(false);
+      if (mountedRef.current && activeCacheKeyRef.current === targetCacheKey) {
+        setTogglingUnmonitor(false);
+      }
     }
   };
 
@@ -316,6 +337,7 @@ export function MissingBookDetailPage({
 
   const handleTrackBook = async () => {
     if (!detail || !canTrackStandalone || trackingBook || !downloads.isOnline) return;
+    const targetCacheKey = cacheKey;
     setTrackingBook(true);
     setActionError(null);
     try {
@@ -342,11 +364,16 @@ export function MissingBookDetailPage({
         ratingCount: detail.ratingCount,
       });
       onEntityUpdated?.();
+      if (!mountedRef.current || activeCacheKeyRef.current !== targetCacheKey) return;
       void navigate(`/tracked-books/${res.book.id}`, { replace: true });
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Failed to track book');
+      if (mountedRef.current && activeCacheKeyRef.current === targetCacheKey) {
+        setActionError(err instanceof ApiError ? err.message : 'Failed to track book');
+      }
     } finally {
-      setTrackingBook(false);
+      if (mountedRef.current && activeCacheKeyRef.current === targetCacheKey) {
+        setTrackingBook(false);
+      }
     }
   };
 

@@ -43,6 +43,8 @@ export interface SettingsPanelProps {
   summary?: ReactNode;
   defaultOpen?: boolean;
   autoOpen?: boolean;
+  /** Incrementing trigger that re-opens the panel each time it increases (> 0). */
+  autoOpenKey?: number;
   /** Optional explicit localStorage key; defaults to `title`. */
   storageKey?: string;
   /** Persist open/collapsed state in localStorage (defaults to true). */
@@ -57,6 +59,7 @@ export function SettingsPanel({
   summary,
   defaultOpen = false,
   autoOpen = false,
+  autoOpenKey,
   storageKey,
   persist = true,
   overflowVisible = false,
@@ -65,7 +68,7 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const panelKey = (storageKey ?? title).trim();
   const [open, setOpen] = useState(() => {
-    if (autoOpen) return true;
+    if (autoOpen || (autoOpenKey !== undefined && autoOpenKey > 0)) return true;
     if (persist && panelKey) {
       const saved = getSavedSettingsPanelOpen(panelKey);
       if (saved !== undefined) return saved;
@@ -78,6 +81,12 @@ export function SettingsPanel({
       setOpen(true);
     }
   }, [autoOpen]);
+
+  useEffect(() => {
+    if (autoOpenKey !== undefined && autoOpenKey > 0) {
+      setOpen(true);
+    }
+  }, [autoOpenKey]);
 
   const handleToggle = () => {
     const next = !open;

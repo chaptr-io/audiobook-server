@@ -1,5 +1,5 @@
 import { Eye, EyeOff, Loader2, Pencil, Trash2, X } from 'lucide-react';
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDownloads } from '../../context/DownloadsContext';
 import { usePlayerState } from '../../context/PlayerContext';
@@ -62,17 +62,36 @@ export function TrackedBookDetailView({
     () => book.libraryId ?? activeLibraryId ?? libraries[0]?.id ?? ''
   );
 
+  const syncFormFromBook = useCallback(
+    (source: TrackedBookSummary) => {
+      setTitle(source.title);
+      setSubtitle(source.subtitle ?? '');
+      setAuthorsInput(source.authors.join(', '));
+      setNarratorsInput(source.narrators.join(', '));
+      setSeriesName(source.seriesName ?? '');
+      setSeriesSequence(source.seriesSequence ?? '');
+      setPublishedDate(source.publishedDate ?? '');
+      setDescription(source.description ?? '');
+      setSelectedLibraryId(source.libraryId ?? activeLibraryId ?? libraries[0]?.id ?? '');
+    },
+    [activeLibraryId, libraries]
+  );
+
+  const latestBookRef = useRef(book);
+  latestBookRef.current = book;
+  const syncFormFromBookRef = useRef(syncFormFromBook);
+  syncFormFromBookRef.current = syncFormFromBook;
+  const prevBookIdRef = useRef(book.id);
+
   useEffect(() => {
-    setTitle(book.title);
-    setSubtitle(book.subtitle ?? '');
-    setAuthorsInput(book.authors.join(', '));
-    setNarratorsInput(book.narrators.join(', '));
-    setSeriesName(book.seriesName ?? '');
-    setSeriesSequence(book.seriesSequence ?? '');
-    setPublishedDate(book.publishedDate ?? '');
-    setDescription(book.description ?? '');
-    setSelectedLibraryId(book.libraryId ?? activeLibraryId ?? libraries[0]?.id ?? '');
-  }, [book, activeLibraryId, libraries]);
+    if (prevBookIdRef.current !== book.id) {
+      prevBookIdRef.current = book.id;
+      syncFormFromBookRef.current(latestBookRef.current);
+      setEditing(false);
+      setEditError(null);
+      setConfirmDeleteOpen(false);
+    }
+  }, [book.id]);
 
   const missingItem = useMemo(
     () => buildTrackedBookMissingItem(book, customSearchLinks),
@@ -174,7 +193,12 @@ export function TrackedBookDetailView({
               disabled={!downloads.isOnline}
               onClick={() => {
                 setEditError(null);
-                setEditing((v) => !v);
+                if (!editing) {
+                  syncFormFromBook(book);
+                  setEditing(true);
+                } else {
+                  setEditing(false);
+                }
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/80 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200 disabled:opacity-50"
             >

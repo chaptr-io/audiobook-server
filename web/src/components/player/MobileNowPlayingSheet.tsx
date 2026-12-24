@@ -205,20 +205,6 @@ function MobileNowPlayingSheetImpl({
     onSettledClosed: handleSettledClosed,
   });
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (activePanel !== null) {
-        setActivePanel(null);
-      } else if (activeModal === null) {
-        onMinimizeRef.current();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [activeModal, activePanel, open]);
-
   const book = player.book;
   const currentTrack = player.currentTrack;
   const mobileDownload = useMobilePlayerDownload({
@@ -230,6 +216,30 @@ function MobileNowPlayingSheetImpl({
     playbackSource: player.playbackSource,
     sheetOpen: open,
   });
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (controlsLocked || mobileDownload.downloadDialog !== null) return;
+      if (showHeaderMenu) {
+        setShowHeaderMenu(false);
+      } else if (activePanel !== null) {
+        setActivePanel(null);
+      } else if (activeModal === null) {
+        onMinimizeRef.current();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [
+    activeModal,
+    activePanel,
+    controlsLocked,
+    mobileDownload.downloadDialog,
+    open,
+    showHeaderMenu,
+  ]);
   const ambientCoverSrc = book
     ? buildCoverUrl(book.coverUrl, {
         version: player.coverVersion,
@@ -770,6 +780,7 @@ function MobileNowPlayingSheetImpl({
       {open && activePanel !== null && (
         <div
           className="fixed inset-0 z-[48] flex flex-col justify-end bg-black/55 backdrop-blur-[2px] md:hidden"
+          style={{ paddingTop: 'var(--safe-inset-top, 0px)' }}
           onClick={() => setActivePanel(null)}
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
@@ -785,7 +796,7 @@ function MobileNowPlayingSheetImpl({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-stone-800 bg-stone-900 theme-sheet-shadow"
+            className="flex max-h-full w-full flex-col overflow-hidden rounded-t-2xl border-t border-stone-800 bg-stone-900 theme-sheet-shadow"
             style={{ paddingBottom: 'var(--safe-inset-bottom)' }}
           >
             <div className="shrink-0 border-b border-stone-800/80 px-4 pb-2.5 pt-2">

@@ -63,6 +63,8 @@ function TransportHarness({
   book,
   onTransport,
   syncProgressNow = async () => {},
+  loadTrackIntoAudio = async () => {},
+  loadOfflineDb = async () => ({}) as never,
 }: {
   fakeAudio: HTMLAudioElement;
   book: ReturnType<typeof createFakeBook>;
@@ -73,6 +75,13 @@ function TransportHarness({
     overrideDuration?: number;
     requireActiveOrDirty?: boolean;
   }) => Promise<void>;
+  loadTrackIntoAudio?: (
+    targetBook: BookDetail,
+    trackIndex: number,
+    startSec: number,
+    autoplay: boolean
+  ) => Promise<void>;
+  loadOfflineDb?: () => Promise<typeof import('../src/lib/offline-db')>;
 }) {
   const transport = usePlaybackTransport({
     audioRef: { current: fakeAudio },
@@ -112,12 +121,12 @@ function TransportHarness({
     setIsBuffering: () => {},
     setIsPlaying: () => {},
     setPlaybackError: () => {},
-    loadOfflineDb: async () => ({}) as never,
+    loadOfflineDb,
     playBook: async () => {},
     activateStandbyBook: async () => {},
     cancelStreamRecovery: () => {},
     getCurrentOverallPos: () => 42,
-    loadTrackIntoAudio: async () => {},
+    loadTrackIntoAudio,
     notifyProgressListeners: () => {},
     syncBookmarksForBook: () => {},
     syncProgressNow,
@@ -239,5 +248,77 @@ describe('usePlaybackTransport togglePlay', () => {
     expect(syncCalls).toHaveLength(1);
     await new Promise((r) => setTimeout(r, 500));
     expect(syncCalls).toEqual([{ overridePosition: 200 }, { overridePosition: 250 }]);
+  });
+
+  it('passes autoplay=true when adopt_server resolves while audio.play() is still pending', async () => {
+    const book = createFakeBook();
+    const serverBook: BookDetail = {
+      ...book,
+      progress: {
+        bookId: book.id,
+        trackId: 'track-1',
+        positionSec: 180,
+        overallPositionSec: 180,
+        isFinished: false,
+        finishedAt: null,
+        clientUpdatedAt: '2026-01-02T00:00:00.000Z',
+        serverUpdatedAt: '2026-01-02T00:00:00.000Z',
+      },
+    };
+
+    spies.push(spyOn(apiModule, 'ensureFreshSession').mockResolvedValue(undefined));
+    spies.push(spyOn(apiModule.api, 'getBook').mockResolvedValue(serverBook));
+
+    const loadTrackCalls: Array<{ trackIndex: number; startSec: number; autoplay: boolean }> = [];
+    let resolvePlay!: () => void;
+    const fakeAudio = {
+      paused: true,
+      readyState: 4,
+      error: null,
+      currentTime: 42,
+      duration: 600,
+      play: mock(
+        () =>
+          new Promise<void>((resolve) => {
+            resolvePlay = () => {
+              fakeAudio.paused = false;
+              resolve();
+            };
+          })
+      ),
+      pause: mock(() => {
+        fakeAudio.paused = true;
+      }),
+    } as unknown as HTMLAudioElement;
+
+    let transport: ReturnType<typeof usePlaybackTransport> | null = null;
+    renderToStaticMarkup(
+      <TransportHarness
+        fakeAudio={fakeAudio}
+        book={book}
+        loadOfflineDb={async () =>
+          ({
+            getPendingProgress: async () => null,
+            reconcileBookProgress: (server: unknown) => server,
+          }) as never
+        }
+        loadTrackIntoAudio={async (_targetBook, trackIndex, startSec, autoplay) => {
+          loadTrackCalls.push({ trackIndex, startSec, autoplay });
+        }}
+        onTransport={(value) => {
+          transport = value;
+        }}
+      />
+    );
+
+    // Start play: audio.play() stays pending so audio.paused is still true when adopt_server resolves
+    const playPromise = transport!.togglePlay();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(fakeAudio.paused).toBe(true);
+    expect(loadTrackCalls).toEqual([{ trackIndex: 0, startSec: 180, autoplay: true }]);
+
+    resolvePlay();
+    await playPromise;
   });
 });

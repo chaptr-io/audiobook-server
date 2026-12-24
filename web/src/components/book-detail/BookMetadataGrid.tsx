@@ -120,6 +120,7 @@ export function BookMetadataGrid({
     setRevealedStatusDates({ matched: false, organized: false, loudness: false });
     setCopiedServerPath(false);
     setEditingFinishedDate(false);
+    setReviewsModalOpen(false);
     if (copyFilePathTimeoutRef.current !== null) {
       window.clearTimeout(copyFilePathTimeoutRef.current);
       copyFilePathTimeoutRef.current = null;

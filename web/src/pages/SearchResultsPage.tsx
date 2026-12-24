@@ -519,7 +519,7 @@ export function SearchResultsPage({
                           : undefined
                       }
                       onToggleUnmonitor={
-                        !entry.trackedBookId
+                        isAdmin && !entry.trackedBookId
                           ? () =>
                               void toggleUnmonitor(entry.item, {
                                 seriesId: entry.seriesId,
@@ -586,7 +586,7 @@ export function SearchResultsPage({
                           : undefined
                       }
                       onToggleUnmonitor={
-                        !entry.trackedBookId
+                        isAdmin && !entry.trackedBookId
                           ? () =>
                               void toggleUnmonitor(entry.item, {
                                 seriesId: entry.seriesId,

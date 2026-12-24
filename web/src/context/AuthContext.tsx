@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -154,8 +155,13 @@ interface AuthContextValue {
   register: (username: string, password: string, deviceName?: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  switchAccount: (userId: string) => Promise<void>;
-  addAccount: (username: string, password: string, deviceName?: string) => Promise<void>;
+  switchAccount: (userId: string, options?: { onBeforeReload?: () => void }) => Promise<void>;
+  addAccount: (
+    username: string,
+    password: string,
+    deviceName?: string,
+    options?: { onBeforeReload?: () => void }
+  ) => Promise<void>;
   removeSavedAccount: (userId: string) => void;
 }
 
@@ -229,9 +235,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [savedAccounts, setSavedAccounts] = useState<SavedWebAccount[]>(() =>
     isNativeAndroid() ? [] : listSavedWebAccounts()
   );
+  const authGenRef = useRef(0);
 
   useEffect(() => {
     const handleAuthExpired = () => {
+      authGenRef.current += 1;
       clearNativeAuth();
       clearCachedAuth({ preserveOwner: true });
       // Preserve offline downloads & pending progress queues across session expiry
@@ -271,12 +279,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
 
     async function hydrate() {
+      const gen = authGenRef.current;
       try {
         const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
-        if (!active) return;
+        if (!active || authGenRef.current !== gen) return;
         if (outcome.status === 'ok') {
           await reconcileOfflineOwner(outcome.user.id);
-          if (!active) return;
+          if (!active || authGenRef.current !== gen) return;
           markSessionFresh();
           writeCachedAuth(outcome.user, outcome.sessionId);
           setIsOfflineAuth(false);
@@ -325,12 +334,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const verifyOnlineAuth = async () => {
       if (!active || verifying) return;
       verifying = true;
+      const gen = authGenRef.current;
       try {
         const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
-        if (!active) return;
+        if (!active || authGenRef.current !== gen) return;
         if (outcome.status === 'ok') {
           await reconcileOfflineOwner(outcome.user.id);
-          if (!active) return;
+          if (!active || authGenRef.current !== gen) return;
           markSessionFresh();
           writeCachedAuth(outcome.user, outcome.sessionId);
           setIsOfflineAuth(false);
@@ -378,9 +388,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [isOfflineAuth]);
 
   const login = useCallback(async (username: string, password: string, deviceName?: string) => {
+    const gen = ++authGenRef.current;
     const resolvedDevice = deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
     const res = await api.login(username, password, resolvedDevice);
+    if (authGenRef.current !== gen) return;
     await reconcileOfflineOwner(res.user.id);
+    if (authGenRef.current !== gen) return;
     markSessionFresh();
     writeCachedAuth(res.user, res.sessionId);
     setIsOfflineAuth(false);
@@ -405,9 +418,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(async (username: string, password: string, deviceName?: string) => {
+    const gen = ++authGenRef.current;
     const resolvedDevice = deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
     const res = await api.register(username, password, resolvedDevice);
+    if (authGenRef.current !== gen) return;
     await reconcileOfflineOwner(res.user.id);
+    if (authGenRef.current !== gen) return;
     markSessionFresh();
     writeCachedAuth(res.user, res.sessionId);
     setIsOfflineAuth(false);
@@ -432,6 +448,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    authGenRef.current += 1;
     const currentUserId = user?.id;
     try {
       await api.logout();
@@ -461,7 +478,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [sessionId, user]);
 
   const switchAccount = useCallback(
-    async (userId: string) => {
+    async (userId: string, options?: { onBeforeReload?: () => void }) => {
       if (isNativeAndroid()) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new ApiError(0, 'Switching accounts requires an online connection.');
@@ -481,6 +498,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const applySwitchedSession = async (res: Awaited<ReturnType<typeof api.switchAccount>>) => {
+        authGenRef.current += 1;
         await clearCrossUserOfflineCaches();
         writeOfflineOwnerUserId(res.user.id);
         setSavedAccounts(
@@ -491,6 +509,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
         writeCachedAuth(res.user, res.sessionId);
         markSessionFresh();
+        options?.onBeforeReload?.();
         recordPendingWebReload('Account switch reload', 'Reloaded after switching account', 'web');
         window.location.reload();
       };
@@ -509,11 +528,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const addAccount = useCallback(
-    async (username: string, password: string, deviceName?: string) => {
+    async (
+      username: string,
+      password: string,
+      deviceName?: string,
+      options?: { onBeforeReload?: () => void }
+    ) => {
       if (isNativeAndroid()) return;
       await syncOutgoingAccountBeforeSwitch();
       const resolvedDevice = deviceName?.trim() || detectDeviceName();
       const res = await api.login(username, password, resolvedDevice);
+      authGenRef.current += 1;
       await clearCrossUserOfflineCaches();
       writeOfflineOwnerUserId(res.user.id);
       setSavedAccounts(
@@ -524,6 +549,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       writeCachedAuth(res.user, res.sessionId);
       markSessionFresh();
+      options?.onBeforeReload?.();
       recordPendingWebReload(
         'Account added reload',
         'Reloaded after signing into new account',
@@ -541,9 +567,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
+    const gen = authGenRef.current;
     const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
+    if (authGenRef.current !== gen) return;
     if (outcome.status === 'ok') {
       await reconcileOfflineOwner(outcome.user.id);
+      if (authGenRef.current !== gen) return;
       markSessionFresh();
       writeCachedAuth(outcome.user, outcome.sessionId);
       setIsOfflineAuth(false);

@@ -22,7 +22,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ServerLogViewer } from '../components/admin/ServerLogViewer';
 import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
@@ -166,8 +166,21 @@ export function HistoryPage() {
     [activeView, updateParam]
   );
 
+  const requestIdRef = useRef(0);
+  const loadingMoreRef = useRef(loadingMore);
+  loadingMoreRef.current = loadingMore;
+  const entriesLengthRef = useRef(entries.length);
+  entriesLengthRef.current = entries.length;
+
+  useEffect(() => {
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, []);
+
   const fetchPage = useCallback(
     async (offset: number, append: boolean, silent = false) => {
+      const requestId = ++requestIdRef.current;
       if (append) setLoadingMore(true);
       else if (!silent) setLoading(true);
       if (!silent) setError(null);
@@ -181,6 +194,7 @@ export function HistoryPage() {
           offset,
           includeMeta: !append,
         });
+        if (requestIdRef.current !== requestId) return;
         setData((prev) =>
           append && prev
             ? {
@@ -192,10 +206,13 @@ export function HistoryPage() {
         );
         setEntries((prev) => (append ? [...prev, ...res.entries] : res.entries));
       } catch (err) {
+        if (requestIdRef.current !== requestId) return;
         if (!silent) setError(err instanceof Error ? err.message : 'Failed to load history');
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (requestIdRef.current === requestId) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [category, status, userId, qParam]
@@ -211,9 +228,11 @@ export function HistoryPage() {
     let timer: number | null = null;
     const onActivity = () => {
       if (document.visibilityState !== 'visible') return;
+      if (loadingMoreRef.current || entriesLengthRef.current > PAGE_SIZE) return;
       if (timer !== null) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = null;
+        if (loadingMoreRef.current || entriesLengthRef.current > PAGE_SIZE) return;
         void fetchPage(0, false, true);
       }, 300);
     };

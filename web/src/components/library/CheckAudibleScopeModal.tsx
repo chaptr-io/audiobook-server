@@ -96,7 +96,7 @@ export function CheckAudibleScopeModal({
       ariaLabelledBy={titleId}
       panelClassName="theme-modal-shadow max-w-md rounded-2xl border border-stone-800 bg-stone-900"
     >
-      <div className="flex items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
         <div className="flex items-center gap-2.5 min-w-0">
           <span
             aria-hidden="true"
@@ -122,7 +122,7 @@ export function CheckAudibleScopeModal({
         </button>
       </div>
 
-      <div className="space-y-2.5 p-5">
+      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-5">
         <label
           className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
             scope === 'all'
@@ -238,7 +238,7 @@ export function CheckAudibleScopeModal({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
         <button
           type="button"
           onClick={onClose}

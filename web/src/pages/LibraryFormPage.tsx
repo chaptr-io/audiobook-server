@@ -227,6 +227,13 @@ function LibraryFormContent({
   const [browseData, setBrowseData] = useState<FilesystemBrowseResponse | null>(null);
   const [browseLoading, setBrowseLoading] = useState(false);
   const [browseError, setBrowseError] = useState<string | null>(null);
+  const browseSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      browseSeqRef.current += 1;
+    };
+  }, []);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -257,15 +264,20 @@ function LibraryFormContent({
   }, [browsing, saving, showIconPicker]);
 
   const loadDirectory = async (path?: string) => {
+    const seq = ++browseSeqRef.current;
     setBrowseLoading(true);
     setBrowseError(null);
     try {
       const res = await api.browseFilesystem(path);
+      if (browseSeqRef.current !== seq) return;
       setBrowseData(res);
     } catch (err) {
+      if (browseSeqRef.current !== seq) return;
       setBrowseError(err instanceof ApiError ? err.message : 'Unable to browse directory');
     } finally {
-      setBrowseLoading(false);
+      if (browseSeqRef.current === seq) {
+        setBrowseLoading(false);
+      }
     }
   };
 

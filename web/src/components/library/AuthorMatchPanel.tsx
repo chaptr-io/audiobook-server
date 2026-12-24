@@ -1,5 +1,5 @@
 import { AlertCircle, Check, Loader2, Search, Sparkles, UserRound, X } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import type { AudibleRegion, AudnexusAuthorMatch, AuthorDetail } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -55,14 +55,23 @@ export function AuthorMatchPanel({
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
+  const searchSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      searchSeqRef.current += 1;
+    };
+  }, []);
 
   const runSearch = useCallback(
     async (params: { name?: string; asin?: string; region: AudibleRegion }) => {
+      const seq = ++searchSeqRef.current;
       setSearching(true);
       setError(null);
       setApplyError(null);
       try {
         const res = await api.searchAudnexusAuthors(params);
+        if (searchSeqRef.current !== seq) return;
         setResults(res.items);
         setHasSearched(true);
         const first = res.items[0] ?? null;
@@ -73,9 +82,12 @@ export function AuthorMatchPanel({
           setApplyName(false);
         }
       } catch (err) {
+        if (searchSeqRef.current !== seq) return;
         setError(err instanceof ApiError ? err.message : 'Audnexus search failed');
       } finally {
-        setSearching(false);
+        if (searchSeqRef.current === seq) {
+          setSearching(false);
+        }
       }
     },
     []

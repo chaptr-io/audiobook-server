@@ -266,7 +266,7 @@ export function usePlaybackTransport({
                 playbackBook,
                 resolved.trackIndex,
                 resolved.positionSec,
-                !audio.paused
+                true
               );
             }
           })

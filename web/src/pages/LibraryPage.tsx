@@ -1527,29 +1527,43 @@ export function LibraryPage({
                       priority={idx < 10}
                     />
                   ))}
-                  {ungroupedMissingBooks.map((entry) => (
-                    <MissingSeriesBookCard
-                      key={entry.key}
-                      item={entry.missing}
-                      bookHref={
-                        entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
-                      }
-                      seriesId={entry.seriesId}
-                      seriesName={entry.seriesName ?? undefined}
-                      seriesHref={entry.seriesHref ?? undefined}
-                      libraryId={libraryId}
-                      trackedBookId={entry.trackedBookId ?? null}
-                      removingTrackedBook={
-                        Boolean(entry.trackedBookId) &&
-                        removingTrackedBookId === entry.trackedBookId
-                      }
-                      onRemoveTrackedBook={
-                        isAdmin && onRemoveTrackedBook && entry.trackedBookId
-                          ? () => void handleRemoveTrackedBook(entry.trackedBookId!)
-                          : undefined
-                      }
-                    />
-                  ))}
+                  {ungroupedMissingBooks.map((entry) => {
+                    const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, entry.seriesId);
+                    return (
+                      <MissingSeriesBookCard
+                        key={entry.key}
+                        item={entry.missing}
+                        bookHref={
+                          entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
+                        }
+                        seriesId={entry.seriesId}
+                        seriesName={entry.seriesName ?? undefined}
+                        seriesHref={entry.seriesHref ?? undefined}
+                        libraryId={libraryId}
+                        trackedBookId={entry.trackedBookId ?? null}
+                        removingTrackedBook={
+                          Boolean(entry.trackedBookId) &&
+                          removingTrackedBookId === entry.trackedBookId
+                        }
+                        onRemoveTrackedBook={
+                          isAdmin && onRemoveTrackedBook && entry.trackedBookId
+                            ? () => void handleRemoveTrackedBook(entry.trackedBookId!)
+                            : undefined
+                        }
+                        isUnmonitored={Boolean(entry.missing.isUnmonitored)}
+                        togglingUnmonitor={togglingKey === unmonitorKey}
+                        onToggleUnmonitor={
+                          isAdmin && !entry.trackedBookId
+                            ? () =>
+                                void toggleUnmonitor(entry.missing, {
+                                  seriesId: entry.seriesId,
+                                  seriesName: entry.seriesName,
+                                })
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
                 </>
               ) : (
                 filteredMissingBooks.map((entry) => {
@@ -1785,6 +1799,7 @@ export function LibraryPage({
                             align="end"
                           />
                           {isAdmin &&
+                            !entry.trackedBookId &&
                             (() => {
                               const unmonitorKey = getMissingBookUnmonitorKey(
                                 missing,

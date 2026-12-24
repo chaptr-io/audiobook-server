@@ -85,6 +85,8 @@ export function BookHeroSection({
     setCoverLightboxOpen(false);
     setFailedCoverSrc(null);
     setConfirmDeleteDownload(false);
+    setUpdateModalOpen(false);
+    setCollectionModalOpen(false);
   }, [displayBook.id]);
 
   const openCoverLightbox = useCallback(() => {

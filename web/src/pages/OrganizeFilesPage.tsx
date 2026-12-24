@@ -205,9 +205,12 @@ export function OrganizeFilesPage({
   const pendingScrollToTopRef = useRef(false);
   const previewAbortRef = useRef<AbortController | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectionResetVersion, setSelectionResetVersion] = useState(0);
   const [pageSize, setPageSizeState] = useState<OrganizePageSize>(readStoredOrganizePageSize);
   const setPageSize = useCallback((next: OrganizePageSize) => {
     setPageSizeState(next);
+    setCurrentPage(1);
+    setSelectionResetVersion((v) => v + 1);
     try {
       window.localStorage.setItem(ORGANIZE_PAGE_SIZE_STORAGE_KEY, String(next));
     } catch {
@@ -588,25 +591,53 @@ export function OrganizeFilesPage({
     () => visibleItems.filter((item) => item.status === 'move'),
     [visibleItems]
   );
+  const pageMovableItemsRef = useRef(pageMovableItems);
+  pageMovableItemsRef.current = pageMovableItems;
 
   const selectedPageMovableCount = useMemo(
     () => pageMovableItems.filter((item) => checkedBookIds.has(item.bookId)).length,
     [checkedBookIds, pageMovableItems]
   );
 
-  // Select only the current page's movable books whenever the visible page changes
+  // Reset selection to the current page's movable books only on explicit page/filter/sort/search/pageSize changes
   useEffect(() => {
-    setCheckedBookIds(new Set(pageMovableItems.map((item) => item.bookId)));
-  }, [pageMovableItems]);
+    if (selectionResetVersion === 0) return;
+    setCheckedBookIds(new Set(pageMovableItemsRef.current.map((item) => item.bookId)));
+  }, [selectionResetVersion]);
 
   const handlePageChange = useCallback(
     (nextPage: number) => {
       const clamped = Math.max(1, Math.min(nextPage, totalPages));
       setCurrentPage(clamped);
+      setSelectionResetVersion((v) => v + 1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [totalPages]
   );
+
+  const handleChangeMatchFilter = useCallback((next: MatchFilter) => {
+    setMatchFilter(next);
+    setCurrentPage(1);
+    setSelectionResetVersion((v) => v + 1);
+  }, []);
+
+  const handleChangeFilter = useCallback((next: PreviewFilter) => {
+    setFilter(next);
+    setCurrentPage(1);
+    setSelectionResetVersion((v) => v + 1);
+  }, []);
+
+  const handleChangeSortBy = useCallback((next: OrganizeSortBy) => {
+    setSortBy(next);
+    setCurrentPage(1);
+    setSelectionResetVersion((v) => v + 1);
+  }, []);
+
+  const handleChangeSearchQuery = useCallback((next: string) => {
+    setSearchQuery(next);
+    setCurrentPage(1);
+    setSelectionResetVersion((v) => v + 1);
+  }, []);
 
   const toggleBookChecked = (bookId: string) => {
     setCheckedBookIds((prev) => {
@@ -778,20 +809,20 @@ export function OrganizeFilesPage({
               setOverridesDirty(true);
               setCleanEmptyFolders(checked);
             }}
-            onChangeMatchFilter={setMatchFilter}
+            onChangeMatchFilter={handleChangeMatchFilter}
             loading={loading}
             refreshing={refreshing}
             onRefresh={() => void loadPreview({ force: true })}
             starting={starting}
             plan={effectivePlan}
             filter={filter}
-            onChangeFilter={setFilter}
+            onChangeFilter={handleChangeFilter}
             sortBy={sortBy}
-            onChangeSortBy={setSortBy}
+            onChangeSortBy={handleChangeSortBy}
             pageSize={pageSize}
             onChangePageSize={setPageSize}
             searchQuery={searchQuery}
-            onChangeSearchQuery={setSearchQuery}
+            onChangeSearchQuery={handleChangeSearchQuery}
           />
         </div>
 

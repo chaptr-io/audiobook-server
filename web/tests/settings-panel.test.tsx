@@ -154,4 +154,35 @@ describe('SettingsPanel persistence', () => {
       'false'
     );
   });
+
+  it('re-opens a collapsed panel each time autoOpenKey increments', () => {
+    const view = render(
+      <SettingsPanel title="Google Books" autoOpenKey={0}>
+        <div>Google Books body</div>
+      </SettingsPanel>
+    );
+
+    const toggle = view.getByRole('button', { name: /Google Books/i });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    // First trigger opens
+    view.rerender(
+      <SettingsPanel title="Google Books" autoOpenKey={1}>
+        <div>Google Books body</div>
+      </SettingsPanel>
+    );
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    // User collapses
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    // Second trigger re-opens
+    view.rerender(
+      <SettingsPanel title="Google Books" autoOpenKey={2}>
+        <div>Google Books body</div>
+      </SettingsPanel>
+    );
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
 });
