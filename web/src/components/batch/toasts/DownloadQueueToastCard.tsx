@@ -159,12 +159,13 @@ export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
               aria-label={
                 isExpanded ? 'Collapse download list' : 'Show download diagnostics & list'
               }
+              aria-expanded={isExpanded}
               className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
             >
               {isExpanded ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
                 <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
               )}
             </button>
             {isDlRunning && onCancelAllDownloads && (

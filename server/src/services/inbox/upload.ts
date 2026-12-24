@@ -26,12 +26,28 @@ import {
 
 const activeInboxUploads = new Set<string>();
 const QUICK_FINGERPRINT_CHUNK_BYTES = 64 * 1024;
+const MAX_QUICK_FINGERPRINT_CACHE_ENTRIES = 2000;
+const quickFingerprintCache = new Map<
+  string,
+  { mtimeMs: number; size: number; fingerprint: string }
+>();
 
 export function computeQuickFileFingerprint(absPath: string): string | null {
   try {
-    if (!existsSync(absPath)) return null;
+    if (!existsSync(absPath)) {
+      quickFingerprintCache.delete(absPath);
+      return null;
+    }
     const st = statSync(absPath);
-    if (!st.isFile() || st.size === 0) return null;
+    if (!st.isFile() || st.size === 0) {
+      quickFingerprintCache.delete(absPath);
+      return null;
+    }
+
+    const cached = quickFingerprintCache.get(absPath);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+      return cached.fingerprint;
+    }
 
     const hash = createHash('sha256');
     const fd = openSync(absPath, 'r');
@@ -52,7 +68,19 @@ export function computeQuickFileFingerprint(absPath: string): string | null {
       closeSync(fd);
     }
 
-    return `${st.size}:${hash.digest('hex')}`;
+    const fingerprint = `${st.size}:${hash.digest('hex')}`;
+    if (quickFingerprintCache.size >= MAX_QUICK_FINGERPRINT_CACHE_ENTRIES) {
+      const oldestKey = quickFingerprintCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        quickFingerprintCache.delete(oldestKey);
+      }
+    }
+    quickFingerprintCache.set(absPath, {
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      fingerprint,
+    });
+    return fingerprint;
   } catch {
     return null;
   }

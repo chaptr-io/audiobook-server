@@ -3,7 +3,12 @@ import type { AppDatabase } from '../../db';
 import { type Book, bookSeries, books, series } from '../../db/schema';
 import { naturalCompare } from '../../lib/natural-sort';
 import { extractSequenceMaxInt } from '../../lib/organizer-template';
-import { compareSeriesSequence, loadBookRelationsMap, splitNames } from '../relations';
+import {
+  type BookRelationsDTO,
+  compareSeriesSequence,
+  loadBookRelationsMap,
+  splitNames,
+} from '../relations';
 import type { SeriesAggregateStats } from './types';
 
 /**
@@ -11,10 +16,98 @@ import type { SeriesAggregateStats } from './types';
  * ALL active books in a library so organizing a single book, single series, or
  * entire library always produces identical padding and multi-author grouping.
  */
-type SeriesStatsBookRow = Pick<
+export type SeriesStatsBookRow = Pick<
   Book,
   'id' | 'title' | 'author' | 'series' | 'seriesIndex' | 'missingAt'
 >;
+
+export function computeSeriesStatsFromBooks(
+  libBooks: ReadonlyArray<SeriesStatsBookRow>,
+  relMap: ReadonlyMap<string, BookRelationsDTO>,
+  filterSeriesKeys?: ReadonlySet<string>
+): Map<string, SeriesAggregateStats> {
+  if (libBooks.length === 0 || (filterSeriesKeys && filterSeriesKeys.size === 0)) {
+    return new Map();
+  }
+
+  const buckets = new Map<
+    string,
+    Array<{ title: string; sequence: string | null; primaryAuthor: string | null }>
+  >();
+
+  for (const book of libBooks) {
+    if (book.missingAt !== null) continue;
+    const rel = relMap.get(book.id);
+    const primarySeries =
+      rel && rel.seriesList.length > 0
+        ? rel.seriesList[0]!
+        : book.series
+          ? { name: book.series, sequence: book.seriesIndex }
+          : null;
+
+    if (!primarySeries?.name.trim()) continue;
+    const key = primarySeries.name.trim().toLowerCase();
+    if (filterSeriesKeys && !filterSeriesKeys.has(key)) continue;
+    const primaryAuthor =
+      rel && rel.authors.length > 0 ? rel.authors[0]!.name : (splitNames(book.author)[0] ?? null);
+
+    const list = buckets.get(key) ?? [];
+    list.push({
+      title: book.title,
+      sequence: primarySeries.sequence ?? null,
+      primaryAuthor,
+    });
+    buckets.set(key, list);
+  }
+
+  const stats = new Map<string, SeriesAggregateStats>();
+
+  for (const [seriesKey, entries] of buckets.entries()) {
+    entries.sort((a, b) => compareSeriesSequence(a.sequence, b.sequence, a.title, b.title));
+
+    let maxSequenceInt = 0;
+    const authorCounts = new Map<string, { name: string; count: number; earliestRank: number }>();
+
+    for (let rank = 0; rank < entries.length; rank++) {
+      const entry = entries[rank]!;
+      const seqMax = extractSequenceMaxInt(entry.sequence);
+      if (seqMax !== null && seqMax > maxSequenceInt) {
+        maxSequenceInt = seqMax;
+      }
+
+      if (entry.primaryAuthor) {
+        const aKey = entry.primaryAuthor.trim().toLowerCase();
+        const existing = authorCounts.get(aKey);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          authorCounts.set(aKey, {
+            name: entry.primaryAuthor.trim(),
+            count: 1,
+            earliestRank: rank,
+          });
+        }
+      }
+    }
+
+    let canonicalAuthor: string | null = null;
+    if (authorCounts.size > 0) {
+      const ranked = Array.from(authorCounts.values()).sort((a, b) => {
+        if (b.count !== a.count) return b.count - a.count;
+        if (a.earliestRank !== b.earliestRank) return a.earliestRank - b.earliestRank;
+        return naturalCompare(a.name, b.name);
+      });
+      canonicalAuthor = ranked[0]!.name;
+    }
+
+    stats.set(seriesKey, {
+      maxSequenceInt,
+      canonicalAuthor,
+    });
+  }
+
+  return stats;
+}
 
 export function computeLibrarySeriesStats(
   db: AppDatabase,
@@ -106,80 +199,5 @@ export function computeLibrarySeriesStats(
     { includeMediaStats: false }
   );
 
-  const buckets = new Map<
-    string,
-    Array<{ title: string; sequence: string | null; primaryAuthor: string | null }>
-  >();
-
-  for (const book of libBooks) {
-    const rel = relMap.get(book.id);
-    const primarySeries =
-      rel && rel.seriesList.length > 0
-        ? rel.seriesList[0]!
-        : book.series
-          ? { name: book.series, sequence: book.seriesIndex }
-          : null;
-
-    if (!primarySeries?.name.trim()) continue;
-    const key = primarySeries.name.trim().toLowerCase();
-    if (filterSeriesKeys && !filterSeriesKeys.has(key)) continue;
-    const primaryAuthor =
-      rel && rel.authors.length > 0 ? rel.authors[0]!.name : (splitNames(book.author)[0] ?? null);
-
-    const list = buckets.get(key) ?? [];
-    list.push({
-      title: book.title,
-      sequence: primarySeries.sequence ?? null,
-      primaryAuthor,
-    });
-    buckets.set(key, list);
-  }
-
-  const stats = new Map<string, SeriesAggregateStats>();
-
-  for (const [seriesKey, entries] of buckets.entries()) {
-    entries.sort((a, b) => compareSeriesSequence(a.sequence, b.sequence, a.title, b.title));
-
-    let maxSequenceInt = 0;
-    const authorCounts = new Map<string, { name: string; count: number; earliestRank: number }>();
-
-    for (let rank = 0; rank < entries.length; rank++) {
-      const entry = entries[rank]!;
-      const seqMax = extractSequenceMaxInt(entry.sequence);
-      if (seqMax !== null && seqMax > maxSequenceInt) {
-        maxSequenceInt = seqMax;
-      }
-
-      if (entry.primaryAuthor) {
-        const aKey = entry.primaryAuthor.trim().toLowerCase();
-        const existing = authorCounts.get(aKey);
-        if (existing) {
-          existing.count += 1;
-        } else {
-          authorCounts.set(aKey, {
-            name: entry.primaryAuthor.trim(),
-            count: 1,
-            earliestRank: rank,
-          });
-        }
-      }
-    }
-
-    let canonicalAuthor: string | null = null;
-    if (authorCounts.size > 0) {
-      const ranked = Array.from(authorCounts.values()).sort((a, b) => {
-        if (b.count !== a.count) return b.count - a.count;
-        if (a.earliestRank !== b.earliestRank) return a.earliestRank - b.earliestRank;
-        return naturalCompare(a.name, b.name);
-      });
-      canonicalAuthor = ranked[0]!.name;
-    }
-
-    stats.set(seriesKey, {
-      maxSequenceInt,
-      canonicalAuthor,
-    });
-  }
-
-  return stats;
+  return computeSeriesStatsFromBooks(libBooks, relMap, filterSeriesKeys);
 }

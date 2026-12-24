@@ -21,9 +21,9 @@ import {
   pathsOverlapCaseInsensitive,
 } from '../../lib/path-safety';
 import { isStandaloneAudioRelativePath } from '../../lib/series-folder';
-import { computeLibrarySeriesStats } from '../organizer/series-stats';
+import { computeSeriesStatsFromBooks } from '../organizer/series-stats';
 import { MAX_WINDOWS_PATH_WARNING, type SeriesAggregateStats } from '../organizer/types';
-import { loadBookRelationsMap, splitNames } from '../relations';
+import { type BookRelationsDTO, loadBookRelationsMap, splitNames } from '../relations';
 import { normalizeInboxAudioFilename } from './scan';
 import {
   type InboxDeps,
@@ -34,6 +34,104 @@ import {
   InboxValidationError,
 } from './types';
 import { computeQuickFileFingerprint } from './upload';
+
+const DRAMATIZED_EDITION_RE = /\bdramatized(?:\s+adaptation)?\b/i;
+const NARRATOR_SERIES_DISAMBIGUATION_NOTE =
+  'Added narrator to series name to resolve destination conflict';
+const NARRATOR_TITLE_DISAMBIGUATION_NOTE =
+  'Added narrator to title to resolve destination conflict';
+
+export function getPrimaryNarrator(
+  narrators: ReadonlyArray<string> | null | undefined,
+  fallback?: string | null
+): string | null {
+  if (narrators) {
+    for (const raw of narrators) {
+      const trimmed = raw.trim();
+      if (trimmed) return trimmed;
+    }
+  }
+  if (fallback) {
+    const parts = splitNames(fallback);
+    if (parts[0]?.trim()) return parts[0].trim();
+  }
+  return null;
+}
+
+function appendNarratorInParens(value: string, narrator: string): string {
+  const cleanValue = value.trim();
+  const cleanNarrator = narrator.trim();
+  if (!cleanValue || !cleanNarrator) return cleanValue;
+  const suffix = `(${cleanNarrator})`;
+  if (cleanValue.toLowerCase().endsWith(suffix.toLowerCase())) {
+    return cleanValue;
+  }
+  return `${cleanValue} ${suffix}`;
+}
+
+export function appendNarratorToSeries(series: string, narrator: string): string {
+  return appendNarratorInParens(series, narrator);
+}
+
+export function appendNarratorToTitle(title: string, narrator: string): string {
+  return appendNarratorInParens(title, narrator);
+}
+
+interface SeriesEntryLike {
+  name: string;
+  seq: string | null;
+}
+
+interface EditionContext {
+  title: string | null | undefined;
+  subtitle: string | null | undefined;
+  seriesEntries: SeriesEntryLike[];
+  primaryNarrator?: string | null;
+}
+
+function normalizeSeriesIndex(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? '').trim().replace(/^#\s*/, '');
+  if (!trimmed) return null;
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return String(Number(trimmed));
+  }
+  return trimmed.toLowerCase();
+}
+
+function isDramatizedEdition(ctx: EditionContext): boolean {
+  if (ctx.title && DRAMATIZED_EDITION_RE.test(ctx.title)) return true;
+  if (ctx.subtitle && DRAMATIZED_EDITION_RE.test(ctx.subtitle)) return true;
+  return ctx.seriesEntries.some((s) => DRAMATIZED_EDITION_RE.test(s.name));
+}
+
+function isDistinctEditionOrSeriesEntry(a: EditionContext, b: EditionContext): boolean {
+  // Dramatized adaptations and standard editions are distinct works (especially when
+  // `dramatizedInSeries` moves `(Dramatized)` from the title into the series name).
+  if (isDramatizedEdition(a) !== isDramatizedEdition(b)) {
+    return true;
+  }
+
+  const normNarratorA = a.primaryNarrator ? normalizeForMatch(a.primaryNarrator) : '';
+  const normNarratorB = b.primaryNarrator ? normalizeForMatch(b.primaryNarrator) : '';
+  if (normNarratorA && normNarratorB && normNarratorA !== normNarratorB) {
+    return true;
+  }
+
+  for (const sa of a.seriesEntries) {
+    const aName = normalizeForMatch(sa.name);
+    const aSeq = normalizeSeriesIndex(sa.seq);
+    if (!aName || !aSeq) continue;
+    const matching = b.seriesEntries.find((sb) => normalizeForMatch(sb.name) === aName);
+    if (matching) {
+      const bSeq = normalizeSeriesIndex(matching.seq);
+      if (bSeq !== null && bSeq !== aSeq) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
 
 function extractAudioExtensions(filenames: ReadonlyArray<string>): string[] {
   const exts = new Set<string>();
@@ -75,12 +173,29 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     foldersByLibId.set(f.libraryId, list);
   }
 
-  // Load existing books for duplicate checks & folder collision checks
-  const allDbBooks = db.select().from(books).all();
-  const relMap = loadBookRelationsMap(
-    db,
-    allDbBooks.map((b) => b.id)
-  );
+  // Load only the columns needed for duplicate checks & folder collision checks
+  const allDbBooks = db
+    .select({
+      id: books.id,
+      libraryId: books.libraryId,
+      folderId: books.folderId,
+      relativePath: books.relativePath,
+      title: books.title,
+      subtitle: books.subtitle,
+      author: books.author,
+      narrator: books.narrator,
+      series: books.series,
+      seriesIndex: books.seriesIndex,
+      asin: books.asin,
+      isbn: books.isbn,
+      missingAt: books.missingAt,
+    })
+    .from(books)
+    .all();
+  const relMap: Map<string, BookRelationsDTO> =
+    allDbBooks.length > 0
+      ? loadBookRelationsMap(db, undefined, { includeMediaStats: false })
+      : new Map();
 
   // Prefer active (non-missing) books first when building duplicate lookup maps
   const orderedDbBooks = [
@@ -91,36 +206,39 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   const normalizeIsbn = (raw: string | null | undefined): string =>
     (raw ?? '').replace(/[^0-9a-zA-Z]/g, '').toUpperCase();
 
-  const normalizeSeriesIndex = (raw: string | null | undefined): string | null => {
-    const trimmed = (raw ?? '').trim().replace(/^#\s*/, '');
-    if (!trimmed) return null;
-    if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
-      return String(Number(trimmed));
-    }
-    return trimmed.toLowerCase();
+  const getDbBookPrimaryNarrator = (hit: (typeof orderedDbBooks)[number]): string | null => {
+    const rel = relMap.get(hit.id);
+    return getPrimaryNarrator(
+      rel && rel.narrators.length > 0 ? rel.narrators.map((n) => n.name) : null,
+      hit.narrator
+    );
   };
 
-  const isDifferentSeriesEntry = (
-    item: InboxPreviewInput,
-    hit: (typeof orderedDbBooks)[number]
-  ): boolean => {
-    const itemSeriesNorm = normalizeForMatch(item.series);
-    const itemSeq = normalizeSeriesIndex(item.seriesIndex);
-    if (!itemSeriesNorm || !itemSeq) return false;
+  const getStagedEditionContext = (
+    item: Pick<InboxPreviewInput, 'title' | 'subtitle' | 'series' | 'seriesIndex' | 'narrators'>
+  ): EditionContext => ({
+    title: item.title,
+    subtitle: item.subtitle,
+    seriesEntries: item.series?.trim()
+      ? [{ name: item.series, seq: item.seriesIndex ?? null }]
+      : [],
+    primaryNarrator: getPrimaryNarrator(item.narrators),
+  });
 
+  const getDbBookEditionContext = (hit: (typeof orderedDbBooks)[number]): EditionContext => {
     const rel = relMap.get(hit.id);
-    const hitSeries =
+    const seriesEntries =
       rel && rel.seriesList.length > 0
-        ? rel.seriesList.map((s) => ({
-            name: normalizeForMatch(s.name),
-            seq: normalizeSeriesIndex(s.sequence),
-          }))
+        ? rel.seriesList.map((s) => ({ name: s.name, seq: s.sequence }))
         : hit.series
-          ? [{ name: normalizeForMatch(hit.series), seq: normalizeSeriesIndex(hit.seriesIndex) }]
+          ? [{ name: hit.series, seq: hit.seriesIndex }]
           : [];
-
-    const matchingSeries = hitSeries.find((s) => s.name === itemSeriesNorm);
-    return Boolean(matchingSeries && matchingSeries.seq !== null && matchingSeries.seq !== itemSeq);
+    return {
+      title: hit.title,
+      subtitle: hit.subtitle,
+      seriesEntries,
+      primaryNarrator: getDbBookPrimaryNarrator(hit),
+    };
   };
 
   const buildSortedAuthorsKey = (authorsList: string[]): string => {
@@ -170,11 +288,18 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   }
 
   const dbBooksByFolderId = new Map<string, typeof allDbBooks>();
+  const activeDbBooksByLibId = new Map<string, typeof allDbBooks>();
   for (const b of allDbBooks) {
-    if (!b.folderId) continue;
-    const list = dbBooksByFolderId.get(b.folderId) ?? [];
-    list.push(b);
-    dbBooksByFolderId.set(b.folderId, list);
+    if (b.folderId) {
+      const list = dbBooksByFolderId.get(b.folderId) ?? [];
+      list.push(b);
+      dbBooksByFolderId.set(b.folderId, list);
+    }
+    if (b.libraryId && b.missingAt === null) {
+      const libList = activeDbBooksByLibId.get(b.libraryId) ?? [];
+      libList.push(b);
+      activeDbBooksByLibId.set(b.libraryId, libList);
+    }
   }
 
   // Compute per-library organization configs and series stats augmented by staged items
@@ -186,7 +311,10 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     if (!lib) continue;
     if (!orgConfigByLibId.has(lib.id)) {
       orgConfigByLibId.set(lib.id, parseLibraryOrganizationConfig(lib.organizationConfigJson));
-      seriesStatsByLibId.set(lib.id, computeLibrarySeriesStats(db, lib.id));
+      seriesStatsByLibId.set(
+        lib.id,
+        computeSeriesStatsFromBooks(activeDbBooksByLibId.get(lib.id) ?? [], relMap)
+      );
     }
 
     const seriesName = item.series?.trim();
@@ -212,40 +340,34 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     }
   }
 
-  const stagedItems: InboxStagedItem[] = [];
-
-  for (const item of inputs) {
-    const lib = libById.get(item.targetLibraryId) ?? allLibraries[0] ?? null;
-    if (!lib) {
-      throw new InboxValidationError('No target library exists', 400);
-    }
-
-    const libFolders = foldersByLibId.get(lib.id) ?? [];
-    const requestedFolder = item.targetFolderId ? folderById.get(item.targetFolderId) : undefined;
-    const targetFolder =
-      requestedFolder && requestedFolder.libraryId === lib.id
-        ? requestedFolder
-        : (libFolders[0] ?? null);
-
+  const evaluateItemPlacement = (
+    item: InboxPreviewInput,
+    lib: (typeof allLibraries)[number],
+    targetFolder: LibraryFolder | null,
+    overrides?: { series?: string | null; title?: string }
+  ) => {
     const orgConfig =
       orgConfigByLibId.get(lib.id) ?? parseLibraryOrganizationConfig(lib.organizationConfigJson);
-    const seriesStats = item.series?.trim()
-      ? seriesStatsByLibId.get(lib.id)?.get(item.series.trim().toLowerCase())
+    const effectiveTitle = (overrides?.title ?? item.title).trim() || 'Untitled';
+    const effectiveSeries =
+      (overrides && 'series' in overrides ? overrides.series : item.series)?.trim() || null;
+    const seriesStats = effectiveSeries
+      ? seriesStatsByLibId.get(lib.id)?.get(effectiveSeries.toLowerCase())
       : undefined;
 
     const primaryAuthor = item.authors[0]?.trim() || null;
     const effectiveAuthor =
-      item.series?.trim() && orgConfig.groupMultiAuthorSeries && seriesStats?.canonicalAuthor
+      effectiveSeries && orgConfig.groupMultiAuthorSeries && seriesStats?.canonicalAuthor
         ? seriesStats.canonicalAuthor
         : primaryAuthor;
 
     const templateCtx: OrganizeBookTemplateContext = {
-      title: item.title.trim() || 'Untitled',
+      title: effectiveTitle,
       subtitle: item.subtitle ?? null,
       author: effectiveAuthor,
       bookAuthor: primaryAuthor,
       authors: item.authors,
-      series: item.series?.trim() || null,
+      series: effectiveSeries,
       seriesIndex: item.seriesIndex?.trim() || null,
       seriesMaxInt: seriesStats?.maxSequenceInt ?? null,
       publishedYear: item.publishedYear ?? null,
@@ -348,6 +470,129 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       );
     }
 
+    // Check against existing DB books & disk paths in the target folder
+    let conflictingDbBook: (typeof allDbBooks)[number] | null = null;
+    if (!conflictReason && targetFolder && targetRelativePath) {
+      const folderBooks = dbBooksByFolderId.get(targetFolder.id) ?? [];
+      for (const other of folderBooks) {
+        const otherRel = normalizeRelPosix(other.relativePath);
+        const otherIsFile = isStandaloneAudioRelativePath(otherRel);
+        const overlaps = otherIsFile
+          ? otherRel.toLowerCase() === targetRelativePath.toLowerCase() ||
+            isStrictlyDescendantCaseInsensitive(otherRel, targetRelativePath)
+          : pathsOverlapCaseInsensitive(targetRelativePath, otherRel);
+        if (overlaps) {
+          conflictingDbBook = other;
+          conflictReason = other.missingAt
+            ? `Destination conflicts with missing book "${other.title}"`
+            : `Destination conflicts with existing book "${other.title}"`;
+          break;
+        }
+      }
+
+      if (!conflictReason) {
+        const targetAbs = resolve(targetFolder.fullPath, targetRelativePath);
+        if (existsSync(targetAbs) && !isEmptyDir(targetAbs)) {
+          conflictReason = `Destination folder already exists on disk: ${targetRelativePath}`;
+        }
+      }
+    }
+
+    return {
+      title: effectiveTitle,
+      series: effectiveSeries,
+      primaryAuthor,
+      targetRelativePath,
+      schemaTargetRelativePath: schemaTargetRel,
+      manualTargetRelativePath: manualRelRaw,
+      tracksOut,
+      warnings,
+      conflictReason,
+      conflictingDbBook,
+    };
+  };
+
+  const stagedItems: InboxStagedItem[] = [];
+  const placementContextById = new Map<
+    string,
+    {
+      input: InboxPreviewInput;
+      lib: (typeof allLibraries)[number];
+      targetFolder: LibraryFolder | null;
+    }
+  >();
+
+  for (const item of inputs) {
+    const lib = libById.get(item.targetLibraryId) ?? allLibraries[0] ?? null;
+    if (!lib) {
+      throw new InboxValidationError('No target library exists', 400);
+    }
+
+    const libFolders = foldersByLibId.get(lib.id) ?? [];
+    const requestedFolder = item.targetFolderId ? folderById.get(item.targetFolderId) : undefined;
+    const targetFolder =
+      requestedFolder && requestedFolder.libraryId === lib.id
+        ? requestedFolder
+        : (libFolders[0] ?? null);
+
+    placementContextById.set(item.id, { input: item, lib, targetFolder });
+
+    let placement = evaluateItemPlacement(item, lib, targetFolder);
+
+    // If destination conflicts with an existing library book that has a different narrator,
+    // automatically append this book's first narrator to its series name (or title for standalones).
+    if (placement.conflictingDbBook && !placement.manualTargetRelativePath) {
+      const itemNarrator = getPrimaryNarrator(item.narrators);
+      const otherNarrator = getDbBookPrimaryNarrator(placement.conflictingDbBook);
+      if (
+        itemNarrator &&
+        otherNarrator &&
+        normalizeForMatch(itemNarrator) !== normalizeForMatch(otherNarrator)
+      ) {
+        if (placement.series) {
+          const disambiguatedSeries = appendNarratorToSeries(placement.series, itemNarrator);
+          if (disambiguatedSeries !== placement.series) {
+            const retry = evaluateItemPlacement(item, lib, targetFolder, {
+              series: disambiguatedSeries,
+            });
+            if (!retry.conflictReason) {
+              placement = {
+                ...retry,
+                warnings: retry.warnings.includes(NARRATOR_SERIES_DISAMBIGUATION_NOTE)
+                  ? retry.warnings
+                  : [...retry.warnings, NARRATOR_SERIES_DISAMBIGUATION_NOTE],
+              };
+            }
+          }
+        } else {
+          const disambiguatedTitle = appendNarratorToTitle(placement.title, itemNarrator);
+          if (disambiguatedTitle !== placement.title) {
+            const retry = evaluateItemPlacement(item, lib, targetFolder, {
+              title: disambiguatedTitle,
+            });
+            if (!retry.conflictReason) {
+              placement = {
+                ...retry,
+                warnings: retry.warnings.includes(NARRATOR_TITLE_DISAMBIGUATION_NOTE)
+                  ? retry.warnings
+                  : [...retry.warnings, NARRATOR_TITLE_DISAMBIGUATION_NOTE],
+              };
+            }
+          }
+        }
+      }
+    }
+
+    const {
+      primaryAuthor,
+      targetRelativePath,
+      schemaTargetRelativePath: schemaTargetRel,
+      manualTargetRelativePath: manualRelRaw,
+      tracksOut,
+      warnings,
+      conflictReason,
+    } = placement;
+
     // Duplicate detection against existing DB books (active and missing)
     let duplicate: InboxDuplicateWarning | null = null;
     const makeDbDuplicate = (
@@ -381,10 +626,16 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     if (!duplicate) {
       const normTitle = normalizeForMatch(item.title);
       if (normTitle) {
+        const itemEdition = getStagedEditionContext({
+          ...item,
+          series: placement.series,
+        });
         const tsaKey = `${normTitle}::${buildSortedAuthorsKey(item.authors)}`;
         const sortedHit = dbByTitleSortedAuthors
           .get(tsaKey)
-          ?.find((hit) => !isDifferentSeriesEntry(item, hit));
+          ?.find(
+            (hit) => !isDistinctEditionOrSeriesEntry(itemEdition, getDbBookEditionContext(hit))
+          );
         if (sortedHit) {
           duplicate = makeDbDuplicate(
             sortedHit,
@@ -394,39 +645,15 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
           const tpaKey = `${normTitle}::${normalizeForMatch(primaryAuthor)}`;
           const primaryHit = dbByTitlePrimaryAuthor
             .get(tpaKey)
-            ?.find((hit) => !isDifferentSeriesEntry(item, hit));
+            ?.find(
+              (hit) => !isDistinctEditionOrSeriesEntry(itemEdition, getDbBookEditionContext(hit))
+            );
           if (primaryHit) {
             duplicate = makeDbDuplicate(
               primaryHit,
               'Matching title & author already exist in library'
             );
           }
-        }
-      }
-    }
-
-    // Check against existing DB books & disk paths in the target folder
-    if (!conflictReason && targetFolder && targetRelativePath) {
-      const folderBooks = dbBooksByFolderId.get(targetFolder.id) ?? [];
-      for (const other of folderBooks) {
-        const otherRel = normalizeRelPosix(other.relativePath);
-        const otherIsFile = isStandaloneAudioRelativePath(otherRel);
-        const overlaps = otherIsFile
-          ? otherRel.toLowerCase() === targetRelativePath.toLowerCase() ||
-            isStrictlyDescendantCaseInsensitive(otherRel, targetRelativePath)
-          : pathsOverlapCaseInsensitive(targetRelativePath, otherRel);
-        if (overlaps) {
-          conflictReason = other.missingAt
-            ? `Destination conflicts with missing book "${other.title}"`
-            : `Destination conflicts with existing book "${other.title}"`;
-          break;
-        }
-      }
-
-      if (!conflictReason) {
-        const targetAbs = resolve(targetFolder.fullPath, targetRelativePath);
-        if (existsSync(targetAbs) && !isEmptyDir(targetAbs)) {
-          conflictReason = `Destination folder already exists on disk: ${targetRelativePath}`;
         }
       }
     }
@@ -444,12 +671,12 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       id: item.id,
       sourceRelativePath: normalizeRelPosix(item.sourceRelativePath),
       sourceKind: item.sourceKind,
-      selected: item.selected ?? true,
-      title: item.title.trim() || 'Untitled',
+      selected: item.selected ?? false,
+      title: placement.title,
       subtitle: item.subtitle ?? null,
       authors: item.authors,
       narrators: item.narrators,
-      series: item.series?.trim() || null,
+      series: placement.series,
       seriesIndex: item.seriesIndex?.trim() || null,
       publishedYear: item.publishedYear ?? null,
       publishedDate: item.publishedDate ?? null,
@@ -538,7 +765,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
 
   const batchByAsin = new Map<string, InboxStagedItem>();
   const batchByIsbn = new Map<string, InboxStagedItem>();
-  const batchByTitleAuthors = new Map<string, InboxStagedItem>();
+  const batchByTitleAuthors = new Map<string, InboxStagedItem[]>();
   const batchByFingerprint = new Map<string, InboxStagedItem>();
 
   const makeBatchDuplicate = (peer: InboxStagedItem, reason: string): InboxDuplicateWarning => ({
@@ -551,6 +778,22 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     reason,
   });
 
+  // Pre-count selected items by (trackCount, primaryTrackSize) so we only read/hash
+  // audio bytes on disk when 2+ selected items could possibly share a fingerprint.
+  const getFingerprintCandidateKey = (item: InboxStagedItem): string | null => {
+    if (item.tracks.length === 0) return null;
+    const primarySize = item.tracks[0]!.sizeBytes;
+    if (!Number.isFinite(primarySize) || primarySize <= 0) return 'unknown';
+    return `${item.tracks.length}::${primarySize}`;
+  };
+  const fingerprintCandidateCounts = new Map<string, number>();
+  for (const item of stagedItems) {
+    if (!item.selected) continue;
+    const key = getFingerprintCandidateKey(item);
+    if (!key) continue;
+    fingerprintCandidateCounts.set(key, (fingerprintCandidateCounts.get(key) ?? 0) + 1);
+  }
+
   for (const item of stagedItems) {
     if (!item.selected) continue;
 
@@ -560,7 +803,11 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     const taKey = normTitle ? `${normTitle}::${buildSortedAuthorsKey(item.authors)}` : '';
 
     let fingerprint = '';
-    if (previewInboxRoot && item.tracks.length > 0) {
+    const candidateKey = getFingerprintCandidateKey(item);
+    const shouldComputeFingerprint =
+      candidateKey !== null &&
+      (candidateKey === 'unknown' || (fingerprintCandidateCounts.get(candidateKey) ?? 0) >= 2);
+    if (shouldComputeFingerprint && previewInboxRoot && item.tracks.length > 0) {
       const primaryTrackAbs = resolve(
         previewInboxRoot,
         normalizeRelPosix(item.tracks[0]!.sourceRelativePath)
@@ -581,12 +828,25 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     } else if (cleanIsbn && batchByIsbn.has(cleanIsbn)) {
       peer = batchByIsbn.get(cleanIsbn);
       peerReason = `Duplicate ISBN ${cleanIsbn} in this inbox batch`;
-    } else if (taKey && batchByTitleAuthors.has(taKey)) {
-      peer = batchByTitleAuthors.get(taKey);
-      peerReason = 'Duplicate title & author in this inbox batch';
-    } else if (fingerprint && batchByFingerprint.has(fingerprint)) {
-      peer = batchByFingerprint.get(fingerprint);
-      peerReason = 'Identical audio file content in this inbox batch';
+    } else {
+      if (taKey) {
+        const candidates = batchByTitleAuthors.get(taKey);
+        if (candidates) {
+          const itemEdition = getStagedEditionContext(item);
+          const matchingPeer = candidates.find(
+            (candidate) =>
+              !isDistinctEditionOrSeriesEntry(itemEdition, getStagedEditionContext(candidate))
+          );
+          if (matchingPeer) {
+            peer = matchingPeer;
+            peerReason = 'Duplicate title & author in this inbox batch';
+          }
+        }
+      }
+      if (!peer && fingerprint && batchByFingerprint.has(fingerprint)) {
+        peer = batchByFingerprint.get(fingerprint);
+        peerReason = 'Identical audio file content in this inbox batch';
+      }
     }
 
     if (peer) {
@@ -608,12 +868,17 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
 
     if (cleanAsin && !batchByAsin.has(cleanAsin)) batchByAsin.set(cleanAsin, item);
     if (cleanIsbn && !batchByIsbn.has(cleanIsbn)) batchByIsbn.set(cleanIsbn, item);
-    if (taKey && !batchByTitleAuthors.has(taKey)) batchByTitleAuthors.set(taKey, item);
+    if (taKey) {
+      const list = batchByTitleAuthors.get(taKey) ?? [];
+      list.push(item);
+      batchByTitleAuthors.set(taKey, list);
+    }
     if (fingerprint && !batchByFingerprint.has(fingerprint))
       batchByFingerprint.set(fingerprint, item);
   }
 
-  // Intra-batch destination collision check among selected items
+  // Intra-batch destination collision check among selected items.
+  // First, auto-disambiguate collisions caused by different narrators in the same series.
   const activeByFolderId = new Map<string, InboxStagedItem[]>();
   for (const item of stagedItems) {
     if (!item.selected || item.status !== 'ready' || !item.targetFolderId) continue;
@@ -622,11 +887,82 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     activeByFolderId.set(item.targetFolderId, list);
   }
 
+  const disambiguationByItemId = new Map<
+    string,
+    { series?: string | null; title?: string; note: string }
+  >();
   for (const group of activeByFolderId.values()) {
     for (let i = 0; i < group.length; i++) {
       const a = group[i]!;
       for (let j = i + 1; j < group.length; j++) {
         const b = group[j]!;
+        if (!pathsOverlapCaseInsensitive(a.targetRelativePath, b.targetRelativePath)) continue;
+        if (a.manualTargetRelativePath || b.manualTargetRelativePath) {
+          continue;
+        }
+        const narratorA = getPrimaryNarrator(a.narrators);
+        const narratorB = getPrimaryNarrator(b.narrators);
+        if (
+          narratorA &&
+          narratorB &&
+          normalizeForMatch(narratorA) !== normalizeForMatch(narratorB)
+        ) {
+          const queueDisambiguation = (target: InboxStagedItem, narrator: string) => {
+            if (target.series) {
+              const nextSeries = appendNarratorToSeries(target.series, narrator);
+              if (nextSeries !== target.series) {
+                disambiguationByItemId.set(target.id, {
+                  series: nextSeries,
+                  note: NARRATOR_SERIES_DISAMBIGUATION_NOTE,
+                });
+              }
+            } else {
+              const nextTitle = appendNarratorToTitle(target.title, narrator);
+              if (nextTitle !== target.title) {
+                disambiguationByItemId.set(target.id, {
+                  title: nextTitle,
+                  note: NARRATOR_TITLE_DISAMBIGUATION_NOTE,
+                });
+              }
+            }
+          };
+          queueDisambiguation(a, narratorA);
+          queueDisambiguation(b, narratorB);
+        }
+      }
+    }
+  }
+
+  if (disambiguationByItemId.size > 0) {
+    for (const staged of stagedItems) {
+      const change = disambiguationByItemId.get(staged.id);
+      if (!change) continue;
+      const ctx = placementContextById.get(staged.id);
+      if (!ctx) continue;
+      const updated = evaluateItemPlacement(ctx.input, ctx.lib, ctx.targetFolder, {
+        series: 'series' in change ? change.series : staged.series,
+        title: change.title ?? staged.title,
+      });
+      staged.title = updated.title;
+      staged.series = updated.series;
+      staged.targetRelativePath = updated.targetRelativePath;
+      staged.schemaTargetRelativePath = updated.schemaTargetRelativePath;
+      staged.tracks = updated.tracksOut;
+      staged.status = updated.conflictReason ? 'conflict' : 'ready';
+      staged.conflictReason = updated.conflictReason;
+      staged.warnings = updated.warnings.includes(change.note)
+        ? updated.warnings
+        : [...updated.warnings, change.note];
+    }
+  }
+
+  for (const group of activeByFolderId.values()) {
+    for (let i = 0; i < group.length; i++) {
+      const a = group[i]!;
+      if (a.status !== 'ready') continue;
+      for (let j = i + 1; j < group.length; j++) {
+        const b = group[j]!;
+        if (b.status !== 'ready') continue;
         if (pathsOverlapCaseInsensitive(a.targetRelativePath, b.targetRelativePath)) {
           if (a.status === 'ready') {
             a.status = 'conflict';

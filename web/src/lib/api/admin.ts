@@ -127,6 +127,7 @@ export const adminApi = {
         enabled: boolean;
       }>;
       enrichAudibleWithAudnexus: boolean;
+      dramatizedInSeries: boolean;
       minConfidence: number;
       confidentMatchThreshold: number;
     }>('/api/admin/auto-match-settings'),
@@ -143,6 +144,7 @@ export const adminApi = {
       enabled: boolean;
     }>;
     enrichAudibleWithAudnexus?: boolean;
+    dramatizedInSeries?: boolean;
     minConfidence?: number;
     confidentMatchThreshold?: number;
   }) =>
@@ -159,6 +161,7 @@ export const adminApi = {
         enabled: boolean;
       }>;
       enrichAudibleWithAudnexus: boolean;
+      dramatizedInSeries: boolean;
       minConfidence: number;
       confidentMatchThreshold: number;
     }>('/api/admin/auto-match-settings', {

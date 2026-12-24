@@ -1,179 +1,277 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import {
-  filterInboxItemsByTab,
+  applyFolderToItems,
+  applyLibraryToItems,
   getDefaultInboxCardExpansion,
-  getInboxDestinationSortKey,
   getInboxItemPage,
-  getInboxItemTab,
-  sortInboxStagedItemsByDestination,
+  getInboxSelectionState,
+  groupInboxItemsBySeries,
+  paginateInboxItems,
+  summarizeSeriesLibraryState,
 } from '../src/lib/inbox-helpers';
+import type { InboxStagedItem } from '../src/types/api';
 
-describe('sortInboxStagedItemsByDestination', () => {
-  const libraryById = new Map([
-    [
-      'lib-fiction',
-      {
-        folders: [
-          { id: 'f-1', fullPath: '/audiobooks/fiction' },
-          { id: 'f-2', fullPath: '/audiobooks/scifi/' },
-        ],
-      },
-    ],
-    [
-      'lib-nonfiction',
-      {
-        folders: [{ id: 'f-3', fullPath: '/audiobooks/nonfiction' }],
-      },
-    ],
-  ]);
+function makeStagedItem(overrides: Partial<InboxStagedItem> = {}): InboxStagedItem {
+  return {
+    id: overrides.id ?? 'item-1',
+    sourceRelativePath: 'book.m4b',
+    sourceKind: 'file',
+    selected: true,
+    title: 'Warbreaker',
+    subtitle: null,
+    authors: ['Brandon Sanderson'],
+    narrators: [],
+    series: 'The Cosmere',
+    seriesIndex: null,
+    publishedYear: null,
+    publishedDate: null,
+    publisher: null,
+    description: null,
+    genres: [],
+    tags: [],
+    language: null,
+    asin: null,
+    isbn: null,
+    explicit: false,
+    abridged: false,
+    durationSec: 3600,
+    sizeBytes: 1024,
+    trackCount: 1,
+    hasLocalCover: false,
+    coverUrl: null,
+    matchStatus: 'matched',
+    matchConfidence: 95,
+    matchBreakdown: null,
+    matchedSource: 'audible:us',
+    matchedMethod: 'quick',
+    matchedAt: null,
+    suggestedLibraryId: 'lib-1',
+    suggestedFolderId: 'folder-1',
+    suggestionReason: 'Default library',
+    suggestionMatchType: 'default',
+    targetLibraryId: 'lib-1',
+    targetFolderId: 'folder-1',
+    targetRelativePath: 'Brandon Sanderson/The Cosmere/Warbreaker',
+    schemaTargetRelativePath: 'Brandon Sanderson/The Cosmere/Warbreaker',
+    manualTargetRelativePath: null,
+    status: 'ready',
+    conflictReason: null,
+    warnings: [],
+    duplicate: null,
+    tracks: [],
+    ...overrides,
+  };
+}
 
-  it('builds a normalized destination sort key with folder root and relative path', () => {
-    expect(
-      getInboxDestinationSortKey(
-        {
-          targetLibraryId: 'lib-fiction',
-          targetFolderId: 'f-2',
-          targetRelativePath: '/Author/Book 1',
-        },
-        libraryById
-      )
-    ).toBe('/audiobooks/scifi/Author/Book 1');
-  });
-
-  it('falls back to the first library folder or relative path when folder/library is missing', () => {
-    expect(
-      getInboxDestinationSortKey(
-        {
-          targetLibraryId: 'lib-fiction',
-          targetFolderId: 'missing-folder',
-          targetRelativePath: 'Author/Book 1',
-        },
-        libraryById
-      )
-    ).toBe('/audiobooks/fiction/Author/Book 1');
-
-    expect(
-      getInboxDestinationSortKey(
-        {
-          targetLibraryId: 'missing-lib',
-          targetFolderId: 'missing-folder',
-          targetRelativePath: 'Author/Book 1',
-        },
-        libraryById
-      )
-    ).toBe('Author/Book 1');
-  });
-
-  it('sorts staged items by destination folder with natural numeric, case-insensitive ordering', () => {
+describe('inbox series helpers', () => {
+  test('groupInboxItemsBySeries groups consecutive same-series items and leaves standalones ungrouped', () => {
     const items = [
-      {
-        id: 'item-10',
-        targetLibraryId: 'lib-fiction',
-        targetFolderId: 'f-1',
-        targetRelativePath: 'Brandon Sanderson/Stormlight/Book 10',
-      },
-      {
-        id: 'item-nf',
-        targetLibraryId: 'lib-nonfiction',
-        targetFolderId: 'f-3',
-        targetRelativePath: 'Carl Sagan/Cosmos',
-      },
-      {
-        id: 'item-2',
-        targetLibraryId: 'lib-fiction',
-        targetFolderId: 'f-1',
-        targetRelativePath: 'brandon sanderson/stormlight/Book 2',
-      },
-      {
-        id: 'item-scifi',
-        targetLibraryId: 'lib-fiction',
-        targetFolderId: 'f-2',
-        targetRelativePath: 'Andy Weir/Project Hail Mary',
-      },
+      makeStagedItem({ id: '1', series: 'The Cosmere' }),
+      makeStagedItem({ id: '2', series: 'the cosmere' }),
+      makeStagedItem({ id: '3', series: null }),
+      makeStagedItem({ id: '4', series: 'Mistborn' }),
     ];
 
-    const sorted = sortInboxStagedItemsByDestination(items, libraryById);
-    expect(sorted.map((item) => item.id)).toEqual(['item-2', 'item-10', 'item-nf', 'item-scifi']);
-    // Does not mutate input array
-    expect(items.map((item) => item.id)).toEqual(['item-10', 'item-nf', 'item-2', 'item-scifi']);
-  });
-});
-
-describe('getDefaultInboxCardExpansion', () => {
-  it('collapses metadata and files for clean matched and manual items', () => {
-    expect(getDefaultInboxCardExpansion({ matchStatus: 'matched', status: 'ready' })).toEqual({
-      metadata: false,
-      files: false,
+    const groups = groupInboxItemsBySeries(items);
+    expect(groups).toHaveLength(3);
+    expect(groups[0]).toEqual({
+      kind: 'series',
+      key: 'the cosmere',
+      seriesName: 'The Cosmere',
+      items: [items[0]!, items[1]!],
     });
-    expect(getDefaultInboxCardExpansion({ matchStatus: 'manual', status: 'ready' })).toEqual({
-      metadata: false,
-      files: false,
+    expect(groups[1]).toEqual({
+      kind: 'standalone',
+      key: '3',
+      item: items[2]!,
+    });
+    expect(groups[2]).toEqual({
+      kind: 'series',
+      key: 'mistborn',
+      seriesName: 'Mistborn',
+      items: [items[3]!],
     });
   });
 
-  it('auto-expands metadata and keeps files collapsed for unmatched and low-confidence items', () => {
+  test('applyLibraryToItems and applyFolderToItems only update target item IDs', () => {
+    const items = [
+      makeStagedItem({ id: '1', targetLibraryId: 'lib-1', targetFolderId: 'f-1' }),
+      makeStagedItem({ id: '2', targetLibraryId: 'lib-1', targetFolderId: 'f-1' }),
+      makeStagedItem({ id: '3', targetLibraryId: 'lib-1', targetFolderId: 'f-1' }),
+    ];
+
+    const updatedLib = applyLibraryToItems(items, new Set(['1', '2']), 'lib-2', 'f-2');
+    expect(updatedLib.map((it) => [it.targetLibraryId, it.targetFolderId])).toEqual([
+      ['lib-2', 'f-2'],
+      ['lib-2', 'f-2'],
+      ['lib-1', 'f-1'],
+    ]);
+
+    const updatedFolder = applyFolderToItems(updatedLib, new Set(['1', '2']), 'f-2b');
+    expect(updatedFolder.map((it) => it.targetFolderId)).toEqual(['f-2b', 'f-2b', 'f-1']);
+  });
+
+  test('summarizeSeriesLibraryState detects unified, mixed library, mixed folder, and shared suggestion', () => {
+    const unified = [
+      makeStagedItem({
+        id: '1',
+        targetLibraryId: 'lib-1',
+        targetFolderId: 'f-1',
+        suggestionMatchType: 'series',
+        suggestionReason: 'Matches existing series "Mistborn"',
+      }),
+      makeStagedItem({
+        id: '2',
+        targetLibraryId: 'lib-1',
+        targetFolderId: 'f-1',
+        suggestionMatchType: 'series',
+        suggestionReason: 'Matches existing series "Mistborn"',
+      }),
+    ];
+    expect(summarizeSeriesLibraryState(unified)).toEqual({
+      isMixedLibrary: false,
+      sharedLibraryId: 'lib-1',
+      isMixedFolder: false,
+      sharedFolderId: 'f-1',
+      sharedSuggestion: {
+        matchType: 'series',
+        reason: 'Matches existing series "Mistborn"',
+      },
+    });
+
+    const mixedFolder = [
+      unified[0]!,
+      makeStagedItem({
+        id: '2',
+        targetLibraryId: 'lib-1',
+        targetFolderId: 'f-2',
+        suggestionMatchType: 'author',
+        suggestionReason: 'Matches author',
+      }),
+    ];
+    expect(summarizeSeriesLibraryState(mixedFolder)).toEqual({
+      isMixedLibrary: false,
+      sharedLibraryId: 'lib-1',
+      isMixedFolder: true,
+      sharedFolderId: null,
+      sharedSuggestion: null,
+    });
+
+    const mixedLibrary = [
+      unified[0]!,
+      makeStagedItem({
+        id: '2',
+        targetLibraryId: 'lib-2',
+        targetFolderId: 'f-9',
+        suggestionMatchType: 'series',
+        suggestionReason: 'Matches existing series "Mistborn"',
+      }),
+    ];
+    expect(summarizeSeriesLibraryState(mixedLibrary)).toEqual({
+      isMixedLibrary: true,
+      sharedLibraryId: null,
+      isMixedFolder: true,
+      sharedFolderId: null,
+      sharedSuggestion: null,
+    });
+  });
+
+  test('getDefaultInboxCardExpansion never auto-expands metadata or files', () => {
     expect(getDefaultInboxCardExpansion({ matchStatus: 'unmatched', status: 'ready' })).toEqual({
-      metadata: true,
+      metadata: false,
       files: false,
     });
     expect(
       getDefaultInboxCardExpansion({ matchStatus: 'low_confidence', status: 'ready' })
     ).toEqual({
-      metadata: true,
+      metadata: false,
+      files: false,
+    });
+    expect(getDefaultInboxCardExpansion({ matchStatus: 'matched', status: 'ready' })).toEqual({
+      metadata: false,
+      files: false,
+    });
+    expect(getDefaultInboxCardExpansion({ matchStatus: 'unmatched', status: 'conflict' })).toEqual({
+      metadata: false,
       files: false,
     });
   });
 
-  it('auto-expands metadata and keeps files collapsed for conflict items', () => {
-    expect(getDefaultInboxCardExpansion({ matchStatus: 'matched', status: 'conflict' })).toEqual({
-      metadata: true,
-      files: false,
-    });
+  test('getInboxSelectionState returns none, some, or all', () => {
+    expect(getInboxSelectionState([])).toBe('none');
+    expect(getInboxSelectionState([{ selected: false }, { selected: false }])).toBe('none');
+    expect(getInboxSelectionState([{ selected: true }, { selected: false }])).toBe('some');
+    expect(getInboxSelectionState([{ selected: true }, { selected: true }])).toBe('all');
   });
 });
 
-describe('getInboxItemPage', () => {
-  const items = Array.from({ length: 12 }, (_, i) => ({ id: `item-${i + 1}` }));
+describe('series-aware inbox pagination', () => {
+  test('never splits a series across a page boundary', () => {
+    const items = [
+      makeStagedItem({ id: 's1', series: null }),
+      makeStagedItem({ id: 's2', series: null }),
+      makeStagedItem({ id: 's3', series: null }),
+      makeStagedItem({ id: 'm1', series: 'Mistborn' }),
+      makeStagedItem({ id: 'm2', series: 'Mistborn' }),
+      makeStagedItem({ id: 'm3', series: 'Mistborn' }),
+      makeStagedItem({ id: 's4', series: null }),
+    ];
 
-  it('returns the 1-based page containing the target item', () => {
-    expect(getInboxItemPage(items, 'item-1', 5)).toBe(1);
-    expect(getInboxItemPage(items, 'item-5', 5)).toBe(1);
-    expect(getInboxItemPage(items, 'item-6', 5)).toBe(2);
-    expect(getInboxItemPage(items, 'item-12', 5)).toBe(3);
-  });
+    const pages = paginateInboxItems(items, 5);
+    expect(pages).toHaveLength(2);
+    expect(pages[0]!.items.map((it) => it.id)).toEqual(['s1', 's2', 's3']);
+    expect(pages[0]!.startIndex).toBe(1);
+    expect(pages[0]!.endIndex).toBe(3);
 
-  it('returns null when the item is missing or pageSize is invalid', () => {
+    expect(pages[1]!.items.map((it) => it.id)).toEqual(['m1', 'm2', 'm3', 's4']);
+    expect(pages[1]!.startIndex).toBe(4);
+    expect(pages[1]!.endIndex).toBe(7);
+
+    // Jump-to-item resolves shifted series items to page 2
+    expect(getInboxItemPage(items, 's3', 5)).toBe(1);
+    expect(getInboxItemPage(items, 'm1', 5)).toBe(2);
+    expect(getInboxItemPage(items, 'm3', 5)).toBe(2);
     expect(getInboxItemPage(items, 'missing', 5)).toBeNull();
-    expect(getInboxItemPage(items, 'item-1', 0)).toBeNull();
-  });
-});
-
-describe('inbox filter tabs', () => {
-  const items = [
-    { id: '1', status: 'ready' as const, matchStatus: 'matched' as const },
-    { id: '2', status: 'conflict' as const, matchStatus: 'matched' as const },
-    { id: '3', status: 'ready' as const, matchStatus: 'manual' as const },
-    { id: '4', status: 'conflict' as const, matchStatus: 'low_confidence' as const },
-    { id: '5', status: 'ready' as const, matchStatus: 'low_confidence' as const },
-    { id: '6', status: 'ready' as const, matchStatus: 'unmatched' as const },
-  ];
-
-  it('maps item status and matchStatus to the appropriate exclusive tab', () => {
-    expect(getInboxItemTab({ status: 'ready', matchStatus: 'matched' })).toBe('ready');
-    expect(getInboxItemTab({ status: 'ready', matchStatus: 'manual' })).toBe('ready');
-    expect(getInboxItemTab({ status: 'ready', matchStatus: 'low_confidence' })).toBe(
-      'low_confidence'
-    );
-    expect(getInboxItemTab({ status: 'ready', matchStatus: 'unmatched' })).toBe('low_confidence');
-    expect(getInboxItemTab({ status: 'conflict', matchStatus: 'matched' })).toBe('conflicts');
-    expect(getInboxItemTab({ status: 'conflict', matchStatus: 'low_confidence' })).toBe(
-      'conflicts'
-    );
   });
 
-  it('partitions items across ready, low_confidence, and conflicts tabs', () => {
-    expect(filterInboxItemsByTab(items, 'ready').map((it) => it.id)).toEqual(['1', '3']);
-    expect(filterInboxItemsByTab(items, 'low_confidence').map((it) => it.id)).toEqual(['5', '6']);
-    expect(filterInboxItemsByTab(items, 'conflicts').map((it) => it.id)).toEqual(['2', '4']);
+  test('keeps a series larger than pageSize intact on its own page', () => {
+    const items = [
+      makeStagedItem({ id: 's1', series: null }),
+      makeStagedItem({ id: 'w1', series: 'Wheel of Time' }),
+      makeStagedItem({ id: 'w2', series: 'Wheel of Time' }),
+      makeStagedItem({ id: 'w3', series: 'Wheel of Time' }),
+      makeStagedItem({ id: 'w4', series: 'Wheel of Time' }),
+      makeStagedItem({ id: 's2', series: null }),
+    ];
+
+    const pages = paginateInboxItems(items, 3);
+    expect(pages).toHaveLength(3);
+    expect(pages[0]!.items.map((it) => it.id)).toEqual(['s1']);
+    expect(pages[0]!.startIndex).toBe(1);
+    expect(pages[0]!.endIndex).toBe(1);
+
+    expect(pages[1]!.items.map((it) => it.id)).toEqual(['w1', 'w2', 'w3', 'w4']);
+    expect(pages[1]!.startIndex).toBe(2);
+    expect(pages[1]!.endIndex).toBe(5);
+
+    expect(pages[2]!.items.map((it) => it.id)).toEqual(['s2']);
+    expect(pages[2]!.startIndex).toBe(6);
+    expect(pages[2]!.endIndex).toBe(6);
+
+    expect(getInboxItemPage(items, 'w4', 3)).toBe(2);
+    expect(getInboxItemPage(items, 's2', 3)).toBe(3);
+  });
+
+  test('paginates standalone items identically to fixed-size pages', () => {
+    const items = Array.from({ length: 7 }, (_, i) =>
+      makeStagedItem({ id: `book-${i + 1}`, series: null })
+    );
+
+    const pages = paginateInboxItems(items, 3);
+    expect(pages.map((p) => [p.startIndex, p.endIndex, p.items.length])).toEqual([
+      [1, 3, 3],
+      [4, 6, 3],
+      [7, 7, 1],
+    ]);
   });
 });

@@ -1,9 +1,11 @@
-import { ArrowDown, ArrowUp, CheckCircle2, Info, RotateCcw } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import { ArrowDown, ArrowUp, CheckCircle2, Info, Loader2, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
 import { LockableSlider } from '../settings/LockableSlider';
 import { SettingsPanel } from '../settings/SettingsPanel';
+
+const AUTO_SAVE_DEBOUNCE_MS = 300;
 
 type AutoMatchProviderId =
   | 'audible'
@@ -22,6 +24,7 @@ interface AutoMatchProviderEntry {
 interface AutoMatchSettingsState {
   providers: AutoMatchProviderEntry[];
   enrichAudibleWithAudnexus: boolean;
+  dramatizedInSeries: boolean;
   minConfidence: number;
   confidentMatchThreshold: number;
 }
@@ -37,6 +40,7 @@ const DEFAULT_STATE: AutoMatchSettingsState = {
     { id: 'internet_archive', enabled: false },
   ],
   enrichAudibleWithAudnexus: true,
+  dramatizedInSeries: false,
   minConfidence: 60,
   confidentMatchThreshold: 85,
 };
@@ -97,8 +101,8 @@ export function AutoMatchSettingsSection({
   const minConfidenceId = useId();
   const confidentThresholdId = useId();
   const [loading, setLoading] = useState(true);
-  const [savingAction, setSavingAction] = useState<'save' | 'reset' | null>(null);
-  const saving = savingAction !== null;
+  const [activeSaveAction, setActiveSaveAction] = useState<'autosave' | 'reset' | null>(null);
+  const resetting = activeSaveAction === 'reset';
   const [state, setState] = useState<AutoMatchSettingsState>(DEFAULT_STATE);
   const [openInfoId, setOpenInfoId] = useState<AutoMatchProviderId | null>(null);
   const [minConfidenceInput, setMinConfidenceInput] = useState<string>(
@@ -112,12 +116,42 @@ export function AutoMatchSettingsSection({
     text: string;
   } | null>(null);
 
+  const mountedRef = useRef(true);
+  const stateRef = useRef<AutoMatchSettingsState>(DEFAULT_STATE);
+  const saveVersionRef = useRef(0);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPayloadRef = useRef<AutoMatchSettingsState | null>(null);
+
+  const clearDebounceTimer = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (debounceTimerRef.current !== null) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      if (pendingPayloadRef.current) {
+        const payload = pendingPayloadRef.current;
+        pendingPayloadRef.current = null;
+        void api.updateAutoMatchSettings(payload).catch(() => {});
+      }
+    };
+  }, []);
+
   useEffect(() => {
     let active = true;
     void api
       .getAutoMatchSettings()
       .then((res) => {
         if (!active) return;
+        stateRef.current = res;
         setState(res);
         setMinConfidenceInput(String(res.minConfidence));
         setConfidentThresholdInput(String(res.confidentMatchThreshold));
@@ -139,26 +173,94 @@ export function AutoMatchSettingsSection({
 
   const enabledCount = state.providers.filter((p) => p.enabled).length;
 
+  const persistSettings = useCallback(
+    async (
+      nextState: AutoMatchSettingsState,
+      version: number,
+      successText: string,
+      mode: 'autosave' | 'reset'
+    ) => {
+      setActiveSaveAction(mode);
+      try {
+        const saved = await api.updateAutoMatchSettings(nextState);
+        if (!mountedRef.current) return;
+        if (saveVersionRef.current === version) {
+          stateRef.current = saved;
+          setState(saved);
+          setMinConfidenceInput(String(saved.minConfidence));
+          setConfidentThresholdInput(String(saved.confidentMatchThreshold));
+          setStatusMessage({ kind: 'success', text: successText });
+        }
+      } catch (err) {
+        if (!mountedRef.current) return;
+        if (saveVersionRef.current === version) {
+          setStatusMessage({
+            kind: 'error',
+            text: err instanceof ApiError ? err.message : 'Failed to save Auto Match settings',
+          });
+        }
+      } finally {
+        if (mountedRef.current && saveVersionRef.current === version) {
+          setActiveSaveAction(null);
+        }
+      }
+    },
+    []
+  );
+
+  const scheduleAutoSave = useCallback(
+    (nextState: AutoMatchSettingsState, options?: { immediate?: boolean }) => {
+      stateRef.current = nextState;
+      const version = ++saveVersionRef.current;
+      clearDebounceTimer();
+      setStatusMessage(null);
+
+      if (options?.immediate) {
+        pendingPayloadRef.current = null;
+        void persistSettings(nextState, version, 'Saved', 'autosave');
+        return;
+      }
+
+      pendingPayloadRef.current = nextState;
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null;
+        const payload = pendingPayloadRef.current;
+        pendingPayloadRef.current = null;
+        if (!payload) return;
+        void persistSettings(payload, version, 'Saved', 'autosave');
+      }, AUTO_SAVE_DEBOUNCE_MS);
+    },
+    [clearDebounceTimer, persistSettings]
+  );
+
+  function updateAndAutoSave(
+    updater: (prev: AutoMatchSettingsState) => AutoMatchSettingsState | null,
+    options?: { immediate?: boolean }
+  ) {
+    const nextState = updater(stateRef.current);
+    if (!nextState) return;
+    setState(nextState);
+    scheduleAutoSave(nextState, options);
+  }
+
   function moveProvider(index: number, direction: -1 | 1) {
-    const target = index + direction;
-    if (target < 0 || target >= state.providers.length) return;
-    setStatusMessage(null);
-    setState((prev) => {
+    updateAndAutoSave((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.providers.length) return null;
       const next = [...prev.providers];
       const [item] = next.splice(index, 1);
-      if (!item) return prev;
+      if (!item) return null;
       next.splice(target, 0, item);
       return { ...prev, providers: next };
     });
   }
 
   function toggleProvider(id: AutoMatchProviderId) {
-    setStatusMessage(null);
-    setState((prev) => {
+    updateAndAutoSave((prev) => {
       const current = prev.providers.find((p) => p.id === id);
-      if (!current) return prev;
+      if (!current) return null;
       if (current.enabled && prev.providers.filter((p) => p.enabled).length <= 1) {
-        return prev;
+        return null;
       }
       return {
         ...prev,
@@ -167,59 +269,45 @@ export function AutoMatchSettingsSection({
     });
   }
 
-  async function saveSettings(
-    action: 'save' | 'reset',
-    nextState: AutoMatchSettingsState,
-    successText: string
-  ) {
-    setSavingAction(action);
-    try {
-      const saved = await api.updateAutoMatchSettings(nextState);
-      setState(saved);
-      setMinConfidenceInput(String(saved.minConfidence));
-      setConfidentThresholdInput(String(saved.confidentMatchThreshold));
-      setStatusMessage({ kind: 'success', text: successText });
-    } catch (err) {
-      setStatusMessage({
-        kind: 'error',
-        text: err instanceof ApiError ? err.message : 'Failed to save Auto Match settings',
-      });
-    } finally {
-      setSavingAction(null);
+  function commitMinConfidenceInput(raw: string) {
+    const parsed = Number.parseInt(raw.trim(), 10);
+    const current = stateRef.current.minConfidence;
+    const clamped = Number.isNaN(parsed) ? current : Math.max(40, Math.min(95, parsed));
+    setMinConfidenceInput(String(clamped));
+    if (clamped !== current) {
+      const nextState = { ...stateRef.current, minConfidence: clamped };
+      setState(nextState);
+      scheduleAutoSave(nextState, { immediate: true });
+    } else if (pendingPayloadRef.current) {
+      scheduleAutoSave(stateRef.current, { immediate: true });
     }
   }
 
-  function commitMinConfidenceInput(raw: string): number {
+  function commitConfidentThresholdInput(raw: string) {
     const parsed = Number.parseInt(raw.trim(), 10);
-    const clamped = Number.isNaN(parsed) ? state.minConfidence : Math.max(40, Math.min(95, parsed));
-    setMinConfidenceInput(String(clamped));
-    setState((prev) => ({ ...prev, minConfidence: clamped }));
-    return clamped;
-  }
-
-  function commitConfidentThresholdInput(raw: string): number {
-    const parsed = Number.parseInt(raw.trim(), 10);
-    const clamped = Number.isNaN(parsed)
-      ? state.confidentMatchThreshold
-      : Math.max(50, Math.min(95, parsed));
+    const current = stateRef.current.confidentMatchThreshold;
+    const clamped = Number.isNaN(parsed) ? current : Math.max(50, Math.min(95, parsed));
     setConfidentThresholdInput(String(clamped));
-    setState((prev) => ({ ...prev, confidentMatchThreshold: clamped }));
-    return clamped;
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const clampedMin = commitMinConfidenceInput(minConfidenceInput);
-    const clampedConfident = commitConfidentThresholdInput(confidentThresholdInput);
-    await saveSettings(
-      'save',
-      { ...state, minConfidence: clampedMin, confidentMatchThreshold: clampedConfident },
-      'Auto Match settings saved.'
-    );
+    if (clamped !== current) {
+      const nextState = { ...stateRef.current, confidentMatchThreshold: clamped };
+      setState(nextState);
+      scheduleAutoSave(nextState, { immediate: true });
+    } else if (pendingPayloadRef.current) {
+      scheduleAutoSave(stateRef.current, { immediate: true });
+    }
   }
 
   async function handleReset() {
-    await saveSettings('reset', DEFAULT_STATE, 'Auto Match settings reset to defaults.');
+    clearDebounceTimer();
+    pendingPayloadRef.current = null;
+    const version = ++saveVersionRef.current;
+    setStatusMessage(null);
+    await persistSettings(
+      DEFAULT_STATE,
+      version,
+      'Auto Match settings reset to defaults.',
+      'reset'
+    );
   }
 
   const summary = loading
@@ -228,7 +316,7 @@ export function AutoMatchSettingsSection({
 
   return (
     <SettingsPanel title="Auto Match Providers & Rules" summary={summary} bodyClassName="p-4">
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="space-y-4">
         <p className="text-xs text-stone-400">
           Configure the provider search order and options used by Quick Match, Manual Match (Auto),
           and Inbox Auto Quick Match. Providers are tried from top to bottom until a confident match
@@ -279,7 +367,7 @@ export function AutoMatchSettingsSection({
                     <button
                       type="button"
                       onClick={() => moveProvider(idx, -1)}
-                      disabled={loading || saving || idx === 0}
+                      disabled={loading || resetting || idx === 0}
                       aria-label={`Move ${meta.label} up`}
                       className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
                     >
@@ -288,7 +376,7 @@ export function AutoMatchSettingsSection({
                     <button
                       type="button"
                       onClick={() => moveProvider(idx, 1)}
-                      disabled={loading || saving || idx === state.providers.length - 1}
+                      disabled={loading || resetting || idx === state.providers.length - 1}
                       aria-label={`Move ${meta.label} down`}
                       className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
                     >
@@ -299,7 +387,7 @@ export function AutoMatchSettingsSection({
                       role="switch"
                       aria-checked={entry.enabled}
                       aria-label={`Toggle ${meta.label}`}
-                      disabled={loading || saving || isLastEnabled}
+                      disabled={loading || resetting || isLastEnabled}
                       onClick={() => toggleProvider(entry.id)}
                       title={
                         isLastEnabled
@@ -369,10 +457,9 @@ export function AutoMatchSettingsSection({
               role="switch"
               aria-checked={state.enrichAudibleWithAudnexus}
               aria-label="Toggle Audnexus enrichment"
-              disabled={loading || saving}
+              disabled={loading || resetting}
               onClick={() => {
-                setStatusMessage(null);
-                setState((prev) => ({
+                updateAndAutoSave((prev) => ({
                   ...prev,
                   enrichAudibleWithAudnexus: !prev.enrichAudibleWithAudnexus,
                 }));
@@ -386,6 +473,43 @@ export function AutoMatchSettingsSection({
               <span
                 className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
                   state.enrichAudibleWithAudnexus ? 'translate-x-5' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 border-t border-stone-800/70 pt-3">
+            <div>
+              <div className="text-sm font-medium text-stone-200">
+                Move dramatized tag to series name
+              </div>
+              <p className="text-xs text-stone-400">
+                Strip dramatized tags (e.g. [Dramatized Adaptation]) from matched titles and append
+                &ldquo;(Dramatized)&rdquo; to the series name so dramatized editions stay separated
+                from standard narrations. Standalones without a series are left unchanged.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={state.dramatizedInSeries}
+              aria-label="Toggle moving dramatized tag to series name"
+              disabled={loading || resetting}
+              onClick={() => {
+                updateAndAutoSave((prev) => ({
+                  ...prev,
+                  dramatizedInSeries: !prev.dramatizedInSeries,
+                }));
+              }}
+              className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
+                state.dramatizedInSeries
+                  ? 'border-amber-500/60 bg-amber-500'
+                  : 'border-stone-700 bg-stone-800'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
+                  state.dramatizedInSeries ? 'translate-x-5' : 'translate-x-1'
                 }`}
               />
             </button>
@@ -412,13 +536,12 @@ export function AutoMatchSettingsSection({
                   step={5}
                   lockLabel="Quick Match acceptance floor"
                   aria-label="Quick Match acceptance floor slider"
-                  disabled={loading || saving}
+                  disabled={loading || resetting}
                   value={state.minConfidence}
                   onChange={(e) => {
                     const next = Number.parseInt(e.target.value, 10);
-                    setStatusMessage(null);
-                    setState((prev) => ({ ...prev, minConfidence: next }));
                     setMinConfidenceInput(String(next));
+                    updateAndAutoSave((prev) => ({ ...prev, minConfidence: next }));
                   }}
                   wrapperClassName="sm:w-44 sm:flex-none"
                 />
@@ -428,19 +551,25 @@ export function AutoMatchSettingsSection({
                     type="text"
                     inputMode="numeric"
                     pattern="[0-9]*"
-                    disabled={loading || saving}
+                    disabled={loading || resetting}
                     value={minConfidenceInput}
                     onChange={(e) => {
                       const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
-                      setStatusMessage(null);
                       setMinConfidenceInput(digits);
                       const parsed = Number.parseInt(digits, 10);
                       if (!Number.isNaN(parsed) && parsed >= 40 && parsed <= 95) {
-                        setState((prev) => ({ ...prev, minConfidence: parsed }));
+                        updateAndAutoSave((prev) =>
+                          prev.minConfidence === parsed ? null : { ...prev, minConfidence: parsed }
+                        );
                       }
                     }}
                     onBlur={() => {
                       commitMinConfidenceInput(minConfidenceInput);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        commitMinConfidenceInput(minConfidenceInput);
+                      }
                     }}
                     className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-right text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
                   />
@@ -474,13 +603,12 @@ export function AutoMatchSettingsSection({
                   step={5}
                   lockLabel="Confident match threshold"
                   aria-label="Confident match threshold slider"
-                  disabled={loading || saving}
+                  disabled={loading || resetting}
                   value={state.confidentMatchThreshold}
                   onChange={(e) => {
                     const next = Number.parseInt(e.target.value, 10);
-                    setStatusMessage(null);
-                    setState((prev) => ({ ...prev, confidentMatchThreshold: next }));
                     setConfidentThresholdInput(String(next));
+                    updateAndAutoSave((prev) => ({ ...prev, confidentMatchThreshold: next }));
                   }}
                   wrapperClassName="sm:w-44 sm:flex-none"
                 />
@@ -490,19 +618,27 @@ export function AutoMatchSettingsSection({
                     type="text"
                     inputMode="numeric"
                     pattern="[0-9]*"
-                    disabled={loading || saving}
+                    disabled={loading || resetting}
                     value={confidentThresholdInput}
                     onChange={(e) => {
                       const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
-                      setStatusMessage(null);
                       setConfidentThresholdInput(digits);
                       const parsed = Number.parseInt(digits, 10);
                       if (!Number.isNaN(parsed) && parsed >= 50 && parsed <= 95) {
-                        setState((prev) => ({ ...prev, confidentMatchThreshold: parsed }));
+                        updateAndAutoSave((prev) =>
+                          prev.confidentMatchThreshold === parsed
+                            ? null
+                            : { ...prev, confidentMatchThreshold: parsed }
+                        );
                       }
                     }}
                     onBlur={() => {
                       commitConfidentThresholdInput(confidentThresholdInput);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        commitConfidentThresholdInput(confidentThresholdInput);
+                      }
                     }}
                     className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-right text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
                   />
@@ -567,42 +703,40 @@ export function AutoMatchSettingsSection({
           </details>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="submit"
-            disabled={loading || saving}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed"
-          >
-            Save Auto Match Settings
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
-            disabled={loading || saving}
-            onClick={handleReset}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-300 transition hover:border-stone-600 hover:text-stone-100 disabled:cursor-not-allowed"
+            disabled={loading || resetting}
+            onClick={() => void handleReset()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-300 transition hover:border-stone-600 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <RotateCcw
-              className={`h-3.5 w-3.5 ${savingAction === 'reset' ? 'animate-spin' : ''}`}
-            />
+            <RotateCcw className={`h-3.5 w-3.5 ${resetting ? 'animate-spin' : ''}`} />
             Reset to Defaults
           </button>
-        </div>
 
-        <div className="min-h-5">
-          {statusMessage && (
-            <div
-              className={`flex items-center gap-1.5 text-xs ${
-                statusMessage.kind === 'success' ? 'text-emerald-400' : 'text-red-400'
-              }`}
-            >
-              {statusMessage.kind === 'success' && (
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              )}
-              <span>{statusMessage.text}</span>
-            </div>
-          )}
+          <div className="min-h-5" aria-live="polite">
+            {activeSaveAction === 'autosave' ? (
+              <div className="flex items-center gap-1.5 text-xs text-stone-400">
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                <span>Saving…</span>
+              </div>
+            ) : (
+              statusMessage && (
+                <div
+                  className={`flex items-center gap-1.5 text-xs ${
+                    statusMessage.kind === 'success' ? 'text-emerald-400' : 'text-red-400'
+                  }`}
+                >
+                  {statusMessage.kind === 'success' && (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>{statusMessage.text}</span>
+                </div>
+              )
+            )}
+          </div>
         </div>
-      </form>
+      </div>
     </SettingsPanel>
   );
 }

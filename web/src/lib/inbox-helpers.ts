@@ -3,9 +3,9 @@ import type {
   InboxRoutingRuleField,
   InboxStagedItem,
   InboxSuggestionMatchType,
-  LibrarySummary,
 } from '../types/api';
 import { isValidAudibleRegion } from './external-links';
+import { compareSeriesSequence, naturalCompare } from './sort';
 
 export const ROUTING_RULE_FIELD_LABELS: Array<{ value: InboxRoutingRuleField; label: string }> = [
   { value: 'title', label: 'Title' },
@@ -143,6 +143,148 @@ export function applySeriesEditToItems(
   );
 }
 
+export function applyLibraryToItems(
+  items: InboxStagedItem[],
+  targetIds: ReadonlySet<string>,
+  targetLibraryId: string,
+  targetFolderId: string
+): InboxStagedItem[] {
+  return items.map((item) =>
+    targetIds.has(item.id)
+      ? {
+          ...item,
+          targetLibraryId,
+          targetFolderId,
+        }
+      : item
+  );
+}
+
+export function applyFolderToItems(
+  items: InboxStagedItem[],
+  targetIds: ReadonlySet<string>,
+  targetFolderId: string
+): InboxStagedItem[] {
+  return items.map((item) =>
+    targetIds.has(item.id)
+      ? {
+          ...item,
+          targetFolderId,
+        }
+      : item
+  );
+}
+
+export interface SeriesLibraryStateSummary {
+  isMixedLibrary: boolean;
+  sharedLibraryId: string | null;
+  isMixedFolder: boolean;
+  sharedFolderId: string | null;
+  sharedSuggestion: {
+    matchType: InboxSuggestionMatchType;
+    reason: string;
+  } | null;
+}
+
+export function summarizeSeriesLibraryState(
+  items: ReadonlyArray<
+    Pick<
+      InboxStagedItem,
+      'targetLibraryId' | 'targetFolderId' | 'suggestionMatchType' | 'suggestionReason'
+    >
+  >
+): SeriesLibraryStateSummary {
+  if (items.length === 0) {
+    return {
+      isMixedLibrary: false,
+      sharedLibraryId: null,
+      isMixedFolder: false,
+      sharedFolderId: null,
+      sharedSuggestion: null,
+    };
+  }
+
+  const first = items[0]!;
+  let isMixedLibrary = false;
+  let isMixedFolder = false;
+  let sameSuggestion = Boolean(first.suggestionReason.trim());
+
+  for (let i = 1; i < items.length; i++) {
+    const cur = items[i]!;
+    if (cur.targetLibraryId !== first.targetLibraryId) {
+      isMixedLibrary = true;
+      isMixedFolder = true;
+    } else if (cur.targetFolderId !== first.targetFolderId) {
+      isMixedFolder = true;
+    }
+    if (
+      sameSuggestion &&
+      (cur.suggestionMatchType !== first.suggestionMatchType ||
+        cur.suggestionReason !== first.suggestionReason)
+    ) {
+      sameSuggestion = false;
+    }
+  }
+
+  return {
+    isMixedLibrary,
+    sharedLibraryId: isMixedLibrary ? null : first.targetLibraryId,
+    isMixedFolder,
+    sharedFolderId: isMixedFolder ? null : first.targetFolderId,
+    sharedSuggestion:
+      !isMixedLibrary && sameSuggestion
+        ? { matchType: first.suggestionMatchType, reason: first.suggestionReason }
+        : null,
+  };
+}
+
+export function getPrimaryNarrator(narrators: ReadonlyArray<string>): string | null {
+  for (const raw of narrators) {
+    const trimmed = raw.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
+export type InboxDisplayGroup<T> =
+  | {
+      kind: 'series';
+      key: string;
+      seriesName: string;
+      items: T[];
+    }
+  | {
+      kind: 'standalone';
+      key: string;
+      item: T;
+    };
+
+export function groupInboxItemsBySeries<T extends Pick<InboxStagedItem, 'id' | 'series'>>(
+  items: ReadonlyArray<T>
+): InboxDisplayGroup<T>[] {
+  const groups: InboxDisplayGroup<T>[] = [];
+  for (const item of items) {
+    const seriesName = item.series?.trim() ?? '';
+    if (!seriesName) {
+      groups.push({ kind: 'standalone', key: item.id, item });
+      continue;
+    }
+    const normKey = seriesName.toLowerCase();
+    const prev = groups[groups.length - 1];
+    if (prev && prev.kind === 'series' && prev.key === normKey) {
+      prev.items.push(item);
+    } else {
+      groups.push({
+        kind: 'series',
+        key: normKey,
+        seriesName,
+        items: [item],
+      });
+    }
+  }
+  return groups;
+}
+
 export function getInboxPreviewTrackPath(
   item: Pick<InboxStagedItem, 'sourceKind' | 'sourceRelativePath' | 'tracks'>
 ): string | null {
@@ -154,74 +296,102 @@ export function getInboxPreviewTrackPath(
   return null;
 }
 
-export function getInboxDestinationSortKey(
-  item: Pick<InboxStagedItem, 'targetLibraryId' | 'targetFolderId' | 'targetRelativePath'>,
-  libraryById: ReadonlyMap<string, Pick<LibrarySummary, 'folders'>>
-): string {
-  const targetFolders = libraryById.get(item.targetLibraryId)?.folders ?? [];
-  const selectedFolder =
-    targetFolders.find((f) => f.id === item.targetFolderId) ?? targetFolders[0] ?? null;
-  const folderRoot = (selectedFolder?.fullPath ?? '').replace(/\/+$/, '');
-  const relativePath = item.targetRelativePath.replace(/^\/+/, '');
-  return folderRoot ? `${folderRoot}/${relativePath}` : relativePath;
-}
-
-export function sortInboxStagedItemsByDestination<
-  T extends Pick<
-    InboxStagedItem,
-    'id' | 'targetLibraryId' | 'targetFolderId' | 'targetRelativePath'
-  >,
->(items: ReadonlyArray<T>, libraryById: ReadonlyMap<string, Pick<LibrarySummary, 'folders'>>): T[] {
+export function sortInboxStagedItems<
+  T extends Pick<InboxStagedItem, 'id' | 'authors' | 'series' | 'seriesIndex' | 'title'>,
+>(items: ReadonlyArray<T>): T[] {
   return [...items].sort((a, b) => {
-    const cmp = getInboxDestinationSortKey(a, libraryById).localeCompare(
-      getInboxDestinationSortKey(b, libraryById),
-      undefined,
-      { numeric: true, sensitivity: 'base' }
-    );
-    return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
+    const authorA = a.authors[0]?.trim() || '';
+    const authorB = b.authors[0]?.trim() || '';
+    if (authorA && !authorB) return -1;
+    if (!authorA && authorB) return 1;
+    if (authorA && authorB) {
+      const authorCmp = naturalCompare(authorA, authorB);
+      if (authorCmp !== 0) return authorCmp;
+    }
+
+    const seriesA = a.series?.trim() || '';
+    const seriesB = b.series?.trim() || '';
+    if (seriesA && !seriesB) return -1;
+    if (!seriesA && seriesB) return 1;
+    if (seriesA && seriesB) {
+      const seriesCmp = naturalCompare(seriesA, seriesB);
+      if (seriesCmp !== 0) return seriesCmp;
+
+      const seqCmp = compareSeriesSequence(a.seriesIndex, b.seriesIndex, a.title, b.title);
+      if (seqCmp !== 0) return seqCmp;
+    } else {
+      const titleCmp = naturalCompare(a.title, b.title);
+      if (titleCmp !== 0) return titleCmp;
+    }
+
+    return a.id.localeCompare(b.id);
   });
 }
 
 export function getDefaultInboxCardExpansion(
-  item: Pick<InboxStagedItem, 'matchStatus' | 'status'>
+  _item?: Pick<InboxStagedItem, 'matchStatus' | 'status'>
 ): { metadata: boolean; files: boolean } {
-  const isConflict = item.status === 'conflict';
-  const needsMatchReview =
-    item.matchStatus === 'unmatched' || item.matchStatus === 'low_confidence';
   return {
-    metadata: isConflict || needsMatchReview,
+    metadata: false,
     files: false,
   };
 }
 
+export interface InboxPageSlice<T> {
+  items: T[];
+  startIndex: number;
+  endIndex: number;
+}
+
+export function paginateInboxItems<
+  T extends Pick<InboxStagedItem, 'id'> & { series?: string | null },
+>(items: ReadonlyArray<T>, pageSize: number): InboxPageSlice<T>[] {
+  if (items.length === 0 || pageSize <= 0) return [];
+
+  const groups = groupInboxItemsBySeries(
+    items as ReadonlyArray<T & Pick<InboxStagedItem, 'series'>>
+  );
+  const pages: InboxPageSlice<T>[] = [];
+  let currentItems: T[] = [];
+  let offset = 0;
+
+  const flushPage = () => {
+    if (currentItems.length === 0) return;
+    const startIndex = offset + 1;
+    const endIndex = offset + currentItems.length;
+    pages.push({ items: currentItems, startIndex, endIndex });
+    offset = endIndex;
+    currentItems = [];
+  };
+
+  for (const group of groups) {
+    const groupItems = group.kind === 'series' ? group.items : [group.item];
+    if (currentItems.length > 0 && currentItems.length + groupItems.length > pageSize) {
+      flushPage();
+    }
+    currentItems.push(...groupItems);
+    if (currentItems.length >= pageSize) {
+      flushPage();
+    }
+  }
+
+  flushPage();
+  return pages;
+}
+
 export function getInboxItemPage(
-  items: ReadonlyArray<Pick<InboxStagedItem, 'id'>>,
+  items: ReadonlyArray<Pick<InboxStagedItem, 'id'> & { series?: string | null }>,
   targetItemId: string,
   pageSize: number
 ): number | null {
   if (pageSize <= 0) return null;
-  const idx = items.findIndex((item) => item.id === targetItemId);
-  if (idx === -1) return null;
-  return Math.floor(idx / pageSize) + 1;
-}
-
-export type InboxFilterTab = 'ready' | 'low_confidence' | 'conflicts';
-
-export function getInboxItemTab(
-  item: Pick<InboxStagedItem, 'status' | 'matchStatus'>
-): InboxFilterTab {
-  if (item.status === 'conflict') return 'conflicts';
-  if (item.matchStatus === 'low_confidence' || item.matchStatus === 'unmatched') {
-    return 'low_confidence';
+  const pages = paginateInboxItems(items, pageSize);
+  for (let i = 0; i < pages.length; i++) {
+    if (pages[i]!.items.some((item) => item.id === targetItemId)) {
+      return i + 1;
+    }
   }
-  return 'ready';
-}
-
-export function filterInboxItemsByTab<T extends Pick<InboxStagedItem, 'status' | 'matchStatus'>>(
-  items: ReadonlyArray<T>,
-  tab: InboxFilterTab
-): T[] {
-  return items.filter((item) => getInboxItemTab(item) === tab);
+  return null;
 }
 
 export function getInboxItemFormatLabel(
@@ -237,4 +407,45 @@ export function getInboxItemFormatLabel(
   }
   if (exts.size === 0) return null;
   return Array.from(exts).sort().join(', ');
+}
+
+export function toggleInboxItemsSelection<T extends Pick<InboxStagedItem, 'id' | 'selected'>>(
+  items: ReadonlyArray<T>,
+  targetItems: ReadonlyArray<Pick<InboxStagedItem, 'id' | 'selected'>>
+): T[] {
+  if (targetItems.length === 0) return [...items];
+  const allTargetsSelected = targetItems.every((item) => item.selected);
+  const targetIds = new Set(targetItems.map((item) => item.id));
+  return items.map((item) =>
+    targetIds.has(item.id) ? { ...item, selected: !allTargetsSelected } : item
+  );
+}
+
+export function assignInboxLibraryToItems<
+  T extends Pick<InboxStagedItem, 'id' | 'targetLibraryId' | 'targetFolderId'>,
+>(items: ReadonlyArray<T>, targetIds: ReadonlySet<string>, libId: string, folderId: string): T[] {
+  if (targetIds.size === 0 || !libId) return [...items];
+  return items.map((item) =>
+    targetIds.has(item.id)
+      ? {
+          ...item,
+          targetLibraryId: libId,
+          targetFolderId: folderId,
+        }
+      : item
+  );
+}
+
+export type InboxSelectionState = 'none' | 'some' | 'all';
+
+export function getInboxSelectionState(
+  items: ReadonlyArray<Pick<InboxStagedItem, 'selected'>>
+): InboxSelectionState {
+  let selectedCount = 0;
+  for (const item of items) {
+    if (item.selected) selectedCount += 1;
+  }
+  if (selectedCount === 0) return 'none';
+  if (selectedCount === items.length) return 'all';
+  return 'some';
 }

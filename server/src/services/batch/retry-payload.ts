@@ -70,7 +70,12 @@ export type BatchJobRetryPayload =
   | { kind: 'match_authors'; authorIds: string[]; options: BatchMatchAuthorsOptions }
   | {
       kind: 'inbox_scan';
-      options: { region?: AudibleRegion; autoQuickMatch?: boolean; force?: boolean };
+      options: {
+        region?: AudibleRegion;
+        autoQuickMatch?: boolean;
+        force?: boolean;
+        skipMatched?: boolean;
+      };
     }
   | { kind: 'hardcover_sync'; userId: string; options?: { force?: boolean } }
   | { kind: 'backup'; options: PersistedBackupOptions }
@@ -137,6 +142,7 @@ export interface RetryableJobLauncher {
     region?: AudibleRegion;
     autoQuickMatch?: boolean;
     force?: boolean;
+    skipMatched?: boolean;
     hardcoverToken?: string;
   }): BatchJobState;
   startHardcoverSync(

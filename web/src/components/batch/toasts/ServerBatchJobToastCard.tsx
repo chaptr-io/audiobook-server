@@ -776,12 +776,13 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                 }}
                 title={isExpanded ? 'Hide details' : 'Show live diagnostics & details'}
                 aria-label={isExpanded ? 'Hide details' : 'Show live diagnostics & details'}
+                aria-expanded={isExpanded}
                 className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
               >
                 {isExpanded ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                ) : (
                   <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
                 )}
               </button>
             )}

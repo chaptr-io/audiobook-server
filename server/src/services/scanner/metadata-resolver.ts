@@ -7,9 +7,9 @@ import { resolveCueChaptersForTracks } from '../../lib/cue';
 import type { ProbedChapter, ProbeResult } from '../../lib/ffprobe';
 import { parseStringListJson, serializeStringListJson } from '../../lib/metadata-utils';
 import {
+  combineProbeAndPathMetadata,
   isPlaceholderAuthorTag,
-  isPlaceholderTitleTag,
-  isSeriesPlaceholderTitle,
+  isStudioOrPublisherAuthorTag,
   type ResolvedPathFallback,
   resolvePathFallbackMetadata,
 } from '../../lib/path-metadata';
@@ -273,71 +273,39 @@ export function inferBookMetadata(
   abridged: boolean;
 } {
   const firstProbe = probes[0];
-  const taggedAuthors = splitNames(firstProbe?.albumArtist ?? firstProbe?.artist).filter(
-    (name) => !isPlaceholderAuthorTag(name)
+  const knownTaggedAuthors = splitNames(firstProbe?.albumArtist ?? firstProbe?.artist).filter(
+    (name) => !isPlaceholderAuthorTag(name) && !isStudioOrPublisherAuthorTag(name)
   );
-  const taggedAuthor = taggedAuthors.length > 0 ? taggedAuthors.join(', ') : null;
 
-  const pathFallback = usePathFallback ? inferFolderFallback(group, taggedAuthors) : null;
+  const pathFallback = usePathFallback ? inferFolderFallback(group, knownTaggedAuthors) : null;
 
-  // For multi-file books prefer album tag; for single-file prefer title or album
-  const rawTaggedTitle =
-    group.files.length > 1
-      ? (firstProbe?.album ?? firstProbe?.title ?? null)
-      : (firstProbe?.title ?? firstProbe?.album ?? null);
-  const effectiveTaggedTitle =
-    rawTaggedTitle &&
-    !isPlaceholderTitleTag(rawTaggedTitle) &&
-    !(pathFallback && isSeriesPlaceholderTitle(rawTaggedTitle, pathFallback))
-      ? rawTaggedTitle
-      : null;
-
-  const taggedNarrators = splitNames(firstProbe?.narrator).filter(
-    (name) => !isPlaceholderAuthorTag(name)
-  );
-  const taggedNarrator = taggedNarrators.length > 0 ? taggedNarrators.join(', ') : null;
-  const taggedSeriesList: SeriesEntryInput[] =
-    firstProbe?.seriesList && firstProbe.seriesList.length > 0
-      ? firstProbe.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
-      : firstProbe?.series
-        ? [{ name: firstProbe.series, sequence: firstProbe.seriesIndex }]
-        : [];
-  const taggedSeriesIndex =
-    taggedSeriesList.length > 0
-      ? (taggedSeriesList[0]?.sequence ?? null)
-      : (firstProbe?.seriesIndex ?? null);
-  const resolvedSeriesList: SeriesEntryInput[] =
-    taggedSeriesList.length > 0
-      ? taggedSeriesList
-      : pathFallback?.series
-        ? [{ name: pathFallback.series, sequence: taggedSeriesIndex ?? pathFallback.seriesIndex }]
-        : [];
-
-  const lowerTagKeys = new Set(Object.keys(firstProbe?.rawTags ?? {}).map((k) => k.toLowerCase()));
-  const hasAbridgedTag = lowerTagKeys.has('abridged');
+  const combined = combineProbeAndPathMetadata({
+    probe: firstProbe,
+    isMultiFile: group.files.length > 1,
+    pathFallback,
+    rawFallbackTitle: getRawFallbackTitle(group.bookRelPath),
+    splitNames,
+  });
 
   return {
-    title: effectiveTaggedTitle || pathFallback?.title || getRawFallbackTitle(group.bookRelPath),
+    title: combined.title,
     subtitle: firstProbe?.subtitle ?? null,
-    author: taggedAuthor || pathFallback?.author || null,
-    narrator: taggedNarrator || pathFallback?.narrator || null,
-    series: resolvedSeriesList[0]?.name ?? null,
-    seriesIndex:
-      resolvedSeriesList.length > 0
-        ? (resolvedSeriesList[0]?.sequence ?? null)
-        : (taggedSeriesIndex ?? pathFallback?.seriesIndex ?? null),
-    seriesList: resolvedSeriesList,
-    publisher: firstProbe?.publisher ?? null,
+    author: combined.authors.length > 0 ? combined.authors.join(', ') : null,
+    narrator: combined.narrators.length > 0 ? combined.narrators.join(', ') : null,
+    series: combined.seriesList[0]?.name ?? null,
+    seriesIndex: combined.seriesIndex,
+    seriesList: combined.seriesList,
+    publisher: combined.publisher,
     description: firstProbe?.description ?? null,
-    publishedYear: firstProbe?.publishedYear ?? pathFallback?.publishedYear ?? null,
+    publishedYear: combined.publishedYear,
     publishedDate: firstProbe?.publishedDate ?? null,
     genres: firstProbe?.genres ?? [],
     tags: firstProbe?.tags ?? [],
     language: firstProbe?.language ?? null,
-    asin: firstProbe?.asin ?? pathFallback?.asin ?? null,
+    asin: combined.asin,
     isbn: firstProbe?.isbn ?? null,
     explicit: firstProbe?.explicit ?? false,
-    abridged: hasAbridgedTag ? (firstProbe?.abridged ?? false) : (pathFallback?.abridged ?? false),
+    abridged: combined.abridged,
   };
 }
 

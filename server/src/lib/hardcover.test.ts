@@ -571,4 +571,73 @@ describe('HardcoverClient', () => {
       },
     ]);
   });
+
+  it('getBooksWithEditions prefers omnibus range in book_series.details over numeric position', async () => {
+    const client = new HardcoverClient({
+      token: 'hc_test',
+      minRequestIntervalMs: 0,
+      fetchFn: async () =>
+        Response.json({
+          data: {
+            books: [
+              {
+                id: 2390073,
+                title: 'Legion: The Many Lives of Stephen Leeds',
+                subtitle: null,
+                slug: 'legion-the-many-lives-of-stephen-leeds',
+                release_year: 2018,
+                release_date: '2018-09-18',
+                description: null,
+                rating: 4.1,
+                ratings_count: 500,
+                cached_contributors: [],
+                cached_tags: null,
+                book_series: [{ position: 1, details: '1-3', series: { name: 'Legion' } }],
+                image: null,
+                editions: [],
+              },
+              {
+                id: 2390074,
+                title: 'Legion: Novella',
+                subtitle: null,
+                slug: 'legion-novella',
+                release_year: 2012,
+                release_date: '2012-10-02',
+                description: null,
+                rating: 4.2,
+                ratings_count: 200,
+                cached_contributors: [],
+                cached_tags: null,
+                book_series: [{ position: 1.5, details: 'Novella', series: { name: 'Legion' } }],
+                image: null,
+                editions: [],
+              },
+              {
+                id: 2390075,
+                title: 'Legion: Unpositioned Omnibus',
+                subtitle: null,
+                slug: 'legion-unpositioned-omnibus',
+                release_year: 2018,
+                release_date: '2018-09-18',
+                description: null,
+                rating: 4.0,
+                ratings_count: 100,
+                cached_contributors: [],
+                cached_tags: null,
+                book_series: [{ position: null, details: 'Books 1-3', series: { name: 'Legion' } }],
+                image: null,
+                editions: [],
+              },
+            ],
+          },
+        }),
+    });
+
+    const books = await client.getBooksWithEditions([2390073, 2390074, 2390075]);
+    expect(books.map((b) => ({ id: b.id, seriesList: b.seriesList }))).toEqual([
+      { id: 2390073, seriesList: [{ name: 'Legion', sequence: '1-3' }] },
+      { id: 2390074, seriesList: [{ name: 'Legion', sequence: '1.5' }] },
+      { id: 2390075, seriesList: [{ name: 'Legion', sequence: '1-3' }] },
+    ]);
+  });
 });

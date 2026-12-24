@@ -7,6 +7,271 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.56.1',
+    date: '2026-12-23',
+    title: 'Uncheck Inbox Results by Default',
+    changes: [
+      'Newly scanned inbox audiobooks now default to unchecked so you can explicitly select which items to import or bulk-edit.',
+    ],
+  },
+  {
+    version: '1.56.0',
+    date: '2026-12-23',
+    title: 'Inbox Scan Confirmation & Skip Matched',
+    changes: [
+      'Added a confirmation modal before scanning the inbox that explains what the scan will do, summarizes currently scanned books, and confirms no files on disk are moved or deleted',
+      'Added a Skip books already matched option (enabled by default) so unchanged auto-matched and manually matched books and their staged edits are preserved during rescans',
+    ],
+  },
+  {
+    version: '1.55.9',
+    date: '2026-12-23',
+    title: 'Inbox Series Header Layout',
+    changes: [
+      'Improved the Inbox series group header layout so long series names wrap cleanly, the edit button aligns to the right, and book count, narrator, library selector, and match badge share a consistent alignment on mobile and desktop.',
+    ],
+  },
+  {
+    version: '1.55.8',
+    date: '2026-12-23',
+    title: 'Faster Inbox Selection',
+    changes: [
+      'Debounced Inbox checkbox toggles, cancelled stale in-flight preview requests, and delayed the Updating indicator so rapid selection feels instant',
+      'Accelerated server-side Inbox preview by skipping audio file disk fingerprinting when no peers share a track count and size, caching unchanged fingerprints, and querying only needed book columns',
+    ],
+  },
+  {
+    version: '1.55.7',
+    date: '2026-12-23',
+    title: 'Inbox Card View Only',
+    changes: [
+      'Removed Compact List, Destination Tree, and Split views from the Inbox page so it always uses the card view.',
+    ],
+  },
+  {
+    version: '1.55.6',
+    date: '2026-12-23',
+    title: 'Inbox Series Selection & Pagination',
+    changes: [
+      'Added a tri-state checkbox next to each series title on the Inbox page (Cards and Split views, matching Compact and Tree views) to select or deselect all books in a series at once',
+      'Updated Inbox pagination to keep series intact across page boundaries and show accurate item ranges per page',
+    ],
+  },
+  {
+    version: '1.55.5',
+    date: '2026-12-23',
+    title: 'Inbox Edit Metadata Collapsed by Default',
+    changes: [
+      'Kept the Edit metadata panel collapsed by default on all Audiobook Inbox cards regardless of match confidence or status.',
+    ],
+  },
+  {
+    version: '1.55.4',
+    date: '2026-12-23',
+    title: 'Series-Level Inbox Library Selector',
+    changes: [
+      'Moved target library and folder selection to the series group header in Inbox Cards and Compact List views so changing a series updates all staged books in that series across pages',
+      'Kept standalone book library selectors intact, added a Mixed state when books in a series diverge, and added a per-book library override inside Edit metadata',
+    ],
+  },
+  {
+    version: '1.55.3',
+    date: '2026-12-23',
+    title: 'Unified Inbox List',
+    changes: [
+      'Removed the Ready, Low Confidence, and Conflicts tabs on the Inbox page so all staged audiobooks are listed together',
+    ],
+  },
+  {
+    version: '1.55.2',
+    date: '2026-12-23',
+    title: 'Inbox series edit icon',
+    changes: [
+      'Made the Inbox series group edit button a compact pencil icon positioned right before the series title.',
+    ],
+  },
+  {
+    version: '1.55.1',
+    date: '2026-12-23',
+    title: 'Inbox Header Import Button',
+    changes: [
+      'Moved the Import Selected button into the sticky Inbox page header so it stays accessible while scrolling.',
+    ],
+  },
+  {
+    version: '1.55.0',
+    date: '2026-12-23',
+    title: 'Selectable Inbox Views',
+    changes: [
+      'Added a 4-way view switcher on the Audiobook Inbox page: Cards, Compact List, Destination Tree (Library → Author → Series → Book), and Split View (desktop master-detail with keyboard navigation and mobile bottom sheet), saved in browser storage.',
+    ],
+  },
+  {
+    version: '1.54.3',
+    date: '2026-12-23',
+    title: 'Fix omnibus range & decimal series indices',
+    changes: [
+      'Read Hardcover book_series.details ranges (e.g. 1-3) for omnibuses instead of collapsing to the numeric sort position',
+      'Fix local folder/filename and tag parsers splitting leading ranges (01-03) and decimals (01.5) into #1',
+    ],
+  },
+  {
+    version: '1.54.2',
+    date: '2026-12-23',
+    title: 'Remove Inbox + (Narrator) Button',
+    changes: ['Removed the + (Narrator) button from Inbox series group headers.'],
+  },
+  {
+    version: '1.54.1',
+    date: '2026-12-23',
+    title: 'Click Inbox Cards to Select',
+    changes: [
+      'Clicking anywhere on an Inbox item card now checks or unchecks it while ignoring buttons, links, dropdowns, forms, and text selection.',
+    ],
+  },
+  {
+    version: '1.54.0',
+    date: '2026-12-22',
+    title: 'Inbox Narrator & Series Grouping',
+    changes: [
+      'Show and edit narrators directly on Audiobook Inbox cards.',
+      'Automatically append the first narrator in parentheses to series metadata (or book title for standalone books) when a destination conflict is caused by different narrators.',
+      'Group staged Inbox books by series with group-level series editing and a one-click + (Narrator) action.',
+    ],
+  },
+  {
+    version: '1.53.7',
+    date: '2026-12-22',
+    title: 'Inbox Conflicts Card Collapse',
+    changes: ['Kept Edit metadata collapsed by default on staged items in the Conflicts tab'],
+  },
+  {
+    version: '1.53.6',
+    date: '2026-12-22',
+    title: 'Inbox Scan Concurrency',
+    changes: [
+      'Increased inbox scan Audible matching concurrency from 2 to 4 (backed by the shared rate-limit gate)',
+    ],
+  },
+  {
+    version: '1.53.5',
+    date: '2026-12-22',
+    title: 'Audible Auto-Match Query Completion',
+    changes: [
+      'Kept Audible auto-match searching remaining query variants when an initial Audible result is below the confident match threshold (e.g. wrong-duration edition) instead of falling through early to iTunes',
+      "Added stripped bare-title fallback query for '<Series> <N> - <Title>' tags so alternate/dramatized Audible editions are discovered during scan",
+    ],
+  },
+  {
+    version: '1.53.4',
+    date: '2026-12-22',
+    title: 'Audible Rate-Limit Backoff',
+    changes: [
+      'Lowered inbox scan Audible matching concurrency from 6 to 2 to reduce rate limiting during large scans',
+      'Added shared Audible HTTP 429 cooldown and retry backoff (honoring Retry-After) with live progress status before falling back to other providers',
+    ],
+  },
+  {
+    version: '1.53.3',
+    date: '2026-12-22',
+    title: 'Inbox dramatized duplicate detection',
+    changes: [
+      'Ignore dramatized vs standard edition mismatches and distinct series book numbers when detecting title/author duplicates in Audiobook Inbox',
+    ],
+  },
+  {
+    version: '1.53.2',
+    date: '2026-12-22',
+    title: 'Clear Inbox Results on Scan',
+    changes: [
+      'Clear stale inbox results immediately when starting a scan and restore them if the scan fails or is cancelled.',
+      'Disable Import Selected while an inbox scan is in progress.',
+    ],
+  },
+  {
+    version: '1.53.1',
+    date: '2026-12-22',
+    title: 'Auto-Save Admin Integrations Settings',
+    changes: [
+      'Auto-save Auto Match Providers & Rules and Google Books API key settings in the Admin Integrations tab and remove manual Save buttons.',
+    ],
+  },
+  {
+    version: '1.53.0',
+    date: '2026-12-22',
+    title: 'Dramatized Series Option',
+    changes: [
+      'Added an Auto Match setting to move dramatized tags (e.g. [Dramatized Adaptation]) from matched titles into series names as "(Dramatized)", keeping dramatized editions separated from standard narrations while preserving Audible series tracking.',
+    ],
+  },
+  {
+    version: '1.52.20',
+    date: '2026-12-22',
+    title: 'Smarter embedded tag and path metadata combining',
+    changes: [
+      'Combine embedded audio tags with deep folder paths to extract series from album/title tags, demote studio artist tags like GraphicAudio to narrator/publisher, fall back from SKU code titles, and keep local covers over Google Books placeholders.',
+    ],
+  },
+  {
+    version: '1.52.19',
+    date: '2026-12-22',
+    title: 'Fix part-of-total series parsing',
+    changes: [
+      'Prevent parenthetical part indicators like (1 of 6) from being parsed as a series name and book number during inbox and library scans.',
+    ],
+  },
+  {
+    version: '1.52.18',
+    date: '2026-12-22',
+    title: 'Inbox Author/Series Sort',
+    changes: [
+      'Sort Inbox staged results by author, then series, then numeric book sequence number (with standalones sorted by title after series).',
+    ],
+  },
+  {
+    version: '1.52.17',
+    date: '2026-12-22',
+    title: 'Fix Task Toast Expand Arrows',
+    changes: [
+      'Flipped the expand/collapse chevron arrows on task toast cards so they point down when collapsed and up when expanded.',
+    ],
+  },
+  {
+    version: '1.52.16',
+    date: '2026-12-22',
+    title: 'External Provider Fallback & Inbox Match Confidence',
+    changes: [
+      'External metadata providers (Hardcover, Apple Books, Google Books, etc.) now try filename/folder fallback queries before falling through to lower-priority providers.',
+      'Inbox manual match results now display color-coded confidence percentages with breakdown tooltips and duration match highlights, and Auto search stops early once a confident match is found.',
+    ],
+  },
+  {
+    version: '1.52.15',
+    date: '2026-12-22',
+    title: 'Live Scan Inbox Toast Details',
+    changes: [
+      'Stream discovered audiobook items and per-book details into the Scan Inbox task toast while the scan is running instead of waiting until completion',
+    ],
+  },
+  {
+    version: '1.52.14',
+    date: '2026-12-22',
+    title: 'Compact Audiobook Inbox top controls',
+    changes: [
+      'Keep Inbox status tabs on a single non-wrapping row and streamline the selection summary',
+      'Combine page-size selector and pagination into one compact single-row bar on mobile and desktop',
+      'Scope Inbox selection count, Select/Deselect Page, and bulk actions (Import, Assign Library, Delete) strictly to the books shown on the current page',
+    ],
+  },
+  {
+    version: '1.52.13',
+    date: '2026-12-22',
+    title: 'Serve PWA manifest network-first',
+    changes: [
+      'Serve manifest.webmanifest network-first in the Service Worker with offline cache fallback so PWA update checks do not see stale app names or icons',
+    ],
+  },
+  {
     version: '1.52.12',
     date: '2026-12-22',
     title: 'Inbox Low Confidence Tab',

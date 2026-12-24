@@ -81,6 +81,55 @@ function makeStagedItem(overrides: Partial<InboxStagedItem> = {}): InboxStagedIt
 }
 
 describe('InboxStagedItemCard metadata editor', () => {
+  it('keeps Edit metadata collapsed on initial render regardless of match or conflict status', () => {
+    const variants: Array<Partial<InboxStagedItem>> = [
+      { matchStatus: 'unmatched', status: 'ready' },
+      { matchStatus: 'low_confidence', status: 'ready' },
+      { matchStatus: 'matched', status: 'ready' },
+      { matchStatus: 'unmatched', status: 'conflict' },
+    ];
+
+    for (const overrides of variants) {
+      const item = makeStagedItem(overrides);
+      const { getByRole, queryByLabelText, unmount } = render(
+        <MemoryRouter>
+          <InboxStagedItemCard
+            item={item}
+            allItems={[item]}
+            libraries={LIBRARIES}
+            libraryById={LIBRARY_BY_ID}
+            inboxPath="/inbox"
+            defaultAudibleRegion="us"
+            linksRegionOverride={null}
+            customSearchLinks={[]}
+            tracksExpanded={false}
+            previewItemId={null}
+            previewPlaying={false}
+            previewLoading={false}
+            previewTimeSec={0}
+            previewError={null}
+            disableDelete={false}
+            onUpdateItemAndPreview={() => {}}
+            onUpdateItemsAndPreview={() => {}}
+            onToggleTracksExpanded={() => {}}
+            onToggleItemPreview={() => {}}
+            onOpenAudibleSearchModal={() => {}}
+            onOpenDeleteModal={() => {}}
+            onOpenCoverLightbox={() => {}}
+            onLinksRegionChange={() => {}}
+            onCustomSearchLinksChange={() => {}}
+          />
+        </MemoryRouter>
+      );
+
+      expect(getByRole('button', { name: /Edit metadata/i }).getAttribute('aria-expanded')).toBe(
+        'false'
+      );
+      expect(queryByLabelText('Title')).toBeNull();
+      unmount();
+    }
+  });
+
   it('stages edits locally and only commits on Save', () => {
     const item = makeStagedItem();
     let currentItems = [item];
@@ -119,6 +168,8 @@ describe('InboxStagedItemCard metadata editor', () => {
         />
       </MemoryRouter>
     );
+
+    fireEvent.click(getByRole('button', { name: /Edit metadata/i }));
 
     const saveBtn = getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     expect(saveBtn.disabled).toBe(true);
@@ -185,6 +236,7 @@ describe('InboxStagedItemCard metadata editor', () => {
       </MemoryRouter>
     );
 
+    fireEvent.click(getByRole('button', { name: /Edit metadata/i }));
     fireEvent.change(getByLabelText('Title'), { target: { value: 'Temporary Title' } });
     fireEvent.click(getByRole('button', { name: 'Cancel' }));
 
@@ -234,6 +286,7 @@ describe('InboxStagedItemCard metadata editor', () => {
       </MemoryRouter>
     );
 
+    fireEvent.click(getByRole('button', { name: /Edit metadata/i }));
     expect(getByRole('button', { name: 'Syncing 2 books' })).toBeTruthy();
 
     fireEvent.change(getByLabelText('Series'), { target: { value: 'Ten Realms' } });
@@ -374,5 +427,215 @@ describe('InboxStagedItemCard metadata editor', () => {
     );
 
     expect(getByText('2 tracks (.m4b, .mp3)')).toBeTruthy();
+  });
+});
+
+describe('InboxStagedItemCard click-to-toggle selection', () => {
+  it('toggles selection when clicking the card body or title, without double-toggling on checkbox or interactive controls', () => {
+    const item = makeStagedItem({ selected: true, matchStatus: 'matched' });
+    const selectionHistory: boolean[] = [];
+    let currentItem = item;
+
+    const { getByText, getByRole, getByLabelText, rerender } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={currentItem}
+          allItems={[currentItem]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={(_id, updater) => {
+            currentItem = updater(currentItem);
+            selectionHistory.push(currentItem.selected);
+          }}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    // Clicking the card title unchecks the item
+    fireEvent.click(getByText('Dragonsteel Prime'));
+    expect(selectionHistory).toEqual([false]);
+
+    // Rerender with unselected item and click the card container to re-check it
+    rerender(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={currentItem}
+          allItems={[currentItem]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={(_id, updater) => {
+            currentItem = updater(currentItem);
+            selectionHistory.push(currentItem.selected);
+          }}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const cardEl = document.getElementById('inbox-item-item-1')!;
+    fireEvent.click(cardEl);
+    expect(selectionHistory).toEqual([false, true]);
+
+    // Rerender with selected item, then clicking the checkbox directly only fires once (no double toggle)
+    rerender(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={currentItem}
+          allItems={[currentItem]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={(_id, updater) => {
+            currentItem = updater(currentItem);
+            selectionHistory.push(currentItem.selected);
+          }}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(getByLabelText('Select Dragonsteel Prime'));
+    expect(selectionHistory).toEqual([false, true, false]);
+
+    // Clicking action buttons or opening the metadata form does not toggle selection
+    fireEvent.click(getByRole('button', { name: /Edit metadata/i }));
+    expect(selectionHistory).toEqual([false, true, false]);
+
+    // Clicking inside the open metadata form does not toggle selection
+    fireEvent.click(getByLabelText('Title'));
+    expect(selectionHistory).toEqual([false, true, false]);
+  });
+
+  it('hides inline library selector when managed by series group and allows per-book override in Edit metadata', () => {
+    const multiLibraries: LibrarySummary[] = [
+      {
+        id: 'lib-fantasy',
+        name: 'fantasy',
+        mediaType: 'audiobook',
+        folders: [{ id: 'folder-1', fullPath: '/audiobooks/fantasy' }],
+      } as LibrarySummary,
+      {
+        id: 'lib-scifi',
+        name: 'scifi',
+        mediaType: 'audiobook',
+        folders: [{ id: 'folder-2', fullPath: '/audiobooks/scifi' }],
+      } as LibrarySummary,
+    ];
+    const multiLibMap = new Map(multiLibraries.map((lib) => [lib.id, lib]));
+
+    const item = makeStagedItem({
+      matchStatus: 'matched',
+      matchConfidence: 92,
+      series: 'Alcatraz',
+      seriesIndex: '1',
+      suggestionMatchType: 'series',
+      suggestionReason: 'Matches existing series "Alcatraz"',
+    });
+    let currentItems = [item];
+
+    const { getByLabelText, getByRole, queryByLabelText, queryByText } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={currentItems}
+          libraries={multiLibraries}
+          libraryById={multiLibMap}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          libraryManagedByGroup
+          hideSuggestionBadge
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={(updater) => {
+            currentItems = updater(currentItems);
+          }}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    // Inline library dropdown & shared suggestion badge are hidden
+    expect(queryByLabelText('Target Library')).toBeNull();
+    expect(queryByText('Matches existing series "Alcatraz"')).toBeNull();
+
+    // Opening Edit metadata reveals the per-book library override
+    fireEvent.click(getByRole('button', { name: /Edit metadata/i }));
+    const overrideTrigger = getByLabelText('Library override for Dragonsteel Prime');
+    fireEvent.click(overrideTrigger);
+    fireEvent.click(getByRole('option', { name: 'scifi' }));
+    fireEvent.click(getByRole('button', { name: 'Save' }));
+
+    expect(currentItems[0]).toMatchObject({
+      targetLibraryId: 'lib-scifi',
+      targetFolderId: 'folder-2',
+    });
   });
 });

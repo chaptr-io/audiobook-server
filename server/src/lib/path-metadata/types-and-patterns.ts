@@ -74,8 +74,19 @@ export const AUTHOR_ROLE_SUFFIX_PATTERN =
 export const PLACEHOLDER_AUTHOR_PATTERN =
   /^(?:unknown(?:\s+(?:author|artist))?|various(?:\s+(?:authors|artists))?|none|n\/a|anonymous|tbd|audiobooks?)$/i;
 
+/**
+ * Audio studios, publishers, and production houses frequently stuffed into `artist` / `album_artist`
+ * tags (e.g. GraphicAudio rips). When a real author is available from the folder path, these
+ * should be demoted to narrator/publisher rather than treated as the book's author.
+ */
+export const STUDIO_OR_PUBLISHER_AUTHOR_PATTERN =
+  /^(?:graphic\s*aud(?:io|o)|full\s*cast(?:\s+audio)?|audible(?:\s+(?:studios|originals))?|bbc\s*(?:radio|audio|worldwide)|podium\s*(?:audio|publishing)|soundbooth\s*theater|tantor\s*(?:audio|media)|recorded\s*books|blackstone\s*(?:audio|publishing)|brilliance\s*(?:audio|publishing)|macmillan\s*audio|penguin\s*(?:random\s*house\s*)?audio|harper\s*audio|simon\s*&?\s*schuster\s*audio|hachette\s*audio|dreamscape\s*media|oasis\s*audio|highbridge\s*audio|bolinda\s*audio|wavesound|w\.?\s*f\.?\s*howes)$/i;
+
 export const PLACEHOLDER_TITLE_PATTERN =
   /^(?:unknown(?:\s+(?:title|album|book))?|untitled|audiobooks?|none|n\/a|tbd|(?:audio\s+)?(?:track|trk|chapter|ch\.?|chap\.?|part|pt\.?|cd|disc|disk|file|segment|side)\s*[-–_.:#]?\s*\d+(?:\s*(?:of|\/)\s*\d+)?|\d+)$/i;
+
+/** Internal SKU/release codes (e.g. "STORMLIGHT0201", "MISTBORN0301") used as track titles. */
+export const CODE_TITLE_TAG_PATTERN = /^[A-Z]{4,}\d{3,}$/;
 
 export const GENERIC_BUCKET_FOLDERS = new Set([
   'audiobooks',
@@ -108,6 +119,16 @@ export const GENERIC_BUCKET_FOLDERS = new Set([
   'incoming',
   'new',
   'misc',
+  'graphic audio',
+  'graphicaudio',
+  'full cast',
+  'full cast audio',
+  'dramatized',
+  'dramatized adaptation',
+  'unabridged',
+  'abridged',
+  'm4b',
+  'mp3',
 ]);
 
 export const SERIES_FOLDER_SUFFIX_REGEX =
@@ -175,6 +196,7 @@ export type PathSequenceStrength = 'strong' | 'weak';
 export interface PathMetadataCues {
   asin: string | null;
   parentFolder: string | null;
+  ancestorFolders: string[];
   filenameTitle: string | null;
   filenameAuthor: string | null;
   filenameNarrator: string | null;

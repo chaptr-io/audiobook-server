@@ -517,6 +517,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
   const AutoMatchSettingsSchema = z.object({
     providers: z.array(AutoMatchProviderEntrySchema).min(1),
     enrichAudibleWithAudnexus: z.boolean(),
+    dramatizedInSeries: z.boolean(),
     minConfidence: z.number().int().min(40).max(95),
     confidentMatchThreshold: z.number().int().min(50).max(95),
   });
@@ -556,6 +557,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             schema: z.object({
               providers: z.array(AutoMatchProviderEntrySchema).min(1).optional(),
               enrichAudibleWithAudnexus: z.boolean().optional(),
+              dramatizedInSeries: z.boolean().optional(),
               minConfidence: z.number().int().min(40).max(95).optional(),
               confidentMatchThreshold: z.number().int().min(50).max(95).optional(),
             }),

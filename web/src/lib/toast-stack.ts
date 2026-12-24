@@ -266,7 +266,8 @@ export function mergeBatchJobUpdate(existing: BatchJob, incoming: BatchJob): Bat
       incoming.stage !== existing.stage &&
       incoming.percent > existing.percent;
     const isWindowedResults =
-      incoming.completedBooks > incoming.results.length && incoming.results.length >= 25;
+      Math.max(incoming.completedBooks, incoming.succeededCount) > incoming.results.length &&
+      incoming.results.length >= 25;
     const hasStaleResultsRegression =
       incoming.completedBooks === existing.completedBooks &&
       !isWindowedResults &&

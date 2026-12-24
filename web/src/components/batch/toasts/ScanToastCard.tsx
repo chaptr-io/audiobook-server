@@ -237,12 +237,13 @@ export const ScanToastCard = memo(function ScanToastCard({
                 }}
                 title={showExpanded ? 'Hide scan diagnostics' : 'Show live scan diagnostics'}
                 aria-label={showExpanded ? 'Hide scan diagnostics' : 'Show live scan diagnostics'}
+                aria-expanded={showExpanded}
                 className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
               >
                 {showExpanded ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                ) : (
                   <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
                 )}
               </button>
               {isAdmin && onCancelScan && (
@@ -284,12 +285,13 @@ export const ScanToastCard = memo(function ScanToastCard({
                         ? 'Show changed books'
                         : 'Show scan details'
                   }
+                  aria-expanded={showExpanded}
                   className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
                 >
                   {showExpanded ? (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  ) : (
                     <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
                   )}
                 </button>
               )}

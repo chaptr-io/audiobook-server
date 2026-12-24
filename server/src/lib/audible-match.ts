@@ -16,6 +16,7 @@ import {
   PLACEHOLDER_AUTHOR_PATTERN,
   parseSeriesCodePrefixedStem,
   stripAudioExtension,
+  stripLeadingIndexFromStem,
   tokenizeForMatch,
 } from './path-metadata';
 
@@ -163,17 +164,7 @@ function extractTrailingBookNumber(raw: string | null | undefined): string | nul
 }
 
 function extractLeadingPathNumber(stem: string): string | null {
-  const delimited = stem.match(/^0*(\d+(?:\.\d+)?)\s*[-–_.]+\s*\S/);
-  if (delimited?.[1]) {
-    const num = Number.parseFloat(delimited[1]);
-    if (Number.isFinite(num) && num > 0 && num <= 200) return String(num);
-  }
-  const zeroPadded = stem.match(/^0([1-9](?:\.\d+)?)\s+[A-Za-z]/);
-  if (zeroPadded?.[1]) {
-    const num = Number.parseFloat(zeroPadded[1]);
-    if (Number.isFinite(num) && num > 0 && num <= 200) return String(num);
-  }
-  return null;
+  return stripLeadingIndexFromStem(stem).sequence;
 }
 
 /**
@@ -1253,6 +1244,22 @@ export function buildQuickMatchSearchQueries(book: QuickMatchBookInput): Audible
 
   if (cueTitle && !cueHasDistinctRealTitle && normCueTitle && normCueTitle !== normCleanedTitle) {
     rawQueries.push({ title: cueTitle, author: cueAuthor });
+  }
+
+  // If the cleaned title has a "<Series/Prefix> <N> - <Book Title>" structure
+  // (e.g. "Alcatraz 3 - The Knights of Crystallia"), also include the bare
+  // book title so Audible can match alternate/dramatized editions when the
+  // prefixed query only returns a single mismatched-duration edition.
+  const numberedPrefixDashMatch = cleanedTitle.match(
+    /^.+?(?:\s+#?|\s+(?:book|bk\.?|vol\.?|volume|part|pt\.?)\s*#?)\d+(?:\.\d+)?\s+[-–—:]\s+(.+)$/i
+  );
+  const strippedPrefixedBookTitle = numberedPrefixDashMatch?.[1]?.trim();
+  if (
+    strippedPrefixedBookTitle &&
+    strippedPrefixedBookTitle.length >= 3 &&
+    normalizeForMatch(strippedPrefixedBookTitle) !== normCleanedTitle
+  ) {
+    rawQueries.push({ title: strippedPrefixedBookTitle, author: primaryAuthor });
   }
 
   const toggled =

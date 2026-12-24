@@ -112,5 +112,6 @@ export function runMigrations(
       CREATE INDEX IF NOT EXISTS idx_scan_runs_library_started_at ON scan_runs (library_id, started_at);
     `);
     ensureBooksFts(sqlite);
+    sqlite.exec('PRAGMA optimize;');
   }
 }

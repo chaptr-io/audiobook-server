@@ -311,14 +311,24 @@ describe('Audiobook Inbox Importer', () => {
     expect(existingCollisionBody.items[0]!.status).toBe('conflict');
     expect(existingCollisionBody.items[0]!.conflictReason).toContain('The Final Empire');
 
-    // Preview detects intra-batch collision if two items target the exact same manual path
+    // Preview detects intra-batch collision if two selected items target the exact same manual path
     const previewCollisionRes = await ctx.app.request('/api/inbox/preview', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({
         items: [
-          { ...well, targetLibraryId: mainLibId, manualTargetRelativePath: 'Shared/SameFolder' },
-          { ...artemis, targetLibraryId: mainLibId, manualTargetRelativePath: 'Shared/SameFolder' },
+          {
+            ...well,
+            selected: true,
+            targetLibraryId: mainLibId,
+            manualTargetRelativePath: 'Shared/SameFolder',
+          },
+          {
+            ...artemis,
+            selected: true,
+            targetLibraryId: mainLibId,
+            manualTargetRelativePath: 'Shared/SameFolder',
+          },
         ],
       }),
     });
@@ -1583,9 +1593,10 @@ describe('Audiobook Inbox Importer', () => {
       }>;
     };
 
-    // Simulate a stale cached scan result saved before format-diff enrichment
+    // Simulate a stale cached scan result with both duplicates selected before format-diff enrichment
     const staleItems = initialBody.items.map((it) => ({
       ...it,
+      selected: true,
       duplicate: it.duplicate
         ? { ...it.duplicate, reason: 'Duplicate title & author in this inbox batch' }
         : null,

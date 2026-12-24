@@ -1,3 +1,10 @@
+export {
+  type CombinedProbeAndPathMetadata,
+  type CombinedSeriesEntry,
+  type CombineProbeAndPathInput,
+  combineProbeAndPathMetadata,
+  extractSeriesFromTagTitle,
+} from './path-metadata/combine-metadata';
 export { extractSharedMultiFileStem } from './path-metadata/multi-file-stem';
 export {
   cleanAuthorNameForMatch,
@@ -7,6 +14,7 @@ export {
   extractExplicitSequenceFromText,
   isPlaceholderAuthorTag,
   isPlaceholderTitleTag,
+  isStudioOrPublisherAuthorTag,
   normalizeForMatch,
   normalizePathPersonList,
   normalizeSequenceValue,
@@ -18,7 +26,10 @@ export {
   isSeriesPlaceholderTitle,
   resolvePathFallbackMetadata,
 } from './path-metadata/path-cues';
-export { parseSeriesCodePrefixedStem } from './path-metadata/series-parsing';
+export {
+  parseSeriesCodePrefixedStem,
+  stripLeadingIndexFromStem,
+} from './path-metadata/series-parsing';
 export {
   AUTHOR_ROLE_SUFFIX_PATTERN,
   PATH_AUDIO_EXTENSIONS,

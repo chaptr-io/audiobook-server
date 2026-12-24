@@ -8,6 +8,8 @@ const BOOK_OF_INNER_REGEX =
 const BARE_NUM_INNER_REGEX = /^([^()[\]]+?)\s+(\d+(?:\.\d+)?)$/;
 const BARE_SEQ_ONLY_INNER_REGEX =
   /^(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)?(\d+(?:\.\d+)?(?:\s*[-–—]\s*\d+(?:\.\d+)?)?)$/i;
+const PART_OF_TOTAL_INNER_REGEX =
+  /^(?:(?:part|pt\.?|disc|disk|cd|track|trk|file|segment|seg\.?|side)\s*#?\s*)?\d+(?:\.\d+)?\s*(?:of|\/)\s*\d+$/i;
 
 function extractTrailingBracketSuffix(input: string): { title: string; inner: string } | null {
   const lastChar = input[input.length - 1];
@@ -37,6 +39,12 @@ export function parseParentheticalSeries(rawTitle: string): {
   }
   const { title, inner } = suffix;
 
+  // Multi-part/disc indicators like "(1 of 6)", "(Part 1 of 6)", "(Disc 2 of 5)", "(1/6)"
+  // are split-file part counts, never a series name + book number.
+  if (PART_OF_TOTAL_INNER_REGEX.test(inner)) {
+    return { title: trimmed, series: null, sequence: null };
+  }
+
   // "Homecoming (Broken Universe #1)" or "Homecoming (Broken Universe, Book 1)" or "Homecoming [Broken Universe Book 01]"
   const trailingSeriesMatch = inner.match(TRAILING_SERIES_INNER_REGEX);
   if (trailingSeriesMatch?.[1] && trailingSeriesMatch[2]) {
@@ -52,6 +60,12 @@ export function parseParentheticalSeries(rawTitle: string): {
   if (bookOfMatch?.[1] && bookOfMatch[2]) {
     const sequence = normalizeSequenceValue(bookOfMatch[1]);
     const series = bookOfMatch[2].replace(/\s+series$/i, '').trim();
+    if (/^\d+$/.test(series)) {
+      // "(Book 1 of 10)" — numeric total count, not a series name
+      return title.length >= 2 && sequence
+        ? { title, series: null, sequence }
+        : { title: trimmed, series: null, sequence: null };
+    }
     if (title.length >= 2 && series.length >= 2) {
       return { title, series, sequence };
     }
@@ -85,25 +99,62 @@ export function parseParentheticalSeries(rawTitle: string): {
   return { title: trimmed, series: null, sequence: null };
 }
 
+function parseValidSequenceRange(rawStart: string, rawEnd: string): string | null {
+  if (/^00\d/.test(rawStart) || /^00\d/.test(rawEnd)) return null;
+  const start = Number.parseFloat(rawStart);
+  const end = Number.parseFloat(rawEnd);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  if (start <= 0 || end <= start || end > 200) return null;
+  return `${start}-${end}`;
+}
+
 export function stripLeadingIndexFromStem(
   stem: string,
   confirmedSeriesName?: string | null
 ): { rest: string; sequence: string | null } {
   const trimmed = stem.trim();
 
-  // "[09] Eric", "(09) - Eric", "[Book 09] Eric", "(#9) Eric"
+  // "[09] Eric", "(09) - Eric", "[Book 09] Eric", "(#9) Eric", "[01-03] Legion"
   const bracketPrefix = trimmed.match(
-    /^[([]\s*(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)?(\d+(?:\.\d+)?)\s*[)\]]\s*(?:[-–—:_.]+\s*)?(.+)$/i
+    /^[([]\s*(?:(?:books?|bk\.?|vol\.?|volumes?|parts?|pt\.?|tome)\s*#?\s*|#\s*)?0*(\d+(?:\.\d+)?)(?:\s*[-–—]\s*0*(\d+(?:\.\d+)?))?\s*[)\]]\s*(?:(?:[-–—:_]+|\.(?!\d))+\s*)?(.+)$/i
   );
-  if (bracketPrefix?.[1] && bracketPrefix[2] && !/^00\d/.test(bracketPrefix[1])) {
-    const num = Number.parseFloat(bracketPrefix[1]);
-    if (Number.isFinite(num) && num > 0 && num <= 200 && bracketPrefix[2].trim().length >= 2) {
-      return { rest: bracketPrefix[2].trim(), sequence: String(num) };
+  if (bracketPrefix?.[1] && bracketPrefix[3] && !/^00\d/.test(bracketPrefix[1])) {
+    const rest = bracketPrefix[3].trim();
+    if (rest.length >= 2) {
+      if (bracketPrefix[2]) {
+        const range = parseValidSequenceRange(bracketPrefix[1], bracketPrefix[2]);
+        if (range) return { rest, sequence: range };
+      } else {
+        const num = Number.parseFloat(bracketPrefix[1]);
+        if (Number.isFinite(num) && num > 0 && num <= 200) {
+          return { rest, sequence: String(num) };
+        }
+      }
     }
   }
 
+  // "01-03 Legion...", "1-3 - Complete Trilogy", "Books 1-3: Legion"
+  // Require no spaces around the dash for bare leading ranges so "01 - 12 Rules for Life"
+  // isn't misread as range 1-12; allow spaces around the dash when prefixed by Book(s)/Vol(s)/#.
+  const explicitRange = trimmed.match(
+    /^(?:(?:books?|bk\.?|vol\.?|volumes?|parts?|pt\.?)\s*#?\s*|#\s*)0*(\d+(?:\.\d+)?)\s*[-–—]\s*0*(\d+(?:\.\d+)?)(?:\s*(?:[-–—:_]+|\.(?!\d))+\s*|\s+(?=\p{L}))(.+)$/iu
+  );
+  if (explicitRange?.[1] && explicitRange[2] && explicitRange[3]) {
+    const range = parseValidSequenceRange(explicitRange[1], explicitRange[2]);
+    if (range) return { rest: explicitRange[3].trim(), sequence: range };
+  }
+
+  const bareRange = trimmed.match(
+    /^0*(\d+(?:\.\d+)?)[-–—]0*(\d+(?:\.\d+)?)(?:\s*(?:[-–—:_]+|\.(?!\d))+\s*|\s+(?=\p{L}))(.+)$/u
+  );
+  if (bareRange?.[1] && bareRange[2] && bareRange[3]) {
+    const range = parseValidSequenceRange(bareRange[1], bareRange[2]);
+    if (range) return { rest: bareRange[3].trim(), sequence: range };
+  }
+
   // "01 - Homecoming", "01. Homecoming", "01_Homecoming", "2.5 - Secret History"
-  const numDelim = trimmed.match(/^0*(\d+(?:\.\d+)?)\s*[-–—_.]+\s*(.+)$/);
+  // Do not treat "." followed by a digit as a delimiter (so "01.5 Title" stays decimal 1.5).
+  const numDelim = trimmed.match(/^0*(\d+(?:\.\d+)?)\s*(?:[-–—_]+|\.(?!\d))+\s*(.+)$/);
   if (numDelim?.[1] && numDelim[2]) {
     const num = Number.parseFloat(numDelim[1]);
     if (Number.isFinite(num) && num > 0 && num <= 200) {
@@ -111,9 +162,9 @@ export function stripLeadingIndexFromStem(
     }
   }
 
-  // "Book 01 - Homecoming", "Book 1: Homecoming", "#01 Homecoming"
+  // "Book 01 - Homecoming", "Book 1: Homecoming", "#01 Homecoming", "Book 1.5 Title"
   const bookPrefix = trimmed.match(
-    /^(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?)\s*#?\s*|#\s*)0*(\d+(?:\.\d+)?)\s*(?:[-–—:_.]+\s*|\s+)(.+)$/i
+    /^(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?)\s*#?\s*|#\s*)0*(\d+(?:\.\d+)?)\s*(?:(?:[-–—:_]+|\.(?!\d))+\s*|\s+)(.+)$/i
   );
   if (bookPrefix?.[1] && bookPrefix[2]) {
     const num = Number.parseFloat(bookPrefix[1]);
@@ -122,12 +173,14 @@ export function stripLeadingIndexFromStem(
     }
   }
 
-  // Zero-padded "01 Accidental Champion" (space without dash — avoids "12 Rules for Life")
-  const zeroSpace = trimmed.match(/^0([1-9](?:\.\d+)?)\s+(\p{L}.+)$/u);
-  if (zeroSpace?.[1] && zeroSpace[2]) {
-    const num = Number.parseFloat(zeroSpace[1]);
+  // Zero-padded "01 Accidental Champion", "01.5 Death & Faxes", "0.5 Secret History"
+  // (space without dash — avoids "12 Rules for Life")
+  const zeroSpace = trimmed.match(/^(?:0([1-9](?:\.\d+)?)|(0\.\d+))\s+(\p{L}.+)$/u);
+  const zeroRaw = zeroSpace?.[1] ?? zeroSpace?.[2];
+  if (zeroRaw && zeroSpace?.[3]) {
+    const num = Number.parseFloat(zeroRaw);
     if (Number.isFinite(num) && num > 0 && num <= 200) {
-      return { rest: zeroSpace[2].trim(), sequence: String(num) };
+      return { rest: zeroSpace[3].trim(), sequence: String(num) };
     }
   }
 

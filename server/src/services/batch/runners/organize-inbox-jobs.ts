@@ -619,12 +619,63 @@ export function startInboxImportJob(
   );
 }
 
+function buildInboxScanJobResult(item: InboxStagedItem): BatchJobItemResult {
+  const scanDetails = buildItemDetails([
+    item.authors.length > 0 && { label: 'Author', value: item.authors.join(', ') },
+    {
+      label: 'Status',
+      value: item.status === 'conflict' ? 'Conflict' : 'Ready',
+      tone: item.status === 'conflict' ? 'warning' : 'positive',
+    },
+    item.matchStatus && {
+      label: 'Match',
+      value: item.matchedSource ? `${item.matchStatus} (${item.matchedSource})` : item.matchStatus,
+    },
+    item.trackCount > 0 && { label: 'Tracks', value: String(item.trackCount) },
+    item.sizeBytes > 0 && {
+      label: 'Size',
+      value: formatBatchBytes(item.sizeBytes),
+      mono: true,
+    },
+    item.durationSec > 0 && {
+      label: 'Duration',
+      value: formatBatchDuration(item.durationSec),
+    },
+    item.sourceRelativePath && {
+      label: 'Source',
+      value: item.sourceRelativePath,
+      mono: true,
+      fullWidth: true,
+    },
+    item.conflictReason && {
+      label: 'Conflict',
+      value: item.conflictReason,
+      tone: 'warning',
+      fullWidth: true,
+    },
+    item.warnings.length > 0 && {
+      label: 'Warnings',
+      value: item.warnings.join('; '),
+      tone: 'warning',
+      fullWidth: true,
+    },
+  ]);
+  return {
+    bookId: item.id,
+    title: item.title,
+    status: 'succeeded',
+    message: item.authors.length > 0 ? item.authors.join(', ') : undefined,
+    ...(scanDetails ? { details: scanDetails } : {}),
+  };
+}
+
 export function startInboxScanJob(
   host: BatchJobHost,
   options: {
     region?: AudibleRegion;
     autoQuickMatch?: boolean;
     force?: boolean;
+    skipMatched?: boolean;
     hardcoverToken?: string;
   } = {}
 ): BatchJobState {
@@ -650,10 +701,17 @@ export function startInboxScanJob(
             region: options.region,
             autoQuickMatch: options.autoQuickMatch,
             force: options.force,
+            skipMatched: options.skipMatched,
             hardcoverToken: options.hardcoverToken,
             signal,
             onPartialResult: (partial) => {
               host.inboxScanResults.set(jobId, partial);
+              const current = host.getJobRef(jobId);
+              if (!current) return;
+              current.results = partial.items.map(buildInboxScanJobResult);
+              current.succeededCount = partial.items.length;
+              host.lastTelemetryEmitMs.set(jobId, Date.now());
+              host.events.emitBatchProgress(current);
             },
             onProgress: (update) => {
               const current = host.getJobRef(jobId);
@@ -698,57 +756,7 @@ export function startInboxScanJob(
         done.currentBookTitle = null;
         host.clearJobTelemetry(done);
         done.percent = 100;
-        done.results = result.items.map((item) => {
-          const scanDetails = buildItemDetails([
-            item.authors.length > 0 && { label: 'Author', value: item.authors.join(', ') },
-            {
-              label: 'Status',
-              value: item.status === 'conflict' ? 'Conflict' : 'Ready',
-              tone: item.status === 'conflict' ? 'warning' : 'positive',
-            },
-            item.matchStatus && {
-              label: 'Match',
-              value: item.matchedSource
-                ? `${item.matchStatus} (${item.matchedSource})`
-                : item.matchStatus,
-            },
-            item.trackCount > 0 && { label: 'Tracks', value: String(item.trackCount) },
-            item.sizeBytes > 0 && {
-              label: 'Size',
-              value: formatBatchBytes(item.sizeBytes),
-              mono: true,
-            },
-            item.durationSec > 0 && {
-              label: 'Duration',
-              value: formatBatchDuration(item.durationSec),
-            },
-            item.sourceRelativePath && {
-              label: 'Source',
-              value: item.sourceRelativePath,
-              mono: true,
-              fullWidth: true,
-            },
-            item.conflictReason && {
-              label: 'Conflict',
-              value: item.conflictReason,
-              tone: 'warning',
-              fullWidth: true,
-            },
-            item.warnings.length > 0 && {
-              label: 'Warnings',
-              value: item.warnings.join('; '),
-              tone: 'warning',
-              fullWidth: true,
-            },
-          ]);
-          return {
-            bookId: item.id,
-            title: item.title,
-            status: 'succeeded',
-            message: item.authors.length > 0 ? item.authors.join(', ') : undefined,
-            ...(scanDetails ? { details: scanDetails } : {}),
-          };
-        });
+        done.results = result.items.map(buildInboxScanJobResult);
         done.finishedAt = new Date().toISOString();
         host.events.emitBatchProgress(done);
         return host.cloneJob(done);

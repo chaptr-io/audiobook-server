@@ -137,11 +137,12 @@ export const UploadQueueToastCard = memo(function UploadQueueToastCard({
               }}
               className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
               aria-label={isExpanded ? 'Collapse upload details' : 'Expand upload details'}
+              aria-expanded={isExpanded}
             >
               {isExpanded ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
                 <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
               )}
             </button>
             {isUpRunning && onCancelUpload && (

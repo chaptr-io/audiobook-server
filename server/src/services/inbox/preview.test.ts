@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../../db';
 import { books, libraries, libraryFolders, tracks } from '../../db/schema';
 import { previewInboxItems } from './preview';
 import type { InboxDeps, InboxPreviewInput } from './types';
+import { computeQuickFileFingerprint } from './upload';
 
 let tempDir: string;
 let libraryDir: string;
@@ -48,10 +49,10 @@ afterEach(() => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-function makeDeps(): InboxDeps {
+function makeDeps(inboxPath?: string): InboxDeps {
   return {
     db: conn.db,
-    config: { dataDir: tempDir } as unknown as InboxDeps['config'],
+    config: { dataDir: tempDir, INBOX_DIR: inboxPath } as unknown as InboxDeps['config'],
   };
 }
 
@@ -300,5 +301,490 @@ describe('previewInboxItems duplicate detection', () => {
 
     expect(result?.duplicate?.bookId).toBe('book-lib');
     expect(result?.duplicate?.reason).toBe('Matching title & author already exist in library');
+  });
+
+  test('does not flag dramatized vs standard edition as an intra-batch duplicate when series indicates dramatized', () => {
+    const standard = makePreviewInput({
+      id: 'staged-std',
+      sourceRelativePath: 'Alcatraz 1.m4b',
+      sourceKind: 'file',
+      title: 'Alcatraz Versus the Evil Librarians',
+      authors: ['Brandon Sanderson'],
+      series: 'Alcatraz Versus the Evil Librarians',
+      seriesIndex: '1',
+      tracks: [
+        {
+          sourceRelativePath: 'Alcatraz 1.m4b',
+          filename: 'Alcatraz 1.m4b',
+          durationSec: 24900,
+          sizeBytes: 2048,
+          trackNumber: 1,
+          discNumber: null,
+          title: 'Alcatraz Versus the Evil Librarians',
+        },
+      ],
+    });
+    const dramatized = makePreviewInput({
+      id: 'staged-dram',
+      sourceRelativePath: 'Alcatraz 1 Dramatized',
+      sourceKind: 'folder',
+      title: 'Alcatraz Versus the Evil Librarians',
+      authors: ['Brandon Sanderson'],
+      series: 'Alcatraz Versus the Evil Librarians (Dramatized)',
+      seriesIndex: '1',
+      tracks: [
+        {
+          sourceRelativePath: 'Alcatraz 1 Dramatized/01.mp3',
+          filename: '01.mp3',
+          durationSec: 21000,
+          sizeBytes: 1024,
+          trackNumber: 1,
+          discNumber: null,
+          title: 'Part 1',
+        },
+      ],
+    });
+
+    const [resStd, resDram] = previewInboxItems(makeDeps(), [standard, dramatized]);
+    expect(resStd?.duplicate).toBeNull();
+    expect(resDram?.duplicate).toBeNull();
+  });
+
+  test('still flags two dramatized copies of the same book in an inbox batch', () => {
+    const standard = makePreviewInput({
+      id: 'staged-std',
+      sourceRelativePath: 'Alcatraz 1.m4b',
+      sourceKind: 'file',
+      title: 'Alcatraz Versus the Evil Librarians',
+      authors: ['Brandon Sanderson'],
+      series: 'Alcatraz Versus the Evil Librarians',
+      seriesIndex: '1',
+    });
+    const dramMp3 = makePreviewInput({
+      id: 'staged-dram-mp3',
+      sourceRelativePath: 'Alcatraz 1 Dramatized MP3',
+      sourceKind: 'folder',
+      title: 'Alcatraz Versus the Evil Librarians',
+      authors: ['Brandon Sanderson'],
+      series: 'Alcatraz Versus the Evil Librarians (Dramatized)',
+      seriesIndex: '1',
+      tracks: [
+        {
+          sourceRelativePath: 'Alcatraz 1 Dramatized MP3/01.mp3',
+          filename: '01.mp3',
+          durationSec: 21000,
+          sizeBytes: 1024,
+          trackNumber: 1,
+          discNumber: null,
+          title: 'Part 1',
+        },
+      ],
+    });
+    const dramM4b = makePreviewInput({
+      id: 'staged-dram-m4b',
+      sourceRelativePath: 'Alcatraz 1 Dramatized.m4b',
+      sourceKind: 'file',
+      title: 'Alcatraz Versus the Evil Librarians',
+      authors: ['Brandon Sanderson'],
+      series: 'Alcatraz Versus the Evil Librarians (Dramatized)',
+      seriesIndex: '1',
+    });
+
+    const [resStd, resDramMp3, resDramM4b] = previewInboxItems(makeDeps(), [
+      standard,
+      dramMp3,
+      dramM4b,
+    ]);
+    expect(resStd?.duplicate).toBeNull();
+    expect(resDramMp3?.duplicate?.peerItemId).toBe('staged-dram-m4b');
+    expect(resDramM4b?.duplicate?.peerItemId).toBe('staged-dram-mp3');
+  });
+
+  test('does not flag dramatized staged item as a duplicate of standard library book (or vice versa)', () => {
+    seedBook({
+      id: 'book-std',
+      title: 'Alcatraz Versus the Evil Librarians',
+      author: 'Brandon Sanderson',
+      series: 'Alcatraz Versus the Evil Librarians',
+      seriesIndex: '1',
+    });
+
+    const [dramRes] = previewInboxItems(makeDeps(), [
+      makePreviewInput({
+        title: 'Alcatraz Versus the Evil Librarians',
+        authors: ['Brandon Sanderson'],
+        series: 'Alcatraz Versus the Evil Librarians (Dramatized)',
+        seriesIndex: '1',
+      }),
+    ]);
+    expect(dramRes?.duplicate).toBeNull();
+
+    seedBook({
+      id: 'book-dram',
+      title: 'Alcatraz Versus the Evil Librarians',
+      author: 'Brandon Sanderson',
+      series: 'Alcatraz Versus the Evil Librarians (Dramatized)',
+      seriesIndex: '1',
+    });
+
+    const [dramDupRes] = previewInboxItems(makeDeps(), [
+      makePreviewInput({
+        title: 'Alcatraz Versus the Evil Librarians',
+        authors: ['Brandon Sanderson'],
+        series: 'Alcatraz Versus the Evil Librarians (Dramatized)',
+        seriesIndex: '1',
+      }),
+    ]);
+    expect(dramDupRes?.duplicate?.bookId).toBe('book-dram');
+  });
+
+  test('does not flag different book numbers in the same series as intra-batch duplicates', () => {
+    const book1 = makePreviewInput({
+      id: 'staged-1',
+      sourceRelativePath: "The Hunter's Code 1",
+      seriesIndex: '1',
+    });
+    const book17 = makePreviewInput({
+      id: 'staged-17',
+      sourceRelativePath: "The Hunter's Code 17",
+      seriesIndex: '17',
+    });
+
+    const [res1, res17] = previewInboxItems(makeDeps(), [book1, book17]);
+    expect(res1?.duplicate).toBeNull();
+    expect(res17?.duplicate).toBeNull();
+  });
+
+  test('auto-appends first narrator to series metadata on intra-batch destination conflict with different narrators', () => {
+    const editionA = makePreviewInput({
+      id: 'staged-warbreaker-a',
+      sourceRelativePath: 'Warbreaker (James Yaegashi).m4b',
+      sourceKind: 'file',
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['James Yaegashi', 'Second Narrator'],
+      series: 'The Cosmere',
+      seriesIndex: null,
+      tracks: [
+        {
+          sourceRelativePath: 'Warbreaker (James Yaegashi).m4b',
+          filename: 'Warbreaker (James Yaegashi).m4b',
+          durationSec: 89820,
+          sizeBytes: 680_000_000,
+          trackNumber: 1,
+          discNumber: null,
+          title: 'Warbreaker',
+        },
+      ],
+    });
+    const editionB = makePreviewInput({
+      id: 'staged-warbreaker-b',
+      sourceRelativePath: 'Warbreaker (Alyssa Bresnahan).m4b',
+      sourceKind: 'file',
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Alyssa Bresnahan'],
+      series: 'The Cosmere',
+      seriesIndex: null,
+      tracks: [
+        {
+          sourceRelativePath: 'Warbreaker (Alyssa Bresnahan).m4b',
+          filename: 'Warbreaker (Alyssa Bresnahan).m4b',
+          durationSec: 85320,
+          sizeBytes: 1_290_000_000,
+          trackNumber: 1,
+          discNumber: null,
+          title: 'Warbreaker',
+        },
+      ],
+    });
+
+    const [resA, resB] = previewInboxItems(makeDeps(), [editionA, editionB]);
+    expect(resA?.status).toBe('ready');
+    expect(resB?.status).toBe('ready');
+    expect(resA?.conflictReason).toBeNull();
+    expect(resB?.conflictReason).toBeNull();
+    expect(resA?.series).toBe('The Cosmere (James Yaegashi)');
+    expect(resB?.series).toBe('The Cosmere (Alyssa Bresnahan)');
+    expect(resA?.targetRelativePath).toContain('The Cosmere (James Yaegashi)');
+    expect(resB?.targetRelativePath).toContain('The Cosmere (Alyssa Bresnahan)');
+    expect(resA?.duplicate).toBeNull();
+    expect(resB?.duplicate).toBeNull();
+    expect(resA?.warnings.some((w) => w.includes('Added narrator to series name'))).toBe(true);
+    expect(resB?.warnings.some((w) => w.includes('Added narrator to series name'))).toBe(true);
+  });
+
+  test('keeps intra-batch destination conflict when narrators are identical or missing', () => {
+    const editionA = makePreviewInput({
+      id: 'staged-same-a',
+      sourceRelativePath: 'Warbreaker A.m4b',
+      sourceKind: 'file',
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Alyssa Bresnahan'],
+      series: 'The Cosmere',
+      seriesIndex: null,
+    });
+    const editionB = makePreviewInput({
+      id: 'staged-same-b',
+      sourceRelativePath: 'Warbreaker B.m4b',
+      sourceKind: 'file',
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Alyssa Bresnahan'],
+      series: 'The Cosmere',
+      seriesIndex: null,
+    });
+
+    const [resA, resB] = previewInboxItems(makeDeps(), [editionA, editionB]);
+    expect(resA?.status).toBe('conflict');
+    expect(resB?.status).toBe('conflict');
+    expect(resA?.series).toBe('The Cosmere');
+    expect(resB?.series).toBe('The Cosmere');
+  });
+
+  test('auto-appends first narrator to series metadata when conflicting with an existing library book with a different narrator', () => {
+    seedBook({
+      id: 'book-existing-warbreaker',
+      relativePath: 'Brandon Sanderson/The Cosmere/Warbreaker',
+      title: 'Warbreaker',
+      author: 'Brandon Sanderson',
+      narrator: 'Alyssa Bresnahan',
+      series: 'The Cosmere',
+      seriesIndex: null,
+    });
+
+    const [res] = previewInboxItems(makeDeps(), [
+      makePreviewInput({
+        id: 'staged-james',
+        sourceRelativePath: 'Warbreaker James.m4b',
+        sourceKind: 'file',
+        title: 'Warbreaker',
+        authors: ['Brandon Sanderson'],
+        narrators: ['James Yaegashi'],
+        series: 'The Cosmere',
+        seriesIndex: null,
+      }),
+    ]);
+
+    expect(res?.status).toBe('ready');
+    expect(res?.conflictReason).toBeNull();
+    expect(res?.series).toBe('The Cosmere (James Yaegashi)');
+    expect(res?.targetRelativePath).toBe(
+      'Brandon Sanderson/The Cosmere (James Yaegashi)/Warbreaker'
+    );
+    expect(res?.duplicate).toBeNull();
+    expect(res?.warnings.some((w) => w.includes('Added narrator to series name'))).toBe(true);
+  });
+
+  test('auto-appends first narrator to title metadata on intra-batch destination conflict for standalone books', () => {
+    const editionA = makePreviewInput({
+      id: 'staged-standalone-a',
+      sourceRelativePath: 'Warbreaker James.m4b',
+      sourceKind: 'file',
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['James Yaegashi', 'Second Narrator'],
+      series: null,
+      seriesIndex: null,
+    });
+    const editionB = makePreviewInput({
+      id: 'staged-standalone-b',
+      sourceRelativePath: 'Warbreaker Alyssa.m4b',
+      sourceKind: 'file',
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Alyssa Bresnahan'],
+      series: null,
+      seriesIndex: null,
+    });
+
+    const [resA, resB] = previewInboxItems(makeDeps(), [editionA, editionB]);
+    expect(resA?.status).toBe('ready');
+    expect(resB?.status).toBe('ready');
+    expect(resA?.conflictReason).toBeNull();
+    expect(resB?.conflictReason).toBeNull();
+    expect(resA?.series).toBeNull();
+    expect(resB?.series).toBeNull();
+    expect(resA?.title).toBe('Warbreaker (James Yaegashi)');
+    expect(resB?.title).toBe('Warbreaker (Alyssa Bresnahan)');
+    expect(resA?.targetRelativePath).toBe('Brandon Sanderson/Warbreaker (James Yaegashi)');
+    expect(resB?.targetRelativePath).toBe('Brandon Sanderson/Warbreaker (Alyssa Bresnahan)');
+    expect(resA?.duplicate).toBeNull();
+    expect(resB?.duplicate).toBeNull();
+    expect(resA?.warnings.some((w) => w.includes('Added narrator to title'))).toBe(true);
+    expect(resB?.warnings.some((w) => w.includes('Added narrator to title'))).toBe(true);
+  });
+
+  test('auto-appends first narrator to title metadata when a standalone book conflicts with an existing library book with a different narrator', () => {
+    seedBook({
+      id: 'book-existing-standalone',
+      relativePath: 'Brandon Sanderson/Warbreaker',
+      title: 'Warbreaker',
+      author: 'Brandon Sanderson',
+      narrator: 'Alyssa Bresnahan',
+      series: null,
+      seriesIndex: null,
+    });
+
+    const [res] = previewInboxItems(makeDeps(), [
+      makePreviewInput({
+        id: 'staged-standalone-james',
+        sourceRelativePath: 'Warbreaker James.m4b',
+        sourceKind: 'file',
+        title: 'Warbreaker',
+        authors: ['Brandon Sanderson'],
+        narrators: ['James Yaegashi'],
+        series: null,
+        seriesIndex: null,
+      }),
+    ]);
+
+    expect(res?.status).toBe('ready');
+    expect(res?.conflictReason).toBeNull();
+    expect(res?.series).toBeNull();
+    expect(res?.title).toBe('Warbreaker (James Yaegashi)');
+    expect(res?.targetRelativePath).toBe('Brandon Sanderson/Warbreaker (James Yaegashi)');
+    expect(res?.duplicate).toBeNull();
+    expect(res?.warnings.some((w) => w.includes('Added narrator to title'))).toBe(true);
+  });
+
+  test('detects identical audio files in the same inbox batch when track count and size match, and ignores unchecked peers', () => {
+    const inboxDir = join(tempDir, 'inbox');
+    mkdirSync(inboxDir, { recursive: true });
+
+    const sharedBytes = Buffer.from('identical-audiobook-content-for-fingerprint-check');
+    const uniqueBytes = Buffer.from('different-audiobook-size');
+    writeFileSync(join(inboxDir, 'copy-a.m4b'), sharedBytes);
+    writeFileSync(join(inboxDir, 'copy-b.m4b'), sharedBytes);
+    writeFileSync(join(inboxDir, 'unique.m4b'), uniqueBytes);
+
+    const itemA = makePreviewInput({
+      id: 'staged-copy-a',
+      sourceRelativePath: 'copy-a.m4b',
+      sourceKind: 'file',
+      title: 'First Title',
+      authors: ['Author One'],
+      series: null,
+      seriesIndex: null,
+      tracks: [
+        {
+          sourceRelativePath: 'copy-a.m4b',
+          filename: 'copy-a.m4b',
+          durationSec: 120,
+          sizeBytes: sharedBytes.length,
+          trackNumber: 1,
+          discNumber: null,
+          title: 'First Title',
+        },
+      ],
+    });
+    const itemB = makePreviewInput({
+      id: 'staged-copy-b',
+      sourceRelativePath: 'copy-b.m4b',
+      sourceKind: 'file',
+      title: 'Completely Different Title',
+      authors: ['Author Two'],
+      series: null,
+      seriesIndex: null,
+      tracks: [
+        {
+          sourceRelativePath: 'copy-b.m4b',
+          filename: 'copy-b.m4b',
+          durationSec: 120,
+          sizeBytes: sharedBytes.length,
+          trackNumber: 1,
+          discNumber: null,
+          title: 'Completely Different Title',
+        },
+      ],
+    });
+    const itemUnique = makePreviewInput({
+      id: 'staged-unique',
+      sourceRelativePath: 'unique.m4b',
+      sourceKind: 'file',
+      title: 'Unique Book',
+      authors: ['Author Three'],
+      series: null,
+      seriesIndex: null,
+      tracks: [
+        {
+          sourceRelativePath: 'unique.m4b',
+          filename: 'unique.m4b',
+          durationSec: 60,
+          sizeBytes: uniqueBytes.length,
+          trackNumber: 1,
+          discNumber: null,
+          title: 'Unique Book',
+        },
+      ],
+    });
+
+    const [resA, resB, resUnique] = previewInboxItems(makeDeps(inboxDir), [
+      itemA,
+      itemB,
+      itemUnique,
+    ]);
+    expect(resA?.duplicate?.peerItemId).toBe('staged-copy-b');
+    expect(resA?.duplicate?.reason).toContain('Identical audio file content');
+    expect(resB?.duplicate?.peerItemId).toBe('staged-copy-a');
+    expect(resUnique?.duplicate).toBeNull();
+
+    // Unchecking one peer clears the intra-batch duplicate warning on the other
+    const [resAOnly, resBUnchecked] = previewInboxItems(makeDeps(inboxDir), [
+      itemA,
+      { ...itemB, selected: false },
+    ]);
+    expect(resAOnly?.duplicate).toBeNull();
+    expect(resBUnchecked?.duplicate).toBeNull();
+  });
+
+  test('computeQuickFileFingerprint caches unchanged files and updates when file changes', () => {
+    const filePath = join(tempDir, 'cached-track.m4b');
+    writeFileSync(filePath, Buffer.from('version-1-bytes'));
+    const fp1 = computeQuickFileFingerprint(filePath);
+    const fp1Again = computeQuickFileFingerprint(filePath);
+    expect(fp1).not.toBeNull();
+    expect(fp1Again).toBe(fp1);
+
+    writeFileSync(filePath, Buffer.from('version-2-different-length-bytes'));
+    const fp2 = computeQuickFileFingerprint(filePath);
+    expect(fp2).not.toBeNull();
+    expect(fp2).not.toBe(fp1);
+  });
+
+  test('computes library series sequence padding from existing active DB books without extra queries', () => {
+    // Existing active book #12 in the same series forces 2-digit padding ("02" instead of "2")
+    seedBook({
+      id: 'book-12',
+      relativePath: "Yuri Vinokuroff/The Hunter's Code/12 - The Hunter's Code",
+      title: "The Hunter's Code 12",
+      author: 'Yuri Vinokuroff',
+      series: "The Hunter's Code",
+      seriesIndex: '12',
+    });
+
+    const [res] = previewInboxItems(makeDeps(), [
+      makePreviewInput({
+        id: 'staged-book-2',
+        sourceRelativePath: "The Hunter's Code 2",
+        title: "The Hunter's Code 2",
+        authors: ['Yuri Vinokuroff'],
+        series: "The Hunter's Code",
+        seriesIndex: '2',
+      }),
+    ]);
+
+    expect(res?.status).toBe('ready');
+    expect(res?.targetRelativePath).toContain('02');
+  });
+
+  test('defaults selected to false when omitted in preview input', () => {
+    const input = makePreviewInput();
+    delete input.selected;
+
+    const [res] = previewInboxItems(makeDeps(), [input]);
+
+    expect(res?.selected).toBe(false);
   });
 });

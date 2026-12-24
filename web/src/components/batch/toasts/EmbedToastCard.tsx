@@ -143,12 +143,13 @@ export const EmbedToastCard = memo(function EmbedToastCard({
               }}
               title={isExpanded ? 'Hide embed details' : 'Show embed diagnostics'}
               aria-label={isExpanded ? 'Hide embed details' : 'Show embed diagnostics'}
+              aria-expanded={isExpanded}
               className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
             >
               {isExpanded ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
                 <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
               )}
             </button>
             {isRunning && isAdmin && onCancelEmbed && (

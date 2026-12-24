@@ -215,6 +215,16 @@ export function startBatchQuickMatch(
             hardcoverToken,
             provider,
             autoMatchSettings,
+            onAudibleRateLimitWait: ({ waitMs }) => {
+              const currentForWait = host.getJobRef(jobId);
+              if (currentForWait && currentForWait.currentBookId === bookId) {
+                const waitSec = Math.max(1, Math.ceil(waitMs / 1000));
+                host.applyBookTelemetry(currentForWait, {
+                  stage: `Rate limited by Audible — waiting ${waitSec}s…`,
+                });
+                host.events.emitBatchProgress(currentForWait);
+              }
+            },
             onBeforeEnrich: () => {
               const currentForEnrich = host.getJobRef(jobId);
               if (currentForEnrich && currentForEnrich.currentBookId === bookId) {

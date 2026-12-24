@@ -1216,6 +1216,7 @@ export class BatchJobManager {
       region?: AudibleRegion;
       autoQuickMatch?: boolean;
       force?: boolean;
+      skipMatched?: boolean;
       hardcoverToken?: string;
     } = {}
   ): BatchJobState {

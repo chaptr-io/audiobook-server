@@ -1,8 +1,27 @@
 import type { FetchLike } from './audible';
-import { normalizeForMatch, tokenizeForMatch } from './path-metadata';
+import { normalizeForMatch, normalizeSequenceValue, tokenizeForMatch } from './path-metadata';
 import { BodyTooLargeError, readStreamWithLimit } from './read-body';
 
 const MAX_HARDCOVER_RESPONSE_BYTES = 5 * 1024 * 1024;
+
+function resolveHardcoverSeriesSequence(position: unknown, details: unknown): string | null {
+  const posSeq =
+    typeof position === 'number' && Number.isFinite(position)
+      ? String(position)
+      : typeof position === 'string' && position.trim().length > 0
+        ? position.trim()
+        : null;
+
+  const rawDetails = typeof details === 'string' ? details.trim() : '';
+  if (rawDetails) {
+    const normalizedDetails = normalizeSequenceValue(rawDetails);
+    if (normalizedDetails && (normalizedDetails.includes('-') || !posSeq)) {
+      return normalizedDetails;
+    }
+  }
+
+  return posSeq;
+}
 
 export const HARDCOVER_GRAPHQL_URL = 'https://api.hardcover.app/v1/graphql';
 
@@ -738,6 +757,7 @@ const BOOKS_BY_IDS_QUERY = `
       cached_tags
       book_series {
         position
+        details
         series {
           name
         }
@@ -1271,13 +1291,7 @@ export class HardcoverClient {
         const seriesObj = entry.series as Record<string, unknown> | null | undefined;
         const name = typeof seriesObj?.name === 'string' ? seriesObj.name.trim() : '';
         if (!name) continue;
-        const pos = entry.position;
-        const sequence =
-          typeof pos === 'number' && Number.isFinite(pos)
-            ? String(pos)
-            : typeof pos === 'string' && pos.trim().length > 0
-              ? pos.trim()
-              : null;
+        const sequence = resolveHardcoverSeriesSequence(entry.position, entry.details);
         seriesList.push({ name, sequence });
       }
 
@@ -1736,6 +1750,7 @@ export class HardcoverClient {
           cached_contributors
           book_series {
             position
+            details
             series {
               name
             }
@@ -1768,6 +1783,7 @@ export class HardcoverClient {
         cached_contributors?: unknown;
         book_series?: Array<{
           position?: number | string | null;
+          details?: string | null;
           series?: { name?: string | null } | null;
         }> | null;
         image?: { url?: string | null } | null;
@@ -1832,10 +1848,10 @@ export class HardcoverClient {
         ? b.book_series.find((bs) => typeof bs.series?.name === 'string' && bs.series.name.trim())
         : null;
       const seriesName = primarySeries?.series?.name?.trim() || null;
-      const sequence =
-        primarySeries?.position != null && String(primarySeries.position).trim() !== ''
-          ? String(primarySeries.position).trim()
-          : null;
+      const sequence = resolveHardcoverSeriesSequence(
+        primarySeries?.position,
+        primarySeries?.details
+      );
 
       const publishedDate =
         typeof b.release_date === 'string' && b.release_date.trim()

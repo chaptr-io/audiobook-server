@@ -1,6 +1,7 @@
 import { extname } from 'node:path';
 import {
   AUTHOR_ROLE_SUFFIX_PATTERN,
+  CODE_TITLE_TAG_PATTERN,
   DISC_FOLDER_REGEX,
   EMBEDDED_BRACKET_ASIN_REGEX,
   EMBEDDED_LABELED_ASIN_REGEX,
@@ -23,6 +24,7 @@ import {
   PLACEHOLDER_AUTHOR_PATTERN,
   PLACEHOLDER_TITLE_PATTERN,
   ROMAN_NUMERALS,
+  STUDIO_OR_PUBLISHER_AUTHOR_PATTERN,
   TRAILING_YEAR_BRACKET_REGEX,
   WORD_NUMBERS,
 } from './types-and-patterns';
@@ -71,11 +73,18 @@ export function isPlaceholderAuthorTag(raw: string | null | undefined): boolean 
   return PLACEHOLDER_AUTHOR_PATTERN.test(trimmed);
 }
 
+export function isStudioOrPublisherAuthorTag(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  return STUDIO_OR_PUBLISHER_AUTHOR_PATTERN.test(trimmed);
+}
+
 export function isPlaceholderTitleTag(raw: string | null | undefined): boolean {
   if (!raw) return true;
   const trimmed = raw.trim();
   if (!trimmed) return true;
-  return PLACEHOLDER_TITLE_PATTERN.test(trimmed);
+  return PLACEHOLDER_TITLE_PATTERN.test(trimmed) || CODE_TITLE_TAG_PATTERN.test(trimmed);
 }
 
 /**

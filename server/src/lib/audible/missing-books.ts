@@ -132,9 +132,14 @@ export interface AudibleAuthorBookItem extends AudibleSeriesBookItem {
   seriesName: string | null;
 }
 
+const DRAMATIZED_SERIES_SUFFIX_RE = /\s*[[(]\s*dramatized(?:\s+adaptation)?\s*[\])]\s*$/i;
+const DRAMATIZED_TITLE_RE =
+  /(?:[[(]\s*dramatized(?:\s+adaptation)?\s*[\])]|\bdramatized\s+adaptation\b)/i;
+
 export function normalizeSeriesMatchKey(name: string): string {
   return name
     .toLowerCase()
+    .replace(/\bdramatized(?:\s+adaptation)?\b/g, ' ')
     .replace(/\b(the|a|an)\b/g, ' ')
     .replace(/\b(series|trilogy|duology|quartet|saga|cycle|chronicles)\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
@@ -309,15 +314,26 @@ export async function searchAudibleSeriesBooks(params: {
     normalizeAudibleLanguage(params.language) ?? REGION_DEFAULT_LANGUAGE[region];
   const fetchFn: FetchLike = params.fetchFn ?? fetch;
   const tld = REGION_TLD[region];
-  const targetKey = normalizeSeriesMatchKey(seriesName);
-  const targetLower = seriesName.toLowerCase();
+  const isDramatizedSeries = DRAMATIZED_SERIES_SUFFIX_RE.test(seriesName);
+  const baseSeriesName = isDramatizedSeries
+    ? seriesName.replace(DRAMATIZED_SERIES_SUFFIX_RE, '').trim() || seriesName
+    : seriesName;
+  const targetKey = normalizeSeriesMatchKey(baseSeriesName);
+  const targetLower = baseSeriesName.toLowerCase();
 
   const queries: string[] = [];
   const cleanAuthor = params.author?.trim() ?? '';
-  if (cleanAuthor) {
-    queries.push(`${seriesName} ${cleanAuthor}`);
+  if (isDramatizedSeries) {
+    if (cleanAuthor) {
+      queries.push(`${baseSeriesName} dramatized ${cleanAuthor}`);
+    }
+    queries.push(`${baseSeriesName} dramatized`);
+  } else {
+    if (cleanAuthor) {
+      queries.push(`${baseSeriesName} ${cleanAuthor}`);
+    }
+    queries.push(baseSeriesName);
   }
-  queries.push(seriesName);
 
   const seenAsins = new Set<string>();
   const exactMatched: AudibleSeriesBookItem[] = [];
@@ -348,6 +364,14 @@ export async function searchAudibleSeriesBooks(params: {
       if (!parsed || seenAsins.has(parsed.asin)) continue;
       const itemLang = normalizeAudibleLanguage(parsed.language);
       if (itemLang && itemLang !== targetLanguage) continue;
+
+      if (isDramatizedSeries) {
+        const titleAndSub = `${parsed.title} ${parsed.subtitle ?? ''}`;
+        const publisher = parsed.publisher ?? '';
+        const isDramatizedProduct =
+          DRAMATIZED_TITLE_RE.test(titleAndSub) || /graphic\s*audio/i.test(publisher);
+        if (!isDramatizedProduct) continue;
+      }
 
       const exactMatch = parsed.seriesList.find((entry) => {
         const entryLower = entry.name.toLowerCase();

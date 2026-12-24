@@ -3,7 +3,12 @@ import { buildAudibleAsinUrl } from '../../lib/external-links';
 import { formatDuration } from '../../lib/format';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
 import { QUICK_MATCH_PROVIDER_OPTIONS } from '../../lib/metadata-providers';
-import type { AudibleBookMatch, InboxStagedItem, QuickMatchProvider } from '../../types/api';
+import type {
+  AudibleBookMatch,
+  AudibleMatchConfidence,
+  InboxStagedItem,
+  QuickMatchProvider,
+} from '../../types/api';
 import { Modal } from '../ui/Modal';
 import { ExpandableRichText } from '../ui/RichText';
 import { Select } from '../ui/Select';
@@ -18,6 +23,7 @@ export interface InboxManualMatchModalProps {
   matchSearching: boolean;
   matchSearchError: string | null;
   matchResults: AudibleBookMatch[];
+  matchConfidences?: Record<string, AudibleMatchConfidence>;
   onProviderChange: (val: QuickMatchProvider) => void;
   onTitleChange: (val: string) => void;
   onAuthorChange: (val: string) => void;
@@ -38,6 +44,7 @@ export function InboxManualMatchModal({
   matchSearching,
   matchSearchError,
   matchResults,
+  matchConfidences = {},
   onProviderChange,
   onTitleChange,
   onAuthorChange,
@@ -163,6 +170,16 @@ export function InboxManualMatchModal({
                 ? `audible:${cand.region}`
                 : cand.source
             );
+            const matchKey = cand.asin || cand.externalId || cand.title;
+            const confidence =
+              matchConfidences[`${cand.source}:${matchKey}`] ?? matchConfidences[matchKey];
+            const confidenceBadgeClass = confidence
+              ? confidence.score >= 85
+                ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                : confidence.score >= 60
+                  ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                  : 'bg-stone-800 text-stone-400 ring-1 ring-stone-700'
+              : '';
 
             return (
               <div
@@ -250,6 +267,14 @@ export function InboxManualMatchModal({
                     <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-200">
                       {sourceLabel}
                     </span>
+                    {confidence && (
+                      <span
+                        title={confidence.breakdown}
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${confidenceBadgeClass}`}
+                      >
+                        {confidence.score}%
+                      </span>
+                    )}
                     {cand.asin && <span className="font-mono">{cand.asin}</span>}
                     {cand.seriesList.map((series, sIdx) => (
                       <span
@@ -260,7 +285,16 @@ export function InboxManualMatchModal({
                         {series.sequence ? ` #${series.sequence}` : ''}
                       </span>
                     ))}
-                    {cand.durationSec !== null && <span>• {formatDuration(cand.durationSec)}</span>}
+                    {cand.durationSec !== null && (
+                      <span
+                        className={
+                          confidence?.durationLabel ? 'font-medium text-emerald-300' : undefined
+                        }
+                      >
+                        • {formatDuration(cand.durationSec)}
+                        {confidence?.durationLabel ? ` (${confidence.durationLabel})` : ''}
+                      </span>
+                    )}
                     {cand.publishedYear && <span>• {cand.publishedYear}</span>}
                     {cand.publisher && <span>• {cand.publisher}</span>}
                     {cand.language && <span>• {cand.language}</span>}

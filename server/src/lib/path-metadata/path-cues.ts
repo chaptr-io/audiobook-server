@@ -5,6 +5,7 @@ import {
   extractEmbeddedAsin,
   extractPureSequenceValue,
   isBucketOrHiddenSegment,
+  isPlaceholderTitleTag,
   knownAuthorsContainDifferentAuthor,
   knownAuthorsMatchDir,
   looksLikeAuthorSegment,
@@ -42,6 +43,7 @@ export function extractPathMetadataCues(
   const cues: PathMetadataCues = {
     asin: null,
     parentFolder: null,
+    ancestorFolders: [],
     filenameTitle: null,
     filenameAuthor: null,
     filenameNarrator: null,
@@ -80,7 +82,7 @@ export function extractPathMetadataCues(
   let effectiveStem: string | null = null;
   if (trackFiles.length === 1) {
     const stem = stripAudioExtension(basename(trackFiles[0]!)).trim();
-    if (stem && !GENERIC_TRACK_STEM_REGEX.test(stem)) {
+    if (stem && !GENERIC_TRACK_STEM_REGEX.test(stem) && !isPlaceholderTitleTag(stem)) {
       effectiveStem = stem;
     }
   } else if (trackFiles.length > 1) {
@@ -95,6 +97,7 @@ export function extractPathMetadataCues(
       ? (meaningfulDirs[meaningfulDirs.length - 2] ?? null)
       : null;
   cues.parentFolder = immediateParentDir;
+  cues.ancestorFolders = relIsAudioFile ? meaningfulDirs : meaningfulDirs.slice(0, -1);
 
   // 1. Parse filename stem
   let filenameAsin: string | null = null;
@@ -139,7 +142,22 @@ export function extractPathMetadataCues(
         if (candidateAuthor && looksLikeAuthorSegment(candidateAuthor)) {
           cues.folderAuthor = candidateAuthor;
         }
-        cues.folderSeries = lastDir;
+
+        // In deep paths like "Author/Universe/Series/03 - Book Title/CODE0301.m4b",
+        // an indexed immediate parent folder is a per-book wrapper rather than the series folder.
+        const lastDirLeading =
+          meaningfulDirs.length >= 3 ? stripLeadingIndexFromStem(lastDir) : null;
+        if (lastDirLeading?.sequence) {
+          cues.folderSeries = meaningfulDirs[meaningfulDirs.length - 2]!;
+          if (!cues.folderSequence) {
+            cues.folderSequence = lastDirLeading.sequence;
+            cues.folderSequenceStrength = 'strong';
+          }
+          const wrapperTokens = extractInlineStemTokens(lastDirLeading.rest);
+          cues.folderTitle = wrapperTokens.working || lastDirLeading.rest;
+        } else {
+          cues.folderSeries = lastDir;
+        }
       } else {
         const onlyDir = meaningfulDirs[0]!;
         const normOnly = normalizeForMatch(onlyDir);
@@ -195,10 +213,39 @@ export function extractPathMetadataCues(
         parentDir !== null &&
         knownAuthorsMatchDir(knownAuthors, parentDir);
 
-      const parsedSeriesFolder =
+      const resolveAuthorFromAncestors = (): string | null => {
+        const candidates =
+          meaningfulDirs.length >= 4
+            ? [meaningfulDirs[0]!, grandParentDir].filter((d): d is string => Boolean(d))
+            : grandParentDir
+              ? [grandParentDir]
+              : [];
+        for (const dir of candidates) {
+          if (SERIES_FOLDER_SUFFIX_REGEX.test(dir)) continue;
+          const candidateAuthor = normalizePathPersonList(dir);
+          if (candidateAuthor && looksLikeAuthorSegment(candidateAuthor)) {
+            return candidateAuthor;
+          }
+        }
+        return null;
+      };
+
+      let parsedSeriesFolder =
         parentDir && !parentMatchesKnownAuthor
           ? parseSeriesPrefixedFolder(folderTokens.working, parentDir)
           : null;
+      if (!parsedSeriesFolder && meaningfulDirs.length >= 4) {
+        // Check higher ancestor series folders (e.g. "Author/Universe/Series/BookWrapper/Series 3 - Title (1 of 6)")
+        for (let i = meaningfulDirs.length - 3; i >= 1; i--) {
+          const ancestor = meaningfulDirs[i]!;
+          if (knownAuthorsMatchDir(knownAuthors, ancestor)) continue;
+          const matched = parseSeriesPrefixedFolder(folderTokens.working, ancestor);
+          if (matched) {
+            parsedSeriesFolder = matched;
+            break;
+          }
+        }
+      }
       const parsedSeriesCodeFolder = !parsedSeriesFolder
         ? parseSeriesCodePrefixedStem(
             folderTokens.working,
@@ -215,8 +262,9 @@ export function extractPathMetadataCues(
         cues.folderSequence = parsedSeriesFolder.sequence;
         cues.folderSequenceStrength = parsedSeriesFolder.sequence ? 'strong' : null;
         cues.folderTitle = parsedSeriesFolder.title;
-        if (grandParentDir && looksLikeAuthorSegment(grandParentDir)) {
-          cues.folderAuthor = normalizePathPersonList(grandParentDir);
+        const ancestorAuthor = resolveAuthorFromAncestors();
+        if (ancestorAuthor) {
+          cues.folderAuthor = ancestorAuthor;
         }
       } else if (parsedSeriesCodeFolder?.matchedParentSeries) {
         cues.folderSeries = parsedSeriesCodeFolder.series;
@@ -286,10 +334,9 @@ export function extractPathMetadataCues(
 
         if (meaningfulDirs.length >= 3) {
           if (!cues.folderAuthor) {
-            const authorDir = meaningfulDirs[meaningfulDirs.length - 3]!;
-            const candidateAuthor = normalizePathPersonList(authorDir);
-            if (candidateAuthor && looksLikeAuthorSegment(candidateAuthor)) {
-              cues.folderAuthor = candidateAuthor;
+            const ancestorAuthor = resolveAuthorFromAncestors();
+            if (ancestorAuthor) {
+              cues.folderAuthor = ancestorAuthor;
             }
           }
           if (!cues.folderSeries && parentDir) {

@@ -29,6 +29,7 @@ import {
   scoreAudibleCandidate,
   toConfidenceDTO,
 } from '../lib/audible-match';
+import { applyDramatizedSeriesRule } from '../lib/auto-match';
 import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
@@ -414,9 +415,14 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       c.req.raw.signal
     );
 
+    const autoMatchSettings = getAutoMatchSettings(deps.db);
+    const items = res.items.map((item) =>
+      applyDramatizedSeriesRule(item, autoMatchSettings.dramatizedInSeries)
+    );
+
     return c.json(
       {
-        items: res.items,
+        items,
         searchInfo: {
           appliedTitle: res.info.appliedTitle,
           appliedAuthor: res.info.appliedAuthor,
@@ -681,6 +687,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     const suggestedQueries = buildSuggestedSearchQueries(matchInput);
     const fetchFn = deps.fetchFn ?? fetch;
 
+    const autoMatchSettings = getAutoMatchSettings(deps.db);
+
     const scoreAndSort = (candidates: AudibleBookMatch[]) => {
       const scored = candidates.map((item) => ({
         item,
@@ -692,12 +700,18 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         }
         return b.scored.score - a.scored.score;
       });
+      const items: AudibleBookMatch[] = [];
       const confidences: Record<string, AudibleMatchConfidenceDTO> = {};
       for (const entry of scored) {
-        confidences[getMatchKey(entry.item)] = toConfidenceDTO(entry.scored);
+        const finalItem = applyDramatizedSeriesRule(
+          entry.item,
+          autoMatchSettings.dramatizedInSeries
+        );
+        items.push(finalItem);
+        confidences[getMatchKey(finalItem)] = toConfidenceDTO(entry.scored);
       }
       return {
-        items: scored.map((s) => s.item),
+        items,
         confidences,
       };
     };
@@ -708,7 +722,6 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       /\b\d+\b/.test(book.title)
     );
 
-    const autoMatchSettings = getAutoMatchSettings(deps.db);
     const confidentThreshold = autoMatchSettings.confidentMatchThreshold;
 
     const isConfidentTopMatch = (rankedRes: ReturnType<typeof scoreAndSort>): boolean => {

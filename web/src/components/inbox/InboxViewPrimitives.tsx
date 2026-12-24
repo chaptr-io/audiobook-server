@@ -1,0 +1,85 @@
+import { useEffect, useRef } from 'react';
+import type { InboxSelectionState } from '../../lib/inbox-helpers';
+import type { InboxStagedItem } from '../../types/api';
+import { InboxStagedItemCard } from './InboxStagedItemCard';
+import type { InboxItemSharedProps } from './inbox-view-types';
+
+export function InboxTriStateCheckbox({
+  id,
+  name,
+  state,
+  ariaLabel,
+  onChange,
+}: {
+  id: string;
+  name: string;
+  state: InboxSelectionState;
+  ariaLabel: string;
+  onChange: () => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (ref.current) {
+      ref.current.indeterminate = state === 'some';
+    }
+  }, [state]);
+
+  return (
+    <input
+      ref={ref}
+      id={id}
+      name={name}
+      type="checkbox"
+      checked={state === 'all'}
+      onChange={onChange}
+      onClick={(e) => e.stopPropagation()}
+      aria-label={ariaLabel}
+      className="h-4 w-4 shrink-0 cursor-pointer rounded border-stone-600 bg-stone-950 text-amber-500 accent-amber-500 focus:ring-amber-500"
+    />
+  );
+}
+
+export function renderInboxStagedItemCard(
+  item: InboxStagedItem,
+  shared: InboxItemSharedProps,
+  options?: {
+    libraryManagedByGroup?: boolean;
+    hideSuggestionBadge?: boolean;
+  }
+) {
+  return (
+    <InboxStagedItemCard
+      key={item.id}
+      item={item}
+      allItems={shared.allItems}
+      libraries={shared.libraries}
+      libraryById={shared.libraryById}
+      inboxPath={shared.inboxPath}
+      defaultAudibleRegion={shared.defaultAudibleRegion}
+      linksRegionOverride={shared.linksRegionOverride}
+      customSearchLinks={shared.customSearchLinks}
+      searchLinksLayout={shared.searchLinksLayout}
+      tracksExpanded={shared.expandedTracksById.has(item.id)}
+      previewItemId={shared.previewItemId}
+      previewPlaying={shared.previewPlaying}
+      previewLoading={shared.previewLoading}
+      previewTimeSec={item.id === shared.previewItemId ? shared.previewTimeSec : 0}
+      previewError={shared.previewError}
+      disableDelete={shared.disableDelete}
+      isHighlighted={shared.highlightedItemId === item.id}
+      libraryManagedByGroup={options?.libraryManagedByGroup}
+      hideSuggestionBadge={options?.hideSuggestionBadge}
+      onJumpToItem={shared.onJumpToItem}
+      onUpdateItemAndPreview={shared.onUpdateItemAndPreview}
+      onUpdateItemsAndPreview={shared.onUpdateItemsAndPreview}
+      onToggleTracksExpanded={shared.onToggleTracksExpanded}
+      onToggleItemPreview={shared.onToggleItemPreview}
+      onOpenAudibleSearchModal={shared.onOpenAudibleSearchModal}
+      onOpenDeleteModal={shared.onOpenDeleteModal}
+      onOpenCoverLightbox={shared.onOpenCoverLightbox}
+      onLinksRegionChange={shared.onLinksRegionChange}
+      onCustomSearchLinksChange={shared.onCustomSearchLinksChange}
+    />
+  );
+}

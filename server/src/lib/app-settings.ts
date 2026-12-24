@@ -515,6 +515,7 @@ export interface AutoMatchProviderEntry {
 export interface AutoMatchSettings {
   providers: AutoMatchProviderEntry[];
   enrichAudibleWithAudnexus: boolean;
+  dramatizedInSeries: boolean;
   minConfidence: number;
   confidentMatchThreshold: number;
 }
@@ -532,6 +533,7 @@ export const DEFAULT_AUTO_MATCH_SETTINGS: AutoMatchSettings = {
     { id: 'internet_archive', enabled: false },
   ],
   enrichAudibleWithAudnexus: true,
+  dramatizedInSeries: false,
   minConfidence: 60,
   confidentMatchThreshold: 85,
 };
@@ -586,6 +588,11 @@ export function normalizeAutoMatchSettings(
       ? raw.enrichAudibleWithAudnexus
       : DEFAULT_AUTO_MATCH_SETTINGS.enrichAudibleWithAudnexus;
 
+  const dramatizedInSeries =
+    typeof raw?.dramatizedInSeries === 'boolean'
+      ? raw.dramatizedInSeries
+      : DEFAULT_AUTO_MATCH_SETTINGS.dramatizedInSeries;
+
   const rawMin = raw?.minConfidence;
   const minConfidence =
     typeof rawMin === 'number' && Number.isFinite(rawMin) && rawMin > 0
@@ -601,6 +608,7 @@ export function normalizeAutoMatchSettings(
   return {
     providers,
     enrichAudibleWithAudnexus,
+    dramatizedInSeries,
     minConfidence,
     confidentMatchThreshold,
   };
@@ -631,6 +639,7 @@ export function setAutoMatchSettings(
   const next = normalizeAutoMatchSettings({
     providers: input.providers ?? current.providers,
     enrichAudibleWithAudnexus: input.enrichAudibleWithAudnexus ?? current.enrichAudibleWithAudnexus,
+    dramatizedInSeries: input.dramatizedInSeries ?? current.dramatizedInSeries,
     minConfidence: input.minConfidence ?? current.minConfidence,
     confidentMatchThreshold: input.confidentMatchThreshold ?? current.confidentMatchThreshold,
   });

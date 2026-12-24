@@ -31,6 +31,111 @@ export class AudibleUpstreamError extends Error {
   }
 }
 
+export interface AudibleRateLimitWaitInfo {
+  waitMs: number;
+  attempt: number;
+  maxAttempts: number;
+}
+
+export interface AudibleRateLimitGate {
+  waitIfBlocked(signal?: AbortSignal, onWait?: (waitMs: number) => void): Promise<void>;
+  recordRateLimit(retryAfterMs?: number | null): number;
+  recordSuccess(): void;
+}
+
+export interface CreateAudibleRateLimitGateOptions {
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  maxRetryAfterMs?: number;
+  nowFn?: () => number;
+  sleepFn?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+function sleepAbortableMs(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    if (signal?.aborted) {
+      return Promise.reject(createAbortError('Audible search cancelled'));
+    }
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError('Audible search cancelled'));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError('Audible search cancelled'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Shared cooldown gate for concurrent Audible catalog workers.
+ * When any worker receives HTTP 429, all workers sharing this gate pause until
+ * the `Retry-After` window (or exponential backoff) expires.
+ */
+export function createAudibleRateLimitGate(
+  opts?: CreateAudibleRateLimitGateOptions
+): AudibleRateLimitGate {
+  const baseDelayMs = opts?.baseDelayMs ?? 2_000;
+  const maxDelayMs = opts?.maxDelayMs ?? 30_000;
+  const maxRetryAfterMs = opts?.maxRetryAfterMs ?? 60_000;
+  const nowFn = opts?.nowFn ?? (() => Date.now());
+  const sleepFn = opts?.sleepFn ?? sleepAbortableMs;
+
+  let blockedUntilMs = 0;
+  let consecutiveRateLimits = 0;
+
+  return {
+    async waitIfBlocked(signal?: AbortSignal, onWait?: (waitMs: number) => void): Promise<void> {
+      while (true) {
+        if (signal?.aborted) {
+          throw createAbortError('Audible search cancelled');
+        }
+        const target = blockedUntilMs;
+        const remainingMs = target - nowFn();
+        if (remainingMs <= 0) {
+          break;
+        }
+        onWait?.(remainingMs);
+        await sleepFn(remainingMs, signal);
+        if (signal?.aborted) {
+          throw createAbortError('Audible search cancelled');
+        }
+        if (blockedUntilMs <= target) {
+          break;
+        }
+      }
+    },
+
+    recordRateLimit(retryAfterMs?: number | null): number {
+      consecutiveRateLimits += 1;
+      const expDelay = Math.min(maxDelayMs, baseDelayMs * 2 ** (consecutiveRateLimits - 1));
+      const delayMs =
+        typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) && retryAfterMs > 0
+          ? Math.min(maxRetryAfterMs, Math.round(retryAfterMs))
+          : expDelay;
+      const now = nowFn();
+      const target = now + delayMs;
+      if (target > blockedUntilMs) {
+        blockedUntilMs = target;
+      }
+      return Math.max(delayMs, blockedUntilMs - now);
+    },
+
+    recordSuccess(): void {
+      consecutiveRateLimits = 0;
+      blockedUntilMs = 0;
+    },
+  };
+}
+
 function parseRetryAfterHeaderMs(header: string | null): number | null {
   if (!header) return null;
   const trimmed = header.trim();
@@ -841,6 +946,7 @@ export interface AudibleSearchAttemptInfo {
   reason: AudibleSearchReason;
   note: string | null;
   attempts: number;
+  rateLimited?: boolean;
 }
 
 export interface AudibleCatalogSearchResult {
@@ -1082,6 +1188,9 @@ export async function searchAudibleCatalog(
     region?: AudibleRegion;
     numResults?: number;
     preferKeywords?: boolean;
+    rateLimitGate?: AudibleRateLimitGate;
+    maxRateLimitRetries?: number;
+    onRateLimitWait?: (info: AudibleRateLimitWaitInfo) => void;
   },
   fetchFn: FetchLike = fetch,
   signal?: AbortSignal
@@ -1162,6 +1271,11 @@ export async function searchAudibleCatalog(
   };
 
   const steps = buildCatalogFallbackSteps(rawTitle, rawAuthor, Boolean(params.preferKeywords));
+  const maxRateLimitRetries = Math.max(0, Math.trunc(params.maxRateLimitRetries ?? 0));
+  const rateLimitGate = params.rateLimitGate;
+  const onRateLimitWait = params.onRateLimitWait;
+  let rateLimitAttempts = 0;
+  let rateLimitExhausted = false;
   let attempts = 0;
   let lastStep = steps[0]!;
 
@@ -1169,24 +1283,73 @@ export async function searchAudibleCatalog(
     if (signal?.aborted) {
       throw createAbortError('Audible search cancelled');
     }
-    attempts++;
-    lastStep = step;
 
-    let catalogRes: { products?: RawAudibleProduct[] } | null;
-    try {
-      catalogRes = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
-        buildSearchUrl(step),
-        8000,
-        fetchFn,
-        signal,
-        { throwOnError: true }
-      );
-    } catch (err) {
-      if (err instanceof AudibleUpstreamError && (err.isRateLimited || err.isTransient)) {
-        // Stop fallback cascade immediately on 429/5xx/timeout to avoid amplifying rate-limit storms
-        break;
+    let catalogRes: { products?: RawAudibleProduct[] } | null = null;
+    let abortedStepLoop = false;
+
+    while (true) {
+      if (signal?.aborted) {
+        throw createAbortError('Audible search cancelled');
       }
-      throw err;
+      if (rateLimitGate) {
+        await rateLimitGate.waitIfBlocked(signal, (waitMs) => {
+          onRateLimitWait?.({
+            waitMs,
+            attempt: Math.max(1, rateLimitAttempts),
+            maxAttempts: Math.max(1, maxRateLimitRetries),
+          });
+        });
+      }
+
+      attempts++;
+      lastStep = step;
+
+      try {
+        catalogRes = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
+          buildSearchUrl(step),
+          8000,
+          fetchFn,
+          signal,
+          { throwOnError: true }
+        );
+        rateLimitGate?.recordSuccess();
+        break;
+      } catch (err) {
+        if (err instanceof AudibleUpstreamError && err.isRateLimited) {
+          if (rateLimitAttempts < maxRateLimitRetries) {
+            rateLimitAttempts++;
+            const waitMs = rateLimitGate
+              ? rateLimitGate.recordRateLimit(err.retryAfterMs)
+              : typeof err.retryAfterMs === 'number' && err.retryAfterMs > 0
+                ? Math.min(60_000, Math.round(err.retryAfterMs))
+                : Math.min(30_000, 2_000 * 2 ** (rateLimitAttempts - 1));
+            onRateLimitWait?.({
+              waitMs,
+              attempt: rateLimitAttempts,
+              maxAttempts: maxRateLimitRetries,
+            });
+            if (rateLimitGate) {
+              await rateLimitGate.waitIfBlocked(signal);
+            } else {
+              await sleepAbortableMs(waitMs, signal);
+            }
+            continue;
+          }
+          rateLimitExhausted = true;
+          abortedStepLoop = true;
+          break;
+        }
+        if (err instanceof AudibleUpstreamError && err.isTransient) {
+          // Stop fallback cascade immediately on 5xx/timeout to avoid amplifying upstream errors
+          abortedStepLoop = true;
+          break;
+        }
+        throw err;
+      }
+    }
+
+    if (abortedStepLoop) {
+      break;
     }
 
     const rawProducts = catalogRes?.products ?? [];
@@ -1226,6 +1389,7 @@ export async function searchAudibleCatalog(
       reason: lastStep?.reason ?? 'direct',
       note: null,
       attempts,
+      ...(rateLimitExhausted ? { rateLimited: true } : {}),
     },
   };
 }

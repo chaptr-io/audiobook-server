@@ -12,9 +12,11 @@ import {
   setInboxConfig,
 } from '../lib/app-settings';
 import { type AudibleBookMatch, searchAudibleBooksWithMeta } from '../lib/audible';
-import { scoreAudibleCandidate } from '../lib/audible-match';
+import { scoreAudibleCandidate, toConfidenceDTO } from '../lib/audible-match';
+import { applyDramatizedSeriesRule } from '../lib/auto-match';
 import {
   type ExternalMetadataProvider,
+  getMatchKey,
   resolveAutoMatchProviders,
   searchExternalMetadataProvider,
 } from '../lib/metadata-providers';
@@ -42,6 +44,7 @@ import {
 import type { AppDependencies, HonoEnv } from '../types';
 import {
   AudibleBookMatchSchema,
+  AudibleMatchConfidenceSchema,
   AudibleRegionSchema,
   AudibleSearchInfoSchema,
   BatchJobSchema,
@@ -246,6 +249,7 @@ const InboxScanRequestSchema = z
     region: AudibleRegionSchema.optional(),
     autoQuickMatch: z.boolean().optional(),
     force: z.boolean().optional(),
+    skipMatched: z.boolean().optional(),
   })
   .openapi('InboxScanRequest');
 
@@ -280,6 +284,7 @@ const InboxImportRequestSchema = z
 const InboxAudibleSearchResponseSchema = z
   .object({
     items: z.array(AudibleBookMatchSchema),
+    confidences: z.record(z.string(), AudibleMatchConfidenceSchema).optional(),
     searchInfo: AudibleSearchInfoSchema,
   })
   .openapi('InboxAudibleSearchResponse');
@@ -521,6 +526,9 @@ const audibleSearchInboxRoute = createRoute({
       author: z.string().trim().optional(),
       asin: z.string().trim().optional(),
       isbn: z.string().trim().optional(),
+      durationSec: z.coerce.number().nonnegative().optional(),
+      narrators: z.string().trim().optional(),
+      relativePath: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
       provider: QuickMatchProviderSchema.optional().default('auto'),
     }),
@@ -741,6 +749,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       region?: z.infer<typeof AudibleRegionSchema>;
       autoQuickMatch?: boolean;
       force?: boolean;
+      skipMatched?: boolean;
     } = {};
     try {
       const rawText = await c.req.text();
@@ -760,6 +769,7 @@ export function createInboxRoutes(deps: AppDependencies) {
           region: body.region,
           autoQuickMatch: body.autoQuickMatch,
           force: body.force,
+          skipMatched: body.skipMatched,
           hardcoverToken,
         }
       );
@@ -777,6 +787,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       region?: z.infer<typeof AudibleRegionSchema>;
       autoQuickMatch?: boolean;
       force?: boolean;
+      skipMatched?: boolean;
     } = {};
     try {
       const rawText = await c.req.text();
@@ -794,6 +805,7 @@ export function createInboxRoutes(deps: AppDependencies) {
         region: body.region,
         autoQuickMatch: body.autoQuickMatch,
         force: body.force,
+        skipMatched: body.skipMatched,
         hardcoverToken,
       });
       return c.json(job, 202);
@@ -870,11 +882,18 @@ export function createInboxRoutes(deps: AppDependencies) {
   });
 
   router.openapi(audibleSearchInboxRoute, async (c) => {
-    const { title, author, asin, isbn, region, provider } = c.req.valid('query');
+    const { title, author, asin, isbn, durationSec, narrators, relativePath, region, provider } =
+      c.req.valid('query');
     const cleanTitle = title?.trim() || undefined;
     const cleanAuthor = author?.trim() || undefined;
     const cleanAsin = asin?.trim() || undefined;
     const cleanIsbn = isbn?.trim() || undefined;
+    const parsedNarrators = narrators
+      ? narrators
+          .split(/[,;]+/)
+          .map((n) => n.trim())
+          .filter(Boolean)
+      : [];
     const fetchFn = deps.fetchFn ?? fetch;
     const requestSignal = c.req.raw.signal;
 
@@ -882,11 +901,16 @@ export function createInboxRoutes(deps: AppDependencies) {
       title: cleanTitle ?? '',
       author: cleanAuthor ?? null,
       authors: cleanAuthor ? [cleanAuthor] : [],
+      narrator: parsedNarrators.length > 0 ? parsedNarrators.join(', ') : null,
+      narrators: parsedNarrators,
       series: null,
       seriesIndex: null,
-      relativePath: cleanTitle ?? '',
+      durationSec: typeof durationSec === 'number' && durationSec > 0 ? durationSec : null,
+      relativePath: relativePath?.trim() || cleanTitle || '',
       asin: cleanAsin ?? null,
     };
+
+    const autoMatchSettings = getAutoMatchSettings(deps.db);
 
     const scoreItems = (items: AudibleBookMatch[]): AudibleBookMatch[] => {
       if (!cleanTitle && !cleanAuthor) return items;
@@ -897,12 +921,24 @@ export function createInboxRoutes(deps: AppDependencies) {
       );
     };
 
+    const formatSearchPayload = (rankedItems: AudibleBookMatch[]) => {
+      const items: AudibleBookMatch[] = [];
+      const confidences: Record<string, ReturnType<typeof toConfidenceDTO>> = {};
+      for (const item of rankedItems) {
+        const dto = toConfidenceDTO(scoreAudibleCandidate(scoreBookInput, item));
+        const finalItem = applyDramatizedSeriesRule(item, autoMatchSettings.dramatizedInSeries);
+        items.push(finalItem);
+        confidences[`${finalItem.source}:${getMatchKey(finalItem)}`] = dto;
+      }
+      return { items, confidences };
+    };
+
     const isConfidentMatch = (items: AudibleBookMatch[], threshold: number): boolean => {
       const top = items[0];
       if (!top) return false;
       if (!cleanTitle && !cleanAuthor) return true;
       const scored = scoreAudibleCandidate(scoreBookInput, top);
-      return scored.sequenceStatus !== 'conflict' && scored.score >= threshold;
+      return scored.sequenceStatus !== 'conflict' && scored.confidencePercent >= threshold;
     };
 
     if (provider !== 'audible' && provider !== 'auto') {
@@ -922,9 +958,12 @@ export function createInboxRoutes(deps: AppDependencies) {
           hardcoverToken:
             getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined,
         });
+        const rankedItems = scoreItems(rawItems);
+        const formatted = formatSearchPayload(rankedItems);
         return c.json(
           {
-            items: scoreItems(rawItems),
+            items: formatted.items,
+            confidences: formatted.confidences,
             searchInfo: {
               appliedTitle: cleanTitle ?? '',
               appliedAuthor: cleanAuthor ?? '',
@@ -985,8 +1024,11 @@ export function createInboxRoutes(deps: AppDependencies) {
         }
       }
       if (pooled.length === initialItems.length) return null;
+      const rankedPooled = scoreItems(pooled);
+      const formatted = formatSearchPayload(rankedPooled);
       return {
-        items: scoreItems(pooled),
+        items: formatted.items,
+        confidences: formatted.confidences,
         searchInfo: {
           appliedTitle: cleanTitle ?? cleanIsbn ?? '',
           appliedAuthor: cleanAuthor ?? '',
@@ -1006,6 +1048,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       return c.json(
         {
           items: [],
+          confidences: {},
           searchInfo: {
             appliedTitle: cleanIsbn ?? '',
             appliedAuthor: '',
@@ -1040,9 +1083,11 @@ export function createInboxRoutes(deps: AppDependencies) {
         }
       }
     }
+    const formatted = formatSearchPayload(rankedAudible);
     return c.json(
       {
-        items: rankedAudible,
+        items: formatted.items,
+        confidences: formatted.confidences,
         searchInfo: res.info,
       },
       200

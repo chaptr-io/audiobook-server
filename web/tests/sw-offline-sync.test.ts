@@ -399,4 +399,78 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('cached /theme-init.js');
   });
+
+  test('serves /manifest.webmanifest network-first and falls back to cache when offline', async () => {
+    const swSource = readFileSync(resolve(import.meta.dir, '../public/sw.js'), 'utf8');
+    const listeners = new Map<string, Array<(event: unknown) => void>>();
+    const cachedMap = new Map<string, Response>([
+      [
+        '/manifest.webmanifest',
+        new Response(JSON.stringify({ name: 'Powerful Audiobook Server' }), { status: 200 }),
+      ],
+    ]);
+
+    const selfMock = {
+      location: { origin: 'https://books.example.com' },
+      skipWaiting: () => Promise.resolve(),
+      clients: { claim: () => Promise.resolve(), matchAll: async () => [] },
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+    };
+    const fakeCache = {
+      addAll: async () => {},
+      add: async () => {},
+      keys: async () => [],
+      delete: async () => true,
+      match: async (req: Request | string) => {
+        const path = typeof req === 'string' ? req : new URL(req.url).pathname;
+        return cachedMap.get(path)?.clone();
+      },
+      put: async (req: Request | string, res: Response) => {
+        const path = typeof req === 'string' ? req : new URL(req.url).pathname;
+        cachedMap.set(path, res);
+      },
+    };
+    const cachesMock = {
+      open: async () => fakeCache,
+      keys: async () => [],
+      delete: async () => true,
+    };
+
+    let offline = false;
+    const runner = new Function('self', 'caches', 'indexedDB', 'fetch', swSource);
+    runner(selfMock, cachesMock, createFakeIndexedDb().indexedDB, async () => {
+      if (offline) throw new TypeError('Offline');
+      return new Response(JSON.stringify({ name: 'Advanced Audiobook Server' }), { status: 200 });
+    });
+
+    const fetchManifest = async () => {
+      let responsePromise: Promise<Response> | null = null;
+      const req = new Request('https://books.example.com/manifest.webmanifest', { method: 'GET' });
+      for (const fn of listeners.get('fetch') ?? []) {
+        fn({
+          request: req,
+          respondWith: (p: Promise<Response>) => {
+            responsePromise = p;
+          },
+        });
+      }
+      expect(responsePromise).not.toBeNull();
+      return responsePromise!;
+    };
+
+    // Online: returns fresh network manifest instead of stale cached copy and updates cache
+    const onlineRes = await fetchManifest();
+    expect(onlineRes.status).toBe(200);
+    expect(await onlineRes.json()).toEqual({ name: 'Advanced Audiobook Server' });
+
+    // Offline: falls back to the updated cached manifest
+    offline = true;
+    const offlineRes = await fetchManifest();
+    expect(offlineRes.status).toBe(200);
+    expect(await offlineRes.json()).toEqual({ name: 'Advanced Audiobook Server' });
+  });
 });

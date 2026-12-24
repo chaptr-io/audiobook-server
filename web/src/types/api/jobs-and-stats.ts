@@ -990,6 +990,7 @@ export interface InboxScanResponse {
 
 export interface InboxAudibleSearchResponse {
   items: AudibleBookMatch[];
+  confidences?: Record<string, AudibleMatchConfidence>;
   searchInfo: AudibleSearchInfo;
 }
 

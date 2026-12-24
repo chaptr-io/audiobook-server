@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type FormEvent, memo, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, type MouseEvent, memo, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatBytes, formatClock, formatDuration } from '../../lib/format';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
@@ -60,6 +60,8 @@ interface InboxStagedItemCardProps {
   previewError: { itemId: string; message: string } | null;
   disableDelete: boolean;
   isHighlighted?: boolean;
+  libraryManagedByGroup?: boolean;
+  hideSuggestionBadge?: boolean;
   onJumpToItem?: (itemId: string) => void;
   onUpdateItemAndPreview: (
     itemId: string,
@@ -79,6 +81,9 @@ interface InboxStagedItemCardProps {
   onCustomSearchLinksChange: (links: CustomSearchLink[]) => void;
 }
 
+const CARD_INTERACTIVE_SELECTOR =
+  'button, a, input, select, textarea, label, form, [role="button"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="dialog"], [contenteditable="true"]';
+
 export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   item,
   allItems,
@@ -97,6 +102,8 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   previewError,
   disableDelete,
   isHighlighted = false,
+  libraryManagedByGroup = false,
+  hideSuggestionBadge = false,
   onJumpToItem,
   onUpdateItemAndPreview,
   onUpdateItemsAndPreview,
@@ -113,22 +120,37 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   const [filesExpanded, setFilesExpanded] = useState(defaultExpansion.files);
 
   const committedAuthorsText = item.authors.join(', ');
+  const committedNarratorsText = item.narrators.join(', ');
   const committedSeries = item.series ?? '';
   const committedSeriesIndex = item.seriesIndex ?? '';
 
   const [draftTitle, setDraftTitle] = useState(item.title);
   const [draftAuthors, setDraftAuthors] = useState(committedAuthorsText);
+  const [draftNarrators, setDraftNarrators] = useState(committedNarratorsText);
   const [draftSeries, setDraftSeries] = useState(committedSeries);
   const [draftSeriesIndex, setDraftSeriesIndex] = useState(committedSeriesIndex);
+  const [draftTargetLibraryId, setDraftTargetLibraryId] = useState(item.targetLibraryId);
+  const [draftTargetFolderId, setDraftTargetFolderId] = useState(item.targetFolderId);
   const [syncSeriesAll, setSyncSeriesAll] = useState(true);
 
   useEffect(() => {
     setDraftTitle(item.title);
     setDraftAuthors(committedAuthorsText);
+    setDraftNarrators(committedNarratorsText);
     setDraftSeries(committedSeries);
     setDraftSeriesIndex(committedSeriesIndex);
+    setDraftTargetLibraryId(item.targetLibraryId);
+    setDraftTargetFolderId(item.targetFolderId);
     setSyncSeriesAll(true);
-  }, [item.title, committedAuthorsText, committedSeries, committedSeriesIndex]);
+  }, [
+    item.title,
+    committedAuthorsText,
+    committedNarratorsText,
+    committedSeries,
+    committedSeriesIndex,
+    item.targetLibraryId,
+    item.targetFolderId,
+  ]);
 
   const linkedSeriesIds = useMemo(
     () => findSameSeriesItemIds(allItems, item.id),
@@ -144,23 +166,43 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
     [draftAuthors]
   );
 
+  const parsedDraftNarrators = useMemo(
+    () =>
+      draftNarrators
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    [draftNarrators]
+  );
+
   const normalizedDraftSeries = draftSeries || null;
   const normalizedDraftSeriesIndex = draftSeriesIndex || null;
   const authorsChanged =
     parsedDraftAuthors.length !== item.authors.length ||
     parsedDraftAuthors.some((author, idx) => author !== item.authors[idx]);
+  const narratorsChanged =
+    parsedDraftNarrators.length !== item.narrators.length ||
+    parsedDraftNarrators.some((narrator, idx) => narrator !== item.narrators[idx]);
   const seriesChanged = normalizedDraftSeries !== (item.series ?? null);
+  const libraryChanged = draftTargetLibraryId !== item.targetLibraryId;
+  const folderChanged = draftTargetFolderId !== item.targetFolderId;
   const hasUnsavedChanges =
     draftTitle !== item.title ||
     authorsChanged ||
+    narratorsChanged ||
     seriesChanged ||
-    normalizedDraftSeriesIndex !== (item.seriesIndex ?? null);
+    normalizedDraftSeriesIndex !== (item.seriesIndex ?? null) ||
+    libraryChanged ||
+    folderChanged;
 
   const resetDraft = () => {
     setDraftTitle(item.title);
     setDraftAuthors(committedAuthorsText);
+    setDraftNarrators(committedNarratorsText);
     setDraftSeries(committedSeries);
     setDraftSeriesIndex(committedSeriesIndex);
+    setDraftTargetLibraryId(item.targetLibraryId);
+    setDraftTargetFolderId(item.targetFolderId);
     setSyncSeriesAll(true);
   };
 
@@ -193,8 +235,11 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
               ...cur,
               title: draftTitle,
               authors: parsedDraftAuthors,
+              narrators: parsedDraftNarrators,
               series: normalizedDraftSeries,
               seriesIndex: normalizedDraftSeriesIndex,
+              targetLibraryId: draftTargetLibraryId,
+              targetFolderId: draftTargetFolderId,
             }
           : cur
       );
@@ -209,6 +254,8 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
 
   const targetLib = libraryById.get(item.targetLibraryId);
   const targetFolders = targetLib?.folders ?? [];
+  const draftTargetLib = libraryById.get(draftTargetLibraryId);
+  const draftTargetFolders = draftTargetLib?.folders ?? [];
   const selectedFolder =
     targetFolders.find((f) => f.id === item.targetFolderId) ?? targetFolders[0] ?? null;
   const sourceInfo = getSourceDisplayInfo(inboxPath, item);
@@ -229,6 +276,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   const filesSectionId = `inbox-files-panel-${item.id}`;
   const displayTitle = item.title.trim() || item.sourceRelativePath;
   const displayAuthors = item.authors.join(', ');
+  const displayNarrators = item.narrators.join(', ');
   const displaySeries = item.series
     ? item.seriesIndex
       ? `${item.series} #${item.seriesIndex}`
@@ -236,17 +284,28 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
     : null;
   const formatLabel = useMemo(() => getInboxItemFormatLabel(item.tracks), [item.tracks]);
 
+  const handleCardClick = (e: MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target || target.closest(CARD_INTERACTIVE_SELECTOR)) return;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) {
+      return;
+    }
+    onUpdateItemAndPreview(item.id, (cur) => ({ ...cur, selected: !cur.selected }), 250);
+  };
+
   return (
     <div
       id={`inbox-item-${item.id}`}
-      className={`scroll-mt-24 rounded-2xl border p-3.5 transition sm:p-4 ${
+      onClick={handleCardClick}
+      className={`scroll-mt-24 cursor-pointer rounded-2xl border p-3.5 transition sm:p-4 ${
         isHighlighted
           ? 'border-amber-400 bg-amber-950/20 ring-2 ring-amber-400/60'
           : item.status === 'conflict'
-            ? 'border-rose-500/40 bg-rose-950/15'
+            ? 'border-rose-500/40 bg-rose-950/15 hover:border-rose-500/60'
             : item.selected
-              ? 'border-stone-700 bg-stone-900/75'
-              : 'border-stone-800/80 bg-stone-900/40 opacity-75'
+              ? 'border-stone-700 bg-stone-900/75 hover:border-stone-600'
+              : 'border-stone-800/80 bg-stone-900/40 opacity-75 hover:border-stone-700 hover:opacity-90'
       }`}
     >
       <div className="space-y-3">
@@ -258,7 +317,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             checked: item.selected,
             ariaLabel: `Select ${item.title}`,
             onChange: (checked) =>
-              onUpdateItemAndPreview(item.id, (cur) => ({ ...cur, selected: checked })),
+              onUpdateItemAndPreview(item.id, (cur) => ({ ...cur, selected: checked }), 250),
           }}
           cover={{
             thumbSrc: item.coverUrl,
@@ -270,6 +329,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
           }}
           title={displayTitle}
           author={displayAuthors || null}
+          narrator={displayNarrators || null}
           series={displaySeries}
           badges={(() => {
             const matchProviderLabel = item.matchedSource
@@ -320,52 +380,60 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
         {/* Target Library + Quick Actions */}
         <div className="flex flex-col gap-2 border-t border-stone-800/80 pt-2.5 lg:flex-row lg:items-center lg:justify-between">
           {/* Target Library Selector */}
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={`inbox-target-library-${item.id}`} className="sr-only">
-              Target Library
-            </label>
-            <Select
-              id={`inbox-target-library-${item.id}`}
-              value={item.targetLibraryId}
-              onChange={(nextLibId) => {
-                const nextFolderId = libraryById.get(nextLibId)?.folders[0]?.id ?? '';
-                onUpdateItemAndPreview(item.id, (cur) => ({
-                  ...cur,
-                  targetLibraryId: nextLibId,
-                  targetFolderId: nextFolderId,
-                }));
-              }}
-              triggerClassName="py-1 font-medium"
-              options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
-            />
+          {(!libraryManagedByGroup || !hideSuggestionBadge) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {!libraryManagedByGroup && (
+                <>
+                  <label htmlFor={`inbox-target-library-${item.id}`} className="sr-only">
+                    Target Library
+                  </label>
+                  <Select
+                    id={`inbox-target-library-${item.id}`}
+                    value={item.targetLibraryId}
+                    onChange={(nextLibId) => {
+                      const nextFolderId = libraryById.get(nextLibId)?.folders[0]?.id ?? '';
+                      onUpdateItemAndPreview(item.id, (cur) => ({
+                        ...cur,
+                        targetLibraryId: nextLibId,
+                        targetFolderId: nextFolderId,
+                      }));
+                    }}
+                    triggerClassName="py-1 font-medium"
+                    options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
+                  />
 
-            {targetFolders.length > 1 && (
-              <Select
-                id={`inbox-target-folder-${item.id}`}
-                ariaLabel="Target library folder"
-                value={item.targetFolderId}
-                onChange={(nextFolderId) => {
-                  onUpdateItemAndPreview(item.id, (cur) => ({
-                    ...cur,
-                    targetFolderId: nextFolderId,
-                  }));
-                }}
-                size="xs"
-                className="max-w-full"
-                triggerClassName="rounded-lg font-mono text-stone-300"
-                options={targetFolders.map((f) => ({ value: f.id, label: f.fullPath }))}
-              />
-            )}
+                  {targetFolders.length > 1 && (
+                    <Select
+                      id={`inbox-target-folder-${item.id}`}
+                      ariaLabel="Target library folder"
+                      value={item.targetFolderId}
+                      onChange={(nextFolderId) => {
+                        onUpdateItemAndPreview(item.id, (cur) => ({
+                          ...cur,
+                          targetFolderId: nextFolderId,
+                        }));
+                      }}
+                      size="xs"
+                      className="max-w-full"
+                      triggerClassName="rounded-lg font-mono text-stone-300"
+                      options={targetFolders.map((f) => ({ value: f.id, label: f.fullPath }))}
+                    />
+                  )}
+                </>
+              )}
 
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${getSuggestionBadgeClass(
-                item.suggestionMatchType
-              )}`}
-              title={item.suggestionReason}
-            >
-              {item.suggestionReason}
-            </span>
-          </div>
+              {!hideSuggestionBadge && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${getSuggestionBadgeClass(
+                    item.suggestionMatchType
+                  )}`}
+                  title={item.suggestionReason}
+                >
+                  {item.suggestionReason}
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -501,9 +569,9 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
           <form
             id={metadataSectionId}
             onSubmit={handleSaveMetadata}
-            className="space-y-3 rounded-xl border border-stone-800/90 bg-stone-950/50 p-3"
+            className="cursor-default space-y-3 rounded-xl border border-stone-800/90 bg-stone-950/50 p-3"
           >
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
               <div>
                 <label
                   htmlFor={`inbox-title-${item.id}`}
@@ -534,6 +602,23 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   value={draftAuthors}
                   onChange={(e) => setDraftAuthors(e.target.value)}
                   placeholder="Author Name"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor={`inbox-narrators-${item.id}`}
+                  className="mb-1 block text-[11px] font-medium text-stone-400"
+                >
+                  Narrator(s)
+                </label>
+                <AutoExpandInput
+                  id={`inbox-narrators-${item.id}`}
+                  name="narrators"
+                  type="text"
+                  value={draftNarrators}
+                  onChange={(e) => setDraftNarrators(e.target.value)}
+                  placeholder="Narrator Name"
                   className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
                 />
               </div>
@@ -592,6 +677,50 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                 />
               </div>
             </div>
+
+            {libraryManagedByGroup && libraries.length > 0 && (
+              <div className="flex flex-wrap items-end gap-2.5 border-t border-stone-800/70 pt-2.5">
+                <div>
+                  <label
+                    htmlFor={`inbox-override-library-${item.id}`}
+                    className="mb-1 block text-[11px] font-medium text-stone-400"
+                  >
+                    Library override (this book)
+                  </label>
+                  <Select
+                    id={`inbox-override-library-${item.id}`}
+                    ariaLabel={`Library override for ${displayTitle}`}
+                    value={draftTargetLibraryId}
+                    onChange={(nextLibId) => {
+                      setDraftTargetLibraryId(nextLibId);
+                      setDraftTargetFolderId(libraryById.get(nextLibId)?.folders[0]?.id ?? '');
+                    }}
+                    triggerClassName="py-1 font-medium"
+                    options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
+                  />
+                </div>
+                {draftTargetFolders.length > 1 && (
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={`inbox-override-folder-${item.id}`}
+                      className="mb-1 block text-[11px] font-medium text-stone-400"
+                    >
+                      Folder override
+                    </label>
+                    <Select
+                      id={`inbox-override-folder-${item.id}`}
+                      ariaLabel={`Folder override for ${displayTitle}`}
+                      value={draftTargetFolderId}
+                      onChange={setDraftTargetFolderId}
+                      size="xs"
+                      className="max-w-full"
+                      triggerClassName="rounded-lg font-mono text-stone-300"
+                      options={draftTargetFolders.map((f) => ({ value: f.id, label: f.fullPath }))}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 border-t border-stone-800/80 pt-2.5">
               <button

@@ -166,13 +166,33 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Other static files (theme bootstrap, icons, manifest): stale-while-revalidate
+  // Web app manifest: network-first with cache fallback so PWA rename/icon updates aren't served stale
+  if (url.pathname.endsWith('.webmanifest')) {
+    event.respondWith(
+      caches.open(APP_SHELL_CACHE).then(async (cache) => {
+        try {
+          const response = await fetch(request);
+          if (response.ok) {
+            void cache.put(request, response.clone());
+          }
+          return response;
+        } catch {
+          return (
+            (await cache.match(request)) ||
+            new Response('', { status: 503, statusText: 'Offline' })
+          );
+        }
+      })
+    );
+    return;
+  }
+
+  // Other static files (theme bootstrap, icons): stale-while-revalidate
   if (
     url.pathname === '/theme-init.js' ||
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.png') ||
-    url.pathname.endsWith('.ico') ||
-    url.pathname.endsWith('.webmanifest')
+    url.pathname.endsWith('.ico')
   ) {
     event.respondWith(
       caches.open(APP_SHELL_CACHE).then(async (cache) => {

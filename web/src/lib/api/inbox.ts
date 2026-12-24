@@ -38,6 +38,7 @@ export const inboxApi = {
     region?: AudibleRegion;
     autoQuickMatch?: boolean;
     force?: boolean;
+    skipMatched?: boolean;
   }) =>
     apiRequest<BatchJob>('/api/inbox/scan/start', {
       method: 'POST',
@@ -49,17 +50,21 @@ export const inboxApi = {
     const result = await apiRequest<InboxScanResponse | undefined>(`/api/inbox/scan/result${qs}`);
     return result ?? null;
   },
-  previewInbox: (items: InboxStagedItem[]) =>
+  previewInbox: (items: InboxStagedItem[], options?: { signal?: AbortSignal }) =>
     apiRequest<{ items: InboxStagedItem[] }>('/api/inbox/preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items }),
+      signal: options?.signal,
     }),
   searchInboxAudible: (params: {
     title?: string;
     author?: string;
     asin?: string;
     isbn?: string;
+    durationSec?: number;
+    narrators?: string[];
+    relativePath?: string;
     region?: AudibleRegion;
     provider?: QuickMatchProvider;
   }) => {
@@ -68,6 +73,13 @@ export const inboxApi = {
     if (params.author?.trim()) qs.set('author', params.author.trim());
     if (params.asin?.trim()) qs.set('asin', params.asin.trim());
     if (params.isbn?.trim()) qs.set('isbn', params.isbn.trim());
+    if (typeof params.durationSec === 'number' && params.durationSec > 0) {
+      qs.set('durationSec', String(Math.round(params.durationSec)));
+    }
+    if (params.narrators && params.narrators.length > 0) {
+      qs.set('narrators', params.narrators.join(', '));
+    }
+    if (params.relativePath?.trim()) qs.set('relativePath', params.relativePath.trim());
     if (params.region) qs.set('region', params.region);
     if (params.provider) qs.set('provider', params.provider);
     return apiRequest<InboxAudibleSearchResponse>(`/api/inbox/audible-search?${qs.toString()}`);

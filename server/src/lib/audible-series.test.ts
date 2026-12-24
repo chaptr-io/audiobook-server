@@ -105,6 +105,57 @@ describe('searchAudibleSeriesBooks', () => {
     expect(results[0]!.sequence).toBe('3');
   });
 
+  it('matches dramatized series against Audible base series and filters to dramatized editions', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: FetchLike = async (url) => {
+      requestedUrls.push(String(url));
+      return new Response(
+        JSON.stringify({
+          products: [
+            {
+              asin: 'B-STD-1',
+              title: 'Alcatraz Versus the Evil Librarians',
+              authors: [{ name: 'Brandon Sanderson' }],
+              series: [{ title: 'Alcatraz versus the Evil Librarians', sequence: '1' }],
+              publisher_name: 'Recorded Books',
+              release_date: '2016-01-01',
+              runtime_length_min: 420,
+            },
+            {
+              asin: 'B-GA-1',
+              title: 'Alcatraz Versus the Evil Librarians [Dramatized Adaptation]',
+              authors: [{ name: 'Brandon Sanderson' }],
+              series: [{ title: 'Alcatraz versus the Evil Librarians', sequence: '1' }],
+              publisher_name: 'GraphicAudio',
+              release_date: '2022-01-01',
+              runtime_length_min: 334,
+            },
+            {
+              asin: 'B-GA-2',
+              title: "The Scrivener's Bones [Dramatized Adaptation]",
+              authors: [{ name: 'Brandon Sanderson' }],
+              series: [{ title: 'Alcatraz versus the Evil Librarians', sequence: '2' }],
+              publisher_name: 'GraphicAudio',
+              release_date: '2022-06-01',
+              runtime_length_min: 360,
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const results = await searchAudibleSeriesBooks({
+      seriesName: 'Alcatraz versus the Evil Librarians (Dramatized)',
+      author: 'Brandon Sanderson',
+      region: 'us',
+      fetchFn: mockFetch,
+    });
+
+    expect(requestedUrls[0]).toContain('dramatized');
+    expect(results.map((r) => r.asin)).toEqual(['B-GA-1', 'B-GA-2']);
+  });
+
   it('falls back to substring series matches when no exact match exists', async () => {
     const mockFetch: FetchLike = async () =>
       new Response(

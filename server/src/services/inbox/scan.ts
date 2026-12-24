@@ -10,7 +10,14 @@ import {
   getGoogleBooksApiKey,
   getInboxConfig,
 } from '../../lib/app-settings';
-import type { AudibleBookMatch, AudibleRegion, FetchLike } from '../../lib/audible';
+import {
+  type AudibleBookMatch,
+  type AudibleRateLimitGate,
+  type AudibleRateLimitWaitInfo,
+  type AudibleRegion,
+  createAudibleRateLimitGate,
+  type FetchLike,
+} from '../../lib/audible';
 import type { QuickMatchBookInput } from '../../lib/audible-match';
 import { runAutoMatchForBook } from '../../lib/auto-match';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
@@ -26,9 +33,9 @@ import type { MatchMethod } from '../../lib/match-status';
 import { filterTranslatorAuthors, normalizeAuthorNames } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
 import {
+  combineProbeAndPathMetadata,
   isPlaceholderAuthorTag,
-  isPlaceholderTitleTag,
-  isSeriesPlaceholderTitle,
+  isStudioOrPublisherAuthorTag,
   resolvePathFallbackMetadata,
 } from '../../lib/path-metadata';
 import { normalizeRelPosix } from '../../lib/path-safety';
@@ -285,100 +292,65 @@ export function buildInitialGroupMetadata(
   sidecar: SidecarMetadata | null
 ) {
   const firstProbe = probes[0];
-  const taggedAuthors = splitNames(firstProbe?.albumArtist ?? firstProbe?.artist).filter(
-    (name) => !isPlaceholderAuthorTag(name)
+  const knownTaggedAuthors = splitNames(firstProbe?.albumArtist ?? firstProbe?.artist).filter(
+    (name) => !isPlaceholderAuthorTag(name) && !isStudioOrPublisherAuthorTag(name)
   );
   const pathFallback = resolvePathFallbackMetadata({
     relativePath: group.bookRelPath,
     trackFilenames: group.files.map((f) => f.filename),
     isSingleFile: group.isSingleFile,
-    knownAuthors: taggedAuthors,
+    knownAuthors: knownTaggedAuthors,
   });
 
-  const rawTaggedTitle =
-    group.files.length > 1
-      ? (firstProbe?.album ?? firstProbe?.title ?? null)
-      : (firstProbe?.title ?? firstProbe?.album ?? null);
-  const effectiveTaggedTitle =
-    rawTaggedTitle &&
-    !isPlaceholderTitleTag(rawTaggedTitle) &&
-    !(pathFallback && isSeriesPlaceholderTitle(rawTaggedTitle, pathFallback))
-      ? rawTaggedTitle
-      : null;
-
-  const taggedNarrators = splitNames(firstProbe?.narrator).filter(
-    (name) => !isPlaceholderAuthorTag(name)
-  );
-  const taggedSeriesList: SeriesEntryInput[] =
-    firstProbe?.seriesList && firstProbe.seriesList.length > 0
-      ? firstProbe.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
-      : firstProbe?.series
-        ? [{ name: firstProbe.series, sequence: firstProbe.seriesIndex }]
-        : [];
-  const taggedSeriesIndex =
-    taggedSeriesList.length > 0
-      ? (taggedSeriesList[0]?.sequence ?? null)
-      : (firstProbe?.seriesIndex ?? null);
-  const probeSeriesList: SeriesEntryInput[] =
-    taggedSeriesList.length > 0
-      ? taggedSeriesList
-      : pathFallback?.series
-        ? [{ name: pathFallback.series, sequence: taggedSeriesIndex ?? pathFallback.seriesIndex }]
-        : [];
-
-  const baseAuthors =
-    taggedAuthors.length > 0
-      ? taggedAuthors
-      : pathFallback?.author
-        ? splitNames(pathFallback.author)
-        : [];
-  const baseNarrators =
-    taggedNarrators.length > 0
-      ? taggedNarrators
-      : pathFallback?.narrator
-        ? splitNames(pathFallback.narrator)
-        : [];
+  const combined = combineProbeAndPathMetadata({
+    probe: firstProbe,
+    isMultiFile: group.files.length > 1,
+    pathFallback,
+    rawFallbackTitle: getRawFallbackTitle(group.bookRelPath),
+    splitNames,
+  });
 
   const authors = normalizeAuthorNames(
-    sidecar?.authors && sidecar.authors.length > 0 ? sidecar.authors : baseAuthors
+    sidecar?.authors && sidecar.authors.length > 0 ? sidecar.authors : combined.authors
   );
   const narrators =
-    sidecar?.narrators && sidecar.narrators.length > 0 ? sidecar.narrators : baseNarrators;
-  const seriesList =
-    sidecar?.seriesList && sidecar.seriesList.length > 0 ? sidecar.seriesList : probeSeriesList;
-
-  const lowerTagKeys = new Set(Object.keys(firstProbe?.rawTags ?? {}).map((k) => k.toLowerCase()));
-  const hasAbridgedTag = lowerTagKeys.has('abridged');
+    sidecar?.narrators && sidecar.narrators.length > 0 ? sidecar.narrators : combined.narrators;
+  const seriesList: SeriesEntryInput[] =
+    sidecar?.seriesList && sidecar.seriesList.length > 0 ? sidecar.seriesList : combined.seriesList;
 
   return {
-    title:
-      sidecar?.title ??
-      effectiveTaggedTitle ??
-      pathFallback?.title ??
-      getRawFallbackTitle(group.bookRelPath),
+    title: sidecar?.title ?? combined.title,
     subtitle: sidecar?.subtitle ?? firstProbe?.subtitle ?? null,
     authors,
     narrators,
     series: seriesList[0]?.name ?? null,
-    seriesIndex: seriesList[0]?.sequence ?? taggedSeriesIndex ?? pathFallback?.seriesIndex ?? null,
-    publishedYear:
-      sidecar?.publishedYear ?? firstProbe?.publishedYear ?? pathFallback?.publishedYear ?? null,
+    seriesIndex: seriesList.length > 0 ? (seriesList[0]?.sequence ?? null) : combined.seriesIndex,
+    publishedYear: sidecar?.publishedYear ?? combined.publishedYear,
     publishedDate: sidecar?.publishedDate ?? firstProbe?.publishedDate ?? null,
-    publisher: sidecar?.publisher ?? firstProbe?.publisher ?? null,
+    publisher: sidecar?.publisher ?? combined.publisher,
     description: sidecar?.description ?? firstProbe?.description ?? null,
     genres: sidecar?.genres ?? firstProbe?.genres ?? [],
     tags: sidecar?.tags ?? firstProbe?.tags ?? [],
     language: sidecar?.language ?? firstProbe?.language ?? null,
-    asin: sidecar?.asin ?? firstProbe?.asin ?? pathFallback?.asin ?? null,
+    asin: sidecar?.asin ?? combined.asin,
     isbn: sidecar?.isbn ?? firstProbe?.isbn ?? null,
     explicit: sidecar?.explicit ?? firstProbe?.explicit ?? false,
-    abridged:
-      sidecar?.abridged ??
-      (hasAbridgedTag ? (firstProbe?.abridged ?? false) : (pathFallback?.abridged ?? false)),
+    abridged: sidecar?.abridged ?? combined.abridged,
     matchedSource: sidecar?.matchedSource ?? null,
     matchedMethod: sidecar?.matchedMethod ?? null,
     matchedAt: sidecar?.matchedAt ?? null,
   };
+}
+
+export function resolveAutoMatchCoverUrl(
+  match: Pick<AudibleBookMatch, 'source' | 'coverUrl'>,
+  hasLocalCover: boolean
+): string | null {
+  if (!match.coverUrl) return null;
+  // Google Books returns print covers or "image not available" placeholders;
+  // preserve the audiobook's own embedded/local cover when present.
+  if (match.source === 'google_books' && hasLocalCover) return null;
+  return match.coverUrl;
 }
 
 export async function runAutoQuickMatchForStagedBook(params: {
@@ -390,6 +362,9 @@ export async function runAutoQuickMatchForStagedBook(params: {
   googleBooksApiKey?: string;
   hardcoverToken?: string;
   autoMatchSettings?: AutoMatchSettings;
+  audibleRateLimitGate?: AudibleRateLimitGate;
+  maxAudibleRateLimitRetries?: number;
+  onAudibleRateLimitWait?: (info: AudibleRateLimitWaitInfo) => void;
 }): Promise<{
   match: AudibleBookMatch | null;
   confidence: number | null;
@@ -417,6 +392,7 @@ export interface PersistedInboxScanCache {
   region: AudibleRegion;
   autoQuickMatch: boolean;
   excludeTranslators: boolean;
+  dramatizedInSeries?: boolean;
   items: InboxStagedItem[];
   fingerprints: Record<string, string>;
 }
@@ -625,6 +601,7 @@ export async function scanInbox(
     region?: AudibleRegion;
     autoQuickMatch?: boolean;
     force?: boolean;
+    skipMatched?: boolean;
     hardcoverToken?: string;
     signal?: AbortSignal;
     onProgress?: (update: InboxScanProgressUpdate) => void;
@@ -654,19 +631,23 @@ export async function scanInbox(
   const autoQuickMatch = options.autoQuickMatch ?? inboxConfig.autoQuickMatch;
   const excludeTranslators = inboxConfig.excludeTranslators;
   const force = options.force ?? false;
+  const skipMatched = options.skipMatched ?? false;
   const googleBooksApiKey = getGoogleBooksApiKey(db, config).apiKey ?? undefined;
   const hardcoverToken = options.hardcoverToken;
   const autoMatchSettings = getAutoMatchSettings(db);
 
-  const persistedCache = !force ? loadPersistedInboxScanCache(db) : null;
+  const persistedCache = !force || skipMatched ? loadPersistedInboxScanCache(db) : null;
+  const sameInboxCache = persistedCache !== null && persistedCache.inboxPath === inboxPath;
   const canReuseCache =
-    persistedCache !== null &&
-    persistedCache.inboxPath === inboxPath &&
+    !force &&
+    sameInboxCache &&
     persistedCache.region === region &&
     persistedCache.autoQuickMatch === autoQuickMatch &&
-    persistedCache.excludeTranslators === excludeTranslators;
+    persistedCache.excludeTranslators === excludeTranslators &&
+    Boolean(persistedCache.dramatizedInSeries) === autoMatchSettings.dramatizedInSeries;
+  const canReuseMatchedCache = skipMatched && sameInboxCache;
   const cachedItemsByPath = new Map<string, InboxStagedItem>();
-  if (canReuseCache) {
+  if (canReuseCache || canReuseMatchedCache) {
     for (const item of persistedCache.items) {
       cachedItemsByPath.set(normalizeRelPosix(item.sourceRelativePath), item);
     }
@@ -714,7 +695,8 @@ export async function scanInbox(
   const nextFingerprints: Record<string, string> = {};
   const lookupCtx = buildLibraryLookupContext(db);
   const probeLimiter = createConcurrencyLimiter(config.SCAN_CONCURRENCY);
-  const audibleLimiter = createConcurrencyLimiter(6);
+  const audibleLimiter = createConcurrencyLimiter(4);
+  const audibleRateLimitGate = createAudibleRateLimitGate();
   const partialInputsByPath = new Map<string, InboxPreviewInput>();
   let lastPartialEmitMs = 0;
   const emitPartialSnapshot = (forceEmit = false) => {
@@ -733,18 +715,51 @@ export async function scanInbox(
     });
   };
 
-  if (groups.length === 0) {
+  const reusedItems: InboxPreviewInput[] = [];
+  const groupsToScan: Array<{ group: BookGroup; relPath: string }> = [];
+
+  for (const group of groups) {
+    const relPath = normalizeRelPosix(group.bookRelPath);
+    const fingerprint = computeBookGroupFingerprint(group);
+    nextFingerprints[relPath] = fingerprint;
+
+    if (
+      (canReuseCache || canReuseMatchedCache) &&
+      persistedCache &&
+      persistedCache.fingerprints[relPath] === fingerprint
+    ) {
+      const cachedItem = cachedItemsByPath.get(relPath);
+      const isAlreadyMatched =
+        cachedItem?.matchStatus === 'matched' || cachedItem?.matchStatus === 'manual';
+      if (cachedItem && (canReuseCache || (canReuseMatchedCache && isAlreadyMatched))) {
+        reusedItems.push(cachedItem);
+        partialInputsByPath.set(relPath, cachedItem);
+        continue;
+      }
+    }
+
+    groupsToScan.push({ group, relPath });
+  }
+
+  if (reusedItems.length > 0 && onPartialResult) {
+    emitPartialSnapshot(true);
+  }
+
+  const workTotal = groupsToScan.length;
+  const skippedSuffix = reusedItems.length > 0 ? ` (${reusedItems.length} skipped)` : '';
+
+  if (workTotal === 0) {
     onProgress?.({
       stage: 'Computing destinations',
-      totalBooks: 0,
-      completedBooks: 0,
+      totalBooks: groups.length,
+      completedBooks: groups.length,
       currentTitle: null,
       percent: 95,
     });
   } else {
     onProgress?.({
-      stage: 'Probing audio files',
-      totalBooks: groups.length,
+      stage: `Probing audio files${skippedSuffix}`,
+      totalBooks: workTotal,
       completedBooks: 0,
       currentTitle: null,
       percent: 10,
@@ -755,25 +770,10 @@ export async function scanInbox(
   let matchedCount = 0;
   const activeAudibleTitles: string[] = [];
 
-  const rawStagedInputs: Array<InboxPreviewInput | null> = await Promise.all(
-    groups.map(async (group) => {
+  const rawScannedInputs: Array<InboxPreviewInput | null> = await Promise.all(
+    groupsToScan.map(async ({ group, relPath }) => {
       if (options.signal?.aborted) {
         throw createAbortError('Inbox scan cancelled');
-      }
-
-      const relPath = normalizeRelPosix(group.bookRelPath);
-      const fingerprint = computeBookGroupFingerprint(group);
-      nextFingerprints[relPath] = fingerprint;
-
-      if (canReuseCache && persistedCache.fingerprints[relPath] === fingerprint) {
-        const cachedItem = cachedItemsByPath.get(relPath);
-        if (cachedItem) {
-          probedCount += 1;
-          matchedCount += 1;
-          partialInputsByPath.set(relPath, cachedItem);
-          emitPartialSnapshot();
-          return cachedItem;
-        }
       }
 
       const rawProbedFiles = await Promise.all(
@@ -819,31 +819,31 @@ export async function scanInbox(
       probedCount += 1;
       if (autoQuickMatch) {
         if (matchedCount === 0) {
-          if (probedCount === groups.length) {
+          if (probedCount === workTotal) {
             onProgress?.({
-              stage: 'Quick Matching',
-              totalBooks: groups.length,
+              stage: `Quick Matching${skippedSuffix}`,
+              totalBooks: workTotal,
               completedBooks: 0,
               currentTitle: activeAudibleTitles[0] ?? localMeta.title,
               percent: 55,
             });
           } else {
             onProgress?.({
-              stage: 'Probing audio files',
-              totalBooks: groups.length,
+              stage: `Probing audio files${skippedSuffix}`,
+              totalBooks: workTotal,
               completedBooks: probedCount,
               currentTitle: localMeta.title,
-              percent: Math.min(54, 10 + Math.round((probedCount / groups.length) * 44)),
+              percent: Math.min(54, 10 + Math.round((probedCount / workTotal) * 44)),
             });
           }
         }
       } else {
         onProgress?.({
-          stage: 'Probing audio files',
-          totalBooks: groups.length,
+          stage: `Probing audio files${skippedSuffix}`,
+          totalBooks: workTotal,
           completedBooks: probedCount,
           currentTitle: localMeta.title,
-          percent: 10 + Math.round((probedCount / groups.length) * 80),
+          percent: 10 + Math.round((probedCount / workTotal) * 80),
         });
       }
 
@@ -876,8 +876,16 @@ export async function scanInbox(
       let isbn = localMeta.isbn;
       let explicit = localMeta.explicit;
       let abridged = localMeta.abridged;
+      const hasSidecarMatch = Boolean(
+        localMeta.matchedSource || localMeta.matchedMethod || localMeta.matchedAt
+      );
+      const skipSidecarMatchedQuickMatch = skipMatched && hasSidecarMatch;
       let coverUrl: string | null = null;
-      let matchStatus: InboxStagedItem['matchStatus'] = 'unmatched';
+      let matchStatus: InboxStagedItem['matchStatus'] = skipSidecarMatchedQuickMatch
+        ? localMeta.matchedMethod === 'manual'
+          ? 'manual'
+          : 'matched'
+        : 'unmatched';
       let matchConfidence: number | null = null;
       let matchBreakdown: string | null = null;
       let matchedSource: string | null = localMeta.matchedSource;
@@ -917,7 +925,7 @@ export async function scanInbox(
           id: itemId,
           sourceRelativePath: relPath,
           sourceKind,
-          selected: true,
+          selected: false,
           title,
           subtitle,
           authors,
@@ -958,10 +966,19 @@ export async function scanInbox(
 
       if (onPartialResult) {
         partialInputsByPath.set(relPath, buildPreviewInput());
-        emitPartialSnapshot(probedCount === groups.length);
+        emitPartialSnapshot(probedCount === workTotal);
       }
 
-      if (autoQuickMatch) {
+      if (autoQuickMatch && skipSidecarMatchedQuickMatch) {
+        matchedCount += 1;
+        onProgress?.({
+          stage: `Quick Matching${skippedSuffix}`,
+          totalBooks: workTotal,
+          completedBooks: matchedCount,
+          currentTitle: activeAudibleTitles[0] ?? title,
+          percent: 55 + Math.round((matchedCount / workTotal) * 35),
+        });
+      } else if (autoQuickMatch) {
         const quickInput: QuickMatchBookInput = {
           title: localMeta.title,
           subtitle: localMeta.subtitle,
@@ -984,13 +1001,13 @@ export async function scanInbox(
 
         const quickRes = await audibleLimiter.run(async () => {
           activeAudibleTitles.push(localMeta.title);
-          if (probedCount === groups.length && activeAudibleTitles.length === 1) {
+          if (probedCount === workTotal && activeAudibleTitles.length === 1) {
             onProgress?.({
-              stage: 'Quick Matching',
-              totalBooks: groups.length,
+              stage: `Quick Matching${skippedSuffix}`,
+              totalBooks: workTotal,
               completedBooks: matchedCount,
               currentTitle: localMeta.title,
-              percent: 55 + Math.round((matchedCount / groups.length) * 35),
+              percent: 55 + Math.round((matchedCount / workTotal) * 35),
             });
           }
 
@@ -1005,6 +1022,17 @@ export async function scanInbox(
               googleBooksApiKey,
               hardcoverToken,
               autoMatchSettings,
+              audibleRateLimitGate,
+              onAudibleRateLimitWait: ({ waitMs }) => {
+                const waitSec = Math.max(1, Math.ceil(waitMs / 1000));
+                onProgress?.({
+                  stage: `Rate limited by Audible — waiting ${waitSec}s…`,
+                  totalBooks: workTotal,
+                  completedBooks: matchedCount,
+                  currentTitle: activeAudibleTitles[0] ?? localMeta.title,
+                  percent: 55 + Math.round((matchedCount / workTotal) * 35),
+                });
+              },
             });
           } catch (err) {
             if (isAbortError(err) || options.signal?.aborted) {
@@ -1021,11 +1049,11 @@ export async function scanInbox(
           matchedCount += 1;
           const resolvedTitle = res?.match?.title || title;
           onProgress?.({
-            stage: 'Quick Matching',
-            totalBooks: groups.length,
+            stage: `Quick Matching${skippedSuffix}`,
+            totalBooks: workTotal,
             completedBooks: matchedCount,
             currentTitle: activeAudibleTitles[0] ?? resolvedTitle,
-            percent: 55 + Math.round((matchedCount / groups.length) * 35),
+            percent: 55 + Math.round((matchedCount / workTotal) * 35),
           });
           return res;
         }, options.signal);
@@ -1060,7 +1088,7 @@ export async function scanInbox(
             isbn = m.isbn ?? isbn;
             explicit = m.explicit;
             abridged = m.abridged;
-            coverUrl = m.coverUrl ?? null;
+            coverUrl = resolveAutoMatchCoverUrl(m, hasLocalCover);
             matchedSource =
               m.source === 'audible' || m.source === 'audnexus' ? `audible:${m.region}` : m.source;
             matchedMethod = 'quick';
@@ -1082,9 +1110,10 @@ export async function scanInbox(
     })
   );
 
-  const stagedInputs: InboxPreviewInput[] = rawStagedInputs.filter(
-    (item): item is InboxPreviewInput => item !== null
-  );
+  const stagedInputs: InboxPreviewInput[] = [
+    ...reusedItems,
+    ...rawScannedInputs.filter((item): item is InboxPreviewInput => item !== null),
+  ];
 
   stagedInputs.sort((a, b) => naturalCompare(a.sourceRelativePath, b.sourceRelativePath));
 
@@ -1108,6 +1137,7 @@ export async function scanInbox(
     region,
     autoQuickMatch,
     excludeTranslators,
+    dramatizedInSeries: autoMatchSettings.dramatizedInSeries,
     items: previewed,
     fingerprints: nextFingerprints,
   });
