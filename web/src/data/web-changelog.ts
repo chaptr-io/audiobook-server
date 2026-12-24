@@ -7,6 +7,56 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.58.5',
+    date: '2026-12-24',
+    title: 'Disable Inbox Card Dropdowns in Lockdown',
+    changes: [
+      'Disable and auto-close the Links, Edit metadata, and Files & paths dropdowns on inbox cards during scans, imports, and deletes',
+    ],
+  },
+  {
+    version: '1.58.4',
+    date: '2026-12-24',
+    title: 'Auto-select Web changelog tab on Android',
+    changes: [
+      'Automatically open the Web tab on the Changelog page on Android when a Web update is available and no Android update is pending.',
+    ],
+  },
+  {
+    version: '1.58.3',
+    date: '2026-12-23',
+    title: 'Persist Audible & metadata-sources refreshes via POST',
+    changes: [
+      'Added POST refresh endpoints for single-author/series Audible missing checks and book metadata sources while keeping GET strictly read-only',
+    ],
+  },
+  {
+    version: '1.58.2',
+    date: '2026-12-23',
+    title: 'API security & OpenAPI hardening',
+    changes: [
+      'Hardened API authorization for trashed books, author portraits, and activity events',
+      'Converted remaining routes to OpenAPI with strict Zod validation, sanitized error responses, and added rate-limit headers & optional pagination',
+    ],
+  },
+  {
+    version: '1.58.1',
+    date: '2026-12-23',
+    title: 'Lock Inbox During Scan',
+    changes: [
+      'Lock inbox controls, modals, and streamed cards while an inbox scan is in progress so edits cannot be overwritten mid-scan',
+    ],
+  },
+  {
+    version: '1.58.0',
+    date: '2026-12-23',
+    title: 'Smart Audible Region Auto-Match & Narrator Search',
+    changes: [
+      'Automatically fall back across Audible storefronts during auto-match when language, narrator, duration, or ASIN signals indicate a regional edition',
+      'Add Narrator input to Inbox and Library manual match modals and an Audible Region selector to Inbox manual match',
+    ],
+  },
+  {
     version: '1.57.0',
     date: '2026-12-23',
     title: 'Inbox Search',

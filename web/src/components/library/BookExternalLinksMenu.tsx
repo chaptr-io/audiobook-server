@@ -53,6 +53,7 @@ interface ExternalLinksMenuProps {
   missingSequenceLinks?: MissingSequenceLink[];
   missingSequenceSectionLabel?: string;
   customSearchLinks?: CustomSearchLink[];
+  disabled?: boolean;
 }
 
 interface BookExternalLinksMenuProps {
@@ -69,6 +70,7 @@ interface BookExternalLinksMenuProps {
   responsiveCompact?: boolean;
   /** Render as a square icon-only button on mobile (< sm) and reveal label + chevron at sm+. */
   iconOnlyOnMobile?: boolean;
+  disabled?: boolean;
 }
 
 interface SeriesExternalLinksMenuProps {
@@ -106,6 +108,7 @@ export function ExternalLinksMenu({
   missingSequenceLinks,
   missingSequenceSectionLabel,
   customSearchLinks,
+  disabled = false,
 }: ExternalLinksMenuProps) {
   const [open, setOpen] = useState(false);
   const [instantClose, setInstantClose] = useState(false);
@@ -126,10 +129,16 @@ export function ExternalLinksMenu({
     topLayer: true,
   });
 
-  // Close popover when switching to a different entity
+  // Close popover when switching to a different entity or when disabled
   useEffect(() => {
     setOpen(false);
   }, [resetKey]);
+
+  useEffect(() => {
+    if (disabled) {
+      setOpen(false);
+    }
+  }, [disabled]);
 
   usePopoverDismiss({
     open,
@@ -185,9 +194,10 @@ export function ExternalLinksMenu({
       <button
         ref={triggerRef}
         type="button"
+        disabled={disabled}
         aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
+        aria-expanded={open && !disabled}
+        aria-controls={open && !disabled ? menuId : undefined}
         aria-label="External links"
         title={
           links.length > 0
@@ -195,10 +205,11 @@ export function ExternalLinksMenu({
             : 'External search links'
         }
         onClick={() => {
+          if (disabled) return;
           setInstantClose(false);
           setOpen((v) => !v);
         }}
-        className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-xs font-medium ${
+        className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
           instantClose ? 'transition-none' : 'transition'
         } ${radiusClass} ${sizeClass} ${buttonToneClass}`}
       >
@@ -233,7 +244,7 @@ export function ExternalLinksMenu({
         />
       </button>
 
-      {open && (
+      {open && !disabled && (
         <div
           id={menuId}
           ref={panelRef}
@@ -382,6 +393,7 @@ export function BookExternalLinksMenu({
   variant = 'default',
   responsiveCompact = false,
   iconOnlyOnMobile = false,
+  disabled = false,
 }: BookExternalLinksMenuProps) {
   const playerState = useOptionalPlayerState();
   const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
@@ -424,6 +436,7 @@ export function BookExternalLinksMenu({
       responsiveCompact={responsiveCompact}
       iconOnlyOnMobile={iconOnlyOnMobile}
       customSearchLinks={customSearchLinks}
+      disabled={disabled}
     />
   );
 }

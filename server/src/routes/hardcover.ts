@@ -88,6 +88,10 @@ const getSettingsRoute = createRoute({
       content: { 'application/json': { schema: HardcoverSettingsSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    503: {
+      description: 'Hardcover sync service unavailable',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -113,6 +117,10 @@ const putSettingsRoute = createRoute({
       content: { 'application/json': { schema: ErrorSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    503: {
+      description: 'Hardcover sync service unavailable',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -182,6 +190,10 @@ const syncAllRoute = createRoute({
       content: { 'application/json': { schema: ErrorSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    503: {
+      description: 'Hardcover sync service unavailable',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -211,6 +223,10 @@ const searchRoute = createRoute({
       content: { 'application/json': { schema: ErrorSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    503: {
+      description: 'Hardcover sync service unavailable',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -365,7 +381,7 @@ export function createHardcoverRoutes(deps: AppDependencies) {
   router.openapi(getSettingsRoute, (c) => {
     const auth = c.get('auth');
     if (!deps.hardcoverSync) {
-      return c.json({ error: 'Hardcover sync service unavailable' }, 401);
+      return c.json({ error: 'Hardcover sync service unavailable' }, 503);
     }
     return c.json(deps.hardcoverSync.getSettings(auth.userId), 200);
   });
@@ -374,7 +390,7 @@ export function createHardcoverRoutes(deps: AppDependencies) {
     const auth = c.get('auth');
     const body = c.req.valid('json');
     if (!deps.hardcoverSync) {
-      return c.json({ error: 'Hardcover sync service unavailable' }, 400);
+      return c.json({ error: 'Hardcover sync service unavailable' }, 503);
     }
     try {
       const updated = await deps.hardcoverSync.updateSettings(auth.userId, body);
@@ -419,7 +435,7 @@ export function createHardcoverRoutes(deps: AppDependencies) {
   router.openapi(syncAllRoute, async (c) => {
     const auth = c.get('auth');
     if (!deps.hardcoverSync) {
-      return c.json({ error: 'Hardcover sync service unavailable' }, 400);
+      return c.json({ error: 'Hardcover sync service unavailable' }, 503);
     }
     const settings = deps.hardcoverSync.getSettings(auth.userId);
     if (!settings.hasToken) {
@@ -448,7 +464,7 @@ export function createHardcoverRoutes(deps: AppDependencies) {
     const auth = c.get('auth');
     const { q, limit } = c.req.valid('query');
     if (!deps.hardcoverSync) {
-      return c.json({ error: 'Hardcover sync service unavailable' }, 400);
+      return c.json({ error: 'Hardcover sync service unavailable' }, 503);
     }
     try {
       const items = await deps.hardcoverSync.searchBooksForUser(auth.userId, q, limit ?? 8);

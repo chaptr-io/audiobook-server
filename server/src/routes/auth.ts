@@ -12,7 +12,12 @@ import { getAllowRegistration, getDisableLocalLogin } from '../lib/app-settings'
 import { generateId, generateRefreshToken, sha256Hex } from '../lib/crypto';
 import { signAccessToken } from '../lib/jwt';
 import { loadUserAllowedLibraryIds, serializeUserPermissions } from '../lib/permissions';
-import { createAccountLockoutTracker, createRateLimiter, getClientIp } from '../lib/rate-limit';
+import {
+  createAccountLockoutTracker,
+  createRateLimiter,
+  getClientIp,
+  setRateLimitHeaders,
+} from '../lib/rate-limit';
 import { isRequestSecure } from '../lib/request-security';
 import {
   ACCESS_COOKIE_NAME,
@@ -276,6 +281,10 @@ const registerRoute = createRoute({
       description: 'Username already exists',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    429: {
+      description: 'Too many requests',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -301,6 +310,10 @@ const loginRoute = createRoute({
     },
     403: {
       description: 'Account is disabled',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    429: {
+      description: 'Too many requests or account temporarily locked',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -493,8 +506,8 @@ export function createAuthRoutes(deps: AppDependencies) {
       }
       const ip = getClientIp(c, deps.config.TRUST_PROXY);
       const result = limiter.check(`${scope}:${ip}`);
+      setRateLimitHeaders(c, result);
       if (!result.allowed) {
-        c.header('Retry-After', String(result.retryAfterSec));
         return c.json({ error: 'Too many requests. Please try again later.' }, 429);
       }
       await next();
@@ -602,6 +615,7 @@ export function createAuthRoutes(deps: AppDependencies) {
       body.setCookies,
       !body.setCookies || body.includeTokens === true
     );
+    c.header('Location', `/api/auth/me`);
     return c.json(result, 201);
   });
 
@@ -616,7 +630,7 @@ export function createAuthRoutes(deps: AppDependencies) {
         {
           error: `Too many failed login attempts for this account. Try again in ${lockCheck.retryAfterSec} seconds.`,
         },
-        429 as 401
+        429
       );
     }
 
@@ -1134,8 +1148,22 @@ export function createAuthRoutes(deps: AppDependencies) {
     return c.json({ ok: true }, 200);
   });
 
-  router.delete('/saved-accounts/:userId', (c) => {
-    const userId = c.req.param('userId');
+  const deleteSavedAccountRoute = createRoute({
+    method: 'delete',
+    path: '/saved-accounts/{userId}',
+    tags: ['Auth'],
+    summary: 'Remove a saved account from the browser account-switcher cookie jar',
+    request: { params: z.object({ userId: z.string().uuid() }) },
+    responses: {
+      200: {
+        description: 'Saved account removed',
+        content: { 'application/json': { schema: z.object({ ok: z.boolean() }) } },
+      },
+    },
+  });
+
+  router.openapi(deleteSavedAccountRoute, (c) => {
+    const { userId } = c.req.valid('param');
     const removed = removeSavedAccountFromJar(c, deps, userId);
     if (removed) {
       deps.db

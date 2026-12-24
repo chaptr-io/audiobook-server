@@ -191,6 +191,7 @@ export function startBatchQuickMatch(
             authors: existingAuthors,
             narrator: book.narrator,
             narrators: existingNarrators,
+            language: book.language,
             series: book.series,
             seriesIndex: book.seriesIndex,
             seriesList: existingSeries,

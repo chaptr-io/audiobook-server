@@ -586,7 +586,7 @@ describe('Tracked Series Discovery & Lifecycle', () => {
     });
   });
 
-  it('discovers and persists newly listed upcoming Hardcover books on series audible-missing refresh', async () => {
+  it('keeps GET /api/series/:id/audible-missing read-only without persisting trackedBooks or series cache', async () => {
     const fetchFn: FetchLike = async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.includes('hardcover.app')) {
@@ -720,6 +720,21 @@ describe('Tracked Series Discovery & Lifecycle', () => {
     });
     expect(refreshRes.status).toBe(200);
 
+    // GET must remain strictly read-only: no trackedBooks or series cache writes
+    expect(ctx.deps.db.select().from(trackedBooks).all()).toHaveLength(0);
+    const seriesAfterGet = ctx.deps.db.select().from(series).where(eq(series.id, seriesId)).get();
+    expect(seriesAfterGet?.audibleCheckedAt).toBeNull();
+
+    // POST /refresh persists discovered Hardcover tracked books and series cache without duplicates
+    const postRefreshRes = await ctx.app.request(
+      `/api/series/${seriesId}/audible-missing/refresh?region=us`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      }
+    );
+    expect(postRefreshRes.status).toBe(200);
+
     const trackedRows = ctx.deps.db.select().from(trackedBooks).all();
     expect(trackedRows).toHaveLength(1);
     expect(trackedRows[0]).toMatchObject({
@@ -731,14 +746,14 @@ describe('Tracked Series Discovery & Lifecycle', () => {
       libraryId: libId,
     });
 
-    // Running refresh again should not duplicate the tracked book.
-    const secondRefreshRes = await ctx.app.request(
-      `/api/series/${seriesId}/audible-missing?region=us`,
+    const secondPostRefreshRes = await ctx.app.request(
+      `/api/series/${seriesId}/audible-missing/refresh?region=us`,
       {
+        method: 'POST',
         headers: { Authorization: `Bearer ${admin.body.accessToken}` },
       }
     );
-    expect(secondRefreshRes.status).toBe(200);
+    expect(secondPostRefreshRes.status).toBe(200);
     expect(ctx.deps.db.select().from(trackedBooks).all()).toHaveLength(1);
   });
 

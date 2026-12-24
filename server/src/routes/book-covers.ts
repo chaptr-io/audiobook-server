@@ -10,6 +10,7 @@ import { archiveBookCover } from '../lib/cover-history';
 import { searchCoverImages } from '../lib/cover-image-search';
 import { extractCoverPaletteFromFile, serializeCoverPalette } from '../lib/cover-palette';
 import { getOrCreateCoverThumbnail, invalidateCoverThumbnail } from '../lib/cover-thumbs';
+import { safeClientError } from '../lib/error-response';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../lib/image-info';
 import { resolveCoverPath } from '../lib/path-safety';
@@ -159,6 +160,10 @@ const importCoverFromUrlRoute = createRoute({
       description: 'Book not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    502: {
+      description: 'Failed to download remote cover image',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -263,8 +268,15 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       const response = await searchCoverImages(q, { signal: c.req.raw.signal });
       return c.json(response, 200);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Image search failed';
-      return c.json({ error: message }, 502);
+      return c.json(
+        {
+          error: safeClientError(err, 'Image search failed', {
+            logContext: 'cover-image-search',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        502
+      );
     }
   });
 
@@ -562,8 +574,13 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       ext = downloaded.ext;
     } catch (err) {
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to download cover image' },
-        400
+        {
+          error: safeClientError(err, 'Failed to download cover image', {
+            logContext: 'book-cover-from-url',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        502
       );
     }
 

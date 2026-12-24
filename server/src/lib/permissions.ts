@@ -113,13 +113,18 @@ export function canAccessTrackedSeries(
 
 export function canAccessBook(
   auth: AuthContext,
-  book: { libraryId: string | null; explicit: boolean; missingAt?: string | null }
-): boolean {
-  if (book.missingAt && auth.role !== 'admin') {
-    return false;
+  book: {
+    libraryId: string | null;
+    explicit: boolean;
+    missingAt?: string | null;
+    trashedAt?: string | null;
   }
+): boolean {
   if (auth.role === 'admin') {
     return true;
+  }
+  if (book.missingAt || book.trashedAt) {
+    return false;
   }
   if (book.explicit && !auth.permissions.canAccessExplicit) {
     return false;

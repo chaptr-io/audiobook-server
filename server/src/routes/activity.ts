@@ -1,4 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { eq } from 'drizzle-orm';
+import { books } from '../db/schema';
+import { canAccessBook } from '../lib/permissions';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import {
   type ActivityCategory,
@@ -53,7 +56,7 @@ const ClientActivityBodySchema = z.object({
   kind: z.enum(['download', 'upload']),
   status: z.enum(['completed', 'failed', 'cancelled']),
   title: z.string().min(1).max(300),
-  bookId: z.string().nullable().optional(),
+  bookId: z.string().uuid().nullable().optional(),
   transferredBytes: z.number().nonnegative().optional(),
   totalBytes: z.number().nonnegative().optional(),
   bytesPerSec: z.number().nonnegative().optional(),
@@ -72,9 +75,9 @@ const PlaybackEventBodySchema = z.object({
     'sleep_timer_shake_reset',
     'sleep_timer_warning',
   ]),
-  bookId: z.string().min(1),
+  bookId: z.string().uuid(),
   bookTitle: z.string().min(1).max(300),
-  trackId: z.string().nullable().optional(),
+  trackId: z.string().uuid().nullable().optional(),
   positionSec: z.number().nonnegative().nullable().optional(),
   overallPositionSec: z.number().nonnegative().nullable().optional(),
   chapterTitle: z.string().max(300).nullable().optional(),
@@ -132,8 +135,8 @@ export function createActivityRoutes(deps: AppDependencies) {
       query: z.object({
         category: ActivityCategoryEnum.optional(),
         status: ActivityStatusEnum.optional(),
-        userId: z.string().optional(),
-        q: z.string().optional(),
+        userId: z.string().max(64).optional(),
+        q: z.string().max(200).optional(),
         limit: z.coerce.number().int().min(1).max(200).optional(),
         offset: z.coerce.number().int().min(0).optional(),
         includeMeta: z.enum(['true', 'false']).optional(),
@@ -223,6 +226,7 @@ export function createActivityRoutes(deps: AppDependencies) {
     middleware: [authMiddleware] as const,
     request: {
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: ClientActivityBodySchema,
@@ -235,8 +239,16 @@ export function createActivityRoutes(deps: AppDependencies) {
         description: 'Recorded',
         content: { 'application/json': { schema: z.object({ recorded: z.boolean() }) } },
       },
+      400: {
+        description: 'Invalid request body',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
       401: {
         description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Book not found',
         content: { 'application/json': { schema: ErrorSchema } },
       },
     },
@@ -245,6 +257,25 @@ export function createActivityRoutes(deps: AppDependencies) {
   router.openapi(clientEventRoute, (c) => {
     const body = c.req.valid('json');
     const auth = c.get('auth');
+    let targetLabel = body.title;
+    if (body.bookId) {
+      const book = deps.db
+        .select({
+          id: books.id,
+          title: books.title,
+          libraryId: books.libraryId,
+          explicit: books.explicit,
+          missingAt: books.missingAt,
+          trashedAt: books.trashedAt,
+        })
+        .from(books)
+        .where(eq(books.id, body.bookId))
+        .get();
+      if (!book || !canAccessBook(auth, book)) {
+        return c.json({ error: 'Book not found' }, 404);
+      }
+      targetLabel = book.title;
+    }
     const verb = body.kind === 'download' ? 'Download' : 'Upload';
     const statusLabel =
       body.status === 'completed'
@@ -252,7 +283,7 @@ export function createActivityRoutes(deps: AppDependencies) {
         : body.status === 'cancelled'
           ? 'cancelled'
           : 'failed';
-    const summary = `${verb} ${statusLabel}: ${body.title}`;
+    const summary = `${verb} ${statusLabel}: ${targetLabel}`;
 
     recordActivity(deps.db, {
       category: 'transfer',
@@ -263,7 +294,7 @@ export function createActivityRoutes(deps: AppDependencies) {
       actorUsername: auth.username,
       targetType: body.bookId ? 'book' : null,
       targetId: body.bookId ?? null,
-      targetLabel: body.title,
+      targetLabel,
       details: {
         kind: body.kind,
         transferredBytes: body.transferredBytes,
@@ -288,6 +319,7 @@ export function createActivityRoutes(deps: AppDependencies) {
     middleware: [authMiddleware] as const,
     request: {
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: PlaybackEventBodySchema,
@@ -300,8 +332,16 @@ export function createActivityRoutes(deps: AppDependencies) {
         description: 'Recorded',
         content: { 'application/json': { schema: z.object({ recorded: z.boolean() }) } },
       },
+      400: {
+        description: 'Invalid request body',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
       401: {
         description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Book not found',
         content: { 'application/json': { schema: ErrorSchema } },
       },
     },
@@ -310,10 +350,25 @@ export function createActivityRoutes(deps: AppDependencies) {
   router.openapi(playbackEventRoute, (c) => {
     const body = c.req.valid('json');
     const auth = c.get('auth');
+    const book = deps.db
+      .select({
+        id: books.id,
+        title: books.title,
+        libraryId: books.libraryId,
+        explicit: books.explicit,
+        missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
+      })
+      .from(books)
+      .where(eq(books.id, body.bookId))
+      .get();
+    if (!book || !canAccessBook(auth, book)) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
     const posStr = formatPlaybackTimestamp(
       body.overallPositionSec ?? body.positionSec ?? undefined
     );
-    const title = body.bookTitle;
+    const title = book.title;
 
     let summary: string;
     switch (body.event) {

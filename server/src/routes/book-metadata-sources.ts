@@ -50,7 +50,46 @@ const getMetadataSourcesRoute = createRoute({
   path: '/{id}/metadata-sources',
   tags: ['Books'],
   summary:
-    'Inspect live metadata across Database, metadata.json sidecar, and embedded audio file tags (admin only)',
+    'Inspect live metadata across Database, metadata.json sidecar, and embedded audio file tags (read-only, admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+    }),
+    query: z.object({
+      trackId: z.string().uuid().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Metadata snapshots from database, metadata.json, and audio file',
+      content: {
+        'application/json': {
+          schema: MetadataSourcesResponseSchema,
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const refreshMetadataSourcesRoute = createRoute({
+  method: 'post',
+  path: '/{id}/metadata-sources/refresh',
+  tags: ['Books'],
+  summary:
+    'Inspect live metadata sources and persist updated primary-track file snapshot & coverHash cache (admin only)',
   security: [{ BearerAuth: [] }],
   request: {
     params: z.object({
@@ -185,13 +224,10 @@ export function registerBookMetadataSourceRoutes(
   router.use('/:id/metadata-sources', requireAdmin);
   router.use('/:id/metadata-sources/*', requireAdmin);
 
-  router.openapi(getMetadataSourcesRoute, async (c) => {
-    const { id } = c.req.valid('param');
-    const { trackId } = c.req.valid('query');
-
+  const inspectSources = async (id: string, trackId: string | undefined, persistCache: boolean) => {
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
     if (!book) {
-      return c.json({ error: 'Book not found' }, 404);
+      return null;
     }
 
     const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db, book.id);
@@ -224,38 +260,59 @@ export function registerBookMetadataSourceRoutes(
       track: selectedTrack,
     });
 
-    // Transparently refresh cached primary-track file metadata snapshot & backfill missing coverHash
-    const isPrimaryTrack =
-      selectedTrack !== null &&
-      bookTracks[0] !== undefined &&
-      selectedTrack.id === bookTracks[0].id;
-    if (isPrimaryTrack && sources.file.exists && sources.file.metadata) {
-      const snapshot = buildCachedFileMetadataSnapshot({
-        track: selectedTrack,
-        metadata: sources.file.metadata,
-        cover: sources.file.cover,
-      });
-      const existingCached = parseCachedFileMetadataSnapshot(book.fileMetadataJson);
-      const snapshotChanged =
-        existingCached === null ||
-        JSON.stringify({ ...existingCached, checkedAt: '' }) !==
-          JSON.stringify({ ...snapshot, checkedAt: '' });
-      const nextCoverHash =
-        book.coverPath && !book.coverHash && sources.databaseCover?.sha256
-          ? toCoverHashToken(sources.databaseCover.sha256)
-          : null;
-      if (snapshotChanged || nextCoverHash !== null) {
-        const patch: Partial<typeof books.$inferInsert> = {
-          fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot),
-          updatedAt: new Date().toISOString(),
-        };
-        if (nextCoverHash !== null) {
-          patch.coverHash = nextCoverHash;
+    if (persistCache) {
+      const isPrimaryTrack =
+        selectedTrack !== null &&
+        bookTracks[0] !== undefined &&
+        selectedTrack.id === bookTracks[0].id;
+      if (isPrimaryTrack && sources.file.exists && sources.file.metadata) {
+        const snapshot = buildCachedFileMetadataSnapshot({
+          track: selectedTrack,
+          metadata: sources.file.metadata,
+          cover: sources.file.cover,
+        });
+        const existingCached = parseCachedFileMetadataSnapshot(book.fileMetadataJson);
+        const snapshotChanged =
+          existingCached === null ||
+          JSON.stringify({ ...existingCached, checkedAt: '' }) !==
+            JSON.stringify({ ...snapshot, checkedAt: '' });
+        const nextCoverHash =
+          book.coverPath && !book.coverHash && sources.databaseCover?.sha256
+            ? toCoverHashToken(sources.databaseCover.sha256)
+            : null;
+        if (snapshotChanged || nextCoverHash !== null) {
+          const patch: Partial<typeof books.$inferInsert> = {
+            fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot),
+            updatedAt: new Date().toISOString(),
+          };
+          if (nextCoverHash !== null) {
+            patch.coverHash = nextCoverHash;
+          }
+          deps.db.update(books).set(patch).where(eq(books.id, book.id)).run();
         }
-        deps.db.update(books).set(patch).where(eq(books.id, book.id)).run();
       }
     }
 
+    return sources;
+  };
+
+  router.openapi(getMetadataSourcesRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { trackId } = c.req.valid('query');
+    const sources = await inspectSources(id, trackId, false);
+    if (!sources) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+    return c.json(sources, 200);
+  });
+
+  router.openapi(refreshMetadataSourcesRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { trackId } = c.req.valid('query');
+    const sources = await inspectSources(id, trackId, true);
+    if (!sources) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
     return c.json(sources, 200);
   });
 

@@ -163,4 +163,150 @@ describe('GET /api/inbox/audible-search', () => {
     expect(body.confidences?.['hardcover:hc:42001']?.durationLabel).toBe('exact match');
     expect(requestedUrls.some((u) => u.includes('googleapis.com'))).toBe(false);
   });
+
+  it('passes narrator and region to Audible search and ranks matching narrator first', async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn = (async (input: string | URL | Request) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+
+      if (url.includes('api.audible.co.uk/1.0/catalog/products')) {
+        return new Response(
+          JSON.stringify({
+            products: [
+              {
+                asin: 'B07H7Q5D3M',
+                title: 'Skyward',
+                authors: [{ name: 'Brandon Sanderson' }],
+                narrators: [{ name: 'Suzy Jackson' }],
+                runtime_length_min: 928,
+              },
+              {
+                asin: 'B07HQ8D5F9',
+                title: 'Skyward',
+                authors: [{ name: 'Brandon Sanderson' }],
+                narrators: [{ name: 'Sophie Aldred' }],
+                runtime_length_min: 925,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+
+    const qs = new URLSearchParams({
+      title: 'Skyward',
+      author: 'Brandon Sanderson',
+      narrators: 'Sophie Aldred',
+      explicitNarrator: 'true',
+      region: 'uk',
+      provider: 'audible',
+    });
+
+    const res = await ctx.app.request(`/api/inbox/audible-search?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(res.status).toBe(200);
+
+    const body = (await res.json()) as {
+      items: Array<{ asin: string; region: string; narrators: string[] }>;
+    };
+
+    expect(body.items).toHaveLength(2);
+    expect(body.items[0]?.asin).toBe('B07HQ8D5F9');
+    expect(body.items[0]?.region).toBe('uk');
+    expect(body.items[0]?.narrators).toEqual(['Sophie Aldred']);
+    expect(
+      requestedUrls.some(
+        (u) =>
+          u.includes('api.audible.co.uk/1.0/catalog/products') &&
+          u.includes('narrator=Sophie+Aldred')
+      )
+    ).toBe(true);
+  });
+
+  it('in provider=auto tries sibling Audible UK before falling back to Hardcover when US narrator mismatches', async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn = (async (input: string | URL | Request) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+
+      if (url.includes('api.audible.com/1.0/catalog/products')) {
+        return new Response(
+          JSON.stringify({
+            products: [
+              {
+                asin: 'B09USDEFIANT',
+                title: 'Defiant',
+                authors: [{ name: 'Brandon Sanderson' }],
+                narrators: [{ name: 'Suzy Jackson' }],
+                runtime_length_min: 924,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('api.audible.co.uk/1.0/catalog/products')) {
+        return new Response(
+          JSON.stringify({
+            products: [
+              {
+                asin: 'B09UKDEFIANT',
+                title: 'Defiant',
+                authors: [{ name: 'Brandon Sanderson' }],
+                narrators: [{ name: 'Sophie Aldred' }],
+                runtime_length_min: 924,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('api.hardcover.app')) {
+        throw new Error('Should not fall back to Hardcover when Audible UK matches');
+      }
+
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+
+    const qs = new URLSearchParams({
+      title: 'Defiant',
+      author: 'Brandon Sanderson',
+      narrators: 'Sophie Aldred',
+      explicitNarrator: 'true',
+      durationSec: String(924 * 60),
+      region: 'us',
+      provider: 'auto',
+    });
+
+    const res = await ctx.app.request(`/api/inbox/audible-search?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(res.status).toBe(200);
+
+    const body = (await res.json()) as {
+      items: Array<{ asin: string; region: string; source: string; narrators: string[] }>;
+    };
+
+    expect(body.items[0]?.asin).toBe('B09UKDEFIANT');
+    expect(body.items[0]?.region).toBe('uk');
+    expect(body.items[0]?.narrators).toEqual(['Sophie Aldred']);
+    expect(requestedUrls.some((u) => u.includes('api.hardcover.app'))).toBe(false);
+  });
 });

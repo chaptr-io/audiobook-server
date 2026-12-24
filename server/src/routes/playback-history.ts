@@ -158,6 +158,7 @@ export function createPlaybackHistoryRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
       })
       .from(books)
       .where(eq(books.id, bookId))
@@ -193,6 +194,7 @@ export function createPlaybackHistoryRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
       })
       .from(books)
       .where(eq(books.id, bookId))
@@ -309,6 +311,7 @@ export function createPlaybackHistoryRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
       })
       .from(books)
       .where(eq(books.id, bookId))

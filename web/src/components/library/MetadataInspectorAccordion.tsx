@@ -117,7 +117,7 @@ export function MetadataInspectorAccordion({
       setLoading(true);
       setError(null);
       try {
-        const res = await api.getMetadataSources(bookId, trackId, controller.signal);
+        const res = await api.refreshMetadataSources(bookId, trackId, controller.signal);
         if (seq !== fetchSeqRef.current || controller.signal.aborted) return;
         setData(res);
       } catch (err) {

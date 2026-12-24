@@ -97,7 +97,7 @@ function makeStagedItem(
 }
 
 function makeBatchJob(
-  kind: 'import' | 'inbox_delete',
+  kind: 'import' | 'inbox_delete' | 'inbox_scan',
   jobId: string,
   status: BatchJob['status'],
   overrides: Partial<BatchJob> = {}
@@ -130,7 +130,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-describe('InboxPage import & delete lockdown', () => {
+describe('InboxPage import, delete, & scan lockdown', () => {
   let dom: DomTestEnvironment;
   const origFetch = globalThis.fetch;
 
@@ -199,9 +199,25 @@ describe('InboxPage import & delete lockdown', () => {
     await findByText('The Way of Kings');
     await findByText('Warbreaker');
 
-    // Open Configure panel before import starts — it should auto-close once import begins
+    // Open Configure panel and Warbreaker drawers before import starts — all should auto-close once import begins
     fireEvent.click(getByRole('button', { name: /Configure inbox/i }));
     await findByText('Inbox Configuration');
+    const preLockCardEl = container.querySelector('#inbox-item-item-3') as HTMLElement;
+    const preLockEditBtn = preLockCardEl.querySelector(
+      'button[aria-controls^="inbox-metadata-panel"]'
+    ) as HTMLButtonElement;
+    const preLockFilesBtn = preLockCardEl.querySelector(
+      'button[aria-controls^="inbox-files-panel"]'
+    ) as HTMLButtonElement;
+    const preLockLinksBtn = preLockCardEl.querySelector(
+      'button[aria-label="External links"]'
+    ) as HTMLButtonElement;
+    fireEvent.click(preLockEditBtn);
+    fireEvent.click(preLockFilesBtn);
+    fireEvent.click(preLockLinksBtn);
+    expect(preLockEditBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(preLockFilesBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(preLockLinksBtn.getAttribute('aria-expanded')).toBe('true');
 
     // Start an active import job
     const runningImport = makeBatchJob('import', 'import-lock-1', 'running');
@@ -279,19 +295,33 @@ describe('InboxPage import & delete lockdown', () => {
     expect(cardCheckbox.checked).toBe(true);
     expect(previewCalls).toBe(0);
 
-    // Read-only inspection remains usable: expanding Edit metadata shows disabled inputs,
-    // and expanding Files & paths still toggles open
-    const warbreakerEditBtn = cardEl.querySelector('button[aria-controls^="inbox-metadata-panel"]');
-    expect(warbreakerEditBtn).toBeTruthy();
-    fireEvent.click(warbreakerEditBtn!);
-    const titleInput = container.querySelector('#inbox-title-item-3') as HTMLInputElement;
-    expect(titleInput).toBeTruthy();
-    expect(titleInput.disabled).toBe(true);
+    // Dropdowns (Links, Edit metadata, Files & paths) auto-closed and are disabled while locked
+    const warbreakerLinksBtn = cardEl.querySelector(
+      'button[aria-label="External links"]'
+    ) as HTMLButtonElement;
+    expect(warbreakerLinksBtn).toBeTruthy();
+    expect(warbreakerLinksBtn.disabled).toBe(true);
+    expect(warbreakerLinksBtn.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(warbreakerLinksBtn);
+    expect(warbreakerLinksBtn.getAttribute('aria-expanded')).toBe('false');
 
-    const warbreakerFilesBtn = cardEl.querySelector('button[aria-controls^="inbox-files-panel"]');
+    const warbreakerEditBtn = cardEl.querySelector(
+      'button[aria-controls^="inbox-metadata-panel"]'
+    ) as HTMLButtonElement;
+    expect(warbreakerEditBtn).toBeTruthy();
+    expect(warbreakerEditBtn.disabled).toBe(true);
+    expect(warbreakerEditBtn.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(warbreakerEditBtn);
+    expect(container.querySelector('#inbox-title-item-3')).toBeNull();
+
+    const warbreakerFilesBtn = cardEl.querySelector(
+      'button[aria-controls^="inbox-files-panel"]'
+    ) as HTMLButtonElement;
     expect(warbreakerFilesBtn).toBeTruthy();
-    fireEvent.click(warbreakerFilesBtn!);
-    expect(warbreakerFilesBtn!.getAttribute('aria-expanded')).toBe('true');
+    expect(warbreakerFilesBtn.disabled).toBe(true);
+    expect(warbreakerFilesBtn.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(warbreakerFilesBtn);
+    expect(warbreakerFilesBtn.getAttribute('aria-expanded')).toBe('false');
 
     // Finish the import job (importing item-1 only so item-2 and item-3 remain)
     const completedImport = makeBatchJob('import', 'import-lock-1', 'completed', {
@@ -324,6 +354,10 @@ describe('InboxPage import & delete lockdown', () => {
       false
     );
     expect((getByLabelText('Select Warbreaker') as HTMLInputElement).disabled).toBe(false);
+    expect(warbreakerLinksBtn.disabled).toBe(false);
+    expect(warbreakerEditBtn.disabled).toBe(false);
+    expect(warbreakerFilesBtn.disabled).toBe(false);
+    fireEvent.click(warbreakerEditBtn);
     expect((container.querySelector('#inbox-title-item-3') as HTMLInputElement).disabled).toBe(
       false
     );
@@ -404,5 +438,153 @@ describe('InboxPage import & delete lockdown', () => {
       false
     );
     expect((getByLabelText('Select Mistborn') as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it('locks all mutating inbox controls during an active inbox_scan job (including streamed items) and unlocks when finished', async () => {
+    const streamedBook = makeStagedItem('item-scan-1', 'Elantris');
+    let previewCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.includes('/api/inbox/config')) return jsonResponse(INBOX_CONFIG);
+      if (url.includes('/api/inbox/history')) return jsonResponse({ items: [] });
+      if (url.includes('/api/inbox/scan/result')) {
+        return jsonResponse({
+          scannedAt: '2026-01-01T00:00:00.000Z',
+          inboxPath: '/inbox',
+          items: [streamedBook],
+        });
+      }
+      if (url.includes('/api/inbox/preview') && method === 'POST') {
+        previewCalls += 1;
+        return jsonResponse({ items: [streamedBook] });
+      }
+      return jsonResponse({});
+    }) as unknown as typeof fetch;
+
+    const noopUpload = () => {};
+
+    const { findByText, getByRole, getByLabelText, queryByText, container, rerender } = render(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[]} onStartUpload={noopUpload} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    await findByText('Elantris');
+
+    // Open Configure panel before scan starts — it should auto-close once scan begins
+    fireEvent.click(getByRole('button', { name: /Configure inbox/i }));
+    await findByText('Inbox Configuration');
+
+    // Start an active scan job that streams partial results
+    const runningScan = makeBatchJob('inbox_scan', 'scan-lock-1', 'running', {
+      totalBooks: 2,
+      completedBooks: 1,
+      succeededCount: 1,
+      stage: 'Matching on Audible',
+      currentBookTitle: 'Elantris',
+    });
+    rerender(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[runningScan]} onStartUpload={noopUpload} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    // Streamed item appears with unified lock banner showing scan stage & lock notice
+    await findByText('Elantris');
+    await findByText(/Scanning inbox…/i);
+    expect(queryByText(/Matching on Audible/i)).toBeTruthy();
+    expect(queryByText(/Controls are locked until this finishes\./i)).toBeTruthy();
+
+    // Configure panel closed automatically
+    expect(queryByText('Inbox Configuration')).toBeNull();
+
+    // Header buttons are all disabled
+    expect((getByRole('button', { name: /Configure inbox/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((getByRole('button', { name: /Upload books/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((getByRole('button', { name: /Scanning inbox/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((getByRole('button', { name: /Import Selected/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+
+    // Bulk toolbar and streamed card controls (including audio preview) are disabled
+    expect((getByRole('button', { name: /Deselect All/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    const cardCheckbox = getByLabelText('Select Elantris') as HTMLInputElement;
+    expect(cardCheckbox.disabled).toBe(true);
+    expect(
+      (getByRole('button', { name: /Play preview of Elantris/i }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(
+      (getByRole('button', { name: /Delete Elantris from inbox/i }) as HTMLButtonElement).disabled
+    ).toBe(true);
+
+    // Clicking the streamed card while scanning does not toggle selection or trigger preview
+    const cardEl = container.querySelector('#inbox-item-item-scan-1') as HTMLElement;
+    fireEvent.click(cardEl);
+    expect(cardCheckbox.checked).toBe(true);
+    expect(previewCalls).toBe(0);
+
+    // Card dropdowns (Links, Edit metadata, Files & paths) are disabled during scan
+    const scanLinksBtn = cardEl.querySelector(
+      'button[aria-label="External links"]'
+    ) as HTMLButtonElement;
+    const scanEditBtn = cardEl.querySelector(
+      'button[aria-controls^="inbox-metadata-panel"]'
+    ) as HTMLButtonElement;
+    const scanFilesBtn = cardEl.querySelector(
+      'button[aria-controls^="inbox-files-panel"]'
+    ) as HTMLButtonElement;
+    expect(scanLinksBtn.disabled).toBe(true);
+    expect(scanEditBtn.disabled).toBe(true);
+    expect(scanFilesBtn.disabled).toBe(true);
+
+    // Finish the scan job
+    const completedScan = makeBatchJob('inbox_scan', 'scan-lock-1', 'completed', {
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 1,
+    });
+    rerender(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[completedScan]} onStartUpload={noopUpload} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(queryByText(/Scanning inbox…/i)).toBeNull();
+    });
+
+    // Controls unlock once scan completes
+    expect((getByRole('button', { name: /Configure inbox/i }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+    expect((getByRole('button', { name: /Upload books/i }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+    expect((getByRole('button', { name: /Scan inbox/i }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+    expect((getByLabelText('Select Elantris') as HTMLInputElement).disabled).toBe(false);
+    expect(
+      (getByRole('button', { name: /Play preview of Elantris/i }) as HTMLButtonElement).disabled
+    ).toBe(false);
+    expect(scanLinksBtn.disabled).toBe(false);
+    expect(scanEditBtn.disabled).toBe(false);
+    expect(scanFilesBtn.disabled).toBe(false);
   });
 });

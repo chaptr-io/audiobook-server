@@ -13,7 +13,7 @@ import {
   type AudibleBookMatch,
   type AudibleSearchAttemptInfo,
   cleanString,
-  enrichAudibleCandidates,
+  enrichAudibleCandidate,
   fetchAudibleBookReviews,
   fetchAudibleCoverImage,
   fetchRemoteImage,
@@ -29,7 +29,11 @@ import {
   scoreAudibleCandidate,
   toConfidenceDTO,
 } from '../lib/audible-match';
-import { applyDramatizedSeriesRule } from '../lib/auto-match';
+import {
+  applyDramatizedSeriesRule,
+  resolveAudibleRegionSearchOrder,
+  searchAudibleAcrossRegions,
+} from '../lib/auto-match';
 import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
@@ -57,6 +61,7 @@ import {
   writeSidecarCover,
   writeSidecarMetadata,
 } from '../lib/sidecar';
+import { safeClientError } from '../lib/error-response';
 import { requireAdmin } from '../middleware/auth';
 import { recordBookDiff } from '../services/book-history';
 import { getUserHardcoverToken } from '../services/hardcover-sync';
@@ -105,6 +110,7 @@ const audibleSearchRoute = createRoute({
     query: z.object({
       title: z.string().trim().optional(),
       author: z.string().trim().optional(),
+      narrator: z.string().trim().optional(),
       asin: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
     }),
@@ -150,6 +156,7 @@ const bookAudibleSearchRoute = createRoute({
     query: z.object({
       title: z.string().trim().optional(),
       author: z.string().trim().optional(),
+      narrator: z.string().trim().optional(),
       asin: z.string().trim().optional(),
       isbn: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
@@ -185,6 +192,10 @@ const bookAudibleSearchRoute = createRoute({
     },
     404: {
       description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Upstream metadata provider failed',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -400,14 +411,18 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
   router.openapi(audibleSearchRoute, async (c) => {
     const query = c.req.valid('query');
-    if (!query.title && !query.author && !query.asin) {
-      return c.json({ error: 'Provide at least a title, author, or ASIN to search Audible' }, 400);
+    if (!query.title && !query.author && !query.narrator && !query.asin) {
+      return c.json(
+        { error: 'Provide at least a title, author, narrator, or ASIN to search Audible' },
+        400
+      );
     }
 
     const res = await searchAudibleBooksWithMeta(
       {
         title: query.title,
         author: query.author,
+        narrator: query.narrator,
         asin: query.asin,
         region: query.region,
       },
@@ -673,6 +688,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       authors: existingAuthors,
       narrator: book.narrator,
       narrators: existingNarrators,
+      language: book.language,
       series: book.series,
       seriesIndex: book.seriesIndex,
       seriesList: existingSeries,
@@ -684,6 +700,23 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       trackFilenames,
     };
 
+    const manualNarrators =
+      query.mode === 'manual' && query.narrator
+        ? query.narrator
+            .split(/[,;]+/)
+            .map((n) => n.trim())
+            .filter(Boolean)
+        : [];
+    const scoreInput: QuickMatchBookInput =
+      manualNarrators.length > 0
+        ? {
+            ...matchInput,
+            narrator: manualNarrators.join(', '),
+            narrators: manualNarrators,
+            explicitNarrator: true,
+          }
+        : matchInput;
+
     const suggestedQueries = buildSuggestedSearchQueries(matchInput);
     const fetchFn = deps.fetchFn ?? fetch;
 
@@ -692,7 +725,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     const scoreAndSort = (candidates: AudibleBookMatch[]) => {
       const scored = candidates.map((item) => ({
         item,
-        scored: scoreAudibleCandidate(matchInput, item),
+        scored: scoreAudibleCandidate(scoreInput, item),
       }));
       scored.sort((a, b) => {
         if (b.scored.confidencePercent !== a.scored.confidencePercent) {
@@ -865,8 +898,13 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         });
       } catch (err) {
         return c.json(
-          { error: err instanceof Error ? err.message : 'External metadata search failed' },
-          400
+          {
+            error: safeClientError(err, 'External metadata search failed', {
+              logContext: 'book-metadata-search',
+              nodeEnv: deps.config.NODE_ENV,
+            }),
+          },
+          502
         );
       }
       const ranked = scoreAndSort(rawItems);
@@ -894,11 +932,12 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         query.provider === 'auto' &&
         !query.title &&
         !query.author &&
+        !query.narrator &&
         !query.asin &&
         Boolean(query.isbn);
-      if (!query.title && !query.author && !query.asin && !hasIsbnOnlyAuto) {
+      if (!query.title && !query.author && !query.narrator && !query.asin && !hasIsbnOnlyAuto) {
         return c.json(
-          { error: 'Provide at least a title, author, or ASIN to search Audible' },
+          { error: 'Provide at least a title, author, narrator, or ASIN to search Audible' },
           400
         );
       }
@@ -924,17 +963,20 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           200
         );
       }
-      const res = await searchAudibleBooksWithMeta(
-        {
-          title: query.title,
-          author: query.author,
-          asin: query.asin,
-          region: query.region,
-          numResults: 10,
-        },
+      const res = await searchAudibleAcrossRegions({
+        title: query.title,
+        author: query.author,
+        narrator: query.narrator,
+        asin: query.asin,
+        primaryRegion: query.region,
+        language: book.language,
+        numResults: 10,
+        scoreBookInput: scoreInput,
+        confidentThreshold,
+        allowRegionFallback: query.provider === 'auto',
         fetchFn,
-        requestSignal
-      );
+        signal: requestSignal,
+      });
       const ranked = scoreAndSort(res.items);
       if (query.provider === 'auto' && !isConfidentTopMatch(ranked)) {
         const fallbackRes = await runAutoFallbackProviders(
@@ -967,92 +1009,138 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     }
 
     // Auto mode: smart book-aware search using DB metadata + filename/folder cues
+    const audibleRegions = resolveAudibleRegionSearchOrder(query.region, book.language);
+    const primaryLocalNarrator =
+      existingNarrators.map((n) => n.trim()).find(Boolean) ??
+      book.narrator
+        ?.split(/[,;]+/)
+        .map((n) => n.trim())
+        .find(Boolean);
+
     const directAsin = (query.asin?.trim() || book.asin?.trim() || '').toUpperCase();
     if (directAsin && /^[A-Z0-9]{10}$/.test(directAsin)) {
-      const asinRes = await searchAudibleBooksWithMeta(
-        { asin: directAsin, region: query.region },
-        fetchFn,
-        requestSignal
-      );
-      if (asinRes.items.length > 0) {
-        const ranked = scoreAndSort(asinRes.items);
-        return c.json(
-          {
-            items: ranked.items,
-            confidences: ranked.confidences,
-            suggestedQueries,
-            searchInfo: {
-              appliedTitle: directAsin,
-              appliedAuthor: '',
-              mode: 'asin' as const,
-              fallbackUsed: false,
-              note: null,
-              attempts: asinRes.info.attempts,
-            },
-          },
-          200
+      let asinAttempts = 0;
+      for (const targetRegion of audibleRegions) {
+        const asinRes = await searchAudibleBooksWithMeta(
+          { asin: directAsin, region: targetRegion },
+          fetchFn,
+          requestSignal
         );
+        asinAttempts += asinRes.info.attempts;
+        if (asinRes.items.length > 0) {
+          const ranked = scoreAndSort(asinRes.items);
+          return c.json(
+            {
+              items: ranked.items,
+              confidences: ranked.confidences,
+              suggestedQueries,
+              searchInfo: {
+                appliedTitle: directAsin,
+                appliedAuthor: '',
+                mode: 'asin' as const,
+                fallbackUsed: targetRegion !== query.region,
+                note:
+                  targetRegion !== query.region
+                    ? `Matched ASIN ${directAsin} on Audible (${targetRegion.toUpperCase()})`
+                    : null,
+                attempts: asinAttempts,
+              },
+            },
+            200
+          );
+        }
       }
     }
 
     const searchQueries = buildQuickMatchSearchQueries(matchInput);
     const MAX_AUTO_PASSES = 4;
     const plannedQueries = searchQueries.slice(0, MAX_AUTO_PASSES);
-    const pooledByAsin = new Map<string, AudibleBookMatch>();
-    const passByAsin = new Map<
+    const pooledByKey = new Map<string, AudibleBookMatch>();
+    const passByKey = new Map<
       string,
       { query: AudibleSearchQuery; info: AudibleSearchAttemptInfo }
     >();
     let totalAttempts = 0;
     let lastInfo: AudibleSearchAttemptInfo | null = null;
 
-    for (let passIdx = 0; passIdx < plannedQueries.length; passIdx++) {
-      const q = plannedQueries[passIdx]!;
-      const batchRes = await searchAudibleCatalog(
-        {
-          title: q.title,
-          author: q.author,
-          asin: q.asin,
-          region: query.region,
-          numResults: 10,
-          preferKeywords: q.preferKeywords,
-        },
-        fetchFn,
-        requestSignal
-      );
-      totalAttempts += batchRes.info.attempts;
-      lastInfo = batchRes.info;
-
-      for (const item of batchRes.items) {
-        const key = item.asin.toUpperCase();
-        if (!pooledByAsin.has(key)) {
-          pooledByAsin.set(key, item);
-          passByAsin.set(key, { query: q, info: batchRes.info });
-        }
-      }
-
-      // Stop early once we have a high-confidence match (unless a series+number query
-      // is still queued and the current top hit hasn't confirmed series/sequence yet)
+    const evaluatePooledBest = () => {
       let bestConfidence = 0;
       let bestConfirmsSeriesOrSeq = false;
-      for (const cand of pooledByAsin.values()) {
+      let bestClean = false;
+      for (const cand of pooledByKey.values()) {
         const scored = scoreAudibleCandidate(matchInput, cand);
         if (!scored.disqualified && scored.confidencePercent > bestConfidence) {
           bestConfidence = scored.confidencePercent;
           bestConfirmsSeriesOrSeq =
             scored.sequenceStatus === 'match' ||
             (scored.seriesScore !== null && scored.seriesScore >= 0.7);
+          const hasNarratorMismatch = scored.narratorScore !== null && scored.narratorScore < 0.5;
+          const hasDurationMismatch = scored.durationScore !== null && scored.durationScore < 0.65;
+          bestClean =
+            scored.confidencePercent >= 80 && !hasNarratorMismatch && !hasDurationMismatch;
         }
       }
-      const hasSeriesQueryRemaining = plannedQueries
-        .slice(passIdx + 1)
-        .some((nq) => nq.preferKeywords);
-      if (bestConfidence >= 80 && (bestConfirmsSeriesOrSeq || !hasSeriesQueryRemaining)) {
+      return { bestConfidence, bestConfirmsSeriesOrSeq, bestClean };
+    };
+
+    for (let regionIdx = 0; regionIdx < audibleRegions.length; regionIdx++) {
+      const targetRegion = audibleRegions[regionIdx]!;
+      const regionQueries = regionIdx === 0 ? plannedQueries : plannedQueries.slice(0, 2);
+      const fallbackNarrator = regionIdx > 0 ? primaryLocalNarrator : undefined;
+      let rateLimited = false;
+
+      for (let passIdx = 0; passIdx < regionQueries.length; passIdx++) {
+        const q = regionQueries[passIdx]!;
+        const batchRes = await searchAudibleCatalog(
+          {
+            title: q.title,
+            author: q.author,
+            narrator: passIdx === 0 ? fallbackNarrator : undefined,
+            asin: q.asin,
+            region: targetRegion,
+            numResults: 10,
+            preferKeywords: q.preferKeywords,
+          },
+          fetchFn,
+          requestSignal
+        );
+        totalAttempts += batchRes.info.attempts;
+        lastInfo = batchRes.info;
+        if (batchRes.info.rateLimited) {
+          rateLimited = true;
+          break;
+        }
+
+        for (const item of batchRes.items) {
+          const key = `${item.region}:${item.asin.toUpperCase()}`;
+          if (!pooledByKey.has(key)) {
+            pooledByKey.set(key, item);
+            passByKey.set(key, { query: q, info: batchRes.info });
+          }
+        }
+
+        // Stop early once we have a high-confidence match (unless a series+number query
+        // is still queued and the current top hit hasn't confirmed series/sequence yet)
+        const { bestConfidence, bestConfirmsSeriesOrSeq, bestClean } = evaluatePooledBest();
+        const hasSeriesQueryRemaining = regionQueries
+          .slice(passIdx + 1)
+          .some((nq) => nq.preferKeywords);
+        const satisfied =
+          regionIdx === 0
+            ? bestConfidence >= 80 && (bestConfirmsSeriesOrSeq || !hasSeriesQueryRemaining)
+            : bestClean;
+        if (satisfied) {
+          break;
+        }
+      }
+
+      const { bestClean } = evaluatePooledBest();
+      if (bestClean || rateLimited) {
         break;
       }
     }
 
-    const rawPooled = Array.from(pooledByAsin.values());
+    const rawPooled = Array.from(pooledByKey.values());
     if (rawPooled.length === 0) {
       if (query.provider === 'auto') {
         const fallbackTitle = query.title || suggestedQueries[0]?.title || book.title;
@@ -1098,7 +1186,9 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       .slice(0, 10)
       .map((x) => x.item);
 
-    const enriched = await enrichAudibleCandidates(preRanked, query.region, fetchFn, undefined, 10);
+    const enriched = await Promise.all(
+      preRanked.map((cand) => enrichAudibleCandidate(cand, cand.region, fetchFn, requestSignal))
+    );
     const ranked = scoreAndSort(enriched);
 
     if (query.provider === 'auto' && !isConfidentTopMatch(ranked)) {
@@ -1122,8 +1212,10 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       }
     }
 
-    const topAsin = ranked.items[0]?.asin.toUpperCase();
-    const winningPass = topAsin ? passByAsin.get(topAsin) : undefined;
+    const topItem = ranked.items[0];
+    const winningPass = topItem
+      ? passByKey.get(`${topItem.region}:${topItem.asin.toUpperCase()}`)
+      : undefined;
     const appliedTitle = winningPass?.info.appliedTitle ?? lastInfo?.appliedTitle ?? book.title;
     const appliedAuthor =
       winningPass?.info.appliedAuthor ?? lastInfo?.appliedAuthor ?? book.author ?? '';

@@ -86,6 +86,19 @@ export const browseApi = {
       options?.signal ? { signal: options.signal } : {}
     );
   },
+  refreshSeriesAudibleMissing: (
+    id: string,
+    options?: { region?: AudibleRegion; libraryId?: string; signal?: AbortSignal }
+  ) => {
+    const qs = new URLSearchParams();
+    if (options?.region) qs.set('region', options.region);
+    if (options?.libraryId) qs.set('libraryId', options.libraryId);
+    const q = qs.toString();
+    return apiRequest<SeriesAudibleMissingResponse>(
+      `/api/series/${id}/audible-missing/refresh${q ? `?${q}` : ''}`,
+      { method: 'POST', ...(options?.signal ? { signal: options.signal } : {}) }
+    );
+  },
   startCheckSeriesAudible: (options?: {
     region?: AudibleRegion;
     libraryId?: string;
@@ -153,6 +166,19 @@ export const browseApi = {
     return apiRequest<AuthorAudibleMissingResponse>(
       `/api/authors/${id}/audible-missing${q ? `?${q}` : ''}`,
       options?.signal ? { signal: options.signal } : {}
+    );
+  },
+  refreshAuthorAudibleMissing: (
+    id: string,
+    options?: { region?: AudibleRegion; libraryId?: string; signal?: AbortSignal }
+  ) => {
+    const qs = new URLSearchParams();
+    if (options?.region) qs.set('region', options.region);
+    if (options?.libraryId) qs.set('libraryId', options.libraryId);
+    const q = qs.toString();
+    return apiRequest<AuthorAudibleMissingResponse>(
+      `/api/authors/${id}/audible-missing/refresh${q ? `?${q}` : ''}`,
+      { method: 'POST', ...(options?.signal ? { signal: options.signal } : {}) }
     );
   },
   startCheckAuthorsAudible: (options?: {

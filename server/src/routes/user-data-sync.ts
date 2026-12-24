@@ -1,4 +1,5 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { safeClientError } from '../lib/error-response';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { recordActivity } from '../services/activity-log';
 import {
@@ -81,20 +82,26 @@ const RunAutoSyncBodySchema = z.object({
   categories: z.array(UserDataSyncCategorySchema).min(1).optional(),
 });
 
-function parseCategoriesParam(raw: string | undefined): UserDataSyncCategory[] | undefined {
-  if (!raw?.trim()) return undefined;
+function parseCategoriesParam(raw: string | undefined): {
+  categories: UserDataSyncCategory[] | undefined;
+  invalid: string[];
+} {
+  if (!raw?.trim()) return { categories: undefined, invalid: [] };
   const parts = raw
     .split(',')
     .map((p) => p.trim())
     .filter(Boolean);
   const valid: UserDataSyncCategory[] = [];
+  const invalid: string[] = [];
   for (const part of parts) {
     const parsed = UserDataSyncCategorySchema.safeParse(part);
-    if (parsed.success && !valid.includes(parsed.data)) {
-      valid.push(parsed.data);
+    if (parsed.success) {
+      if (!valid.includes(parsed.data)) valid.push(parsed.data);
+    } else {
+      invalid.push(part);
     }
   }
-  return valid.length > 0 ? valid : undefined;
+  return { categories: valid.length > 0 ? valid : undefined, invalid };
 }
 
 const exportRoute = createRoute({
@@ -108,6 +115,10 @@ const exportRoute = createRoute({
   },
   responses: {
     200: { description: 'Portable user data export snapshot (JSON)' },
+    400: {
+      description: 'Invalid categories parameter',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: {
       description: 'Unauthorized',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -231,6 +242,10 @@ const updateAutoSyncRoute = createRoute({
       description: 'No saved connection found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    500: {
+      description: 'Failed to update auto-sync settings',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -248,6 +263,10 @@ const runAutoSyncRoute = createRoute({
   },
   responses: {
     200: { description: 'Sync or dry-run preview result with updated settings' },
+    400: {
+      description: 'Invalid request body',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: {
       description: 'Remote session expired or revoked',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -278,6 +297,78 @@ const disconnectAutoSyncRoute = createRoute({
   },
 });
 
+const getSyncBookCoverAssetRoute = createRoute({
+  method: 'get',
+  path: '/assets/book-cover/{bookId}',
+  tags: ['User Data Sync'],
+  summary: 'Download raw book cover asset bytes for server-to-server sync',
+  security: [{ BearerAuth: [] }],
+  request: { params: z.object({ bookId: z.string().min(1).max(128) }) },
+  responses: {
+    200: { description: 'Raw image bytes' },
+    404: {
+      description: 'Book cover not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const uploadSyncBookCoverAssetRoute = createRoute({
+  method: 'post',
+  path: '/assets/book-cover/{bookId}',
+  tags: ['User Data Sync'],
+  summary: 'Upload raw book cover asset bytes for server-to-server sync',
+  security: [{ BearerAuth: [] }],
+  request: { params: z.object({ bookId: z.string().min(1).max(128) }) },
+  responses: {
+    200: { description: 'Book cover asset saved' },
+    400: {
+      description: 'Invalid image payload',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const getSyncAuthorImageAssetRoute = createRoute({
+  method: 'get',
+  path: '/assets/author-image/{authorId}',
+  tags: ['User Data Sync'],
+  summary: 'Download raw author portrait asset bytes for server-to-server sync',
+  security: [{ BearerAuth: [] }],
+  request: { params: z.object({ authorId: z.string().min(1).max(128) }) },
+  responses: {
+    200: { description: 'Raw image bytes' },
+    404: {
+      description: 'Author image not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const uploadSyncAuthorImageAssetRoute = createRoute({
+  method: 'post',
+  path: '/assets/author-image/{authorId}',
+  tags: ['User Data Sync'],
+  summary: 'Upload raw author portrait asset bytes for server-to-server sync',
+  security: [{ BearerAuth: [] }],
+  request: { params: z.object({ authorId: z.string().min(1).max(128) }) },
+  responses: {
+    200: { description: 'Author image asset saved' },
+    400: {
+      description: 'Invalid image payload',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 export function createUserDataSyncRoutes(deps: AppDependencies) {
   const router = new OpenAPIHono<HonoEnv>();
   const requireAuth = createAuthMiddleware(deps);
@@ -293,7 +384,10 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
   router.openapi(exportRoute, async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
-    const categories = parseCategoriesParam(query.categories);
+    const { categories, invalid } = parseCategoriesParam(query.categories);
+    if (invalid.length > 0) {
+      return c.json({ error: `Unknown export categories: ${invalid.join(', ')}` }, 400);
+    }
     const snapshot = await exportUserData(deps, auth.userId, { categories });
 
     if (query.download) {
@@ -499,7 +593,15 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         const status = err.status === 401 ? 401 : err.status === 400 ? 400 : 502;
         return c.json({ error: err.message }, status);
       }
-      return c.json({ error: err instanceof Error ? err.message : 'Remote sync failed' }, 502);
+      return c.json(
+        {
+          error: safeClientError(err, 'Remote sync failed', {
+            logContext: 'user-data-remote-sync',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        502
+      );
     } finally {
       if (refreshToken) {
         try {
@@ -539,7 +641,15 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         const status = err.status === 400 ? 400 : err.status === 401 ? 401 : 502;
         return c.json({ error: err.message }, status);
       }
-      return c.json({ error: err instanceof Error ? err.message : 'Failed to connect' }, 502);
+      return c.json(
+        {
+          error: safeClientError(err, 'Failed to connect', {
+            logContext: 'user-data-auto-sync-connect',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        502
+      );
     }
   });
 
@@ -554,8 +664,13 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         return c.json({ error: err.message }, 404);
       }
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to update auto-sync settings' },
-        404
+        {
+          error: safeClientError(err, 'Failed to update auto-sync settings', {
+            logContext: 'user-data-auto-sync-update',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        500
       );
     }
   });
@@ -563,12 +678,19 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
   router.openapi(runAutoSyncRoute, async (c) => {
     const auth = c.get('auth');
     let parsedBody: z.infer<typeof RunAutoSyncBodySchema> = { dryRun: false };
-    try {
-      const raw = await c.req.json();
-      const parsed = RunAutoSyncBodySchema.safeParse(raw);
-      if (parsed.success) parsedBody = parsed.data;
-    } catch {
-      // Optional empty body
+    const rawText = await c.req.text();
+    if (rawText.trim().length > 0) {
+      let rawJson: unknown;
+      try {
+        rawJson = JSON.parse(rawText);
+      } catch {
+        return c.json({ error: 'Invalid JSON request body' }, 400);
+      }
+      const parsed = RunAutoSyncBodySchema.safeParse(rawJson);
+      if (!parsed.success) {
+        return c.json({ error: 'Invalid auto-sync run parameters' }, 400);
+      }
+      parsedBody = parsed.data;
     }
 
     try {
@@ -596,7 +718,15 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
                   : 502;
         return c.json({ error: err.message }, status);
       }
-      return c.json({ error: err instanceof Error ? err.message : 'Sync failed' }, 502);
+      return c.json(
+        {
+          error: safeClientError(err, 'Sync failed', {
+            logContext: 'user-data-auto-sync-run',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        502
+      );
     }
   });
 
@@ -607,8 +737,8 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
   });
 
   // Binary asset sync routes (book covers & author portraits)
-  router.get('/assets/book-cover/:bookId', (c) => {
-    const bookId = c.req.param('bookId');
+  router.openapi(getSyncBookCoverAssetRoute, (c) => {
+    const { bookId } = c.req.valid('param');
     const asset = readSyncBookCoverBytes(deps, bookId);
     if (!asset) {
       return c.json({ error: 'Book cover not found' }, 404);
@@ -624,8 +754,8 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     });
   });
 
-  router.post('/assets/book-cover/:bookId', async (c) => {
-    const bookId = c.req.param('bookId');
+  router.openapi(uploadSyncBookCoverAssetRoute, async (c) => {
+    const { bookId } = c.req.valid('param');
     const rawMtime = c.req.header('x-asset-mtime-ms') ?? c.req.query('mtimeMs');
     const mtimeMs = rawMtime ? Number(rawMtime) : null;
     const mime = c.req.header('content-type') ?? null;
@@ -643,8 +773,8 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     return c.json({ ok: true, ...written }, 200);
   });
 
-  router.get('/assets/author-image/:authorId', (c) => {
-    const authorId = c.req.param('authorId');
+  router.openapi(getSyncAuthorImageAssetRoute, (c) => {
+    const { authorId } = c.req.valid('param');
     const asset = readSyncAuthorImageBytes(deps, authorId);
     if (!asset) {
       return c.json({ error: 'Author image not found' }, 404);
@@ -660,8 +790,8 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     });
   });
 
-  router.post('/assets/author-image/:authorId', async (c) => {
-    const authorId = c.req.param('authorId');
+  router.openapi(uploadSyncAuthorImageAssetRoute, async (c) => {
+    const { authorId } = c.req.valid('param');
     const rawMtime = c.req.header('x-asset-mtime-ms') ?? c.req.query('mtimeMs');
     const mtimeMs = rawMtime ? Number(rawMtime) : null;
     const buf = new Uint8Array(await c.req.arrayBuffer());

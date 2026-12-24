@@ -13,38 +13,23 @@ export function createBrowseRoutes(deps: AppDependencies) {
   const router = new OpenAPIHono<HonoEnv>();
   const requireAuth = createAuthMiddleware(deps);
 
-  // Scope auth strictly to browse paths so sibling /api/openapi.json & /api/docs remain public
+  // Scope auth strictly to browse prefixes so sibling /api/openapi.json & /api/docs remain public,
+  // while automatically protecting any future sub-routes added under browse/*.
   for (const p of [
     '/series',
-    '/series/discover',
-    '/series/track',
-    '/series/batch/check-audible',
-    '/series/:id',
-    '/series/:id/audible-missing',
+    '/series/*',
     '/authors',
-    '/authors/audnexus/search',
-    '/authors/batch/match',
-    '/authors/batch/check-audible',
-    '/authors/merge',
-    '/authors/merge/batch',
-    '/authors/normalize-roles',
-    '/authors/:id',
-    '/authors/:id/audible-missing',
-    '/authors/:id/image',
-    '/authors/:id/audnexus/apply',
+    '/authors/*',
     '/narrators',
-    '/narrators/merge',
-    '/narrators/merge/batch',
-    '/narrators/:id',
-    '/missing-books/unmonitored',
-    '/missing-books/unmonitored/:key',
-    '/missing-books/audible/:asin',
-    '/missing-books/gap/:seriesId/:sequence',
-    '/missing-series/detail',
+    '/narrators/*',
+    '/missing-books',
+    '/missing-books/*',
+    '/missing-series',
+    '/missing-series/*',
     '/tracked-books',
-    '/tracked-books/discover',
-    '/tracked-books/:id',
-    '/releases/window',
+    '/tracked-books/*',
+    '/releases',
+    '/releases/*',
   ]) {
     router.use(p, requireAuth);
   }
@@ -76,9 +61,11 @@ export function createBrowseRoutes(deps: AppDependencies) {
   router.use('/series/discover', requireAdmin);
   router.use('/series/track', requireAdmin);
   router.use('/series/batch/check-audible', requireAdmin);
+  router.use('/series/:id/audible-missing/refresh', requireAdmin);
   router.use('/authors/audnexus/search', requireAdmin);
   router.use('/authors/batch/match', requireAdmin);
   router.use('/authors/batch/check-audible', requireAdmin);
+  router.use('/authors/:id/audible-missing/refresh', requireAdmin);
   router.use('/authors/merge', requireAdmin);
   router.use('/authors/merge/batch', requireAdmin);
   router.use('/authors/normalize-roles', requireAdmin);

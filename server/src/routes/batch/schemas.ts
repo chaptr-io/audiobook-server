@@ -60,7 +60,7 @@ export const BatchDeleteBodySchema = z
   .object({
     bookIds: BatchBookIdsSchema,
     deleteFiles: z.boolean().optional().default(false),
-    mode: z.enum(['recycle_bin', 'permanent', 'db_only']).optional(),
+    mode: z.enum(['recycle_bin', 'permanent', 'delete_files', 'db_only']).optional(),
   })
   .openapi('BatchDeleteRequest');
 
@@ -278,7 +278,7 @@ export const batchDeleteRoute = createRoute({
 export const batchDeleteStartRoute = createRoute({
   method: 'post',
   path: '/delete/start',
-  tags: ['Batch'],
+  tags: ['Batch Operations'],
   summary: 'Start an asynchronous batch delete/trash job (admin only)',
   security: [{ BearerAuth: [] }],
   request: {
@@ -287,7 +287,7 @@ export const batchDeleteStartRoute = createRoute({
         'application/json': {
           schema: z.object({
             bookIds: z.array(z.string().uuid()).min(1).max(2000),
-            mode: z.enum(['recycle_bin', 'db_only', 'delete_files']).optional(),
+            mode: z.enum(['recycle_bin', 'db_only', 'delete_files', 'permanent']).optional(),
             deleteFiles: z.boolean().optional(),
           }),
         },
@@ -545,12 +545,103 @@ export const batchRefreshRatingsRoute = createRoute({
   },
 });
 
+export const BatchConvertInfoBodySchema = z.object({
+  bookIds: z.array(z.string().uuid()).min(1).max(500),
+});
+
+export const batchConvertInfoRoute = createRoute({
+  method: 'post',
+  path: '/convert-info',
+  tags: ['Batch Operations'],
+  summary: 'Inspect conversion source info for a batch of books (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BatchConvertInfoBodySchema } },
+    },
+  },
+  responses: {
+    200: { description: 'Conversion source info per book' },
+    400: {
+      description: 'Invalid request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const ConvertBitrateSchema = z.enum(['auto', '32k', '48k', '64k', '96k', '128k']);
+
+export const BatchConvertBodySchema = z.object({
+  bookIds: z.array(z.string().uuid()).min(1).max(500),
+  format: z.enum(['m4b', 'opus']),
+  bitrate: ConvertBitrateSchema.optional(),
+  mono: z.boolean().optional(),
+  sourceVersionId: z.string().uuid().optional(),
+  originalHandling: z.enum(['keep', 'recycle']).optional().default('keep'),
+  perBookOptions: z
+    .record(
+      z.string(),
+      z.object({
+        bitrate: ConvertBitrateSchema.optional(),
+        mono: z.boolean().optional(),
+      })
+    )
+    .optional(),
+});
+
+export const batchConvertRoute = createRoute({
+  method: 'post',
+  path: '/convert',
+  tags: ['Batch Operations'],
+  summary: 'Queue background audio conversion for a batch of books (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BatchConvertBodySchema } },
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch conversion job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'Invalid request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Conflicting job running',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 export const listBatchJobsRoute = createRoute({
   method: 'get',
   path: '/jobs',
   tags: ['Batch Operations'],
   summary: 'List active and recent batch jobs',
   security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      limit: z.coerce.number().int().min(1).max(100).optional(),
+      offset: z.coerce.number().int().min(0).optional(),
+      status: z.string().max(40).optional(),
+      kind: z.string().max(60).optional(),
+    }),
+  },
   responses: {
     200: {
       description: 'Batch jobs list',
@@ -559,6 +650,7 @@ export const listBatchJobsRoute = createRoute({
           schema: z.object({
             items: z.array(BatchJobSchema),
             dismissedJobIds: z.array(z.string()),
+            total: z.number().int().optional(),
           }),
         },
       },

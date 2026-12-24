@@ -957,6 +957,7 @@ export interface AudibleCatalogSearchResult {
 interface CatalogSearchPlanStep {
   title: string;
   author: string;
+  narrator?: string;
   useKeywords: boolean;
   reason: Exclude<AudibleSearchReason, 'asin'>;
 }
@@ -966,10 +967,16 @@ const MAX_CATALOG_FALLBACK_STEPS = 5;
 function buildCatalogFallbackSteps(
   rawTitle: string,
   rawAuthor: string,
-  preferKeywords = false
+  preferKeywords = false,
+  rawNarrator = ''
 ): CatalogSearchPlanStep[] {
   const trimmedTitle = rawTitle.trim();
   const trimmedAuthor = rawAuthor.trim();
+  const cleanedNarrator =
+    rawNarrator
+      .split(/[,;]+/)
+      .map((n) => n.trim())
+      .find(Boolean) ?? '';
 
   const cleanedTitle = cleanQueryTitle(trimmedTitle) || trimmedTitle;
   const cleanedAuthor = cleanQueryAuthor(trimmedAuthor) ?? '';
@@ -984,15 +991,36 @@ function buildCatalogFallbackSteps(
   const pushStep = (step: CatalogSearchPlanStep) => {
     const t = step.title.trim();
     const a = step.author.trim();
-    if (!t && !a) return;
+    const n = (step.narrator ?? '').trim();
+    if (!t && !a && !n) return;
     const mode = step.useKeywords ? 'kw' : 'strict';
     const key = step.useKeywords
-      ? `${mode}::${[t, a].filter(Boolean).join(' ').toLowerCase()}`
-      : `${mode}::${t.toLowerCase()}::${a.toLowerCase()}`;
+      ? `${mode}::${[t, a, n].filter(Boolean).join(' ').toLowerCase()}`
+      : `${mode}::${t.toLowerCase()}::${a.toLowerCase()}::${n.toLowerCase()}`;
     if (seen.has(key)) return;
     seen.add(key);
-    steps.push({ ...step, title: t, author: a });
+    steps.push({ ...step, title: t, author: a, ...(n ? { narrator: n } : {}) });
   };
+
+  // 0. Narrator-scoped search when caller explicitly provides a narrator
+  if (cleanedNarrator) {
+    if (!preferKeywords) {
+      pushStep({
+        title: cleanedTitle,
+        author: cleanedAuthor,
+        narrator: cleanedNarrator,
+        useKeywords: false,
+        reason: titleNormalized || authorNormalized ? 'normalized' : 'direct',
+      });
+    }
+    pushStep({
+      title: cleanedTitle,
+      author: cleanedAuthor,
+      narrator: cleanedNarrator,
+      useKeywords: true,
+      reason: 'keywords',
+    });
+  }
 
   // 1. Primary strict search (skipped when caller explicitly prefers Audible keywords, e.g. synthetic "<Series> Book <N>")
   if (!preferKeywords) {
@@ -1091,7 +1119,8 @@ function buildCatalogFallbackSteps(
     });
   }
 
-  return steps.slice(0, MAX_CATALOG_FALLBACK_STEPS);
+  const maxSteps = cleanedNarrator ? MAX_CATALOG_FALLBACK_STEPS + 2 : MAX_CATALOG_FALLBACK_STEPS;
+  return steps.slice(0, maxSteps);
 }
 
 function formatSearchAttemptNote(
@@ -1184,6 +1213,7 @@ export async function searchAudibleCatalog(
   params: {
     title?: string;
     author?: string;
+    narrator?: string;
     asin?: string;
     region?: AudibleRegion;
     numResults?: number;
@@ -1203,6 +1233,7 @@ export async function searchAudibleCatalog(
   const limit = Math.max(1, Math.min(20, Math.trunc(params.numResults ?? 10)));
   const rawTitle = params.title?.trim() ?? '';
   const rawAuthor = params.author?.trim() ?? '';
+  const rawNarrator = params.narrator?.trim() ?? '';
   const cleanedAsin = params.asin?.trim().toUpperCase();
   const embeddedTitleAsin = !cleanedAsin ? extractEmbeddedAsin(rawTitle) : null;
   const directAsin =
@@ -1236,7 +1267,7 @@ export async function searchAudibleCatalog(
     }
   }
 
-  if (!rawTitle && !rawAuthor) {
+  if (!rawTitle && !rawAuthor && !rawNarrator) {
     return {
       items: [],
       info: {
@@ -1262,15 +1293,21 @@ export async function searchAudibleCatalog(
       image_sizes: '500,1024,2400',
     });
     if (step.useKeywords) {
-      qs.set('keywords', [step.title, step.author].filter(Boolean).join(' '));
+      qs.set('keywords', [step.title, step.author, step.narrator].filter(Boolean).join(' '));
     } else {
       if (step.title) qs.set('title', step.title);
       if (step.author) qs.set('author', step.author);
+      if (step.narrator) qs.set('narrator', step.narrator);
     }
     return `https://api.audible.${tld}/1.0/catalog/products?${qs.toString()}`;
   };
 
-  const steps = buildCatalogFallbackSteps(rawTitle, rawAuthor, Boolean(params.preferKeywords));
+  const steps = buildCatalogFallbackSteps(
+    rawTitle,
+    rawAuthor,
+    Boolean(params.preferKeywords),
+    rawNarrator
+  );
   const maxRateLimitRetries = Math.max(0, Math.trunc(params.maxRateLimitRetries ?? 0));
   const rateLimitGate = params.rateLimitGate;
   const onRateLimitWait = params.onRateLimitWait;
@@ -1402,6 +1439,7 @@ export async function searchAudibleBooksWithMeta(
   params: {
     title?: string;
     author?: string;
+    narrator?: string;
     asin?: string;
     region?: AudibleRegion;
     numResults?: number;

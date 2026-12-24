@@ -64,6 +64,7 @@ export const inboxApi = {
     isbn?: string;
     durationSec?: number;
     narrators?: string[];
+    explicitNarrator?: boolean;
     relativePath?: string;
     region?: AudibleRegion;
     provider?: QuickMatchProvider;
@@ -78,6 +79,9 @@ export const inboxApi = {
     }
     if (params.narrators && params.narrators.length > 0) {
       qs.set('narrators', params.narrators.join(', '));
+    }
+    if (params.explicitNarrator) {
+      qs.set('explicitNarrator', 'true');
     }
     if (params.relativePath?.trim()) qs.set('relativePath', params.relativePath.trim());
     if (params.region) qs.set('region', params.region);

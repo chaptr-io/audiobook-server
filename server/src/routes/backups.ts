@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { BodyTooLargeError } from '../lib/read-body';
+import { safeClientError } from '../lib/error-response';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import {
   BackupAlreadyRunningError,
@@ -273,7 +274,15 @@ export function createBackupRoutes(deps: AppDependencies) {
       if (err instanceof BackupAlreadyRunningError) {
         return c.json({ error: err.message }, 409);
       }
-      return c.json({ error: err instanceof Error ? err.message : 'Failed to create backup' }, 500);
+      return c.json(
+        {
+          error: safeClientError(err, 'Failed to create backup', {
+            logContext: 'backups-create',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        500
+      );
     }
   });
 
@@ -411,7 +420,12 @@ export function createBackupRoutes(deps: AppDependencies) {
         return c.json({ error: err.message }, 409 as never);
       }
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to restore backup' },
+        {
+          error: safeClientError(err, 'Failed to restore backup', {
+            logContext: 'backups-restore',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
         400
       );
     }
@@ -425,6 +439,8 @@ export function createBackupRoutes(deps: AppDependencies) {
     responses: {
       200: { description: 'Uploaded backup validated, staged, and server restarting' },
       400: { description: 'Invalid or corrupt backup upload' },
+      409: { description: 'A backup or restore is already running' },
+      413: { description: 'Backup upload too large' },
     },
   });
 
@@ -456,10 +472,15 @@ export function createBackupRoutes(deps: AppDependencies) {
       return c.json(result, 200);
     } catch (err) {
       if (err instanceof BackupAlreadyRunningError) {
-        return c.json({ error: err.message }, 409 as never);
+        return c.json({ error: err.message }, 409);
       }
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to restore uploaded backup' },
+        {
+          error: safeClientError(err, 'Failed to restore uploaded backup', {
+            logContext: 'backups-restore-upload',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
         400
       );
     } finally {
@@ -520,7 +541,12 @@ export function createBackupRoutes(deps: AppDependencies) {
         return c.json({ error: err.message }, 409);
       }
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to start backup restore' },
+        {
+          error: safeClientError(err, 'Failed to start backup restore', {
+            logContext: 'backups-restore-start',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
         400
       );
     }
@@ -535,6 +561,7 @@ export function createBackupRoutes(deps: AppDependencies) {
       202: { description: 'Uploaded backup received and async restore job started' },
       400: { description: 'Invalid or corrupt backup upload' },
       409: { description: 'A backup or restore is already running' },
+      413: { description: 'Backup upload too large' },
     },
   });
 
@@ -572,7 +599,12 @@ export function createBackupRoutes(deps: AppDependencies) {
         return c.json({ error: err.message }, 409);
       }
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to start uploaded backup restore' },
+        {
+          error: safeClientError(err, 'Failed to start uploaded backup restore', {
+            logContext: 'backups-restore-upload-start',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
         400
       );
     }

@@ -655,6 +655,7 @@ export function registerTrackedBookBrowseRoutes(
     deps.db.insert(trackedBooks).values(newRow).run();
     deps.events.emitLibraryUpdated('entity_updated');
 
+    c.header('Location', `/api/tracked-books/${newRow.id}`);
     return c.json(
       {
         book: serializeTrackedBook(newRow, seriesIdByLower, todayIso),

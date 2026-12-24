@@ -48,7 +48,7 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     }
 
     const selectedSet = new Set(uniqueIds);
-    const shouldDeleteFiles = effectiveMode === 'permanent';
+    const shouldDeleteFiles = effectiveMode === 'permanent' || effectiveMode === 'delete_files';
 
     const targetBooks = deps.db.select().from(books).where(inArray(books.id, uniqueIds)).all();
 
@@ -206,7 +206,8 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
   router.openapi(batchDeleteStartRoute, (c) => {
     const body = c.req.valid('json');
     const auth = c.get('auth');
-    const mode = body.mode ?? (body.deleteFiles ? 'delete_files' : 'recycle_bin');
+    const rawMode = body.mode ?? (body.deleteFiles ? 'delete_files' : 'recycle_bin');
+    const mode = rawMode === 'permanent' ? 'delete_files' : rawMode;
     const job = deps.batchJobs.startBatchDeleteJob(body.bookIds, {
       mode,
       actorUserId: auth?.userId ?? null,

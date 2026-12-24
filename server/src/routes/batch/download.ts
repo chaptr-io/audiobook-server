@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
-import { type OpenAPIHono, z } from '@hono/zod-openapi';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { books, bookVersions, tracks } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
@@ -14,10 +14,35 @@ import {
 import { loadLibraryFolderRootMap, resolveTrackRootDirFromMap } from '../../services/libraries';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { BatchBookIdsSchema } from './schemas';
+import { ErrorSchema } from '../schemas';
+
+const batchDownloadRoute = createRoute({
+  method: 'post',
+  path: '/download',
+  tags: ['Batch Operations'],
+  summary: 'Stream a ZIP archive containing multiple audiobooks (JSON or form POST)',
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: { description: 'Streaming ZIP archive' },
+    400: {
+      description: 'Invalid request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Download permission required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'No downloadable books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
 
 export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   // 8. Batch Download ZIP (Any authenticated user with download permission; supports JSON or native form POST)
-  router.post('/download', async (c) => {
+  router.openapi(batchDownloadRoute, async (c) => {
     const auth = c.get('auth');
     if (!canUserDownload(auth)) {
       return c.json({ error: 'Download permission required' }, 403);

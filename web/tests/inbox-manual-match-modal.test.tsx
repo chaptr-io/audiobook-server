@@ -49,7 +49,9 @@ describe('InboxManualMatchModal', () => {
   it('submits search edits, displays error and candidate results, previews covers, and applies a match', () => {
     let title = 'The Final Empire';
     let author = 'Brandon Sanderson';
+    let narrator = 'Michael Kramer';
     let asin = '';
+    let region: 'us' | 'uk' = 'us';
     let searchCount = 0;
     let applied: AudibleBookMatch | null = null;
     let previewedCover: { src: string; title: string; subtitle?: string | null } | null = null;
@@ -58,18 +60,26 @@ describe('InboxManualMatchModal', () => {
       <InboxManualMatchModal
         matchingItem={STAGED_ITEM}
         matchProvider="auto"
+        matchRegion={region}
         matchQueryTitle={title}
         matchQueryAuthor={author}
+        matchQueryNarrator={narrator}
         matchQueryAsin={asin}
         matchSearching={false}
         matchSearchError="Provider timed out"
         matchResults={[]}
         onProviderChange={() => {}}
+        onRegionChange={(v) => {
+          region = v as 'us' | 'uk';
+        }}
         onTitleChange={(v) => {
           title = v;
         }}
         onAuthorChange={(v) => {
           author = v;
+        }}
+        onNarratorChange={(v) => {
+          narrator = v;
         }}
         onAsinChange={(v) => {
           asin = v;
@@ -92,10 +102,13 @@ describe('InboxManualMatchModal', () => {
 
     fireEvent.change(getByLabelText('Search title'), { target: { value: 'Mistborn' } });
     fireEvent.change(getByLabelText('Search author'), { target: { value: 'Sanderson' } });
+    fireEvent.change(getByLabelText('Search narrator'), { target: { value: 'Sophie Aldred' } });
     fireEvent.change(getByLabelText('Search ASIN'), { target: { value: 'B002V0QCYU' } });
     expect(title).toBe('Mistborn');
     expect(author).toBe('Sanderson');
+    expect(narrator).toBe('Sophie Aldred');
     expect(asin).toBe('B002V0QCYU');
+    expect(getByLabelText('Audible region')).toBeTruthy();
 
     fireEvent.submit(getByLabelText('Search title').closest('form')!);
     expect(searchCount).toBe(1);

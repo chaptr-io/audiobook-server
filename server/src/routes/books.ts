@@ -30,6 +30,7 @@ import {
   userBookRatings,
   userHardcoverBooks,
 } from '../db/schema';
+import { safeClientError } from '../lib/error-response';
 import { computeWeakEtag, isNotModified } from '../lib/etag';
 import { evaluateBookFileMetadataStatus } from '../lib/file-metadata-sync';
 import {
@@ -255,6 +256,9 @@ const getBookRoute = createRoute({
   request: {
     params: z.object({
       id: z.string().uuid(),
+    }),
+    query: z.object({
+      versionId: z.string().uuid().optional(),
     }),
   },
   responses: {
@@ -1548,45 +1552,103 @@ export function createBookRoutes(deps: AppDependencies) {
     );
   });
 
-  router.get('/:id/convert-info', requireAdmin, async (c) => {
-    const id = c.req.param('id');
-    const versionId = c.req.query('versionId') || undefined;
+  const getConvertInfoRoute = createRoute({
+    method: 'get',
+    path: '/{id}/convert-info',
+    tags: ['Books'],
+    summary: 'Inspect audio conversion source info for a book (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [requireAdmin] as const,
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      query: z.object({ versionId: z.string().uuid().optional() }),
+    },
+    responses: {
+      200: { description: 'Conversion source info' },
+      404: {
+        description: 'Book not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      500: {
+        description: 'Failed to inspect conversion source',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getConvertInfoRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { versionId } = c.req.valid('query');
     try {
       const info = await getConvertSourceInfo(deps.db, id, c.req.raw.signal, versionId);
       return c.json(info, 200);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = err instanceof Error ? err.message : '';
       if (msg.includes('Book not found')) {
-        return c.json({ error: msg }, 404);
+        return c.json({ error: 'Book not found' }, 404);
       }
-      return c.json({ error: msg }, 500);
+      return c.json(
+        {
+          error: safeClientError(err, 'Failed to inspect conversion source info', {
+            logContext: 'book-convert-info',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        500
+      );
     }
   });
 
-  router.post('/:id/convert-preview', requireAdmin, async (c) => {
-    const id = c.req.param('id');
-    const body = (await c.req.json().catch(() => null)) as {
-      format?: unknown;
-      bitrate?: unknown;
-      mono?: unknown;
-      sourceVersionId?: unknown;
-    } | null;
+  const ConvertPreviewBodySchema = z.object({
+    format: z.enum(['m4b', 'opus']),
+    bitrate: z.enum(['auto', '32k', '48k', '64k', '96k', '128k']).optional(),
+    mono: z.boolean().optional(),
+    sourceVersionId: z.string().uuid().optional(),
+  });
 
-    if (!body || (body.format !== 'm4b' && body.format !== 'opus')) {
-      return c.json({ error: 'format must be "m4b" or "opus"' }, 400);
-    }
+  const convertPreviewRoute = createRoute({
+    method: 'post',
+    path: '/{id}/convert-preview',
+    tags: ['Books'],
+    summary: 'Generate a short converted audio preview clip (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [requireAdmin] as const,
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      body: {
+        required: true,
+        content: { 'application/json': { schema: ConvertPreviewBodySchema } },
+      },
+    },
+    responses: {
+      200: { description: 'Preview audio stream' },
+      400: {
+        description: 'Invalid request',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Book not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      500: {
+        description: 'Preview generation failed',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(convertPreviewRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const body = c.req.valid('json');
+
     const validBitrates =
       body.format === 'm4b' ? ['auto', '64k', '96k', '128k'] : ['auto', '32k', '48k', '64k'];
     const bitrate =
-      typeof body.bitrate === 'string' && validBitrates.includes(body.bitrate)
-        ? (body.bitrate as 'auto' | '32k' | '48k' | '64k' | '96k' | '128k')
+      body.bitrate && validBitrates.includes(body.bitrate)
+        ? body.bitrate
         : body.format === 'm4b'
           ? 'auto'
           : '48k';
-    const sourceVersionId =
-      typeof body.sourceVersionId === 'string' && body.sourceVersionId.length > 0
-        ? body.sourceVersionId
-        : undefined;
 
     const previewSignal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(45_000)]);
     try {
@@ -1594,7 +1656,7 @@ export function createBookRoutes(deps: AppDependencies) {
         format: body.format,
         bitrate,
         mono: Boolean(body.mono && body.format === 'opus'),
-        sourceVersionId,
+        sourceVersionId: body.sourceVersionId,
         signal: previewSignal,
       });
       return new Response(new Uint8Array(preview.audioBuffer), {
@@ -1613,30 +1675,75 @@ export function createBookRoutes(deps: AppDependencies) {
         },
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = err instanceof Error ? err.message : '';
       if (msg.includes('Book not found')) {
-        return c.json({ error: msg }, 404);
+        return c.json({ error: 'Book not found' }, 404);
       }
-      return c.json({ error: msg }, 500);
+      return c.json(
+        {
+          error: safeClientError(err, 'Failed to generate conversion preview', {
+            logContext: 'book-convert-preview',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        500
+      );
     }
   });
 
-  router.get('/:id/versions', (c) => {
+  const listBookVersionsRoute = createRoute({
+    method: 'get',
+    path: '/{id}/versions',
+    tags: ['Books'],
+    summary: 'List audio versions for a book',
+    security: [{ BearerAuth: [] }],
+    request: { params: z.object({ id: z.string().uuid() }) },
+    responses: {
+      200: { description: 'Book versions' },
+      404: {
+        description: 'Book not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(listBookVersionsRoute, (c) => {
     const auth = c.get('auth');
-    const id = c.req.param('id');
+    const { id } = c.req.valid('param');
     const isAdmin = auth.role === 'admin';
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
-    if (!book || !canAccessBook(auth, book) || (book.trashedAt !== null && !isAdmin)) {
+    if (!book || !canAccessBook(auth, book)) {
       return c.json({ error: 'Book not found' }, 404);
     }
     const versions = listBookVersions(deps.db, id, { includeTrashed: isAdmin });
     return c.json({ versions }, 200);
   });
 
-  router.post('/:id/versions/:versionId/promote', requireAdmin, async (c) => {
+  const versionParamsSchema = z.object({
+    id: z.string().uuid(),
+    versionId: z.string().uuid(),
+  });
+
+  const promoteVersionRoute = createRoute({
+    method: 'post',
+    path: '/{id}/versions/{versionId}/promote',
+    tags: ['Books'],
+    summary: 'Promote an audio version to primary (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [requireAdmin] as const,
+    request: { params: versionParamsSchema },
+    responses: {
+      200: { description: 'Version promoted' },
+      400: {
+        description: 'Promote failed',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(promoteVersionRoute, async (c) => {
     const auth = c.get('auth');
-    const id = c.req.param('id');
-    const versionId = c.req.param('versionId');
+    const { id, versionId } = c.req.valid('param');
     try {
       const version = await promoteVersionToPrimary(deps.db, id, versionId, {
         userId: auth.userId,
@@ -1644,14 +1751,38 @@ export function createBookRoutes(deps: AppDependencies) {
       });
       return c.json({ version }, 200);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Promote failed' }, 400);
+      return c.json(
+        {
+          error: safeClientError(err, 'Promote failed', {
+            logContext: 'book-version-promote',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        400
+      );
     }
   });
 
-  router.delete('/:id/versions/:versionId', requireAdmin, async (c) => {
+  const deleteVersionRoute = createRoute({
+    method: 'delete',
+    path: '/{id}/versions/{versionId}',
+    tags: ['Books'],
+    summary: 'Move a book audio version to the recycle bin (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [requireAdmin] as const,
+    request: { params: versionParamsSchema },
+    responses: {
+      200: { description: 'Version moved to recycle bin' },
+      400: {
+        description: 'Delete failed',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(deleteVersionRoute, async (c) => {
     const auth = c.get('auth');
-    const id = c.req.param('id');
-    const versionId = c.req.param('versionId');
+    const { id, versionId } = c.req.valid('param');
     try {
       const version = await trashBookVersion(deps.db, id, versionId, {
         userId: auth.userId,
@@ -1659,14 +1790,38 @@ export function createBookRoutes(deps: AppDependencies) {
       });
       return c.json({ version }, 200);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Delete failed' }, 400);
+      return c.json(
+        {
+          error: safeClientError(err, 'Delete failed', {
+            logContext: 'book-version-delete',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        400
+      );
     }
   });
 
-  router.post('/:id/versions/:versionId/restore', requireAdmin, async (c) => {
+  const restoreVersionRoute = createRoute({
+    method: 'post',
+    path: '/{id}/versions/{versionId}/restore',
+    tags: ['Books'],
+    summary: 'Restore a recycled book audio version (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [requireAdmin] as const,
+    request: { params: versionParamsSchema },
+    responses: {
+      200: { description: 'Version restored' },
+      400: {
+        description: 'Restore failed',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(restoreVersionRoute, async (c) => {
     const auth = c.get('auth');
-    const id = c.req.param('id');
-    const versionId = c.req.param('versionId');
+    const { id, versionId } = c.req.valid('param');
     try {
       const version = await restoreBookVersion(deps.db, id, versionId, {
         userId: auth.userId,
@@ -1674,14 +1829,42 @@ export function createBookRoutes(deps: AppDependencies) {
       });
       return c.json({ version }, 200);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Restore failed' }, 400);
+      return c.json(
+        {
+          error: safeClientError(err, 'Restore failed', {
+            logContext: 'book-version-restore',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        400
+      );
     }
   });
 
-  router.delete('/:id/versions/:versionId/purge', requireAdmin, (c) => {
+  const purgeVersionRoute = createRoute({
+    method: 'delete',
+    path: '/{id}/versions/{versionId}/purge',
+    tags: ['Books'],
+    summary: 'Permanently purge a recycled book audio version (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [requireAdmin] as const,
+    request: { params: versionParamsSchema },
+    responses: {
+      200: { description: 'Version purged' },
+      400: {
+        description: 'Purge failed',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Recycled version not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(purgeVersionRoute, (c) => {
     const auth = c.get('auth');
-    const id = c.req.param('id');
-    const versionId = c.req.param('versionId');
+    const { id, versionId } = c.req.valid('param');
     try {
       const result = purgeBookVersion(
         deps.db,
@@ -1694,9 +1877,19 @@ export function createBookRoutes(deps: AppDependencies) {
       );
       return c.json(result, 200);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Purge failed';
-      const status = message === 'Recycled version not found' ? 404 : 400;
-      return c.json({ error: message }, status);
+      const msg = err instanceof Error ? err.message : '';
+      if (msg === 'Recycled version not found') {
+        return c.json({ error: 'Recycled version not found' }, 404);
+      }
+      return c.json(
+        {
+          error: safeClientError(err, 'Purge failed', {
+            logContext: 'book-version-purge',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        400
+      );
     }
   });
 

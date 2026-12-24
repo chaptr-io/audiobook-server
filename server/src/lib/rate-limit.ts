@@ -1,9 +1,11 @@
-import type { Context } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 
 export interface RateLimitResult {
   allowed: boolean;
   retryAfterSec: number;
   remaining: number;
+  limit: number;
+  resetAtSec: number;
 }
 
 export interface RateLimiter {
@@ -61,6 +63,8 @@ export function createRateLimiter(options: {
           allowed: false,
           retryAfterSec: Math.ceil(retryAfterMs / 1000),
           remaining: 0,
+          limit: max,
+          resetAtSec: Math.ceil((oldest + windowMs) / 1000),
         };
       }
 
@@ -68,10 +72,13 @@ export function createRateLimiter(options: {
       recent.push(nowMs);
       buckets.delete(key);
       buckets.set(key, recent);
+      const oldest = recent[0] ?? nowMs;
       return {
         allowed: true,
         retryAfterSec: 0,
         remaining: Math.max(0, max - recent.length),
+        limit: max,
+        resetAtSec: Math.ceil((oldest + windowMs) / 1000),
       };
     },
     reset(): void {
@@ -111,6 +118,39 @@ export function getClientIp(c: Context, trustProxy: boolean): string {
     }
   }
   return 'direct';
+}
+
+export function setRateLimitHeaders(c: Context, result: RateLimitResult): void {
+  c.header('X-RateLimit-Limit', String(result.limit));
+  c.header('X-RateLimit-Remaining', String(result.remaining));
+  c.header('X-RateLimit-Reset', String(result.resetAtSec));
+  if (!result.allowed && result.retryAfterSec > 0) {
+    c.header('Retry-After', String(result.retryAfterSec));
+  }
+}
+
+export function createRateLimitMiddleware(options: {
+  limiter: RateLimiter;
+  scope: string;
+  trustProxy: boolean;
+  methods?: readonly string[];
+}): MiddlewareHandler {
+  const allowedMethods = options.methods
+    ? new Set(options.methods.map((m) => m.toUpperCase()))
+    : null;
+  return async (c, next) => {
+    if (allowedMethods && !allowedMethods.has(c.req.method.toUpperCase())) {
+      await next();
+      return;
+    }
+    const ip = getClientIp(c, options.trustProxy);
+    const result = options.limiter.check(`${options.scope}:${ip}`);
+    setRateLimitHeaders(c, result);
+    if (!result.allowed) {
+      return c.json({ error: 'Too many requests. Please try again later.' }, 429);
+    }
+    await next();
+  };
 }
 
 export interface AccountLockoutResult {

@@ -11,6 +11,7 @@ import { generateId } from '../lib/crypto';
 import { parseCueSheet } from '../lib/cue';
 import { resolvePathInsideRoot } from '../lib/path-safety';
 import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
+import { safeClientError } from '../lib/error-response';
 import { requireAdmin } from '../middleware/auth';
 import { recordActivity } from '../services/activity-log';
 import {
@@ -585,7 +586,12 @@ export function registerBookChapterRoutes(
       return c.json(result, 200);
     } catch (err) {
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to fetch Audible chapters' },
+        {
+          error: safeClientError(err, 'Failed to fetch Audible chapters', {
+            logContext: 'book-chapters-audible',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
         502
       );
     }

@@ -299,11 +299,13 @@ export function InboxPage({
   // Manual metadata search modal state
   const [matchingItem, setMatchingItem] = useState<InboxStagedItem | null>(null);
   const [matchProvider, setMatchProvider] = useState<QuickMatchProvider>('auto');
+  const [matchRegion, setMatchRegion] = useState<AudibleRegion>('us');
   const [matchProviderOptions, setMatchProviderOptions] = useState(() =>
     buildQuickMatchProviderOptions()
   );
   const [matchQueryTitle, setMatchQueryTitle] = useState('');
   const [matchQueryAuthor, setMatchQueryAuthor] = useState('');
+  const [matchQueryNarrator, setMatchQueryNarrator] = useState('');
   const [matchQueryAsin, setMatchQueryAsin] = useState('');
   const [matchResults, setMatchResults] = useState<AudibleBookMatch[]>([]);
   const [matchConfidences, setMatchConfidences] = useState<Record<string, AudibleMatchConfidence>>(
@@ -376,7 +378,8 @@ export function InboxPage({
   const isScanning = scanning || activeScanJob !== null;
   const isImporting = importing || activeImportJob !== null;
   const isDeletingJob = deleting || activeDeleteJob !== null;
-  const isInboxLocked = isImporting || isDeletingJob;
+  const isInboxLocked = isScanning || isImporting || isDeletingJob;
+  const showLockBanner = isImporting || isDeletingJob || (isScanning && items.length > 0);
 
   useEffect(() => {
     cachedInboxViewState = { items, scannedAt, config };
@@ -948,10 +951,13 @@ export function InboxPage({
 
   const openAudibleSearchModal = (item: InboxStagedItem) => {
     if (isInboxLocked) return;
+    const initialNarrator = item.narrators.join(', ');
     setMatchingItem(item);
     setMatchProvider('auto');
+    setMatchRegion(regionInput);
     setMatchQueryTitle(item.title);
     setMatchQueryAuthor(item.authors[0] ?? '');
+    setMatchQueryNarrator(initialNarrator);
     setMatchQueryAsin(item.asin ?? '');
     setMatchResults([]);
     setMatchConfidences({});
@@ -964,7 +970,15 @@ export function InboxPage({
       .catch(() => {
         // Keep default options if settings fetch fails
       });
-    void runAudibleSearch(item.title, item.authors[0] ?? '', '', 'auto', item);
+    void runAudibleSearch(
+      item.title,
+      item.authors[0] ?? '',
+      '',
+      'auto',
+      item,
+      initialNarrator,
+      regionInput
+    );
   };
 
   const runAudibleSearch = async (
@@ -972,20 +986,27 @@ export function InboxPage({
     author: string,
     asin: string,
     provider: QuickMatchProvider = matchProvider,
-    itemContext: InboxStagedItem | null = matchingItem
+    itemContext: InboxStagedItem | null = matchingItem,
+    narrator: string = matchQueryNarrator,
+    region: AudibleRegion = matchRegion
   ) => {
-    if (!title.trim() && !author.trim() && !asin.trim()) return;
+    if (!title.trim() && !author.trim() && !narrator.trim() && !asin.trim()) return;
     setMatchSearching(true);
     setMatchSearchError(null);
+    const parsedNarrators = narrator
+      .split(/[,;]+/)
+      .map((n) => n.trim())
+      .filter(Boolean);
     try {
       const res = await api.searchInboxAudible({
         title: title.trim() || undefined,
         author: author.trim() || undefined,
         asin: asin.trim() || undefined,
         durationSec: itemContext?.durationSec,
-        narrators: itemContext?.narrators,
+        narrators: parsedNarrators.length > 0 ? parsedNarrators : undefined,
+        explicitNarrator: parsedNarrators.length > 0,
         relativePath: itemContext?.sourceRelativePath,
-        region: regionInput,
+        region,
         provider,
       });
       setMatchResults(res.items);
@@ -1278,7 +1299,7 @@ export function InboxPage({
         </div>
       )}
 
-      {isInboxLocked && (
+      {showLockBanner && (
         <div
           role="status"
           aria-live="polite"
@@ -1287,41 +1308,40 @@ export function InboxPage({
           <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
           <div className="min-w-0 flex-1 truncate">
             <span className="font-semibold text-amber-100">
-              {isImporting ? 'Importing books…' : 'Deleting from inbox…'}
+              {isImporting
+                ? 'Importing books…'
+                : isDeletingJob
+                  ? 'Deleting from inbox…'
+                  : 'Scanning inbox…'}
             </span>{' '}
             {(() => {
-              const job = isImporting ? activeImportJob : activeDeleteJob;
-              if (job && job.totalBooks > 0) {
+              if (isImporting || isDeletingJob) {
+                const job = isImporting ? activeImportJob : activeDeleteJob;
+                if (job && job.totalBooks > 0) {
+                  return (
+                    <span>
+                      ({job.completedBooks}/{job.totalBooks})
+                      {job.currentBookTitle ? ` — ${job.currentBookTitle}` : ''} · Controls are
+                      locked until this finishes.
+                    </span>
+                  );
+                }
+                return <span>Controls are locked until this finishes.</span>;
+              }
+              if (activeScanJob?.stage) {
                 return (
                   <span>
-                    ({job.completedBooks}/{job.totalBooks})
-                    {job.currentBookTitle ? ` — ${job.currentBookTitle}` : ''} · Controls are locked
-                    until this finishes.
+                    {activeScanJob.stage}
+                    {activeScanJob.totalBooks > 0
+                      ? ` (${activeScanJob.completedBooks}/${activeScanJob.totalBooks})`
+                      : ''}
+                    {activeScanJob.currentBookTitle ? ` — ${activeScanJob.currentBookTitle}` : ''} ·
+                    Controls are locked until this finishes.
                   </span>
                 );
               }
               return <span>Controls are locked until this finishes.</span>;
             })()}
-          </div>
-        </div>
-      )}
-
-      {isScanning && items.length > 0 && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
-          <div className="min-w-0 flex-1 truncate">
-            <span className="font-semibold text-amber-100">Scanning inbox…</span>{' '}
-            {activeScanJob?.stage ? (
-              <span>
-                {activeScanJob.stage}
-                {activeScanJob.totalBooks > 0
-                  ? ` (${activeScanJob.completedBooks}/${activeScanJob.totalBooks})`
-                  : ''}
-                {activeScanJob.currentBookTitle ? ` — ${activeScanJob.currentBookTitle}` : ''}
-              </span>
-            ) : (
-              <span>Updating matches in the background…</span>
-            )}
           </div>
         </div>
       )}
@@ -1642,9 +1662,11 @@ export function InboxPage({
         <InboxManualMatchModal
           matchingItem={matchingItem}
           matchProvider={matchProvider}
+          matchRegion={matchRegion}
           providerOptions={matchProviderOptions}
           matchQueryTitle={matchQueryTitle}
           matchQueryAuthor={matchQueryAuthor}
+          matchQueryNarrator={matchQueryNarrator}
           matchQueryAsin={matchQueryAsin}
           matchSearching={matchSearching}
           matchSearchError={matchSearchError}
@@ -1652,13 +1674,42 @@ export function InboxPage({
           matchConfidences={matchConfidences}
           onProviderChange={(nextProvider) => {
             setMatchProvider(nextProvider);
-            void runAudibleSearch(matchQueryTitle, matchQueryAuthor, matchQueryAsin, nextProvider);
+            void runAudibleSearch(
+              matchQueryTitle,
+              matchQueryAuthor,
+              matchQueryAsin,
+              nextProvider,
+              matchingItem,
+              matchQueryNarrator,
+              matchRegion
+            );
+          }}
+          onRegionChange={(nextRegion) => {
+            setMatchRegion(nextRegion);
+            void runAudibleSearch(
+              matchQueryTitle,
+              matchQueryAuthor,
+              matchQueryAsin,
+              matchProvider,
+              matchingItem,
+              matchQueryNarrator,
+              nextRegion
+            );
           }}
           onTitleChange={setMatchQueryTitle}
           onAuthorChange={setMatchQueryAuthor}
+          onNarratorChange={setMatchQueryNarrator}
           onAsinChange={setMatchQueryAsin}
           onSearch={() =>
-            void runAudibleSearch(matchQueryTitle, matchQueryAuthor, matchQueryAsin, matchProvider)
+            void runAudibleSearch(
+              matchQueryTitle,
+              matchQueryAuthor,
+              matchQueryAsin,
+              matchProvider,
+              matchingItem,
+              matchQueryNarrator,
+              matchRegion
+            )
           }
           onApplyMatch={applyAudibleMatch}
           onPreviewCover={setCoverLightbox}

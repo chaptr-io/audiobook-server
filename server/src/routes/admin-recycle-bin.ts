@@ -5,6 +5,7 @@ import { desc, eq, isNotNull } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { books, bookVersions, users } from '../db/schema';
 import { MAX_RECYCLE_BIN_RETENTION_DAYS, setRecycleBinRetentionDays } from '../lib/app-settings';
+import { safeClientError } from '../lib/error-response';
 import { serveAudioFile } from '../lib/range';
 import { purgeBookVersion, restoreBookVersion } from '../services/book-versions';
 import {
@@ -65,6 +66,8 @@ const listRecycleBinRoute = createRoute({
     query: z.object({
       libraryId: z.string().uuid().optional(),
       source: z.enum(['library', 'inbox', 'version']).optional(),
+      limit: z.coerce.number().int().min(1).max(500).optional(),
+      offset: z.coerce.number().int().min(0).optional(),
     }),
   },
   responses: {
@@ -151,6 +154,8 @@ const deleteRecycleBinRoute = createRoute({
     query: z.object({
       libraryId: z.string().uuid().optional(),
       source: z.enum(['library', 'inbox', 'version']).optional(),
+      limit: z.coerce.number().int().min(1).max(500).optional(),
+      offset: z.coerce.number().int().min(0).optional(),
     }),
     body: {
       content: {
@@ -381,8 +386,22 @@ const recycledVersionPlaybackRoute = createRoute({
 
 export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   router.openapi(listRecycleBinRoute, (c) => {
-    const { libraryId, source } = c.req.valid('query');
-    return c.json(listRecycledBooks(deps, { libraryId, source }), 200);
+    const { libraryId, source, limit, offset } = c.req.valid('query');
+    const result = listRecycledBooks(deps, { libraryId, source });
+    if (limit !== undefined || offset !== undefined) {
+      const start = offset ?? 0;
+      return c.json(
+        {
+          ...result,
+          items:
+            limit !== undefined
+              ? result.items.slice(start, start + limit)
+              : result.items.slice(start),
+        },
+        200
+      );
+    }
+    return c.json(result, 200);
   });
 
   router.openapi(restoreRecycleBinRoute, async (c) => {
@@ -619,7 +638,26 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
   });
 
   // Recycled audio versions (from conversions or manual version deletion)
-  router.get('/recycle-bin/versions', (c) => {
+  const listRecycledVersionsRoute = createRoute({
+    method: 'get',
+    path: '/recycle-bin/versions',
+    tags: ['Admin', 'Recycle Bin'],
+    summary: 'List recycled book audio versions (admin only)',
+    security: [{ BearerAuth: [] }],
+    responses: {
+      200: { description: 'Recycled audio versions' },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(listRecycledVersionsRoute, (c) => {
     const rows = deps.db
       .select({
         id: bookVersions.id,
@@ -649,9 +687,29 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     return c.json({ total: rows.length, totalSizeBytes, items: rows }, 200);
   });
 
-  router.post('/recycle-bin/versions/:versionId/restore', async (c) => {
+  const restoreRecycledVersionRoute = createRoute({
+    method: 'post',
+    path: '/recycle-bin/versions/{versionId}/restore',
+    tags: ['Admin', 'Recycle Bin'],
+    summary: 'Restore a recycled book audio version (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: { params: z.object({ versionId: z.string().uuid() }) },
+    responses: {
+      200: { description: 'Version restored' },
+      400: {
+        description: 'Restore failed',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Recycled version not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(restoreRecycledVersionRoute, async (c) => {
     const auth = c.get('auth');
-    const versionId = c.req.param('versionId');
+    const { versionId } = c.req.valid('param');
     const version = deps.db.select().from(bookVersions).where(eq(bookVersions.id, versionId)).get();
     if (!version?.trashedAt) {
       return c.json({ error: 'Recycled version not found' }, 404);
@@ -663,13 +721,41 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
       });
       return c.json({ version: restored }, 200);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Restore failed' }, 400);
+      return c.json(
+        {
+          error: safeClientError(err, 'Restore failed', {
+            logContext: 'recycle-bin-version-restore',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        400
+      );
     }
   });
 
-  router.delete('/recycle-bin/versions/:versionId', (c) => {
+  const purgeRecycledVersionRoute = createRoute({
+    method: 'delete',
+    path: '/recycle-bin/versions/{versionId}',
+    tags: ['Admin', 'Recycle Bin'],
+    summary: 'Permanently purge a recycled book audio version (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: { params: z.object({ versionId: z.string().uuid() }) },
+    responses: {
+      200: { description: 'Version purged' },
+      400: {
+        description: 'Purge failed',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Recycled version not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(purgeRecycledVersionRoute, (c) => {
     const auth = c.get('auth');
-    const versionId = c.req.param('versionId');
+    const { versionId } = c.req.valid('param');
     try {
       const result = purgeBookVersion(deps.db, versionId, {
         userId: auth.userId,
@@ -677,7 +763,19 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
       });
       return c.json(result, 200);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Purge failed' }, 404);
+      const msg = err instanceof Error ? err.message : '';
+      if (msg === 'Recycled version not found') {
+        return c.json({ error: 'Recycled version not found' }, 404);
+      }
+      return c.json(
+        {
+          error: safeClientError(err, 'Purge failed', {
+            logContext: 'recycle-bin-version-purge',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        400
+      );
     }
   });
 }

@@ -207,7 +207,15 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
     setSyncSeriesAll(true);
   };
 
+  useEffect(() => {
+    if (locked) {
+      setMetadataExpanded(false);
+      setFilesExpanded(false);
+    }
+  }, [locked]);
+
   const handleToggleMetadataExpanded = () => {
+    if (locked) return;
     setMetadataExpanded((prev) => {
       resetDraft();
       return !prev;
@@ -252,7 +260,8 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
     setMetadataExpanded(false);
   };
 
-  const isFilesOpen = filesExpanded;
+  const isMetadataOpen = metadataExpanded && !locked;
+  const isFilesOpen = filesExpanded && !locked;
 
   const targetLib = libraryById.get(item.targetLibraryId);
   const targetFolders = targetLib?.folders ?? [];
@@ -512,6 +521,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
               onCustomSearchLinksChange={onCustomSearchLinksChange}
               align="right"
               size="xs"
+              disabled={locked}
             />
 
             <button
@@ -532,16 +542,17 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            aria-expanded={metadataExpanded}
+            disabled={locked}
+            aria-expanded={isMetadataOpen}
             aria-controls={metadataSectionId}
             onClick={handleToggleMetadataExpanded}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-              metadataExpanded
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+              isMetadataOpen
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                 : 'border-stone-800 bg-stone-950/70 text-stone-300 hover:border-stone-700 hover:text-stone-100'
             }`}
           >
-            {metadataExpanded ? (
+            {isMetadataOpen ? (
               <ChevronDown className="h-3.5 w-3.5" />
             ) : (
               <ChevronRight className="h-3.5 w-3.5" />
@@ -552,10 +563,14 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
 
           <button
             type="button"
+            disabled={locked}
             aria-expanded={isFilesOpen}
             aria-controls={filesSectionId}
-            onClick={() => setFilesExpanded((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+            onClick={() => {
+              if (locked) return;
+              setFilesExpanded((prev) => !prev);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
               isFilesOpen
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                 : 'border-stone-800 bg-stone-950/70 text-stone-300 hover:border-stone-700 hover:text-stone-100'
@@ -572,7 +587,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
         </div>
 
         {/* Collapsible 1: Editable Metadata Fields */}
-        {metadataExpanded && (
+        {isMetadataOpen && (
           <form
             id={metadataSectionId}
             onSubmit={handleSaveMetadata}

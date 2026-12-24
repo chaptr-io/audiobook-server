@@ -2,10 +2,11 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { eq } from 'drizzle-orm';
-import { authors } from '../../db/schema';
+import { and, eq, isNull } from 'drizzle-orm';
+import { authors, bookAuthors, books } from '../../db/schema';
 import { fetchRemoteImage } from '../../lib/audible';
 import { getOrCreateCoverThumbnail, invalidateCoverThumbnail } from '../../lib/cover-thumbs';
+import { safeClientError } from '../../lib/error-response';
 import { isNotModified } from '../../lib/etag';
 import { extractAndResizeCover } from '../../lib/ffprobe';
 import {
@@ -14,6 +15,7 @@ import {
   inspectImageFile,
   inspectImageFileAsync,
 } from '../../lib/image-info';
+import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
 import { BodyTooLargeError, readStreamWithLimit } from '../../lib/read-body';
 import { toCoverHashToken } from '../../lib/serializers';
 import type { AppDependencies, HonoEnv } from '../../types';
@@ -156,11 +158,37 @@ export async function saveAuthorPortraitBytes(
 
 export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   router.openapi(getAuthorImageRoute, async (c) => {
+    const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const { v, size } = c.req.valid('query');
     const author = deps.db.select().from(authors).where(eq(authors.id, id)).get();
     if (!author?.imagePath) {
       return c.json({ error: 'Author image not found' }, 404);
+    }
+
+    if (isContentRestricted(auth)) {
+      const scope = buildAccessibleBooksConditions(auth);
+      if (scope.impossible) {
+        return c.json({ error: 'Author image not found' }, 404);
+      }
+      const accessibleBook = deps.db
+        .select({ id: books.id })
+        .from(bookAuthors)
+        .innerJoin(
+          books,
+          and(
+            eq(bookAuthors.bookId, books.id),
+            isNull(books.missingAt),
+            isNull(books.trashedAt),
+            ...scope.conditions
+          )
+        )
+        .where(eq(bookAuthors.authorId, id))
+        .limit(1)
+        .get();
+      if (!accessibleBook) {
+        return c.json({ error: 'Author image not found' }, 404);
+      }
     }
 
     const fullPath = resolveAuthorImageFullPath(deps.config.coversDir, author.imagePath);
@@ -250,7 +278,12 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         ext = downloaded.ext;
       } catch (err) {
         return c.json(
-          { error: err instanceof Error ? err.message : 'Failed to fetch author image' },
+          {
+            error: safeClientError(err, 'Failed to fetch author image', {
+              logContext: 'author-image-fetch',
+              nodeEnv: deps.config.NODE_ENV,
+            }),
+          },
           400
         );
       }
@@ -327,7 +360,12 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       return c.json({ imageUrl: `/api/authors/${author.id}/image`, updatedAt: nowIso }, 200);
     } catch (err) {
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to save author image' },
+        {
+          error: safeClientError(err, 'Failed to save author image', {
+            logContext: 'author-image-save',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
         400
       );
     }

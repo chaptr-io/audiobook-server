@@ -11,15 +11,16 @@ import {
   INBOX_ROUTING_RULE_FIELDS,
   setInboxConfig,
 } from '../lib/app-settings';
-import { type AudibleBookMatch, searchAudibleBooksWithMeta } from '../lib/audible';
+import { type AudibleBookMatch } from '../lib/audible';
 import { scoreAudibleCandidate, toConfidenceDTO } from '../lib/audible-match';
-import { applyDramatizedSeriesRule } from '../lib/auto-match';
+import { applyDramatizedSeriesRule, searchAudibleAcrossRegions } from '../lib/auto-match';
 import {
   type ExternalMetadataProvider,
   getMatchKey,
   resolveAutoMatchProviders,
   searchExternalMetadataProvider,
 } from '../lib/metadata-providers';
+import { safeClientError } from '../lib/error-response';
 import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { serveAudioFile } from '../lib/range';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
@@ -528,6 +529,7 @@ const audibleSearchInboxRoute = createRoute({
       isbn: z.string().trim().optional(),
       durationSec: z.coerce.number().nonnegative().optional(),
       narrators: z.string().trim().optional(),
+      explicitNarrator: z.enum(['true', 'false']).optional(),
       relativePath: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
       provider: QuickMatchProviderSchema.optional().default('auto'),
@@ -537,6 +539,10 @@ const audibleSearchInboxRoute = createRoute({
     200: {
       description: 'Audible search results',
       content: { 'application/json': { schema: InboxAudibleSearchResponseSchema } },
+    },
+    502: {
+      description: 'Upstream metadata provider failed',
+      content: { 'application/json': { schema: ErrorSchema } },
     },
     400: {
       description: 'Missing search query',
@@ -882,8 +888,18 @@ export function createInboxRoutes(deps: AppDependencies) {
   });
 
   router.openapi(audibleSearchInboxRoute, async (c) => {
-    const { title, author, asin, isbn, durationSec, narrators, relativePath, region, provider } =
-      c.req.valid('query');
+    const {
+      title,
+      author,
+      asin,
+      isbn,
+      durationSec,
+      narrators,
+      explicitNarrator,
+      relativePath,
+      region,
+      provider,
+    } = c.req.valid('query');
     const cleanTitle = title?.trim() || undefined;
     const cleanAuthor = author?.trim() || undefined;
     const cleanAsin = asin?.trim() || undefined;
@@ -894,6 +910,8 @@ export function createInboxRoutes(deps: AppDependencies) {
           .map((n) => n.trim())
           .filter(Boolean)
       : [];
+    const cleanNarrator = parsedNarrators[0];
+    const isExplicitNarrator = explicitNarrator === 'true' && parsedNarrators.length > 0;
     const fetchFn = deps.fetchFn ?? fetch;
     const requestSignal = c.req.raw.signal;
 
@@ -903,6 +921,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       authors: cleanAuthor ? [cleanAuthor] : [],
       narrator: parsedNarrators.length > 0 ? parsedNarrators.join(', ') : null,
       narrators: parsedNarrators,
+      explicitNarrator: isExplicitNarrator,
       series: null,
       seriesIndex: null,
       durationSec: typeof durationSec === 'number' && durationSec > 0 ? durationSec : null,
@@ -913,7 +932,7 @@ export function createInboxRoutes(deps: AppDependencies) {
     const autoMatchSettings = getAutoMatchSettings(deps.db);
 
     const scoreItems = (items: AudibleBookMatch[]): AudibleBookMatch[] => {
-      if (!cleanTitle && !cleanAuthor) return items;
+      if (!cleanTitle && !cleanAuthor && !cleanNarrator) return items;
       return [...items].sort(
         (a, b) =>
           scoreAudibleCandidate(scoreBookInput, b).score -
@@ -977,16 +996,26 @@ export function createInboxRoutes(deps: AppDependencies) {
         );
       } catch (err) {
         return c.json(
-          { error: err instanceof Error ? err.message : 'External metadata search failed' },
-          400
+          {
+            error: safeClientError(err, 'External metadata search failed', {
+              logContext: 'inbox-metadata-search',
+              nodeEnv: deps.config.NODE_ENV,
+            }),
+          },
+          502
         );
       }
     }
 
     const hasIsbnOnlyAuto =
-      provider === 'auto' && !cleanTitle && !cleanAuthor && !cleanAsin && Boolean(cleanIsbn);
-    if (!cleanTitle && !cleanAuthor && !cleanAsin && !hasIsbnOnlyAuto) {
-      return c.json({ error: 'Provide a title, author, or ASIN to search Audible' }, 400);
+      provider === 'auto' &&
+      !cleanTitle &&
+      !cleanAuthor &&
+      !cleanAsin &&
+      !cleanNarrator &&
+      Boolean(cleanIsbn);
+    if (!cleanTitle && !cleanAuthor && !cleanAsin && !cleanNarrator && !hasIsbnOnlyAuto) {
+      return c.json({ error: 'Provide a title, author, narrator, or ASIN to search Audible' }, 400);
     }
 
     const runAutoFallbacks = async (baseAttempts: number, initialItems: AudibleBookMatch[]) => {
@@ -1062,21 +1091,22 @@ export function createInboxRoutes(deps: AppDependencies) {
       );
     }
 
-    const res = await searchAudibleBooksWithMeta(
-      {
-        title: cleanTitle,
-        author: cleanAuthor,
-        asin: cleanAsin,
-        region,
-        numResults: 10,
-      },
+    const res = await searchAudibleAcrossRegions({
+      title: cleanTitle,
+      author: cleanAuthor,
+      narrator: cleanNarrator,
+      asin: cleanAsin,
+      primaryRegion: region,
+      numResults: 10,
+      scoreBookInput,
+      confidentThreshold: autoMatchSettings.confidentMatchThreshold,
+      allowRegionFallback: provider === 'auto',
       fetchFn,
-      requestSignal
-    );
+      signal: requestSignal,
+    });
     const rankedAudible = scoreItems(res.items);
     if (provider === 'auto') {
-      const autoSettings = getAutoMatchSettings(deps.db);
-      if (!isConfidentMatch(rankedAudible, autoSettings.confidentMatchThreshold)) {
+      if (!isConfidentMatch(rankedAudible, autoMatchSettings.confidentMatchThreshold)) {
         const fallbackRes = await runAutoFallbacks(res.info.attempts, res.items);
         if (fallbackRes) {
           return c.json(fallbackRes, 200);

@@ -420,7 +420,26 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     return c.json({ cleared: true }, 200);
   });
 
-  router.get('/logs/download', (_c) => {
+  const downloadServerLogsRoute = createRoute({
+    method: 'get',
+    path: '/logs/download',
+    tags: ['Admin'],
+    summary: 'Download buffered server logs as plain text (admin only)',
+    security: [{ BearerAuth: [] }],
+    responses: {
+      200: { description: 'Plain-text server log download' },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(downloadServerLogsRoute, (_c) => {
     const text = formatServerLogsAsText(getServerLogBuffer().getAll());
     return new Response(`${text}\n`, {
       status: 200,

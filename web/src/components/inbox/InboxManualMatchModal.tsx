@@ -1,14 +1,17 @@
 import { BookOpen, ExternalLink, Loader2, Maximize2, Search, X } from 'lucide-react';
 import { buildAudibleAsinUrl } from '../../lib/external-links';
 import { formatDuration } from '../../lib/format';
+import { AUDIBLE_REGION_LABELS } from '../../lib/inbox-helpers';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
-import { QUICK_MATCH_PROVIDER_OPTIONS } from '../../lib/metadata-providers';
+import { providerSupportsRegion, QUICK_MATCH_PROVIDER_OPTIONS } from '../../lib/metadata-providers';
 import type {
   AudibleBookMatch,
   AudibleMatchConfidence,
+  AudibleRegion,
   InboxStagedItem,
   QuickMatchProvider,
 } from '../../types/api';
+import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
 import { ExpandableRichText } from '../ui/RichText';
 import { Select } from '../ui/Select';
@@ -16,17 +19,21 @@ import { Select } from '../ui/Select';
 export interface InboxManualMatchModalProps {
   matchingItem: InboxStagedItem;
   matchProvider: QuickMatchProvider;
+  matchRegion?: AudibleRegion;
   providerOptions?: Array<{ value: QuickMatchProvider; label: string }>;
   matchQueryTitle: string;
   matchQueryAuthor: string;
+  matchQueryNarrator?: string;
   matchQueryAsin: string;
   matchSearching: boolean;
   matchSearchError: string | null;
   matchResults: AudibleBookMatch[];
   matchConfidences?: Record<string, AudibleMatchConfidence>;
   onProviderChange: (val: QuickMatchProvider) => void;
+  onRegionChange?: (val: AudibleRegion) => void;
   onTitleChange: (val: string) => void;
   onAuthorChange: (val: string) => void;
+  onNarratorChange?: (val: string) => void;
   onAsinChange: (val: string) => void;
   onSearch: () => void;
   onApplyMatch: (cand: AudibleBookMatch) => void;
@@ -37,17 +44,21 @@ export interface InboxManualMatchModalProps {
 export function InboxManualMatchModal({
   matchingItem,
   matchProvider,
+  matchRegion = 'us',
   providerOptions = QUICK_MATCH_PROVIDER_OPTIONS,
   matchQueryTitle,
   matchQueryAuthor,
+  matchQueryNarrator = '',
   matchQueryAsin,
   matchSearching,
   matchSearchError,
   matchResults,
   matchConfidences = {},
   onProviderChange,
+  onRegionChange,
   onTitleChange,
   onAuthorChange,
+  onNarratorChange,
   onAsinChange,
   onSearch,
   onApplyMatch,
@@ -83,7 +94,7 @@ export function InboxManualMatchModal({
         }}
         className="grid shrink-0 gap-2.5 border-b border-stone-800 bg-stone-950/60 p-4 sm:grid-cols-12"
       >
-        <div className="min-w-0 sm:col-span-3">
+        <div className="min-w-0 sm:col-span-7">
           <label htmlFor="inbox-match-provider" className="sr-only">
             Metadata provider
           </label>
@@ -96,40 +107,79 @@ export function InboxManualMatchModal({
             className="w-full min-w-0 max-w-full truncate"
           />
         </div>
+        <div className="min-w-0 sm:col-span-5">
+          <label htmlFor="inbox-match-region" className="sr-only">
+            Audible region
+          </label>
+          <Select
+            id="inbox-match-region"
+            value={matchRegion}
+            disabled={!providerSupportsRegion(matchProvider) || !onRegionChange}
+            onChange={(val) => onRegionChange?.(val as AudibleRegion)}
+            options={AUDIBLE_REGION_LABELS}
+            size="sm"
+            className="w-full min-w-0 max-w-full truncate"
+          />
+        </div>
         <div className="min-w-0 sm:col-span-4">
-          <input
+          <ClearableInput
             id="inbox-audible-search-title"
             name="searchTitle"
             aria-label="Search title"
             type="text"
+            clearSize="sm"
             value={matchQueryTitle}
             onChange={(e) => onTitleChange(e.target.value)}
+            onClear={() => onTitleChange('')}
+            clearLabel="Clear title"
             placeholder="Book title"
             className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
           />
         </div>
-        <div className="min-w-0 sm:col-span-2">
-          <input
+        <div className="min-w-0 sm:col-span-3">
+          <ClearableInput
             id="inbox-audible-search-author"
             name="searchAuthor"
             aria-label="Search author"
             type="text"
+            clearSize="sm"
             value={matchQueryAuthor}
             onChange={(e) => onAuthorChange(e.target.value)}
+            onClear={() => onAuthorChange('')}
+            clearLabel="Clear author"
             placeholder="Author"
             className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
           />
         </div>
+        <div className="min-w-0 sm:col-span-2">
+          <ClearableInput
+            id="inbox-audible-search-narrator"
+            name="searchNarrator"
+            aria-label="Search narrator"
+            type="text"
+            clearSize="sm"
+            value={matchQueryNarrator}
+            onChange={(e) => onNarratorChange?.(e.target.value)}
+            onClear={() => onNarratorChange?.('')}
+            clearLabel="Clear narrator"
+            placeholder="Narrator"
+            className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+          />
+        </div>
         <div className="min-w-0 sm:col-span-3 flex gap-2">
-          <input
+          <ClearableInput
             id="inbox-audible-search-asin"
             name="searchAsin"
             aria-label="Search ASIN"
             type="text"
+            clearSize="sm"
             value={matchQueryAsin}
             onChange={(e) => onAsinChange(e.target.value)}
+            onClear={() => onAsinChange('')}
+            clearLabel="Clear ASIN"
             placeholder="ASIN"
-            className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+            wrapperClassName="min-w-0 flex-1"
+            className="w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
           />
           <button
             type="submit"
@@ -158,8 +208,8 @@ export function InboxManualMatchModal({
           </div>
         ) : matchResults.length === 0 ? (
           <p className="py-10 text-center text-sm text-stone-500">
-            No {activeProviderLabel} matches found. Try adjusting the title, author, or switching
-            providers.
+            No {activeProviderLabel} matches found. Try adjusting the title, author, narrator,
+            region, or switching providers.
           </p>
         ) : (
           matchResults.map((cand, idx) => {

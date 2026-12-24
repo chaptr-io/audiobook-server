@@ -351,7 +351,7 @@ describe('Embedded File Metadata Sync Filtering & Batch Check API', () => {
     expect(compactById.get(mp3Book.id)?.fileMetadataSynced).toBe(true);
     expect(compactById.get(mp3Book.id)?.fileMetadataDiffCount).toBe(0);
 
-    // 7. Opening GET /api/books/:id/metadata-sources also populates cache for unchecked books
+    // 7. Opening GET /api/books/:id/metadata-sources is strictly read-only and does not mutate cache or churn ETag
     ctx.deps.db.update(books).set({ fileMetadataJson: null }).where(eq(books.id, mp3Book.id)).run();
 
     const beforeInspectorRes = await ctx.app.request('/api/books?compact=true', {
@@ -369,25 +369,36 @@ describe('Embedded File Metadata Sync Filtering & Batch Check API', () => {
     const afterInspectorRes = await ctx.app.request('/api/books?compact=true', {
       headers: { ...adminHeaders, 'If-None-Match': beforeInspectorEtag! },
     });
-    expect(afterInspectorRes.status).toBe(200);
-    const afterInspectorEtag = afterInspectorRes.headers.get('etag');
-    expect(afterInspectorEtag).not.toBe(beforeInspectorEtag);
-
-    // Opening metadata-sources again without changes should not churn ETag
-    const sourcesRes2 = await ctx.app.request(`/api/books/${mp3Book.id}/metadata-sources`, {
-      headers: adminHeaders,
-    });
-    expect(sourcesRes2.status).toBe(200);
-    const afterSecondInspectorRes = await ctx.app.request('/api/books?compact=true', {
-      headers: { ...adminHeaders, 'If-None-Match': afterInspectorEtag! },
-    });
-    expect(afterSecondInspectorRes.status).toBe(304);
+    expect(afterInspectorRes.status).toBe(304);
 
     const mp3DetailAfterInspector = (await (
       await ctx.app.request(`/api/books/${mp3Book.id}`, { headers: adminHeaders })
     ).json()) as { fileMetadataSynced: boolean | null; fileMetadataDiffCount: number | null };
-    expect(mp3DetailAfterInspector.fileMetadataSynced).toBe(true);
-    expect(mp3DetailAfterInspector.fileMetadataDiffCount).toBe(0);
+    expect(mp3DetailAfterInspector.fileMetadataSynced).toBeNull();
+    expect(mp3DetailAfterInspector.fileMetadataDiffCount).toBeNull();
+
+    // 7b. Explicit POST /api/books/:id/metadata-sources/refresh persists cache and updates ETag
+    const refreshSourcesRes = await ctx.app.request(
+      `/api/books/${mp3Book.id}/metadata-sources/refresh`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+      }
+    );
+    expect(refreshSourcesRes.status).toBe(200);
+
+    const afterRefreshRes = await ctx.app.request('/api/books?compact=true', {
+      headers: { ...adminHeaders, 'If-None-Match': beforeInspectorEtag! },
+    });
+    expect(afterRefreshRes.status).toBe(200);
+    const afterRefreshEtag = afterRefreshRes.headers.get('etag');
+    expect(afterRefreshEtag).not.toBe(beforeInspectorEtag);
+
+    const mp3DetailAfterRefresh = (await (
+      await ctx.app.request(`/api/books/${mp3Book.id}`, { headers: adminHeaders })
+    ).json()) as { fileMetadataSynced: boolean | null; fileMetadataDiffCount: number | null };
+    expect(mp3DetailAfterRefresh.fileMetadataSynced).toBe(true);
+    expect(mp3DetailAfterRefresh.fileMetadataDiffCount).toBe(0);
   });
 
   it('filters out non-primary/trashed versions, archives covers for history revert, and stamps sync timestamps in importFileMetadataForBook', async () => {

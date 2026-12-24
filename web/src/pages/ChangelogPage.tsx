@@ -19,6 +19,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 
 export interface ChangelogPageProps {
   webVersion: string;
+  latestWebVersion?: string | null;
   installedVersion: string | null;
   androidApk: AndroidApkInfo | null;
   onRefreshAndroidApk?: () => void;
@@ -182,15 +183,40 @@ function ReleaseCards({
 
 export function ChangelogPage({
   webVersion,
+  latestWebVersion: initialLatestWebVersion = null,
   installedVersion,
   androidApk,
   onRefreshAndroidApk,
   isPlaying = false,
 }: ChangelogPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [fetchedLatestWebVersion, setFetchedLatestWebVersion] = useState<string | null>(null);
+  const [latestAndroidVersion, setLatestAndroidVersion] = useState<string | null>(null);
+
+  const apkAvailable = Boolean(androidApk?.available);
+  const apkVersion = androidApk?.version ?? null;
+  const hasUpdate = Boolean(
+    apkAvailable &&
+    installedVersion &&
+    apkVersion &&
+    compareAppVersions(apkVersion, installedVersion) > 0
+  );
+  const isLowerVersion = Boolean(
+    apkAvailable &&
+    installedVersion &&
+    apkVersion &&
+    compareAppVersions(apkVersion, installedVersion) < 0
+  );
+  const displayedLatestWebVersion =
+    fetchedLatestWebVersion ?? initialLatestWebVersion ?? webVersion;
+  const hasWebUpdate = compareAppVersions(displayedLatestWebVersion, webVersion) > 0;
+  const displayedLatestAndroidVersion = latestAndroidVersion ?? apkVersion;
+
   const tabParam = searchParams.get('tab');
+  const defaultTab: ChangelogPlatform =
+    installedVersion && (!hasWebUpdate || hasUpdate) ? 'android' : 'web';
   const activeTab: ChangelogPlatform =
-    tabParam === 'web' || tabParam === 'android' ? tabParam : installedVersion ? 'android' : 'web';
+    tabParam === 'web' || tabParam === 'android' ? tabParam : defaultTab;
   const requestedPage = parsePageParam(searchParams.get('page'));
   const appliedQuery = (searchParams.get('q') ?? '').trim();
 
@@ -205,8 +231,6 @@ export function ChangelogPage({
   const [currentPage, setCurrentPage] = useState(requestedPage);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [latestWebVersion, setLatestWebVersion] = useState<string | null>(null);
-  const [latestAndroidVersion, setLatestAndroidVersion] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -276,7 +300,7 @@ export function ChangelogPage({
           setCurrentPage(data.page);
           setTotal(data.total);
           setTotalPages(data.totalPages);
-          setLatestWebVersion(data.latestWebVersion);
+          setFetchedLatestWebVersion(data.latestWebVersion);
           setLatestAndroidVersion(data.latestAndroidVersion);
           setLoading(false);
           setError(null);
@@ -332,27 +356,10 @@ export function ChangelogPage({
     }
   }, [activeTab, onRefreshAndroidApk]);
 
-  const apkAvailable = Boolean(androidApk?.available);
-  const apkVersion = androidApk?.version ?? null;
-  const hasUpdate = Boolean(
-    apkAvailable &&
-    installedVersion &&
-    apkVersion &&
-    compareAppVersions(apkVersion, installedVersion) > 0
-  );
-  const isLowerVersion = Boolean(
-    apkAvailable &&
-    installedVersion &&
-    apkVersion &&
-    compareAppVersions(apkVersion, installedVersion) < 0
-  );
   const apkDownloadName = apkVersion
     ? `audiobook-server-v${apkVersion}.apk`
     : 'audiobook-server.apk';
   const apkMeta = androidApk ? formatApkBuildMeta(androidApk) : '';
-  const displayedLatestWebVersion = latestWebVersion ?? webVersion;
-  const hasWebUpdate = compareAppVersions(displayedLatestWebVersion, webVersion) > 0;
-  const displayedLatestAndroidVersion = latestAndroidVersion ?? apkVersion;
 
   const activeSearchInput = searchInputs[activeTab];
 

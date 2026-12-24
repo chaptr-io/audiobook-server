@@ -11,6 +11,7 @@ import {
   parseStringListJson,
   SSO_PROVIDER_PRESETS,
 } from '../lib/oidc';
+import { safeClientError } from '../lib/error-response';
 import { getRequestOrigin } from '../lib/request-security';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
@@ -289,7 +290,15 @@ export function createAdminSsoRoutes(deps: AppDependencies, fetchFn: FetchLike =
         200
       );
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'OIDC discovery failed' }, 400);
+      return c.json(
+        {
+          error: safeClientError(err, 'OIDC discovery failed', {
+            logContext: 'admin-sso-discover',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        400
+      );
     }
   });
 
@@ -344,6 +353,7 @@ export function createAdminSsoRoutes(deps: AppDependencies, fetchFn: FetchLike =
 
     deps.db.insert(ssoProviders).values(row).run();
     const origin = getRequestOrigin(c, deps.config);
+    c.header('Location', `/api/admin/sso/providers/${row.id}`);
     return c.json({ provider: serializeAdminProvider(row, origin) }, 201);
   });
 

@@ -307,4 +307,100 @@ describe('book-audible routes (reviews authz & cache isolation)', () => {
     expect(afterClear.metadataUpdatedAt).toBeTruthy();
     expect(afterClear.metadataUpdatedAt! >= afterApply.metadataUpdatedAt!).toBe(true);
   });
+
+  it('auto-mode book search falls back to UK Audible on narrator mismatch and enriches with UK region', async () => {
+    const capturedUrls: string[] = [];
+    ctx = createTestContext();
+    ctx.deps.fetchFn = (async (input: string | URL | Request) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      capturedUrls.push(url);
+      if (url.includes('api.audible.com/1.0/catalog/products')) {
+        return new Response(
+          JSON.stringify({
+            products: [
+              {
+                asin: 'B07H7Q5D3M',
+                title: 'Skyward',
+                authors: [{ name: 'Brandon Sanderson' }],
+                narrators: [{ name: 'Suzy Jackson' }],
+                runtime_length_min: 928,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('api.audible.co.uk/1.0/catalog/products')) {
+        return new Response(
+          JSON.stringify({
+            products: [
+              {
+                asin: 'B07HQ8D5F9',
+                title: 'Skyward',
+                authors: [{ name: 'Brandon Sanderson' }],
+                narrators: [{ name: 'Sophie Aldred' }],
+                runtime_length_min: 925,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('api.audnex.us/books/B07HQ8D5F9?region=uk')) {
+        return new Response(
+          JSON.stringify({
+            asin: 'B07HQ8D5F9',
+            title: 'Skyward',
+            authors: [{ name: 'Brandon Sanderson' }],
+            narrators: [{ name: 'Sophie Aldred' }],
+            runtimeLengthMin: 925,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const now = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        title: 'Skyward',
+        author: 'Brandon Sanderson',
+        narrator: 'Sophie Aldred',
+        durationSec: 925 * 60,
+        relativePath: 'Brandon Sanderson/Skyward',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const res = await ctx.app.request(
+      `/api/books/${bookId}/audible/search?provider=audible&mode=auto&region=us`,
+      { headers }
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      items: Array<{ asin: string; region: string; narrators: string[] }>;
+    };
+    expect(body.items[0]?.asin).toBe('B07HQ8D5F9');
+    expect(body.items[0]?.region).toBe('uk');
+    expect(body.items[0]?.narrators).toEqual(['Sophie Aldred']);
+    expect(
+      capturedUrls.some(
+        (u) => u.includes('api.audible.co.uk/1.0/catalog/products') && u.includes('Sophie+Aldred')
+      )
+    ).toBe(true);
+    expect(capturedUrls.some((u) => u.includes('api.audnex.us/books/B07HQ8D5F9?region=uk'))).toBe(
+      true
+    );
+  });
 });

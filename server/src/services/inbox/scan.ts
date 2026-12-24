@@ -986,6 +986,7 @@ export async function scanInbox(
           authors: localMeta.authors,
           narrator: localMeta.narrators.join(', ') || null,
           narrators: localMeta.narrators,
+          language: localMeta.language,
           series: localMeta.series,
           seriesIndex: localMeta.seriesIndex,
           seriesList: localMeta.series

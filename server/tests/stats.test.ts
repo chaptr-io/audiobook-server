@@ -141,7 +141,7 @@ describe('Listening Sessions, User Stats & Year in Review', () => {
         timeListeningSec: 100,
       }),
     });
-    expect(forbiddenUpsert.status).toBe(403);
+    expect(forbiddenUpsert.status).toBe(404);
 
     // Day -1: 40s on Dust World
     await ctx.app.request(`/api/stats/sessions/${s2Id}`, {

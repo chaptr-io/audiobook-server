@@ -9,6 +9,7 @@ import {
   searchAudibleAuthorBooks,
   searchAudnexusAuthors,
 } from '../../lib/audible';
+import { safeClientError } from '../../lib/error-response';
 import { HardcoverClient } from '../../lib/hardcover';
 import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
 import { getUserHardcoverToken } from '../../services/hardcover-sync';
@@ -29,7 +30,7 @@ const getAuthorAudibleMissingRoute = createRoute({
   method: 'get',
   path: '/authors/{id}/audible-missing',
   tags: ['Browse'],
-  summary: 'Look up missing books for an author on Audible (all series + standalones)',
+  summary: 'Look up missing books for an author on Audible (read-only)',
   security: [{ BearerAuth: [] }],
   request: {
     params: idParam,
@@ -44,6 +45,40 @@ const getAuthorAudibleMissingRoute = createRoute({
       content: { 'application/json': { schema: AuthorAudibleMissingResponseSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Audible lookup failed',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const refreshAuthorAudibleMissingRoute = createRoute({
+  method: 'post',
+  path: '/authors/{id}/audible-missing/refresh',
+  tags: ['Browse'],
+  summary: 'Look up and persist missing Audible books for an author (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: idParam,
+    query: z.object({
+      region: AudibleRegionSchema.optional().default('us'),
+      libraryId: z.string().uuid().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Missing books found and cached for this author',
+      content: { 'application/json': { schema: AuthorAudibleMissingResponseSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     404: {
       description: 'Author not found',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -305,10 +340,17 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     return c.json(job, 202);
   });
 
-  router.openapi(getAuthorAudibleMissingRoute, async (c) => {
+  const handleAuthorAudibleMissing = async (
+    c: import('hono').Context<HonoEnv>,
+    params: {
+      id: string;
+      region: z.infer<typeof AudibleRegionSchema>;
+      libraryId?: string;
+      persist: boolean;
+    }
+  ) => {
     const auth = c.get('auth');
-    const { id } = c.req.valid('param');
-    const { region, libraryId } = c.req.valid('query');
+    const { id, region, libraryId, persist } = params;
 
     const a = deps.db.select().from(authors).where(eq(authors.id, id)).get();
     if (!a) return c.json({ error: 'Author not found' }, 404);
@@ -362,7 +404,15 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         signal: c.req.raw.signal,
       });
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Audible lookup failed' }, 502);
+      return c.json(
+        {
+          error: safeClientError(err, 'Audible lookup failed', {
+            logContext: 'author-audible-missing',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        502
+      );
     }
 
     const hardcoverBooks = await hardcoverPromise;
@@ -382,7 +432,7 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
     const checkedAt = new Date().toISOString();
 
-    if (auth.role === 'admin') {
+    if (persist && auth.role === 'admin') {
       let cacheMissing = missing;
       let cacheReleasedCount = releasedCount;
       if (libraryId) {
@@ -433,6 +483,18 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       },
       200
     );
+  };
+
+  router.openapi(getAuthorAudibleMissingRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { region, libraryId } = c.req.valid('query');
+    return handleAuthorAudibleMissing(c, { id, region, libraryId, persist: false });
+  });
+
+  router.openapi(refreshAuthorAudibleMissingRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { region, libraryId } = c.req.valid('query');
+    return handleAuthorAudibleMissing(c, { id, region, libraryId, persist: true });
   });
 
   router.openapi(applyAudnexusAuthorRoute, async (c) => {

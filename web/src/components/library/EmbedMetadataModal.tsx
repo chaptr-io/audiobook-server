@@ -66,7 +66,7 @@ export function EmbedMetadataModal({
     setSources(null);
 
     api
-      .getMetadataSources(bookId)
+      .refreshMetadataSources(bookId)
       .then((res) => {
         if (!active) return;
         setSources(res);

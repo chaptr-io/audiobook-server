@@ -21,6 +21,12 @@ const listUsersRoute = createRoute({
   tags: ['Admin'],
   summary: 'List all user accounts (admin only)',
   security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      limit: z.coerce.number().int().min(1).max(500).optional(),
+      offset: z.coerce.number().int().min(0).optional(),
+    }),
+  },
   responses: {
     200: {
       description: 'Users list',
@@ -28,6 +34,7 @@ const listUsersRoute = createRoute({
         'application/json': {
           schema: z.object({
             users: z.array(UserSchema),
+            total: z.number().int(),
           }),
         },
       },
@@ -173,6 +180,10 @@ const updateUserRoute = createRoute({
       description: 'User not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    409: {
+      description: 'Email already in use',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -217,7 +228,11 @@ export function registerAdminUserRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
   };
 
   router.openapi(listUsersRoute, (c) => {
-    const rows = deps.db.select().from(users).orderBy(asc(users.createdAt)).all();
+    const { limit, offset } = c.req.valid('query');
+    const allRows = deps.db.select().from(users).orderBy(asc(users.createdAt)).all();
+    const total = allRows.length;
+    const start = offset ?? 0;
+    const rows = limit !== undefined ? allRows.slice(start, start + limit) : allRows.slice(start);
     const ids = rows.map((u) => u.id);
     const allowedMap = loadAllowedLibraryIdsMap(deps.db, ids);
     const identitiesMap = loadSsoIdentitiesMap(ids);
@@ -227,6 +242,7 @@ export function registerAdminUserRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
         users: rows.map((u) =>
           serializeUser(u, allowedMap.get(u.id) ?? [], false, identitiesMap.get(u.id) ?? [])
         ),
+        total,
       },
       200
     );
@@ -343,6 +359,7 @@ export function registerAdminUserRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
     type UpdateOutcome =
       | { status: 'not_found' }
+      | { status: 'conflict'; error: string }
       | { status: 'bad_request'; error: string }
       | {
           status: 'ok';
@@ -410,7 +427,7 @@ export function registerAdminUserRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
             .where(and(eq(users.emailLower, nextEmailLower), ne(users.id, target.id)))
             .get();
           if (emailConflict) {
-            return { status: 'bad_request', error: 'A user with that email already exists' };
+            return { status: 'conflict', error: 'A user with that email already exists' };
           }
         }
       }
@@ -488,6 +505,9 @@ export function registerAdminUserRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
     if (outcome.status === 'not_found') {
       return c.json({ error: 'User not found' }, 404);
+    }
+    if (outcome.status === 'conflict') {
+      return c.json({ error: outcome.error }, 409);
     }
     if (outcome.status === 'bad_request') {
       return c.json({ error: outcome.error }, 400);

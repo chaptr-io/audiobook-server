@@ -1238,6 +1238,7 @@ function LibraryWorkspace() {
                         scanningLibraryIds={scanningLibraryIds}
                         cancellingLibraryIds={cancellingLibraryIds}
                         nativeAppVersion={nativeAppVersion}
+                        latestWebVersion={latestWebVersion}
                         androidApk={androidApk}
                         lookupBookSummary={lookupBookSummary}
                         onQuickPlay={handleQuickPlay}

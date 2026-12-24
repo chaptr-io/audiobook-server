@@ -18,6 +18,7 @@ import {
 } from '../../lib/audible';
 import { getInboxConfig } from '../../lib/app-settings';
 import { generateId } from '../../lib/crypto';
+import { safeClientError } from '../../lib/error-response';
 import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import { naturalCompare } from '../../lib/natural-sort';
 import {
@@ -194,7 +195,7 @@ const getSeriesAudibleMissingRoute = createRoute({
   method: 'get',
   path: '/series/{id}/audible-missing',
   tags: ['Browse'],
-  summary: 'Look up missing books in a series on Audible',
+  summary: 'Look up missing books in a series on Audible (read-only)',
   security: [{ BearerAuth: [] }],
   request: {
     params: idParam,
@@ -209,6 +210,41 @@ const getSeriesAudibleMissingRoute = createRoute({
       content: { 'application/json': { schema: SeriesAudibleMissingResponseSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Series not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Upstream Audible lookup failed',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const refreshSeriesAudibleMissingRoute = createRoute({
+  method: 'post',
+  path: '/series/{id}/audible-missing/refresh',
+  tags: ['Browse'],
+  summary:
+    'Look up and persist missing Audible books, ratings, and tracked books for a series (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: idParam,
+    query: z.object({
+      region: AudibleRegionSchema.optional().default('us'),
+      libraryId: z.string().uuid().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Missing books found and persisted on Audible',
+      content: { 'application/json': { schema: SeriesAudibleMissingResponseSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     404: {
       description: 'Series not found',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -1005,6 +1041,9 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
     deps.events.emitLibraryUpdated('entity_updated');
 
+    if (created) {
+      c.header('Location', `/api/series/${finalRow.id}`);
+    }
     return c.json(
       {
         series: {
@@ -1182,10 +1221,17 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     );
   });
 
-  router.openapi(getSeriesAudibleMissingRoute, async (c) => {
+  const handleSeriesAudibleMissing = async (
+    c: import('hono').Context<HonoEnv>,
+    params: {
+      id: string;
+      region: z.infer<typeof AudibleRegionSchema>;
+      libraryId?: string;
+      persist: boolean;
+    }
+  ) => {
     const auth = c.get('auth');
-    const { id } = c.req.valid('param');
-    const { region, libraryId } = c.req.valid('query');
+    const { id, region, libraryId, persist } = params;
 
     const s = deps.db.select().from(series).where(eq(series.id, id)).get();
     if (!s) return c.json({ error: 'Series not found' }, 404);
@@ -1261,7 +1307,15 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         signal: c.req.raw.signal,
       });
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Audible lookup failed' }, 502);
+      return c.json(
+        {
+          error: safeClientError(err, 'Audible lookup failed', {
+            logContext: 'series-audible-missing',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        502
+      );
     }
 
     const missing = filterMissingAudibleSeriesBooks(
@@ -1273,50 +1327,50 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       }))
     );
 
-    const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
-    const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
-    const now = new Date().toISOString();
-    if (auth.role === 'admin') {
+    if (persist && auth.role === 'admin') {
+      const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
+      const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
+      const now = new Date().toISOString();
       applyAudibleSeriesRatingsToOwnedBooks(
         deps.db,
         audibleBooks,
         rows.map((r) => r.book)
       );
-    }
 
-    if (auth.role === 'admin' && !libraryId) {
-      deps.db
-        .update(series)
-        .set({
-          audibleMissingCount: releasedCount,
-          audibleMissingJson: JSON.stringify(missing),
-          audibleCheckedAt: now,
-          audibleCheckedRegion: region,
-          updatedAt: now,
-        })
-        .where(eq(series.id, s.id))
-        .run();
+      if (!libraryId) {
+        deps.db
+          .update(series)
+          .set({
+            audibleMissingCount: releasedCount,
+            audibleMissingJson: JSON.stringify(missing),
+            audibleCheckedAt: now,
+            audibleCheckedRegion: region,
+            updatedAt: now,
+          })
+          .where(eq(series.id, s.id))
+          .run();
 
-      if (s.tracked) {
-        const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
-        if (hardcoverToken) {
-          await syncHardcoverTrackedBooksForSeries({
-            db: deps.db,
-            seriesName: s.name,
-            authorHint: primaryAuthor,
-            libraryId: s.trackedLibraryId ?? null,
-            region,
-            hardcoverToken,
-            ownedBooks: rows.map((r) => ({
-              asin: r.book.asin,
-              sequence: r.sequence,
-              title: r.book.title,
-            })),
-            audibleMissingBooks: missing,
-            fetchFn: deps.fetchFn,
-            signal: c.req.raw.signal,
-            nowIso: now,
-          });
+        if (s.tracked) {
+          const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
+          if (hardcoverToken) {
+            await syncHardcoverTrackedBooksForSeries({
+              db: deps.db,
+              seriesName: s.name,
+              authorHint: primaryAuthor,
+              libraryId: s.trackedLibraryId ?? null,
+              region,
+              hardcoverToken,
+              ownedBooks: rows.map((r) => ({
+                asin: r.book.asin,
+                sequence: r.sequence,
+                title: r.book.title,
+              })),
+              audibleMissingBooks: missing,
+              fetchFn: deps.fetchFn,
+              signal: c.req.raw.signal,
+              nowIso: now,
+            });
+          }
         }
       }
     }
@@ -1330,6 +1384,18 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       },
       200
     );
+  };
+
+  router.openapi(getSeriesAudibleMissingRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { region, libraryId } = c.req.valid('query');
+    return handleSeriesAudibleMissing(c, { id, region, libraryId, persist: false });
+  });
+
+  router.openapi(refreshSeriesAudibleMissingRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { region, libraryId } = c.req.valid('query');
+    return handleSeriesAudibleMissing(c, { id, region, libraryId, persist: true });
   });
 
   router.openapi(batchCheckSeriesAudibleRoute, async (c) => {

@@ -17,7 +17,7 @@ import {
   generatePkcePair,
   verifyIdToken,
 } from '../lib/oidc';
-import { createRateLimiter, getClientIp } from '../lib/rate-limit';
+import { createRateLimiter, getClientIp, setRateLimitHeaders } from '../lib/rate-limit';
 import { getRequestOrigin, isRequestSecure } from '../lib/request-security';
 import { recordActivity } from '../services/activity-log';
 import type { AppDependencies, HonoEnv } from '../types';
@@ -80,8 +80,16 @@ const exchangeRoute = createRoute({
       description: 'Invalid or expired ticket',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    401: {
+      description: 'User account not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     403: {
       description: 'User account is disabled',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    429: {
+      description: 'Too many requests',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -126,8 +134,8 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       }
       const ip = getClientIp(c, deps.config.TRUST_PROXY);
       const result = limiter.check(`${scope}:${ip}`);
+      setRateLimitHeaders(c, result);
       if (!result.allowed) {
-        c.header('Retry-After', String(result.retryAfterSec));
         return c.json({ error: 'Too many requests. Please try again later.' }, 429);
       }
       await next();
@@ -137,10 +145,31 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
   app.use('/:slug/callback', makeSsoRateLimit(ssoCallbackLimiter, 'sso-callback', 'GET'));
   app.use('/exchange', makeSsoRateLimit(ssoExchangeLimiter, 'sso-exchange', 'POST'));
 
-  app.get('/:slug/start', async (c) => {
-    const slug = c.req.param('slug').trim().toLowerCase();
-    const clientParam = c.req.query('client') === 'android' ? 'android' : 'web';
-    const deviceName = c.req.query('deviceName')?.trim().slice(0, 120) || undefined;
+  const ssoStartRoute = createRoute({
+    method: 'get',
+    path: '/{slug}/start',
+    tags: ['Auth'],
+    summary: 'Initiate OIDC SSO authorization redirect for a provider',
+    request: {
+      params: z.object({ slug: z.string().trim().min(1).max(64) }),
+      query: z.object({
+        client: z.enum(['web', 'android']).optional(),
+        deviceName: z.string().trim().max(120).optional(),
+      }),
+    },
+    responses: {
+      302: { description: 'Redirect to identity provider or error page' },
+      429: {
+        description: 'Too many requests',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  app.openapi(ssoStartRoute, async (c) => {
+    const slug = c.req.valid('param').slug.toLowerCase();
+    const { client, deviceName } = c.req.valid('query');
+    const clientParam = client === 'android' ? 'android' : 'web';
 
     const provider = deps.db
       .select()
@@ -199,11 +228,34 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
     }
   });
 
-  app.get('/:slug/callback', async (c) => {
-    const slug = c.req.param('slug').trim().toLowerCase();
-    const state = c.req.query('state')?.trim() ?? '';
-    const code = c.req.query('code')?.trim() ?? '';
-    const idpError = c.req.query('error')?.trim();
+  const ssoCallbackRoute = createRoute({
+    method: 'get',
+    path: '/{slug}/callback',
+    tags: ['Auth'],
+    summary: 'Handle OIDC SSO authorization callback from identity provider',
+    request: {
+      params: z.object({ slug: z.string().trim().min(1).max(64) }),
+      query: z.object({
+        state: z.string().optional(),
+        code: z.string().optional(),
+        error: z.string().optional(),
+      }),
+    },
+    responses: {
+      302: { description: 'Redirect to app with session or Android SSO ticket' },
+      429: {
+        description: 'Too many requests',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  app.openapi(ssoCallbackRoute, async (c) => {
+    const slug = c.req.valid('param').slug.toLowerCase();
+    const query = c.req.valid('query');
+    const state = query.state?.trim() ?? '';
+    const code = query.code?.trim() ?? '';
+    const idpError = query.error?.trim();
     const csrfCookie = getCookie(c, OIDC_CSRF_COOKIE_NAME) ?? '';
 
     deleteCookie(c, OIDC_CSRF_COOKIE_NAME, {
@@ -518,7 +570,7 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
 
     const user = deps.db.select().from(users).where(eq(users.id, ticketEntry.userId)).get();
     if (!user) {
-      return c.json({ error: 'User account not found' }, 400);
+      return c.json({ error: 'User account not found' }, 401);
     }
     if (!user.isActive) {
       return c.json({ error: 'Account is disabled' }, 403);

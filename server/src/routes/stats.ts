@@ -394,7 +394,7 @@ const listSessionsRoute = createRoute({
         .regex(/^\d{4}-\d{2}-\d{2}$/)
         .optional(),
       range: StatsRangeSchema.optional(),
-      tz: z.string().optional(),
+      tz: z.string().max(100).optional(),
       q: z.string().trim().max(120).optional(),
       limit: z.coerce.number().int().min(1).max(100).optional().default(25),
       offset: z.coerce.number().int().min(0).optional().default(0),
@@ -451,7 +451,7 @@ const getUserStatsRoute = createRoute({
   security: [{ BearerAuth: [] }],
   request: {
     query: z.object({
-      tz: z.string().optional(),
+      tz: z.string().max(100).optional(),
       libraryId: z.string().uuid().optional(),
       range: StatsRangeSchema.optional().default('30d'),
     }),
@@ -474,7 +474,7 @@ const getStatsInsightsRoute = createRoute({
   security: [{ BearerAuth: [] }],
   request: {
     query: z.object({
-      tz: z.string().optional(),
+      tz: z.string().max(100).optional(),
       libraryId: z.string().uuid().optional(),
       range: StatsRangeSchema.optional().default('30d'),
     }),
@@ -519,7 +519,7 @@ const getPersonalYearInReviewRoute = createRoute({
       year: YearParamSchema,
     }),
     query: z.object({
-      tz: z.string().optional(),
+      tz: z.string().max(100).optional(),
       libraryId: z.string().uuid().optional(),
     }),
   },
@@ -543,7 +543,7 @@ const getServerYearInReviewRoute = createRoute({
       year: YearParamSchema,
     }),
     query: z.object({
-      tz: z.string().optional(),
+      tz: z.string().max(100).optional(),
       libraryId: z.string().uuid().optional(),
     }),
   },
@@ -583,6 +583,7 @@ export function createStatsRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
         title: books.title,
         author: books.author,
         coverPath: books.coverPath,
@@ -604,7 +605,7 @@ export function createStatsRoutes(deps: AppDependencies) {
       .get();
 
     if (existing && existing.userId !== auth.userId) {
-      return c.json({ error: 'Forbidden' }, 403);
+      return c.json({ error: 'Session not found' }, 404);
     }
 
     const nowIso = new Date().toISOString();

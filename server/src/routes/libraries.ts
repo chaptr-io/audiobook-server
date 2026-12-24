@@ -517,6 +517,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
     const created = getLibraryWithStats(deps.db, libId, deps.scanner.getRunningLibraryIds(), {
       includeClientPaths: true,
     })!;
+    c.header('Location', `/api/libraries/${libId}`);
     return c.json(created, 201);
   });
 

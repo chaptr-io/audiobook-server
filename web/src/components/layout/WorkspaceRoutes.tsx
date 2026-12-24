@@ -142,6 +142,7 @@ export interface WorkspaceRoutesProps {
   scanningLibraryIds: Set<string>;
   cancellingLibraryIds: Set<string>;
   nativeAppVersion: string | null;
+  latestWebVersion: string | null;
   androidApk: AndroidApkInfo | null;
   lookupBookSummary: (bookId: string) => BookSummary | null;
   onQuickPlay: (book: BookSummary) => void;
@@ -233,6 +234,7 @@ export function WorkspaceRoutes({
   scanningLibraryIds,
   cancellingLibraryIds,
   nativeAppVersion,
+  latestWebVersion,
   androidApk,
   lookupBookSummary,
   onQuickPlay,
@@ -835,6 +837,7 @@ export function WorkspaceRoutes({
         element={
           <ChangelogPage
             webVersion={WEB_APP_VERSION}
+            latestWebVersion={latestWebVersion}
             installedVersion={nativeAppVersion}
             androidApk={androidApk}
             onRefreshAndroidApk={onForceRefreshAndroidApk}

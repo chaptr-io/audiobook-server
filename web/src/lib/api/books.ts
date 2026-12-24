@@ -256,6 +256,13 @@ export const booksApi = {
       signal,
     });
   },
+  refreshMetadataSources: (id: string, trackId?: string, signal?: AbortSignal) => {
+    const qs = trackId ? `?trackId=${encodeURIComponent(trackId)}` : '';
+    return apiRequest<MetadataSourcesResponse>(`/api/books/${id}/metadata-sources/refresh${qs}`, {
+      method: 'POST',
+      signal,
+    });
+  },
   importMetadataSource: (
     id: string,
     payload: {
@@ -294,6 +301,7 @@ export const booksApi = {
       mode?: 'auto' | 'manual';
       title?: string;
       author?: string;
+      narrator?: string;
       asin?: string;
       isbn?: string;
       region?: AudibleRegion;
@@ -304,6 +312,7 @@ export const booksApi = {
     if (params.mode) qs.set('mode', params.mode);
     if (params.title?.trim()) qs.set('title', params.title.trim());
     if (params.author?.trim()) qs.set('author', params.author.trim());
+    if (params.narrator?.trim()) qs.set('narrator', params.narrator.trim());
     if (params.asin?.trim()) qs.set('asin', params.asin.trim());
     if (params.isbn?.trim()) qs.set('isbn', params.isbn.trim());
     if (params.region) qs.set('region', params.region);

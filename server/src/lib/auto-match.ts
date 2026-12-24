@@ -1,11 +1,13 @@
 import { type AutoMatchSettings, DEFAULT_AUTO_MATCH_SETTINGS } from './app-settings';
 import {
   type AudibleBookMatch,
+  type AudibleCatalogSearchResult,
   type AudibleRateLimitGate,
   type AudibleRateLimitWaitInfo,
   type AudibleRegion,
   enrichAudibleCandidate,
   type FetchLike,
+  searchAudibleBooksWithMeta,
   searchAudibleCatalog,
 } from './audible';
 import {
@@ -23,6 +25,207 @@ import {
 } from './metadata-providers';
 
 export type AutoMatchProviderOption = 'auto' | MetadataProvider;
+
+const LANGUAGE_LOCALE_TO_AUDIBLE_REGION: Record<string, AudibleRegion> = {
+  'en-us': 'us',
+  'en-gb': 'uk',
+  'en-uk': 'uk',
+  'en-au': 'au',
+  'en-ca': 'ca',
+  'en-in': 'in',
+  de: 'de',
+  deu: 'de',
+  ger: 'de',
+  german: 'de',
+  deutsch: 'de',
+  fr: 'fr',
+  fra: 'fr',
+  fre: 'fr',
+  french: 'fr',
+  francais: 'fr',
+  français: 'fr',
+  es: 'es',
+  spa: 'es',
+  spanish: 'es',
+  espanol: 'es',
+  español: 'es',
+  it: 'it',
+  ita: 'it',
+  italian: 'it',
+  italiano: 'it',
+  ja: 'jp',
+  jp: 'jp',
+  jpn: 'jp',
+  japanese: 'jp',
+  hi: 'in',
+  hin: 'in',
+  hindi: 'in',
+};
+
+const ENGLISH_SIBLING_REGIONS: Partial<Record<AudibleRegion, readonly AudibleRegion[]>> = {
+  us: ['uk', 'au', 'ca'],
+  uk: ['us', 'au', 'ca'],
+  au: ['uk', 'us', 'ca'],
+  ca: ['us', 'uk', 'au'],
+  in: ['uk', 'us', 'au'],
+};
+
+/**
+ * Resolves the ordered list of Audible regions to try during auto-match.
+ * Language tags (e.g. `de`, `fr`, `en-GB`) promote their matching storefront to
+ * the front; English / unspecified books start with `primaryRegion` and fall
+ * back to English sibling storefronts only when the primary region misses or
+ * has a narrator/duration mismatch.
+ */
+export function resolveAudibleRegionSearchOrder(
+  primaryRegion: AudibleRegion,
+  language?: string | null
+): AudibleRegion[] {
+  const ordered: AudibleRegion[] = [];
+  const push = (r: AudibleRegion) => {
+    if (!ordered.includes(r)) ordered.push(r);
+  };
+
+  const rawLang = language?.trim().toLowerCase().replace(/_/g, '-') ?? '';
+  const langExact = rawLang ? LANGUAGE_LOCALE_TO_AUDIBLE_REGION[rawLang] : undefined;
+  const langBase = rawLang.split('-')[0] ?? '';
+  const langFromBase = langBase ? LANGUAGE_LOCALE_TO_AUDIBLE_REGION[langBase] : undefined;
+  const languageRegion = langExact ?? langFromBase;
+
+  if (languageRegion) {
+    push(languageRegion);
+  }
+  push(primaryRegion);
+
+  const isExplicitNonEnglish =
+    Boolean(languageRegion) &&
+    languageRegion !== 'us' &&
+    languageRegion !== 'uk' &&
+    languageRegion !== 'au' &&
+    languageRegion !== 'ca' &&
+    languageRegion !== 'in';
+
+  if (!isExplicitNonEnglish) {
+    for (const sibling of ENGLISH_SIBLING_REGIONS[languageRegion ?? primaryRegion] ?? [
+      'us',
+      'uk',
+    ]) {
+      push(sibling);
+    }
+  }
+
+  return ordered;
+}
+
+/**
+ * Searches Audible (with Audnexus enrichment) starting in `primaryRegion` and,
+ * when `allowRegionFallback` is true (e.g. `provider === 'auto'`), lazily probes
+ * sibling Audible storefronts before callers fall back to non-Audible providers
+ * like Hardcover or Apple Books.
+ */
+export async function searchAudibleAcrossRegions(params: {
+  title?: string;
+  author?: string;
+  narrator?: string;
+  asin?: string;
+  primaryRegion: AudibleRegion;
+  language?: string | null;
+  numResults?: number;
+  scoreBookInput: QuickMatchBookInput;
+  confidentThreshold: number;
+  allowRegionFallback: boolean;
+  fetchFn: FetchLike;
+  signal?: AbortSignal;
+}): Promise<AudibleCatalogSearchResult> {
+  const {
+    title,
+    author,
+    narrator,
+    asin,
+    primaryRegion,
+    language,
+    numResults = 10,
+    scoreBookInput,
+    confidentThreshold,
+    allowRegionFallback,
+    fetchFn,
+    signal,
+  } = params;
+
+  const regions = allowRegionFallback
+    ? resolveAudibleRegionSearchOrder(primaryRegion, language)
+    : [primaryRegion];
+
+  const pooled: AudibleBookMatch[] = [];
+  const seenKeys = new Set<string>();
+  let totalAttempts = 0;
+  let lastInfo: AudibleCatalogSearchResult['info'] | null = null;
+
+  const hasCleanConfidentMatch = (items: AudibleBookMatch[]): boolean => {
+    for (const cand of items) {
+      const scored = scoreAudibleCandidate(scoreBookInput, cand);
+      if (scored.disqualified || scored.sequenceStatus === 'conflict') continue;
+      if (scored.confidencePercent < confidentThreshold) continue;
+      const hasNarratorMismatch = scored.narratorScore !== null && scored.narratorScore < 0.5;
+      const hasDurationMismatch = scored.durationScore !== null && scored.durationScore < 0.65;
+      if (!hasNarratorMismatch && !hasDurationMismatch) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  for (const targetRegion of regions) {
+    if (signal?.aborted) {
+      throw createAbortError('Audible search cancelled');
+    }
+    const res = await searchAudibleBooksWithMeta(
+      {
+        title,
+        author,
+        narrator,
+        asin,
+        region: targetRegion,
+        numResults,
+      },
+      fetchFn,
+      signal
+    );
+    totalAttempts += res.info.attempts;
+    lastInfo = res.info;
+
+    for (const item of res.items) {
+      const key = `${item.region}:${item.asin.toUpperCase()}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        pooled.push(item);
+      }
+    }
+
+    if (res.info.rateLimited || hasCleanConfidentMatch(pooled)) {
+      break;
+    }
+  }
+
+  return {
+    items: pooled,
+    info: {
+      ...(lastInfo ?? {
+        originalTitle: title ?? '',
+        originalAuthor: author ?? '',
+        appliedTitle: title ?? '',
+        appliedAuthor: author ?? '',
+        mode: 'title' as const,
+        fallbackUsed: false,
+        reason: 'direct' as const,
+        note: null,
+        attempts: 0,
+      }),
+      attempts: totalAttempts,
+      fallbackUsed: Boolean(lastInfo?.fallbackUsed) || (regions.length > 1 && totalAttempts > 1),
+    },
+  };
+}
 
 export interface RunAutoMatchParams {
   input: QuickMatchBookInput;
@@ -178,48 +381,53 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
 
     if (activeProvider === 'audible') {
       const audibleCandidates: AudibleBookMatch[] = [];
-      const seenAudibleAsins = new Set<string>();
+      const seenAudibleKeys = new Set<string>();
+      const audibleRegions = resolveAudibleRegionSearchOrder(region, input.language);
 
-      if (input.asin && input.asin.trim().length > 0) {
-        const asinRes = await searchAudibleCatalog(
-          {
-            asin: input.asin.trim(),
-            region,
-            rateLimitGate: audibleRateLimitGate,
-            maxRateLimitRetries: maxAudibleRateLimitRetries,
-            onRateLimitWait: onAudibleRateLimitWait,
-          },
-          fetchFn,
-          signal
-        );
-        for (const item of asinRes.items) {
-          const key = item.asin.toUpperCase();
-          if (!seenAudibleAsins.has(key)) {
-            seenAudibleAsins.add(key);
+      const primaryLocalNarrator =
+        input.narrators?.map((n) => n.trim()).find(Boolean) ??
+        input.narrator
+          ?.split(/[,;]+/)
+          .map((n) => n.trim())
+          .find(Boolean);
+
+      const isCleanAudibleMatch = (cand: AudibleBookMatch | null): boolean => {
+        if (!cand) return false;
+        const scored = scoreAudibleCandidate(input, cand, minScore);
+        const meetsThreshold = !isAuto || scored.confidencePercent >= confidentThreshold;
+        const hasNarratorMismatch = scored.narratorScore !== null && scored.narratorScore < 0.5;
+        const hasDurationMismatch = scored.durationScore !== null && scored.durationScore < 0.65;
+        return meetsThreshold && !hasNarratorMismatch && !hasDurationMismatch;
+      };
+
+      const addAudibleItems = (items: AudibleBookMatch[]) => {
+        for (const item of items) {
+          const regionKey = `${item.region}:${item.asin.toUpperCase()}`;
+          if (!seenAudibleKeys.has(regionKey)) {
+            seenAudibleKeys.add(regionKey);
             audibleCandidates.push(item);
           }
-          if (!seenKeys.has(key)) {
-            seenKeys.add(key);
+          if (!seenKeys.has(regionKey)) {
+            seenKeys.add(regionKey);
             pooledCandidates.push(item);
           }
         }
-        providerPick = pickBestAudibleMatch(input, asinRes.items, minConfidence);
-      }
+      };
 
-      if (!providerPick) {
-        for (let passIdx = 0; passIdx < queries.length; passIdx++) {
-          const q = queries[passIdx]!;
-          if (signal?.aborted) {
-            throw createAbortError(abortMessage);
-          }
-          const batchRes = await searchAudibleCatalog(
+      for (let regionIdx = 0; regionIdx < audibleRegions.length; regionIdx++) {
+        const targetRegion = audibleRegions[regionIdx]!;
+        if (signal?.aborted) {
+          throw createAbortError(abortMessage);
+        }
+
+        let regionRateLimited = false;
+        let regionPick: AudibleBookMatch | null = null;
+
+        if (input.asin && input.asin.trim().length > 0) {
+          const asinRes = await searchAudibleCatalog(
             {
-              title: q.title,
-              author: q.author,
-              asin: q.asin,
-              region,
-              numResults: 12,
-              preferKeywords: q.preferKeywords,
+              asin: input.asin.trim(),
+              region: targetRegion,
               rateLimitGate: audibleRateLimitGate,
               maxRateLimitRetries: maxAudibleRateLimitRetries,
               onRateLimitWait: onAudibleRateLimitWait,
@@ -227,41 +435,77 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
             fetchFn,
             signal
           );
-          if (batchRes.info.rateLimited) {
-            break;
+          if (asinRes.info.rateLimited) {
+            regionRateLimited = true;
           }
-          for (const item of batchRes.items) {
-            const key = item.asin.toUpperCase();
-            if (!seenAudibleAsins.has(key)) {
-              seenAudibleAsins.add(key);
-              audibleCandidates.push(item);
+          addAudibleItems(asinRes.items);
+          regionPick = pickBestAudibleMatch(input, asinRes.items, minConfidence);
+        }
+
+        if (!regionPick && !regionRateLimited) {
+          // On fallback regions, pass the local narrator when available so Audible
+          // surfaces that narrator's regional edition directly.
+          const fallbackNarrator = regionIdx > 0 ? primaryLocalNarrator : undefined;
+          const regionQueries = regionIdx === 0 ? queries : queries.slice(0, 2);
+
+          for (let passIdx = 0; passIdx < regionQueries.length; passIdx++) {
+            const q = regionQueries[passIdx]!;
+            if (signal?.aborted) {
+              throw createAbortError(abortMessage);
             }
-            if (!seenKeys.has(key)) {
-              seenKeys.add(key);
-              pooledCandidates.push(item);
-            }
-          }
-          const bestSoFar = pickBestAudibleMatch(input, audibleCandidates, minConfidence);
-          if (bestSoFar) {
-            const bestScored = scoreAudibleCandidate(input, bestSoFar, minScore);
-            const meetsConfidentThreshold =
-              !isAuto || bestScored.confidencePercent >= confidentThreshold;
-            const confirmsSeriesOrSeq =
-              bestScored.sequenceStatus === 'match' ||
-              (bestScored.seriesScore !== null && bestScored.seriesScore >= 0.7);
-            const hasSeriesQueryRemaining = queries
-              .slice(passIdx + 1)
-              .some((nq) => nq.preferKeywords);
-            if (meetsConfidentThreshold && (confirmsSeriesOrSeq || !hasSeriesQueryRemaining)) {
-              providerPick = bestSoFar;
+            const batchRes = await searchAudibleCatalog(
+              {
+                title: q.title,
+                author: q.author,
+                narrator: passIdx === 0 ? fallbackNarrator : undefined,
+                asin: q.asin,
+                region: targetRegion,
+                numResults: 12,
+                preferKeywords: q.preferKeywords,
+                rateLimitGate: audibleRateLimitGate,
+                maxRateLimitRetries: maxAudibleRateLimitRetries,
+                onRateLimitWait: onAudibleRateLimitWait,
+              },
+              fetchFn,
+              signal
+            );
+            if (batchRes.info.rateLimited) {
+              regionRateLimited = true;
               break;
+            }
+            addAudibleItems(batchRes.items);
+            const bestSoFar = pickBestAudibleMatch(input, audibleCandidates, minConfidence);
+            if (bestSoFar) {
+              const bestScored = scoreAudibleCandidate(input, bestSoFar, minScore);
+              const meetsConfidentThreshold =
+                !isAuto || bestScored.confidencePercent >= confidentThreshold;
+              const confirmsSeriesOrSeq =
+                bestScored.sequenceStatus === 'match' ||
+                (bestScored.seriesScore !== null && bestScored.seriesScore >= 0.7);
+              const hasSeriesQueryRemaining = regionQueries
+                .slice(passIdx + 1)
+                .some((nq) => nq.preferKeywords);
+              const satisfied =
+                regionIdx === 0
+                  ? meetsConfidentThreshold && (confirmsSeriesOrSeq || !hasSeriesQueryRemaining)
+                  : isCleanAudibleMatch(bestSoFar);
+              if (satisfied) {
+                regionPick = bestSoFar;
+                break;
+              }
             }
           }
         }
 
-        if (!providerPick && audibleCandidates.length > 0) {
-          providerPick = pickBestAudibleMatch(input, audibleCandidates, minConfidence);
+        const bestAcrossRegions = pickBestAudibleMatch(input, audibleCandidates, minConfidence);
+        if (isCleanAudibleMatch(bestAcrossRegions) || regionRateLimited) {
+          providerPick = bestAcrossRegions;
+          break;
         }
+      }
+
+      if (!providerPick && audibleCandidates.length > 0) {
+        providerPick = pickBestAudibleMatch(input, audibleCandidates, minConfidence);
       }
     } else {
       const providerCandidates: AudibleBookMatch[] = [];
@@ -354,7 +598,12 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
   let finalMatch = bestMatch.candidate;
   if (shouldEnrichAudible) {
     onBeforeEnrich?.();
-    finalMatch = await enrichAudibleCandidate(bestMatch.candidate, region, fetchFn, signal);
+    finalMatch = await enrichAudibleCandidate(
+      bestMatch.candidate,
+      bestMatch.candidate.region,
+      fetchFn,
+      signal
+    );
   }
 
   finalMatch = applyDramatizedSeriesRule(finalMatch, autoMatchSettings.dramatizedInSeries);

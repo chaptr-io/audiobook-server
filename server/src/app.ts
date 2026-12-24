@@ -5,8 +5,10 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
+import serverPkg from '../package.json';
 import { createAbsCompatApp } from './compat/abs';
 import { resolvePathInsideRoot } from './lib/path-safety';
+import { createRateLimiter, createRateLimitMiddleware } from './lib/rate-limit';
 import { createBodyLimitMiddleware } from './middleware/body-limit';
 import { createCsrfMiddleware } from './middleware/csrf';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
@@ -201,6 +203,10 @@ export function createApp(deps: AppDependencies) {
         'Content-Disposition',
         'ETag',
         'Last-Modified',
+        'Retry-After',
+        'X-RateLimit-Limit',
+        'X-RateLimit-Remaining',
+        'X-RateLimit-Reset',
       ],
     })
   );
@@ -226,6 +232,10 @@ export function createApp(deps: AppDependencies) {
         'Content-Disposition',
         'ETag',
         'Last-Modified',
+        'Retry-After',
+        'X-RateLimit-Limit',
+        'X-RateLimit-Remaining',
+        'X-RateLimit-Reset',
       ],
     })
   );
@@ -245,6 +255,81 @@ export function createApp(deps: AppDependencies) {
     '/api/*',
     createActivityAuditMiddleware(deps.db, { trustProxy: deps.config.TRUST_PROXY })
   );
+
+  // Rate limiting for public, outbound-network, and CPU/disk-heavy endpoints
+  const trustProxy = deps.config.TRUST_PROXY;
+  const publicInfoLimiter = createRateLimiter({ windowMs: 60_000, max: 120 });
+  const outboundSyncLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
+  const externalLookupLimiter = createRateLimiter({ windowMs: 60_000, max: 60 });
+  const heavyJobLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
+
+  app.use(
+    '/api/changelog',
+    createRateLimitMiddleware({
+      limiter: publicInfoLimiter,
+      scope: 'changelog',
+      trustProxy,
+      methods: ['GET'],
+    })
+  );
+  app.use(
+    '/api/auth/status',
+    createRateLimitMiddleware({
+      limiter: publicInfoLimiter,
+      scope: 'auth-status',
+      trustProxy,
+      methods: ['GET'],
+    })
+  );
+  for (const p of [
+    '/api/user-data/remote-sync',
+    '/api/user-data/auto-sync/connect',
+    '/api/user-data/auto-sync/run',
+  ]) {
+    app.use(
+      p,
+      createRateLimitMiddleware({
+        limiter: outboundSyncLimiter,
+        scope: 'user-data-remote',
+        trustProxy,
+        methods: ['POST'],
+      })
+    );
+  }
+  for (const p of [
+    '/api/hardcover/test',
+    '/api/hardcover/sync-all',
+    '/api/hardcover/search',
+    '/api/hardcover/books/:bookId/sync',
+    '/api/books/cover-search',
+    '/api/inbox/audible-search',
+    '/api/admin/sso/providers/discover',
+  ]) {
+    app.use(
+      p,
+      createRateLimitMiddleware({
+        limiter: externalLookupLimiter,
+        scope: 'external-lookup',
+        trustProxy,
+      })
+    );
+  }
+  for (const p of [
+    '/api/books/batch/convert',
+    '/api/books/batch/download',
+    '/api/admin/scan',
+    '/api/admin/backups',
+  ]) {
+    app.use(
+      p,
+      createRateLimitMiddleware({
+        limiter: heavyJobLimiter,
+        scope: 'heavy-job',
+        trustProxy,
+        methods: ['POST'],
+      })
+    );
+  }
 
   app.route('/', createHealthRoutes(deps));
   app.route('/api/changelog', createChangelogRoutes(deps));
@@ -287,7 +372,7 @@ export function createApp(deps: AppDependencies) {
       openapi: '3.1.0',
       info: {
         title: 'Advanced Audiobook Server API',
-        version: '0.1.0',
+        version: serverPkg.version,
         description:
           'Self-hosted audiobook server API supporting concurrent Web (HttpOnly cookie) and Mobile (Bearer JWT + refresh rotation) clients, Range streaming, and conflict-safe offline progress sync.',
       },

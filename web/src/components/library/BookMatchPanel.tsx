@@ -149,6 +149,7 @@ export function BookMatchPanel({
   detailRef.current = detail;
   const [searchTitle, setSearchTitle] = useState(detail.title);
   const [searchAuthor, setSearchAuthor] = useState(detail.author ?? '');
+  const [searchNarrator, setSearchNarrator] = useState(detail.narrator ?? '');
   const [searchAsin, setSearchAsin] = useState(detail.asin ?? '');
   const [searchIsbn, setSearchIsbn] = useState(detail.isbn ?? '');
   const [region, setRegion] = useState<AudibleRegion>(
@@ -231,6 +232,7 @@ export function BookMatchPanel({
       mode: 'auto' | 'manual';
       title?: string;
       author?: string;
+      narrator?: string;
       asin?: string;
       isbn?: string;
       region: AudibleRegion;
@@ -241,10 +243,11 @@ export function BookMatchPanel({
         opts.mode === 'manual' &&
         !opts.title?.trim() &&
         !opts.author?.trim() &&
+        !opts.narrator?.trim() &&
         !opts.asin?.trim() &&
         !opts.isbn?.trim()
       ) {
-        setSearchError('Enter a title, author, ASIN, or ISBN to search.');
+        setSearchError('Enter a title, author, narrator, ASIN, or ISBN to search.');
         return;
       }
       const seq = ++searchSeqRef.current;
@@ -258,6 +261,7 @@ export function BookMatchPanel({
           mode: opts.mode,
           title: opts.mode === 'manual' ? opts.title : undefined,
           author: opts.mode === 'manual' ? opts.author : undefined,
+          narrator: opts.mode === 'manual' ? opts.narrator : undefined,
           asin:
             opts.mode === 'manual' &&
             (effectiveProvider === 'audible' || effectiveProvider === 'auto')
@@ -290,6 +294,7 @@ export function BookMatchPanel({
     const currentDetail = detailRef.current;
     setSearchTitle(currentDetail.title);
     setSearchAuthor(currentDetail.author ?? '');
+    setSearchNarrator(currentDetail.narrator ?? '');
     setSearchAsin(currentDetail.asin ?? '');
     setSearchIsbn(currentDetail.isbn ?? '');
     void runSearch({
@@ -307,6 +312,7 @@ export function BookMatchPanel({
       mode: 'manual',
       title: searchTitle,
       author: searchAuthor,
+      narrator: searchNarrator,
       asin: searchAsin,
       isbn: searchIsbn,
       region,
@@ -326,6 +332,7 @@ export function BookMatchPanel({
       mode: 'manual',
       title: nextTitle,
       author: nextAuthor,
+      narrator: useAsinOnly ? '' : searchNarrator,
       asin: nextAsin,
       isbn: searchIsbn,
       region,
@@ -627,32 +634,7 @@ export function BookMatchPanel({
         <>
           <form onSubmit={handleSubmitSearch} className="space-y-3">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-              <div className="sm:col-span-2">
-                <label htmlFor="match-provider" className="mb-1 block text-[11px] text-stone-400">
-                  Provider
-                </label>
-                <Select
-                  id="match-provider"
-                  value={provider}
-                  onChange={(v) => {
-                    const next = v as QuickMatchProvider;
-                    setProvider(next);
-                    void runSearch({
-                      mode: searchTitle.trim() || searchAuthor.trim() ? 'manual' : 'auto',
-                      title: searchTitle,
-                      author: searchAuthor,
-                      asin: next === 'audible' || next === 'auto' ? searchAsin : undefined,
-                      isbn: next !== 'audible' ? searchIsbn : undefined,
-                      region,
-                      provider: next,
-                    });
-                  }}
-                  className="w-full"
-                  triggerClassName="py-2"
-                  options={QUICK_MATCH_PROVIDER_OPTIONS}
-                />
-              </div>
-              <div className="sm:col-span-3">
+              <div className="sm:col-span-5">
                 <label
                   htmlFor="audible-match-title"
                   className="mb-1 block text-[11px] text-stone-400"
@@ -672,7 +654,7 @@ export function BookMatchPanel({
                   className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-4">
                 <label
                   htmlFor="audible-match-author"
                   className="mb-1 block text-[11px] text-stone-400"
@@ -692,8 +674,57 @@ export function BookMatchPanel({
                   className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
                 />
               </div>
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="audible-match-narrator"
+                  className="mb-1 block text-[11px] text-stone-400"
+                >
+                  Narrator
+                </label>
+                <ClearableInput
+                  id="audible-match-narrator"
+                  name="narrator"
+                  type="text"
+                  clearSize="sm"
+                  value={searchNarrator}
+                  onChange={(e) => setSearchNarrator(e.target.value)}
+                  onClear={() => setSearchNarrator('')}
+                  clearLabel="Clear narrator"
+                  placeholder="Optional narrator"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <label htmlFor="match-provider" className="mb-1 block text-[11px] text-stone-400">
+                  Provider
+                </label>
+                <Select
+                  id="match-provider"
+                  value={provider}
+                  onChange={(v) => {
+                    const next = v as QuickMatchProvider;
+                    setProvider(next);
+                    void runSearch({
+                      mode:
+                        searchTitle.trim() || searchAuthor.trim() || searchNarrator.trim()
+                          ? 'manual'
+                          : 'auto',
+                      title: searchTitle,
+                      author: searchAuthor,
+                      narrator: searchNarrator,
+                      asin: next === 'audible' || next === 'auto' ? searchAsin : undefined,
+                      isbn: next !== 'audible' ? searchIsbn : undefined,
+                      region,
+                      provider: next,
+                    });
+                  }}
+                  className="w-full"
+                  triggerClassName="py-2"
+                  options={QUICK_MATCH_PROVIDER_OPTIONS}
+                />
+              </div>
               {provider === 'audible' ? (
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-3">
                   <label
                     htmlFor="audible-match-asin"
                     className="mb-1 block text-[11px] text-stone-400"
@@ -714,7 +745,7 @@ export function BookMatchPanel({
                   />
                 </div>
               ) : provider === 'auto' ? (
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-3">
                   <label
                     htmlFor="audible-match-auto-id"
                     className="mb-1 block text-[11px] text-stone-400"
@@ -751,7 +782,7 @@ export function BookMatchPanel({
                   />
                 </div>
               ) : (
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-3">
                   <label
                     htmlFor="audible-match-isbn"
                     className="mb-1 block text-[11px] text-stone-400"
@@ -772,7 +803,7 @@ export function BookMatchPanel({
                   />
                 </div>
               )}
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label
                   htmlFor="audible-match-region"
                   className="mb-1 block text-[11px] text-stone-400"
@@ -794,11 +825,11 @@ export function BookMatchPanel({
                   options={REGION_OPTIONS}
                 />
               </div>
-              <div className="flex items-end sm:col-span-1">
+              <div className="flex items-end sm:col-span-2">
                 <button
                   type="submit"
                   disabled={searching}
-                  className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
                   title="Search metadata"
                 >
                   {searching ? (
@@ -806,6 +837,7 @@ export function BookMatchPanel({
                   ) : (
                     <Search className="h-3.5 w-3.5" />
                   )}
+                  <span>Search</span>
                 </button>
               </div>
             </div>

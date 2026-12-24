@@ -96,6 +96,8 @@ export interface QuickMatchBookInput {
   authors?: string[];
   narrator?: string | null;
   narrators?: string[];
+  explicitNarrator?: boolean;
+  language?: string | null;
   series?: string | null;
   seriesIndex?: string | null;
   seriesList?: Array<{ name: string; sequence: string | null }>;
@@ -950,8 +952,9 @@ export function scoreAudibleCandidate(
     );
   }
   if (narratorScore !== null) {
-    weightedSum += narratorScore * 0.1;
-    totalWeight += 0.1;
+    const narratorWeight = book.explicitNarrator ? 0.25 : 0.1;
+    weightedSum += narratorScore * narratorWeight;
+    totalWeight += narratorWeight;
     reasons.push(
       `${dbNarrators.length > 0 ? 'Narrator' : 'Path narrator'} ${Math.round(narratorScore * 100)}%`
     );

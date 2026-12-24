@@ -9,6 +9,8 @@ import type { AppDependencies, HonoEnv } from '../../types';
 import {
   batchAnalyzeLoudnessRoute,
   batchCheckFileMetadataRoute,
+  batchConvertInfoRoute,
+  batchConvertRoute,
   batchEmbedRoute,
   batchImportFileMetadataRoute,
   batchQuickMatchRoute,
@@ -341,63 +343,26 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     return c.json(job, 202);
   });
 
-  // 7. Batch Jobs status (Admin sees global jobs + own user-scoped jobs; non-admin sees only own user-scoped jobs)
-  router.post('/convert-info', requireAdmin, async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { bookIds?: unknown } | null;
-    if (!body || !Array.isArray(body.bookIds) || body.bookIds.length === 0) {
-      return c.json({ error: 'bookIds must be a non-empty array' }, 400);
-    }
-    const bookIds = body.bookIds.filter(
-      (id): id is string => typeof id === 'string' && id.length > 0
-    );
-    if (bookIds.length === 0) {
-      return c.json({ error: 'bookIds must contain valid book IDs' }, 400);
-    }
+  // 7. Batch Convert info & job start (Admin only)
+  router.use('/convert-info', requireAdmin);
+  router.openapi(batchConvertInfoRoute, (c) => {
+    const { bookIds } = c.req.valid('json');
     const items = getBatchConvertSourceInfo(deps.db, bookIds);
     return c.json({ items }, 200);
   });
 
-  router.post('/convert', requireAdmin, async (c) => {
+  router.use('/convert', requireAdmin);
+  router.openapi(batchConvertRoute, (c) => {
     const auth = c.get('auth');
-    const body = (await c.req.json().catch(() => null)) as {
-      bookIds?: unknown;
-      format?: unknown;
-      bitrate?: unknown;
-      mono?: unknown;
-      perBookOptions?: unknown;
-      sourceVersionId?: unknown;
-      originalHandling?: unknown;
-    } | null;
-
-    if (!body || !Array.isArray(body.bookIds) || body.bookIds.length === 0) {
-      return c.json({ error: 'bookIds must be a non-empty array' }, 400);
-    }
-    const bookIds = body.bookIds.filter(
-      (id): id is string => typeof id === 'string' && id.length > 0
-    );
-    if (bookIds.length === 0) {
-      return c.json({ error: 'bookIds must contain valid book IDs' }, 400);
-    }
-    if (body.format !== 'm4b' && body.format !== 'opus') {
-      return c.json({ error: 'format must be "m4b" or "opus"' }, 400);
-    }
+    const body = c.req.valid('json');
     const validBitrates =
       body.format === 'm4b' ? ['auto', '64k', '96k', '128k'] : ['auto', '32k', '48k', '64k'];
     const bitrate =
-      typeof body.bitrate === 'string' && validBitrates.includes(body.bitrate)
-        ? (body.bitrate as 'auto' | '32k' | '48k' | '64k' | '96k' | '128k')
+      body.bitrate && validBitrates.includes(body.bitrate)
+        ? body.bitrate
         : body.format === 'm4b'
           ? 'auto'
           : '48k';
-
-    const sourceVersionId =
-      typeof body.sourceVersionId === 'string' && body.sourceVersionId.length > 0
-        ? body.sourceVersionId
-        : undefined;
-    const originalHandling =
-      body.originalHandling === 'keep' || body.originalHandling === 'recycle'
-        ? body.originalHandling
-        : 'keep';
 
     let perBookOptions:
       | Record<
@@ -405,26 +370,18 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
           { bitrate?: 'auto' | '32k' | '48k' | '64k' | '96k' | '128k'; mono?: boolean }
         >
       | undefined;
-    if (
-      body.perBookOptions &&
-      typeof body.perBookOptions === 'object' &&
-      !Array.isArray(body.perBookOptions)
-    ) {
+    if (body.perBookOptions) {
       const parsed: Record<
         string,
         { bitrate?: 'auto' | '32k' | '48k' | '64k' | '96k' | '128k'; mono?: boolean }
       > = {};
-      for (const [bookId, rawOpt] of Object.entries(
-        body.perBookOptions as Record<string, unknown>
-      )) {
-        if (!rawOpt || typeof rawOpt !== 'object' || Array.isArray(rawOpt)) continue;
-        const opt = rawOpt as { bitrate?: unknown; mono?: unknown };
+      for (const [bookId, opt] of Object.entries(body.perBookOptions)) {
         const entry: {
           bitrate?: 'auto' | '32k' | '48k' | '64k' | '96k' | '128k';
           mono?: boolean;
         } = {};
-        if (typeof opt.bitrate === 'string' && validBitrates.includes(opt.bitrate)) {
-          entry.bitrate = opt.bitrate as 'auto' | '32k' | '48k' | '64k' | '96k' | '128k';
+        if (opt.bitrate && validBitrates.includes(opt.bitrate)) {
+          entry.bitrate = opt.bitrate;
         }
         if (typeof opt.mono === 'boolean' && body.format === 'opus') {
           entry.mono = opt.mono;
@@ -439,13 +396,13 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     }
 
     try {
-      const job = deps.batchJobs.startBatchConvert(bookIds, {
+      const job = deps.batchJobs.startBatchConvert(body.bookIds, {
         format: body.format,
         bitrate,
         mono: Boolean(body.mono && body.format === 'opus'),
         perBookOptions,
-        sourceVersionId,
-        originalHandling,
+        sourceVersionId: body.sourceVersionId,
+        originalHandling: body.originalHandling,
         actor: { userId: auth.userId, username: auth.username },
       });
       return c.json(job, 202);
@@ -459,12 +416,16 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
 
   router.openapi(listBatchJobsRoute, (c) => {
     const auth = c.get('auth');
-    const all = deps.batchJobs.listJobs({ maxResults: 25 });
+    const { limit, offset, status, kind } = c.req.valid('query');
+    const fetchMax = limit !== undefined ? Math.min(200, (offset ?? 0) + limit + 25) : 25;
+    const all = deps.batchJobs.listJobs({ maxResults: fetchMax });
     const dismissedJobIds = deps.batchJobs.getDismissedJobIds(auth.userId);
     const dismissedSet = new Set(dismissedJobIds);
     const visible = all.filter((j) => {
       const allowed = j.ownerUserId ? j.ownerUserId === auth.userId : auth.role === 'admin';
       if (!allowed) return false;
+      if (status && j.status !== status) return false;
+      if (kind && j.kind !== kind) return false;
       const isVisibleAlways =
         j.status === 'queued' ||
         j.status === 'running' ||
@@ -474,7 +435,10 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       if (!isVisibleAlways && dismissedSet.has(j.jobId)) return false;
       return true;
     });
-    return c.json({ items: visible, dismissedJobIds }, 200);
+    const total = visible.length;
+    const start = offset ?? 0;
+    const items = limit !== undefined ? visible.slice(start, start + limit) : visible.slice(start);
+    return c.json({ items, dismissedJobIds, total }, 200);
   });
 
   router.openapi(dismissFinishedBatchJobsRoute, (c) => {

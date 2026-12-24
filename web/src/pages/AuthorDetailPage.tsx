@@ -212,9 +212,13 @@ export function AuthorDetailPage({
     setError(null);
     setStatusMsg(null);
     try {
-      const res = await api.getAuthorAudibleMissing(detail.id, {
-        libraryId: libraryId ?? undefined,
-      });
+      const res = isAdmin
+        ? await api.refreshAuthorAudibleMissing(detail.id, {
+            libraryId: libraryId ?? undefined,
+          })
+        : await api.getAuthorAudibleMissing(detail.id, {
+            libraryId: libraryId ?? undefined,
+          });
       setDetail((prev) => {
         if (!prev) return prev;
         const next: AuthorDetail = {

@@ -346,6 +346,74 @@ describe('ChangelogPage API pagination', () => {
     expect(getByTestId('location-search').textContent).toBe('?tab=web');
   });
 
+  it('defaults to the Web tab on Android when there is a Web update and no Android update', async () => {
+    const { fetchMock, requestedUrls } = createChangelogApiFetchMock();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const latestAndroid = ANDROID_CHANGELOG[0]!.version;
+    const latestWeb = WEB_CHANGELOG[0]!.version;
+
+    // 1) When latestWebVersion is already known, loads Web tab immediately without fetching Android first
+    const { container, getByRole, unmount } = render(
+      <MemoryRouter initialEntries={['/changelog']}>
+        <ChangelogPage
+          webVersion="0.0.1"
+          latestWebVersion={latestWeb}
+          installedVersion={latestAndroid}
+          androidApk={{ available: true, version: latestAndroid, sizeBytes: 1024, updatedAt: null }}
+        />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(getRenderedVersions(container)[0]).toBe(`v${latestWeb}`);
+    });
+    expect(requestedUrls).toEqual([
+      `/api/changelog?platform=web&page=1&limit=${CHANGELOG_PAGE_SIZE}`,
+    ]);
+    expect(getByRole('tab', { name: /Web/i }).getAttribute('aria-selected')).toBe('true');
+
+    // User can still manually switch to the Android tab
+    fireEvent.click(getByRole('tab', { name: /Android/i }));
+    await waitFor(() => {
+      expect(getRenderedVersions(container)[0]).toBe(`v${latestAndroid}`);
+    });
+    expect(getByRole('tab', { name: /Android/i }).getAttribute('aria-selected')).toBe('true');
+    unmount();
+
+    // 2) When latestWebVersion is not passed yet, switches to Web once API reveals a Web update
+    const { container: deferredContainer, unmount: unmountDeferred } = render(
+      <MemoryRouter initialEntries={['/changelog']}>
+        <ChangelogPage
+          webVersion="0.0.1"
+          installedVersion={latestAndroid}
+          androidApk={{ available: true, version: latestAndroid, sizeBytes: 1024, updatedAt: null }}
+        />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(getRenderedVersions(deferredContainer)[0]).toBe(`v${latestWeb}`);
+    });
+    unmountDeferred();
+
+    // 3) When an Android update IS available alongside a Web update, stays on Android tab
+    const { container: androidUpdateContainer } = render(
+      <MemoryRouter initialEntries={['/changelog']}>
+        <ChangelogPage
+          webVersion="0.0.1"
+          latestWebVersion={latestWeb}
+          installedVersion="0.0.1"
+          androidApk={{ available: true, version: latestAndroid, sizeBytes: 1024, updatedAt: null }}
+        />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(getRenderedVersions(androidUpdateContainer)[0]).toBe(`v${latestAndroid}`);
+    });
+  });
+
   it('hides PaginationBar when there is only a single page', () => {
     const { container } = render(
       <PaginationBar

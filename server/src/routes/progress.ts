@@ -43,7 +43,7 @@ function serializeProgress(p: Progress, trackOffsetSec = 0) {
 const UpsertProgressBodySchema = z
   .object({
     trackId: z.string().uuid().nullable().optional(),
-    preferredVersionId: z.string().nullable().optional(),
+    preferredVersionId: z.string().uuid().nullable().optional(),
     positionSec: z.number().min(0),
     overallPositionSec: z.number().min(0).nullable().optional(),
     isFinished: z.boolean().optional().default(false),
@@ -112,6 +112,8 @@ const deltaSyncRoute = createRoute({
   request: {
     query: z.object({
       since: z.string().datetime({ offset: true }).optional(),
+      limit: z.coerce.number().int().min(1).max(2000).optional(),
+      offset: z.coerce.number().int().min(0).optional(),
     }),
   },
   responses: {
@@ -152,6 +154,7 @@ export function createProgressRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
         author: books.author,
         durationSec: books.durationSec,
       })
@@ -484,7 +487,7 @@ export function createProgressRoutes(deps: AppDependencies) {
 
   router.openapi(deltaSyncRoute, (c) => {
     const auth = c.get('auth');
-    const { since } = c.req.valid('query');
+    const { since, limit, offset } = c.req.valid('query');
     const serverTime = new Date().toISOString();
 
     const normalizedSince = since ? new Date(Date.parse(since)).toISOString() : null;
@@ -497,6 +500,7 @@ export function createProgressRoutes(deps: AppDependencies) {
           libraryId: books.libraryId,
           explicit: books.explicit,
           missingAt: books.missingAt,
+          trashedAt: books.trashedAt,
         })
         .from(progress)
         .innerJoin(books, eq(progress.bookId, books.id))
@@ -526,12 +530,14 @@ export function createProgressRoutes(deps: AppDependencies) {
             .all();
     }
 
-    const trackOffsets = computeProgressTrackOffsets(deps.db, rows);
+    const start = offset ?? 0;
+    const pagedRows = limit !== undefined ? rows.slice(start, start + limit) : rows.slice(start);
+    const trackOffsets = computeProgressTrackOffsets(deps.db, pagedRows);
 
     return c.json(
       {
         serverTime,
-        items: rows.map((row) => serializeProgress(row, trackOffsets.get(row.bookId) ?? 0)),
+        items: pagedRows.map((row) => serializeProgress(row, trackOffsets.get(row.bookId) ?? 0)),
       },
       200
     );

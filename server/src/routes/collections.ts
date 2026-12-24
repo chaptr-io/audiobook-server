@@ -276,6 +276,7 @@ export function createCollectionRoutes(deps: AppDependencies) {
       })
       .run();
 
+    c.header('Location', `/api/collections/${id}`);
     return c.json(
       {
         collection: {

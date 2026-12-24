@@ -391,11 +391,11 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
     activeDom = setupDomEnvironment();
     let passedSignal: AbortSignal | undefined;
     let resolveFirst!: (val: unknown) => void;
-    const spy = spyOn(api, 'getMetadataSources').mockImplementation((_id, _trackId, signal) => {
+    const spy = spyOn(api, 'refreshMetadataSources').mockImplementation((_id, _trackId, signal) => {
       passedSignal = signal;
       return new Promise((resolve) => {
         resolveFirst = resolve;
-      }) as ReturnType<typeof api.getMetadataSources>;
+      }) as ReturnType<typeof api.refreshMetadataSources>;
     });
 
     try {

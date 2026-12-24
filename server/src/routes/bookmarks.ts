@@ -59,6 +59,10 @@ const listBookmarksRoute = createRoute({
     params: z.object({
       id: z.string().uuid(),
     }),
+    query: z.object({
+      limit: z.coerce.number().int().min(1).max(500).optional(),
+      offset: z.coerce.number().int().min(0).optional(),
+    }),
   },
   responses: {
     200: {
@@ -206,6 +210,7 @@ export function createBookmarkRoutes(deps: AppDependencies) {
   router.openapi(listBookmarksRoute, (c) => {
     const auth = c.get('auth');
     const { id: bookId } = c.req.valid('param');
+    const { limit, offset } = c.req.valid('query');
 
     const book = deps.db
       .select({
@@ -213,6 +218,7 @@ export function createBookmarkRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
       })
       .from(books)
       .where(eq(books.id, bookId))
@@ -222,12 +228,15 @@ export function createBookmarkRoutes(deps: AppDependencies) {
       return c.json({ error: 'Book not found' }, 404);
     }
 
-    const rows = deps.db
+    const allRows = deps.db
       .select()
       .from(bookmarks)
       .where(and(eq(bookmarks.userId, auth.userId), eq(bookmarks.bookId, bookId)))
       .orderBy(asc(bookmarks.timeSec), asc(bookmarks.createdAt))
       .all();
+
+    const start = offset ?? 0;
+    const rows = limit !== undefined ? allRows.slice(start, start + limit) : allRows.slice(start);
 
     return c.json({ items: rows.map(serializeBookmark) }, 200);
   });
@@ -243,6 +252,7 @@ export function createBookmarkRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         durationSec: books.durationSec,
+        trashedAt: books.trashedAt,
         missingAt: books.missingAt,
       })
       .from(books)
@@ -358,6 +368,7 @@ export function createBookmarkRoutes(deps: AppDependencies) {
     deps.db.insert(bookmarks).values(row).run();
     deps.events.emitBookmarksUpdated(auth.userId, auth.sessionId, bookId);
 
+    c.header('Location', `/api/books/${bookId}/bookmarks/${row.id}`);
     return c.json({ bookmark: serializeBookmark(row) }, 201);
   });
 
@@ -372,6 +383,7 @@ export function createBookmarkRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
       })
       .from(books)
       .where(eq(books.id, bookId))
@@ -427,6 +439,7 @@ export function createBookmarkRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         missingAt: books.missingAt,
+        trashedAt: books.trashedAt,
       })
       .from(books)
       .where(eq(books.id, bookId))

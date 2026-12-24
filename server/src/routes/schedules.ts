@@ -2,6 +2,7 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq } from 'drizzle-orm';
 import { libraries } from '../db/schema';
 import { getNextCronDate, validateCronExpression } from '../lib/cron';
+import { safeClientError } from '../lib/error-response';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { TaskScheduler } from '../services/scheduler';
 import type { AppDependencies, HonoEnv } from '../types';
@@ -159,10 +160,16 @@ export function createScheduleRoutes(deps: AppDependencies) {
     }
     try {
       const task = getScheduler().createTask(body);
+      c.header('Location', `/api/admin/schedules/${task.id}`);
       return c.json({ task }, 201);
     } catch (err) {
       return c.json(
-        { error: err instanceof Error ? err.message : 'Invalid schedule configuration' },
+        {
+          error: safeClientError(err, 'Invalid schedule configuration', {
+            logContext: 'schedules-create',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
         400
       );
     }
@@ -205,7 +212,12 @@ export function createScheduleRoutes(deps: AppDependencies) {
       return c.json({ task }, 200);
     } catch (err) {
       return c.json(
-        { error: err instanceof Error ? err.message : 'Invalid schedule configuration' },
+        {
+          error: safeClientError(err, 'Invalid schedule configuration', {
+            logContext: 'schedules-update',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
         400
       );
     }
