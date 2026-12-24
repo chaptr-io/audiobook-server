@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.56.3',
+    date: '2026-12-23',
+    title: 'Clickable Inbox series headers',
+    changes: [
+      'Allow clicking anywhere on an Inbox series group header to toggle selection of all books in the series',
+    ],
+  },
+  {
     version: '1.56.2',
     date: '2026-12-23',
     title: 'Sync, Security, and Performance Fixes',

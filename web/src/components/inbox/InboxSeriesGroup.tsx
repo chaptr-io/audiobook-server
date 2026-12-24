@@ -1,5 +1,13 @@
 import { Check, Layers, Pencil, X } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useState } from 'react';
+import {
+  type FormEvent,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+} from 'react';
 import {
   applyFolderToItems,
   applyLibraryToItems,
@@ -8,6 +16,7 @@ import {
   getInboxSelectionState,
   getPrimaryNarrator,
   getSuggestionBadgeClass,
+  shouldIgnoreInboxCardClick,
   summarizeSeriesLibraryState,
   toggleInboxItemsSelection,
 } from '../../lib/inbox-helpers';
@@ -94,6 +103,11 @@ export function InboxSeriesGroup({
     onUpdateItemsAndPreview((prev) => toggleInboxItemsSelection(prev, items), 250);
   };
 
+  const handleHeaderClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (shouldIgnoreInboxCardClick(e.target)) return;
+    handleToggleSeriesSelection();
+  };
+
   const handleOpenEdit = () => {
     setDraftSeries(seriesName);
     setEditing(true);
@@ -136,7 +150,10 @@ export function InboxSeriesGroup({
       aria-label={`Series group: ${seriesName}`}
       className="space-y-3 rounded-2xl border border-stone-800/80 bg-stone-950/35 p-2.5 sm:p-3.5"
     >
-      <div className="flex items-start gap-2.5 px-1">
+      <div
+        onClick={handleHeaderClick}
+        className="-mx-1 -mt-1 flex cursor-pointer items-start gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-stone-800/35"
+      >
         <div className="pt-1">
           <InboxTriStateCheckbox
             id={selectCheckboxId}

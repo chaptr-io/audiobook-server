@@ -187,4 +187,61 @@ describe('InboxSeriesGroup', () => {
       ['b3', true],
     ]);
   });
+
+  it('toggles series selection when clicking the series header area, but ignores interactive controls', () => {
+    let allItems = [
+      makeItem({ id: 'b1', title: 'Mistborn 1', series: 'Mistborn', selected: true }),
+      makeItem({ id: 'b2', title: 'Mistborn 2', series: 'Mistborn', selected: true }),
+    ];
+
+    const renderGroup = () => (
+      <MemoryRouter>
+        <InboxSeriesGroup
+          seriesName="Mistborn"
+          items={allItems}
+          allItems={allItems}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          onUpdateItemsAndPreview={(updater) => {
+            allItems = updater(allItems);
+          }}
+        >
+          <div>Child cards</div>
+        </InboxSeriesGroup>
+      </MemoryRouter>
+    );
+
+    const { getByLabelText, getByText, rerender } = render(renderGroup());
+
+    // Clicking the series title toggles selection off
+    fireEvent.click(getByText('Mistborn'));
+    expect(allItems.map((it) => [it.id, it.selected])).toEqual([
+      ['b1', false],
+      ['b2', false],
+    ]);
+
+    rerender(renderGroup());
+
+    // Clicking the book count badge toggles selection back on
+    fireEvent.click(getByText('2 books'));
+    expect(allItems.map((it) => [it.id, it.selected])).toEqual([
+      ['b1', true],
+      ['b2', true],
+    ]);
+
+    rerender(renderGroup());
+
+    // Clicking interactive controls (edit button, library select) does NOT toggle selection
+    fireEvent.click(getByLabelText('Edit series'));
+    expect(allItems.map((it) => [it.id, it.selected])).toEqual([
+      ['b1', true],
+      ['b2', true],
+    ]);
+
+    fireEvent.click(getByLabelText('Target library for series Mistborn'));
+    expect(allItems.map((it) => [it.id, it.selected])).toEqual([
+      ['b1', true],
+      ['b2', true],
+    ]);
+  });
 });

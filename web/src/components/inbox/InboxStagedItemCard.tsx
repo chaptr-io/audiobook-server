@@ -28,6 +28,7 @@ import {
   getSourceDisplayInfo,
   getSuggestionBadgeClass,
   resolveInboxAudibleRegion,
+  shouldIgnoreInboxCardClick,
 } from '../../lib/inbox-helpers';
 import type {
   AudibleRegion,
@@ -80,9 +81,6 @@ interface InboxStagedItemCardProps {
   onLinksRegionChange: (nextRegion: AudibleRegion) => void;
   onCustomSearchLinksChange: (links: CustomSearchLink[]) => void;
 }
-
-const CARD_INTERACTIVE_SELECTOR =
-  'button, a, input, select, textarea, label, form, [role="button"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="dialog"], [contenteditable="true"]';
 
 export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   item,
@@ -285,12 +283,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   const formatLabel = useMemo(() => getInboxItemFormatLabel(item.tracks), [item.tracks]);
 
   const handleCardClick = (e: MouseEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement | null;
-    if (!target || target.closest(CARD_INTERACTIVE_SELECTOR)) return;
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) {
-      return;
-    }
+    if (shouldIgnoreInboxCardClick(e.target)) return;
     onUpdateItemAndPreview(item.id, (cur) => ({ ...cur, selected: !cur.selected }), 250);
   };
 

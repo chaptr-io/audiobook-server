@@ -449,3 +449,27 @@ export function getInboxSelectionState(
   if (selectedCount === items.length) return 'all';
   return 'some';
 }
+
+const INBOX_CARD_INTERACTIVE_SELECTOR =
+  'button, a, input, select, textarea, label, form, [role="button"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="dialog"], [contenteditable="true"]';
+
+export function shouldIgnoreInboxCardClick(target: EventTarget | null): boolean {
+  const maybeEl = target as {
+    closest?: (selector: string) => Element | null;
+    parentElement?: Element | null;
+  } | null;
+  const element =
+    typeof maybeEl?.closest === 'function' ? maybeEl : (maybeEl?.parentElement ?? null);
+  if (
+    !element ||
+    typeof element.closest !== 'function' ||
+    element.closest(INBOX_CARD_INTERACTIVE_SELECTOR)
+  ) {
+    return true;
+  }
+  const selection = typeof window !== 'undefined' ? window.getSelection() : null;
+  if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) {
+    return true;
+  }
+  return false;
+}
