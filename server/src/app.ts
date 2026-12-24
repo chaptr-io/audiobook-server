@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
 import { logger } from 'hono/logger';
 import serverPkg from '../package.json';
 import { createAbsCompatApp } from './compat/abs';
@@ -456,6 +457,12 @@ export function createApp(deps: AppDependencies) {
   app.onError((err, c) => {
     if (err instanceof BatchJobConflictError) {
       return c.json({ error: err.message }, 409);
+    }
+    if (err instanceof HTTPException) {
+      if (err.res) {
+        return err.getResponse();
+      }
+      return c.json({ error: err.message || 'Request failed' }, err.status);
     }
     if (deps.config.NODE_ENV !== 'test') {
       console.error('Unhandled error:', err);

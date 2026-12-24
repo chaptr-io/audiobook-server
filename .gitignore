@@ -44,9 +44,10 @@ android/.idea/
 *.jks
 *.keystore
 
-# Local AI assistant instructions
+# Local AI assistant instructions & code-graph cache
 GEMINI.md
 .agents/
+.spannercg/
 
 # Local TLS certificates & keys
 certs/

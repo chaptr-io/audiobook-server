@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.58.6',
+    date: '2026-12-24',
+    title: 'Fix Merge / Convert Audio Request Error',
+    changes: [
+      'Send Content-Type: application/json on audio conversion requests so starting a conversion no longer fails with an error',
+      'Return accurate HTTP status codes (such as 415 Unsupported Media Type) from the API error handler instead of 500 Internal Server Error',
+    ],
+  },
+  {
     version: '1.58.5',
     date: '2026-12-24',
     title: 'Disable Inbox Card Dropdowns in Lockdown',

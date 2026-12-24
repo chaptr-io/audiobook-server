@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${SKIP_SPANNERCG_SYNC:-0}" == "1" ]]; then
+  exit 0
+fi
+
+if ! command -v spannercg >/dev/null 2>&1; then
+  exit 0
+fi
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+if [[ ! -f "$ROOT_DIR/spannercg.json" ]]; then
+  exit 0
+fi
+
+# When using local Spanner Omni, skip silently if the container is not listening
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/spannercg/config.json"
+if [[ -f "$CONFIG_FILE" ]] && grep -q '"backend"[[:space:]]*:[[:space:]]*"omni"' "$CONFIG_FILE"; then
+  ENDPOINT="$(grep -oE '"endpoint"[[:space:]]*:[[:space:]]*"[^"]+"' "$CONFIG_FILE" | head -n1 | sed -E 's/.*"([^"]+)"$/\1/')"
+  HOST="${ENDPOINT%:*}"
+  PORT="${ENDPOINT##*:}"
+  HOST="${HOST:-127.0.0.1}"
+  PORT="${PORT:-15000}"
+  if ! (exec 3<>"/dev/tcp/${HOST}/${PORT}") 2>/dev/null; then
+    exit 0
+  fi
+fi
+
+# Determine which sub-projects changed in HEAD so we only SCIP what's needed
+CHANGED_FILES="$(git diff-tree --no-commit-id --name-only -r --root HEAD 2>/dev/null || true)"
+TS_PROJECTS=()
+if printf '%s\n' "$CHANGED_FILES" | grep -qE '^server/(.*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)|tsconfig.*\.json)$'; then
+  TS_PROJECTS+=("server")
+fi
+if printf '%s\n' "$CHANGED_FILES" | grep -qE '^web/(.*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)|tsconfig.*\.json)$'; then
+  TS_PROJECTS+=("web")
+fi
+
+ANDROID_CHANGED=0
+if printf '%s\n' "$CHANGED_FILES" | grep -qE '^android/(.*\.kt|.*build\.gradle\.kts|gradle/libs\.versions\.toml)$'; then
+  ANDROID_CHANGED=1
+fi
+
+# Run incremental sync detached in the background so commits never block
+(
+  cd "$ROOT_DIR"
+  nohup bash -c '
+    set -euo pipefail
+    ANDROID_CHANGED="$1"
+    shift
+
+    LOCK_FILE="${TMPDIR:-/tmp}/spannercg-sync-audiobook-server.lock"
+    exec 9>"$LOCK_FILE"
+    flock -n 9 || exit 0
+
+    TMP_FILES=()
+    SCIP_ARGS=()
+    cleanup() {
+      if (( ${#TMP_FILES[@]} > 0 )); then
+        rm -f "${TMP_FILES[@]}"
+      fi
+    }
+    trap cleanup EXIT
+
+    # TypeScript SCIP (server / web)
+    if (( $# > 0 )) && command -v scip-typescript >/dev/null 2>&1; then
+      TS_SCIP="$(mktemp "${TMPDIR:-/tmp}/audiobook-server-ts-XXXXXX.scip")"
+      TMP_FILES+=("$TS_SCIP")
+      if scip-typescript index --no-progress-bar --output "$TS_SCIP" "$@" >/dev/null 2>&1; then
+        SCIP_ARGS+=(--scip "$TS_SCIP")
+      fi
+    fi
+
+    # Android Kotlin SCIP (only when the android dev container is already running)
+    if [[ "$ANDROID_CHANGED" == "1" ]] && command -v docker >/dev/null 2>&1; then
+      if docker compose ps --status running --services 2>/dev/null | grep -qx "android"; then
+        ANDROID_SCIP="$(mktemp "${TMPDIR:-/tmp}/audiobook-server-android-XXXXXX.scip")"
+        TMP_FILES+=("$ANDROID_SCIP")
+        if docker compose exec -T android bash -c '\''
+          set -euo pipefail
+          export COURSIER_CACHE="/gradle-cache/coursier-cache"
+          if [[ ! -x /gradle-cache/coursier ]]; then
+            curl -fsSLo /gradle-cache/coursier https://github.com/coursier/launchers/raw/master/coursier
+            chmod +x /gradle-cache/coursier
+          fi
+          /gradle-cache/coursier launch org.scip-code:scip-java:0.14.2 \
+            --main-class org.scip_code.scip_java.ScipJava -- \
+            index --output /tmp/android-post-commit.scip -- compileDebugKotlin --no-configuration-cache
+        '\'' >/dev/null 2>&1; then
+          if docker compose cp android:/tmp/android-post-commit.scip "$ANDROID_SCIP" >/dev/null 2>&1; then
+            SCIP_ARGS+=(--scip "$ANDROID_SCIP")
+          fi
+          docker compose exec -T android rm -f /tmp/android-post-commit.scip >/dev/null 2>&1 || true
+        fi
+      fi
+    fi
+
+    if (( ${#SCIP_ARGS[@]} > 0 )); then
+      spannercg sync --quiet --store-source "${SCIP_ARGS[@]}" >/dev/null 2>&1 || true
+    else
+      spannercg sync --quiet --store-source --no-scip-guard >/dev/null 2>&1 || true
+    fi
+  ' _ "$ANDROID_CHANGED" "${TS_PROJECTS[@]}" </dev/null >/dev/null 2>&1 &
+) >/dev/null 2>&1 || true

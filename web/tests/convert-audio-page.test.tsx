@@ -152,4 +152,71 @@ describe('ConvertAudioPage inline A/B preview', () => {
       expect(queryByTestId('ab-preview-book-1')).toBeNull();
     });
   });
+
+  it('sends Content-Type: application/json on batch/convert-info and batch/convert requests', async () => {
+    const capturedHeaders: Record<string, string | null> = {};
+    let startedJobId: string | null = null;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const headers = new Headers(init?.headers);
+      if (url.includes('/api/books/batch/convert-info')) {
+        capturedHeaders['convert-info'] = headers.get('content-type');
+        return new Response(JSON.stringify({ items: {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/books/batch/convert')) {
+        capturedHeaders.convert = headers.get('content-type');
+        return new Response(
+          JSON.stringify({
+            id: 'job-convert-1',
+            kind: 'convert',
+            status: 'running',
+            total: 2,
+            completed: 0,
+            failed: 0,
+            results: [],
+          }),
+          {
+            status: 202,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const books = [makeBook('book-1', 'Book One'), makeBook('book-2', 'Book Two')];
+
+    const { getByRole } = render(
+      <MemoryRouter initialEntries={[buildConvertUrl({ mode: 'selection', books })]}>
+        <HeaderBackProvider>
+          <PlayerProvider>
+            <ConvertAudioPage
+              books={books}
+              onStarted={(job) => {
+                startedJobId = job.id;
+              }}
+            />
+          </PlayerProvider>
+        </HeaderBackProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(capturedHeaders['convert-info']).toBe('application/json');
+    });
+
+    fireEvent.click(getByRole('button', { name: /Convert 2 Books/i }));
+
+    await waitFor(() => {
+      expect(capturedHeaders.convert).toBe('application/json');
+      expect(startedJobId).toBe('job-convert-1');
+    });
+  });
 });

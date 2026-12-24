@@ -390,6 +390,16 @@ describe('REST API Audit Regressions', () => {
     });
     expect(badConvert.status).toBe(400);
 
+    // Missing Content-Type on OpenAPI JSON route returns 415 instead of 500
+    const missingContentType = await ctx.app.request('/api/books/batch/convert', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      body: JSON.stringify({ bookIds: [generateId()], format: 'opus' }),
+    });
+    expect(missingContentType.status).toBe(415);
+    const missingCtBody = (await missingContentType.json()) as { error?: string };
+    expect(missingCtBody.error).toContain('Unsupported Media Type');
+
     // batch/delete/start accepts 'permanent' (normalized to delete_files)
     const delStart = await ctx.app.request('/api/books/batch/delete/start', {
       method: 'POST',

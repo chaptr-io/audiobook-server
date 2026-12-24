@@ -287,6 +287,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
       const bookIds = targetBooks.map((b) => b.id);
       apiRequest<{ items: Record<string, ConvertSourceInfo> }>('/api/books/batch/convert-info', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bookIds }),
       })
         .then((res) => {
@@ -555,6 +556,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
         : undefined;
       const job = await apiRequest<BatchJob>('/api/books/batch/convert', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           bookIds: selectedBookIds,
           format,

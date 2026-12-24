@@ -5,6 +5,7 @@ import type { AppDatabase } from '../db';
 import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
 import { getRecycleBinRetentionDays } from '../lib/app-settings';
 import { generateId } from '../lib/crypto';
+import { UserFacingError } from '../lib/error-response';
 import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import { recordActivity } from './activity-log';
@@ -419,14 +420,14 @@ export async function promoteVersionToPrimary(
   actor?: BookHistoryActor
 ): Promise<BookVersionSummary> {
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
-  if (!book) throw new Error('Book not found');
+  if (!book) throw new UserFacingError('Book not found');
   if (book.trashedAt !== null) {
-    throw new Error('Restore the parent audiobook from the Recycle Bin first');
+    throw new UserFacingError('Restore the parent audiobook from the Recycle Bin first');
   }
-  if (!book.folderId) throw new Error('Book has no library folder');
+  if (!book.folderId) throw new UserFacingError('Book has no library folder');
 
   const folder = db.select().from(libraryFolders).where(eq(libraryFolders.id, book.folderId)).get();
-  if (!folder) throw new Error('Library folder not found');
+  if (!folder) throw new UserFacingError('Library folder not found');
 
   const targetVersion = db
     .select()
@@ -439,7 +440,7 @@ export async function promoteVersionToPrimary(
       )
     )
     .get();
-  if (!targetVersion) throw new Error('Version not found or is in the Recycle Bin');
+  if (!targetVersion) throw new UserFacingError('Version not found or is in the Recycle Bin');
   if (targetVersion.isPrimary) return targetVersion as BookVersionSummary;
 
   const currentPrimary = db
@@ -461,12 +462,12 @@ export async function promoteVersionToPrimary(
     .orderBy(asc(tracks.trackIndex))
     .all();
   if (targetTracks.length === 0) {
-    throw new Error('Target version has no audio tracks');
+    throw new UserFacingError('Target version has no audio tracks');
   }
 
   const primaryDir = getPrimaryBookDir(folder.fullPath, book);
   if (primaryDir.isStandalone && targetTracks.length > 1) {
-    throw new Error(
+    throw new UserFacingError(
       'Cannot promote a multi-track version over a standalone single-file book. Organize the book into its own folder first.'
     );
   }
@@ -706,26 +707,26 @@ export async function trashBookVersion(
   actor?: BookHistoryActor
 ): Promise<BookVersionSummary> {
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
-  if (!book) throw new Error('Book not found');
+  if (!book) throw new UserFacingError('Book not found');
   if (book.trashedAt !== null) {
-    throw new Error('Restore the parent audiobook from the Recycle Bin first');
+    throw new UserFacingError('Restore the parent audiobook from the Recycle Bin first');
   }
-  if (!book.folderId) throw new Error('Book has no library folder');
+  if (!book.folderId) throw new UserFacingError('Book has no library folder');
 
   const folder = db.select().from(libraryFolders).where(eq(libraryFolders.id, book.folderId)).get();
-  if (!folder) throw new Error('Library folder not found');
+  if (!folder) throw new UserFacingError('Library folder not found');
 
   const activeVersions = listBookVersions(db, bookId, { includeTrashed: false });
   const target = activeVersions.find((v) => v.id === versionId);
-  if (!target) throw new Error('Version not found or already in Recycle Bin');
+  if (!target) throw new UserFacingError('Version not found or already in Recycle Bin');
   if (activeVersions.length <= 1) {
-    throw new Error('Cannot delete the only remaining version of a book');
+    throw new UserFacingError('Cannot delete the only remaining version of a book');
   }
 
   // If trashing the Primary version, promote the newest alternate first so the book folder stays valid
   if (target.isPrimary) {
     const replacement = activeVersions.find((v) => v.id !== versionId);
-    if (!replacement) throw new Error('No alternate version available to promote');
+    if (!replacement) throw new UserFacingError('No alternate version available to promote');
     await promoteVersionToPrimary(db, bookId, replacement.id, actor);
   }
 
@@ -735,7 +736,7 @@ export async function trashBookVersion(
     .from(bookVersions)
     .where(eq(bookVersions.id, versionId))
     .get();
-  if (!refreshedTarget) throw new Error('Version not found');
+  if (!refreshedTarget) throw new UserFacingError('Version not found');
 
   const versionTracks = db
     .select()
@@ -842,14 +843,14 @@ export async function restoreBookVersion(
   actor?: BookHistoryActor
 ): Promise<BookVersionSummary> {
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
-  if (!book) throw new Error('Book not found');
+  if (!book) throw new UserFacingError('Book not found');
   if (book.trashedAt !== null) {
-    throw new Error('Restore the parent audiobook from the Recycle Bin first');
+    throw new UserFacingError('Restore the parent audiobook from the Recycle Bin first');
   }
-  if (!book.folderId) throw new Error('Book has no library folder');
+  if (!book.folderId) throw new UserFacingError('Book has no library folder');
 
   const folder = db.select().from(libraryFolders).where(eq(libraryFolders.id, book.folderId)).get();
-  if (!folder) throw new Error('Library folder not found');
+  if (!folder) throw new UserFacingError('Library folder not found');
 
   const version = db
     .select()
@@ -862,14 +863,14 @@ export async function restoreBookVersion(
       )
     )
     .get();
-  if (!version) throw new Error('Recycled version not found');
+  if (!version) throw new UserFacingError('Recycled version not found');
   if (!version.trashedRecycleDir) {
-    throw new Error('Recycled version has no stored backup path');
+    throw new UserFacingError('Recycled version has no stored backup path');
   }
 
   const recycleAbsDir = resolvePathInsideRoot(folder.fullPath, version.trashedRecycleDir);
   if (!recycleAbsDir || !existsSync(recycleAbsDir)) {
-    throw new Error('Recycled version files no longer exist on disk');
+    throw new UserFacingError('Recycled version files no longer exist on disk');
   }
 
   const altDest = getAlternateVersionDir(folder.fullPath, book, versionId);
@@ -972,7 +973,7 @@ export function purgeBookVersion(
     .where(and(eq(bookVersions.id, versionId), isNotNull(bookVersions.trashedAt)))
     .get();
   if (!version || (expectedBookId && version.bookId !== expectedBookId)) {
-    throw new Error('Recycled version not found');
+    throw new UserFacingError('Recycled version not found');
   }
 
   const book = db.select().from(books).where(eq(books.id, version.bookId)).get();

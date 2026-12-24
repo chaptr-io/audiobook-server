@@ -20,6 +20,7 @@ import {
   validateCronExpression,
 } from '../lib/cron';
 import { generateId } from '../lib/crypto';
+import { UserFacingError } from '../lib/error-response';
 import type { AppDependencies } from '../types';
 import { recordActivity } from './activity-log';
 import { BackupAlreadyRunningError } from './backup';
@@ -490,7 +491,7 @@ export class TaskScheduler {
 
     const validation = validateCronExpression(cronExpression);
     if (!validation.valid) {
-      throw new Error(validation.error);
+      throw new UserFacingError(validation.error);
     }
 
     const now = new Date();
@@ -549,7 +550,7 @@ export class TaskScheduler {
 
     const validation = validateCronExpression(nextCron);
     if (!validation.valid) {
-      throw new Error(validation.error);
+      throw new UserFacingError(validation.error);
     }
 
     const nextEnabled = input.enabled !== undefined ? input.enabled : Boolean(existing.enabled);

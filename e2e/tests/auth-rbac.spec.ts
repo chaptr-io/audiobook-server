@@ -13,16 +13,28 @@ test.describe('Auth & RBAC E2E', () => {
     let adminToken: string;
     if (status.isInitialSetup) {
       const regRes = await request.post('/api/auth/register', {
-        data: { username: 'e2eadmin', password: 'e2e-password-123', deviceName: 'E2E Admin' },
+        data: {
+          username: 'e2eadmin',
+          password: 'e2e-password-123',
+          deviceName: 'E2E Admin',
+          setCookies: false,
+        },
       });
       expect(regRes.ok()).toBe(true);
       adminToken = ((await regRes.json()) as { accessToken: string }).accessToken;
+      expect(adminToken).toBeTruthy();
     } else {
       const loginRes = await request.post('/api/auth/login', {
-        data: { username: 'e2eadmin', password: 'e2e-password-123', deviceName: 'E2E Admin' },
+        data: {
+          username: 'e2eadmin',
+          password: 'e2e-password-123',
+          deviceName: 'E2E Admin',
+          setCookies: false,
+        },
       });
       expect(loginRes.ok()).toBe(true);
       adminToken = ((await loginRes.json()) as { accessToken: string }).accessToken;
+      expect(adminToken).toBeTruthy();
     }
 
     // 1. UI rejects wrong password cleanly
@@ -49,10 +61,16 @@ test.describe('Auth & RBAC E2E', () => {
 
     // 3. Log in as non-admin user and verify admin-only endpoints return 403
     const userLoginRes = await request.post('/api/auth/login', {
-      data: { username: regularUsername, password: 'user-password-123', deviceName: 'E2E User' },
+      data: {
+        username: regularUsername,
+        password: 'user-password-123',
+        deviceName: 'E2E User',
+        setCookies: false,
+      },
     });
     expect(userLoginRes.ok()).toBe(true);
     const userToken = ((await userLoginRes.json()) as { accessToken: string }).accessToken;
+    expect(userToken).toBeTruthy();
 
     const batchDeleteRes = await request.post('/api/books/batch/delete/start', {
       headers: { Authorization: `Bearer ${userToken}` },
