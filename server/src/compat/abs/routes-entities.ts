@@ -13,7 +13,12 @@ import { canAccessBook, canAccessLibrary } from '../../lib/permissions';
 import type { AppDependencies } from '../../types';
 import type { AbsEnv } from './auth';
 import { mapAbsLibraryItem, toUnixMs } from './mappers';
-import { chunkIds, filterAccessibleBooks, loadBookRelations } from './routes-shared';
+import {
+  chunkIds,
+  filterAccessibleBooks,
+  loadBookCounts,
+  loadBookRelations,
+} from './routes-shared';
 
 function toLastFirst(name: string): string {
   const trimmed = name.trim();
@@ -42,7 +47,8 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
     );
     const bookIds = libBooks.map((b) => b.id);
     const bookMap = new Map(libBooks.map((b) => [b.id, b]));
-    const rels = loadBookRelations(deps, bookIds);
+    const rels = loadBookRelations(deps, bookIds, { includeTracksAndChapters: false });
+    const countsByBook = loadBookCounts(deps, bookIds);
 
     const seriesGroups = new Map<
       string,
@@ -68,16 +74,20 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
         addedAt: toUnixMs(g.books[0]?.createdAt),
         updatedAt: toUnixMs(g.books[0]?.updatedAt),
         totalDuration: g.books.reduce((sum, b) => sum + (b.durationSec ?? 0), 0),
-        books: g.books.map((b) =>
-          mapAbsLibraryItem({
+        books: g.books.map((b) => {
+          const counts = countsByBook.get(b.id);
+          return mapAbsLibraryItem({
             book: bookMap.get(b.id)!,
-            tracks: rels.tracksByBook.get(b.id) ?? [],
-            chapters: rels.chaptersByBook.get(b.id) ?? [],
+            tracks: [],
+            chapters: [],
             authors: rels.authorsByBook.get(b.id),
             narrators: rels.narratorsByBook.get(b.id),
             series: rels.seriesByBook.get(b.id),
-          })
-        ),
+            trackCount: counts?.trackCount ?? 0,
+            chapterCount: counts?.chapterCount ?? 0,
+            sizeBytes: counts?.sizeBytes ?? 0,
+          });
+        }),
       }));
 
     return c.json({

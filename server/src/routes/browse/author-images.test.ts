@@ -60,4 +60,40 @@ describe('browse author-images routes', () => {
     );
     expect(notFoundRes.status).toBe(404);
   });
+
+  it('invalidates cached author thumbnails on PUT and DELETE /api/authors/:id/image', async () => {
+    const { existsSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authorId = '00000000-0000-4000-8000-000000000202';
+    const now = new Date().toISOString();
+    ctx.deps.db
+      .insert(authors)
+      .values({
+        id: authorId,
+        name: 'Thumb Author',
+        nameLower: 'thumb author',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const thumbsDir = join(ctx.deps.config.coversDir, 'thumbs');
+    mkdirSync(thumbsDir, { recursive: true });
+    const thumbFile = join(thumbsDir, `author-${authorId}.webp`);
+    const smallThumbFile = join(thumbsDir, `author-${authorId}-sm.webp`);
+    writeFileSync(thumbFile, 'stale-thumb');
+    writeFileSync(smallThumbFile, 'stale-small-thumb');
+    expect(existsSync(thumbFile)).toBe(true);
+    expect(existsSync(smallThumbFile)).toBe(true);
+
+    const delRes = await ctx.app.request(`/api/authors/${authorId}/image`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(delRes.status).toBe(200);
+    expect(existsSync(thumbFile)).toBe(false);
+    expect(existsSync(smallThumbFile)).toBe(false);
+  });
 });

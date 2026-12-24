@@ -32,6 +32,10 @@ class ApiHttpException(
     message: String,
 ) : IOException(message)
 
+class AuthExpiredException(
+    message: String,
+) : IOException(message)
+
 enum class TokenRefreshResult {
     OK,
     UNAUTHORIZED,
@@ -296,17 +300,22 @@ class ApiClient(
         buildRequest: (url: String, accessToken: String) -> Request,
     ): String = withContext(Dispatchers.IO) {
         val base = baseUrl() ?: throw IOException("Server URL not configured")
-        val token = authTokenStore.accessToken ?: throw IOException("Not authenticated")
+        val token = authTokenStore.accessToken ?: throw AuthExpiredException("Not authenticated")
         val url = "$base$path"
 
         httpClient.newCall(buildRequest(url, token)).execute().use { res ->
             if (res.code == 401) {
                 res.close()
-                if (!refreshTokens(force = false, failedAccessToken = token)) {
-                    throw IOException("Authentication expired")
+                when (refreshTokensDetailed(force = false, failedAccessToken = token)) {
+                    TokenRefreshResult.OK -> Unit
+                    TokenRefreshResult.UNAUTHORIZED -> throw AuthExpiredException("Authentication expired")
+                    TokenRefreshResult.TRANSIENT_ERROR -> throw IOException("Temporary token refresh failure")
                 }
-                val newToken = authTokenStore.accessToken ?: throw IOException("Authentication expired")
+                val newToken = authTokenStore.accessToken ?: throw AuthExpiredException("Authentication expired")
                 httpClient.newCall(buildRequest(url, newToken)).execute().use { retryRes ->
+                    if (retryRes.code == 401 || retryRes.code == 403) {
+                        throw AuthExpiredException("Authentication rejected (HTTP ${retryRes.code})")
+                    }
                     if (!retryRes.isSuccessful) {
                         throw ApiHttpException(retryRes.code, "HTTP ${retryRes.code}")
                     }
@@ -577,14 +586,16 @@ class ApiClient(
             return downloadHttpClient.newCall(builder.build()).execute()
         }
 
-        var token = authTokenStore.accessToken ?: throw IOException("Not authenticated")
+        var token = authTokenStore.accessToken ?: throw AuthExpiredException("Not authenticated")
         var response = buildCall(token, existingBytes)
         if (response.code == 401) {
             response.close()
-            if (!refreshTokens(force = false, failedAccessToken = token)) {
-                throw IOException("Authentication expired")
+            when (refreshTokensDetailed(force = false, failedAccessToken = token)) {
+                TokenRefreshResult.OK -> Unit
+                TokenRefreshResult.UNAUTHORIZED -> throw AuthExpiredException("Authentication expired")
+                TokenRefreshResult.TRANSIENT_ERROR -> throw IOException("Temporary token refresh failure")
             }
-            token = authTokenStore.accessToken ?: throw IOException("Authentication expired")
+            token = authTokenStore.accessToken ?: throw AuthExpiredException("Authentication expired")
             response = buildCall(token, existingBytes)
         }
 

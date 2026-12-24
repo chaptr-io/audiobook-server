@@ -307,6 +307,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                 if (!preserveMiniPlayerState) {
                     app.serverConfigStore.miniPlayerOpen = false
                 }
+                loadBookGeneration.incrementAndGet()
                 cancelPendingSyncAndResume()
                 cancelRecovery()
                 flushProgressAndSession(forceSession = true, clearSession = true, requireActiveOrDirty = true)
@@ -317,6 +318,8 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                 lastValidPositionSec = null
                 localProgressUpdatedAtMs = null
                 hasUnsyncedLocalChange = false
+                lastPausedAtMs = null
+                manualSeekSincePause = false
                 player.stop()
                 player.clearMediaItems()
                 sleepTimer.onPlayStateChanged(false)
@@ -501,11 +504,12 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         )
         val bookId = AutoBrowseTree.extractBookId(first.mediaId)
         return serviceScope.future {
-            loadAndPlayBook(bookId, autoplay = true)
+            val plan = prepareAndLoadBook(bookId, autoplay = true, applyToPlayer = false)
+                ?: throw IllegalStateException("Unable to load audiobook $bookId")
             MediaSession.MediaItemsWithStartPosition(
-                List(player.mediaItemCount) { idx -> player.getMediaItemAt(idx) },
-                player.currentMediaItemIndex,
-                player.currentPosition,
+                plan.mediaItems,
+                plan.startIndex,
+                plan.startPositionMs,
             )
         }
     }
@@ -518,18 +522,17 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         val last = app.serverConfigStore.lastPlayed
             ?: return Futures.immediateFailedFuture(IllegalStateException("No last played book"))
         return serviceScope.future {
-            loadAndPlayBook(
+            val plan = prepareAndLoadBook(
                 bookId = last.bookId,
                 autoplay = isForPlayback,
                 fallbackTrackId = last.trackId,
                 fallbackPositionSec = last.positionSec,
-            )
+                applyToPlayer = false,
+            ) ?: throw IllegalStateException("Unable to resume audiobook ${last.bookId}")
             MediaSession.MediaItemsWithStartPosition(
-                player.currentTimeline.let {
-                    List(player.mediaItemCount) { idx -> player.getMediaItemAt(idx) }
-                },
-                player.currentMediaItemIndex,
-                player.currentPosition,
+                plan.mediaItems,
+                plan.startIndex,
+                plan.startPositionMs,
             )
         }
     }

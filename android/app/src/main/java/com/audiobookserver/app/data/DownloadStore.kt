@@ -239,8 +239,12 @@ class DownloadStore(
         return if (f.exists() && f.length() > 0L) f else null
     }
 
-    fun updateLocalBookProgress(bookId: String, progress: ProgressDto) {
-        updateLocalBookProgressForServer(activeServerIdProvider?.invoke(), bookId, progress)
+    fun updateLocalBookProgress(
+        bookId: String,
+        progress: ProgressDto,
+        serverId: String? = activeServerIdProvider?.invoke(),
+    ) {
+        updateLocalBookProgressForServer(serverId, bookId, progress)
     }
 
     fun updateLocalBookProgressForServer(serverId: String?, bookId: String, progress: ProgressDto) {
@@ -273,12 +277,7 @@ class DownloadStore(
 
     private fun writeMetadataFileLocked(dir: File, file: File, record: DownloadedBookRecord) {
         dir.mkdirs()
-        val tmp = File(dir, "metadata.json.tmp")
-        tmp.writeText(json.encodeToString(record))
-        if (!tmp.renameTo(file)) {
-            tmp.copyTo(file, overwrite = true)
-            tmp.delete()
-        }
+        FileAtomics.writeTextAtomically(file, json.encodeToString(record))
         recordCache[file.absolutePath] = CachedRecordEntry(
             lastModified = file.lastModified(),
             length = file.length(),
@@ -332,10 +331,21 @@ class DownloadStore(
             val dirRoot = serverDir()
             val dirs = dirRoot.listFiles { f -> f.isDirectory } ?: return
             val cutoff = System.currentTimeMillis() - maxAgeMs
+            val safeActiveIds = activeBookIds.mapTo(HashSet()) { sanitizeId(it) }
             for (dir in dirs) {
-                if (activeBookIds.contains(dir.name)) continue
+                if (safeActiveIds.contains(dir.name)) continue
                 val meta = File(dir, "metadata.json")
-                if (meta.exists()) continue
+                if (meta.exists()) {
+                    val stagedFiles = dir.listFiles { f -> f.isFile && f.name.startsWith("update_") }
+                    if (stagedFiles != null) {
+                        for (staged in stagedFiles) {
+                            if (staged.lastModified() < cutoff) {
+                                staged.delete()
+                            }
+                        }
+                    }
+                    continue
+                }
                 val latestMod = dir.listFiles()?.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
                 if (latestMod < cutoff) {
                     dir.deleteRecursively()

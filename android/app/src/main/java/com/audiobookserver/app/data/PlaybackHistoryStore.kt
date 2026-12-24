@@ -1,8 +1,8 @@
 package com.audiobookserver.app.data
 
-import android.util.Log
-
 import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
@@ -20,16 +20,30 @@ data class AppendPlaybackHistoryResult(
  * Local offline-first store for per-book playback position history, mirroring
  * web/src/lib/playback-history.ts (max 50 entries per book, 3s/10s deduplication).
  */
-class PlaybackHistoryStore(context: Context) {
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+class PlaybackHistoryStore internal constructor(
+    private val prefs: SharedPreferences,
+    private val activeServerIdProvider: (() -> String)? = null,
+    private val maxBooks: Int = MAX_BOOKS,
+) {
+    constructor(
+        context: Context,
+        activeServerIdProvider: (() -> String)? = null,
+    ) : this(
+        prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        activeServerIdProvider = activeServerIdProvider,
+    )
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
 
     @Synchronized
-    fun read(bookId: String): List<PlaybackPositionHistoryEntryDto> {
-        val raw = prefs.getString(keyFor(bookId), null) ?: return emptyList()
+    fun read(bookId: String, serverId: String? = null): List<PlaybackPositionHistoryEntryDto> {
+        val scopedKey = keyFor(bookId, serverId)
+        val raw = (prefs.getString(scopedKey, null)
+            ?: if (isDefaultServer(serverId)) prefs.getString(legacyKeyFor(bookId), null) else null)
+            ?: return emptyList()
         return try {
             json.decodeFromString<List<PlaybackPositionHistoryEntryDto>>(raw)
                 .take(MAX_ENTRIES)
@@ -40,12 +54,35 @@ class PlaybackHistoryStore(context: Context) {
     }
 
     @Synchronized
-    fun write(bookId: String, entries: List<PlaybackPositionHistoryEntryDto>) {
+    fun write(bookId: String, entries: List<PlaybackPositionHistoryEntryDto>, serverId: String? = null) {
         val trimmed = entries.take(MAX_ENTRIES)
+        val scopedKey = keyFor(bookId, serverId)
         try {
-            prefs.edit()
-                .putString(keyFor(bookId), json.encodeToString(trimmed))
-                .apply()
+            val order = readBookOrderLocked().toMutableList()
+            order.remove(scopedKey)
+            order.add(0, scopedKey)
+
+            val editor = prefs.edit()
+                .putString(scopedKey, json.encodeToString(trimmed))
+
+            if (isDefaultServer(serverId)) {
+                val legacyKey = legacyKeyFor(bookId)
+                if (prefs.contains(legacyKey)) {
+                    editor.remove(legacyKey)
+                    order.remove(legacyKey)
+                }
+            }
+
+            if (maxBooks > 0 && order.size > maxBooks) {
+                val toEvict = order.subList(maxBooks, order.size).toList()
+                for (evictedKey in toEvict) {
+                    editor.remove(evictedKey)
+                }
+                order.subList(maxBooks, order.size).clear()
+            }
+
+            editor.putString(KEY_BOOK_ORDER, json.encodeToString(order))
+            editor.apply()
         } catch (e: Exception) {
             Log.w("PlaybackHistoryStore", "Failed to write playback history for $bookId", e)
         }
@@ -59,8 +96,9 @@ class PlaybackHistoryStore(context: Context) {
         chapterTitle: String?,
         reason: String,
         createdAt: String = Instant.now().toString(),
+        serverId: String? = null,
     ): AppendPlaybackHistoryResult {
-        val existing = read(bookId)
+        val existing = read(bookId, serverId)
         val result = appendEntry(
             existing = existing,
             bookId = bookId,
@@ -71,22 +109,74 @@ class PlaybackHistoryStore(context: Context) {
             createdAt = createdAt,
         )
         if (!result.deduplicated) {
-            write(bookId, result.list)
+            write(bookId, result.list, serverId)
         }
         return result
     }
 
     @Synchronized
-    fun clear(bookId: String) {
-        prefs.edit().remove(keyFor(bookId)).apply()
+    fun clear(bookId: String, serverId: String? = null) {
+        val scopedKey = keyFor(bookId, serverId)
+        val order = readBookOrderLocked().toMutableList()
+        order.remove(scopedKey)
+        val editor = prefs.edit().remove(scopedKey)
+        if (isDefaultServer(serverId)) {
+            val legacyKey = legacyKeyFor(bookId)
+            editor.remove(legacyKey)
+            order.remove(legacyKey)
+        }
+        editor.putString(KEY_BOOK_ORDER, json.encodeToString(order))
+        editor.apply()
     }
 
-    private fun keyFor(bookId: String): String = "$KEY_PREFIX$bookId"
+    @Synchronized
+    fun clearForServer(serverId: String) {
+        val safeId = ServerRegistryHelper.sanitizeServerId(serverId)
+        val prefix = "$SCOPED_KEY_PREFIX$safeId:"
+        val clearLegacy = safeId == ServerRegistryHelper.sanitizeServerId(ServerConfigStore.DEFAULT_SERVER_ID)
+        val keysToRemove = prefs.all.keys.filter { key ->
+            key.startsWith(prefix) || (clearLegacy && key.startsWith(LEGACY_KEY_PREFIX))
+        }
+        if (keysToRemove.isEmpty()) return
+        val removeSet = keysToRemove.toSet()
+        val order = readBookOrderLocked().filterNot { it in removeSet }
+        val editor = prefs.edit()
+        for (key in keysToRemove) {
+            editor.remove(key)
+        }
+        editor.putString(KEY_BOOK_ORDER, json.encodeToString(order))
+        editor.apply()
+    }
+
+    private fun readBookOrderLocked(): List<String> {
+        val raw = prefs.getString(KEY_BOOK_ORDER, null)
+        if (raw != null) {
+            val decoded = runCatching { json.decodeFromString<List<String>>(raw) }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        return prefs.all.keys.filter { it.startsWith(SCOPED_KEY_PREFIX) || it.startsWith(LEGACY_KEY_PREFIX) }
+    }
+
+    private fun resolvedServerId(serverId: String?): String {
+        val raw = serverId ?: activeServerIdProvider?.invoke() ?: ServerConfigStore.DEFAULT_SERVER_ID
+        return ServerRegistryHelper.sanitizeServerId(raw)
+    }
+
+    private fun isDefaultServer(serverId: String?): Boolean =
+        resolvedServerId(serverId) == ServerRegistryHelper.sanitizeServerId(ServerConfigStore.DEFAULT_SERVER_ID)
+
+    private fun keyFor(bookId: String, serverId: String? = null): String =
+        "$SCOPED_KEY_PREFIX${resolvedServerId(serverId)}:$bookId"
+
+    private fun legacyKeyFor(bookId: String): String = "$LEGACY_KEY_PREFIX$bookId"
 
     companion object {
         private const val PREFS_NAME = "audiobook_playback_history_v1"
-        private const val KEY_PREFIX = "book:"
+        private const val LEGACY_KEY_PREFIX = "book:"
+        private const val SCOPED_KEY_PREFIX = "srv:"
+        private const val KEY_BOOK_ORDER = "__book_order__"
         const val MAX_ENTRIES = 50
+        const val MAX_BOOKS = 200
         const val DEDUP_POSITION_DELTA_SEC = 3.0
         const val DEDUP_TIME_WINDOW_MS = 10_000L
 

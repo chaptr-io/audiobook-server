@@ -96,6 +96,12 @@ export interface MissingBookPoolEntry {
 
 export interface UseLibraryFilteringOptions {
   books: BookSummary[];
+  /**
+   * Optional catalog-only book array whose reference remains stable across 30s playback
+   * progress ticks. Non-progress memos (missing books, facet counts, rating prior,
+   * collapsible series, metadata filters/sorts) depend on this instead of `books`.
+   */
+  catalogBooks?: BookSummary[];
   seriesList: SeriesSummary[];
   trackedBooks?: TrackedBookSummary[];
   libraryId: string | null;
@@ -114,10 +120,13 @@ export interface UseLibraryFilteringOptions {
   showMissingInLibrary?: boolean;
 }
 
+const EMPTY_TRACKED_BOOKS: TrackedBookSummary[] = [];
+
 export function useLibraryFiltering({
   books,
+  catalogBooks,
   seriesList,
-  trackedBooks = [],
+  trackedBooks = EMPTY_TRACKED_BOOKS,
   libraryId,
   search,
   isAdmin,
@@ -133,6 +142,7 @@ export function useLibraryFiltering({
   showUnmonitoredMissing,
   showMissingInLibrary = false,
 }: UseLibraryFilteringOptions) {
+  const stableCatalogBooks = catalogBooks ?? books;
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Compute effective search params synchronously on first render so persisted filters
@@ -162,7 +172,7 @@ export function useLibraryFiltering({
     const counts = new Map<string, number>();
     const upcomingDates = new Map<string, string>();
     const bookAuthorBySeriesId = new Map<string, string>();
-    for (const b of books) {
+    for (const b of stableCatalogBooks) {
       const authorName = b.authors[0]?.name ?? b.author?.trim() ?? '';
       if (!authorName) continue;
       for (const s of b.seriesList) {
@@ -326,7 +336,7 @@ export function useLibraryFiltering({
   }, [
     seriesList,
     trackedBooks,
-    books,
+    stableCatalogBooks,
     audibleRegion,
     customSearchLinks,
     paths,
@@ -626,7 +636,7 @@ export function useLibraryFiltering({
     let noGenres = 0;
     let noChapters = 0;
 
-    for (const b of books) {
+    for (const b of stableCatalogBooks) {
       const seenA = new Set<string>();
       const bookAuthors =
         b.authors.length > 0
@@ -886,7 +896,7 @@ export function useLibraryFiltering({
       ],
     };
   }, [
-    books,
+    stableCatalogBooks,
     allMissingReleasedBooks.length,
     allMonitoredMissingEntries,
     seriesIssueSets,
@@ -966,15 +976,15 @@ export function useLibraryFiltering({
     return list;
   }, [isShowingMissingBooks, activeMissingPool, deferredSearch, selectedAuthor, sort, sortDir]);
 
-  // Base-filtered books (everything except status pill, so status pill counts stay accurate for active facets/search)
-  const baseFilteredBooks = useMemo(() => {
+  // Base-filtered catalog books (everything except status pill, independent of 30s progress ticks)
+  const baseFilteredCatalogBooks = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     const targetAuthor = selectedAuthor.trim().toLowerCase();
     const targetTag = selectedTag.trim().toLowerCase();
     const targetGenre = selectedGenre.trim().toLowerCase();
     const targetNarrator = selectedNarrator.trim().toLowerCase();
 
-    return books.filter((b) => {
+    return stableCatalogBooks.filter((b) => {
       if (selectedType !== 'all') {
         const hasSeries = Boolean(getBookPrimarySeries(b).name);
         if (selectedType === 'series' && !hasSeries) return false;
@@ -1028,7 +1038,7 @@ export function useLibraryFiltering({
       return haystack.includes(q);
     });
   }, [
-    books,
+    stableCatalogBooks,
     deferredSearch,
     selectedAuthor,
     selectedCodecs,
@@ -1046,18 +1056,34 @@ export function useLibraryFiltering({
     seriesMissingReleasedCounts,
   ]);
 
+  const liveBookById = useMemo(() => {
+    if (books === stableCatalogBooks) return null;
+    const map = new Map<string, BookSummary>();
+    for (const b of books) {
+      map.set(b.id, b);
+    }
+    return map;
+  }, [books, stableCatalogBooks]);
+
+  // Base-filtered books with live progress attached for status counts and cards
+  const baseFilteredBooks = useMemo(() => {
+    if (!liveBookById) return baseFilteredCatalogBooks;
+    return baseFilteredCatalogBooks.map((b) => liveBookById.get(b.id) ?? b);
+  }, [baseFilteredCatalogBooks, liveBookById]);
+
   const upNextBookIds = useMemo(() => {
-    const bookById = new Map(books.map((b) => [b.id, b]));
+    const bookById = liveBookById ?? new Map(books.map((b) => [b.id, b]));
     const items = computeUpNextInSeries(seriesList, bookById);
     return new Set(items.map((item) => item.book.id));
-  }, [books, seriesList]);
+  }, [books, liveBookById, seriesList]);
 
-  const { statusCounts, statusFilteredBooks } = useMemo(() => {
+  const { statusCounts, statusFilteredBooks, statusFilteredIdSet } = useMemo(() => {
     let inProgress = 0;
     let upNext = 0;
     let unread = 0;
     let finished = 0;
     const filtered: BookSummary[] = [];
+    const filteredIds = statusFilter === 'all' ? null : new Set<string>();
 
     for (const b of baseFilteredBooks) {
       const isFin = isBookFinished(b);
@@ -1068,10 +1094,16 @@ export function useLibraryFiltering({
       }
       if (isFin) {
         finished++;
-        if (statusFilter === 'all' || statusFilter === 'finished') filtered.push(b);
+        if (statusFilter === 'all' || statusFilter === 'finished') {
+          filtered.push(b);
+          filteredIds?.add(b.id);
+        }
       } else if (isInProg) {
         inProgress++;
-        if (statusFilter === 'all' || statusFilter === 'in_progress') filtered.push(b);
+        if (statusFilter === 'all' || statusFilter === 'in_progress') {
+          filtered.push(b);
+          filteredIds?.add(b.id);
+        }
       } else {
         unread++;
         if (
@@ -1080,6 +1112,7 @@ export function useLibraryFiltering({
           (statusFilter === 'up_next' && isUpNext)
         ) {
           filtered.push(b);
+          filteredIds?.add(b.id);
         }
       }
     }
@@ -1092,17 +1125,73 @@ export function useLibraryFiltering({
         finished,
       },
       statusFilteredBooks: statusFilter === 'all' ? baseFilteredBooks : filtered,
+      statusFilteredIdSet: filteredIds,
     };
   }, [baseFilteredBooks, statusFilter, upNextBookIds]);
 
-  const ratingPrior = useMemo(() => computeRatingSortPrior(books), [books]);
-
-  const seriesBookCounts = useMemo(
-    () => buildSeriesBookCountMap(statusFilteredBooks),
-    [statusFilteredBooks]
+  const ratingPrior = useMemo(
+    () => computeRatingSortPrior(stableCatalogBooks),
+    [stableCatalogBooks]
   );
 
+  const catalogSeriesBookCounts = useMemo(
+    () => buildSeriesBookCountMap(baseFilteredCatalogBooks),
+    [baseFilteredCatalogBooks]
+  );
+
+  const seriesBookCounts = useMemo(
+    () =>
+      statusFilter === 'all'
+        ? catalogSeriesBookCounts
+        : buildSeriesBookCountMap(statusFilteredBooks),
+    [catalogSeriesBookCounts, statusFilter, statusFilteredBooks]
+  );
+
+  const isProgressSort = sort === 'progress' || sort === 'last_played';
+  const canUseCatalogSort = !isProgressSort && (statusFilter === 'all' || sort !== 'series_books');
+
+  const sortedBaseCatalogBooks = useMemo(() => {
+    if (!canUseCatalogSort) return null;
+    const list = [...baseFilteredCatalogBooks];
+    list.sort((a, b) =>
+      compareBooks(
+        a,
+        b,
+        sort,
+        sortDir,
+        catalogSeriesBookCounts,
+        seriesMissingReleasedCounts,
+        seriesUpcomingReleaseDates,
+        ratingPrior
+      )
+    );
+    return list;
+  }, [
+    canUseCatalogSort,
+    baseFilteredCatalogBooks,
+    catalogSeriesBookCounts,
+    ratingPrior,
+    seriesMissingReleasedCounts,
+    seriesUpcomingReleaseDates,
+    sort,
+    sortDir,
+  ]);
+
   const filteredBooks = useMemo(() => {
+    if (sortedBaseCatalogBooks) {
+      if (statusFilter === 'all') {
+        if (!liveBookById) return sortedBaseCatalogBooks;
+        return sortedBaseCatalogBooks.map((b) => liveBookById.get(b.id) ?? b);
+      }
+      const next: BookSummary[] = [];
+      for (const b of sortedBaseCatalogBooks) {
+        if (statusFilteredIdSet?.has(b.id)) {
+          next.push(liveBookById ? (liveBookById.get(b.id) ?? b) : b);
+        }
+      }
+      return next;
+    }
+
     const list = [...statusFilteredBooks];
     list.sort((a, b) =>
       compareBooks(
@@ -1118,13 +1207,17 @@ export function useLibraryFiltering({
     );
     return list;
   }, [
+    liveBookById,
     ratingPrior,
     seriesBookCounts,
     seriesMissingReleasedCounts,
     seriesUpcomingReleaseDates,
     sort,
     sortDir,
+    sortedBaseCatalogBooks,
+    statusFilter,
     statusFilteredBooks,
+    statusFilteredIdSet,
   ]);
 
   const { totalVisibleDurationSec, totalVisibleSizeBytes } = useMemo(() => {
@@ -1151,7 +1244,7 @@ export function useLibraryFiltering({
       if (allMonitoredMissingEntries.some((entry) => Boolean(entry.seriesId))) return true;
     }
     const counts = new Map<string, number>();
-    for (const b of books) {
+    for (const b of stableCatalogBooks) {
       const primary = getBookPrimarySeries(b);
       if (!primary.name) continue;
       const key = primary.id ?? primary.name.toLowerCase();
@@ -1169,7 +1262,7 @@ export function useLibraryFiltering({
     }
     return false;
   }, [
-    books,
+    stableCatalogBooks,
     authorMissingBooks,
     seriesIdByName,
     showMissingInLibrary,
@@ -1213,14 +1306,14 @@ export function useLibraryFiltering({
     return {
       groupedMissingSeries: groupAndSortMissingBooksBySeries(
         seriesEntries,
-        books,
+        stableCatalogBooks,
         sort,
         sortDir,
         ratingPrior
       ),
       ungroupedMissingBooks: ungrouped,
     };
-  }, [isShowingMissingBooks, filteredMissingBooks, books, sort, sortDir, ratingPrior]);
+  }, [isShowingMissingBooks, filteredMissingBooks, stableCatalogBooks, sort, sortDir, ratingPrior]);
 
   const sortOptions = useMemo(() => {
     const base = hideAuthorFilter

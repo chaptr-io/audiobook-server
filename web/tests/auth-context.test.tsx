@@ -1,17 +1,129 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { cleanup, render, waitFor } from '@testing-library/react';
-import { AuthProvider, useAuth } from '../src/context/AuthContext';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { AuthProvider, OFFLINE_OWNER_USER_ID_KEY, useAuth } from '../src/context/AuthContext';
+import { getCachedDetail, setCachedDetail } from '../src/lib/detail-cache';
+import { readCachedHomeCollections, writeCachedHomeCollections } from '../src/lib/home-cache';
+import { readCachedLibraries, writeCachedLibraries } from '../src/lib/library-cache';
+import { readCachedPlayerStandby, writeCachedPlayerStandby } from '../src/lib/player-standby-cache';
+import type { BookDetail, User } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
-function AuthProbe() {
-  const { user, loading, isOfflineAuth } = useAuth();
+const USER_A: User = {
+  id: 'user-a',
+  username: 'alice',
+  displayName: 'Alice',
+  role: 'user',
+  permissions: [],
+  isActive: true,
+};
+
+const USER_B: User = {
+  id: 'user-b',
+  username: 'bob',
+  displayName: 'Bob',
+  role: 'user',
+  permissions: [],
+  isActive: true,
+};
+
+const SAMPLE_BOOK_DETAIL: BookDetail = {
+  id: 'book-1',
+  libraryId: 'lib-1',
+  title: 'Test Book',
+  subtitle: null,
+  author: 'Author',
+  authors: [],
+  narrator: null,
+  narrators: [],
+  series: null,
+  seriesSequence: null,
+  seriesList: [],
+  description: null,
+  publisher: null,
+  publishedYear: null,
+  publishedDate: null,
+  language: null,
+  isbn: null,
+  asin: null,
+  genres: [],
+  tags: [],
+  rating: null,
+  ratingCount: null,
+  userRating: null,
+  userReview: null,
+  isExplicit: false,
+  isAbridged: false,
+  durationSec: 600,
+  sizeBytes: 1000,
+  trackCount: 1,
+  chapterCount: 0,
+  audioCodec: 'aac',
+  hasCover: false,
+  coverUrl: null,
+  isMatched: false,
+  isOrganized: null,
+  fileMetadataSynced: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  progress: null,
+  tracks: [
+    {
+      id: 'track-1',
+      index: 0,
+      title: 'Track 1',
+      durationSec: 600,
+      sizeBytes: 1000,
+      mimeType: 'audio/mp4',
+      filename: 'track1.m4b',
+    },
+  ],
+  chapters: [],
+  bookmarks: [],
+};
+
+function AuthProbe({ onReady }: { onReady?: (auth: ReturnType<typeof useAuth>) => void }) {
+  const auth = useAuth();
+  onReady?.(auth);
   return (
     <div>
-      <span data-testid="loading">{String(loading)}</span>
-      <span data-testid="user">{user ? user.username : 'none'}</span>
-      <span data-testid="offline">{String(isOfflineAuth)}</span>
+      <span data-testid="loading">{String(auth.loading)}</span>
+      <span data-testid="user">{auth.user ? auth.user.username : 'none'}</span>
+      <span data-testid="offline">{String(auth.isOfflineAuth)}</span>
     </div>
   );
+}
+
+function seedUserCaches() {
+  setCachedDetail('book:book-1', SAMPLE_BOOK_DETAIL);
+  writeCachedLibraries([
+    {
+      id: 'lib-1',
+      name: 'Main',
+      folderPath: '/books',
+      displayOrder: 0,
+      bookCount: 1,
+      seriesCount: 0,
+      authorCount: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  ]);
+  writeCachedHomeCollections([
+    {
+      id: 'col-1',
+      name: 'Favorites',
+      description: null,
+      bookCount: 1,
+      books: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+  ]);
+  writeCachedPlayerStandby({
+    book: SAMPLE_BOOK_DETAIL,
+    trackIndex: 0,
+    currentTime: 42,
+    duration: 600,
+  });
 }
 
 describe('AuthProvider (DOM behavioral tests)', () => {
@@ -45,5 +157,69 @@ describe('AuthProvider (DOM behavioral tests)', () => {
     });
     expect(getByTestId('user').textContent).toBe('none');
     expect(getByTestId('offline').textContent).toBe('false');
+  });
+
+  it('clears User A caches before activating User B after session expiry, but preserves them when User A re-logs in', async () => {
+    let loginUser: User = USER_A;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/auth/login')) {
+        return new Response(
+          JSON.stringify({
+            user: loginUser,
+            sessionId: `sess-${loginUser.id}`,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    // Simulate User A having an expired session with preserved offline caches & owner marker
+    localStorage.setItem(OFFLINE_OWNER_USER_ID_KEY, USER_A.id);
+    seedUserCaches();
+
+    let latestAuth: ReturnType<typeof useAuth> | null = null;
+    const { getByTestId } = render(
+      <AuthProvider>
+        <AuthProbe
+          onReady={(auth) => {
+            latestAuth = auth;
+          }}
+        />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('loading').textContent).toBe('false');
+    });
+
+    // 1. User A re-logs in -> offline caches must be preserved
+    loginUser = USER_A;
+    await act(async () => {
+      await latestAuth!.login('alice', 'secret');
+    });
+    expect(getByTestId('user').textContent).toBe('alice');
+    expect(localStorage.getItem(OFFLINE_OWNER_USER_ID_KEY)).toBe(USER_A.id);
+    expect(getCachedDetail('book:book-1')).toBeDefined();
+    expect(readCachedLibraries()).toHaveLength(1);
+    expect(readCachedHomeCollections()).toHaveLength(1);
+    expect(readCachedPlayerStandby()?.book.id).toBe('book-1');
+
+    // 2. Simulate User A session expiring (cached auth cleared, owner preserved, caches preserved)
+    // and then User B logging in -> all User A caches must be cleared before User B activates
+    loginUser = USER_B;
+    await act(async () => {
+      await latestAuth!.login('bob', 'secret');
+    });
+    expect(getByTestId('user').textContent).toBe('bob');
+    expect(localStorage.getItem(OFFLINE_OWNER_USER_ID_KEY)).toBe(USER_B.id);
+    expect(getCachedDetail('book:book-1')).toBeUndefined();
+    expect(readCachedLibraries()).toHaveLength(0);
+    expect(readCachedHomeCollections()).toHaveLength(0);
+    expect(readCachedPlayerStandby()).toBeNull();
   });
 });

@@ -146,7 +146,23 @@ export function useLibraryWorkspaceData({
   const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
 
   // Library data (scoped to activeLibraryId)
-  const [books, setBooks] = useState<BookSummary[]>(() => initialHomeSnapshot?.books ?? []);
+  // Keep catalog metadata (catalogBooks) separate from high-frequency playback progress
+  // overlays (progressOverrides) so 30s progress ticks do not invalidate non-progress library memos.
+  const [catalogBooks, setCatalogBooks] = useState<BookSummary[]>(
+    () => initialHomeSnapshot?.books ?? []
+  );
+  const [progressOverrides, setProgressOverrides] = useState<Record<string, Progress>>({});
+  const books = useMemo(() => {
+    if (Object.keys(progressOverrides).length === 0) return catalogBooks;
+    let changed = false;
+    const next = catalogBooks.map((book) => {
+      const override = progressOverrides[book.id];
+      if (!override) return book;
+      changed = true;
+      return { ...book, progress: override };
+    });
+    return changed ? next : catalogBooks;
+  }, [catalogBooks, progressOverrides]);
   const [seriesList, setSeriesList] = useState<SeriesSummary[]>(
     () => initialHomeSnapshot?.seriesList ?? []
   );
@@ -210,6 +226,8 @@ export function useLibraryWorkspaceData({
     return schedulePrimaryRoutePreload();
   }, [startupReady]);
 
+  const catalogBooksRef = useRef(catalogBooks);
+  catalogBooksRef.current = catalogBooks;
   const booksRef = useRef(books);
   booksRef.current = books;
   const seriesListRef = useRef(seriesList);
@@ -323,7 +341,8 @@ export function useLibraryWorkspaceData({
       setLoadedLibraryId(null);
       hasFullLibraryDataRef.current = false;
       setHasFullLibraryData(false);
-      setBooks([]);
+      setCatalogBooks([]);
+      setProgressOverrides({});
       setSeriesList([]);
       setAuthorsList([]);
       setNarratorsList([]);
@@ -345,15 +364,16 @@ export function useLibraryWorkspaceData({
     // post-mutation/scan reloads always revalidate against the server (ETag 304 when unchanged).
     if (loadedLibraryIdRef.current !== targetLibraryId) {
       const cached = readCachedHomeSnapshot(targetLibraryId);
+      setProgressOverrides({});
       if (cached) {
-        setBooks(cached.books);
+        setCatalogBooks(cached.books);
         setSeriesList(cached.seriesList);
         loadedLibraryIdRef.current = cached.libraryId;
         setLoadedLibraryId(cached.libraryId);
         hasFullLibraryDataRef.current = cached.isFullLibrary;
         setHasFullLibraryData(cached.isFullLibrary);
       } else {
-        setBooks([]);
+        setCatalogBooks([]);
         setSeriesList([]);
         hasFullLibraryDataRef.current = false;
         setHasFullLibraryData(false);
@@ -379,7 +399,7 @@ export function useLibraryWorkspaceData({
         ) {
           return;
         }
-        setBooks(idbSnapshot.books);
+        setCatalogBooks(idbSnapshot.books);
         setSeriesList(idbSnapshot.seriesList);
         if (Array.isArray(idbSnapshot.trackedBooks)) {
           setTrackedBooks(idbSnapshot.trackedBooks);
@@ -453,7 +473,7 @@ export function useLibraryWorkspaceData({
             if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
               return;
             }
-            setBooks((prev) =>
+            setCatalogBooks((prev) =>
               loadedLibraryIdRef.current === targetLibraryId
                 ? preserveBookOrgStatus(prev, firstPage.items)
                 : firstPage.items
@@ -470,9 +490,10 @@ export function useLibraryWorkspaceData({
       networkCompleted = true;
       hasOrgStatusRef.current = !isAdmin;
       const isSameLibraryReload = loadedLibraryIdRef.current === targetLibraryId;
-      setBooks((prev) =>
+      setCatalogBooks((prev) =>
         isSameLibraryReload ? preserveBookOrgStatus(prev, booksRes.items) : booksRes.items
       );
+      setProgressOverrides({});
       setBooksLoadRevision((r) => r + 1);
       const activeBookId = sseCallbacksRef.current.activePlayerBookId;
       if (activeBookId) {
@@ -601,7 +622,7 @@ export function useLibraryWorkspaceData({
       .then(({ statuses }) => {
         if (controller.signal.aborted || loadedLibraryIdRef.current !== targetLibId) return;
         hasOrgStatusRef.current = true;
-        setBooks((prev) => {
+        setCatalogBooks((prev) => {
           let changed = false;
           const next = prev.map((b) => {
             const nextStatus = statuses[b.id] ?? null;
@@ -619,11 +640,10 @@ export function useLibraryWorkspaceData({
   }, [activeLibraryId, booksLoadRevision, isAdmin, isHomeRoute, loadedLibraryId, startupReady]);
 
   const applyProgressUpdate = useCallback((updated: Progress) => {
-    setBooks((prev) => {
-      const idx = prev.findIndex((b) => b.id === updated.bookId);
-      if (idx === -1) return prev;
-      const existingBook = prev[idx]!;
-      const cur = existingBook.progress;
+    const existingBook = catalogBooksRef.current.find((b) => b.id === updated.bookId);
+    if (!existingBook) return;
+    setProgressOverrides((prev) => {
+      const cur = prev[updated.bookId] ?? existingBook.progress;
       if (
         cur &&
         cur.isFinished === updated.isFinished &&
@@ -639,9 +659,7 @@ export function useLibraryWorkspaceData({
           return prev;
         }
       }
-      const next = prev.slice();
-      next[idx] = { ...existingBook, progress: updated };
-      return next;
+      return { ...prev, [updated.bookId]: updated };
     });
   }, []);
 
@@ -674,15 +692,15 @@ export function useLibraryWorkspaceData({
           return Number.isFinite(remoteMs) && remoteMs > pendingMs;
         });
         if (freshItems.length > 0) {
-          const map = new Map(freshItems.map((p) => [p.bookId, p]));
-          setBooks((prev) => {
+          const catalogIds = new Set(catalogBooksRef.current.map((b) => b.id));
+          setProgressOverrides((prev) => {
             let changed = false;
-            const next = prev.map((b) => {
-              const newer = map.get(b.id);
-              if (!newer) return b;
+            const next = { ...prev };
+            for (const item of freshItems) {
+              if (!catalogIds.has(item.bookId)) continue;
+              next[item.bookId] = item;
               changed = true;
-              return { ...b, progress: newer };
-            });
+            }
             return changed ? next : prev;
           });
           for (const item of freshItems) {
@@ -817,7 +835,7 @@ export function useLibraryWorkspaceData({
         clearDetailCache();
 
         if (ev.libraryId === sseCallbacksRef.current.activeLibraryId) {
-          setBooks((prev) => {
+          setCatalogBooks((prev) => {
             const indexById = new Map<string, number>();
             for (let i = 0; i < prev.length; i++) {
               indexById.set(prev[i]!.id, i);
@@ -908,7 +926,8 @@ export function useLibraryWorkspaceData({
     paths,
     persistActiveLibraryId,
     books,
-    setBooks,
+    catalogBooks,
+    setBooks: setCatalogBooks,
     seriesList,
     authorsList,
     setAuthorsList,

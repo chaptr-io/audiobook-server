@@ -477,7 +477,10 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
         void syncProgressNow({
           isFinished: true,
           creditDuration: false,
-          overridePosition: audio.duration || durationRef.current,
+          overridePosition:
+            Number.isFinite(audio.duration) && audio.duration > 0
+              ? audio.duration
+              : durationRef.current,
         });
         onBookFinished?.(activeBook);
       }

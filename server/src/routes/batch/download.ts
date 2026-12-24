@@ -1,8 +1,8 @@
 import { stat } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, inArray, isNull } from 'drizzle-orm';
-import { books, tracks } from '../../db/schema';
+import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { books, bookVersions, tracks } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import { canAccessBook, canUserDownload } from '../../lib/permissions';
@@ -88,12 +88,26 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       .filter((b): b is NonNullable<typeof b> => Boolean(b));
 
     const foundIds = orderedBooks.map((b) => b.id);
+    const excludedVersionIds = new Set(
+      deps.db
+        .select({ id: bookVersions.id })
+        .from(bookVersions)
+        .where(
+          and(
+            inArray(bookVersions.bookId, foundIds),
+            or(eq(bookVersions.isPrimary, false), isNotNull(bookVersions.trashedAt))
+          )
+        )
+        .all()
+        .map((v) => v.id)
+    );
     const activeTracks = deps.db
       .select()
       .from(tracks)
       .where(and(inArray(tracks.bookId, foundIds), isNull(tracks.missingAt)))
       .orderBy(asc(tracks.trackIndex))
-      .all();
+      .all()
+      .filter((t) => !t.versionId || !excludedVersionIds.has(t.versionId));
 
     const tracksByBook = new Map<string, typeof activeTracks>();
     for (const t of activeTracks) {

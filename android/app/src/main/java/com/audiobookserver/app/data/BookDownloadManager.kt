@@ -3,6 +3,7 @@ package com.audiobookserver.app.data
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,10 +25,11 @@ class BookDownloadManager(
     private val downloadStore: DownloadStore,
     private val offlineSyncStore: OfflineSyncStore,
     private val activeServerIdProvider: () -> String = { ServerConfigStore.DEFAULT_SERVER_ID },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val scope = CoroutineScope(
         SupervisorJob() +
-            Dispatchers.IO +
+            ioDispatcher +
             CoroutineExceptionHandler { _, throwable ->
                 Log.e("BookDownloadManager", "Uncaught coroutine exception", throwable)
             },
@@ -35,6 +37,7 @@ class BookDownloadManager(
     private val downloadSemaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
     private val activeStates = ConcurrentHashMap<String, BookDownloadStateDto>()
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeForceRedownload = ConcurrentHashMap<String, Boolean>()
     private val retryableFailedBooks = ConcurrentHashMap<String, Boolean>()
     private val timeoutStoppedBooks = ConcurrentHashMap<String, Boolean>()
     private val cacheLock = Any()
@@ -102,12 +105,14 @@ class BookDownloadManager(
                 }
             } finally {
                 activeJobs.remove(bookId)
+                activeForceRedownload.remove(bookId)
                 if (activeJobs.isEmpty()) {
                     DownloadForegroundService.stop(context)
                 }
             }
         }
         if (activeJobs.putIfAbsent(bookId, job) == null) {
+            activeForceRedownload[bookId] = forceRedownload
             job.start()
         } else {
             job.cancel()
@@ -130,13 +135,7 @@ class BookDownloadManager(
                     val coverBytes = apiClient.fetchCoverBytes(bookId, 512)
                     if (coverBytes != null && coverBytes.isNotEmpty()) {
                         val coverFile = downloadStore.coverFileFor(bookId)
-                        coverFile.parentFile?.mkdirs()
-                        val tmp = File(coverFile.parentFile, "${coverFile.name}.tmp")
-                        tmp.writeBytes(coverBytes)
-                        if (!tmp.renameTo(coverFile)) {
-                            tmp.copyTo(coverFile, overwrite = true)
-                            tmp.delete()
-                        }
+                        FileAtomics.writeBytesAtomically(coverFile, coverBytes)
                     }
                 }
             }
@@ -150,6 +149,7 @@ class BookDownloadManager(
     fun cancelDownload(bookId: String) {
         retryableFailedBooks.remove(bookId)
         timeoutStoppedBooks.remove(bookId)
+        activeForceRedownload.remove(bookId)
         activeJobs.remove(bookId)?.cancel()
         activeStates.remove(bookId)
         if (activeJobs.isEmpty()) {
@@ -170,6 +170,7 @@ class BookDownloadManager(
     fun deleteDownload(bookId: String) {
         retryableFailedBooks.remove(bookId)
         timeoutStoppedBooks.remove(bookId)
+        activeForceRedownload.remove(bookId)
         activeJobs.remove(bookId)?.cancel()
         activeStates.remove(bookId)
         if (activeJobs.isEmpty()) {
@@ -234,6 +235,7 @@ class BookDownloadManager(
         val allIds = (jobEntries.map { it.key } + stateBookIds).distinct()
         retryableFailedBooks.clear()
         timeoutStoppedBooks.clear()
+        activeForceRedownload.clear()
         for ((_, job) in jobEntries) {
             job.cancel()
         }
@@ -271,12 +273,15 @@ class BookDownloadManager(
         val jobEntries = activeJobs.entries.toList()
         if (jobEntries.isEmpty() && activeStates.isEmpty()) return
 
+        val downloadedIds = synchronized(cacheLock) {
+            cachedDownloadedItems.mapTo(HashSet()) { it.bookId }
+        }
         for ((bookId, _) in jobEntries) {
             timeoutStoppedBooks[bookId] = true
         }
         for ((bookId, job) in jobEntries) {
             val cur = activeStates[bookId]
-            val isRedownload = downloadStore.isBookDownloaded(bookId)
+            val isRedownload = activeForceRedownload.remove(bookId) ?: (bookId in downloadedIds)
             retryableFailedBooks[bookId] = isRedownload
             activeStates[bookId] = (cur ?: BookDownloadStateDto(
                 bookId = bookId,

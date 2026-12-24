@@ -88,6 +88,26 @@ export function mapAbsLibrary(lib: Library, folders: LibraryFolder[]) {
   };
 }
 
+export function computeAbsOverallPositionSec(
+  prog: Pick<Progress, 'trackId' | 'positionSec'> | null | undefined,
+  bookTracks: readonly Pick<Track, 'id' | 'trackIndex' | 'durationSec'>[]
+): number {
+  if (!prog) return 0;
+  const pos = Math.max(0, prog.positionSec ?? 0);
+  if (!prog.trackId || bookTracks.length === 0) {
+    return pos;
+  }
+  const sorted = [...bookTracks].sort((a, b) => a.trackIndex - b.trackIndex);
+  let offset = 0;
+  for (const t of sorted) {
+    if (t.id === prog.trackId) {
+      return offset + pos;
+    }
+    offset += Math.max(0, t.durationSec ?? 0);
+  }
+  return pos;
+}
+
 export function mapAbsMediaProgress(
   prog: Progress,
   book: Pick<Book, 'id' | 'durationSec'>,
@@ -252,6 +272,10 @@ export function mapAbsLibraryItem(params: {
   series?: BookSeriesEntry[];
   progress?: Progress | null;
   expanded?: boolean;
+  trackCount?: number;
+  chapterCount?: number;
+  sizeBytes?: number;
+  overallPositionSec?: number;
 }) {
   const { book, tracks: bookTracks, chapters: bookChapters, expanded = false } = params;
   const genres = parseJsonStringArray(book.genresJson);
@@ -284,14 +308,16 @@ export function mapAbsLibraryItem(params: {
     .map((s) => (s.sequence ? `${s.name} #${s.sequence}` : s.name))
     .join(', ');
 
-  const totalSize = bookTracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0);
+  const numTracks = params.trackCount ?? bookTracks.length;
+  const numChapters = params.chapterCount ?? bookChapters.length;
+  const totalSize = params.sizeBytes ?? bookTracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0);
   const totalDuration =
     book.durationSec && book.durationSec > 0
       ? book.durationSec
       : bookTracks.reduce((sum, t) => sum + (t.durationSec ?? 0), 0);
 
-  const audioFiles = mapAbsAudioFiles(book, bookTracks);
-  const chapters = mapAbsChapters(bookChapters);
+  const audioFiles = expanded ? mapAbsAudioFiles(book, bookTracks) : [];
+  const chapters = expanded ? mapAbsChapters(bookChapters) : [];
 
   const metadata = {
     title: book.title,
@@ -350,9 +376,9 @@ export function mapAbsLibraryItem(params: {
         metadata,
         coverPath: book.coverPath ? `/abs/api/items/${book.id}/cover` : null,
         tags,
-        numTracks: bookTracks.length,
-        numAudioFiles: bookTracks.length,
-        numChapters: bookChapters.length,
+        numTracks,
+        numAudioFiles: numTracks,
+        numChapters,
         duration: totalDuration,
         size: totalSize,
         ebookFormat: null,
@@ -376,12 +402,14 @@ export function mapAbsLibraryItem(params: {
     isInvalid: false,
     mediaType: 'book',
     media,
-    numFiles: bookTracks.length,
+    numFiles: numTracks,
     size: totalSize,
   };
 
   if (params.progress) {
-    item.userMediaProgress = mapAbsMediaProgress(params.progress, book);
+    const overallPos =
+      params.overallPositionSec ?? computeAbsOverallPositionSec(params.progress, bookTracks);
+    item.userMediaProgress = mapAbsMediaProgress(params.progress, book, overallPos);
   }
 
   return item;

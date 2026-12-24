@@ -685,22 +685,33 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           ...(opts?.creditDuration !== undefined ? { creditDuration: opts.creditDuration } : {}),
           updatedAt,
         });
-        if (wasPaused && audio.paused) {
-          hasUnsyncedLocalChangeRef.current = false;
-        }
         notifyProgressListeners(res.progress);
 
-        const serverMs = Date.parse(res.progress.clientUpdatedAt || res.progress.serverUpdatedAt);
-        if (Number.isFinite(serverMs)) {
-          lastLocalProgressMsRef.current = serverMs;
+        const isSameActiveBook = bookRef.current?.id === activeBook.id;
+        const noNewerLocalChange =
+          !Number.isFinite(updatedAtMs) ||
+          lastLocalProgressMsRef.current === null ||
+          lastLocalProgressMsRef.current <= updatedAtMs;
+
+        if (isSameActiveBook && noNewerLocalChange) {
+          if (wasPaused && audio.paused) {
+            hasUnsyncedLocalChangeRef.current = false;
+          }
+
+          const serverMs = Date.parse(res.progress.clientUpdatedAt || res.progress.serverUpdatedAt);
+          if (Number.isFinite(serverMs)) {
+            lastLocalProgressMsRef.current = serverMs;
+          }
         }
 
         // If another device (e.g., phone) had newer progress, adopt it when paused
-        if (!res.applied && audio.paused) {
+        if (isSameActiveBook && !res.applied && audio.paused) {
           applyRemoteProgressRef.current(res.progress);
         }
       } catch {
-        hasUnsyncedLocalChangeRef.current = true;
+        if (bookRef.current?.id === activeBook.id) {
+          hasUnsyncedLocalChangeRef.current = true;
+        }
         const { savePendingProgress } = await loadOfflineDb();
         await savePendingProgress({
           bookId: activeBook.id,

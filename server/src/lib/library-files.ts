@@ -65,7 +65,7 @@ export function classifyLibraryFileType(filename: string): LibraryFileType {
   return 'unknown';
 }
 
-import { isInsideRoot } from './path-safety';
+import { isInsideRoot, isRealPathInsideAnyRoot } from './path-safety';
 
 function toPosix(p: string): string {
   return p.split(sep).join('/');
@@ -83,6 +83,9 @@ async function buildItem(
   absPath: string,
   displayFilename?: string
 ): Promise<LibraryFileItem | null> {
+  if (!isRealPathInsideAnyRoot([audiobooksDir], absPath)) {
+    return null;
+  }
   let fileStat;
   try {
     fileStat = await stat(absPath);
@@ -116,7 +119,7 @@ export async function listBookLibraryFiles(
   bookFolderPath: string
 ): Promise<LibraryFileItem[]> {
   const absBookPath = resolve(audiobooksDir, bookFolderPath);
-  if (!isInsideRoot(audiobooksDir, absBookPath)) {
+  if (!isRealPathInsideAnyRoot([audiobooksDir], absBookPath)) {
     return [];
   }
 
@@ -142,6 +145,9 @@ export async function listBookLibraryFiles(
         if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name))
           continue;
         const abs = join(dir, entry.name);
+        if (!isRealPathInsideAnyRoot([audiobooksDir], abs)) {
+          continue;
+        }
         if (entry.isDirectory()) {
           await visit(abs);
         } else if (entry.isFile()) {
@@ -200,7 +206,7 @@ async function readLibraryDirectoryEntries(
 ): Promise<LibraryDirectoryEntry[] | null> {
   const rootResolved = resolve(audiobooksDir);
   const absDir = resolve(audiobooksDir, relPosix);
-  if (!isInsideRoot(audiobooksDir, absDir)) {
+  if (!isRealPathInsideAnyRoot([audiobooksDir], absDir)) {
     return null;
   }
 
@@ -228,7 +234,7 @@ async function readLibraryDirectoryEntries(
       continue;
 
     const absChild = join(absDir, entry.name);
-    if (!isInsideRoot(audiobooksDir, absChild)) continue;
+    if (!isRealPathInsideAnyRoot([audiobooksDir], absChild)) continue;
 
     let childStat;
     try {
@@ -370,7 +376,7 @@ export async function resolveBookOwnedFile(
   if (!match) return null;
 
   const absPath = resolve(audiobooksDir, match.relativePath);
-  if (!isInsideRoot(audiobooksDir, absPath)) {
+  if (!isRealPathInsideAnyRoot([audiobooksDir], absPath)) {
     return null;
   }
   try {

@@ -744,4 +744,135 @@ describe('Audiobookshelf (/abs) compatibility layer', () => {
     });
     expect(persRes.status).toBe(200);
   });
+
+  it('returns book-overall currentTime across ABS read routes for multi-track books and includes track 2+ at 0:00 in progress', async () => {
+    await registerUser(ctx.app, 'admin', 'Password123!');
+    const loginRes = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'Password123!' }),
+    });
+    const loginBody = (await loginRes.json()) as { user: { token: string } };
+    const headers = { Authorization: `Bearer ${loginBody.user.token}` };
+
+    const { books, tracks } = await import('../src/db/schema');
+    const lib = ctx.deps.db.select().from(libraries).all()[0]!;
+    const nowIso = new Date().toISOString();
+    const bookId = randomUUID();
+    const t1Id = randomUUID();
+    const t2Id = randomUUID();
+    const t3Id = randomUUID();
+
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: lib.id,
+        title: 'Multi-Track Saga',
+        relativePath: 'Multi-Track Saga',
+        isSingleFile: false,
+        durationSec: 10_800,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+
+    ctx.deps.db
+      .insert(tracks)
+      .values([
+        {
+          id: t1Id,
+          bookId,
+          trackIndex: 0,
+          filename: '01.mp3',
+          relativePath: 'Multi-Track Saga/01.mp3',
+          mimeType: 'audio/mpeg',
+          durationSec: 3600,
+          sizeBytes: 1000,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-t1',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        {
+          id: t2Id,
+          bookId,
+          trackIndex: 1,
+          filename: '02.mp3',
+          relativePath: 'Multi-Track Saga/02.mp3',
+          mimeType: 'audio/mpeg',
+          durationSec: 3600,
+          sizeBytes: 1000,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-t2',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        {
+          id: t3Id,
+          bookId,
+          trackIndex: 2,
+          filename: '03.mp3',
+          relativePath: 'Multi-Track Saga/03.mp3',
+          mimeType: 'audio/mpeg',
+          durationSec: 3600,
+          sizeBytes: 1000,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-t3',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      ])
+      .run();
+
+    // Sync overall currentTime = 4500s (1h 15m -> track 2 at 900s)
+    const patchRes = await ctx.app.request(`/abs/api/me/progress/${bookId}`, {
+      method: 'PATCH',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentTime: 4500, isFinished: false }),
+    });
+    expect(patchRes.status).toBe(200);
+
+    // GET /abs/api/me/progress/:id must return overall 4500s (not 900s)
+    const getProgRes = await ctx.app.request(`/abs/api/me/progress/${bookId}`, { headers });
+    expect(getProgRes.status).toBe(200);
+    const progJson = (await getProgRes.json()) as { currentTime: number; progress: number };
+    expect(progJson.currentTime).toBe(4500);
+    expect(progJson.progress).toBeCloseTo(4500 / 10_800, 4);
+
+    // GET /abs/api/me must also return overall 4500s
+    const meRes = await ctx.app.request('/abs/api/me', { headers });
+    expect(meRes.status).toBe(200);
+    const meJson = (await meRes.json()) as {
+      mediaProgress: Array<{ libraryItemId: string; currentTime: number }>;
+    };
+    expect(meJson.mediaProgress.find((p) => p.libraryItemId === bookId)?.currentTime).toBe(4500);
+
+    // POST /abs/api/items/:id/play must return overall 4500s
+    const playRes = await ctx.app.request(`/abs/api/items/${bookId}/play`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(playRes.status).toBe(200);
+    const playJson = (await playRes.json()) as { currentTime: number };
+    expect(playJson.currentTime).toBe(4500);
+
+    // Pausing at exactly 0:00 of Track 2 (overall 3600s) must remain in items-in-progress
+    const patchTrack2Start = await ctx.app.request(`/abs/api/me/progress/${bookId}`, {
+      method: 'PATCH',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentTime: 3600, isFinished: false }),
+    });
+    expect(patchTrack2Start.status).toBe(200);
+
+    const inProgRes = await ctx.app.request('/abs/api/me/items-in-progress', { headers });
+    expect(inProgRes.status).toBe(200);
+    const inProgJson = (await inProgRes.json()) as {
+      libraryItems: Array<{ id: string; userMediaProgress?: { currentTime: number } }>;
+    };
+    const found = inProgJson.libraryItems.find((i) => i.id === bookId);
+    expect(found).toBeDefined();
+    expect(found?.userMediaProgress?.currentTime).toBe(3600);
+  });
 });

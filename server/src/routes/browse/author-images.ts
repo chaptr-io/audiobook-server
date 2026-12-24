@@ -5,7 +5,7 @@ import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq } from 'drizzle-orm';
 import { authors } from '../../db/schema';
 import { fetchRemoteImage } from '../../lib/audible';
-import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
+import { getOrCreateCoverThumbnail, invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { isNotModified } from '../../lib/etag';
 import { extractAndResizeCover } from '../../lib/ffprobe';
 import {
@@ -315,6 +315,7 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         imageBytes,
         ext
       );
+      invalidateCoverThumbnail(deps.config.coversDir, `author-${author.id}`);
       const nowIso = new Date().toISOString();
       deps.db
         .update(authors)
@@ -345,6 +346,7 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         rmSync(fullPath, { force: true });
       }
     }
+    invalidateCoverThumbnail(deps.config.coversDir, `author-${author.id}`);
 
     const nowIso = new Date().toISOString();
     deps.db

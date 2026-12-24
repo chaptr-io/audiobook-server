@@ -1,5 +1,6 @@
 package com.audiobookserver.app.ui
 
+import com.audiobookserver.app.data.FileAtomics
 import java.io.File
 import java.net.URI
 import java.security.MessageDigest
@@ -66,12 +67,7 @@ internal fun writeSharedCoverFile(
     val targetFile = File(sharedDir, "${stem}_${shortHash}.$ext")
 
     if (!targetFile.exists() || targetFile.length() != bytes.size.toLong()) {
-        val tmpFile = File(sharedDir, "${targetFile.name}.tmp")
-        tmpFile.writeBytes(bytes)
-        if (!tmpFile.renameTo(targetFile)) {
-            tmpFile.copyTo(targetFile, overwrite = true)
-            tmpFile.delete()
-        }
+        FileAtomics.writeBytesAtomically(targetFile, bytes)
     }
     runCatching { targetFile.setLastModified(System.currentTimeMillis()) }
     pruneSharedCovers(sharedDir, keepFile = targetFile, maxFiles = maxFiles)

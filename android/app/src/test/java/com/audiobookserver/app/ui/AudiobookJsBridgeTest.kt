@@ -347,4 +347,42 @@ class AudiobookJsBridgeTest {
         assertEquals(1, settingsOpened)
         assertEquals("authentik", ssoSlug)
     }
+
+    @Test
+    fun `playback, preference, and UI command methods block untrusted origins like about_blank and data URLs`() {
+        val controller = mockk<MediaController>(relaxed = true)
+        val serverConfigStore = mockk<ServerConfigStore>(relaxed = true)
+        var currentUrl: String? = "about:blank"
+        var prefsUpdated = 0
+
+        val bridge = createBridge(
+            controller = controller,
+            serverConfigStore = serverConfigStore,
+            onPreferencesUpdated = { prefsUpdated++ },
+            currentPageUrlProvider = { currentUrl },
+            expectedServerUrlProvider = { "https://books.example.com" },
+        )
+
+        bridge.playBook("book-1", "track-1", 10.0, true)
+        bridge.togglePlay()
+        bridge.closePlayer()
+        bridge.dismissBooksWithoutSync("""["book-1"]""")
+        bridge.updatePreferences("""{"rewindSec":10}""")
+        bridge.setVolumeBoost(6)
+        bridge.nextTrack()
+
+        currentUrl = "data:text/html,<script>evil()</script>"
+        bridge.playBook("book-2", "track-2", 0.0, true)
+        bridge.togglePlay()
+
+        verify(exactly = 0) { controller.sendCustomCommand(any(), any()) }
+        verify(exactly = 0) { controller.seekToNextMediaItem() }
+        verify(exactly = 0) { serverConfigStore.volumeBoostDb = any() }
+        assertEquals(0, prefsUpdated)
+
+        // Same-origin call succeeds
+        currentUrl = "https://books.example.com/library"
+        bridge.togglePlay()
+        verify(exactly = 1) { controller.sendCustomCommand(any(), any()) }
+    }
 }

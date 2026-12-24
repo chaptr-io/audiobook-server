@@ -10,7 +10,7 @@ import { getNonPrimaryVersionIds } from '../../services/book-versions';
 import { getTrackRootDir } from '../../services/libraries';
 import type { AppDependencies } from '../../types';
 import type { AbsEnv } from './auth';
-import { mapAbsLibraryItem, mapAbsPlaybackSession } from './mappers';
+import { computeAbsOverallPositionSec, mapAbsLibraryItem, mapAbsPlaybackSession } from './mappers';
 import {
   type ActiveAbsPlaybackSession,
   loadBookRelations,
@@ -151,17 +151,18 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
       lastUpdatedAtMs: nowMs,
     });
 
+    const bookTracks = rels.tracksByBook.get(book.id) ?? [];
     return c.json(
       mapAbsPlaybackSession({
         sessionId,
         auth,
         book,
-        tracks: rels.tracksByBook.get(book.id) ?? [],
+        tracks: bookTracks,
         chapters: rels.chaptersByBook.get(book.id) ?? [],
         authors: rels.authorsByBook.get(book.id) ?? [],
         narrators: rels.narratorsByBook.get(book.id) ?? [],
         series: rels.seriesByBook.get(book.id) ?? [],
-        currentTime: prog?.isFinished ? 0 : (prog?.positionSec ?? 0),
+        currentTime: prog?.isFinished ? 0 : computeAbsOverallPositionSec(prog, bookTracks),
         deviceInfo,
       })
     );

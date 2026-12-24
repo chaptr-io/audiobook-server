@@ -59,24 +59,53 @@ async function streamBodyToFile(
   destPath: string
 ): Promise<number> {
   const ws = createWriteStream(destPath);
+  let streamError: Error | null = null;
+  let rejectPending: ((err: Error) => void) | null = null;
+  ws.once('error', (err) => {
+    streamError = err;
+    const reject = rejectPending;
+    rejectPending = null;
+    reject?.(err);
+  });
+
   const reader = body.getReader();
   let totalBytes = 0;
 
   try {
     while (true) {
+      if (streamError) throw streamError;
       const { done, value } = await reader.read();
       if (done) break;
+      if (streamError) throw streamError;
       if (!value || value.byteLength === 0) continue;
       totalBytes += value.byteLength;
       if (!ws.write(value)) {
         await new Promise<void>((resolve, reject) => {
-          ws.once('drain', resolve);
-          ws.once('error', reject);
+          if (streamError) {
+            reject(streamError);
+            return;
+          }
+          rejectPending = reject;
+          ws.once('drain', () => {
+            rejectPending = null;
+            resolve();
+          });
         });
       }
     }
+    if (streamError) throw streamError;
     await new Promise<void>((resolve, reject) => {
-      ws.end((err?: Error | null) => (err ? reject(err) : resolve()));
+      if (streamError) {
+        reject(streamError);
+        return;
+      }
+      rejectPending = reject;
+      ws.end((err?: Error | null) => {
+        rejectPending = null;
+        if (err) reject(err);
+        else if (streamError) reject(streamError);
+        else resolve();
+      });
     });
     return totalBytes;
   } catch (err) {

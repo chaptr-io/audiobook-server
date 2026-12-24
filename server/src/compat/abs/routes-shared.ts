@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   authors,
   bookAuthors,
@@ -141,6 +141,111 @@ export function chunkIds<T>(items: T[], size = ABS_SQL_IN_CHUNK_SIZE): T[][] {
     chunks.push(items.slice(i, i + size));
   }
   return chunks;
+}
+
+export interface PrimaryTrackSummary {
+  id: string;
+  trackIndex: number;
+  durationSec: number;
+}
+
+export function loadPrimaryTracksByBookIds(
+  deps: AppDependencies,
+  bookIds: string[]
+): Map<string, PrimaryTrackSummary[]> {
+  const result = new Map<string, PrimaryTrackSummary[]>();
+  if (bookIds.length === 0) return result;
+
+  const chunks = chunkIds(bookIds);
+  const nonPrimaryVersionIds = new Set<string>();
+  for (const chunk of chunks) {
+    const rows = deps.db
+      .select({ id: bookVersions.id })
+      .from(bookVersions)
+      .where(and(inArray(bookVersions.bookId, chunk), eq(bookVersions.isPrimary, false)))
+      .all();
+    for (const v of rows) nonPrimaryVersionIds.add(v.id);
+  }
+
+  for (const chunk of chunks) {
+    const rows = deps.db
+      .select({
+        id: tracks.id,
+        bookId: tracks.bookId,
+        versionId: tracks.versionId,
+        trackIndex: tracks.trackIndex,
+        durationSec: tracks.durationSec,
+      })
+      .from(tracks)
+      .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
+      .all();
+    for (const t of rows) {
+      if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
+      const list = result.get(t.bookId) ?? [];
+      list.push({ id: t.id, trackIndex: t.trackIndex, durationSec: t.durationSec });
+      result.set(t.bookId, list);
+    }
+  }
+
+  for (const list of result.values()) {
+    list.sort((a, b) => a.trackIndex - b.trackIndex);
+  }
+  return result;
+}
+
+export function loadBookCounts(
+  deps: AppDependencies,
+  bookIds: string[]
+): Map<string, { trackCount: number; chapterCount: number; sizeBytes: number }> {
+  const result = new Map<string, { trackCount: number; chapterCount: number; sizeBytes: number }>();
+  if (bookIds.length === 0) return result;
+
+  const chunks = chunkIds(bookIds);
+  const nonPrimaryVersionIds = new Set<string>();
+  for (const chunk of chunks) {
+    const rows = deps.db
+      .select({ id: bookVersions.id })
+      .from(bookVersions)
+      .where(and(inArray(bookVersions.bookId, chunk), eq(bookVersions.isPrimary, false)))
+      .all();
+    for (const v of rows) nonPrimaryVersionIds.add(v.id);
+  }
+
+  for (const chunk of chunks) {
+    const trackRows = deps.db
+      .select({
+        bookId: tracks.bookId,
+        versionId: tracks.versionId,
+        sizeBytes: tracks.sizeBytes,
+      })
+      .from(tracks)
+      .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
+      .all();
+    for (const t of trackRows) {
+      if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
+      const entry = result.get(t.bookId) ?? { trackCount: 0, chapterCount: 0, sizeBytes: 0 };
+      entry.trackCount += 1;
+      entry.sizeBytes += t.sizeBytes ?? 0;
+      result.set(t.bookId, entry);
+    }
+
+    const chapterRows = deps.db
+      .select({
+        bookId: chapters.bookId,
+        count: sql<number>`count(*)`,
+      })
+      .from(chapters)
+      .where(inArray(chapters.bookId, chunk))
+      .groupBy(chapters.bookId)
+      .all();
+    for (const ch of chapterRows) {
+      const entry = result.get(ch.bookId) ?? { trackCount: 0, chapterCount: 0, sizeBytes: 0 };
+      entry.chapterCount = Number(ch.count ?? 0);
+      result.set(ch.bookId, entry);
+    }
+  }
+
+  return result;
 }
 
 export function loadBookRelations(

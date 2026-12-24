@@ -2491,4 +2491,47 @@ describe('Batch Operations API (Phase 1)', () => {
     expect(body.updatedCount).toBe(1);
     expect(body.items.map((i) => i.bookId)).toEqual([allowedBook!.id]);
   });
+
+  it('excludes non-primary and trashed book versions from batch ZIP downloads', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const { book1Dir } = await seedTwoBooks(ctx);
+    const adminHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const listRes = await ctx.app.request('/api/books', { headers: adminHeaders });
+    const listJson = (await listRes.json()) as {
+      items: Array<{ id: string; title: string }>;
+    };
+    const book1 = listJson.items.find((b) => b.title === 'First Dawn')!;
+
+    // Seed a non-primary version with an extra track on disk
+    const oldTrackPath = join(book1Dir, '01-old.mp3');
+    writeFileSync(oldTrackPath, readFileSync(join(book1Dir, '01.mp3')));
+    const nowIso = new Date().toISOString();
+    const nonPrimaryVersionId = 'ver-non-primary-1';
+    ctx.deps.sqlite
+      .prepare(
+        `INSERT INTO book_versions (id, book_id, label, is_primary, format, created_at, updated_at)
+         VALUES (?, ?, 'Original MP3', 0, 'mp3', ?, ?)`
+      )
+      .run(nonPrimaryVersionId, book1.id, nowIso, nowIso);
+    ctx.deps.sqlite
+      .prepare(
+        `INSERT INTO tracks (id, book_id, version_id, track_index, filename, relative_path, mime_type, duration_sec, size_bytes, mtime_ms, fingerprint, created_at, updated_at)
+         VALUES (?, ?, ?, 1, '01-old.mp3', 'First Dawn/01-old.mp3', 'audio/mpeg', 1, 100, ?, 'fp-old-1', ?, ?)`
+      )
+      .run('track-old-1', book1.id, nonPrimaryVersionId, Date.now(), nowIso, nowIso);
+
+    const zipRes = await ctx.app.request('/api/books/batch/download', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ bookIds: [book1.id] }),
+    });
+    expect(zipRes.status).toBe(200);
+    const extracted = parseStoreZip(new Uint8Array(await zipRes.arrayBuffer()));
+    expect(Array.from(extracted.keys())).toEqual(['First Dawn/01.mp3']);
+  });
 });

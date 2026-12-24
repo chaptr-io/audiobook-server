@@ -452,4 +452,60 @@ class DownloadStoreTest {
         assertEquals(updatedChapters, merged.chapters)
         assertEquals(liveProgress, merged.progress)
     }
+
+    @Test
+    fun `cleanupOrphanedDownloads deletes stale update_ staged files inside downloaded book dirs`() {
+        val store = DownloadStore(tempFolder.newFolder("downloads_orphan_update"))
+        val book = BookDetailDto(
+            id = "book-1",
+            libraryId = "lib-1",
+            title = "Downloaded Book",
+            durationSec = 300.0,
+            tracks = listOf(
+                TrackDto(
+                    id = "track-1",
+                    bookId = "book-1",
+                    filename = "01.m4b",
+                    trackIndex = 0,
+                    durationSec = 300.0,
+                    sizeBytes = 128L,
+                )
+            ),
+        )
+        val trackFile = store.trackFileFor("book-1", 0, "track-1", "01.m4b")
+        trackFile.parentFile?.mkdirs()
+        trackFile.writeBytes(ByteArray(128) { 1 })
+        store.saveDownloadedBook(
+            DownloadedBookRecord(
+                book = book,
+                downloadedAt = "2026-11-25T10:00:00Z",
+                totalBytes = 128L,
+                trackFiles = mapOf("track-1" to trackFile.name),
+            )
+        )
+
+        val staleStaged = java.io.File(trackFile.parentFile, "update_${trackFile.name}")
+        val stalePart = java.io.File(trackFile.parentFile, "update_${trackFile.name}.part")
+        val freshStaged = java.io.File(trackFile.parentFile, "update_fresh.m4b")
+        staleStaged.writeBytes(ByteArray(32) { 2 })
+        stalePart.writeBytes(ByteArray(16) { 3 })
+        freshStaged.writeBytes(ByteArray(16) { 4 })
+
+        val oldTime = System.currentTimeMillis() - 48L * 60L * 60L * 1000L
+        staleStaged.setLastModified(oldTime)
+        stalePart.setLastModified(oldTime)
+
+        // When book-1 is active, nothing inside it is deleted
+        store.cleanupOrphanedDownloads(activeBookIds = setOf("book-1"))
+        assertTrue(staleStaged.exists())
+        assertTrue(stalePart.exists())
+
+        // When book-1 is not active, stale update_* files are removed, fresh staged and real track remain
+        store.cleanupOrphanedDownloads(activeBookIds = emptySet())
+        assertFalse(staleStaged.exists())
+        assertFalse(stalePart.exists())
+        assertTrue(freshStaged.exists())
+        assertTrue(trackFile.exists())
+        assertTrue(store.isBookDownloaded("book-1"))
+    }
 }

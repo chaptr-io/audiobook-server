@@ -5,6 +5,7 @@ import com.audiobookserver.app.data.suspendRunCatching
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import com.audiobookserver.app.data.CoverContentProvider
+import com.audiobookserver.app.data.FileAtomics
 import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.DownloadSyncHelper
 import com.audiobookserver.app.data.LastPlayedSnapshot
@@ -93,6 +94,7 @@ internal fun AudiobookMediaService.flushProgressAndSession(
     }
 
     if (progressReq != null || sessionPayload != null) {
+        val capturedServerId = app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
         val reqToRecord = progressReq
         val localDtoToRecord = localProgressDto
         val payloadToRecord = sessionPayload
@@ -102,24 +104,40 @@ internal fun AudiobookMediaService.flushProgressAndSession(
                     bookId = bookIdToRecord,
                     request = reqToRecord,
                     notifyQueueChanged = false,
+                    serverId = capturedServerId,
                 )
-                app.downloadStore.updateLocalBookProgress(bookIdToRecord, localDtoToRecord)
+                app.downloadStore.updateLocalBookProgress(
+                    bookId = bookIdToRecord,
+                    progress = localDtoToRecord,
+                    serverId = capturedServerId,
+                )
             }
             if (payloadToRecord != null) {
                 app.offlineSyncStore.recordSession(
                     request = payloadToRecord,
                     notifyQueueChanged = false,
+                    serverId = capturedServerId,
                 )
             }
-            val remaining = app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) { syncedBookId, response ->
-                serviceScope.launch(Dispatchers.Main.immediate) {
-                    onServerProgressSynced(syncedBookId, response)
+            val currentActiveServerId = app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
+            val remaining = if (currentActiveServerId == capturedServerId) {
+                app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) { syncedBookId, response ->
+                    serviceScope.launch(Dispatchers.Main.immediate) {
+                        onServerProgressSynced(syncedBookId, response)
+                    }
                 }
+            } else {
+                // Active server switched before this flush ran; keep queued for capturedServerId
+                // and let OfflineSyncWorker flush it with a server-scoped ApiClient.
+                app.offlineSyncStore.pendingCountForServer(capturedServerId)
             }
             if (remaining > 0) {
-                app.offlineSyncStore.notifyIfPending()
+                app.offlineSyncStore.notifyIfPending(capturedServerId)
             }
-            if (localDtoToRecord != null) {
+            if (
+                localDtoToRecord != null &&
+                (app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID) == capturedServerId
+            ) {
                 app.downloadManager.refreshBookProgress(bookIdToRecord, localDtoToRecord)
             }
         }
@@ -188,10 +206,7 @@ internal fun AudiobookMediaService.refreshBookMetadata(bookId: String, coverChan
                     if (bytes != null && bytes.isNotEmpty()) {
                         runCatching {
                             val coverFile = app.downloadStore.coverFileFor(bookId)
-                            coverFile.parentFile?.mkdirs()
-                            val tmp = File(coverFile.parentFile, "${coverFile.name}.tmp")
-                            tmp.writeBytes(bytes)
-                            tmp.renameTo(coverFile)
+                            FileAtomics.writeBytesAtomically(coverFile, bytes)
                         }
                     }
                 }

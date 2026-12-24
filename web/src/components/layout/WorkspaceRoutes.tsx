@@ -111,6 +111,7 @@ export interface WorkspaceRoutesProps {
   activeLibrary: LibrarySummary | null;
   libraries: LibrarySummary[];
   books: BookSummary[];
+  catalogBooks?: BookSummary[];
   seriesList: SeriesSummary[];
   authorsList: AuthorSummary[];
   narratorsList: NarratorSummary[];
@@ -201,6 +202,7 @@ export function WorkspaceRoutes({
   activeLibrary,
   libraries,
   books,
+  catalogBooks,
   seriesList,
   authorsList,
   narratorsList,
@@ -302,6 +304,7 @@ export function WorkspaceRoutes({
         element={
           <LibraryPage
             books={books}
+            catalogBooks={catalogBooks}
             seriesList={seriesList}
             trackedBooks={trackedBooks}
             onRemoveTrackedBook={onRemoveTrackedBook}

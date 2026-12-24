@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.56.2',
+    date: '2026-12-23',
+    title: 'Sync, Security, and Performance Fixes',
+    changes: [
+      'Fixed Audiobookshelf multi-track progress sync and reduced memory usage on large library routes',
+      'Blocked symlink escapes in library file downloads, excluded non-primary versions from batch ZIPs, and hardened backup upload stream error handling',
+      'Isolated offline queues across Web account switches, fixed PWA background bookmark sync retries, fixed progress sync races and non-finite track-end duration, and decoupled 30s playback ticks from library re-filtering',
+    ],
+  },
+  {
     version: '1.56.1',
     date: '2026-12-23',
     title: 'Uncheck Inbox Results by Default',

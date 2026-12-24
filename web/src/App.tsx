@@ -305,6 +305,7 @@ function LibraryWorkspace() {
     paths,
     persistActiveLibraryId,
     books,
+    catalogBooks,
     setBooks,
     seriesList,
     authorsList,
@@ -1206,6 +1207,7 @@ function LibraryWorkspace() {
                         activeLibrary={activeLibrary}
                         libraries={libraries}
                         books={books}
+                        catalogBooks={catalogBooks}
                         seriesList={seriesList}
                         authorsList={authorsList}
                         narratorsList={narratorsList}

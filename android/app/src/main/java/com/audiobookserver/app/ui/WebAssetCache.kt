@@ -1,5 +1,6 @@
 package com.audiobookserver.app.ui
 
+import com.audiobookserver.app.data.FileAtomics
 import java.io.File
 import java.net.URI
 import java.security.MessageDigest
@@ -46,12 +47,7 @@ class WebAssetCache(
             if (file.exists() && file.length() == bytes.size.toLong()) {
                 return
             }
-            val tmp = File(originDir, "$filename.tmp")
-            tmp.writeBytes(bytes)
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
+            FileAtomics.writeBytesAtomically(file, bytes)
         }
     }
 

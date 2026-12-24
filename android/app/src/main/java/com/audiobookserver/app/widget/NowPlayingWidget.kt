@@ -14,6 +14,7 @@ import android.widget.RemoteViews
 import com.audiobookserver.app.AudiobookApplication
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.CoverContentProvider
+import com.audiobookserver.app.data.FileAtomics
 import com.audiobookserver.app.data.LastPlayedSnapshot
 import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.media.AudiobookMediaService
@@ -173,10 +174,7 @@ object NowPlayingWidget {
             }.getOrNull()
             if (bytes != null && bytes.isNotEmpty()) {
                 runCatching {
-                    file.parentFile?.mkdirs()
-                    val tmp = File(file.parentFile, "${file.name}.tmp")
-                    tmp.writeBytes(bytes)
-                    tmp.renameTo(file)
+                    FileAtomics.writeBytesAtomically(file, bytes)
                     CoverContentProvider.pruneOtherVersions(
                         context.cacheDir,
                         bookId,

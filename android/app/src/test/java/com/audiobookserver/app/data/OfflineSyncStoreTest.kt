@@ -605,4 +605,85 @@ class OfflineSyncStoreTest {
         assertEquals(1, syncStore.refreshPendingCount())
         assertEquals(33.0, syncStore.getPendingProgress("book-a")?.request?.positionSec ?: 0.0, 0.01)
     }
+
+    @Test
+    fun `explicit serverId on recordProgress and recordSession prevents cross-server contamination after switch`() {
+        val syncDir = tempFolder.newFolder("offline_sync_cross_server")
+        var activeServer = "srv-a"
+        val syncStore = OfflineSyncStore(
+            storagePath = syncDir,
+            activeServerIdProvider = { activeServer },
+        )
+
+        // Simulate active server switching to srv-b before the IO write for srv-a executes
+        val capturedServerId = activeServer
+        activeServer = "srv-b"
+
+        syncStore.recordProgress(
+            bookId = "book-a",
+            request = UpsertProgressRequest(
+                trackId = "ta",
+                positionSec = 123.0,
+                isFinished = false,
+                updatedAt = "2026-12-24T00:00:00Z",
+            ),
+            notifyQueueChanged = false,
+            serverId = capturedServerId,
+        )
+        syncStore.recordSession(
+            request = ListeningSessionRequest(
+                id = "sess-a",
+                bookId = "book-a",
+                startedAt = "2026-12-24T00:00:00Z",
+                endedAt = "2026-12-24T00:05:00Z",
+                durationSec = 300.0,
+                startPositionSec = 0.0,
+                endPositionSec = 123.0,
+            ),
+            notifyQueueChanged = false,
+            serverId = capturedServerId,
+        )
+
+        // Active server srv-b must have 0 pending items
+        assertEquals(0, syncStore.refreshPendingCount())
+        assertNull(syncStore.getPendingProgress("book-a"))
+
+        // Originating server srv-a must hold both queued items
+        assertEquals(2, syncStore.pendingCountForServer("srv-a"))
+        assertEquals(123.0, syncStore.getPendingProgress("book-a", serverId = "srv-a")?.request?.positionSec ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun `flushAllDetailed stops early and reports authExpired when ApiClient throws AuthExpiredException`() = runTest {
+        val queueFile = tempFolder.newFile("offline_sync_auth_expired.json")
+        val syncStore = OfflineSyncStore(queueFile)
+
+        syncStore.recordProgress(
+            "book-1",
+            UpsertProgressRequest(
+                trackId = "t1",
+                positionSec = 50.0,
+                isFinished = false,
+                updatedAt = "2026-12-24T00:00:00Z",
+            ),
+        )
+        syncStore.recordProgress(
+            "book-2",
+            UpsertProgressRequest(
+                trackId = "t2",
+                positionSec = 80.0,
+                isFinished = false,
+                updatedAt = "2026-12-24T00:01:00Z",
+            ),
+        )
+
+        val api = mockk<ApiClient>()
+        coEvery { api.upsertProgress(any(), any()) } throws AuthExpiredException("Authentication expired")
+
+        val outcome = syncStore.flushAllDetailed(api)
+        assertTrue(outcome.authExpired)
+        assertEquals(2, outcome.remaining)
+        // Should stop after the first AuthExpiredException instead of hammering the server for book-2
+        coVerify(exactly = 1) { api.upsertProgress(any(), any()) }
+    }
 }

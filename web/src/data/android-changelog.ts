@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.5',
+    date: '2026-12-23',
+    title: 'Playback, Multi-Server, and Offline Sync Fixes',
+    changes: [
+      'Fixed cross-server progress flush isolation, background resume sync race, overlapping book load race, and Android Auto double media-item setup',
+      'Prevented infinite OfflineSyncWorker retries on expired auth or orphaned queues and enforced trusted-origin checks across the WebView bridge',
+      'Consolidated atomic file writes with unique temp files, scoped playback history per server with LRU bounds, and cleaned up stale redownload temp files',
+    ],
+  },
+  {
     version: '1.16.4',
     date: '2026-12-22',
     title: 'Android Security Hardening',

@@ -73,7 +73,7 @@ class AudiobookApplication : Application(), Configuration.Provider {
         )
     }
     val playbackHistoryStore: PlaybackHistoryStore by lazy {
-        PlaybackHistoryStore(this)
+        PlaybackHistoryStore(this, activeServerIdProvider)
     }
 
     @OptIn(WebViewCompat.ExperimentalAsyncStartUp::class)

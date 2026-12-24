@@ -130,6 +130,7 @@ export function getSelectedGroupedSeriesIds(
 
 interface LibraryPageProps {
   books: BookSummary[];
+  catalogBooks?: BookSummary[];
   seriesList: SeriesSummary[];
   trackedBooks?: TrackedBookSummary[];
   onRemoveTrackedBook?: (id: string) => Promise<void> | void;
@@ -168,6 +169,7 @@ interface LibraryPageProps {
 
 export function LibraryPage({
   books,
+  catalogBooks,
   seriesList,
   trackedBooks = [],
   onRemoveTrackedBook,
@@ -349,6 +351,7 @@ export function LibraryPage({
     isFiltered,
   } = useLibraryFiltering({
     books,
+    catalogBooks,
     seriesList,
     trackedBooks,
     libraryId,

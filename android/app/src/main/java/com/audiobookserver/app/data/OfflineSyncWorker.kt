@@ -23,49 +23,81 @@ class OfflineSyncWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? AudiobookApplication ?: return Result.success()
-        val pendingServerIds = app.offlineSyncStore.listServerIdsWithPendingItems()
-        if (pendingServerIds.isEmpty()) {
-            return Result.success()
-        }
         val activeServerId = app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
-        val savedServersBySafeId = app.serverConfigStore.savedServers.associateBy {
-            ServerRegistryHelper.sanitizeServerId(it.id)
-        }
-
-        return suspendRunCatching {
-            if (app.offlineSyncStore.refreshPendingCount() > 0) {
-                app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore)
-            }
-            val activeSafeId = ServerRegistryHelper.sanitizeServerId(activeServerId)
-            for (safeServerId in pendingServerIds) {
-                if (safeServerId == activeSafeId) continue
-                val server = savedServersBySafeId[safeServerId] ?: continue
+        return executeOfflineSync(
+            offlineSyncStore = app.offlineSyncStore,
+            downloadStore = app.downloadStore,
+            activeServerId = activeServerId,
+            savedServers = app.serverConfigStore.savedServers,
+            activeApiClient = app.apiClient,
+            scopedApiClientFactory = { server ->
                 val fixedProvider: () -> String = { server.id }
                 val scopedTokens = AuthTokenStore(app, fixedProvider)
                 scopedTokens.warmUp()
-                val scopedApi = ApiClient(
+                ApiClient(
                     serverConfigStore = app.serverConfigStore,
                     authTokenStore = scopedTokens,
                     cookieSyncer = NoOpCookieSyncer,
                     httpClient = app.apiClient.sharedHttpClient,
                     overrideBaseUrl = server.url,
                 )
-                suspendRunCatching {
-                    app.offlineSyncStore.flushForServer(server.id, scopedApi, app.downloadStore)
-                }
-            }
-            if (app.offlineSyncStore.hasAnyServerPendingItems()) {
-                Result.retry()
-            } else {
-                Result.success()
-            }
-        }.getOrElse {
-            Result.retry()
-        }
+            },
+        )
     }
 
     companion object {
         private const val UNIQUE_WORK_NAME = "offline_sync_flush"
+
+        internal suspend fun executeOfflineSync(
+            offlineSyncStore: OfflineSyncStore,
+            downloadStore: DownloadStore?,
+            activeServerId: String,
+            savedServers: List<SavedServer>,
+            activeApiClient: ApiClient,
+            scopedApiClientFactory: suspend (SavedServer) -> ApiClient,
+        ): Result {
+            val pendingServerIds = offlineSyncStore.listServerIdsWithPendingItems()
+            if (pendingServerIds.isEmpty()) {
+                return Result.success()
+            }
+            val activeSafeId = ServerRegistryHelper.sanitizeServerId(activeServerId)
+            val savedServersBySafeId = savedServers.associateBy {
+                ServerRegistryHelper.sanitizeServerId(it.id)
+            }
+            val authExpiredSafeIds = mutableSetOf<String>()
+
+            return suspendRunCatching {
+                if (activeSafeId in pendingServerIds || offlineSyncStore.refreshPendingCount() > 0) {
+                    val outcome = offlineSyncStore.flushAllDetailed(activeApiClient, downloadStore)
+                    if (outcome.authExpired) {
+                        authExpiredSafeIds.add(activeSafeId)
+                    }
+                }
+                for (safeServerId in pendingServerIds) {
+                    if (safeServerId == activeSafeId) continue
+                    val server = savedServersBySafeId[safeServerId] ?: continue
+                    val scopedApi = scopedApiClientFactory(server)
+                    val outcome = suspendRunCatching {
+                        offlineSyncStore.flushForServerDetailed(server.id, scopedApi, downloadStore)
+                    }.getOrNull()
+                    if (outcome?.authExpired == true) {
+                        authExpiredSafeIds.add(safeServerId)
+                    }
+                }
+                val retryablePendingServers = offlineSyncStore.listServerIdsWithPendingItems()
+                    .filter { safeId ->
+                        (safeId == activeSafeId || savedServersBySafeId.containsKey(safeId)) &&
+                            safeId !in authExpiredSafeIds
+                    }
+                if (retryablePendingServers.isNotEmpty()) {
+                    Result.retry()
+                } else {
+                    Result.success()
+                }
+            }.getOrElse {
+                Result.retry()
+            }
+        }
 
         fun enqueue(context: Context) {
             runCatching {

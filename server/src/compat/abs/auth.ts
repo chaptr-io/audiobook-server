@@ -26,10 +26,12 @@ import type { AppDependencies, AuthContext, HonoEnv } from '../../types';
 import {
   ABS_SERVER_VERSION,
   buildAbsServerSettings,
+  computeAbsOverallPositionSec,
   mapAbsBookmark,
   mapAbsMediaProgress,
   mapAbsUser,
 } from './mappers';
+import { loadPrimaryTracksByBookIds } from './routes-shared';
 
 export type AbsEnv = HonoEnv & {
   Variables: HonoEnv['Variables'] & {
@@ -141,7 +143,17 @@ export function buildAbsLoginResponse(
     .where(and(eq(progress.userId, userRow.id), isNull(books.trashedAt)))
     .all();
 
-  const mediaProgress = progressRows.map((r) => mapAbsMediaProgress(r.prog, r.book));
+  const primaryTracksByBook = loadPrimaryTracksByBookIds(
+    deps,
+    progressRows.map((r) => r.book.id)
+  );
+  const mediaProgress = progressRows.map((r) =>
+    mapAbsMediaProgress(
+      r.prog,
+      r.book,
+      computeAbsOverallPositionSec(r.prog, primaryTracksByBook.get(r.book.id) ?? [])
+    )
+  );
 
   const bookmarkRows = deps.db
     .select()

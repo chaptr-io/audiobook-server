@@ -39,4 +39,44 @@ class FileAtomicsTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `concurrent writeBytesAtomically to same target never throws, corrupts, or leaks tmp files`() {
+        val dir = Files.createTempDirectory("file-atomics-concurrent-test").toFile()
+        try {
+            val target = File(dir, "shared.json")
+            val validPayloads = (0 until 16).map { i ->
+                """{"writer":$i,"payload":"${"x".repeat(256)}"}"""
+            }.toSet()
+            val errors = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+            val startLatch = java.util.concurrent.CountDownLatch(1)
+            val threads = (0 until 16).map { i ->
+                Thread {
+                    val payload = """{"writer":$i,"payload":"${"x".repeat(256)}"}"""
+                    startLatch.await()
+                    repeat(20) {
+                        try {
+                            FileAtomics.writeTextAtomically(target, payload)
+                        } catch (t: Throwable) {
+                            errors.add(t)
+                        }
+                    }
+                }
+            }
+            threads.forEach { it.start() }
+            startLatch.countDown()
+            threads.forEach { it.join() }
+
+            assertTrue("Expected no errors, got: $errors", errors.isEmpty())
+            assertTrue(target.exists())
+            assertTrue(
+                "Final content should be one complete payload, got: ${target.readText()}",
+                target.readText() in validPayloads,
+            )
+            val leftoverTmps = dir.listFiles { f -> f.name.endsWith(".tmp") }.orEmpty()
+            assertEquals("Expected no leftover .tmp files", 0, leftoverTmps.size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

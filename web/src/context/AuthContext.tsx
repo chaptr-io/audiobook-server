@@ -16,8 +16,12 @@ import {
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,
 } from '../lib/api';
+import { clearDetailCache } from '../lib/detail-cache';
 import { SERVER_RECONNECTED_EVENT } from '../lib/events';
 import { detectDeviceName } from '../lib/format';
+import { clearHomeCaches } from '../lib/home-cache';
+import { clearCachedLibraries } from '../lib/library-cache';
+import { clearCachedPlayerStandby } from '../lib/player-standby-cache';
 import {
   clearNativeAuth,
   getNativeActiveServerId,
@@ -40,11 +44,60 @@ import {
 import type { User } from '../types/api';
 
 const CACHED_AUTH_KEY = 'audiobook_cached_auth_v1';
+export const OFFLINE_OWNER_USER_ID_KEY = 'audiobook_offline_owner_user_id_v1';
 
 interface CachedAuth {
   user: User;
   sessionId: string | null;
   nativeServerId?: string | null;
+}
+
+function readOfflineOwnerUserId(): string | null {
+  try {
+    const raw = localStorage.getItem(OFFLINE_OWNER_USER_ID_KEY);
+    return raw && raw.trim() ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeOfflineOwnerUserId(userId: string): void {
+  try {
+    localStorage.setItem(OFFLINE_OWNER_USER_ID_KEY, userId);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearOfflineOwnerUserId(): void {
+  try {
+    localStorage.removeItem(OFFLINE_OWNER_USER_ID_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+async function clearCrossUserOfflineCaches(): Promise<void> {
+  clearDetailCache();
+  clearCachedLibraries();
+  clearHomeCaches();
+  clearCachedPlayerStandby();
+  await Promise.all([
+    import('../lib/offline-db')
+      .then(({ clearAllOfflineData }) => clearAllOfflineData())
+      .catch(() => {}),
+    import('../lib/library-snapshot-idb')
+      .then(({ clearCachedFullLibrarySnapshots }) => clearCachedFullLibrarySnapshots())
+      .catch(() => {}),
+  ]);
+}
+
+async function reconcileOfflineOwner(nextUserId: string): Promise<void> {
+  const prevOwner = readOfflineOwnerUserId();
+  if (prevOwner && prevOwner !== nextUserId) {
+    await clearCrossUserOfflineCaches();
+  }
+  writeOfflineOwnerUserId(nextUserId);
 }
 
 function readCachedAuth(): CachedAuth | null {
@@ -77,7 +130,13 @@ function writeCachedAuth(user: User, sessionId: string | null): void {
   }
 }
 
-function clearCachedAuth(): void {
+function clearCachedAuth(opts?: { preserveOwner?: boolean }): void {
+  if (opts?.preserveOwner && !readOfflineOwnerUserId()) {
+    const cached = readCachedAuth();
+    if (cached?.user?.id) {
+      writeOfflineOwnerUserId(cached.user.id);
+    }
+  }
   try {
     localStorage.removeItem(CACHED_AUTH_KEY);
   } catch {
@@ -174,7 +233,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handleAuthExpired = () => {
       clearNativeAuth();
-      clearCachedAuth();
+      clearCachedAuth({ preserveOwner: true });
       // Preserve offline downloads & pending progress queues across session expiry
       // (matching Android) so re-signing in can flush unsynced offline progress.
       setIsOfflineAuth(false);
@@ -216,6 +275,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
         if (!active) return;
         if (outcome.status === 'ok') {
+          await reconcileOfflineOwner(outcome.user.id);
+          if (!active) return;
           markSessionFresh();
           writeCachedAuth(outcome.user, outcome.sessionId);
           setIsOfflineAuth(false);
@@ -228,7 +289,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         if (outcome.status === 'unauthorized') {
           clearNativeAuth();
-          clearCachedAuth();
+          clearCachedAuth({ preserveOwner: true });
           setIsOfflineAuth(false);
           setUser(null);
           setSessionId(null);
@@ -268,6 +329,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
         if (!active) return;
         if (outcome.status === 'ok') {
+          await reconcileOfflineOwner(outcome.user.id);
+          if (!active) return;
           markSessionFresh();
           writeCachedAuth(outcome.user, outcome.sessionId);
           setIsOfflineAuth(false);
@@ -275,7 +338,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setSessionId(outcome.sessionId);
         } else if (outcome.status === 'unauthorized') {
           clearNativeAuth();
-          clearCachedAuth();
+          clearCachedAuth({ preserveOwner: true });
           setIsOfflineAuth(false);
           setUser(null);
           setSessionId(null);
@@ -317,6 +380,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (username: string, password: string, deviceName?: string) => {
     const resolvedDevice = deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
     const res = await api.login(username, password, resolvedDevice);
+    await reconcileOfflineOwner(res.user.id);
     markSessionFresh();
     writeCachedAuth(res.user, res.sessionId);
     setIsOfflineAuth(false);
@@ -343,6 +407,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(async (username: string, password: string, deviceName?: string) => {
     const resolvedDevice = deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
     const res = await api.register(username, password, resolvedDevice);
+    await reconcileOfflineOwner(res.user.id);
     markSessionFresh();
     writeCachedAuth(res.user, res.sessionId);
     setIsOfflineAuth(false);
@@ -375,9 +440,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       clearNativeAuth();
       clearCachedAuth();
-      await import('../lib/offline-db')
-        .then(({ clearAllOfflineData }) => clearAllOfflineData())
-        .catch(() => {});
+      clearOfflineOwnerUserId();
+      await clearCrossUserOfflineCaches();
       if (!isNativeAndroid() && currentUserId) {
         setSavedAccounts(removeSavedWebAccount(currentUserId));
       }
@@ -417,9 +481,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const applySwitchedSession = async (res: Awaited<ReturnType<typeof api.switchAccount>>) => {
-        await import('../lib/offline-db')
-          .then(({ clearAllOfflineData }) => clearAllOfflineData())
-          .catch(() => {});
+        await clearCrossUserOfflineCaches();
+        writeOfflineOwnerUserId(res.user.id);
         setSavedAccounts(
           upsertSavedWebAccount({
             user: res.user,
@@ -451,9 +514,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await syncOutgoingAccountBeforeSwitch();
       const resolvedDevice = deviceName?.trim() || detectDeviceName();
       const res = await api.login(username, password, resolvedDevice);
-      await import('../lib/offline-db')
-        .then(({ clearAllOfflineData }) => clearAllOfflineData())
-        .catch(() => {});
+      await clearCrossUserOfflineCaches();
+      writeOfflineOwnerUserId(res.user.id);
       setSavedAccounts(
         upsertSavedWebAccount({
           user: res.user,
@@ -481,6 +543,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshUser = useCallback(async () => {
     const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
     if (outcome.status === 'ok') {
+      await reconcileOfflineOwner(outcome.user.id);
       markSessionFresh();
       writeCachedAuth(outcome.user, outcome.sessionId);
       setIsOfflineAuth(false);
@@ -488,7 +551,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionId(outcome.sessionId);
     } else if (outcome.status === 'unauthorized') {
       clearNativeAuth();
-      clearCachedAuth();
+      clearCachedAuth({ preserveOwner: true });
       setIsOfflineAuth(false);
       setUser(null);
       setSessionId(null);

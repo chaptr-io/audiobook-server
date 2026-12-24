@@ -35,10 +35,7 @@ class CoverContentProvider : ContentProvider() {
                     app.apiClient.fetchCoverBytes(bookId, width)
                 }
             } ?: return null
-            cacheFile.parentFile?.mkdirs()
-            val tmp = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
-            tmp.writeBytes(bytes)
-            tmp.renameTo(cacheFile)
+            FileAtomics.writeBytesAtomically(cacheFile, bytes)
             pruneOtherVersions(
                 cacheDir = ctx.cacheDir,
                 bookId = bookId,

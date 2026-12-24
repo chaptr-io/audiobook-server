@@ -237,4 +237,113 @@ class PlaybackHistoryStoreTest {
         assertEquals("resume", resumed.list[0].reason)
         assertEquals("pause_noisy", resumed.list[1].reason)
     }
+
+    private class InMemorySharedPreferences : android.content.SharedPreferences {
+        private val map = LinkedHashMap<String, Any?>()
+
+        override fun getAll(): MutableMap<String, *> = LinkedHashMap(map)
+        override fun getString(key: String?, defValue: String?): String? = (map[key] as? String) ?: defValue
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            (map[key] as? MutableSet<String>) ?: defValues
+        override fun getInt(key: String?, defValue: Int): Int = (map[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = (map[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = (map[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = (map[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = map.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+
+        override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor {
+            private val pending = LinkedHashMap<String, Any?>()
+            private val removals = HashSet<String>()
+            private var clearAll = false
+
+            override fun putString(key: String?, value: String?) = apply {
+                if (key != null) { removals.remove(key); pending[key] = value }
+            }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply {
+                if (key != null) { removals.remove(key); pending[key] = values }
+            }
+            override fun putInt(key: String?, value: Int) = apply {
+                if (key != null) { removals.remove(key); pending[key] = value }
+            }
+            override fun putLong(key: String?, value: Long) = apply {
+                if (key != null) { removals.remove(key); pending[key] = value }
+            }
+            override fun putFloat(key: String?, value: Float) = apply {
+                if (key != null) { removals.remove(key); pending[key] = value }
+            }
+            override fun putBoolean(key: String?, value: Boolean) = apply {
+                if (key != null) { removals.remove(key); pending[key] = value }
+            }
+            override fun remove(key: String?) = apply {
+                if (key != null) { pending.remove(key); removals.add(key) }
+            }
+            override fun clear() = apply { clearAll = true; pending.clear(); removals.clear() }
+            override fun commit(): Boolean { apply(); return true }
+            override fun apply() {
+                if (clearAll) map.clear()
+                for (k in removals) map.remove(k)
+                for ((k, v) in pending) {
+                    if (v == null) map.remove(k) else map[k] = v
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `scopes playback history per server, supports legacy default fallback, and clears per server`() {
+        val prefs = InMemorySharedPreferences()
+        // Pre-seed legacy unscoped entry for default server
+        prefs.edit().putString(
+            "book:legacy-book",
+            """[{"id":"leg-1","bookId":"legacy-book","trackId":"t1","positionSec":55.0,"reason":"seek","createdAt":"2026-01-01T10:00:00Z"}]""",
+        ).apply()
+
+        var activeServer = ServerConfigStore.DEFAULT_SERVER_ID
+        val store = PlaybackHistoryStore(prefs = prefs, activeServerIdProvider = { activeServer })
+
+        // Default server reads legacy entry
+        assertEquals(1, store.read("legacy-book").size)
+        assertEquals("leg-1", store.read("legacy-book").first().id)
+
+        // Switching to server-b isolates history (does NOT see default's legacy entry)
+        activeServer = "server-b"
+        assertTrue(store.read("legacy-book").isEmpty())
+
+        store.append("shared-book", "t-b", 120.0, "Ch B", "seek", "2026-01-02T10:00:00Z")
+        assertEquals(1, store.read("shared-book").size)
+        assertEquals(120.0, store.read("shared-book").first().positionSec, 0.01)
+
+        // Default server writes its own entry for the same bookId
+        activeServer = ServerConfigStore.DEFAULT_SERVER_ID
+        assertTrue(store.read("shared-book").isEmpty())
+        store.append("shared-book", "t-a", 45.0, "Ch A", "seek", "2026-01-02T11:00:00Z")
+        assertEquals(45.0, store.read("shared-book").first().positionSec, 0.01)
+
+        // Clearing server-b removes server-b's entries and preserves default server
+        store.clearForServer("server-b")
+        assertTrue(store.read("shared-book", serverId = "server-b").isEmpty())
+        assertEquals(1, store.read("shared-book", serverId = ServerConfigStore.DEFAULT_SERVER_ID).size)
+    }
+
+    @Test
+    fun `caps stored books with LRU eviction`() {
+        val prefs = InMemorySharedPreferences()
+        val store = PlaybackHistoryStore(prefs = prefs, activeServerIdProvider = { "srv-1" }, maxBooks = 3)
+
+        store.append("book-1", "t1", 10.0, null, "seek", "2026-01-01T10:00:00Z")
+        store.append("book-2", "t1", 20.0, null, "seek", "2026-01-01T10:01:00Z")
+        store.append("book-3", "t1", 30.0, null, "seek", "2026-01-01T10:02:00Z")
+        // Touch book-1 so book-2 becomes the LRU
+        store.append("book-1", "t1", 50.0, null, "seek", "2026-01-01T10:03:00Z")
+        // Writing book-4 should evict book-2
+        store.append("book-4", "t1", 40.0, null, "seek", "2026-01-01T10:04:00Z")
+
+        assertEquals(2, store.read("book-1").size)
+        assertTrue("LRU book-2 should be evicted", store.read("book-2").isEmpty())
+        assertEquals(1, store.read("book-3").size)
+        assertEquals(1, store.read("book-4").size)
+    }
 }

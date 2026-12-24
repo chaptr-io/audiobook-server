@@ -1,18 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { bookmarks, books, listeningSessions, progress } from '../../db/schema';
 import { canAccessBook } from '../../lib/permissions';
 import type { AppDependencies } from '../../types';
 import { type AbsEnv, buildAbsLoginResponse } from './auth';
 import {
+  computeAbsOverallPositionSec,
   mapAbsBookmark,
   mapAbsLibraryItem,
   mapAbsMediaProgress,
   parseJsonStringArray,
   toUnixMs,
 } from './mappers';
-import { chunkIds, loadBookRelations, upsertBookProgress } from './routes-shared';
+import {
+  chunkIds,
+  loadBookRelations,
+  loadPrimaryTracksByBookIds,
+  upsertBookProgress,
+} from './routes-shared';
 
 export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencies) {
   router.get('/api/me', (c) => {
@@ -38,12 +44,16 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       )
       .orderBy(desc(progress.serverUpdatedAt))
       .all()
-      .filter((r) => canAccessBook(auth, r.book) && r.prog.positionSec > 0);
+      .filter((r) => canAccessBook(auth, r.book));
 
     const bookIds = progRows.map((r) => r.book.id);
     const rels = loadBookRelations(deps, bookIds);
 
-    const libraryItems = progRows.map((r) =>
+    const activeProgRows = progRows.filter(
+      (r) => computeAbsOverallPositionSec(r.prog, rels.tracksByBook.get(r.book.id) ?? []) > 0
+    );
+
+    const libraryItems = activeProgRows.map((r) =>
       mapAbsLibraryItem({
         book: r.book,
         tracks: rels.tracksByBook.get(r.book.id) ?? [],
@@ -199,16 +209,28 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     if (!prog) {
       return c.json({ error: 'Progress not found' }, 404);
     }
-    return c.json(mapAbsMediaProgress(prog, book));
+    const primaryTracks = loadPrimaryTracksByBookIds(deps, [book.id]).get(book.id) ?? [];
+    return c.json(
+      mapAbsMediaProgress(prog, book, computeAbsOverallPositionSec(prog, primaryTracks))
+    );
   });
 
   function buildAbsYearStats(userId: string | null, yearNum: number) {
-    const yearPrefix = `${yearNum}-`;
-    const sessionRows = userId
-      ? deps.db.select().from(listeningSessions).where(eq(listeningSessions.userId, userId)).all()
-      : deps.db.select().from(listeningSessions).all();
+    const yearLike = `${yearNum}-%`;
+    const yearSessions = userId
+      ? deps.db
+          .select()
+          .from(listeningSessions)
+          .where(
+            and(eq(listeningSessions.userId, userId), like(listeningSessions.startedAt, yearLike))
+          )
+          .all()
+      : deps.db
+          .select()
+          .from(listeningSessions)
+          .where(like(listeningSessions.startedAt, yearLike))
+          .all();
 
-    const yearSessions = sessionRows.filter((s) => s.startedAt.startsWith(yearPrefix));
     const bookIds = Array.from(
       new Set(yearSessions.map((s) => s.bookId).filter((id): id is string => Boolean(id)))
     );
@@ -218,12 +240,23 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     }
     const bookMap = new Map(yearBooks.map((b) => [b.id, b]));
 
-    const progRows = userId
-      ? deps.db.select().from(progress).where(eq(progress.userId, userId)).all()
-      : deps.db.select().from(progress).all();
-    const finishedThisYear = progRows.filter(
-      (p) => p.isFinished && p.finishedAt?.startsWith(yearPrefix)
-    );
+    const finishedThisYear = userId
+      ? deps.db
+          .select()
+          .from(progress)
+          .where(
+            and(
+              eq(progress.userId, userId),
+              eq(progress.isFinished, true),
+              like(progress.finishedAt, yearLike)
+            )
+          )
+          .all()
+      : deps.db
+          .select()
+          .from(progress)
+          .where(and(eq(progress.isFinished, true), like(progress.finishedAt, yearLike)))
+          .all();
     const finishedBookIds = Array.from(new Set(finishedThisYear.map((p) => p.bookId)));
     const finishedBooks: Array<typeof books.$inferSelect> = [];
     for (const chunk of chunkIds(finishedBookIds)) {

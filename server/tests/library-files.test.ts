@@ -463,4 +463,66 @@ describe('Book Library Files (List, Download & Admin Delete)', () => {
       ['SoloCue.cue', 'metadata'],
     ]);
   });
+
+  it('blocks symlinks pointing outside audiobooksDir from listing and download', async () => {
+    const { symlinkSync } = await import('node:fs');
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const listener = await registerUser(ctx.app, 'listener');
+    const adminHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const listenerHeaders = { Authorization: `Bearer ${listener.body.accessToken}` };
+
+    const secretPath = join(ctx.rootDir, 'outside-secret.txt');
+    writeFileSync(secretPath, 'TOP_SECRET_JWT_KEY', 'utf8');
+
+    // Standalone book with symlinked sidecar pointing outside library root
+    await createM4bWithChaptersAndCover(join(ctx.audiobooksDir, 'SymSolo.m4b'), ctx.rootDir, {
+      title: 'Sym Solo',
+      artist: 'Author',
+      chapters: [],
+      includeCover: false,
+    });
+    symlinkSync(secretPath, join(ctx.audiobooksDir, 'SymSolo.metadata.json'));
+
+    // Folder book with symlinked file inside the book folder pointing outside library root
+    const symDir = join(ctx.audiobooksDir, 'SymFolder');
+    mkdirSync(symDir, { recursive: true });
+    await createM4bWithChaptersAndCover(join(symDir, '01.m4b'), ctx.rootDir, {
+      title: 'Sym Folder',
+      artist: 'Author',
+      chapters: [],
+      includeCover: false,
+    });
+    symlinkSync(secretPath, join(symDir, 'leak.txt'));
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers: adminHeaders });
+    const listJson = (await (
+      await ctx.app.request('/api/books', { headers: adminHeaders })
+    ).json()) as { items: Array<{ id: string; title: string }> };
+
+    const soloBook = listJson.items.find((b) => b.title === 'Sym Solo')!;
+    const folderBook = listJson.items.find((b) => b.title === 'Sym Folder')!;
+
+    const soloFiles = (await (
+      await ctx.app.request(`/api/books/${soloBook.id}/files`, { headers: adminHeaders })
+    ).json()) as { libraryFiles: Array<{ filename: string }> };
+    expect(soloFiles.libraryFiles.map((f) => f.filename)).toEqual(['SymSolo.m4b']);
+
+    const soloLeakRes = await ctx.app.request(
+      `/api/books/${soloBook.id}/files/download?path=${encodeURIComponent('SymSolo.metadata.json')}`,
+      { headers: listenerHeaders }
+    );
+    expect(soloLeakRes.status).toBe(404);
+
+    const folderFiles = (await (
+      await ctx.app.request(`/api/books/${folderBook.id}/files`, { headers: adminHeaders })
+    ).json()) as { libraryFiles: Array<{ filename: string }> };
+    expect(folderFiles.libraryFiles.map((f) => f.filename)).toEqual(['01.m4b']);
+
+    const folderLeakRes = await ctx.app.request(
+      `/api/books/${folderBook.id}/files/download?path=${encodeURIComponent('SymFolder/leak.txt')}`,
+      { headers: listenerHeaders }
+    );
+    expect(folderLeakRes.status).toBe(404);
+  });
 });

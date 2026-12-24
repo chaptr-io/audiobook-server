@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useRef } from 'react';
 import {
   PlayerProvider,
@@ -13,6 +13,7 @@ import {
   type ListeningSessionState,
   useListeningSession,
 } from '../src/context/player/useListeningSession';
+import type { BookDetail } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 function PlayerProbe() {
@@ -196,6 +197,262 @@ describe('PlayerProvider & player hooks (DOM behavioral tests)', () => {
       expect(playerBarSrc).not.toMatch(/\busePlayer\s*\(/);
     } finally {
       globalThis.Audio = originalAudio;
+    }
+  });
+
+  it('does not clear hasUnsyncedLocalChange or apply stale remote progress when an older putProgress resolves out of order', async () => {
+    const originalAudio = globalThis.Audio;
+    const originalFetch = globalThis.fetch;
+    const originalCustomEvent = globalThis.CustomEvent;
+    globalThis.CustomEvent = dom.window.CustomEvent as unknown as typeof CustomEvent;
+    const listeners = new Map<string, Set<() => void>>();
+
+    const fakeAudio = {
+      preload: 'metadata',
+      currentTime: 0,
+      playbackRate: 1,
+      volume: 1,
+      paused: true,
+      readyState: 4,
+      error: null,
+      src: '',
+      duration: 600,
+      getAttribute(name: string) {
+        return name === 'src' ? this.src : null;
+      },
+      setAttribute(name: string, val: string) {
+        if (name === 'src') this.src = val;
+      },
+      addEventListener(event: string, cb: () => void) {
+        let set = listeners.get(event);
+        if (!set) {
+          set = new Set();
+          listeners.set(event, set);
+        }
+        set.add(cb);
+      },
+      removeEventListener(event: string, cb: () => void) {
+        listeners.get(event)?.delete(cb);
+      },
+      dispatch(event: string) {
+        for (const cb of listeners.get(event) ?? []) cb();
+      },
+      load() {},
+      pause() {
+        this.paused = true;
+      },
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      },
+      removeAttribute(name: string) {
+        if (name === 'src') this.src = '';
+      },
+    };
+
+    globalThis.Audio = function fakeAudioCtor() {
+      return fakeAudio;
+    } as unknown as typeof Audio;
+
+    const makeBook = (id: string): BookDetail => ({
+      id,
+      libraryId: 'lib-1',
+      title: `Book ${id}`,
+      subtitle: null,
+      author: 'Author',
+      authors: [],
+      narrator: null,
+      narrators: [],
+      series: null,
+      seriesSequence: null,
+      seriesList: [],
+      description: null,
+      publisher: null,
+      publishedYear: null,
+      publishedDate: null,
+      language: null,
+      isbn: null,
+      asin: null,
+      genres: [],
+      tags: [],
+      rating: null,
+      ratingCount: null,
+      userRating: null,
+      userReview: null,
+      isExplicit: false,
+      isAbridged: false,
+      durationSec: 600,
+      sizeBytes: 1000,
+      trackCount: 1,
+      chapterCount: 0,
+      audioCodec: 'aac',
+      hasCover: false,
+      coverUrl: null,
+      isMatched: false,
+      isOrganized: null,
+      fileMetadataSynced: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      progress: null,
+      tracks: [
+        {
+          id: `track-${id}`,
+          index: 0,
+          title: 'Track 1',
+          durationSec: 600,
+          sizeBytes: 1000,
+          mimeType: 'audio/mp4',
+          filename: 'track1.m4b',
+          streamUrl: `/api/books/${id}/tracks/track-${id}/stream`,
+        },
+      ],
+      chapters: [],
+      bookmarks: [],
+    });
+
+    const bookA = makeBook('book-a');
+    const bookB = makeBook('book-b');
+
+    const putBodies: Array<{ bookId: string; positionSec: number; updatedAt: string }> = [];
+    let resolveFirstPut: ((res: Response) => void) | null = null;
+    let firstPutBody: { positionSec: number; updatedAt: string } | null = null;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/books/book-a/progress') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body ?? '{}')) as {
+          positionSec: number;
+          updatedAt: string;
+        };
+        putBodies.push({ bookId: 'book-a', ...body });
+        if (putBodies.length === 1) {
+          firstPutBody = body;
+          return await new Promise<Response>((resolve) => {
+            resolveFirstPut = resolve;
+          });
+        }
+        if (putBodies.length === 2) {
+          // Newer local seek fails transiently so hasUnsyncedLocalChangeRef stays true
+          return new Response(JSON.stringify({ error: 'Unavailable' }), { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            applied: true,
+            progress: {
+              bookId: 'book-a',
+              trackId: 'track-book-a',
+              positionSec: body.positionSec,
+              overallPositionSec: body.positionSec,
+              isFinished: false,
+              finishedAt: null,
+              clientUpdatedAt: body.updatedAt,
+              serverUpdatedAt: body.updatedAt,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/api/books/book-a')) {
+        return new Response(JSON.stringify(bookA), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/books/book-b')) {
+        return new Response(JSON.stringify(bookB), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    let actionsRef: ReturnType<typeof usePlayerActions> | null = null;
+    function ActionsProbe({
+      onReady,
+    }: {
+      onReady: (actions: ReturnType<typeof usePlayerActions>) => void;
+    }) {
+      const actions = usePlayerActions();
+      onReady(actions);
+      const time = usePlayerTime();
+      return <span data-testid="probe-time">{time.currentTime}</span>;
+    }
+
+    try {
+      const { getByTestId } = render(
+        <PlayerProvider>
+          <ActionsProbe
+            onReady={(actions) => {
+              actionsRef = actions;
+            }}
+          />
+        </PlayerProvider>
+      );
+
+      await act(async () => {
+        await actionsRef!.playBook(bookA.id, { autoPlay: false });
+      });
+
+      // 1. First seek starts PUT #1 (held in flight)
+      act(() => {
+        actionsRef!.seek(100);
+      });
+      await waitFor(() => {
+        expect(putBodies.length).toBe(1);
+      });
+      expect(putBodies[0]?.positionSec).toBe(100);
+
+      // 2. Newer seek happens while PUT #1 is still in flight; PUT #2 fails transiently (503)
+      await new Promise((r) => setTimeout(r, 10));
+      act(() => {
+        actionsRef!.seek(250);
+      });
+      await waitFor(() => {
+        expect(putBodies.length).toBe(2);
+      });
+      expect(putBodies[1]?.positionSec).toBe(250);
+
+      // 3. Stale PUT #1 now resolves -> must NOT clear hasUnsyncedLocalChangeRef
+      await act(async () => {
+        resolveFirstPut!(
+          new Response(
+            JSON.stringify({
+              applied: true,
+              progress: {
+                bookId: 'book-a',
+                trackId: 'track-book-a',
+                positionSec: 100,
+                overallPositionSec: 100,
+                isFinished: false,
+                finishedAt: null,
+                clientUpdatedAt: firstPutBody!.updatedAt,
+                serverUpdatedAt: firstPutBody!.updatedAt,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        );
+        await Promise.resolve();
+      });
+
+      // 4. Dispatching pause triggers syncProgressNow({ requireActiveOrDirty: true });
+      // because hasUnsyncedLocalChangeRef remained true, it MUST send the newer position (250).
+      act(() => {
+        fakeAudio.dispatch('pause');
+      });
+      await waitFor(() => {
+        expect(putBodies.length).toBe(3);
+      });
+      expect(putBodies[2]?.positionSec).toBe(250);
+      expect(getByTestId('probe-time').textContent).toBe('250');
+    } finally {
+      globalThis.Audio = originalAudio;
+      globalThis.fetch = originalFetch;
+      globalThis.CustomEvent = originalCustomEvent;
     }
   });
 });

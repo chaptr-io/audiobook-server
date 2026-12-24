@@ -1,5 +1,6 @@
 package com.audiobookserver.app.ui
 
+import com.audiobookserver.app.data.FileAtomics
 import java.io.File
 import java.net.URI
 import java.security.MessageDigest
@@ -38,12 +39,7 @@ class WebShellCache(
             if (existing != null && sha256Hex(existing) == sha256Hex(htmlBytes)) {
                 return WebShellWriteResult(updated = false, replacedPrevious = false)
             }
-            val tmp = File(dir, "${file.name}.tmp")
-            tmp.writeBytes(htmlBytes)
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
+            FileAtomics.writeBytesAtomically(file, htmlBytes)
             return WebShellWriteResult(
                 updated = true,
                 replacedPrevious = existing != null,

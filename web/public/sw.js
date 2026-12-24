@@ -336,6 +336,24 @@ async function flushOfflineQueueInSw() {
     });
   };
 
+  const remapPendingBookmarkIds = async (localBookmarkId, serverBookmarkId) => {
+    if (!localBookmarkId || !serverBookmarkId || localBookmarkId === serverBookmarkId) return;
+    if (!db.objectStoreNames.contains('pendingBookmarks')) return;
+    const tx = db.transaction('pendingBookmarks', 'readwrite');
+    const store = tx.objectStore('pendingBookmarks');
+    const items = (await idbReq(store.getAll())) || [];
+    for (const item of items) {
+      if (item.bookmarkId === localBookmarkId) {
+        store.put({ ...item, bookmarkId: serverBookmarkId });
+      }
+    }
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
+    });
+  };
+
   try {
     // 1. Pending progress
     const pendingProgress = await getAllFrom('pendingProgress');
@@ -424,6 +442,7 @@ async function flushOfflineQueueInSw() {
             const data = await res.json().catch(() => null);
             if (data?.bookmark?.id) {
               localToServerId.set(op.bookmarkId, data.bookmark.id);
+              await remapPendingBookmarkIds(op.bookmarkId, data.bookmark.id);
             }
             activeLocalCreates.delete(op.bookmarkId);
             await deleteFrom('pendingBookmarks', op.id);
@@ -457,7 +476,11 @@ async function flushOfflineQueueInSw() {
           }
         } else if (op.op === 'delete') {
           if (String(targetId).startsWith('local-bm-')) {
-            await deleteFrom('pendingBookmarks', op.id);
+            if (!activeLocalCreates.has(targetId)) {
+              await deleteFrom('pendingBookmarks', op.id);
+            } else {
+              hadTransientFailure = true;
+            }
             continue;
           }
           const res = await swFetchWithAuthRefresh(

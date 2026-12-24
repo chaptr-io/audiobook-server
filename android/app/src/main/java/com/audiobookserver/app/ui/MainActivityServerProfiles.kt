@@ -66,6 +66,7 @@ internal fun MainActivity.pruneAbandonedEmptyProfiles(keepServerId: String? = ap
     for (id in toRemove) {
         app.authTokenStore.clearForServer(id)
         app.offlineSyncStore.deleteForServer(id)
+        app.playbackHistoryStore.clearForServer(id)
         CoverContentProvider.clearCacheForServer(cacheDir, id)
         app.serverConfigStore.removeServer(id)
     }
@@ -237,6 +238,7 @@ internal fun MainActivity.removeSavedServer(serverId: String) {
         withContext(Dispatchers.IO) {
             app.downloadStore.deleteAllForServer(serverId)
             app.offlineSyncStore.deleteForServer(serverId)
+            app.playbackHistoryStore.clearForServer(serverId)
             CoverContentProvider.clearCacheForServer(cacheDir, serverId)
             if (!otherProfileSharesOrigin) {
                 webShellCache.clear(target.url)

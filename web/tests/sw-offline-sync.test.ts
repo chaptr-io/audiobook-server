@@ -52,6 +52,12 @@ function createFakeIndexedDb(initialStores?: Record<string, Record<string, unkno
     transaction: (storeName: string) => {
       const store = stores.get(storeName);
       if (!store) throw new Error(`Missing store: ${storeName}`);
+      let completed = false;
+      const scheduleComplete = () => {
+        if (completed) return;
+        completed = true;
+        queueMicrotask(() => tx.oncomplete?.());
+      };
       const tx: {
         oncomplete: (() => void) | null;
         onerror: (() => void) | null;
@@ -74,6 +80,7 @@ function createFakeIndexedDb(initialStores?: Record<string, Record<string, unkno
             queueMicrotask(() => {
               req.result = Array.from(store.rows.values()).map((r) => ({ ...r }));
               req.onsuccess?.();
+              scheduleComplete();
             });
             return req;
           },
@@ -83,17 +90,17 @@ function createFakeIndexedDb(initialStores?: Record<string, Record<string, unkno
               const row = store.rows.get(String(key));
               req.result = row ? { ...row } : undefined;
               req.onsuccess?.();
-              queueMicrotask(() => tx.oncomplete?.());
+              scheduleComplete();
             });
             return req;
           },
           delete: (key: string) => {
             store.rows.delete(String(key));
-            queueMicrotask(() => tx.oncomplete?.());
+            scheduleComplete();
           },
           put: (val: Record<string, unknown>) => {
             store.rows.set(String(val[store.keyPath]), { ...val });
-            queueMicrotask(() => tx.oncomplete?.());
+            scheduleComplete();
           },
         }),
       };
@@ -472,5 +479,116 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     const offlineRes = await fetchManifest();
     expect(offlineRes.status).toBe(200);
     expect(await offlineRes.json()).toEqual({ name: 'Advanced Audiobook Server' });
+  });
+
+  test('persists local-bm-* to server ID remap in pendingBookmarks so a retried update succeeds', async () => {
+    const calls: Array<{ url: string; method?: string }> = [];
+    let failPatchOnce = true;
+
+    const harness = loadServiceWorkerHarness({
+      initialStores: {
+        pendingBookmarks: [
+          {
+            id: 'op-create-1',
+            bookId: 'book-1',
+            op: 'create',
+            bookmarkId: 'local-bm-42',
+            timeSec: 120,
+            title: 'Initial',
+            createdAt: '2026-01-01T10:00:00.000Z',
+          },
+          {
+            id: 'op-update-1',
+            bookId: 'book-1',
+            op: 'update',
+            bookmarkId: 'local-bm-42',
+            title: 'Renamed',
+            createdAt: '2026-01-01T10:01:00.000Z',
+          },
+        ],
+      },
+      fetchHandler: async (url, init) => {
+        calls.push({ url, method: init?.method });
+        if (init?.method === 'POST') {
+          return new Response(JSON.stringify({ bookmark: { id: 'server-bm-99' } }), {
+            status: 201,
+          });
+        }
+        if (init?.method === 'PATCH' && failPatchOnce) {
+          failPatchOnce = false;
+          return new Response(JSON.stringify({ error: 'Unavailable' }), { status: 503 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+
+    // First sync: create succeeds, update hits 503; update op must be remapped to server-bm-99
+    await expect(harness.triggerOfflineSync()).rejects.toThrow('Transient error');
+    const remaining = harness.idb.stores.get('pendingBookmarks')?.rows.get('op-update-1');
+    expect(remaining?.bookmarkId).toBe('server-bm-99');
+
+    // Second sync: remapped update succeeds against server-bm-99 instead of being dropped as orphaned
+    await harness.triggerOfflineSync();
+    expect(calls).toEqual([
+      { url: '/api/books/book-1/bookmarks', method: 'POST' },
+      { url: '/api/books/book-1/bookmarks/server-bm-99', method: 'PATCH' },
+      { url: '/api/books/book-1/bookmarks/server-bm-99', method: 'PATCH' },
+    ]);
+    expect(harness.idb.stores.get('pendingBookmarks')?.rows.size).toBe(0);
+  });
+
+  test('retains queued delete for local-bm-* when its create fails transiently instead of resurrecting it', async () => {
+    const calls: Array<{ url: string; method?: string }> = [];
+    let failCreateOnce = true;
+
+    const harness = loadServiceWorkerHarness({
+      initialStores: {
+        pendingBookmarks: [
+          {
+            id: 'op-create-2',
+            bookId: 'book-1',
+            op: 'create',
+            bookmarkId: 'local-bm-77',
+            timeSec: 300,
+            title: 'Temp',
+            createdAt: '2026-01-01T10:00:00.000Z',
+          },
+          {
+            id: 'op-delete-2',
+            bookId: 'book-1',
+            op: 'delete',
+            bookmarkId: 'local-bm-77',
+            createdAt: '2026-01-01T10:01:00.000Z',
+          },
+        ],
+      },
+      fetchHandler: async (url, init) => {
+        calls.push({ url, method: init?.method });
+        if (init?.method === 'POST') {
+          if (failCreateOnce) {
+            failCreateOnce = false;
+            return new Response(JSON.stringify({ error: 'Unavailable' }), { status: 503 });
+          }
+          return new Response(JSON.stringify({ bookmark: { id: 'server-bm-77' } }), {
+            status: 201,
+          });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+
+    // First sync: create fails transiently; delete op MUST stay queued
+    await expect(harness.triggerOfflineSync()).rejects.toThrow('Transient error');
+    expect(harness.idb.stores.get('pendingBookmarks')?.rows.has('op-create-2')).toBe(true);
+    expect(harness.idb.stores.get('pendingBookmarks')?.rows.has('op-delete-2')).toBe(true);
+
+    // Second sync: create succeeds -> remaps -> delete executes against server-bm-77
+    await harness.triggerOfflineSync();
+    expect(calls).toEqual([
+      { url: '/api/books/book-1/bookmarks', method: 'POST' },
+      { url: '/api/books/book-1/bookmarks', method: 'POST' },
+      { url: '/api/books/book-1/bookmarks/server-bm-77', method: 'DELETE' },
+    ]);
+    expect(harness.idb.stores.get('pendingBookmarks')?.rows.size).toBe(0);
   });
 });
