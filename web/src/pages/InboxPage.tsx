@@ -55,7 +55,6 @@ import {
 import { buildQuickMatchProviderOptions } from '../lib/metadata-providers';
 import { filterTranslatorAuthors, normalizeAuthorNames } from '../lib/quick-match-fields';
 import { isBatchJobRunning } from '../lib/toast-stack';
-import { useModalBackHandler } from '../lib/useModalBackHandler';
 import type {
   AudibleBookMatch,
   AudibleMatchConfidence,
@@ -313,6 +312,20 @@ export function InboxPage({
   );
   const [matchSearching, setMatchSearching] = useState(false);
   const [matchSearchError, setMatchSearchError] = useState<string | null>(null);
+  const matchSearchSeqRef = useRef(0);
+  const matchSearchAbortRef = useRef<AbortController | null>(null);
+
+  const cancelInFlightMatchSearch = useCallback(() => {
+    matchSearchSeqRef.current += 1;
+    matchSearchAbortRef.current?.abort();
+    matchSearchAbortRef.current = null;
+    setMatchSearching(false);
+  }, []);
+
+  const closeAudibleSearchModal = useCallback(() => {
+    cancelInFlightMatchSearch();
+    setMatchingItem(null);
+  }, [cancelInFlightMatchSearch]);
 
   // Full-size cover lightbox state
   const [coverLightbox, setCoverLightbox] = useState<{
@@ -526,12 +539,20 @@ export function InboxPage({
     setUploadModalOpen(false);
     setScanConfirmOpen(false);
     setBrowsing(false);
+    cancelInFlightMatchSearch();
     setMatchingItem(null);
     if (!deleting) {
       setDeleteTargets(null);
       setDeleteError(null);
     }
-  }, [cancelInFlightPreview, deleting, isInboxLocked, previewItemId, stopItemPreview]);
+  }, [
+    cancelInFlightMatchSearch,
+    cancelInFlightPreview,
+    deleting,
+    isInboxLocked,
+    previewItemId,
+    stopItemPreview,
+  ]);
 
   const clearItemsForScan = useCallback(
     (snapshotCurrent: boolean) => {
@@ -710,6 +731,8 @@ export function InboxPage({
       }
       previewAbortRef.current?.abort();
       previewAbortRef.current = null;
+      matchSearchAbortRef.current?.abort();
+      matchSearchAbortRef.current = null;
       const pending = pendingPreviewItemsRef.current;
       if (pending && pending.length > 0) {
         pendingPreviewItemsRef.current = null;
@@ -717,9 +740,6 @@ export function InboxPage({
       }
     };
   }, []);
-
-  useModalBackHandler(() => setBrowsing(false), { enabled: browsing });
-  useModalBackHandler(() => setMatchingItem(null), { enabled: matchingItem !== null });
 
   const loadDirectory = async (path?: string) => {
     setBrowseLoading(true);
@@ -991,6 +1011,10 @@ export function InboxPage({
     region: AudibleRegion = matchRegion
   ) => {
     if (!title.trim() && !author.trim() && !narrator.trim() && !asin.trim()) return;
+    const seq = ++matchSearchSeqRef.current;
+    matchSearchAbortRef.current?.abort();
+    const controller = new AbortController();
+    matchSearchAbortRef.current = controller;
     setMatchSearching(true);
     setMatchSearchError(null);
     const parsedNarrators = narrator
@@ -998,30 +1022,40 @@ export function InboxPage({
       .map((n) => n.trim())
       .filter(Boolean);
     try {
-      const res = await api.searchInboxAudible({
-        title: title.trim() || undefined,
-        author: author.trim() || undefined,
-        asin: asin.trim() || undefined,
-        durationSec: itemContext?.durationSec,
-        narrators: parsedNarrators.length > 0 ? parsedNarrators : undefined,
-        explicitNarrator: parsedNarrators.length > 0,
-        relativePath: itemContext?.sourceRelativePath,
-        region,
-        provider,
-      });
+      const res = await api.searchInboxAudible(
+        {
+          title: title.trim() || undefined,
+          author: author.trim() || undefined,
+          asin: asin.trim() || undefined,
+          durationSec: itemContext?.durationSec,
+          narrators: parsedNarrators.length > 0 ? parsedNarrators : undefined,
+          explicitNarrator: parsedNarrators.length > 0,
+          relativePath: itemContext?.sourceRelativePath,
+          region,
+          provider,
+        },
+        { signal: controller.signal }
+      );
+      if (seq !== matchSearchSeqRef.current || controller.signal.aborted) return;
       setMatchResults(res.items);
       setMatchConfidences(res.confidences ?? {});
     } catch (err) {
+      if (seq !== matchSearchSeqRef.current || controller.signal.aborted) return;
       setMatchSearchError(err instanceof ApiError ? err.message : 'Metadata search failed');
     } finally {
-      setMatchSearching(false);
+      if (seq === matchSearchSeqRef.current) {
+        if (matchSearchAbortRef.current === controller) {
+          matchSearchAbortRef.current = null;
+        }
+        setMatchSearching(false);
+      }
     }
   };
 
   const applyAudibleMatch = (match: AudibleBookMatch) => {
     if (!matchingItem) return;
     const targetId = matchingItem.id;
-    setMatchingItem(null);
+    closeAudibleSearchModal();
     updateItemAndPreview(targetId, (item) => ({
       ...item,
       title: match.title || item.title,
@@ -1067,17 +1101,6 @@ export function InboxPage({
       return next;
     });
   };
-
-  useModalBackHandler(
-    () => {
-      setDeleteTargets(null);
-      setDeleteError(null);
-    },
-    {
-      enabled: deleteTargets !== null,
-      canClose: () => !deleting,
-    }
-  );
 
   const openDeleteModal = (targets: InboxStagedItem[]) => {
     if (isInboxLocked || targets.length === 0) return;
@@ -1713,7 +1736,7 @@ export function InboxPage({
           }
           onApplyMatch={applyAudibleMatch}
           onPreviewCover={setCoverLightbox}
-          onClose={() => setMatchingItem(null)}
+          onClose={closeAudibleSearchModal}
         />
       )}
 

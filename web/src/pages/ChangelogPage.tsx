@@ -331,6 +331,13 @@ export function ChangelogPage({
   }, [activeTab, requestedPage, appliedQuery, loadChangelogPage]);
 
   useEffect(() => {
+    if (searchDebounceRef.current !== null) return;
+    setSearchInputs((prev) =>
+      prev[activeTab].trim() === appliedQuery ? prev : { ...prev, [activeTab]: appliedQuery }
+    );
+  }, [activeTab, appliedQuery]);
+
+  useEffect(() => {
     return () => {
       if (searchDebounceRef.current) {
         clearTimeout(searchDebounceRef.current);

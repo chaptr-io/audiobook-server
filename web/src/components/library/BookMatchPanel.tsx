@@ -704,16 +704,22 @@ export function BookMatchPanel({
                   onChange={(v) => {
                     const next = v as QuickMatchProvider;
                     setProvider(next);
+                    const nextAsin = next === 'audible' || next === 'auto' ? searchAsin : undefined;
+                    const nextIsbn = next !== 'audible' ? searchIsbn : undefined;
+                    const hasManualInput = Boolean(
+                      searchTitle.trim() ||
+                      searchAuthor.trim() ||
+                      searchNarrator.trim() ||
+                      nextAsin?.trim() ||
+                      nextIsbn?.trim()
+                    );
                     void runSearch({
-                      mode:
-                        searchTitle.trim() || searchAuthor.trim() || searchNarrator.trim()
-                          ? 'manual'
-                          : 'auto',
+                      mode: hasManualInput ? 'manual' : 'auto',
                       title: searchTitle,
                       author: searchAuthor,
                       narrator: searchNarrator,
-                      asin: next === 'audible' || next === 'auto' ? searchAsin : undefined,
-                      isbn: next !== 'audible' ? searchIsbn : undefined,
+                      asin: nextAsin,
+                      isbn: nextIsbn,
                       region,
                       provider: next,
                     });
@@ -819,6 +825,26 @@ export function BookMatchPanel({
                     setRegion(next);
                     writeStoredAudibleRegion(next);
                     onRegionChange?.(next);
+                    const nextAsin =
+                      provider === 'audible' || provider === 'auto' ? searchAsin : undefined;
+                    const nextIsbn = provider !== 'audible' ? searchIsbn : undefined;
+                    const hasManualInput = Boolean(
+                      searchTitle.trim() ||
+                      searchAuthor.trim() ||
+                      searchNarrator.trim() ||
+                      nextAsin?.trim() ||
+                      nextIsbn?.trim()
+                    );
+                    void runSearch({
+                      mode: lastSearchMode === 'manual' && hasManualInput ? 'manual' : 'auto',
+                      title: searchTitle,
+                      author: searchAuthor,
+                      narrator: searchNarrator,
+                      asin: nextAsin,
+                      isbn: nextIsbn,
+                      region: next,
+                      provider,
+                    });
                   }}
                   className="w-full"
                   triggerClassName="py-2"
@@ -1024,12 +1050,16 @@ export function BookMatchPanel({
                   <button
                     type="button"
                     onClick={() => {
+                      const nextTitle = searchTitle || detail.title;
+                      if (!searchTitle) setSearchTitle(nextTitle);
                       setSearchAsin('');
                       void runSearch({
                         mode: 'manual',
-                        title: searchTitle || detail.title,
+                        title: nextTitle,
                         author: searchAuthor,
+                        narrator: searchNarrator,
                         asin: '',
+                        isbn: searchIsbn,
                         region,
                       });
                     }}
@@ -1047,7 +1077,9 @@ export function BookMatchPanel({
                         mode: 'manual',
                         title: searchTitle,
                         author: '',
+                        narrator: searchNarrator,
                         asin: '',
+                        isbn: searchIsbn,
                         region,
                       });
                     }}

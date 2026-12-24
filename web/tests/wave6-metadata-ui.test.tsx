@@ -418,9 +418,21 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
 
   it('BookMatchPanel preserves user-edited search inputs on non-detail.id rerenders and forwards ASIN in auto mode', async () => {
     activeDom = setupDomEnvironment();
-    const calls: Array<{ mode?: string; asin?: string; provider?: string }> = [];
+    const calls: Array<{
+      mode?: string;
+      author?: string;
+      narrator?: string;
+      asin?: string;
+      provider?: string;
+    }> = [];
     const spy = spyOn(api, 'searchBookAudible').mockImplementation(async (_id, opts) => {
-      calls.push({ mode: opts.mode, asin: opts.asin, provider: opts.provider });
+      calls.push({
+        mode: opts.mode,
+        author: opts.author,
+        narrator: opts.narrator,
+        asin: opts.asin,
+        provider: opts.provider,
+      });
       return {
         items: [],
         confidences: {},
@@ -492,6 +504,19 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
       fireEvent.submit(form);
       await waitFor(() => expect(calls).toHaveLength(2));
       expect(calls[1]?.asin).toBe('B000DUNE');
+
+      // Empty-state "Retry without author" preserves narrator field
+      const narratorInput = document.getElementById('audible-match-narrator') as HTMLInputElement;
+      fireEvent.change(narratorInput, { target: { value: 'Scott Brick' } });
+      const retryNoAuthorBtn = Array.from(document.querySelectorAll('button')).find((btn) =>
+        btn.textContent?.includes('Retry without author')
+      ) as HTMLButtonElement | undefined;
+      expect(retryNoAuthorBtn).toBeTruthy();
+      fireEvent.click(retryNoAuthorBtn!);
+      await waitFor(() => expect(calls).toHaveLength(3));
+      expect(calls[2]?.mode).toBe('manual');
+      expect(calls[2]?.author).toBe('');
+      expect(calls[2]?.narrator).toBe('Scott Brick');
     } finally {
       spy.mockRestore();
     }

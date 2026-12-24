@@ -216,10 +216,8 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
 
   const handleToggleMetadataExpanded = () => {
     if (locked) return;
-    setMetadataExpanded((prev) => {
-      resetDraft();
-      return !prev;
-    });
+    resetDraft();
+    setMetadataExpanded((prev) => !prev);
   };
 
   const handleCancelMetadata = () => {

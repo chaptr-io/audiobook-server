@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { PlayerProvider } from '../src/context/PlayerContext';
+import { getModalHistoryManager } from '../src/lib/modal-history';
 import { InboxPage } from '../src/pages/InboxPage';
 import type {
   BatchJob,
@@ -586,5 +587,149 @@ describe('InboxPage import, delete, & scan lockdown', () => {
     expect(scanLinksBtn.disabled).toBe(false);
     expect(scanEditBtn.disabled).toBe(false);
     expect(scanFilesBtn.disabled).toBe(false);
+  });
+
+  it('registers only one modal history entry and ignores stale out-of-order manual match searches', async () => {
+    const book = makeStagedItem('item-race-1', 'Mistborn');
+    let resolveFirst!: (res: Response) => void;
+    let resolveSecond!: (res: Response) => void;
+    let searchCount = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/inbox/config')) return jsonResponse(INBOX_CONFIG);
+      if (url.includes('/api/inbox/scan/result')) {
+        return jsonResponse({
+          inboxPath: '/inbox',
+          scannedAt: '2026-01-01T00:00:00.000Z',
+          items: [book],
+        });
+      }
+      if (url.includes('/api/admin/auto-match-settings')) {
+        return jsonResponse({ providers: ['audible', 'google_books'] });
+      }
+      if (url.includes('/api/inbox/audible-search')) {
+        searchCount += 1;
+        if (searchCount === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return new Promise<Response>((resolve) => {
+          resolveSecond = resolve;
+        });
+      }
+      if (url.includes('/api/inbox/history')) return jsonResponse({ items: [] });
+      return jsonResponse({});
+    }) as typeof fetch;
+
+    const modalHistory = getModalHistoryManager()!;
+    const registerSpy = spyOn(modalHistory, 'register');
+
+    try {
+      const { getByLabelText, getByText, queryByText } = render(
+        <MemoryRouter>
+          <PlayerProvider>
+            <InboxPage libraries={LIBRARIES} batchJobs={[]} />
+          </PlayerProvider>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(getByText('Mistborn')).toBeTruthy();
+      });
+
+      const beforeOpenRegs = registerSpy.mock.calls.length;
+      fireEvent.click(getByText('Match Audible'));
+
+      await waitFor(() => {
+        expect(getByText('Match Book Metadata')).toBeTruthy();
+        expect(searchCount).toBe(1);
+      });
+
+      // Only 1 modal history entry should be pushed (from <Modal>, not duplicated by InboxPage)
+      expect(registerSpy.mock.calls.length - beforeOpenRegs).toBe(1);
+
+      // Trigger a second search before the first resolves
+      fireEvent.change(getByLabelText('Search title'), { target: { value: 'The Final Empire' } });
+      fireEvent.submit(getByLabelText('Search title').closest('form')!);
+
+      await waitFor(() => {
+        expect(searchCount).toBe(2);
+      });
+
+      // Second search resolves first with the fresher candidate
+      await act(async () => {
+        resolveSecond(
+          jsonResponse({
+            items: [
+              {
+                asin: 'B002NEW',
+                region: 'us',
+                source: 'audible',
+                title: 'Fresh Candidate Result',
+                subtitle: null,
+                authors: ['Brandon Sanderson'],
+                narrators: ['Michael Kramer'],
+                seriesList: [],
+                description: null,
+                publisher: null,
+                publishedYear: 2008,
+                language: 'English',
+                isbn: null,
+                durationSec: 3600,
+                coverUrl: null,
+                genres: [],
+                tags: [],
+                abridged: false,
+                explicit: false,
+              },
+            ],
+            confidences: {},
+          })
+        );
+      });
+
+      await waitFor(() => {
+        expect(getByText('Fresh Candidate Result')).toBeTruthy();
+      });
+
+      // Stale first search resolves later and must NOT overwrite the fresher results
+      await act(async () => {
+        resolveFirst(
+          jsonResponse({
+            items: [
+              {
+                asin: 'B001STALE',
+                region: 'us',
+                source: 'audible',
+                title: 'Stale Candidate Result',
+                subtitle: null,
+                authors: ['Brandon Sanderson'],
+                narrators: ['Michael Kramer'],
+                seriesList: [],
+                description: null,
+                publisher: null,
+                publishedYear: 2006,
+                language: 'English',
+                isbn: null,
+                durationSec: 3600,
+                coverUrl: null,
+                genres: [],
+                tags: [],
+                abridged: false,
+                explicit: false,
+              },
+            ],
+            confidences: {},
+          })
+        );
+      });
+
+      expect(getByText('Fresh Candidate Result')).toBeTruthy();
+      expect(queryByText('Stale Candidate Result')).toBeNull();
+    } finally {
+      registerSpy.mockRestore();
+    }
   });
 });

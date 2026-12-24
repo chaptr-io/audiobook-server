@@ -112,6 +112,8 @@ export function AuthorDetailPage({
   const [error, setError] = useState<string | null>(null);
   const portraitInputRef = useRef<HTMLInputElement | null>(null);
   const loadedAuthorIdRef = useRef<string | null>(null);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
 
   useEffect(() => {
     if (!authorId) return;
@@ -131,6 +133,7 @@ export function AuthorDetailPage({
       }
       setEditing(false);
       setMatching(false);
+      setCheckingAudible(false);
     }
     setError(null);
     setStatusMsg(null);
@@ -141,8 +144,10 @@ export function AuthorDetailPage({
         loadedAuthorIdRef.current = authorId;
         if (cacheKey) setCachedDetail(cacheKey, res);
         setDetail(res);
-        setName(res.name);
-        setBio(res.bio ?? '');
+        if (isAuthorSwitch || !editingRef.current) {
+          setName(res.name);
+          setBio(res.bio ?? '');
+        }
       })
       .catch((err) => {
         if (active) setError(err instanceof ApiError ? err.message : 'Failed to load author');
@@ -208,19 +213,22 @@ export function AuthorDetailPage({
 
   const handleCheckAudibleMissing = async () => {
     if (!detail || checkingAudible) return;
+    const targetAuthorId = detail.id;
+    const targetCacheKey = cacheKey;
     setCheckingAudible(true);
     setError(null);
     setStatusMsg(null);
     try {
       const res = isAdmin
-        ? await api.refreshAuthorAudibleMissing(detail.id, {
+        ? await api.refreshAuthorAudibleMissing(targetAuthorId, {
             libraryId: libraryId ?? undefined,
           })
-        : await api.getAuthorAudibleMissing(detail.id, {
+        : await api.getAuthorAudibleMissing(targetAuthorId, {
             libraryId: libraryId ?? undefined,
           });
+      if (loadedAuthorIdRef.current !== targetAuthorId) return;
       setDetail((prev) => {
-        if (!prev) return prev;
+        if (!prev || prev.id !== targetAuthorId) return prev;
         const next: AuthorDetail = {
           ...prev,
           audibleMissingCount: res.missingCount,
@@ -228,7 +236,7 @@ export function AuthorDetailPage({
           audibleCheckedRegion: res.region,
           audibleMissingBooks: res.items,
         };
-        if (cacheKey) setCachedDetail(cacheKey, next);
+        if (targetCacheKey) setCachedDetail(targetCacheKey, next);
         return next;
       });
       setShowMissing(true);
@@ -251,9 +259,12 @@ export function AuthorDetailPage({
         setStatusMsg('No missing books found on Audible for this author.');
       }
     } catch (err) {
+      if (loadedAuthorIdRef.current !== targetAuthorId) return;
       setError(err instanceof ApiError ? err.message : 'Audible lookup failed');
     } finally {
-      setCheckingAudible(false);
+      if (loadedAuthorIdRef.current === targetAuthorId) {
+        setCheckingAudible(false);
+      }
     }
   };
 

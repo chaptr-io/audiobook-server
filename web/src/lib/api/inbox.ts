@@ -57,18 +57,21 @@ export const inboxApi = {
       body: JSON.stringify({ items }),
       signal: options?.signal,
     }),
-  searchInboxAudible: (params: {
-    title?: string;
-    author?: string;
-    asin?: string;
-    isbn?: string;
-    durationSec?: number;
-    narrators?: string[];
-    explicitNarrator?: boolean;
-    relativePath?: string;
-    region?: AudibleRegion;
-    provider?: QuickMatchProvider;
-  }) => {
+  searchInboxAudible: (
+    params: {
+      title?: string;
+      author?: string;
+      asin?: string;
+      isbn?: string;
+      durationSec?: number;
+      narrators?: string[];
+      explicitNarrator?: boolean;
+      relativePath?: string;
+      region?: AudibleRegion;
+      provider?: QuickMatchProvider;
+    },
+    options?: { signal?: AbortSignal }
+  ) => {
     const qs = new URLSearchParams();
     if (params.title?.trim()) qs.set('title', params.title.trim());
     if (params.author?.trim()) qs.set('author', params.author.trim());
@@ -86,7 +89,9 @@ export const inboxApi = {
     if (params.relativePath?.trim()) qs.set('relativePath', params.relativePath.trim());
     if (params.region) qs.set('region', params.region);
     if (params.provider) qs.set('provider', params.provider);
-    return apiRequest<InboxAudibleSearchResponse>(`/api/inbox/audible-search?${qs.toString()}`);
+    return apiRequest<InboxAudibleSearchResponse>(`/api/inbox/audible-search?${qs.toString()}`, {
+      signal: options?.signal,
+    });
   },
   executeInboxImport: (
     items: InboxStagedItem[],

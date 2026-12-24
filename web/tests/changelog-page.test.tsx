@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { PaginationBar } from '../src/components/ui/PaginationBar';
 import { ANDROID_CHANGELOG } from '../src/data/android-changelog';
 import { WEB_APP_VERSION, WEB_CHANGELOG } from '../src/data/web-changelog';
@@ -411,6 +411,61 @@ describe('ChangelogPage API pagination', () => {
 
     await waitFor(() => {
       expect(getRenderedVersions(androidUpdateContainer)[0]).toBe(`v${latestAndroid}`);
+    });
+  });
+
+  it('syncs the search input when URL query changes via browser history navigation', async () => {
+    const { fetchMock } = createChangelogApiFetchMock();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const targetVersion = WEB_CHANGELOG[0]!.version;
+    function NavHelper() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              void navigate(`/changelog?tab=web&q=${encodeURIComponent(targetVersion)}`)
+            }
+          >
+            Go searched
+          </button>
+          <button type="button" onClick={() => void navigate(-1)}>
+            Go back
+          </button>
+        </>
+      );
+    }
+
+    const { container, getByLabelText, getByRole } = render(
+      <MemoryRouter initialEntries={['/changelog?tab=web']}>
+        <NavHelper />
+        <ChangelogPage webVersion={WEB_APP_VERSION} installedVersion={null} androidApk={null} />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(getRenderedVersions(container)).toHaveLength(CHANGELOG_PAGE_SIZE);
+    });
+
+    const searchInput = getByLabelText('Search Web changelog') as HTMLInputElement;
+    expect(searchInput.value).toBe('');
+
+    fireEvent.click(getByRole('button', { name: 'Go searched' }));
+
+    await waitFor(() => {
+      expect((getByLabelText('Search Web changelog') as HTMLInputElement).value).toBe(
+        targetVersion
+      );
+      expect(getRenderedVersions(container)).toContain(`v${targetVersion}`);
+    });
+
+    fireEvent.click(getByRole('button', { name: 'Go back' }));
+
+    await waitFor(() => {
+      expect((getByLabelText('Search Web changelog') as HTMLInputElement).value).toBe('');
+      expect(getRenderedVersions(container)).toHaveLength(CHANGELOG_PAGE_SIZE);
     });
   });
 
