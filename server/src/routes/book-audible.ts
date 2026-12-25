@@ -15,6 +15,7 @@ import {
   identifyAudiobookFromAudio,
   MAX_AUDIO_TRANSCRIPT_CHARS,
 } from '../lib/audio-identify';
+import { combineAbortSignals } from '../lib/spawn-utils';
 import {
   type AudibleBookMatch,
   type AudibleSearchAttemptInfo,
@@ -1817,13 +1818,14 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       return c.json({ error: 'No readable audio tracks found for this book' }, 400);
     }
 
+    const identifyAbort = combineAbortSignals(c.req.raw.signal, deps.shutdownSignal);
     try {
       const result = await identifyAudiobookFromAudio({
         trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
         totalDurationSec: book.durationSec > 0 ? book.durationSec : null,
         settings: audioSettings,
         fetchFn: deps.fetchFn,
-        signal: c.req.raw.signal,
+        signal: identifyAbort.signal,
       });
       if (result.transcript.trim().length > 0) {
         const nowIso = new Date().toISOString();
@@ -1845,6 +1847,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           ? err.message
           : safeClientError(err, 'Audio intro identification failed');
       return c.json({ error: msg }, 502);
+    } finally {
+      identifyAbort.cleanup();
     }
   });
 }

@@ -48,6 +48,7 @@ export async function runDailyMaintenance(params: {
   const prunedCollages = await pruneStaleSeriesCollageThumbnails(params.coversDir);
   try {
     params.sqlite.exec('PRAGMA optimize;');
+    params.sqlite.exec('PRAGMA wal_checkpoint(PASSIVE);');
   } catch {
     // Non-fatal
   }

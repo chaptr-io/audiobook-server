@@ -228,6 +228,7 @@ export class HardcoverSyncService {
   >();
   private readonly lastAutoSyncState = new Map<string, { atMs: number; percent: number }>();
   private readonly bookLocks = new Map<string, Promise<unknown>>();
+  private shuttingDown = false;
 
   constructor(
     private readonly config: AppConfig,
@@ -235,12 +236,23 @@ export class HardcoverSyncService {
     private readonly getFetchFn: () => FetchLike = () => fetch
   ) {}
 
-  shutdown(): void {
+  async shutdown(timeoutMs = 8_000): Promise<void> {
+    this.shuttingDown = true;
     for (const entry of this.pendingTimers.values()) {
       clearTimeout(entry.timer);
     }
     this.pendingTimers.clear();
     this.clients.clear();
+    const active = Array.from(this.bookLocks.values());
+    if (active.length > 0) {
+      await Promise.race([
+        Promise.allSettled(active),
+        new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, timeoutMs);
+          t.unref?.();
+        }),
+      ]);
+    }
   }
 
   private clearPendingTimersForUser(userId: string): void {
@@ -255,7 +267,20 @@ export class HardcoverSyncService {
 
   private withBookLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const prev = this.bookLocks.get(key) ?? Promise.resolve();
-    const run = prev.then(fn, fn);
+    const run = prev.then(
+      () => {
+        if (this.shuttingDown) {
+          throw new Error('Server is shutting down');
+        }
+        return fn();
+      },
+      () => {
+        if (this.shuttingDown) {
+          throw new Error('Server is shutting down');
+        }
+        return fn();
+      }
+    );
     const tail = run.then(
       () => undefined,
       () => undefined

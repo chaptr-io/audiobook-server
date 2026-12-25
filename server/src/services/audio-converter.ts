@@ -26,6 +26,7 @@ import {
 } from '../lib/file-metadata-sync';
 import { copyFileWithProgress } from '../lib/file-transfer';
 import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
+import { FFMPEG_SINGLE_THREAD_ARGS } from '../lib/spawn-utils';
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
@@ -517,6 +518,7 @@ export async function runParallelOpusEncode(opts: {
           '-hide_banner',
           '-loglevel',
           'error',
+          ...FFMPEG_SINGLE_THREAD_ARGS,
           '-progress',
           'pipe:1',
           '-nostats',

@@ -37,6 +37,7 @@ export interface AppDependencies {
   db: AppDatabase;
   sqlite: Database;
   isShuttingDown?: () => boolean;
+  shutdownSignal?: AbortSignal;
   scanner: LibraryScanner;
   events: EventBus;
   embedder: MetadataEmbedder;

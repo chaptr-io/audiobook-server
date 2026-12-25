@@ -776,14 +776,17 @@ export interface UpdateAutoSyncInput {
 export class UserRemoteSyncService {
   private readonly deps: AppDependencies;
   private readonly inFlightUsers = new Map<string, AbortController>();
+  private readonly inFlightPromises = new Set<Promise<unknown>>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private tickRunning = false;
+  private stopped = false;
 
   constructor(deps: AppDependencies) {
     this.deps = deps;
   }
 
   start(): void {
+    this.stopped = false;
     if (this.timer) return;
     this.timer = setInterval(() => {
       void this.runDueAutoSyncs().catch((err) => {
@@ -793,10 +796,24 @@ export class UserRemoteSyncService {
     this.timer.unref?.();
   }
 
-  stop(): void {
+  async stop(timeoutMs = 8_000): Promise<void> {
+    this.stopped = true;
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+    for (const controller of this.inFlightUsers.values()) {
+      controller.abort();
+    }
+    const active = Array.from(this.inFlightPromises);
+    if (active.length > 0) {
+      await Promise.race([
+        Promise.allSettled(active),
+        new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, timeoutMs);
+          t.unref?.();
+        }),
+      ]);
     }
   }
 
@@ -1080,6 +1097,9 @@ export class UserRemoteSyncService {
       signal?: AbortSignal;
     }
   ): Promise<ExecuteRemoteSyncOutput & { settings: SerializedUserRemoteSyncSettings }> {
+    if (this.stopped || this.deps.isShuttingDown?.()) {
+      throw new RemoteSyncError('Server is shutting down.', 503);
+    }
     if (this.inFlightUsers.has(userId)) {
       throw new RemoteSyncAlreadyRunningError();
     }
@@ -1112,6 +1132,11 @@ export class UserRemoteSyncService {
     }
     const syncSignal = controller.signal;
     this.inFlightUsers.set(userId, controller);
+    let resolveTracked!: () => void;
+    const trackedPromise = new Promise<void>((resolve) => {
+      resolveTracked = resolve;
+    });
+    this.inFlightPromises.add(trackedPromise);
     const startedAtMs = Date.now();
 
     try {
@@ -1340,6 +1365,8 @@ export class UserRemoteSyncService {
       if (this.inFlightUsers.get(userId) === controller) {
         this.inFlightUsers.delete(userId);
       }
+      this.inFlightPromises.delete(trackedPromise);
+      resolveTracked();
     }
   }
 
@@ -1452,6 +1479,7 @@ export class UserRemoteSyncService {
         .all();
 
       for (const item of queue) {
+        if (this.stopped || this.deps.isShuttingDown?.()) break;
         if (this.inFlightUsers.has(item.userId)) continue;
         try {
           await this.runSavedSync(item.userId, {

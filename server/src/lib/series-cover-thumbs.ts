@@ -4,6 +4,7 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
 import type { CoverThumbResult } from './cover-thumbs';
+import { FFMPEG_SINGLE_THREAD_ARGS, killSubprocessWithEscalation } from './spawn-utils';
 
 export type SeriesCollageVariant = 'thumb' | 'medium' | 'small';
 
@@ -103,8 +104,10 @@ async function runFfmpegCollage(
   sourcePaths: string[],
   tempOutPath: string,
   format: 'webp' | 'jpeg',
-  dimension: number
+  dimension: number,
+  signal?: AbortSignal
 ): Promise<boolean> {
+  if (signal?.aborted) return false;
   const inputArgs: string[] = [];
   for (const p of sourcePaths) {
     inputArgs.push('-i', p);
@@ -119,9 +122,11 @@ async function runFfmpegCollage(
   const proc = Bun.spawn(
     [
       'ffmpeg',
+      '-nostdin',
       '-y',
       '-v',
       'error',
+      ...FFMPEG_SINGLE_THREAD_ARGS,
       ...inputArgs,
       '-filter_complex',
       filterComplex,
@@ -139,16 +144,30 @@ async function runFfmpegCollage(
     }
   );
 
-  const timeout = setTimeout(() => {
-    try {
-      proc.kill();
-    } catch {
-      // ignore if already exited
+  let clearKillEscalation: () => void = () => {};
+  let terminated = false;
+  const terminate = () => {
+    if (!terminated) {
+      terminated = true;
+      clearKillEscalation = killSubprocessWithEscalation(proc);
     }
-  }, 30_000);
+  };
+  const onAbort = () => terminate();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) terminate();
 
-  const exitCode = await proc.exited.finally(() => clearTimeout(timeout));
-  if (exitCode !== 0) return false;
+  const timeout = setTimeout(terminate, 30_000);
+  timeout.unref?.();
+
+  let exitCode: number;
+  try {
+    exitCode = await proc.exited;
+  } finally {
+    clearTimeout(timeout);
+    clearKillEscalation();
+    signal?.removeEventListener('abort', onAbort);
+  }
+  if (signal?.aborted || exitCode !== 0) return false;
 
   try {
     const st = await stat(tempOutPath);
@@ -162,8 +181,10 @@ async function generateCollage(
   collagesDir: string,
   cacheKey: string,
   sources: SeriesCollageSource[],
-  variant: SeriesCollageVariant
+  variant: SeriesCollageVariant,
+  signal?: AbortSignal
 ): Promise<CoverThumbResult | null> {
+  if (signal?.aborted) return null;
   await mkdir(collagesDir, { recursive: true });
   const dimension =
     variant === 'small'
@@ -180,9 +201,10 @@ async function generateCollage(
   ];
 
   for (const attempt of attempts) {
+    if (signal?.aborted) return null;
     const tempPath = join(collagesDir, `.${cacheKey}-${uniqueSuffix}.tmp${attempt.ext}`);
     const finalPath = join(collagesDir, `${cacheKey}${attempt.ext}`);
-    const ok = await runFfmpegCollage(sourcePaths, tempPath, attempt.format, dimension);
+    const ok = await runFfmpegCollage(sourcePaths, tempPath, attempt.format, dimension, signal);
     if (!ok) {
       await rm(tempPath, { force: true }).catch(() => {});
       continue;
@@ -258,9 +280,10 @@ export async function pruneStaleSeriesCollageThumbnails(
 export async function getOrCreateSeriesCollageThumbnail(
   coversDir: string,
   sources: SeriesCollageSource[],
-  variant: SeriesCollageVariant = 'thumb'
+  variant: SeriesCollageVariant = 'thumb',
+  signal?: AbortSignal
 ): Promise<CoverThumbResult | null> {
-  if (sources.length < 2 || sources.length > 4) return null;
+  if (signal?.aborted || sources.length < 2 || sources.length > 4) return null;
 
   const collagesDir = getSeriesCollageThumbsDir(coversDir);
   const cacheKey = computeSeriesCollageCacheKey(sources, variant);
@@ -275,7 +298,7 @@ export async function getOrCreateSeriesCollageThumbnail(
     .run(async () => {
       const rechecked = await findCachedCollage(collagesDir, cacheKey);
       if (rechecked) return rechecked;
-      return generateCollage(collagesDir, cacheKey, sources, variant);
+      return generateCollage(collagesDir, cacheKey, sources, variant, signal);
     })
     .finally(() => {
       inFlightCollages.delete(cacheKey);

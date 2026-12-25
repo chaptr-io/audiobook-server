@@ -4,6 +4,7 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { BodyTooLargeError } from '../lib/read-body';
 import { safeClientError } from '../lib/error-response';
+import { combineAbortSignals } from '../lib/spawn-utils';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import {
   BackupAlreadyRunningError,
@@ -437,11 +438,13 @@ export function createBackupRoutes(deps: AppDependencies) {
       return c.json({ error: activeConflict }, 409 as never);
     }
 
+    const restoreAbort = combineAbortSignals(c.req.raw.signal, deps.shutdownSignal);
     try {
       const result = await stageRestoreFromArchive(deps, absPath, {
         clearSessions,
         actorUserId: auth.userId,
         actorUsername: auth.username,
+        signal: restoreAbort.signal,
       });
       return c.json(result, 200);
     } catch (err) {
@@ -457,6 +460,8 @@ export function createBackupRoutes(deps: AppDependencies) {
         },
         400
       );
+    } finally {
+      restoreAbort.cleanup();
     }
   });
 
@@ -490,6 +495,7 @@ export function createBackupRoutes(deps: AppDependencies) {
       return c.json({ error: 'Failed to receive uploaded backup' }, 400);
     }
 
+    const restoreAbort = combineAbortSignals(c.req.raw.signal, deps.shutdownSignal);
     try {
       const postUploadConflict = getActiveRestoreConflict(deps);
       if (postUploadConflict) {
@@ -499,6 +505,7 @@ export function createBackupRoutes(deps: AppDependencies) {
         clearSessions: uploaded.clearSessions,
         actorUserId: auth.userId,
         actorUsername: auth.username,
+        signal: restoreAbort.signal,
       });
       return c.json(result, 200);
     } catch (err) {
@@ -515,6 +522,7 @@ export function createBackupRoutes(deps: AppDependencies) {
         400
       );
     } finally {
+      restoreAbort.cleanup();
       rmSync(uploaded.tmpUploadPath, { force: true });
     }
   });

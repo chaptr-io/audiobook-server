@@ -1,5 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import { createAbortError } from './ffprobe';
+import { FFMPEG_SINGLE_THREAD_ARGS } from './spawn-utils';
 
 export interface LoudnessMeasurement {
   integratedLufs: number;
@@ -357,7 +358,9 @@ async function runFfmpegEbur128(
       if (slice) {
         const sliceArgs = [
           'ffmpeg',
+          '-nostdin',
           '-hide_banner',
+          ...FFMPEG_SINGLE_THREAD_ARGS,
           '-f',
           'mp3',
           '-i',
@@ -387,7 +390,7 @@ async function runFfmpegEbur128(
     }
   }
 
-  const args = ['ffmpeg', '-nostdin', '-hide_banner'];
+  const args = ['ffmpeg', '-nostdin', '-hide_banner', ...FFMPEG_SINGLE_THREAD_ARGS];
   if (startSec !== null && startSec > 0) {
     args.push('-ss', String(Math.floor(startSec)));
   }

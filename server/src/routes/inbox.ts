@@ -24,6 +24,7 @@ import {
   searchExternalMetadataProvider,
 } from '../lib/metadata-providers';
 import { safeClientError } from '../lib/error-response';
+import { combineAbortSignals } from '../lib/spawn-utils';
 import {
   extractEmbeddedCoverBytes,
   findExistingSidecarCoverPath,
@@ -1647,13 +1648,14 @@ export function createInboxRoutes(deps: AppDependencies) {
       return c.json({ error: 'No readable inbox audio tracks found for identification' }, 400);
     }
 
+    const identifyAbort = combineAbortSignals(c.req.raw.signal, deps.shutdownSignal);
     try {
       const result = await identifyAudiobookFromAudio({
         trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
         totalDurationSec: durationSec ?? null,
         settings: audioSettings,
         fetchFn: deps.fetchFn,
-        signal: c.req.raw.signal,
+        signal: identifyAbort.signal,
       });
       return c.json(result, 200);
     } catch (err) {
@@ -1662,6 +1664,8 @@ export function createInboxRoutes(deps: AppDependencies) {
           ? err.message
           : safeClientError(err, 'Audio intro identification failed');
       return c.json({ error: msg }, 502);
+    } finally {
+      identifyAbort.cleanup();
     }
   });
 

@@ -50,7 +50,7 @@ if (startupSweep.removedOsTemp > 0 || startupSweep.removedBackupTemp > 0) {
 }
 
 const conn = createDatabase(config.databasePath);
-runMigrations(conn.db);
+runMigrations(conn.db, undefined, { backupsDir: config.backupsDir });
 ensureDefaultLibrary(conn.db, conn.sqlite, config.AUDIOBOOKS_DIR);
 backfillBookRelations(conn.db, conn.sqlite);
 const deduped = dedupeTypographicEntities(conn.db, conn.sqlite);
@@ -67,6 +67,7 @@ const events = new EventBus();
 const scanner = new LibraryScanner(config, conn.db, conn.sqlite, events);
 const embedder = new MetadataEmbedder(config, conn.db, events);
 let shuttingDown = false;
+const shutdownController = new AbortController();
 const batchJobs = new BatchJobManager(
   config,
   conn.db,
@@ -86,6 +87,7 @@ const deps: AppDependencies = {
   batchJobs,
   refreshGraceCache: new Map(),
   isShuttingDown: () => shuttingDown,
+  shutdownSignal: shutdownController.signal,
   onRequestRestart: () => {
     setTimeout(() => {
       void shutdown('RESTORE').catch((err) => {
@@ -125,6 +127,7 @@ const warmBookCoversByIds = (bookIds: string[]) => {
 };
 
 scanner.setOnNewBooksScanned((bookIds) => {
+  if (shuttingDown) return;
   deps.batchJobs.startBatchAnalyzeLoudness(bookIds);
   warmBookCoversByIds(bookIds);
 });
@@ -141,28 +144,33 @@ apkWatcher.start();
 deps.scheduler.start();
 deps.userRemoteSync.start();
 
+let activeDailyMaintenancePromise: Promise<unknown> | null = null;
+const triggerDailyMaintenance = (label: string) => {
+  if (shuttingDown || activeDailyMaintenancePromise) return;
+  const run = runDailyMaintenance({
+    db: conn.db,
+    sqlite: conn.sqlite,
+    coversDir: config.coversDir,
+  })
+    .catch((err) => {
+      console.error(`[server] ${label} failed:`, err);
+    })
+    .finally(() => {
+      if (activeDailyMaintenancePromise === run) {
+        activeDailyMaintenancePromise = null;
+      }
+    });
+  activeDailyMaintenancePromise = run;
+};
+
 const dailyMaintenanceCatchUpTimer = shouldRunDailyMaintenanceCatchUp(conn.db)
   ? setTimeout(() => {
-      if (shuttingDown) return;
-      void runDailyMaintenance({
-        db: conn.db,
-        sqlite: conn.sqlite,
-        coversDir: config.coversDir,
-      }).catch((err) => {
-        console.error('[server] Daily maintenance catch-up failed:', err);
-      });
+      triggerDailyMaintenance('Daily maintenance catch-up');
     }, 30_000)
   : null;
 dailyMaintenanceCatchUpTimer?.unref?.();
 const dailyMaintenanceTimer = setInterval(() => {
-  if (shuttingDown) return;
-  void runDailyMaintenance({
-    db: conn.db,
-    sqlite: conn.sqlite,
-    coversDir: config.coversDir,
-  }).catch((err) => {
-    console.error('[server] Daily maintenance failed:', err);
-  });
+  triggerDailyMaintenance('Daily maintenance');
 }, DAILY_MAINTENANCE_INTERVAL_MS);
 dailyMaintenanceTimer.unref?.();
 
@@ -252,32 +260,51 @@ const shutdown = async (signal: string) => {
   if (dailyMaintenanceCatchUpTimer) clearTimeout(dailyMaintenanceCatchUpTimer);
   clearInterval(dailyMaintenanceTimer);
   thumbWarmController.abort();
+  shutdownController.abort();
   deps.scheduler?.stop();
-  deps.userRemoteSync?.stop();
-  deps.hardcoverSync?.shutdown();
   apkWatcher?.stop();
+  // Prevent any queued batch jobs from starting while draining
+  deps.batchJobs.dispose();
+  // Immediately close SSE streams so graceful server.stop() can drain promptly
+  events.emitShutdown();
 
   // Immediately stop accepting new HTTP connections while draining in-flight requests
+  let serverStopped = false;
   const serverStopPromise = Promise.resolve()
     .then(() => server.stop())
-    .catch(() => {});
+    .then(() => {
+      serverStopped = true;
+    })
+    .catch(() => {
+      serverStopped = true;
+    });
 
-  // Cancel any in-flight scans, embeds, and batch jobs (allow up to 15s for file rollbacks)
+  // Cancel any in-flight scans, embeds, batch jobs, and sync services inside a bounded
+  // 10s budget (well within Docker's stop_grace_period so SQLite always checkpoints cleanly)
   try {
     const cancelTasks: Array<Promise<unknown>> = [];
     for (const activeScan of scanner.getActiveScanProgress()) {
-      cancelTasks.push(scanner.cancelScan({ runId: activeScan.runId }, 12_000));
+      cancelTasks.push(scanner.cancelScan({ runId: activeScan.runId }, 8_000));
     }
     for (const job of embedder.getActiveJobs()) {
-      cancelTasks.push(embedder.cancelEmbed(job.bookId, 12_000));
+      cancelTasks.push(embedder.cancelEmbed(job.bookId, 8_000));
     }
     for (const job of deps.batchJobs.getActiveJobs()) {
-      cancelTasks.push(deps.batchJobs.cancelJob(job.jobId, 12_000));
+      cancelTasks.push(deps.batchJobs.cancelJob(job.jobId, 8_000));
+    }
+    if (deps.userRemoteSync) {
+      cancelTasks.push(deps.userRemoteSync.stop(8_000));
+    }
+    if (deps.hardcoverSync) {
+      cancelTasks.push(deps.hardcoverSync.shutdown(8_000));
+    }
+    if (activeDailyMaintenancePromise) {
+      cancelTasks.push(activeDailyMaintenancePromise);
     }
     if (cancelTasks.length > 0) {
       await Promise.race([
         Promise.allSettled(cancelTasks),
-        new Promise((resolve) => setTimeout(resolve, 15_000)),
+        new Promise((resolve) => setTimeout(resolve, 10_000)),
       ]);
     }
   } catch {
@@ -286,17 +313,39 @@ const shutdown = async (signal: string) => {
 
   // Ensure any still-active batch jobs flush their latest completed item progress before DB close
   deps.batchJobs.persistActiveSnapshots();
-  deps.batchJobs.dispose();
 
-  events.emitShutdown();
-
+  // Allow up to 3s for remaining HTTP responses to finish; force-close lingering sockets
+  // before closing SQLite so active requests cannot hold read locks or hit SQLITE_MISUSE.
   try {
-    await Promise.race([serverStopPromise, new Promise((resolve) => setTimeout(resolve, 5000))]);
+    await Promise.race([serverStopPromise, new Promise((resolve) => setTimeout(resolve, 3_000))]);
+    if (!serverStopped) {
+      await Promise.resolve()
+        .then(() => server.stop(true))
+        .catch(() => {});
+    }
   } catch {
     // ignore stop errors during shutdown
   }
   conn.close();
   process.exit(0);
+};
+
+const emergencyCrashShutdown = (kind: string, err: unknown) => {
+  console.error(`[server] Fatal ${kind}:`, err);
+  if (!shuttingDown) {
+    shuttingDown = true;
+    try {
+      deps.batchJobs.persistActiveSnapshots();
+    } catch {
+      // ignore during crash exit
+    }
+    try {
+      conn.close();
+    } catch {
+      // ignore during crash exit
+    }
+  }
+  process.exit(1);
 };
 
 process.on('SIGINT', () => {
@@ -310,4 +359,10 @@ process.on('SIGTERM', () => {
     console.error('[server] Shutdown failed on SIGTERM:', err);
     process.exit(1);
   });
+});
+process.on('uncaughtException', (err) => {
+  emergencyCrashShutdown('uncaughtException', err);
+});
+process.on('unhandledRejection', (reason) => {
+  emergencyCrashShutdown('unhandledRejection', reason);
 });

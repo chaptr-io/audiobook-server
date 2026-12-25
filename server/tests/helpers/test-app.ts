@@ -86,8 +86,8 @@ export function createTestContext(envOverrides: Record<string, string> = {}): Te
     deps,
     app,
     cleanup: () => {
-      deps.userRemoteSync?.stop();
-      deps.hardcoverSync?.shutdown();
+      void deps.userRemoteSync?.stop(0);
+      void deps.hardcoverSync?.shutdown(0);
       conn.close();
       rmSync(rootDir, { recursive: true, force: true });
     },

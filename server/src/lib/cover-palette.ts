@@ -5,6 +5,7 @@ import type { AppDatabase } from '../db/index';
 import { books } from '../db/schema';
 import { createConcurrencyLimiter } from './concurrency';
 import { resolveCoverPath } from './path-safety';
+import { FFMPEG_SINGLE_THREAD_ARGS, killSubprocessWithEscalation } from './spawn-utils';
 
 export type CoverRgb = [number, number, number];
 
@@ -266,17 +267,21 @@ export function parseCoverPaletteJson(raw: string | null | undefined): CoverAmbi
  * ambient color palette. Returns null if the file is missing or cannot be decoded.
  */
 export async function extractCoverPaletteFromFile(
-  sourceAbsPath: string
+  sourceAbsPath: string,
+  signal?: AbortSignal
 ): Promise<CoverAmbientPalette | null> {
-  if (!sourceAbsPath || !existsSync(sourceAbsPath)) return null;
+  if (signal?.aborted || !sourceAbsPath || !existsSync(sourceAbsPath)) return null;
 
   return paletteLimiter.run(async () => {
+    if (signal?.aborted) return null;
     try {
       const proc = Bun.spawn(
         [
           'ffmpeg',
+          '-nostdin',
           '-v',
           'error',
+          ...FFMPEG_SINGLE_THREAD_ARGS,
           '-i',
           sourceAbsPath,
           '-map',
@@ -298,25 +303,36 @@ export async function extractCoverPaletteFromFile(
         }
       );
 
-      const timeout = setTimeout(() => {
-        try {
-          proc.kill();
-        } catch {
-          // ignore if already exited
+      let clearKillEscalation: () => void = () => {};
+      let terminated = false;
+      const terminate = () => {
+        if (!terminated) {
+          terminated = true;
+          clearKillEscalation = killSubprocessWithEscalation(proc);
         }
-      }, 15_000);
+      };
+      const onAbort = () => terminate();
+      signal?.addEventListener('abort', onAbort, { once: true });
+      if (signal?.aborted) terminate();
+
+      const timeout = setTimeout(terminate, 15_000);
+      timeout.unref?.();
 
       try {
-        const [bytes, exitCode] = await Promise.all([
+        const [bytesResult, exitResult] = await Promise.allSettled([
           new Response(proc.stdout).bytes(),
           proc.exited,
         ]);
-        if (exitCode !== 0 || bytes.length < SAMPLE_RGBA_BYTES) {
+        const bytes = bytesResult.status === 'fulfilled' ? bytesResult.value : null;
+        const exitCode = exitResult.status === 'fulfilled' ? exitResult.value : -1;
+        if (signal?.aborted || exitCode !== 0 || !bytes || bytes.length < SAMPLE_RGBA_BYTES) {
           return null;
         }
         return extractCoverPaletteFromRgba(bytes.subarray(0, SAMPLE_RGBA_BYTES));
       } finally {
         clearTimeout(timeout);
+        clearKillEscalation();
+        signal?.removeEventListener('abort', onAbort);
       }
     } catch {
       return null;
@@ -325,21 +341,23 @@ export async function extractCoverPaletteFromFile(
 }
 
 export async function extractCoverPaletteJsonFromFile(
-  sourceAbsPath: string | null | undefined
+  sourceAbsPath: string | null | undefined,
+  signal?: AbortSignal
 ): Promise<string | null> {
   if (!sourceAbsPath) return null;
-  const palette = await extractCoverPaletteFromFile(sourceAbsPath);
+  const palette = await extractCoverPaletteFromFile(sourceAbsPath, signal);
   return palette ? serializeCoverPalette(palette) : null;
 }
 
 export async function extractBookCoverPaletteJson(
   coversDir: string,
-  coverPath: string | null | undefined
+  coverPath: string | null | undefined,
+  signal?: AbortSignal
 ): Promise<string | null> {
   if (!coverPath) return null;
   const absPath = resolveCoverPath(coversDir, coverPath);
   if (!absPath) return null;
-  return extractCoverPaletteJsonFromFile(absPath);
+  return extractCoverPaletteJsonFromFile(absPath, signal);
 }
 
 /**
@@ -358,7 +376,7 @@ export async function warmCoverPalettes(
   await Promise.all(
     entries.map(async ({ bookId, coverPath }) => {
       if (signal?.aborted) return;
-      const paletteJson = await extractBookCoverPaletteJson(coversDir, coverPath);
+      const paletteJson = await extractBookCoverPaletteJson(coversDir, coverPath, signal);
       if (signal?.aborted) return;
       if (!paletteJson) {
         failed += 1;

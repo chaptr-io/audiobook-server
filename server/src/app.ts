@@ -5,7 +5,6 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
-import { logger } from 'hono/logger';
 import serverPkg from '../package.json';
 import { createAbsCompatApp } from './compat/abs';
 import { resolvePathInsideRoot } from './lib/path-safety';
@@ -17,6 +16,7 @@ import {
 import { BodyTooLargeError } from './lib/read-body';
 import { createBodyLimitMiddleware } from './middleware/body-limit';
 import { createCsrfMiddleware } from './middleware/csrf';
+import { createRequestLoggerMiddleware } from './middleware/request-logger';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
 import { createActivityRoutes } from './routes/activity';
 import { createAdminRoutes } from './routes/admin';
@@ -73,13 +73,7 @@ export function createApp(deps: AppDependencies) {
   });
 
   if (deps.config.NODE_ENV !== 'test') {
-    const requestLogger = logger();
-    app.use('*', (c, next) => {
-      if (c.req.method === 'GET' && c.req.path === '/api/admin/logs') {
-        return next();
-      }
-      return requestLogger(c, next);
-    });
+    app.use('*', createRequestLoggerMiddleware(deps));
   }
 
   app.use('*', async (c, next) => {

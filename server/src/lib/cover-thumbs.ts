@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
 import { inspectImageFileAsync } from './image-info';
 import { resolveCoverPath } from './path-safety';
+import { FFMPEG_SINGLE_THREAD_ARGS, killSubprocessWithEscalation } from './spawn-utils';
 
 export const COVER_THUMB_MAX_DIMENSION = 500;
 export const COVER_SMALL_MAX_DIMENSION = 250;
@@ -128,8 +129,10 @@ async function runFfmpegThumb(
   sourceAbsPath: string,
   tempOutPath: string,
   format: 'webp' | 'jpeg',
-  maxDimension: number
+  maxDimension: number,
+  signal?: AbortSignal
 ): Promise<boolean> {
+  if (signal?.aborted) return false;
   const scaleFilter = `scale='min(${maxDimension},iw)':'min(${maxDimension},ih)':force_original_aspect_ratio=decrease`;
   const codecArgs =
     format === 'webp'
@@ -139,9 +142,11 @@ async function runFfmpegThumb(
   const proc = Bun.spawn(
     [
       'ffmpeg',
+      '-nostdin',
       '-y',
       '-v',
       'error',
+      ...FFMPEG_SINGLE_THREAD_ARGS,
       '-i',
       sourceAbsPath,
       '-map',
@@ -160,16 +165,30 @@ async function runFfmpegThumb(
     }
   );
 
-  const timeout = setTimeout(() => {
-    try {
-      proc.kill();
-    } catch {
-      // ignore if already exited
+  let clearKillEscalation: () => void = () => {};
+  let terminated = false;
+  const terminate = () => {
+    if (!terminated) {
+      terminated = true;
+      clearKillEscalation = killSubprocessWithEscalation(proc);
     }
-  }, 30_000);
+  };
+  const onAbort = () => terminate();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) terminate();
 
-  const exitCode = await proc.exited.finally(() => clearTimeout(timeout));
-  if (exitCode !== 0) return false;
+  const timeout = setTimeout(terminate, 30_000);
+  timeout.unref?.();
+
+  let exitCode: number;
+  try {
+    exitCode = await proc.exited;
+  } finally {
+    clearTimeout(timeout);
+    clearKillEscalation();
+    signal?.removeEventListener('abort', onAbort);
+  }
+  if (signal?.aborted || exitCode !== 0) return false;
 
   try {
     const st = statSync(tempOutPath);
@@ -184,8 +203,10 @@ async function generateThumbnail(
   bookId: string,
   sourceAbsPath: string,
   sourceMtimeMs: number,
-  variant: CoverThumbVariant = 'thumb'
+  variant: CoverThumbVariant = 'thumb',
+  signal?: AbortSignal
 ): Promise<CoverThumbResult | null> {
+  if (signal?.aborted) return null;
   mkdirSync(thumbsDir, { recursive: true });
   const baseName = getThumbBaseName(bookId, variant);
   const maxDimension = getVariantMaxDimension(variant);
@@ -197,13 +218,20 @@ async function generateThumbnail(
   ];
 
   for (const attempt of attempts) {
+    if (signal?.aborted) return null;
     const tempPath = join(thumbsDir, `.${baseName}.${uniqueSuffix}${attempt.ext}`);
     const finalPath = join(thumbsDir, `${baseName}${attempt.ext}`);
     const otherExt = attempt.ext === '.webp' ? '.jpg' : '.webp';
     const otherFinalPath = join(thumbsDir, `${baseName}${otherExt}`);
 
     try {
-      const ok = await runFfmpegThumb(sourceAbsPath, tempPath, attempt.format, maxDimension);
+      const ok = await runFfmpegThumb(
+        sourceAbsPath,
+        tempPath,
+        attempt.format,
+        maxDimension,
+        signal
+      );
       if (!ok) continue;
 
       // Ensure thumb mtime is never older than source mtime (e.g. if source has a future mtime)
@@ -248,7 +276,8 @@ export async function getOrCreateCoverThumbnail(
   coversDir: string,
   bookId: string,
   sourceAbsPath: string,
-  variant: CoverThumbVariant = 'thumb'
+  variant: CoverThumbVariant = 'thumb',
+  signal?: AbortSignal
 ): Promise<CoverThumbResult | null> {
   let sourceStat: Awaited<ReturnType<typeof stat>>;
   try {
@@ -304,7 +333,9 @@ export async function getOrCreateCoverThumbnail(
   }
 
   const promise = thumbEncodeLimiter
-    .run(() => generateThumbnail(thumbsDir, bookId, sourceAbsPath, sourceStat.mtimeMs, variant))
+    .run(() =>
+      generateThumbnail(thumbsDir, bookId, sourceAbsPath, sourceStat.mtimeMs, variant, signal)
+    )
     .finally(() => {
       inFlightThumbs.delete(key);
     });
@@ -376,7 +407,13 @@ export async function warmCoverThumbnails(
       }
 
       if (signal?.aborted) return;
-      const result = await getOrCreateCoverThumbnail(coversDir, entry.bookId, sourceAbsPath);
+      const result = await getOrCreateCoverThumbnail(
+        coversDir,
+        entry.bookId,
+        sourceAbsPath,
+        'thumb',
+        signal
+      );
       if (result) {
         generated++;
       } else {

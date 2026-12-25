@@ -29,14 +29,20 @@ const DEFAULT_MAX_ENTRIES = 2000;
 const MAX_MESSAGE_CHARS = 8000;
 
 /**
- * Redacts common secret patterns (Bearer tokens, JWTs, password/secret/token key-value pairs).
+ * Redacts common secret patterns (Bearer tokens, JWTs, auth cookies, query-string
+ * OAuth/token parameters, ABS public session UUIDs, and password/secret key-value pairs).
  */
 export function redactSecrets(input: string): string {
   return input
     .replace(/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
     .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[REDACTED_JWT]')
     .replace(
-      /(["']?)\b(password|passwd|secret|access_token|accessToken|refresh_token|refreshToken|id_token|idToken|client_secret|clientSecret|jwt_secret|jwtSecret|private_key|privateKey|api_key|apiKey|api-key|x-api-key|apikey|authorization|set-cookie)\b(\1\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
+      /([?&])(code|state|ticket|token|access_token|refresh_token|id_token|api_key|apikey|secret|password)=([^&\s#"'<>]+)/gi,
+      '$1$2=[REDACTED]'
+    )
+    .replace(/(\/abs\/public\/session\/)([^/\s?#]+)/gi, '$1[REDACTED]')
+    .replace(
+      /(["']?)\b(password|passwd|secret|access_token|accessToken|refresh_token|refreshToken|id_token|idToken|client_secret|clientSecret|jwt_secret|jwtSecret|private_key|privateKey|api_key|apiKey|api-key|x-api-key|apikey|authorization|cookie|set-cookie|ab_saved_accounts|sso_oidc_csrf|x-refresh-token|x_refresh_token)\b(\1\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&,;}\]]+)/gi,
       '$1$2$3[REDACTED]'
     );
 }
@@ -157,9 +163,61 @@ export function formatServerLogAsJson(entry: ServerLogEntry): string {
 
 const globalLogBuffer = new ServerLogBuffer(DEFAULT_MAX_ENTRIES);
 let consoleCaptureInstalled = false;
+let rawStdoutLog: ((line: string) => void) | null = null;
 
 export function getServerLogBuffer(): ServerLogBuffer {
   return globalLogBuffer;
+}
+
+export interface StructuredHttpLogFields {
+  method: string;
+  path: string;
+  status: number;
+  durationMs: number;
+  ip: string;
+  format: 'text' | 'json';
+}
+
+export function formatHttpLogAsJson(
+  entry: ServerLogEntry,
+  fields: Pick<StructuredHttpLogFields, 'method' | 'path' | 'status' | 'durationMs' | 'ip'>
+): string {
+  return JSON.stringify({
+    timestamp: entry.timestamp,
+    level: entry.level,
+    scope: entry.scope,
+    message: entry.message,
+    method: fields.method,
+    path: fields.path,
+    status: fields.status,
+    durationMs: fields.durationMs,
+    ip: fields.ip,
+  });
+}
+
+/**
+ * Records a completed HTTP request into the in-memory Admin Log Buffer and prints a
+ * single redacted line to stdout (structured JSON fields when `format === 'json'`).
+ */
+export function emitStructuredHttpLog(
+  fields: StructuredHttpLogFields,
+  options?: {
+    buffer?: ServerLogBuffer;
+    writer?: (line: string) => void;
+  }
+): ServerLogEntry {
+  const level: ServerLogLevel =
+    fields.status >= 500 ? 'error' : fields.status >= 400 ? 'warn' : 'info';
+  const summary = `${fields.method} ${fields.path} ${fields.status} ${fields.durationMs}ms`;
+  const buffer = options?.buffer ?? globalLogBuffer;
+  const entry = buffer.push(level, `[http] ${summary}`);
+  const writer = options?.writer ?? rawStdoutLog ?? console.log.bind(console);
+  if (fields.format === 'json') {
+    writer(formatHttpLogAsJson(entry, fields));
+  } else {
+    writer(`[http] ${entry.message}`);
+  }
+  return entry;
 }
 
 export function createConsoleLogWrapper(
@@ -203,6 +261,7 @@ export function installConsoleLogCapture(options?: { format?: 'text' | 'json' })
   const origLog = console.log.bind(console);
   const origWarn = console.warn.bind(console);
   const origError = console.error.bind(console);
+  rawStdoutLog = (line: string) => origLog(line);
 
   console.debug = createConsoleLogWrapper('debug', origDebug, outputFormat);
   console.info = createConsoleLogWrapper('info', origInfo, outputFormat);

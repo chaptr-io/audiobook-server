@@ -459,7 +459,10 @@ export class BatchJobManager {
     });
   }
 
+  private disposed = false;
+
   dispose(): void {
+    this.disposed = true;
     this.unsubscribeEvents?.();
     this.unsubscribeEvents = null;
     this.unsubscribeRestoreStagingEnded?.();
@@ -1910,7 +1913,7 @@ export class BatchJobManager {
   }
 
   private drainQueue(): void {
-    if (this.queuedJobs.length === 0) return;
+    if (this.disposed || this.queuedJobs.length === 0) return;
 
     const remaining: QueuedBatchJobEntry[] = [];
     for (const queued of this.queuedJobs) {

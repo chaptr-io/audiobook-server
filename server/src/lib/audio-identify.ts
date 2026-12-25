@@ -7,6 +7,7 @@ import type { FetchLike } from './audible';
 import { createConcurrencyLimiter } from './concurrency';
 import { normalizeStringList } from './metadata-utils';
 import { readStreamWithLimit } from './read-body';
+import { FFMPEG_SINGLE_THREAD_ARGS } from './spawn-utils';
 import {
   fetchWithPinnedDns,
   isAlwaysBlockedIp,
@@ -265,6 +266,7 @@ export async function extractAudioIntroOutroSamples(
         '-y',
         '-loglevel',
         'error',
+        ...FFMPEG_SINGLE_THREAD_ARGS,
         '-ss',
         '0',
         '-t',
@@ -299,6 +301,7 @@ export async function extractAudioIntroOutroSamples(
             '-y',
             '-loglevel',
             'error',
+            ...FFMPEG_SINGLE_THREAD_ARGS,
             '-sseof',
             `-${outroSec}`,
             '-i',
@@ -322,7 +325,10 @@ export async function extractAudioIntroOutroSamples(
             bytes: new Uint8Array(readFileSync(outroOut)),
           });
         }
-      } catch {
+      } catch (err) {
+        if (opts.signal?.aborted) {
+          throw err;
+        }
         // Non-fatal: some containers fail on -sseof; intro alone is still useful
       }
     }

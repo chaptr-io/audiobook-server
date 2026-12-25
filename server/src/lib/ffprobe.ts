@@ -8,6 +8,7 @@ import {
   parseLooseBoolean,
   parsePublishedDateString,
 } from './metadata-utils';
+import { FFMPEG_SINGLE_THREAD_ARGS, killSubprocessWithEscalation } from './spawn-utils';
 
 const MAX_COVER_DIMENSION = 2400;
 const IMAGE_FILE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
@@ -15,30 +16,6 @@ export const DEFAULT_FFPROBE_TIMEOUT_MS = 60_000;
 export const DEFAULT_COVER_FFMPEG_TIMEOUT_MS = 45_000;
 export const MAX_FFPROBE_STDOUT_BYTES = 16 * 1024 * 1024;
 export const MAX_FFPROBE_STDERR_BYTES = 256 * 1024;
-const KILL_ESCALATION_MS = 3_000;
-
-function killSubprocessWithEscalation(proc: ReturnType<typeof Bun.spawn>): () => void {
-  let escalatedTimer: ReturnType<typeof setTimeout> | null = null;
-  try {
-    proc.kill('SIGTERM');
-  } catch {
-    // ignore if already exited
-  }
-  escalatedTimer = setTimeout(() => {
-    try {
-      proc.kill('SIGKILL');
-    } catch {
-      // ignore if already exited
-    }
-  }, KILL_ESCALATION_MS);
-  escalatedTimer.unref?.();
-  return () => {
-    if (escalatedTimer) {
-      clearTimeout(escalatedTimer);
-      escalatedTimer = null;
-    }
-  };
-}
 
 async function readBoundedUtf8Stream(
   stream: ReadableStream<Uint8Array> | number | undefined,
@@ -743,6 +720,7 @@ export async function extractAndResizeCover(
       '-y',
       '-v',
       'error',
+      ...FFMPEG_SINGLE_THREAD_ARGS,
       '-i',
       ffmpegInputPath,
       '-map',
