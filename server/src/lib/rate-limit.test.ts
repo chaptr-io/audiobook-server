@@ -112,7 +112,9 @@ describe('account lockout & client IP', () => {
     tracker.recordFailure('user2', t0 + 2);
     tracker.recordFailure('user3', t0 + 3);
     tracker.recordFailure('user4', t0 + 4);
-    // user1 was evicted cleanly when cap=3 was hit
-    expect(tracker.check('user1', t0 + 5).locked).toBe(false);
+    // Actively locked user1 is protected from eviction by unlocked decoy usernames;
+    // instead the oldest unlocked entry (user2) is evicted to stay within maxKeys=3.
+    expect(tracker.check('user1', t0 + 5).locked).toBe(true);
+    expect(tracker.recordFailure('user2', t0 + 6).locked).toBe(false);
   });
 });

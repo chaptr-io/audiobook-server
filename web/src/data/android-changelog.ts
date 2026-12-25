@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.14',
+    date: '2026-12-25',
+    title: 'HTTPS Redirect Safety & Authenticated APK Updates',
+    changes: [
+      'Blocked cross-scheme HTTPS-to-HTTP credential downgrades and added persistent same-host HTTP-to-HTTPS upgrade handling across health checks and WebView reconnects',
+      'Switched in-app APK updates to OkHttp with Bearer auth, automatic 401 token refresh, private/user CA trust, and persisted pending-install recovery',
+      'Distinguished proxy/CSRF 403 responses from explicit account_disabled revocations so offline tokens and downloads stay intact on transient proxy errors',
+    ],
+  },
+  {
     version: '1.16.13',
     date: '2026-12-25',
     title: 'Offline sync, download resume & cookie cleanup fixes',

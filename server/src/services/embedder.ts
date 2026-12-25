@@ -1,4 +1,4 @@
-import { spawn as nodeSpawn } from 'node:child_process';
+import * as childProcess from 'node:child_process';
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -378,7 +378,7 @@ export async function runMutagenTag(
 
   const cmd = options?.command ?? ['python3', MUTAGEN_SCRIPT_PATH];
   const useProcessGroup = process.platform !== 'win32';
-  const child = nodeSpawn(cmd[0]!, cmd.slice(1), {
+  const child = childProcess.spawn(cmd[0]!, cmd.slice(1), {
     detached: useProcessGroup,
     stdio: ['pipe', 'pipe', 'pipe'],
   });

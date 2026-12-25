@@ -222,6 +222,30 @@ describe('Wave 1 production readiness regressions', () => {
         /newer than this server version/
       );
 
+      // Historical edited/extra migration row with created_at <= maxWhen must NOT false-positive
+      // as a downgraded schema, and legacy pre-de78d37 timestamps normalize cleanly.
+      conn.sqlite
+        .query('INSERT INTO "__drizzle_migrations" (hash, created_at) VALUES (?, ?)')
+        .run('historical-edited-hash', 1_699_999_000_000);
+      writeFileSync(
+        join(metaDir, '_journal.json'),
+        JSON.stringify({
+          version: '7',
+          dialect: 'sqlite',
+          entries: [
+            { idx: 0, version: '6', when: 1_700_000_000_000, tag: '0000_init', breakpoints: true },
+            {
+              idx: 1,
+              version: '6',
+              when: 1_700_000_010_000,
+              tag: '0001_add_col',
+              breakpoints: true,
+            },
+          ],
+        })
+      );
+      expect(() => runMigrations(conn.db, migDir, { backupsDir })).not.toThrow();
+
       // Restore 2-entry journal and inject a broken FK row + 3rd migration to verify diagnostic error
       conn.sqlite.exec('PRAGMA foreign_keys = OFF;');
       conn.sqlite.exec(

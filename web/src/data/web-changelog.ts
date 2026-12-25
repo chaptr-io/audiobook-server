@@ -7,6 +7,17 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.66.1',
+    date: '2026-12-25',
+    title: 'Production Readiness & Self-Hosting Hardening',
+    changes: [
+      'Hardened server runtime with graceful shutdown draining, pre-migration SQLite snapshots, downgrade guards, deep /health checks, log secret redaction, and single-threaded FFmpeg worker limits',
+      'Added CIDR/hop-aware TRUST_PROXY handling, stricter config validation, per-endpoint rate limits & ZIP/silence-detection concurrency caps, backup gzip-bomb guards, async recycle moves, and SSO restore lockout fallback',
+      'Improved PWA offline resilience with build-hashed Service Worker caches, anti-poisoning MIME checks, 5xx navigation fallback, SSE reconnect jitter & brief same-boot catch-up, and proxy 403 classification',
+      'Hardened Docker Compose defaults (disk-backed /tmp, pids_limit 1024, opt-in Whisper profile), CI supply-chain checks, and expanded self-hosting reverse-proxy & rollback docs',
+    ],
+  },
+  {
     version: '1.66.0',
     date: '2026-12-25',
     title: 'Migrate popovers, selects, and menus to Floating UI',

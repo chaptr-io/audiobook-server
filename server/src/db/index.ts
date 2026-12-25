@@ -77,6 +77,25 @@ function readJournalMigrations(migrationsFolder: string): JournalMigrationInfo |
  * Without this, Drizzle's `ORDER BY created_at DESC LIMIT 1` would silently skip newer migrations
  * stamped with `Date.now()`.
  */
+// Historical timestamps for migrations 0087..0098 that were lowered in commit de78d37
+// (before 0099_data_integrity_hardening at 1798221000000). Mapping these by exact
+// legacy timestamp ensures databases upgraded from older releases (including any
+// pre-release variant whose SQL hash differed) normalize cleanly and still apply 0099.
+const LEGACY_REWRITTEN_WHEN_MAP = new Map<number, number>([
+  [1798263200000, 1798176860000], // 0087_book_cover_palette
+  [1798349600000, 1798176920000], // 0088_drop_app_icon
+  [1798436000000, 1798176980000], // 0089_tracked_series
+  [1798522400000, 1798177040000], // 0090_tracked_books
+  [1798608800000, 1798177100000], // 0091_search_links_layout
+  [1798695200000, 1798177160000], // 0092_phase2_perf_indexes_and_author_hash
+  [1798781600000, 1798177220000], // 0093_book_sync_aspect_timestamps
+  [1798868000000, 1798177280000], // 0094_auto_play_next_in_series
+  [1798954400000, 1798177340000], // 0095_user_book_ratings
+  [1799040800000, 1798177400000], // 0096_hardcover_review_sync
+  [1799127200000, 1798177460000], // 0097_session_audience
+  [1799213600000, 1798177520000], // 0098_book_audio_transcript
+]);
+
 function normalizeAppliedMigrationTimestamps(
   sqlite: Database,
   journalInfo: JournalMigrationInfo | null
@@ -92,13 +111,20 @@ function normalizeAppliedMigrationTimestamps(
     .query('SELECT rowid, hash, created_at FROM "__drizzle_migrations"')
     .all() as Array<{ rowid: number; hash: string; created_at: number | string }>;
 
+  const journalWhenSet = new Set(journalInfo.entries.map((entry) => entry.when));
   const updateStmt = sqlite.query(
     'UPDATE "__drizzle_migrations" SET created_at = ? WHERE rowid = ?'
   );
   for (const row of rows) {
+    const rowWhen = Number(row.created_at);
     const expectedWhen = journalInfo.whenByHash.get(row.hash);
-    if (expectedWhen !== undefined && Number(row.created_at) > expectedWhen) {
+    if (expectedWhen !== undefined && rowWhen > expectedWhen) {
       updateStmt.run(expectedWhen, row.rowid);
+      continue;
+    }
+    const legacyTarget = LEGACY_REWRITTEN_WHEN_MAP.get(rowWhen);
+    if (legacyTarget !== undefined && journalWhenSet.has(legacyTarget)) {
+      updateStmt.run(legacyTarget, row.rowid);
     }
   }
 }
@@ -125,15 +151,10 @@ function assertNotDowngradedSchema(
   const futureUnknown = appliedRows.filter(
     (row) => !journalInfo.knownHashes.has(row.hash) && Number(row.created_at) > journalInfo.maxWhen
   );
-  const unknownCount = appliedRows.filter((row) => !journalInfo.knownHashes.has(row.hash)).length;
 
-  if (
-    futureUnknown.length > 0 ||
-    (unknownCount > 0 && appliedRows.length > journalInfo.entries.length)
-  ) {
-    const count = futureUnknown.length > 0 ? futureUnknown.length : unknownCount;
+  if (futureUnknown.length > 0) {
     throw new Error(
-      `Database schema is newer than this server version (${count} unknown/future migration(s) already applied). Upgrade to a newer server image or restore a matching pre-upgrade backup.`
+      `Database schema is newer than this server version (${futureUnknown.length} unknown/future migration(s) already applied). Upgrade to a newer server image or restore a matching pre-upgrade backup.`
     );
   }
 }

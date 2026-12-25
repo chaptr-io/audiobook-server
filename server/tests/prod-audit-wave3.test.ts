@@ -54,11 +54,13 @@ describe('Wave 3 production readiness regressions', () => {
 
   test('validateBackupArchiveEntries aborts gzip decompression bombs immediately via byte-capped gunzip stream', async () => {
     const dir = makeTempDir();
-    // Create a tiny compressed gzip bomb: 2 MiB of zeros compresses to ~2 KiB,
-    // then validate with a 64 KiB cap (maxUncompressedBytes + overhead overridden by creating > 130 MiB or testing runTarWithGunzipLimit directly)
-    const zeroPayload = Buffer.alloc(4 * 1024 * 1024, 0);
+    // Create a real tar.gz containing a 2 MiB highly compressible entry so tar stays open
+    // reading the member while runTarWithGunzipLimit's 64 KiB gunzip cap aborts it immediately.
+    const payloadDir = join(dir, 'payload');
+    mkdirSync(payloadDir, { recursive: true });
+    writeFileSync(join(payloadDir, 'big.bin'), Buffer.alloc(2 * 1024 * 1024, 0x41));
     const gzPath = join(dir, 'bomb.tar.gz');
-    writeFileSync(gzPath, gzipSync(zeroPayload));
+    await runTar(['-czf', gzPath, '-C', payloadDir, 'big.bin']);
 
     const { runTarWithGunzipLimit } = await import('../src/services/backup/tar');
     await expect(

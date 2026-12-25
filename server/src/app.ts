@@ -113,15 +113,15 @@ export function createApp(deps: AppDependencies) {
       return;
     }
 
-    // Hono's c.json() omits Content-Length; inspect up to the first 1 KiB without buffering
-    // multi-MB responses (e.g. /api/user-data/export or large catalog queries) into RAM.
+    // Hono's c.json() omits Content-Length; buffer at most 64 KiB so small payloads get
+    // sync gzip with exact Content-Length while multi-MB payloads stream without heap spikes.
     if (!Number.isFinite(contentLength) && contentType.includes('application/json')) {
       const reader = res.body.getReader();
       const prefixChunks: Uint8Array[] = [];
       let prefixBytes = 0;
       let streamDone = false;
 
-      while (prefixBytes < 1024) {
+      while (prefixBytes <= 64 * 1024) {
         const { done, value } = await reader.read();
         if (done) {
           streamDone = true;

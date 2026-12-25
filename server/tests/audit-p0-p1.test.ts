@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto';
 import type { Context } from 'hono';
 import { ssoProviders } from '../src/db/schema';
 import { setAllowRegistration, setDisableLocalLogin } from '../src/lib/app-settings';
+import { encryptSecret } from '../src/lib/crypto';
 import { signAccessToken } from '../src/lib/jwt';
 import { getClientIp } from '../src/lib/rate-limit';
 import { getRequestOrigin } from '../src/lib/request-security';
+import { SSO_CLIENT_SECRET_PURPOSE } from '../src/routes/sso';
 import { validateInboxPath } from '../src/services/inbox/scan';
 import { resolveRemoteSyncTarget } from '../src/services/user-remote-sync';
 import {
@@ -123,7 +125,11 @@ describe('Audit P0/P1 security regressions', () => {
         preset: 'generic',
         issuerUrl: 'https://idp.example.com',
         clientId: 'client-id',
-        clientSecretEncrypted: 'encrypted-secret',
+        clientSecretEncrypted: encryptSecret(
+          'test-client-secret',
+          ctx.deps.config.JWT_SECRET,
+          SSO_CLIENT_SECRET_PURPOSE
+        ),
         scopes: 'openid email profile',
         enabled: true,
         autoRegister: false,

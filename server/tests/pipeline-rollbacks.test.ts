@@ -978,29 +978,43 @@ describe('Pipeline Rollbacks & Critical Branches', () => {
         }),
       });
 
-      const realSpawn = Bun.spawn;
+      const childProcess = await import('node:child_process');
+      const realBunSpawn = Bun.spawn;
+      const realNodeSpawn = childProcess.spawn;
       let mutagenCalls = 0;
       let sawFfmpegRemux = false;
-      const spawnSpy = spyOn(Bun, 'spawn').mockImplementation(((cmd: unknown, opts?: unknown) => {
+      const bunSpawnSpy = spyOn(Bun, 'spawn').mockImplementation(((
+        cmd: unknown,
+        opts?: unknown
+      ) => {
         const argv = Array.isArray(cmd) ? (cmd as string[]) : [];
         if (argv[0] === 'ffmpeg' && argv.includes('-movflags') && argv.includes('+faststart')) {
           sawFfmpegRemux = true;
         }
-        if (argv[0] === 'python3' && argv.some((a) => a.includes('mutagen_tag.py'))) {
-          mutagenCalls++;
-          if (mutagenCalls === 1) {
-            // Simulate silent MP4 failure: exits 0 claiming "updated" without touching file bytes
-            return realSpawn(
-              ['python3', '-c', 'import sys; sys.stdin.read(); print(\'{"status":"updated"}\')'],
-              opts as Parameters<typeof Bun.spawn>[1]
-            );
-          }
-        }
-        return realSpawn(
+        return realBunSpawn(
           cmd as Parameters<typeof Bun.spawn>[0],
           opts as Parameters<typeof Bun.spawn>[1]
         );
       }) as typeof Bun.spawn);
+      const nodeSpawnSpy = spyOn(childProcess, 'spawn').mockImplementation(((
+        command: string,
+        args?: readonly string[],
+        opts?: unknown
+      ) => {
+        const argv = Array.isArray(args) ? args : [];
+        if (command === 'python3' && argv.some((a) => a.includes('mutagen_tag.py'))) {
+          mutagenCalls++;
+          if (mutagenCalls === 1) {
+            // Simulate silent MP4 failure: exits 0 claiming "updated" without touching file bytes
+            return realNodeSpawn(
+              'python3',
+              ['-c', 'import sys; sys.stdin.read(); print(\'{"status":"updated"}\')'],
+              opts as Parameters<typeof childProcess.spawn>[2]
+            );
+          }
+        }
+        return realNodeSpawn(command, argv, opts as Parameters<typeof childProcess.spawn>[2]);
+      }) as typeof childProcess.spawn);
 
       try {
         const started = ctx.deps.embedder.startEmbed(book.id, { embedCover: false });
@@ -1008,7 +1022,8 @@ describe('Pipeline Rollbacks & Critical Branches', () => {
         const finished = await ctx.deps.embedder.waitForJob(book.id);
         expect(finished?.status).toBe('completed');
       } finally {
-        spawnSpy.mockRestore();
+        bunSpawnSpy.mockRestore();
+        nodeSpawnSpy.mockRestore();
       }
 
       // First mutagen silently failed -> FFmpeg remux ran -> second real mutagen succeeded!
