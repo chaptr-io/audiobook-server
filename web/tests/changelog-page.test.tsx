@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
-import { PaginationBar } from '../src/components/ui/PaginationBar';
 import { ANDROID_CHANGELOG } from '../src/data/android-changelog';
 import { WEB_APP_VERSION, WEB_CHANGELOG } from '../src/data/web-changelog';
 import { CHANGELOG_PAGE_SIZE, ChangelogPage } from '../src/pages/ChangelogPage';
@@ -88,7 +87,7 @@ function createChangelogApiFetchMock() {
   return { fetchMock, requestedUrls };
 }
 
-describe('ChangelogPage API pagination', () => {
+describe('ChangelogPage virtualized infinite scroll', () => {
   let dom: DomTestEnvironment;
   const originalFetch = globalThis.fetch;
 
@@ -96,23 +95,18 @@ describe('ChangelogPage API pagination', () => {
     dom = setupDomEnvironment();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     dom.cleanup();
     globalThis.fetch = originalFetch;
   });
 
-  it('fetches only the active page from /api/changelog and supports Next, Last, and First navigation', async () => {
+  it('fetches page 1 from /api/changelog and virtualizes release cards without PaginationBar', async () => {
     const { fetchMock, requestedUrls } = createChangelogApiFetchMock();
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const scrollToMock = mock(() => {});
-    window.scrollTo = scrollToMock as unknown as typeof window.scrollTo;
-
-    const totalWeb = WEB_CHANGELOG.length;
-    const totalWebPages = Math.ceil(totalWeb / CHANGELOG_PAGE_SIZE);
-
-    const { container, getByRole, getByTestId, getByText } = render(
+    const { container, queryByRole } = render(
       <MemoryRouter initialEntries={['/changelog?tab=web']}>
         <ChangelogPage webVersion={WEB_APP_VERSION} installedVersion={null} androidApk={null} />
         <LocationProbe />
@@ -120,68 +114,33 @@ describe('ChangelogPage API pagination', () => {
     );
 
     await waitFor(() => {
-      expect(getRenderedVersions(container)).toHaveLength(CHANGELOG_PAGE_SIZE);
+      expect(getRenderedVersions(container).length).toBeGreaterThan(0);
     });
 
     expect(requestedUrls).toEqual([
       `/api/changelog?platform=web&page=1&limit=${CHANGELOG_PAGE_SIZE}`,
     ]);
     expect(getRenderedVersions(container)[0]).toBe(`v${WEB_CHANGELOG[0]!.version}`);
-    expect(getByText(`Showing 1–${CHANGELOG_PAGE_SIZE} of ${totalWeb} releases`)).toBeTruthy();
-    expect(getByText(`Page 1 of ${totalWebPages}`)).toBeTruthy();
-
-    // Navigate to page 2
-    fireEvent.click(getByRole('button', { name: 'Next page' }));
-    await waitFor(() => {
-      expect(getRenderedVersions(container)[0]).toBe(
-        `v${WEB_CHANGELOG[CHANGELOG_PAGE_SIZE]!.version}`
-      );
-    });
-    expect(getByTestId('location-search').textContent).toBe('?tab=web&page=2');
-    expect(requestedUrls.at(-1)).toBe(
-      `/api/changelog?platform=web&page=2&limit=${CHANGELOG_PAGE_SIZE}`
-    );
-    expect(scrollToMock).toHaveBeenCalledTimes(1);
-
-    // Navigate to last page
-    fireEvent.click(getByRole('button', { name: 'Last page' }));
-    await waitFor(() => {
-      expect(getRenderedVersions(container)).toContain(`v${WEB_CHANGELOG[totalWeb - 1]!.version}`);
-    });
-    expect(getByTestId('location-search').textContent).toBe(`?tab=web&page=${totalWebPages}`);
-    expect(requestedUrls.at(-1)).toBe(
-      `/api/changelog?platform=web&page=${totalWebPages}&limit=${CHANGELOG_PAGE_SIZE}`
-    );
-
-    // Navigate back to first page
-    fireEvent.click(getByRole('button', { name: 'First page' }));
-    await waitFor(() => {
-      expect(getRenderedVersions(container)[0]).toBe(`v${WEB_CHANGELOG[0]!.version}`);
-    });
-    expect(getByTestId('location-search').textContent).toBe('?tab=web');
+    expect(getRenderedVersions(container).length).toBeLessThan(CHANGELOG_PAGE_SIZE);
+    expect(queryByRole('button', { name: 'Next page' })).toBeNull();
   });
 
-  it('fetches Android page 1 and resets URL page param when switching tabs', async () => {
+  it('fetches Android page 1 when switching tabs and shows a retry UI on failure', async () => {
     const { fetchMock, requestedUrls } = createChangelogApiFetchMock();
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const totalAndroid = ANDROID_CHANGELOG.length;
-    const totalAndroidPages = Math.ceil(totalAndroid / CHANGELOG_PAGE_SIZE);
-
-    const { container, getByRole, getByTestId, getByText } = render(
-      <MemoryRouter initialEntries={['/changelog?tab=web&page=3']}>
+    const { container, getByRole, getByTestId, unmount } = render(
+      <MemoryRouter initialEntries={['/changelog?tab=web']}>
         <ChangelogPage webVersion={WEB_APP_VERSION} installedVersion={null} androidApk={null} />
         <LocationProbe />
       </MemoryRouter>
     );
 
     await waitFor(() => {
-      expect(getRenderedVersions(container)[0]).toBe(
-        `v${WEB_CHANGELOG[CHANGELOG_PAGE_SIZE * 2]!.version}`
-      );
+      expect(getRenderedVersions(container)[0]).toBe(`v${WEB_CHANGELOG[0]!.version}`);
     });
 
-    // Switch to Android tab -> resets to page 1 and fetches Android page 1
+    // Switch to Android tab -> fetches Android page 1
     fireEvent.click(getByRole('tab', { name: /Android/i }));
     await waitFor(() => {
       expect(getRenderedVersions(container)[0]).toBe(`v${ANDROID_CHANGELOG[0]!.version}`);
@@ -190,48 +149,6 @@ describe('ChangelogPage API pagination', () => {
     expect(getByTestId('location-search').textContent).toBe('?tab=android');
     expect(requestedUrls.at(-1)).toBe(
       `/api/changelog?platform=android&page=1&limit=${CHANGELOG_PAGE_SIZE}`
-    );
-    expect(getByText(`Showing 1–${CHANGELOG_PAGE_SIZE} of ${totalAndroid} releases`)).toBeTruthy();
-    expect(getByText(`Page 1 of ${totalAndroidPages}`)).toBeTruthy();
-
-    // Navigate to Android page 2 and back via Prev
-    fireEvent.click(getByRole('button', { name: 'Next page' }));
-    await waitFor(() => {
-      expect(getRenderedVersions(container)[0]).toBe(
-        `v${ANDROID_CHANGELOG[CHANGELOG_PAGE_SIZE]!.version}`
-      );
-    });
-    expect(getByTestId('location-search').textContent).toBe('?tab=android&page=2');
-
-    fireEvent.click(getByRole('button', { name: 'Previous page' }));
-    await waitFor(() => {
-      expect(getRenderedVersions(container)[0]).toBe(`v${ANDROID_CHANGELOG[0]!.version}`);
-    });
-    expect(getByTestId('location-search').textContent).toBe('?tab=android');
-  });
-
-  it('syncs the URL when the server clamps an out-of-range page and shows a retry UI on failure', async () => {
-    const { fetchMock } = createChangelogApiFetchMock();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    const totalAndroid = ANDROID_CHANGELOG.length;
-    const totalAndroidPages = Math.ceil(totalAndroid / CHANGELOG_PAGE_SIZE);
-
-    const { container, getByTestId, getByText, unmount } = render(
-      <MemoryRouter initialEntries={['/changelog?tab=android&page=999']}>
-        <ChangelogPage webVersion={WEB_APP_VERSION} installedVersion={null} androidApk={null} />
-        <LocationProbe />
-      </MemoryRouter>
-    );
-
-    await waitFor(() => {
-      expect(getByText(`Page ${totalAndroidPages} of ${totalAndroidPages}`)).toBeTruthy();
-      expect(getByTestId('location-search').textContent).toBe(
-        `?tab=android&page=${totalAndroidPages}`
-      );
-    });
-    expect(getRenderedVersions(container)).toContain(
-      `v${ANDROID_CHANGELOG[totalAndroid - 1]!.version}`
     );
     unmount();
 
@@ -288,7 +205,8 @@ describe('ChangelogPage API pagination', () => {
     );
 
     await waitFor(() => {
-      expect(getRenderedVersions(container)).toHaveLength(CHANGELOG_PAGE_SIZE);
+      expect(getRenderedVersions(container).length).toBeGreaterThan(0);
+      expect(getRenderedVersions(container)[0]).toBe(`v${WEB_CHANGELOG[0]!.version}`);
     });
 
     // Search Web tab by version number
@@ -341,7 +259,7 @@ describe('ChangelogPage API pagination', () => {
 
     fireEvent.click(getByRole('button', { name: 'Clear search' }));
     await waitFor(() => {
-      expect(getRenderedVersions(container)).toHaveLength(CHANGELOG_PAGE_SIZE);
+      expect(getRenderedVersions(container)[0]).toBe(`v${WEB_CHANGELOG[0]!.version}`);
     });
     expect(getByTestId('location-search').textContent).toBe('?tab=web');
   });
@@ -446,7 +364,7 @@ describe('ChangelogPage API pagination', () => {
     );
 
     await waitFor(() => {
-      expect(getRenderedVersions(container)).toHaveLength(CHANGELOG_PAGE_SIZE);
+      expect(getRenderedVersions(container)[0]).toBe(`v${WEB_CHANGELOG[0]!.version}`);
     });
 
     const searchInput = getByLabelText('Search Web changelog') as HTMLInputElement;
@@ -465,20 +383,7 @@ describe('ChangelogPage API pagination', () => {
 
     await waitFor(() => {
       expect((getByLabelText('Search Web changelog') as HTMLInputElement).value).toBe('');
-      expect(getRenderedVersions(container)).toHaveLength(CHANGELOG_PAGE_SIZE);
+      expect(getRenderedVersions(container)[0]).toBe(`v${WEB_CHANGELOG[0]!.version}`);
     });
-  });
-
-  it('hides PaginationBar when there is only a single page', () => {
-    const { container } = render(
-      <PaginationBar
-        currentPage={1}
-        totalPages={1}
-        totalItems={5}
-        pageSize={20}
-        onPageChange={() => {}}
-      />
-    );
-    expect(container.firstChild).toBeNull();
   });
 });

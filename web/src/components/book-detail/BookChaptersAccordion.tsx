@@ -1,8 +1,11 @@
 import { ChevronDown, ChevronUp, ListOrdered, Loader2, Pencil } from 'lucide-react';
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useRef } from 'react';
 import { usePlayerState, usePlayerTime } from '../../context/PlayerContext';
 import { formatClock } from '../../lib/format';
+import { useWindowVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BookDetail } from '../../types/api';
+
+const CHAPTER_ROW_HEIGHT = 33;
 
 function getChapterDisplayDuration(
   chapters: BookDetail['chapters'],
@@ -22,7 +25,7 @@ function getChapterDisplayDuration(
   return localDur;
 }
 
-const ActiveBookChaptersRowsList = memo(function ActiveBookChaptersRowsList({
+const ChaptersRowsList = memo(function ChaptersRowsList({
   chapters,
   chapterBookStartById,
   totalDurationSec,
@@ -35,9 +38,26 @@ const ActiveBookChaptersRowsList = memo(function ActiveBookChaptersRowsList({
   activeChapterId: string | null;
   onSelectChapter: (ch: BookDetail['chapters'][number]) => void;
 }) {
+  const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
+  const { startIndex, endIndex, topPadding, bottomPadding } = useWindowVirtualizer({
+    count: chapters.length,
+    rowHeight: CHAPTER_ROW_HEIGHT,
+    containerRef: tbodyRef,
+    overscan: 12,
+    rowGapPx: 0,
+  });
+
+  const visibleChapters = endIndex >= startIndex ? chapters.slice(startIndex, endIndex + 1) : [];
+
   return (
-    <tbody>
-      {chapters.map((ch, idx) => {
+    <tbody ref={tbodyRef}>
+      {topPadding > 0 && (
+        <tr aria-hidden="true">
+          <td colSpan={4} style={{ height: topPadding, padding: 0, border: 0 }} />
+        </tr>
+      )}
+      {visibleChapters.map((ch, offset) => {
+        const idx = startIndex + offset;
         const isActive = activeChapterId === ch.id;
         const duration = getChapterDisplayDuration(
           chapters,
@@ -52,7 +72,9 @@ const ActiveBookChaptersRowsList = memo(function ActiveBookChaptersRowsList({
             className={`cursor-pointer border-b border-stone-800/40 transition last:border-b-0 ${
               isActive
                 ? 'bg-amber-500/15 text-amber-200 hover:bg-amber-500/20'
-                : 'text-stone-200 odd:bg-stone-950/30 even:bg-stone-900/30 hover:bg-stone-800/60'
+                : idx % 2 === 0
+                  ? 'bg-stone-950/30 text-stone-200 hover:bg-stone-800/60'
+                  : 'bg-stone-900/30 text-stone-200 hover:bg-stone-800/60'
             }`}
           >
             <td className="px-4 py-2 font-mono text-stone-400">{ch.chapterIndex}</td>
@@ -66,6 +88,11 @@ const ActiveBookChaptersRowsList = memo(function ActiveBookChaptersRowsList({
           </tr>
         );
       })}
+      {bottomPadding > 0 && (
+        <tr aria-hidden="true">
+          <td colSpan={4} style={{ height: bottomPadding, padding: 0, border: 0 }} />
+        </tr>
+      )}
     </tbody>
   );
 });
@@ -89,7 +116,7 @@ function ActiveBookChaptersRows({
   );
 
   return (
-    <ActiveBookChaptersRowsList
+    <ChaptersRowsList
       chapters={chapters}
       chapterBookStartById={chapterBookStartById}
       totalDurationSec={totalDurationSec}
@@ -203,32 +230,13 @@ export function BookChaptersAccordion({
                     totalDurationSec={detail.durationSec ?? 0}
                   />
                 ) : (
-                  <tbody>
-                    {detail.chapters.map((ch, idx) => {
-                      const duration = getChapterDisplayDuration(
-                        detail.chapters,
-                        idx,
-                        chapterBookStartById,
-                        detail.durationSec ?? 0
-                      );
-                      return (
-                        <tr
-                          key={ch.id}
-                          onClick={() => onPlayChapter(detail.id, ch.trackId, ch.startSec)}
-                          className="cursor-pointer border-b border-stone-800/40 text-stone-200 transition odd:bg-stone-950/30 even:bg-stone-900/30 hover:bg-stone-800/60 last:border-b-0"
-                        >
-                          <td className="px-4 py-2 font-mono text-stone-400">{ch.chapterIndex}</td>
-                          <td className="max-w-md truncate px-4 py-2 font-medium">{ch.title}</td>
-                          <td className="px-4 py-2 text-center font-mono text-stone-300">
-                            {formatClock(chapterBookStartById.get(ch.id) ?? ch.startSec)}
-                          </td>
-                          <td className="px-4 py-2 text-center font-mono text-stone-400">
-                            {duration > 0 ? formatClock(duration) : '—'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
+                  <ChaptersRowsList
+                    chapters={detail.chapters}
+                    chapterBookStartById={chapterBookStartById}
+                    totalDurationSec={detail.durationSec ?? 0}
+                    activeChapterId={null}
+                    onSelectChapter={(ch) => onPlayChapter(detail.id, ch.trackId, ch.startSec)}
+                  />
                 )}
               </table>
             </div>

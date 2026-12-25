@@ -20,6 +20,7 @@ import type { SortDirection } from '../lib/sort';
 import {
   computeGridColumnCount,
   useContainerWidth,
+  useVariableWindowVirtualizer,
   useWindowVirtualizer,
 } from '../lib/useWindowVirtualizer';
 import type { BatchJob, BookWithMissingTracks, MissingBookSummary } from '../types/api';
@@ -192,6 +193,15 @@ export function IssuesPage({
     overscan: 4,
   });
 
+  const missingTracksContainerRef = useRef<HTMLDivElement | null>(null);
+  const missingTracksVirtual = useVariableWindowVirtualizer({
+    count: booksWithMissingTracks.length,
+    estimateSize: (index) => 76 + (booksWithMissingTracks[index]?.missingTracks.length ?? 1) * 18,
+    containerRef: missingTracksContainerRef,
+    overscan: 6,
+    getItemKey: (index) => booksWithMissingTracks[index]?.bookId ?? index,
+  });
+
   const hasAnyMissing = books.length > 0 || orphanedTracksCount > 0;
 
   const handleConfirmPurge = async () => {
@@ -316,11 +326,31 @@ export function IssuesPage({
           <h2 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
             Active Books with Missing Tracks ({booksWithMissingTracks.length})
           </h2>
-          <div className="divide-y divide-stone-800/80 overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/40">
-            {booksWithMissingTracks.map((item) => {
+          <div
+            ref={missingTracksContainerRef}
+            className="relative overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/40"
+            style={{ height: missingTracksVirtual.totalSize }}
+          >
+            {missingTracksVirtual.virtualItems.map((virtualRow) => {
+              const item = booksWithMissingTracks[virtualRow.index];
+              if (!item) return null;
               const bookHref = `/books/${item.bookId}`;
               return (
-                <div key={item.bookId} className="flex items-start gap-3 px-4 py-3">
+                <div
+                  key={virtualRow.key}
+                  ref={missingTracksVirtual.measureElement}
+                  data-index={virtualRow.index}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start - missingTracksVirtual.scrollMargin}px)`,
+                  }}
+                  className={`flex items-start gap-3 px-4 py-3 ${
+                    virtualRow.index > 0 ? 'border-t border-stone-800/80' : ''
+                  }`}
+                >
                   <Link
                     to={bookHref}
                     className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900"

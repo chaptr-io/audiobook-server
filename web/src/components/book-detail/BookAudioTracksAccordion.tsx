@@ -10,10 +10,13 @@ import {
   MoreVertical,
   Play,
 } from 'lucide-react';
-import type { CSSProperties, RefObject } from 'react';
+import { type CSSProperties, type RefObject, useRef } from 'react';
 import { formatBytes, formatClock } from '../../lib/format';
 import type { AudioTracksTreeRow } from '../../lib/library-files-tree';
+import { useWindowVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BookDetail } from '../../types/api';
+
+const AUDIO_TRACK_ROW_HEIGHT = 44;
 
 export interface BookAudioTracksAccordionProps {
   detail: BookDetail | null;
@@ -48,6 +51,17 @@ export function BookAudioTracksAccordion({
   onToggleTrackDir,
   onPlayTrackFromStart,
 }: BookAudioTracksAccordionProps) {
+  const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
+  const { startIndex, endIndex, topPadding, bottomPadding } = useWindowVirtualizer({
+    count: open && detail ? audioTrackRows.length : 0,
+    rowHeight: AUDIO_TRACK_ROW_HEIGHT,
+    containerRef: tbodyRef,
+    overscan: 12,
+    rowGapPx: 0,
+    resetKey: detail?.id ?? '',
+  });
+  const visibleRows = endIndex >= startIndex ? audioTrackRows.slice(startIndex, endIndex + 1) : [];
+
   return (
     <div className="rounded-xl border border-stone-800/90 bg-stone-900/70">
       <button
@@ -97,8 +111,15 @@ export function BookAudioTracksAccordion({
                   <th className="w-10 px-2 py-2.5 text-right sm:px-3" />
                 </tr>
               </thead>
-              <tbody>
-                {audioTrackRows.map((row) => {
+              <tbody ref={tbodyRef}>
+                {topPadding > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={4} style={{ height: topPadding, padding: 0, border: 0 }} />
+                  </tr>
+                )}
+                {visibleRows.map((row, offset) => {
+                  const rowIndex = startIndex + offset;
+                  const stripeClass = rowIndex % 2 === 0 ? 'bg-stone-950/30' : 'bg-stone-900/30';
                   const pathPaddingLeft = 12 + Math.min(row.depth, 6) * 12;
 
                   if (row.kind === 'dir' || row.kind === 'book-dir') {
@@ -107,7 +128,7 @@ export function BookAudioTracksAccordion({
                       <tr
                         key={row.key}
                         onClick={() => onToggleTrackDir(row.relativePath)}
-                        className="group cursor-pointer border-b border-stone-800/40 text-stone-200 transition odd:bg-stone-950/30 even:bg-stone-900/30 hover:bg-stone-800/50 last:border-b-0"
+                        className={`group cursor-pointer border-b border-stone-800/40 text-stone-200 transition ${stripeClass} hover:bg-stone-800/50 last:border-b-0`}
                       >
                         <td
                           className="[overflow-wrap:anywhere] py-2 pr-2 font-medium sm:pr-4"
@@ -176,7 +197,7 @@ export function BookAudioTracksAccordion({
                       className={`border-b border-stone-800/40 transition last:border-b-0 ${
                         isActive
                           ? 'bg-amber-500/15 text-amber-200'
-                          : 'text-stone-200 odd:bg-stone-950/30 even:bg-stone-900/30 hover:bg-stone-800/50'
+                          : `text-stone-200 ${stripeClass} hover:bg-stone-800/50`
                       }`}
                     >
                       <td
@@ -249,6 +270,11 @@ export function BookAudioTracksAccordion({
                     </tr>
                   );
                 })}
+                {bottomPadding > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={4} style={{ height: bottomPadding, padding: 0, border: 0 }} />
+                  </tr>
+                )}
               </tbody>
             </table>
           )}

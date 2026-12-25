@@ -1,6 +1,7 @@
 import { AlertCircle, Loader2, PlusCircle, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { formatHistoryChangeDisplay, getHistoryFieldLabel } from '../../lib/book-history-format';
+import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BatchJobItemDetail, ScanBookAction, ScanChangedBook } from '../../types/api';
 import { ExpandableTaskItemRow } from './toasts/ExpandableTaskItemRow';
 
@@ -40,6 +41,7 @@ export function ScanChangedBooksList({
   variant = 'toast',
 }: ScanChangedBooksListProps) {
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const toggleItem = (key: string) => {
     setExpandedKeys((prev) => {
       const next = new Set(prev);
@@ -69,6 +71,21 @@ export function ScanChangedBooksList({
   const scrollClass = isPanel
     ? 'thin-scrollbar max-h-80 overflow-y-auto px-3.5 pt-2.5 pb-4'
     : 'thin-scrollbar max-h-56 overflow-y-auto px-3.5 pt-2.5 pb-5';
+
+  const { virtualItems, totalSize, measureElement } = useScrollVirtualizer({
+    count: filteredItems.length,
+    estimateSize: (index) => {
+      const entry = filteredItems[index];
+      if (!entry) return isPanel ? 56 : 44;
+      if (expandedKeys.has(entry.rowKey)) return 140;
+      return isPanel ? 56 : 44;
+    },
+    scrollElementRef: scrollContainerRef,
+    overscan: 6,
+    gap: isPanel ? 8 : 4,
+    getItemKey: (index) => filteredItems[index]?.rowKey ?? index,
+    fallbackViewportHeight: isPanel ? 320 : 224,
+  });
 
   const showLoadingState = isPanel ? isLoading : isLoading && filteredItems.length === 0;
   const showInlineErrorState = isPanel
@@ -132,7 +149,7 @@ export function ScanChangedBooksList({
         </div>
       )}
 
-      <div className={scrollClass}>
+      <div ref={scrollContainerRef} className={scrollClass}>
         {showLoadingState ? (
           <div
             className={
@@ -161,8 +178,11 @@ export function ScanChangedBooksList({
             {items.length === 0 ? emptyWhenNoItemsText : 'No books in this category.'}
           </p>
         ) : (
-          <ul className={`${isPanel ? 'space-y-2 text-xs' : 'space-y-1'}`}>
-            {filteredItems.map(({ item, rowKey }) => {
+          <ul className={`relative ${isPanel ? 'text-xs' : ''}`} style={{ height: totalSize }}>
+            {virtualItems.map((virtualRow) => {
+              const entry = filteredItems[virtualRow.index];
+              if (!entry) return null;
+              const { item, rowKey } = entry;
               const badgeClass =
                 item.action === 'updated'
                   ? 'bg-amber-500/15 text-amber-400'
@@ -196,7 +216,16 @@ export function ScanChangedBooksList({
 
               return (
                 <ExpandableTaskItemRow
-                  key={rowKey}
+                  key={virtualRow.key}
+                  rowMeasureRef={measureElement}
+                  dataIndex={virtualRow.index}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
                   icon={
                     item.action === 'updated' ? (
                       <RefreshCw className={isPanel ? 'h-3.5 w-3.5' : 'h-3 w-3'} />

@@ -1,12 +1,13 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { formatChapterDuration, type TimelineChapter } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
+import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import { Modal } from '../ui/Modal';
 import { PLAYER_MODAL_PANEL_CLASS, type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
 
-const VIRTUALIZE_THRESHOLD = 80;
-const VIRTUAL_ROW_HEIGHT = 48;
-const VIRTUAL_OVERSCAN = 10;
+const CHAPTER_ESTIMATED_HEIGHT = 56;
+const CHAPTER_ROW_GAP = 4;
+const CHAPTER_OVERSCAN = 10;
 
 interface ChaptersModalProps {
   bookTitle: string;
@@ -30,85 +31,27 @@ export const ChaptersModal = memo(function ChaptersModal({
   onSwitchTab,
   onClose,
 }: ChaptersModalProps) {
-  const activeRowRef = useRef<HTMLButtonElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const scrollRafRef = useRef<number | null>(null);
-  const shouldVirtualize = chapters.length > VIRTUALIZE_THRESHOLD;
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(500);
+
+  const { virtualItems, totalSize, measureElement, scrollToIndex } = useScrollVirtualizer({
+    count: chapters.length,
+    estimateSize: () => CHAPTER_ESTIMATED_HEIGHT,
+    scrollElementRef: scrollContainerRef,
+    overscan: CHAPTER_OVERSCAN,
+    gap: CHAPTER_ROW_GAP,
+    getItemKey: (index) => chapters[index]?.id ?? index,
+    fallbackViewportHeight: 560,
+  });
 
   useEffect(() => {
-    return () => {
-      if (scrollRafRef.current !== null) {
-        window.cancelAnimationFrame(scrollRafRef.current);
-      }
-    };
-  }, []);
-
-  const handleVirtualScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    const nextScrollTop = e.currentTarget.scrollTop;
-    if (scrollRafRef.current !== null) return;
-    scrollRafRef.current = window.requestAnimationFrame(() => {
-      scrollRafRef.current = null;
-      setScrollTop(nextScrollTop);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!shouldVirtualize) return;
-    const container = scrollContainerRef.current;
-    if (!container) return;
-    const updateHeight = () => {
-      if (container.clientHeight > 0) {
-        setViewportHeight(container.clientHeight);
-      }
-    };
-    updateHeight();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(updateHeight);
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [shouldVirtualize]);
-
-  useEffect(() => {
-    if (shouldVirtualize) {
-      const container = scrollContainerRef.current;
-      if (!container || !activeChapterId) return;
-      const activeIdx = chapters.findIndex((ch) => ch.id === activeChapterId);
-      if (activeIdx === -1) return;
-      const raf = window.requestAnimationFrame(() => {
-        const containerHeight = container.clientHeight || viewportHeight;
-        const targetTop = Math.max(
-          0,
-          activeIdx * VIRTUAL_ROW_HEIGHT - containerHeight / 2 + VIRTUAL_ROW_HEIGHT / 2
-        );
-        container.scrollTop = targetTop;
-        setScrollTop(targetTop);
-      });
-      return () => window.cancelAnimationFrame(raf);
-    }
-    const el = activeRowRef.current;
-    if (!el) return;
+    if (!activeChapterId || chapters.length === 0) return;
+    const activeIdx = chapters.findIndex((ch) => ch.id === activeChapterId);
+    if (activeIdx === -1) return;
     const raf = window.requestAnimationFrame(() => {
-      el.scrollIntoView({ block: 'center' });
+      scrollToIndex(activeIdx, { align: 'center' });
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [activeChapterId, chapters, shouldVirtualize, viewportHeight]);
-
-  const startIndex = shouldVirtualize
-    ? Math.max(0, Math.floor(scrollTop / VIRTUAL_ROW_HEIGHT) - VIRTUAL_OVERSCAN)
-    : 0;
-  const endIndex = shouldVirtualize
-    ? Math.min(
-        chapters.length - 1,
-        Math.ceil((scrollTop + viewportHeight) / VIRTUAL_ROW_HEIGHT) + VIRTUAL_OVERSCAN
-      )
-    : chapters.length - 1;
-  const visibleChapters = shouldVirtualize ? chapters.slice(startIndex, endIndex + 1) : chapters;
-  const topPadding = shouldVirtualize ? startIndex * VIRTUAL_ROW_HEIGHT : 0;
-  const bottomPadding = shouldVirtualize
-    ? Math.max(0, (chapters.length - 1 - endIndex) * VIRTUAL_ROW_HEIGHT)
-    : 0;
+  }, [activeChapterId, chapters, scrollToIndex]);
 
   const heading = chapterSource === 'track' ? 'Tracks' : 'Chapters';
 
@@ -132,38 +75,35 @@ export const ChaptersModal = memo(function ChaptersModal({
         />
       )}
 
-      <div
-        ref={scrollContainerRef}
-        onScroll={shouldVirtualize ? handleVirtualScroll : undefined}
-        className="min-h-0 flex-1 overflow-y-auto p-3"
-      >
+      <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto p-3">
         {chapters.length === 0 ? (
           <p className="px-4 py-10 text-center text-sm text-stone-400">
             No chapters available for this audiobook.
           </p>
         ) : (
-          <div
-            className="space-y-1"
-            style={
-              shouldVirtualize
-                ? { paddingTop: topPadding, paddingBottom: bottomPadding }
-                : undefined
-            }
-          >
-            {visibleChapters.map((ch) => {
+          <div className="relative" style={{ height: totalSize }}>
+            {virtualItems.map((virtualRow) => {
+              const ch = chapters[virtualRow.index];
+              if (!ch) return null;
               const isActive = ch.id === activeChapterId;
               return (
                 <button
-                  key={ch.id}
-                  ref={!shouldVirtualize && isActive ? activeRowRef : null}
+                  key={virtualRow.key}
+                  ref={measureElement}
+                  data-index={virtualRow.index}
                   type="button"
                   onClick={() => {
                     onSelectChapter(ch);
                     onClose();
                   }}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 text-left transition ${
-                    shouldVirtualize ? 'h-12' : 'py-2.5'
-                  } ${
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
+                  className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${
                     isActive
                       ? 'bg-stone-800/80 text-amber-400'
                       : 'text-stone-200 hover:bg-stone-900/90'
@@ -171,7 +111,7 @@ export const ChaptersModal = memo(function ChaptersModal({
                 >
                   <div className="min-w-0 flex-1">
                     <div
-                      className={`text-sm ${shouldVirtualize ? 'truncate' : 'line-clamp-2'} ${
+                      className={`line-clamp-2 text-sm ${
                         isActive ? 'font-semibold text-amber-400' : 'font-medium text-stone-100'
                       }`}
                     >

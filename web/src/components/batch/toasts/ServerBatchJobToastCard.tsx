@@ -14,6 +14,7 @@ import {
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatByteProgress, formatClock, formatTransferRate } from '../../../lib/format';
+import { useScrollVirtualizer } from '../../../lib/useWindowVirtualizer';
 import {
   formatItemRate,
   getBatchJobDetailLinkLabel,
@@ -57,36 +58,6 @@ const RESULT_ROW_GAP = 4;
 const RESULT_ROW_HEIGHT_COMPACT = 36;
 const RESULT_ROW_HEIGHT_WITH_MESSAGE = 52;
 const EXPANDED_ROW_FALLBACK_HEIGHT = 136;
-const VIRTUALIZE_THRESHOLD = 40;
-const EMPTY_OFFSETS: number[] = [];
-
-function computeVisibleRange(
-  offsets: number[],
-  totalItems: number,
-  scrollTop: number,
-  viewportHeight: number
-): { start: number; end: number } {
-  if (totalItems === 0) return { start: 0, end: 0 };
-
-  let low = 0;
-  let high = totalItems - 1;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if ((offsets[mid + 1] ?? 0) <= scrollTop) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-
-  const start = Math.max(0, low - RESULTS_OVERSCAN);
-  const bottomEdge = scrollTop + viewportHeight;
-  let end = low;
-  while (end < totalItems && (offsets[end] ?? 0) < bottomEdge) {
-    end += 1;
-  }
-  return { start, end: Math.min(totalItems, end + RESULTS_OVERSCAN) };
-}
 
 interface BatchJobResultRowProps {
   item: BatchJobResultItem;
@@ -95,7 +66,8 @@ interface BatchJobResultRowProps {
   libraryId: string | null;
   isExpanded: boolean;
   onToggle: (bookId: string) => void;
-  onHeightChange?: (bookId: string, height: number) => void;
+  rowMeasureRef?: (node: Element | null) => void;
+  dataIndex?: number;
   onNavigate?: () => void;
   style?: React.CSSProperties;
 }
@@ -107,7 +79,8 @@ const BatchJobResultRow = memo(function BatchJobResultRow({
   libraryId,
   isExpanded,
   onToggle,
-  onHeightChange,
+  rowMeasureRef,
+  dataIndex,
   onNavigate,
   style,
 }: BatchJobResultRowProps) {
@@ -131,13 +104,6 @@ const BatchJobResultRow = memo(function BatchJobResultRow({
   const handleToggle = useCallback(() => {
     onToggle(item.bookId);
   }, [onToggle, item.bookId]);
-
-  const handleHeightChange = useCallback(
-    (height: number) => {
-      onHeightChange?.(item.bookId, height);
-    },
-    [onHeightChange, item.bookId]
-  );
 
   return (
     <ExpandableTaskItemRow
@@ -165,7 +131,8 @@ const BatchJobResultRow = memo(function BatchJobResultRow({
       directNavigate
       isExpanded={isExpanded}
       onToggle={handleToggle}
-      onHeightChange={onHeightChange ? handleHeightChange : undefined}
+      rowMeasureRef={rowMeasureRef}
+      dataIndex={dataIndex}
       compact
       style={style}
     />
@@ -192,16 +159,13 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
   onNavigate,
 }: BatchJobResultsListProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const shouldVirtualize = items.length > VIRTUALIZE_THRESHOLD;
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
-  const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({});
 
   const prevJobIdRef = useRef(jobId);
   useEffect(() => {
     if (prevJobIdRef.current === jobId) return;
     prevJobIdRef.current = jobId;
     setExpandedIds(new Set());
-    setMeasuredHeights({});
   }, [jobId]);
 
   const handleToggleItem = useCallback((bookId: string) => {
@@ -214,53 +178,9 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
       }
       return next;
     });
-    setMeasuredHeights((prev) => {
-      if (!(bookId in prev)) return prev;
-      const next = { ...prev };
-      delete next[bookId];
-      return next;
-    });
   }, []);
-
-  const handleHeightChange = useCallback((bookId: string, height: number) => {
-    const rounded = Math.ceil(height);
-    if (rounded <= 0) return;
-    setMeasuredHeights((prev) => {
-      const existing = prev[bookId];
-      if (existing !== undefined && Math.abs(existing - rounded) <= 1) return prev;
-      return { ...prev, [bookId]: rounded };
-    });
-  }, []);
-
-  const { offsets, totalHeight } = useMemo(() => {
-    if (!shouldVirtualize) {
-      return { offsets: EMPTY_OFFSETS, totalHeight: 0 };
-    }
-    const nextOffsets = new Array<number>(items.length + 1);
-    let y = 0;
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i]!;
-      nextOffsets[i] = y;
-      const rowHeight = expandedIds.has(item.bookId)
-        ? (measuredHeights[item.bookId] ?? EXPANDED_ROW_FALLBACK_HEIGHT)
-        : item.message
-          ? RESULT_ROW_HEIGHT_WITH_MESSAGE
-          : RESULT_ROW_HEIGHT_COMPACT;
-      y += rowHeight + RESULT_ROW_GAP;
-    }
-    nextOffsets[items.length] = y;
-    return { offsets: nextOffsets, totalHeight: Math.max(0, y - RESULT_ROW_GAP) };
-  }, [items, shouldVirtualize, expandedIds, measuredHeights]);
-
-  const [range, setRange] = useState<{ start: number; end: number }>(() =>
-    shouldVirtualize
-      ? computeVisibleRange(offsets, items.length, 0, RESULTS_VIEWPORT_HEIGHT)
-      : { start: 0, end: items.length }
-  );
 
   const prevResetKeyRef = useRef(resetKey);
-
-  // Reset scroll position only when the job or active filter changes, not on live progress updates or expansion.
   useEffect(() => {
     if (prevResetKeyRef.current === resetKey) return;
     prevResetKeyRef.current = resetKey;
@@ -268,93 +188,46 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
     if (el) el.scrollTop = 0;
   }, [resetKey]);
 
-  // Keep the virtualized window synced with the current scroll position when items, filter, or expanded heights update.
-  useEffect(() => {
-    if (!shouldVirtualize) return;
-    const el = scrollRef.current;
-    const scrollTop = el?.scrollTop ?? 0;
-    const viewportHeight = el?.clientHeight || RESULTS_VIEWPORT_HEIGHT;
-    const next = computeVisibleRange(offsets, items.length, scrollTop, viewportHeight);
-    setRange((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
-  }, [resetKey, shouldVirtualize, offsets, items.length]);
+  const { virtualItems, totalSize, measureElement } = useScrollVirtualizer({
+    count: items.length,
+    estimateSize: (index) => {
+      const item = items[index];
+      if (!item) return RESULT_ROW_HEIGHT_COMPACT;
+      if (expandedIds.has(item.bookId)) return EXPANDED_ROW_FALLBACK_HEIGHT;
+      return item.message ? RESULT_ROW_HEIGHT_WITH_MESSAGE : RESULT_ROW_HEIGHT_COMPACT;
+    },
+    scrollElementRef: scrollRef,
+    overscan: RESULTS_OVERSCAN,
+    gap: RESULT_ROW_GAP,
+    getItemKey: (index) => items[index]?.bookId ?? index,
+    fallbackViewportHeight: RESULTS_VIEWPORT_HEIGHT,
+  });
 
-  const handleScroll = () => {
-    if (!shouldVirtualize) return;
-    const el = scrollRef.current;
-    if (!el) return;
-    const next = computeVisibleRange(
-      offsets,
-      items.length,
-      el.scrollTop,
-      el.clientHeight || RESULTS_VIEWPORT_HEIGHT
-    );
-    setRange((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
-  };
-
-  if (!shouldVirtualize) {
-    return (
-      <div ref={scrollRef} className="thin-scrollbar max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5">
-        <ul className="space-y-1">
-          {items.map((item) => (
+  return (
+    <div ref={scrollRef} className="thin-scrollbar max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5">
+      <ul className="relative" style={{ height: totalSize }}>
+        {virtualItems.map((virtualRow) => {
+          const item = items[virtualRow.index];
+          if (!item) return null;
+          return (
             <BatchJobResultRow
-              key={item.bookId}
+              key={virtualRow.key}
               item={item}
               jobKind={jobKind}
               entityLabel={entityLabel}
               libraryId={libraryId}
               isExpanded={expandedIds.has(item.bookId)}
               onToggle={handleToggleItem}
+              rowMeasureRef={measureElement}
+              dataIndex={virtualRow.index}
               onNavigate={onNavigate}
-            />
-          ))}
-        </ul>
-      </div>
-    );
-  }
-
-  const start = Math.min(range.start, items.length);
-  const end = Math.min(range.end, items.length);
-  const visibleItems = items.slice(start, end);
-
-  return (
-    <div
-      ref={scrollRef}
-      onScroll={handleScroll}
-      className="thin-scrollbar max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5"
-    >
-      <ul className="relative" style={{ height: totalHeight }}>
-        {visibleItems.map((item, idx) => {
-          const index = start + idx;
-          const top = offsets[index] ?? 0;
-          const isRowExpanded = expandedIds.has(item.bookId);
-          const height = (offsets[index + 1] ?? top) - top - RESULT_ROW_GAP;
-          return (
-            <BatchJobResultRow
-              key={item.bookId}
-              item={item}
-              jobKind={jobKind}
-              entityLabel={entityLabel}
-              libraryId={libraryId}
-              isExpanded={isRowExpanded}
-              onToggle={handleToggleItem}
-              onHeightChange={isRowExpanded ? handleHeightChange : undefined}
-              onNavigate={onNavigate}
-              style={
-                isRowExpanded
-                  ? {
-                      position: 'absolute',
-                      top,
-                      left: 0,
-                      right: 0,
-                    }
-                  : {
-                      position: 'absolute',
-                      top,
-                      left: 0,
-                      right: 0,
-                      height,
-                    }
-              }
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                transform: `translateY(${virtualRow.start}px)`,
+              }}
             />
           );
         })}

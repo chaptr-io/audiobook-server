@@ -1,13 +1,16 @@
+import {
+  observeElementRect,
+  observeWindowRect,
+  useVirtualizer as useTanStackVirtualizer,
+  useWindowVirtualizer as useTanStackWindowVirtualizer,
+  type Rect,
+  type ScrollToOptions,
+  type VirtualItem,
+  type Virtualizer,
+} from '@tanstack/react-virtual';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-export interface VirtualRangeInput {
-  count: number;
-  rowHeight: number;
-  scrollTop: number;
-  viewportHeight: number;
-  containerTop: number;
-  overscan?: number;
-}
+export type { VirtualItem, Virtualizer };
 
 export interface VirtualRange {
   startIndex: number;
@@ -15,17 +18,6 @@ export interface VirtualRange {
   topPadding: number;
   bottomPadding: number;
   totalHeight: number;
-}
-
-export interface VariableVirtualRangeInput {
-  count: number;
-  defaultRowHeight: number;
-  measuredHeights: ReadonlyMap<number, number>;
-  offsets?: readonly number[];
-  scrollTop: number;
-  viewportHeight: number;
-  containerTop: number;
-  overscan?: number;
 }
 
 const EMPTY_VIRTUAL_RANGE: VirtualRange = {
@@ -37,275 +29,109 @@ const EMPTY_VIRTUAL_RANGE: VirtualRange = {
 };
 
 /**
- * Builds cumulative row top offsets of length `count + 1` where `offsets[i]` is
- * the vertical offset of row `i` and `offsets[count]` is the total height.
- */
-export function buildRowOffsets(
-  count: number,
-  defaultRowHeight: number,
-  measuredHeights: ReadonlyMap<number, number>
-): number[] {
-  if (count <= 0 || defaultRowHeight <= 0) {
-    return [0];
-  }
-  const offsets = new Array<number>(count + 1);
-  offsets[0] = 0;
-  let running = 0;
-  for (let i = 0; i < count; i++) {
-    const measured = measuredHeights.get(i);
-    const height =
-      measured !== undefined && Number.isFinite(measured) && measured > 0
-        ? measured
-        : defaultRowHeight;
-    running += height;
-    offsets[i + 1] = running;
-  }
-  return offsets;
-}
-
-/**
- * Binary-searches cumulative row offsets to find the row index containing `offset`.
- */
-export function findRowIndexAtOffset(offsets: readonly number[], offset: number): number {
-  const count = offsets.length - 1;
-  if (count <= 0) return 0;
-  if (offset <= 0) return 0;
-  if (offset >= offsets[count]!) return count - 1;
-
-  let lo = 0;
-  let hi = count - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (offsets[mid]! <= offset) {
-      lo = mid;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return lo;
-}
-
-/**
- * Computes the visible row index range and spacer padding for a window-scrolled list
- * with variable measured row heights.
- */
-export function computeVariableVirtualRange({
-  count,
-  defaultRowHeight,
-  measuredHeights,
-  offsets: providedOffsets,
-  scrollTop,
-  viewportHeight,
-  containerTop,
-  overscan = 4,
-}: VariableVirtualRangeInput): VirtualRange {
-  if (count <= 0 || defaultRowHeight <= 0) {
-    return EMPTY_VIRTUAL_RANGE;
-  }
-
-  const offsets =
-    providedOffsets && providedOffsets.length === count + 1
-      ? providedOffsets
-      : buildRowOffsets(count, defaultRowHeight, measuredHeights);
-
-  const totalHeight = offsets[count]!;
-  const relativeTop = scrollTop - containerTop;
-  const relativeBottom = relativeTop + viewportHeight;
-
-  const visibleStart = relativeTop <= 0 ? 0 : findRowIndexAtOffset(offsets, relativeTop);
-  const visibleEnd =
-    relativeBottom <= 0
-      ? 0
-      : relativeBottom >= totalHeight
-        ? count - 1
-        : findRowIndexAtOffset(offsets, relativeBottom);
-
-  const startIndex = Math.max(0, visibleStart - overscan);
-  const endIndex = Math.max(startIndex, Math.min(count - 1, visibleEnd + overscan));
-
-  const topPadding = offsets[startIndex]!;
-  const bottomPadding = Math.max(0, totalHeight - offsets[endIndex + 1]!);
-
-  return {
-    startIndex,
-    endIndex,
-    topPadding,
-    bottomPadding,
-    totalHeight,
-  };
-}
-
-function areVirtualRangesEqual(a: VirtualRange, b: VirtualRange): boolean {
-  return (
-    a.startIndex === b.startIndex &&
-    a.endIndex === b.endIndex &&
-    Math.abs(a.topPadding - b.topPadding) < 0.5 &&
-    Math.abs(a.bottomPadding - b.bottomPadding) < 0.5 &&
-    Math.abs(a.totalHeight - b.totalHeight) < 0.5
-  );
-}
-
-/**
- * Computes the visible row index range and spacer padding for a window-scrolled list.
- */
-export function computeVirtualRange({
-  count,
-  rowHeight,
-  scrollTop,
-  viewportHeight,
-  containerTop,
-  overscan = 4,
-}: VirtualRangeInput): VirtualRange {
-  if (count <= 0 || rowHeight <= 0) {
-    return {
-      startIndex: 0,
-      endIndex: -1,
-      topPadding: 0,
-      bottomPadding: 0,
-      totalHeight: 0,
-    };
-  }
-
-  const totalHeight = count * rowHeight;
-  const relativeTop = scrollTop - containerTop;
-  const relativeBottom = relativeTop + viewportHeight;
-
-  const rawStart = Math.floor(relativeTop / rowHeight) - overscan;
-  const rawEnd = Math.ceil(relativeBottom / rowHeight) + overscan;
-
-  const startIndex = Math.max(0, Math.min(count - 1, rawStart));
-  const endIndex = Math.max(startIndex, Math.min(count - 1, rawEnd));
-
-  const topPadding = startIndex * rowHeight;
-  const bottomPadding = Math.max(0, (count - 1 - endIndex) * rowHeight);
-
-  return {
-    startIndex,
-    endIndex,
-    topPadding,
-    bottomPadding,
-    totalHeight,
-  };
-}
-
-/**
- * Matches the responsive CSS grid breakpoints used on LibraryPage:
- * `grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(var(--book-card-size),1fr))]` with `gap-4` (16px).
+ * Computes responsive grid column count matching Tailwind's sm: breakpoint (640px).
+ * Below 640px, uses 2 columns (standard mobile grid).
+ * At or above 640px, fits as many columns of at least `cardSizePx` as containerWidth allows.
  */
 export function computeGridColumnCount(
   containerWidth: number,
   cardSizePx: number,
   gapPx = 16,
-  mobileBreakpointPx = 640,
+  mobileBreakpoint = 640,
   windowWidth?: number
 ): number {
-  if (containerWidth <= 0) return 2;
-  if (windowWidth !== undefined && windowWidth < mobileBreakpointPx) return 2;
+  const effectiveWindowWidth =
+    windowWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 1024);
+  if (effectiveWindowWidth < mobileBreakpoint) {
+    return 2;
+  }
+  if (containerWidth <= 0) {
+    return 2;
+  }
   return Math.max(1, Math.floor((containerWidth + gapPx) / (cardSizePx + gapPx)));
 }
 
-/**
- * Module-level cache of the last non-zero container width measured for a given windowWidth.
- * Prevents newly mounted virtualized grids from flashing a 2-column width=0 layout before
- * useLayoutEffect measures the DOM element.
- */
-let lastMeasuredContainer: { windowWidth: number; width: number } | null = null;
+// Cache the last measured container width alongside the window width so remounting
+// grids/views after back-navigation or view switches start at the exact real column
+// count on frame 1 instead of flashing from 2 columns to N columns.
+let lastMeasuredContainerWidth = 0;
+let lastMeasuredWindowWidth = 0;
 
 export function recordMeasuredContainerWidth(windowWidth: number, width: number): void {
-  if (width > 0 && windowWidth > 0) {
-    lastMeasuredContainer = { windowWidth, width };
+  if (windowWidth > 0 && width > 0) {
+    lastMeasuredWindowWidth = windowWidth;
+    lastMeasuredContainerWidth = width;
   }
 }
 
 export function getCachedContainerWidth(windowWidth: number): number {
-  return lastMeasuredContainer && lastMeasuredContainer.windowWidth === windowWidth
-    ? lastMeasuredContainer.width
-    : 0;
+  if (
+    windowWidth > 0 &&
+    lastMeasuredWindowWidth === windowWidth &&
+    lastMeasuredContainerWidth > 0
+  ) {
+    return lastMeasuredContainerWidth;
+  }
+  return 0;
 }
 
 export function resetCachedContainerWidth(): void {
-  lastMeasuredContainer = null;
+  lastMeasuredContainerWidth = 0;
+  lastMeasuredWindowWidth = 0;
 }
 
 /**
- * Tracks a container element's clientWidth and the current window.innerWidth.
+ * Tracks a container element's width (via ResizeObserver) and current window innerWidth.
  */
 export function useContainerWidth(ref: RefObject<HTMLElement | null>): {
   width: number;
   windowWidth: number;
 } {
-  const [size, setSize] = useState<{ width: number; windowWidth: number }>(() => {
-    const windowWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  const [size, setSize] = useState(() => {
+    const winWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
     return {
-      width: getCachedContainerWidth(windowWidth),
-      windowWidth,
+      width: getCachedContainerWidth(winWidth),
+      windowWidth: winWidth,
     };
   });
-  const observedElRef = useRef<HTMLElement | null>(null);
-  const observerRef = useRef<ResizeObserver | null>(null);
-  const measureRafRef = useRef<number | null>(null);
 
-  const measure = useCallback(() => {
-    const el = ref.current;
-    const nextWidth = el ? el.clientWidth : 0;
-    const nextWindowWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
-    recordMeasuredContainerWidth(nextWindowWidth, nextWidth);
-    setSize((prev) =>
-      prev.width === nextWidth && prev.windowWidth === nextWindowWidth
-        ? prev
-        : { width: nextWidth, windowWidth: nextWindowWidth }
-    );
-  }, [ref]);
-
-  const scheduleMeasure = useCallback(() => {
-    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
-      measure();
-      return;
-    }
-    if (measureRafRef.current !== null) return;
-    measureRafRef.current = window.requestAnimationFrame(() => {
-      measureRafRef.current = null;
-      measure();
-    });
-  }, [measure]);
-
-  // Attach / re-attach ResizeObserver whenever ref.current mounts, unmounts, or swaps
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el === observedElRef.current) return;
-
-    observerRef.current?.disconnect();
-    observerRef.current = null;
-    observedElRef.current = el;
-
-    if (el && typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(scheduleMeasure);
-      observer.observe(el);
-      observerRef.current = observer;
-    }
-    scheduleMeasure();
-  });
-
-  // Global window resize listener + unmount cleanup
-  useEffect(() => {
-    window.addEventListener('resize', scheduleMeasure, { passive: true });
-    return () => {
-      observerRef.current?.disconnect();
-      observerRef.current = null;
-      observedElRef.current = null;
-      if (measureRafRef.current !== null) {
-        window.cancelAnimationFrame(measureRafRef.current);
-        measureRafRef.current = null;
+    const update = () => {
+      const winWidth = window.innerWidth;
+      const measuredWidth = el ? el.clientWidth : 0;
+      const width = measuredWidth > 0 ? measuredWidth : getCachedContainerWidth(winWidth);
+      if (measuredWidth > 0) {
+        recordMeasuredContainerWidth(winWidth, measuredWidth);
       }
-      window.removeEventListener('resize', scheduleMeasure);
+      setSize((prev) =>
+        prev.width === width && prev.windowWidth === winWidth
+          ? prev
+          : { width, windowWidth: winWidth }
+      );
     };
-  }, [scheduleMeasure]);
+
+    update();
+
+    let ro: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(update);
+      ro.observe(el);
+    }
+
+    window.addEventListener('resize', update, { passive: true });
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [ref]);
 
   return size;
 }
 
 /**
- * Resolves the combined sticky header + mobile nav offset from CSS custom property strings.
+ * Resolves total sticky top chrome height from CSS custom property values
+ * (`--app-header-height` and `--app-mobile-nav-height`).
  */
 export function resolveStickyHeaderOffset(
   headerHeightRaw: string,
@@ -329,6 +155,100 @@ function readStickyHeaderOffset(): number {
   );
 }
 
+/**
+ * Tracks a container's document top offset (`scrollMargin`) for window-scrolled virtualizers.
+ */
+function useScrollMargin(
+  containerRef: RefObject<HTMLElement | null>,
+  depsKey?: string | number
+): number {
+  const [scrollMargin, setScrollMargin] = useState(0);
+
+  useLayoutEffect(() => {
+    let active = true;
+    const measure = () => {
+      if (!active || typeof window === 'undefined') return;
+      const el = containerRef.current;
+      if (!el) return;
+      const top = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY));
+      setScrollMargin((prev) => (Math.abs(prev - top) < 1 ? prev : top));
+    };
+
+    measure();
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && typeof document !== 'undefined') {
+      ro = new ResizeObserver(measure);
+      if (containerRef.current?.parentElement) {
+        ro.observe(containerRef.current.parentElement);
+      }
+      if (document.body) {
+        ro.observe(document.body);
+      }
+    }
+
+    window.addEventListener('resize', measure, { passive: true });
+    return () => {
+      active = false;
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [containerRef, depsKey]);
+
+  return scrollMargin;
+}
+
+/**
+ * Wrapper around TanStack's `observeWindowRect` that preserves a fallback height in headless
+ * test DOMs (such as happy-dom) where `window.innerHeight` may be 0.
+ */
+function observeWindowRectSafe(
+  instance: Virtualizer<Window, Element>,
+  cb: (rect: Rect) => void
+): (() => void) | void {
+  return observeWindowRect(instance, (rect) => {
+    if (rect.height <= 0) {
+      cb({ width: rect.width || 1024, height: 900 });
+    } else {
+      cb(rect);
+    }
+  });
+}
+
+/**
+ * Wrapper around TanStack's `observeElementRect` that preserves a fallback height in headless
+ * test DOMs (such as happy-dom) where `getBoundingClientRect()` returns 0x0.
+ */
+function createObserveElementRectSafe(fallbackHeight: number) {
+  return (instance: Virtualizer<HTMLElement, Element>, cb: (rect: Rect) => void) => {
+    return observeElementRect(instance, (rect) => {
+      if (rect.height <= 0 && rect.width <= 0) {
+        cb({ width: 800, height: fallbackHeight });
+      } else {
+        cb(rect);
+      }
+    });
+  };
+}
+
+function measureElementHeightSafe(
+  element: Element,
+  fallbackSize: number,
+  extraBottomPx?: number
+): number {
+  const rect = element.getBoundingClientRect();
+  if (rect.height <= 0) {
+    return fallbackSize;
+  }
+  const marginBottom =
+    extraBottomPx !== undefined
+      ? extraBottomPx
+      : element.tagName === 'TR'
+        ? 0
+        : Number.parseFloat(getComputedStyle(element).marginBottom) || 0;
+  return rect.height + marginBottom;
+}
+
 export interface UseWindowVirtualizerOptions {
   count: number;
   rowHeight: number;
@@ -336,6 +256,7 @@ export interface UseWindowVirtualizerOptions {
   overscan?: number;
   /** Optional key that clears cached per-row height measurements when ordering/layout changes. */
   resetKey?: string | number;
+  rowGapPx?: number;
 }
 
 export interface UseWindowVirtualizerResult extends VirtualRange {
@@ -343,9 +264,8 @@ export interface UseWindowVirtualizerResult extends VirtualRange {
 }
 
 /**
- * Window-scroll virtualizer for large grids and tables without an inner scroll container.
- * Measures actual rendered row heights so variable-height rows (e.g., 1- vs 2-line titles,
- * font scaling, optional metadata lines) never jump or jerk when scrolling past row boundaries.
+ * Window-scroll virtualizer backed by `@tanstack/react-virtual` for grids and tables
+ * using top/bottom spacer padding without an inner scroll container.
  */
 export function useWindowVirtualizer({
   count,
@@ -354,257 +274,314 @@ export function useWindowVirtualizer({
   overscan = 4,
   resetKey,
   rowGapPx,
-}: UseWindowVirtualizerOptions & { rowGapPx?: number }): UseWindowVirtualizerResult {
-  const measuredHeightsRef = useRef<Map<number, number>>(new Map());
-  const offsetsRef = useRef<number[]>([0]);
-  const lastResetSigRef = useRef<string | null>(null);
-  const viewportRef = useRef<{
-    scrollTop: number;
-    viewportHeight: number;
-    containerTop: number;
-  }>({
-    scrollTop: typeof window !== 'undefined' ? window.scrollY : 0,
-    viewportHeight: typeof window !== 'undefined' ? window.innerHeight : 900,
-    containerTop: 0,
+}: UseWindowVirtualizerOptions): UseWindowVirtualizerResult {
+  const effectiveCount = count > 0 && rowHeight > 0 ? count : 0;
+  const scrollMargin = useScrollMargin(containerRef, resetKey);
+
+  // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual is intentionally isolated behind this wrapper hook.
+  const virtualizer = useTanStackWindowVirtualizer({
+    count: effectiveCount,
+    estimateSize: () => Math.max(1, rowHeight),
+    overscan,
+    scrollMargin,
+    initialRect: { width: 1024, height: 900 },
+    observeElementRect: observeWindowRectSafe,
+    measureElement: (el) => measureElementHeightSafe(el, Math.max(1, rowHeight), rowGapPx),
   });
 
-  const resetSig = `${rowHeight}:${resetKey ?? ''}`;
-  let offsetsInvalidated = false;
-  if (lastResetSigRef.current !== resetSig) {
-    lastResetSigRef.current = resetSig;
-    measuredHeightsRef.current.clear();
-    offsetsRef.current = buildRowOffsets(count, rowHeight, measuredHeightsRef.current);
-    offsetsInvalidated = true;
-  } else if (offsetsRef.current.length !== count + 1) {
-    if (measuredHeightsRef.current.size > 0) {
-      for (const key of measuredHeightsRef.current.keys()) {
-        if (key >= count) measuredHeightsRef.current.delete(key);
-      }
+  const lastResetSigRef = useRef<string>(`${rowHeight}:${resetKey ?? ''}:${rowGapPx ?? ''}`);
+  useLayoutEffect(() => {
+    const sig = `${rowHeight}:${resetKey ?? ''}:${rowGapPx ?? ''}`;
+    if (lastResetSigRef.current !== sig) {
+      lastResetSigRef.current = sig;
+      virtualizer.measure();
     }
-    offsetsRef.current = buildRowOffsets(count, rowHeight, measuredHeightsRef.current);
-    offsetsInvalidated = true;
-  }
+  }, [resetKey, rowGapPx, rowHeight, virtualizer]);
 
-  const [range, setRange] = useState<VirtualRange>(() =>
-    computeVariableVirtualRange({
-      count,
-      defaultRowHeight: rowHeight,
-      measuredHeights: measuredHeightsRef.current,
-      offsets: offsetsRef.current,
-      scrollTop: viewportRef.current.scrollTop,
-      viewportHeight: viewportRef.current.viewportHeight,
-      containerTop: viewportRef.current.containerTop,
-      overscan,
-    })
-  );
-
-  const effectiveRange =
-    count <= 0 || rowHeight <= 0
-      ? EMPTY_VIRTUAL_RANGE
-      : offsetsInvalidated ||
-          range.endIndex >= count ||
-          range.startIndex >= count ||
-          range.endIndex < range.startIndex
-        ? computeVariableVirtualRange({
-            count,
-            defaultRowHeight: rowHeight,
-            measuredHeights: measuredHeightsRef.current,
-            offsets: offsetsRef.current,
-            scrollTop: viewportRef.current.scrollTop,
-            viewportHeight: viewportRef.current.viewportHeight,
-            containerTop: viewportRef.current.containerTop,
-            overscan,
-          })
-        : range;
-
-  const rafRef = useRef<number | null>(null);
-
+  // Disable browser scroll-anchoring on the virtual container so spacer changes don't double-adjust.
   useLayoutEffect(() => {
     const el = containerRef.current;
-    const prevOverflowAnchor = el ? el.style.overflowAnchor : '';
-    if (el) {
-      el.style.overflowAnchor = 'none';
-    }
-
-    if (count <= 0 || rowHeight <= 0) {
-      setRange((prev) =>
-        areVirtualRangesEqual(prev, EMPTY_VIRTUAL_RANGE) ? prev : EMPTY_VIRTUAL_RANGE
-      );
-      return () => {
-        if (el) {
-          el.style.overflowAnchor = prevOverflowAnchor;
-        }
-      };
-    }
-
-    const measureViewport = () => {
-      rafRef.current = null;
-      const currentEl = containerRef.current;
-      const scrollTop = window.scrollY;
-      const viewportHeight = window.innerHeight;
-      const containerTop = currentEl ? currentEl.getBoundingClientRect().top + scrollTop : 0;
-
-      viewportRef.current = { scrollTop, viewportHeight, containerTop };
-
-      const nextRange = computeVariableVirtualRange({
-        count,
-        defaultRowHeight: rowHeight,
-        measuredHeights: measuredHeightsRef.current,
-        offsets: offsetsRef.current,
-        scrollTop,
-        viewportHeight,
-        containerTop,
-        overscan,
-      });
-
-      setRange((prev) => (areVirtualRangesEqual(prev, nextRange) ? prev : nextRange));
-    };
-
-    const scheduleMeasure = () => {
-      if (rafRef.current !== null) return;
-      rafRef.current = window.requestAnimationFrame(measureViewport);
-    };
-
-    measureViewport();
-    window.addEventListener('scroll', scheduleMeasure, { passive: true });
-    window.addEventListener('resize', scheduleMeasure, { passive: true });
-
+    if (!el) return;
+    const prev = el.style.overflowAnchor;
+    el.style.overflowAnchor = 'none';
     return () => {
-      if (rafRef.current !== null) {
-        window.cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-      window.removeEventListener('scroll', scheduleMeasure);
-      window.removeEventListener('resize', scheduleMeasure);
-      if (el) {
-        el.style.overflowAnchor = prevOverflowAnchor;
-      }
+      el.style.overflowAnchor = prev;
     };
-  }, [containerRef, count, overscan, resetKey, rowHeight]);
+  }, [containerRef]);
 
-  // Measure actual rendered row heights synchronously before paint so spacer padding matches
-  // real DOM heights and unvisited rows mounting above the viewport compensate scrollY cleanly.
+  const virtualItems = virtualizer.getVirtualItems();
+  const startIndex = virtualItems.length > 0 ? virtualItems[0]!.index : 0;
+  const endIndex = virtualItems.length > 0 ? virtualItems[virtualItems.length - 1]!.index : -1;
+
+  // Measure actual rendered non-spacer child rows so variable-height rows never jump.
   useLayoutEffect(() => {
-    if (count <= 0 || rowHeight <= 0 || effectiveRange.endIndex < effectiveRange.startIndex) {
-      return;
-    }
-
+    if (effectiveCount <= 0 || endIndex < startIndex) return;
     const el = containerRef.current;
     if (!el) return;
 
-    const rowElements: HTMLElement[] = [];
+    let k = 0;
     for (let i = 0; i < el.children.length; i++) {
       const child = el.children[i];
-      if (child instanceof HTMLElement && child.getAttribute('aria-hidden') !== 'true') {
-        rowElements.push(child);
+      if (!(child instanceof HTMLElement) || child.getAttribute('aria-hidden') === 'true') {
+        continue;
       }
+      const rowIdx = startIndex + k;
+      k += 1;
+      if (rowIdx > endIndex || rowIdx >= effectiveCount) break;
+      child.dataset.index = String(rowIdx);
+      virtualizer.measureElement(child);
     }
-
-    if (rowElements.length === 0) return;
-
-    let scrollTop = window.scrollY;
-    const viewportHeight = window.innerHeight;
-    const containerTop = el.getBoundingClientRect().top + scrollTop;
-    const relativeTop = scrollTop - containerTop;
-    const prevOffsets = offsetsRef.current;
-
-    let firstChangedRowIdx = count;
-    let aboveViewportDelta = 0;
-
-    for (let k = 0; k < rowElements.length; k++) {
-      const rowIdx = effectiveRange.startIndex + k;
-      if (rowIdx > effectiveRange.endIndex || rowIdx >= count) break;
-
-      const child = rowElements[k]!;
-      const rect = child.getBoundingClientRect();
-      if (rect.height <= 0) continue;
-
-      const marginBottom =
-        rowGapPx !== undefined
-          ? rowGapPx
-          : child.tagName === 'TR'
-            ? 0
-            : Number.parseFloat(getComputedStyle(child).marginBottom) || 0;
-      const measured = rect.height + marginBottom;
-      const prevHeight = measuredHeightsRef.current.get(rowIdx) ?? rowHeight;
-      const delta = measured - prevHeight;
-
-      if (Math.abs(delta) >= 0.5) {
-        measuredHeightsRef.current.set(rowIdx, measured);
-        if (rowIdx < firstChangedRowIdx) {
-          firstChangedRowIdx = rowIdx;
-        }
-
-        const prevRowBottom = (prevOffsets[rowIdx] ?? rowIdx * rowHeight) + prevHeight;
-        if (scrollTop > 0 && prevRowBottom <= relativeTop) {
-          aboveViewportDelta += delta;
-        }
-      }
-    }
-
-    if (firstChangedRowIdx >= count) return;
-
-    // Incremental offset update from firstChangedRowIdx instead of full O(N) rebuild from 0
-    const nextOffsets =
-      prevOffsets.length === count + 1 ? prevOffsets.slice() : new Array<number>(count + 1);
-    if (prevOffsets.length !== count + 1) {
-      nextOffsets[0] = 0;
-      firstChangedRowIdx = 0;
-    }
-    let running = nextOffsets[firstChangedRowIdx] ?? 0;
-    for (let i = firstChangedRowIdx; i < count; i++) {
-      running += measuredHeightsRef.current.get(i) ?? rowHeight;
-      nextOffsets[i + 1] = running;
-    }
-    offsetsRef.current = nextOffsets;
-
-    if (Math.abs(aboveViewportDelta) >= 0.5 && scrollTop > 0) {
-      const nextScrollTop = Math.max(0, scrollTop + aboveViewportDelta);
-      window.scrollTo({ top: nextScrollTop, left: window.scrollX, behavior: 'instant' });
-      scrollTop = window.scrollY;
-    }
-
-    viewportRef.current = { scrollTop, viewportHeight, containerTop };
-
-    const nextRange = computeVariableVirtualRange({
-      count,
-      defaultRowHeight: rowHeight,
-      measuredHeights: measuredHeightsRef.current,
-      offsets: offsetsRef.current,
-      scrollTop,
-      viewportHeight,
-      containerTop,
-      overscan,
-    });
-
-    setRange((prev) => (areVirtualRangesEqual(prev, nextRange) ? prev : nextRange));
-  }, [
-    containerRef,
-    count,
-    effectiveRange.endIndex,
-    effectiveRange.startIndex,
-    overscan,
-    resetKey,
-    rowGapPx,
-    rowHeight,
-  ]);
+  }, [containerRef, effectiveCount, endIndex, startIndex, virtualizer]);
 
   const scrollToIndex = useCallback(
     (index: number, behavior: ScrollBehavior = 'smooth') => {
-      if (typeof window === 'undefined' || count <= 0 || rowHeight <= 0) return;
-      const clampedIndex = Math.max(0, Math.min(count - 1, index));
-      const el = containerRef.current;
-      const containerTop = el ? el.getBoundingClientRect().top + window.scrollY : 0;
+      if (typeof window === 'undefined' || effectiveCount <= 0) return;
+      const clampedIndex = Math.max(0, Math.min(effectiveCount - 1, index));
       const headerOffset = readStickyHeaderOffset();
-      const rowOffset = offsetsRef.current[clampedIndex] ?? clampedIndex * rowHeight;
-      const targetTop = containerTop + rowOffset - headerOffset - 12;
-      window.scrollTo({ top: Math.max(0, targetTop), behavior });
+      const offsetInfo = virtualizer.getOffsetForIndex(clampedIndex, 'start');
+      if (offsetInfo) {
+        window.scrollTo({
+          top: Math.max(0, offsetInfo[0] - headerOffset - 12),
+          behavior,
+        });
+      } else {
+        virtualizer.scrollToIndex(clampedIndex, { align: 'start', behavior });
+      }
     },
-    [containerRef, count, rowHeight]
+    [effectiveCount, virtualizer]
+  );
+
+  if (effectiveCount <= 0 || virtualItems.length === 0) {
+    return {
+      ...EMPTY_VIRTUAL_RANGE,
+      scrollToIndex,
+    };
+  }
+
+  const totalHeight = virtualizer.getTotalSize();
+  const topPadding = Math.max(0, virtualItems[0]!.start - scrollMargin);
+  const bottomPadding = Math.max(
+    0,
+    totalHeight - (virtualItems[virtualItems.length - 1]!.end - scrollMargin)
   );
 
   return {
-    ...effectiveRange,
+    startIndex,
+    endIndex,
+    topPadding,
+    bottomPadding,
+    totalHeight,
     scrollToIndex,
   };
+}
+
+export interface UseVariableWindowVirtualizerOptions {
+  count: number;
+  estimateSize: (index: number) => number;
+  containerRef: RefObject<HTMLElement | null>;
+  overscan?: number;
+  gap?: number;
+  getItemKey?: (index: number) => string | number;
+  resetKey?: string | number;
+}
+
+export interface UseVariableWindowVirtualizerResult {
+  virtualizer: Virtualizer<Window, Element>;
+  virtualItems: VirtualItem[];
+  totalSize: number;
+  scrollMargin: number;
+  measureElement: (node: Element | null) => void;
+  scrollToIndex: (
+    index: number,
+    options?: { align?: ScrollToOptions['align']; behavior?: ScrollBehavior }
+  ) => void;
+}
+
+/**
+ * Variable-height window-scroll virtualizer backed by `@tanstack/react-virtual`.
+ * Attach `ref={measureElement}` and `data-index={item.index}` to each rendered row.
+ */
+export function useVariableWindowVirtualizer({
+  count,
+  estimateSize,
+  containerRef,
+  overscan = 5,
+  gap = 0,
+  getItemKey,
+  resetKey,
+}: UseVariableWindowVirtualizerOptions): UseVariableWindowVirtualizerResult {
+  const scrollMargin = useScrollMargin(containerRef, resetKey);
+
+  // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual is intentionally isolated behind this wrapper hook.
+  const virtualizer = useTanStackWindowVirtualizer({
+    count: Math.max(0, count),
+    estimateSize,
+    overscan,
+    gap,
+    scrollMargin,
+    getItemKey,
+    initialRect: { width: 1024, height: 900 },
+    observeElementRect: observeWindowRectSafe,
+    measureElement: (el) => {
+      const idx = Number(el.getAttribute('data-index'));
+      const fallback = Number.isFinite(idx) && idx >= 0 ? estimateSize(idx) : 80;
+      const rect = el.getBoundingClientRect();
+      return rect.height > 0 ? rect.height : fallback;
+    },
+  });
+
+  const lastResetKeyRef = useRef(resetKey);
+  useLayoutEffect(() => {
+    if (lastResetKeyRef.current !== resetKey) {
+      lastResetKeyRef.current = resetKey;
+      virtualizer.measure();
+    }
+  }, [resetKey, virtualizer]);
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const prev = el.style.overflowAnchor;
+    el.style.overflowAnchor = 'none';
+    return () => {
+      el.style.overflowAnchor = prev;
+    };
+  }, [containerRef]);
+
+  const scrollToIndex = useCallback(
+    (index: number, options?: { align?: ScrollToOptions['align']; behavior?: ScrollBehavior }) => {
+      if (typeof window === 'undefined' || count <= 0) return;
+      const clampedIndex = Math.max(0, Math.min(count - 1, index));
+      const align = options?.align ?? 'start';
+      const behavior = options?.behavior ?? 'smooth';
+      if (align === 'start') {
+        const headerOffset = readStickyHeaderOffset();
+        const offsetInfo = virtualizer.getOffsetForIndex(clampedIndex, 'start');
+        if (offsetInfo) {
+          window.scrollTo({
+            top: Math.max(0, offsetInfo[0] - headerOffset - 12),
+            behavior,
+          });
+          return;
+        }
+      }
+      virtualizer.scrollToIndex(clampedIndex, { align, behavior });
+    },
+    [count, virtualizer]
+  );
+
+  return {
+    virtualizer,
+    virtualItems: virtualizer.getVirtualItems(),
+    totalSize: virtualizer.getTotalSize(),
+    scrollMargin,
+    measureElement: virtualizer.measureElement,
+    scrollToIndex,
+  };
+}
+
+export interface UseScrollVirtualizerOptions {
+  count: number;
+  estimateSize: (index: number) => number;
+  scrollElementRef: RefObject<HTMLElement | null>;
+  overscan?: number;
+  gap?: number;
+  getItemKey?: (index: number) => string | number;
+  enabled?: boolean;
+  fallbackViewportHeight?: number;
+}
+
+export interface UseScrollVirtualizerResult {
+  virtualizer: Virtualizer<HTMLElement, Element>;
+  virtualItems: VirtualItem[];
+  totalSize: number;
+  measureElement: (node: Element | null) => void;
+  scrollToIndex: (index: number, options?: ScrollToOptions) => void;
+}
+
+/**
+ * Bounded inner-scroll container virtualizer backed by `@tanstack/react-virtual`.
+ * Supports both fixed and dynamically measured variable-height rows.
+ */
+export function useScrollVirtualizer({
+  count,
+  estimateSize,
+  scrollElementRef,
+  overscan = 6,
+  gap = 0,
+  getItemKey,
+  enabled = true,
+  fallbackViewportHeight = 600,
+}: UseScrollVirtualizerOptions): UseScrollVirtualizerResult {
+  const observeRect = useCallback(
+    (instance: Virtualizer<HTMLElement, Element>, cb: (rect: Rect) => void) =>
+      createObserveElementRectSafe(fallbackViewportHeight)(instance, cb),
+    [fallbackViewportHeight]
+  );
+
+  // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual is intentionally isolated behind this wrapper hook.
+  const virtualizer = useTanStackVirtualizer({
+    count: enabled ? Math.max(0, count) : 0,
+    getScrollElement: () => scrollElementRef.current,
+    estimateSize,
+    overscan,
+    gap,
+    getItemKey,
+    enabled,
+    initialRect: { width: 800, height: fallbackViewportHeight },
+    observeElementRect: observeRect,
+    measureElement: (el) => {
+      const idx = Number(el.getAttribute('data-index'));
+      const fallback = Number.isFinite(idx) && idx >= 0 ? estimateSize(idx) : 48;
+      const rect = el.getBoundingClientRect();
+      return rect.height > 0 ? rect.height : fallback;
+    },
+  });
+
+  const scrollToIndex = useCallback(
+    (index: number, options?: ScrollToOptions) => {
+      if (count <= 0) return;
+      const clampedIndex = Math.max(0, Math.min(count - 1, index));
+      virtualizer.scrollToIndex(clampedIndex, options);
+    },
+    [count, virtualizer]
+  );
+
+  return {
+    virtualizer,
+    virtualItems: virtualizer.getVirtualItems(),
+    totalSize: virtualizer.getTotalSize(),
+    measureElement: virtualizer.measureElement,
+    scrollToIndex,
+  };
+}
+
+export interface UseInfiniteScrollTriggerOptions {
+  virtualItems: readonly VirtualItem[];
+  totalCount: number;
+  hasMore: boolean;
+  isLoading: boolean;
+  onLoadMore: () => void;
+  threshold?: number;
+}
+
+/**
+ * Triggers `onLoadMore` automatically when a virtualized list renders near its tail.
+ */
+export function useInfiniteScrollTrigger({
+  virtualItems,
+  totalCount,
+  hasMore,
+  isLoading,
+  onLoadMore,
+  threshold = 5,
+}: UseInfiniteScrollTriggerOptions): void {
+  const lastIndex = virtualItems.length > 0 ? virtualItems[virtualItems.length - 1]!.index : -1;
+
+  useEffect(() => {
+    if (!hasMore || isLoading || totalCount <= 0 || lastIndex < 0) return;
+    if (lastIndex >= totalCount - 1 - threshold) {
+      onLoadMore();
+    }
+  }, [hasMore, isLoading, lastIndex, onLoadMore, threshold, totalCount]);
 }

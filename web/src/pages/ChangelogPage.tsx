@@ -3,10 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ClearableInput } from '../components/ui/ClearableInput';
-import { PaginationBar } from '../components/ui/PaginationBar';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { compareAppVersions } from '../lib/app-version';
 import { formatBytes } from '../lib/format';
+import {
+  useInfiniteScrollTrigger,
+  useVariableWindowVirtualizer,
+} from '../lib/useWindowVirtualizer';
 import type {
   AndroidApkInfo,
   ChangelogEntry,
@@ -24,12 +27,6 @@ export interface ChangelogPageProps {
   androidApk: AndroidApkInfo | null;
   onRefreshAndroidApk?: () => void;
   isPlaying?: boolean;
-}
-
-function parsePageParam(raw: string | null): number {
-  if (!raw || !/^\d+$/.test(raw)) return 1;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
 }
 
 function isChangelogEntryArray(value: unknown): value is ChangelogEntry[] {
@@ -118,22 +115,65 @@ function ReleaseCards({
   entries,
   currentVersion,
   dimmed = false,
+  hasMore,
+  loadingMore,
+  onLoadMore,
+  resetKey,
 }: {
   entries: ChangelogEntry[];
   currentVersion: string | null;
   dimmed?: boolean;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
+  resetKey: string;
 }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const { virtualItems, totalSize, scrollMargin, measureElement } = useVariableWindowVirtualizer({
+    count: entries.length,
+    estimateSize: (index) => 120 + (entries[index]?.changes.length ?? 2) * 26,
+    containerRef,
+    overscan: 5,
+    gap: 16,
+    getItemKey: (index) => entries[index]?.version ?? index,
+    resetKey,
+  });
+
+  useInfiniteScrollTrigger({
+    virtualItems,
+    totalCount: entries.length,
+    hasMore,
+    isLoading: loadingMore || dimmed,
+    onLoadMore,
+    threshold: 5,
+  });
+
   return (
-    <div className={`space-y-4 transition-opacity ${dimmed ? 'opacity-60' : 'opacity-100'}`}>
-      {entries.map((entry) => {
+    <div
+      ref={containerRef}
+      className={`relative transition-opacity ${dimmed ? 'opacity-60' : 'opacity-100'}`}
+      style={{ height: totalSize }}
+    >
+      {virtualItems.map((virtualRow) => {
+        const entry = entries[virtualRow.index];
+        if (!entry) return null;
         const cmp = currentVersion ? compareAppVersions(entry.version, currentVersion) : null;
         const isCurrent = cmp === 0;
         const isNewer = cmp !== null && cmp > 0;
 
         return (
           <section
-            key={entry.version}
+            key={virtualRow.key}
+            ref={measureElement}
+            data-index={virtualRow.index}
             aria-current={isCurrent ? 'true' : undefined}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '100%',
+              transform: `translateY(${virtualRow.start - scrollMargin}px)`,
+            }}
             className={`rounded-2xl border p-5 transition ${
               isCurrent
                 ? 'border-amber-500/45 bg-amber-500/[0.06]'
@@ -217,7 +257,6 @@ export function ChangelogPage({
     installedVersion && (!hasWebUpdate || hasUpdate) ? 'android' : 'web';
   const activeTab: ChangelogPlatform =
     tabParam === 'web' || tabParam === 'android' ? tabParam : defaultTab;
-  const requestedPage = parsePageParam(searchParams.get('page'));
   const appliedQuery = (searchParams.get('q') ?? '').trim();
 
   const [searchInputs, setSearchInputs] = useState<Record<ChangelogPlatform, string>>(() => ({
@@ -228,24 +267,26 @@ export function ChangelogPage({
 
   const [entries, setEntries] = useState<ChangelogEntry[]>([]);
   const [loadedPlatform, setLoadedPlatform] = useState<ChangelogPlatform | null>(null);
-  const [currentPage, setCurrentPage] = useState(requestedPage);
+  const [currentPage, setCurrentPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const requestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const loadingMoreRef = useRef(loadingMore);
+  loadingMoreRef.current = loadingMore;
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
 
   const buildSearchParams = useCallback(
-    (platform: ChangelogPlatform, page: number, query: string): Record<string, string> => {
+    (platform: ChangelogPlatform, query: string): Record<string, string> => {
       const next: Record<string, string> = { tab: platform };
       const trimmed = query.trim();
       if (trimmed) {
         next.q = trimmed;
-      }
-      if (page > 1) {
-        next.page = String(page);
       }
       return next;
     },
@@ -257,14 +298,19 @@ export function ChangelogPage({
       platform: ChangelogPlatform,
       page: number,
       query: string,
-      options?: { background?: boolean }
+      options?: { background?: boolean; append?: boolean }
     ) => {
-      abortControllerRef.current?.abort();
+      const append = Boolean(options?.append);
+      if (!append) {
+        abortControllerRef.current?.abort();
+      }
       const controller = new AbortController();
       abortControllerRef.current = controller;
       const requestId = ++requestIdRef.current;
 
-      if (!options?.background) {
+      if (append) {
+        setLoadingMore(true);
+      } else if (!options?.background) {
         setLoading(true);
         setError(null);
       }
@@ -295,7 +341,18 @@ export function ChangelogPage({
         })
         .then((data) => {
           if (requestIdRef.current !== requestId) return;
-          setEntries(data.items);
+          setEntries((prev) => {
+            if (!append) return data.items;
+            const seen = new Set(prev.map((item) => item.version));
+            const next = [...prev];
+            for (const item of data.items) {
+              if (!seen.has(item.version)) {
+                seen.add(item.version);
+                next.push(item);
+              }
+            }
+            return next;
+          });
           setLoadedPlatform(data.platform);
           setCurrentPage(data.page);
           setTotal(data.total);
@@ -303,32 +360,29 @@ export function ChangelogPage({
           setFetchedLatestWebVersion(data.latestWebVersion);
           setLatestAndroidVersion(data.latestAndroidVersion);
           setLoading(false);
+          setLoadingMore(false);
           setError(null);
-
-          if (data.page !== page) {
-            setSearchParams(buildSearchParams(platform, data.page, trimmedQuery), {
-              replace: true,
-            });
-          }
         })
         .catch((err: unknown) => {
           if (requestIdRef.current !== requestId) return;
           if (err instanceof DOMException && err.name === 'AbortError') return;
-          if (!options?.background) {
+          if (append) {
+            setLoadingMore(false);
+          } else if (!options?.background) {
             setLoading(false);
             setError('Unable to load changelog entries. Check your connection and try again.');
           }
         });
     },
-    [buildSearchParams, setSearchParams]
+    []
   );
 
   useEffect(() => {
-    loadChangelogPage(activeTab, requestedPage, appliedQuery);
+    loadChangelogPage(activeTab, 1, appliedQuery);
     return () => {
       abortControllerRef.current?.abort();
     };
-  }, [activeTab, requestedPage, appliedQuery, loadChangelogPage]);
+  }, [activeTab, appliedQuery, loadChangelogPage]);
 
   useEffect(() => {
     if (searchDebounceRef.current !== null) return;
@@ -347,15 +401,15 @@ export function ChangelogPage({
 
   useEffect(() => {
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        loadChangelogPage(activeTab, requestedPage, appliedQuery, { background: true });
+      if (document.visibilityState === 'visible' && currentPageRef.current === 1) {
+        loadChangelogPage(activeTab, 1, appliedQuery, { background: true });
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [activeTab, requestedPage, appliedQuery, loadChangelogPage]);
+  }, [activeTab, appliedQuery, loadChangelogPage]);
 
   useEffect(() => {
     if (activeTab === 'android') {
@@ -375,7 +429,7 @@ export function ChangelogPage({
       clearTimeout(searchDebounceRef.current);
       searchDebounceRef.current = null;
     }
-    setSearchParams(buildSearchParams(tab, 1, searchInputs[tab]));
+    setSearchParams(buildSearchParams(tab, searchInputs[tab]));
   };
 
   const handleSearchChange = useCallback(
@@ -386,7 +440,7 @@ export function ChangelogPage({
       }
       searchDebounceRef.current = setTimeout(() => {
         searchDebounceRef.current = null;
-        setSearchParams(buildSearchParams(activeTab, 1, nextValue), { replace: true });
+        setSearchParams(buildSearchParams(activeTab, nextValue), { replace: true });
       }, SEARCH_DEBOUNCE_MS);
     },
     [activeTab, buildSearchParams, setSearchParams]
@@ -398,19 +452,14 @@ export function ChangelogPage({
       searchDebounceRef.current = null;
     }
     setSearchInputs((prev) => ({ ...prev, [activeTab]: '' }));
-    setSearchParams(buildSearchParams(activeTab, 1, ''), { replace: true });
+    setSearchParams(buildSearchParams(activeTab, ''), { replace: true });
   }, [activeTab, buildSearchParams, setSearchParams]);
 
-  const handlePageChange = useCallback(
-    (nextPage: number) => {
-      const bounded = Math.max(1, Math.min(nextPage, totalPages));
-      setSearchParams(buildSearchParams(activeTab, bounded, appliedQuery));
-      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    },
-    [activeTab, appliedQuery, buildSearchParams, setSearchParams, totalPages]
-  );
+  const hasMore = currentPage < totalPages;
+  const handleLoadMore = useCallback(() => {
+    if (loadingMoreRef.current || currentPageRef.current >= totalPages) return;
+    loadChangelogPage(activeTab, currentPageRef.current + 1, appliedQuery, { append: true });
+  }, [activeTab, appliedQuery, loadChangelogPage, totalPages]);
 
   const isSwitchingPlatform = loadedPlatform !== activeTab;
   const showSkeleton = loading && (entries.length === 0 || isSwitchingPlatform);
@@ -618,7 +667,7 @@ export function ChangelogPage({
           </div>
           <button
             type="button"
-            onClick={() => loadChangelogPage(activeTab, requestedPage, appliedQuery)}
+            onClick={() => loadChangelogPage(activeTab, 1, appliedQuery)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
           >
             <RefreshCw className="h-3.5 w-3.5" />
@@ -644,16 +693,24 @@ export function ChangelogPage({
         </div>
       ) : (
         <>
-          <ReleaseCards entries={entries} currentVersion={currentVersionForTab} dimmed={loading} />
-
-          <PaginationBar
-            currentPage={currentPage}
-            totalPages={totalPages}
-            totalItems={total}
-            pageSize={CHANGELOG_PAGE_SIZE}
-            itemLabel={appliedQuery ? 'matching releases' : 'releases'}
-            onPageChange={handlePageChange}
+          <ReleaseCards
+            entries={entries}
+            currentVersion={currentVersionForTab}
+            dimmed={loading}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            onLoadMore={handleLoadMore}
+            resetKey={`${activeTab}:${appliedQuery}`}
           />
+
+          {loadingMore && (
+            <div className="flex items-center justify-center gap-2 py-4 text-xs text-stone-400">
+              <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-400" />
+              <span>
+                Loading more releases ({entries.length} of {total})…
+              </span>
+            </div>
+          )}
         </>
       )}
     </div>

@@ -10,7 +10,7 @@ import {
   Search,
   UserRound,
 } from 'lucide-react';
-import { type CSSProperties, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { BookCard } from '../components/library/BookCard';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
@@ -31,6 +31,11 @@ import { getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { buildLibraryNameMap } from '../lib/useAllLibrariesSearchData';
 import { mapServerSearchToGlobalResults, useServerSearch } from '../lib/useServerSearch';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
+import {
+  computeGridColumnCount,
+  useContainerWidth,
+  useWindowVirtualizer,
+} from '../lib/useWindowVirtualizer';
 import type {
   AuthorSummary,
   BookSummary,
@@ -43,7 +48,143 @@ import type {
 const SEARCH_CARD_SIZE_STORAGE_KEY = 'audiobook_search_card_size';
 const ALL_TAB_CARD_LIMIT = 12;
 const ALL_TAB_PEOPLE_LIMIT = 8;
-const TAB_CHUNK_SIZE = 48;
+
+function VirtualizedCardGrid<T>({
+  items,
+  virtualize,
+  cardSizePx,
+  gridStyle,
+  resetKey,
+  renderItem,
+}: {
+  items: T[];
+  virtualize: boolean;
+  cardSizePx: number;
+  gridStyle: CSSProperties;
+  resetKey: string;
+  renderItem: (item: T, index: number) => ReactNode;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const { width, windowWidth } = useContainerWidth(containerRef);
+  const columnCount = useMemo(
+    () => computeGridColumnCount(width, cardSizePx, 16, 640, windowWidth),
+    [width, cardSizePx, windowWidth]
+  );
+  const colWidth = width > 0 ? (width - (columnCount - 1) * 16) / columnCount : cardSizePx;
+  const rowHeight = Math.round(colWidth + 100 + 16);
+  const rowCount = Math.ceil(items.length / columnCount);
+
+  const virtual = useWindowVirtualizer({
+    count: virtualize && items.length > 0 ? rowCount : 0,
+    rowHeight,
+    containerRef,
+    overscan: 4,
+    resetKey: `${resetKey}:${cardSizePx}:${columnCount}`,
+    rowGapPx: 16,
+  });
+
+  if (!virtualize) {
+    return (
+      <div
+        style={gridStyle}
+        className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--search-card-size),1fr))]"
+      >
+        {items.map((item, index) => renderItem(item, index))}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={containerRef}>
+      {virtual.topPadding > 0 && <div aria-hidden="true" style={{ height: virtual.topPadding }} />}
+      {Array.from(
+        { length: Math.max(0, virtual.endIndex - virtual.startIndex + 1) },
+        (_, offset) => {
+          const rowIdx = virtual.startIndex + offset;
+          const startIdx = rowIdx * columnCount;
+          const rowItems = items.slice(startIdx, startIdx + columnCount);
+          return (
+            <div
+              key={rowIdx}
+              className="mb-4 grid gap-4 last:mb-0"
+              style={{
+                gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
+              }}
+            >
+              {rowItems.map((item, colOffset) => renderItem(item, startIdx + colOffset))}
+            </div>
+          );
+        }
+      )}
+      {virtual.bottomPadding > 0 && (
+        <div aria-hidden="true" style={{ height: virtual.bottomPadding }} />
+      )}
+    </div>
+  );
+}
+
+function VirtualizedPeopleGrid<T>({
+  items,
+  virtualize,
+  resetKey,
+  renderItem,
+}: {
+  items: T[];
+  virtualize: boolean;
+  resetKey: string;
+  renderItem: (item: T, index: number) => ReactNode;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const { windowWidth } = useContainerWidth(containerRef);
+  const columnCount =
+    windowWidth >= 1280 ? 4 : windowWidth >= 1024 ? 3 : windowWidth >= 640 ? 2 : 1;
+  const rowCount = Math.ceil(items.length / columnCount);
+
+  const virtual = useWindowVirtualizer({
+    count: virtualize && items.length > 0 ? rowCount : 0,
+    rowHeight: 78,
+    containerRef,
+    overscan: 6,
+    resetKey: `${resetKey}:${columnCount}`,
+    rowGapPx: 10,
+  });
+
+  if (!virtualize) {
+    return (
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {items.map((item, index) => renderItem(item, index))}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={containerRef}>
+      {virtual.topPadding > 0 && <div aria-hidden="true" style={{ height: virtual.topPadding }} />}
+      {Array.from(
+        { length: Math.max(0, virtual.endIndex - virtual.startIndex + 1) },
+        (_, offset) => {
+          const rowIdx = virtual.startIndex + offset;
+          const startIdx = rowIdx * columnCount;
+          const rowItems = items.slice(startIdx, startIdx + columnCount);
+          return (
+            <div
+              key={rowIdx}
+              className="mb-2.5 grid gap-2.5 last:mb-0"
+              style={{
+                gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
+              }}
+            >
+              {rowItems.map((item, colOffset) => renderItem(item, startIdx + colOffset))}
+            </div>
+          );
+        }
+      )}
+      {virtual.bottomPadding > 0 && (
+        <div aria-hidden="true" style={{ height: virtual.bottomPadding }} />
+      )}
+    </div>
+  );
+}
 
 type SearchCategoryTab =
   | 'all'
@@ -119,11 +260,6 @@ export function SearchResultsPage({
   const typeParam = searchParams.get('type');
   const activeTab: SearchCategoryTab = isValidCategoryTab(typeParam) ? typeParam : 'all';
   const { unmonitoredKeys, togglingKey, toggleUnmonitor } = useUnmonitoredMissingBooks();
-
-  const [tabVisibleCount, setTabVisibleCount] = useState(TAB_CHUNK_SIZE);
-  useEffect(() => {
-    setTabVisibleCount(TAB_CHUNK_SIZE);
-  }, [activeTab, query, isSearchingAllLibraries]);
 
   const effectiveServerLibraryId = isSearchingAllLibraries ? null : libraryId;
   const { data: serverSearchData, loading: serverSearchLoading } = useServerSearch(
@@ -221,39 +357,21 @@ export function SearchResultsPage({
   const hasCardResults = showBooks || showSeries || showUpcoming || showMissing;
 
   const isAllTab = activeTab === 'all';
-  const visibleBooks = isAllTab
-    ? results.books.slice(0, ALL_TAB_CARD_LIMIT)
-    : results.books.slice(0, tabVisibleCount);
-  const visibleSeries = isAllTab
-    ? results.series.slice(0, ALL_TAB_CARD_LIMIT)
-    : results.series.slice(0, tabVisibleCount);
+  const visibleBooks = isAllTab ? results.books.slice(0, ALL_TAB_CARD_LIMIT) : results.books;
+  const visibleSeries = isAllTab ? results.series.slice(0, ALL_TAB_CARD_LIMIT) : results.series;
   const visibleUpcoming = isAllTab
     ? results.upcomingBooks.slice(0, ALL_TAB_CARD_LIMIT)
-    : results.upcomingBooks.slice(0, tabVisibleCount);
+    : results.upcomingBooks;
   const visibleMissing = isAllTab
     ? results.missingBooks.slice(0, ALL_TAB_CARD_LIMIT)
-    : results.missingBooks.slice(0, tabVisibleCount);
+    : results.missingBooks;
   const visibleAuthors = isAllTab
     ? results.authors.slice(0, ALL_TAB_PEOPLE_LIMIT)
-    : results.authors.slice(0, tabVisibleCount);
+    : results.authors;
   const visibleNarrators = isAllTab
     ? results.narrators.slice(0, ALL_TAB_PEOPLE_LIMIT)
-    : results.narrators.slice(0, tabVisibleCount);
-
-  const activeTabRemaining =
-    activeTab === 'books'
-      ? Math.max(0, results.books.length - visibleBooks.length)
-      : activeTab === 'series'
-        ? Math.max(0, results.series.length - visibleSeries.length)
-        : activeTab === 'upcoming'
-          ? Math.max(0, results.upcomingBooks.length - visibleUpcoming.length)
-          : activeTab === 'missing'
-            ? Math.max(0, results.missingBooks.length - visibleMissing.length)
-            : activeTab === 'authors'
-              ? Math.max(0, results.authors.length - visibleAuthors.length)
-              : activeTab === 'narrators'
-                ? Math.max(0, results.narrators.length - visibleNarrators.length)
-                : 0;
+    : results.narrators;
+  const searchResetKey = `${activeTab}:${query}:${isSearchingAllLibraries ? 'all' : (libraryId ?? '')}`;
 
   return (
     <section className="space-y-6 pb-8">
@@ -405,11 +523,13 @@ export function SearchResultsPage({
                   </button>
                 )}
               </div>
-              <div
-                style={gridStyle}
-                className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--search-card-size),1fr))]"
-              >
-                {visibleBooks.map((book, index) => {
+              <VirtualizedCardGrid
+                items={visibleBooks}
+                virtualize={!isAllTab}
+                cardSizePx={cardSizePx}
+                gridStyle={gridStyle}
+                resetKey={`books:${searchResetKey}`}
+                renderItem={(book, index) => {
                   const bookLibraryName =
                     isSearchingAllLibraries && book.libraryId
                       ? (libraryNameMap.get(book.libraryId) ?? null)
@@ -424,8 +544,8 @@ export function SearchResultsPage({
                       priority={index < 18}
                     />
                   );
-                })}
-              </div>
+                }}
+              />
             </div>
           )}
 
@@ -450,11 +570,13 @@ export function SearchResultsPage({
                   </button>
                 )}
               </div>
-              <div
-                style={gridStyle}
-                className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--search-card-size),1fr))]"
-              >
-                {visibleSeries.map((series, index) => (
+              <VirtualizedCardGrid
+                items={visibleSeries}
+                virtualize={!isAllTab}
+                cardSizePx={cardSizePx}
+                gridStyle={gridStyle}
+                resetKey={`series:${searchResetKey}`}
+                renderItem={(series, index) => (
                   <SeriesCard
                     key={series.id}
                     series={series}
@@ -463,8 +585,8 @@ export function SearchResultsPage({
                     compact={compactCards}
                     priority={!showBooks ? index < 18 : results.books.length <= 12 && index < 12}
                   />
-                ))}
-              </div>
+                )}
+              />
             </div>
           )}
 
@@ -489,11 +611,13 @@ export function SearchResultsPage({
                   </button>
                 )}
               </div>
-              <div
-                style={gridStyle}
-                className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--search-card-size),1fr))]"
-              >
-                {visibleUpcoming.map((entry) => {
+              <VirtualizedCardGrid
+                items={visibleUpcoming}
+                virtualize={!isAllTab}
+                cardSizePx={cardSizePx}
+                gridStyle={gridStyle}
+                resetKey={`upcoming:${searchResetKey}`}
+                renderItem={(entry) => {
                   const unmonitorKey = getMissingBookUnmonitorKey(entry.item, entry.seriesId);
                   return (
                     <MissingSeriesBookCard
@@ -530,8 +654,8 @@ export function SearchResultsPage({
                       togglingUnmonitor={togglingKey === unmonitorKey}
                     />
                   );
-                })}
-              </div>
+                }}
+              />
             </div>
           )}
 
@@ -556,11 +680,13 @@ export function SearchResultsPage({
                   </button>
                 )}
               </div>
-              <div
-                style={gridStyle}
-                className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--search-card-size),1fr))]"
-              >
-                {visibleMissing.map((entry) => {
+              <VirtualizedCardGrid
+                items={visibleMissing}
+                virtualize={!isAllTab}
+                cardSizePx={cardSizePx}
+                gridStyle={gridStyle}
+                resetKey={`missing:${searchResetKey}`}
+                renderItem={(entry) => {
                   const unmonitorKey = getMissingBookUnmonitorKey(entry.item, entry.seriesId);
                   return (
                     <MissingSeriesBookCard
@@ -597,8 +723,8 @@ export function SearchResultsPage({
                       togglingUnmonitor={togglingKey === unmonitorKey}
                     />
                   );
-                })}
-              </div>
+                }}
+              />
             </div>
           )}
 
@@ -623,12 +749,15 @@ export function SearchResultsPage({
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {visibleAuthors.map((author, idx) => (
+              <VirtualizedPeopleGrid
+                items={visibleAuthors}
+                virtualize={!isAllTab}
+                resetKey={`authors:${searchResetKey}`}
+                renderItem={(author) => (
                   <Link
                     key={author.id}
                     to={resolveAuthorHref(author.id)}
-                    className={`flex items-center gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-3 transition hover:border-amber-500/40 hover:bg-stone-900${idx >= 12 ? ' cv-auto-70' : ''}`}
+                    className="flex items-center gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-3 transition hover:border-amber-500/40 hover:bg-stone-900"
                   >
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-stone-800 bg-stone-950 text-stone-400">
                       {author.imageUrl ? (
@@ -653,8 +782,8 @@ export function SearchResultsPage({
                       </p>
                     </div>
                   </Link>
-                ))}
-              </div>
+                )}
+              />
             </div>
           )}
 
@@ -679,12 +808,15 @@ export function SearchResultsPage({
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {visibleNarrators.map((narrator, idx) => (
+              <VirtualizedPeopleGrid
+                items={visibleNarrators}
+                virtualize={!isAllTab}
+                resetKey={`narrators:${searchResetKey}`}
+                renderItem={(narrator) => (
                   <Link
                     key={narrator.id}
                     to={resolveNarratorHref(narrator.id)}
-                    className={`flex items-center gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-3 transition hover:border-amber-500/40 hover:bg-stone-900${idx >= 12 ? ' cv-auto-70' : ''}`}
+                    className="flex items-center gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-3 transition hover:border-amber-500/40 hover:bg-stone-900"
                   >
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-stone-800 bg-stone-950 text-stone-400">
                       <Mic className="h-5 w-5" aria-hidden="true" />
@@ -701,20 +833,8 @@ export function SearchResultsPage({
                       </p>
                     </div>
                   </Link>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {!isAllTab && activeTabRemaining > 0 && (
-            <div className="flex justify-center pt-2">
-              <button
-                type="button"
-                onClick={() => setTabVisibleCount((prev) => prev + TAB_CHUNK_SIZE)}
-                className="inline-flex items-center gap-2 rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-semibold text-stone-200 transition hover:border-amber-500/50 hover:bg-stone-800 hover:text-amber-200"
-              >
-                Show more ({activeTabRemaining} remaining)
-              </button>
+                )}
+              />
             </div>
           )}
         </div>

@@ -1,10 +1,11 @@
 import { Clock, Disc3, FolderOpen, Layers, Loader2, Search, Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import type { ActivityLogEntry } from '../../lib/api/activity';
 import { formatHistoryChangeDisplay, getHistoryFieldLabel } from '../../lib/book-history-format';
 import { formatDurationMs, formatThroughputRate } from '../../lib/format';
+import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { ScanBookAction, ScanChangedBook } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 
@@ -114,6 +115,7 @@ export function ScanChangedBooksList({
 }: ScanChangedBooksListProps) {
   const [actionFilter, setActionFilter] = useState<'all' | ScanBookAction>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const actionCounts = useMemo(() => {
     const counts = { added: 0, updated: 0, missing: 0 };
@@ -154,6 +156,22 @@ export function ScanChangedBooksList({
       return false;
     });
   }, [items, actionFilter, activeReasonFilter, searchQuery]);
+
+  const { virtualItems, totalSize, measureElement } = useScrollVirtualizer({
+    count: filteredItems.length,
+    estimateSize: (index) => {
+      const item = filteredItems[index];
+      const changeCount = item?.changes?.length ?? 0;
+      return changeCount > 0 ? 64 + Math.min(changeCount, 4) * 18 : 56;
+    },
+    scrollElementRef: scrollContainerRef,
+    overscan: 8,
+    getItemKey: (index) => {
+      const item = filteredItems[index];
+      return item ? `${item.bookId ?? item.title}-${index}` : index;
+    },
+    fallbackViewportHeight: 384,
+  });
 
   if (loading) {
     return (
@@ -252,98 +270,114 @@ export function ScanChangedBooksList({
           No changed books match the current filter.
         </div>
       ) : (
-        <div className="max-h-96 divide-y divide-stone-800/60 overflow-y-auto rounded-lg border border-stone-800/60 bg-stone-950/60 px-2.5 py-1">
-          {filteredItems.map((item, idx) => {
-            const visibleChanges = (item.changes ?? []).filter(
-              (ch) => !(ch.field === 'scanReasons' && item.reasons.length > 0)
-            );
-            return (
-              <div
-                key={`${item.bookId ?? item.title}-${idx}`}
-                className={idx >= 12 ? 'py-2 cv-auto-64' : 'py-2'}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    {item.bookId ? (
-                      <Link
-                        to={`/books/${encodeURIComponent(item.bookId)}`}
-                        className="font-medium text-amber-300 transition hover:text-amber-200 break-words"
-                      >
-                        {item.title}
-                      </Link>
-                    ) : (
-                      <span className="font-medium text-stone-200 break-words">{item.title}</span>
-                    )}
-                    {item.author && (
-                      <span className="text-[11px] text-stone-400">by {item.author}</span>
-                    )}
-                  </div>
-                  <span
-                    className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${
-                      ACTION_BADGE_CLASSES[item.action] ??
-                      'bg-stone-800 text-stone-300 border border-stone-700'
-                    }`}
-                  >
-                    {item.action}
-                  </span>
-                </div>
-
-                {item.reasons.length > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {item.reasons.map((reason, rIdx) => (
-                      <span
-                        key={`${reason}-${rIdx}`}
-                        className="rounded bg-stone-800/90 px-1.5 py-0.5 text-[10px] text-stone-300"
-                      >
-                        {reason}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {visibleChanges.length > 0 && (
-                  <div className="mt-1.5 space-y-0.5 border-l-2 border-stone-800 pl-2.5 text-[11px]">
-                    {visibleChanges.map((ch, cIdx) => {
-                      const display = formatHistoryChangeDisplay(ch);
-                      return (
-                        <div
-                          key={`${ch.field}-${cIdx}`}
-                          className="flex flex-wrap items-baseline gap-1"
+        <div
+          ref={scrollContainerRef}
+          className="max-h-96 overflow-y-auto rounded-lg border border-stone-800/60 bg-stone-950/60 px-2.5 py-1"
+        >
+          <div className="relative" style={{ height: totalSize }}>
+            {virtualItems.map((virtualRow) => {
+              const item = filteredItems[virtualRow.index];
+              if (!item) return null;
+              const visibleChanges = (item.changes ?? []).filter(
+                (ch) => !(ch.field === 'scanReasons' && item.reasons.length > 0)
+              );
+              return (
+                <div
+                  key={virtualRow.key}
+                  ref={measureElement}
+                  data-index={virtualRow.index}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
+                  className={`py-2 ${virtualRow.index > 0 ? 'border-t border-stone-800/60' : ''}`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      {item.bookId ? (
+                        <Link
+                          to={`/books/${encodeURIComponent(item.bookId)}`}
+                          className="font-medium text-amber-300 transition hover:text-amber-200 break-words"
                         >
-                          <span className="font-medium text-stone-400">
-                            {getHistoryFieldLabel(ch.field)}:
-                          </span>
-                          {display.kind === 'detail' ? (
-                            <span
-                              className={
-                                display.tone === 'removed'
-                                  ? 'text-red-300/80 break-words'
-                                  : display.tone === 'added'
-                                    ? 'text-emerald-300/90 break-words'
-                                    : 'text-stone-300 break-words'
-                              }
-                            >
-                              {display.value}
-                            </span>
-                          ) : (
-                            <>
-                              <span className="text-red-300/80 line-through break-words">
-                                {display.before}
-                              </span>
-                              <span className="text-stone-500">→</span>
-                              <span className="text-emerald-300/90 break-words">
-                                {display.after}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })}
+                          {item.title}
+                        </Link>
+                      ) : (
+                        <span className="font-medium text-stone-200 break-words">{item.title}</span>
+                      )}
+                      {item.author && (
+                        <span className="text-[11px] text-stone-400">by {item.author}</span>
+                      )}
+                    </div>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${
+                        ACTION_BADGE_CLASSES[item.action] ??
+                        'bg-stone-800 text-stone-300 border border-stone-700'
+                      }`}
+                    >
+                      {item.action}
+                    </span>
                   </div>
-                )}
-              </div>
-            );
-          })}
+
+                  {item.reasons.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {item.reasons.map((reason, rIdx) => (
+                        <span
+                          key={`${reason}-${rIdx}`}
+                          className="rounded bg-stone-800/90 px-1.5 py-0.5 text-[10px] text-stone-300"
+                        >
+                          {reason}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {visibleChanges.length > 0 && (
+                    <div className="mt-1.5 space-y-0.5 border-l-2 border-stone-800 pl-2.5 text-[11px]">
+                      {visibleChanges.map((ch, cIdx) => {
+                        const display = formatHistoryChangeDisplay(ch);
+                        return (
+                          <div
+                            key={`${ch.field}-${cIdx}`}
+                            className="flex flex-wrap items-baseline gap-1"
+                          >
+                            <span className="font-medium text-stone-400">
+                              {getHistoryFieldLabel(ch.field)}:
+                            </span>
+                            {display.kind === 'detail' ? (
+                              <span
+                                className={
+                                  display.tone === 'removed'
+                                    ? 'text-red-300/80 break-words'
+                                    : display.tone === 'added'
+                                      ? 'text-emerald-300/90 break-words'
+                                      : 'text-stone-300 break-words'
+                                }
+                              >
+                                {display.value}
+                              </span>
+                            ) : (
+                              <>
+                                <span className="text-red-300/80 line-through break-words">
+                                  {display.before}
+                                </span>
+                                <span className="text-stone-500">→</span>
+                                <span className="text-emerald-300/90 break-words">
+                                  {display.after}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

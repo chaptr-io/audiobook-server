@@ -15,8 +15,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useVariableWindowVirtualizer } from '../lib/useWindowVirtualizer';
 import { DownloadUpdateModal } from '../components/downloads/DownloadUpdateModal';
 import { BookCover } from '../components/library/BookCover';
 import { ClearableInput } from '../components/ui/ClearableInput';
@@ -408,6 +409,25 @@ export function DownloadsPage() {
 
   const isSearchActive = filters.query.trim().length > 0;
   const hasFiltersActive = hasActiveDownloadsFilters(filters);
+
+  const downloadsListRef = useRef<HTMLDivElement | null>(null);
+  const downloadsVirtual = useVariableWindowVirtualizer({
+    count: rows.length,
+    estimateSize: (index) => {
+      const row = rows[index];
+      if (!row) return 92;
+      if (row.kind === 'series') {
+        const expanded = isSearchActive || expandedSeriesKeys.has(row.key);
+        return expanded ? 92 + row.books.length * 92 : 92;
+      }
+      return expandedFileBookIds.has(row.entry.bookId) ? 200 : 92;
+    },
+    containerRef: downloadsListRef,
+    overscan: 6,
+    gap: 10,
+    getItemKey: (index) => rows[index]?.key ?? index,
+    resetKey: `${prefs.groupBySeries}:${prefs.sort}:${prefs.direction}:${filters.query}:${filters.author}:${filters.sync}`,
+  });
 
   const allSeriesExpanded =
     seriesRows.length > 0 && seriesRows.every((group) => expandedSeriesKeys.has(group.key));
@@ -964,19 +984,33 @@ export function DownloadsPage() {
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {rows.map((row, rowIdx) => {
-                const cvClass = rowIdx >= 12 ? 'cv-auto-76' : '';
+            <div
+              ref={downloadsListRef}
+              className="relative"
+              style={{ height: downloadsVirtual.totalSize }}
+            >
+              {downloadsVirtual.virtualItems.map((virtualRow) => {
+                const row = rows[virtualRow.index];
+                if (!row) return null;
+                const rowStyle: React.CSSProperties = {
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  transform: `translateY(${virtualRow.start - downloadsVirtual.scrollMargin}px)`,
+                };
                 if (row.kind === 'book') {
-                  const content = renderBookRow(row.entry, {
-                    showSeriesLine: !prefs.groupBySeries,
-                  });
-                  return cvClass ? (
-                    <div key={row.key} className={cvClass}>
-                      {content}
+                  return (
+                    <div
+                      key={virtualRow.key}
+                      ref={downloadsVirtual.measureElement}
+                      data-index={virtualRow.index}
+                      style={rowStyle}
+                    >
+                      {renderBookRow(row.entry, {
+                        showSeriesLine: !prefs.groupBySeries,
+                      })}
                     </div>
-                  ) : (
-                    content
                   );
                 }
 
@@ -989,8 +1023,11 @@ export function DownloadsPage() {
 
                 return (
                   <div
-                    key={row.key}
-                    className={`overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/60 ${cvClass}`}
+                    key={virtualRow.key}
+                    ref={downloadsVirtual.measureElement}
+                    data-index={virtualRow.index}
+                    style={rowStyle}
+                    className="overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/60"
                   >
                     <div
                       onClick={isSearchActive ? undefined : () => handleToggleSeries(row.key)}

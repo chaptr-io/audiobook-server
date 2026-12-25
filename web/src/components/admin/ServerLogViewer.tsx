@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
@@ -155,10 +156,30 @@ export function ServerLogViewer() {
     return () => window.clearInterval(id);
   }, [live, pollIncremental]);
 
+  const { virtualizer, virtualItems, totalSize, measureElement, scrollToIndex } =
+    useScrollVirtualizer({
+      count: entries.length,
+      estimateSize: () => 28,
+      scrollElementRef: containerRef,
+      overscan: 15,
+      getItemKey: (index) => entries[index]?.seq ?? index,
+      fallbackViewportHeight: 420,
+    });
+
   useEffect(() => {
-    if (!autoScroll || !containerRef.current) return;
-    containerRef.current.scrollTop = containerRef.current.scrollHeight;
-  }, [entries, autoScroll]);
+    virtualizer.measure();
+  }, [wrapLines, expanded, virtualizer]);
+
+  useEffect(() => {
+    if (!autoScroll || entries.length === 0) return;
+    scrollToIndex(entries.length - 1, { align: 'end' });
+    const raf = window.requestAnimationFrame(() => {
+      if (containerRef.current) {
+        containerRef.current.scrollTop = containerRef.current.scrollHeight;
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [entries, autoScroll, scrollToIndex]);
 
   const handleCopy = async () => {
     const text = entries
@@ -453,34 +474,54 @@ export function ServerLogViewer() {
               <p>No log entries match the current filters.</p>
             </div>
           ) : (
-            <div className="divide-y divide-stone-900/80">
-              {entries.map((entry) => (
-                <div
-                  key={entry.seq}
-                  className={`flex items-start gap-2 px-3 py-1.5 leading-relaxed ${ROW_STYLES[entry.level]}`}
-                >
-                  <span className="shrink-0 select-none text-[11px] text-stone-500">
-                    {formatLogTime(entry.timestamp)}
-                  </span>
-                  <span
-                    className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none ${LEVEL_STYLES[entry.level]}`}
+            <div
+              className="relative"
+              style={{
+                height: totalSize,
+                minWidth: wrapLines ? '100%' : 'max-content',
+              }}
+            >
+              {virtualItems.map((virtualRow) => {
+                const entry = entries[virtualRow.index];
+                if (!entry) return null;
+                return (
+                  <div
+                    key={virtualRow.key}
+                    ref={measureElement}
+                    data-index={virtualRow.index}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: wrapLines ? '100%' : 'max-content',
+                      minWidth: '100%',
+                      transform: `translateY(${virtualRow.start}px)`,
+                    }}
+                    className={`flex items-start gap-2 border-b border-stone-900/80 px-3 py-1.5 leading-relaxed ${ROW_STYLES[entry.level]}`}
                   >
-                    {entry.level}
-                  </span>
-                  <span className="shrink-0 rounded bg-stone-900 px-1.5 py-0.5 text-[10px] text-stone-400">
-                    {entry.scope}
-                  </span>
-                  <span
-                    className={
-                      wrapLines
-                        ? 'min-w-0 flex-1 whitespace-pre-wrap break-words'
-                        : 'whitespace-pre'
-                    }
-                  >
-                    {entry.message}
-                  </span>
-                </div>
-              ))}
+                    <span className="shrink-0 select-none text-[11px] text-stone-500">
+                      {formatLogTime(entry.timestamp)}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none ${LEVEL_STYLES[entry.level]}`}
+                    >
+                      {entry.level}
+                    </span>
+                    <span className="shrink-0 rounded bg-stone-900 px-1.5 py-0.5 text-[10px] text-stone-400">
+                      {entry.scope}
+                    </span>
+                    <span
+                      className={
+                        wrapLines
+                          ? 'min-w-0 flex-1 whitespace-pre-wrap break-words'
+                          : 'whitespace-pre'
+                      }
+                    >
+                      {entry.message}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

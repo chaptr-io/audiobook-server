@@ -22,6 +22,8 @@ export interface ExpandableTaskItemRowProps {
   isExpanded: boolean;
   onToggle: () => void;
   onHeightChange?: (height: number) => void;
+  rowMeasureRef?: (node: Element | null) => void;
+  dataIndex?: number;
   compact?: boolean;
   style?: React.CSSProperties;
   children?: React.ReactNode;
@@ -70,11 +72,17 @@ export const ExpandableTaskItemRow = memo(function ExpandableTaskItemRow({
   isExpanded,
   onToggle,
   onHeightChange,
+  rowMeasureRef,
+  dataIndex,
   compact = true,
   style,
   children,
 }: ExpandableTaskItemRowProps) {
   const rowRef = useRef<HTMLLIElement | null>(null);
+  const setCombinedRef = (node: HTMLLIElement | null) => {
+    rowRef.current = node;
+    rowMeasureRef?.(node);
+  };
 
   useEffect(() => {
     if (!isExpanded || !onHeightChange) return;
@@ -164,7 +172,8 @@ export const ExpandableTaskItemRow = memo(function ExpandableTaskItemRow({
 
   return (
     <li
-      ref={rowRef}
+      ref={setCombinedRef}
+      data-index={dataIndex}
       style={style}
       className={`overflow-hidden border transition ${
         !isDirectLink && isExpanded

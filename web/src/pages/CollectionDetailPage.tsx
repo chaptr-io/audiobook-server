@@ -30,6 +30,11 @@ import {
 import { buildCoverUrl } from '../lib/cover-url';
 import { formatDuration } from '../lib/format';
 import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
+import {
+  computeGridColumnCount,
+  useContainerWidth,
+  useWindowVirtualizer,
+} from '../lib/useWindowVirtualizer';
 import type { CollectionDetail, ShelfBookItem } from '../types/api';
 
 const COLLECTION_VIEW_MODE_KEY = 'abs_collection_detail_view_mode';
@@ -80,6 +85,37 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
   const [unpinOpen, setUnpinOpen] = useState(false);
   const [manageMenuOpen, setManageMenuOpen] = useState(false);
   const requestIdRef = useRef(0);
+  const gridContainerRef = useRef<HTMLDivElement | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const books = collection?.books ?? [];
+  const { width: gridWidth, windowWidth } = useContainerWidth(gridContainerRef);
+  const columnCount = useMemo(
+    () => computeGridColumnCount(gridWidth, cardSizePx, 16, 640, windowWidth),
+    [gridWidth, cardSizePx, windowWidth]
+  );
+  const effectiveColWidth =
+    gridWidth > 0 ? (gridWidth - (columnCount - 1) * 16) / columnCount : cardSizePx;
+  const gridRowHeight = Math.round(effectiveColWidth + 72 + 16);
+  const gridRowCount = Math.ceil(books.length / columnCount);
+
+  const gridVirtual = useWindowVirtualizer({
+    count: viewMode === 'grid' && books.length > 0 ? gridRowCount : 0,
+    rowHeight: gridRowHeight,
+    containerRef: gridContainerRef,
+    overscan: 4,
+    resetKey: `${collectionId ?? ''}:${cardSizePx}:${columnCount}`,
+    rowGapPx: 16,
+  });
+
+  const listVirtual = useWindowVirtualizer({
+    count: viewMode === 'list' && books.length > 0 ? books.length : 0,
+    rowHeight: 73,
+    containerRef: listContainerRef,
+    overscan: 8,
+    resetKey: collectionId ?? '',
+    rowGapPx: 0,
+  });
 
   const loadCollection = useCallback(async () => {
     if (!collectionId) return;
@@ -331,135 +367,182 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
           </p>
         </div>
       ) : viewMode === 'grid' ? (
-        <div
-          className="grid gap-4"
-          style={{
-            gridTemplateColumns: `repeat(auto-fill, minmax(${cardSizePx}px, 1fr))`,
-          }}
-        >
-          {collection.books.map((book, idx) => (
-            <div
-              key={book.id}
-              onClick={() => navigate(`/books/${book.id}`)}
-              className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/50 transition hover:border-amber-500/40"
-            >
-              <div className="relative aspect-square w-full overflow-hidden bg-stone-950">
-                {book.coverUrl ? (
-                  <img
-                    src={book.coverUrl}
-                    alt={book.title}
-                    className="h-full w-full object-cover"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center text-stone-600">
-                    <Folders className="h-8 w-8" />
-                  </div>
-                )}
-                <span className="absolute left-2 top-2 rounded-full bg-stone-950/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-stone-200 ring-1 ring-stone-700/70">
-                  #{idx + 1}
-                </span>
-              </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
-                <Link
-                  to={`/books/${book.id}`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
+        <div ref={gridContainerRef}>
+          {gridVirtual.topPadding > 0 && (
+            <div aria-hidden="true" style={{ height: gridVirtual.topPadding }} />
+          )}
+          {Array.from(
+            {
+              length: Math.max(0, gridVirtual.endIndex - gridVirtual.startIndex + 1),
+            },
+            (_, offset) => {
+              const rowIdx = gridVirtual.startIndex + offset;
+              const startIdx = rowIdx * columnCount;
+              const rowBooks = collection.books.slice(startIdx, startIdx + columnCount);
+              return (
+                <div
+                  key={rowIdx}
+                  className="mb-4 grid gap-4 last:mb-0"
+                  style={{
+                    gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
+                  }}
                 >
-                  {book.title}
-                </Link>
-                <p className="truncate text-xs text-stone-400">{book.author ?? 'Unknown Author'}</p>
-              </div>
-            </div>
-          ))}
+                  {rowBooks.map((book, colOffset) => {
+                    const idx = startIdx + colOffset;
+                    return (
+                      <div
+                        key={book.id}
+                        onClick={() => navigate(`/books/${book.id}`)}
+                        className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/50 transition hover:border-amber-500/40"
+                      >
+                        <div className="relative aspect-square w-full overflow-hidden bg-stone-950">
+                          {book.coverUrl ? (
+                            <img
+                              src={book.coverUrl}
+                              alt={book.title}
+                              className="h-full w-full object-cover"
+                              loading="lazy"
+                              decoding="async"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-stone-600">
+                              <Folders className="h-8 w-8" />
+                            </div>
+                          )}
+                          <span className="absolute left-2 top-2 rounded-full bg-stone-950/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-stone-200 ring-1 ring-stone-700/70">
+                            #{idx + 1}
+                          </span>
+                        </div>
+                        <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
+                          <Link
+                            to={`/books/${book.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
+                          >
+                            {book.title}
+                          </Link>
+                          <p className="truncate text-xs text-stone-400">
+                            {book.author ?? 'Unknown Author'}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            }
+          )}
+          {gridVirtual.bottomPadding > 0 && (
+            <div aria-hidden="true" style={{ height: gridVirtual.bottomPadding }} />
+          )}
         </div>
       ) : (
-        <div className="divide-y divide-stone-800/80 overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/50">
-          {collection.books.map((book, idx) => (
-            <div
-              key={book.id}
-              className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-stone-800/40"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="w-5 shrink-0 text-center font-mono text-xs text-stone-500">
-                  {idx + 1}
-                </span>
-                <Link
-                  to={`/books/${book.id}`}
-                  className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-stone-950"
+        <div
+          ref={listContainerRef}
+          className="overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/50"
+        >
+          {listVirtual.topPadding > 0 && (
+            <div aria-hidden="true" style={{ height: listVirtual.topPadding }} />
+          )}
+          {Array.from(
+            {
+              length: Math.max(0, listVirtual.endIndex - listVirtual.startIndex + 1),
+            },
+            (_, offset) => {
+              const idx = listVirtual.startIndex + offset;
+              const book = collection.books[idx];
+              if (!book) return null;
+              return (
+                <div
+                  key={book.id}
+                  className={`flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-stone-800/40 ${
+                    idx > 0 ? 'border-t border-stone-800/80' : ''
+                  }`}
                 >
-                  {book.coverUrl ? (
-                    <img
-                      src={book.coverUrl}
-                      alt={book.title}
-                      className="h-full w-full object-cover"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-stone-600">
-                      <Folders className="h-5 w-5" />
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="w-5 shrink-0 text-center font-mono text-xs text-stone-500">
+                      {idx + 1}
+                    </span>
+                    <Link
+                      to={`/books/${book.id}`}
+                      className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-stone-950"
+                    >
+                      {book.coverUrl ? (
+                        <img
+                          src={book.coverUrl}
+                          alt={book.title}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-stone-600">
+                          <Folders className="h-5 w-5" />
+                        </div>
+                      )}
+                    </Link>
+                    <div className="min-w-0">
+                      <Link
+                        to={`/books/${book.id}`}
+                        className="block truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
+                      >
+                        {book.title}
+                      </Link>
+                      <p className="truncate text-xs text-stone-400">
+                        {book.author ?? 'Unknown Author'}
+                        {book.durationSec > 0 ? ` • ${formatDuration(book.durationSec)}` : ''}
+                      </p>
                     </div>
-                  )}
-                </Link>
-                <div className="min-w-0">
-                  <Link
-                    to={`/books/${book.id}`}
-                    className="block truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
-                  >
-                    {book.title}
-                  </Link>
-                  <p className="truncate text-xs text-stone-400">
-                    {book.author ?? 'Unknown Author'}
-                    {book.durationSec > 0 ? ` • ${formatDuration(book.durationSec)}` : ''}
-                  </p>
-                </div>
-              </div>
+                  </div>
 
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => onPlayBookId(book.id)}
-                  title="Play"
-                  className="rounded-lg p-1.5 text-amber-400 transition hover:bg-amber-500/15"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                </button>
-                {collection.canEdit && (
-                  <>
+                  <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
-                      disabled={idx === 0}
-                      onClick={() => void handleMove(idx, -1)}
-                      title="Move up"
-                      className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
+                      onClick={() => onPlayBookId(book.id)}
+                      title="Play"
+                      className="rounded-lg p-1.5 text-amber-400 transition hover:bg-amber-500/15"
                     >
-                      <ArrowUp className="h-3.5 w-3.5" />
+                      <Play className="h-4 w-4 fill-current" />
                     </button>
-                    <button
-                      type="button"
-                      disabled={idx === collection.books.length - 1}
-                      onClick={() => void handleMove(idx, 1)}
-                      title="Move down"
-                      className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBookToRemove(book)}
-                      title="Remove from collection"
-                      aria-label={`Remove ${book.title} from collection`}
-                      className="rounded-lg p-1.5 text-stone-400 transition hover:bg-red-500/10 hover:text-red-300"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          ))}
+                    {collection.canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => void handleMove(idx, -1)}
+                          title="Move up"
+                          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === collection.books.length - 1}
+                          onClick={() => void handleMove(idx, 1)}
+                          title="Move down"
+                          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBookToRemove(book)}
+                          title="Remove from collection"
+                          aria-label={`Remove ${book.title} from collection`}
+                          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-red-500/10 hover:text-red-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+          )}
+          {listVirtual.bottomPadding > 0 && (
+            <div aria-hidden="true" style={{ height: listVirtual.bottomPadding }} />
+          )}
         </div>
       )}
 

@@ -36,7 +36,6 @@ import type { InboxItemSharedProps } from '../components/inbox/inbox-view-types'
 import { useInboxAudioPreview } from '../components/inbox/useInboxAudioPreview';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { CoverLightbox } from '../components/ui/CoverLightbox';
-import { PaginationBar } from '../components/ui/PaginationBar';
 import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { usePlayerState } from '../context/PlayerContext';
@@ -53,9 +52,7 @@ import {
   findSameFolderItemIds,
   findSameNarratorStandaloneItemIds,
   findSameSeriesItemIds,
-  getInboxItemPage,
   groupInboxItems,
-  paginateInboxItems,
   sortInboxStagedItems,
   summarizeSeriesLibraryState,
   toggleInboxItemsSelection,
@@ -63,6 +60,7 @@ import {
 import { buildQuickMatchProviderOptions } from '../lib/metadata-providers';
 import { filterTranslatorAuthors, normalizeAuthorNames } from '../lib/quick-match-fields';
 import { isBatchJobRunning } from '../lib/toast-stack';
+import { useVariableWindowVirtualizer } from '../lib/useWindowVirtualizer';
 import type {
   AudibleBookMatch,
   AudibleMatchConfidence,
@@ -78,28 +76,13 @@ import type {
   QuickMatchProvider,
 } from '../types/api';
 
-const INBOX_PAGE_SIZE_STORAGE_KEY = 'audiobook_inbox_page_size';
 const INBOX_GROUP_MODE_STORAGE_KEY = 'audiobook_inbox_group_mode';
-const INBOX_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
-type InboxPageSize = (typeof INBOX_PAGE_SIZE_OPTIONS)[number];
 
 const INBOX_GROUP_MODE_OPTIONS: ReadonlyArray<{ value: InboxGroupMode; label: string }> = [
   { value: 'author_series', label: 'Group: Author / Series' },
   { value: 'series_narrator', label: 'Group: Series → Narrator' },
   { value: 'folder', label: 'Group: Folder' },
 ];
-
-function readStoredInboxPageSize(): InboxPageSize {
-  try {
-    const raw = Number(localStorage.getItem(INBOX_PAGE_SIZE_STORAGE_KEY));
-    if (INBOX_PAGE_SIZE_OPTIONS.includes(raw as InboxPageSize)) {
-      return raw as InboxPageSize;
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return 25;
-}
 
 function readStoredInboxGroupMode(): InboxGroupMode {
   try {
@@ -246,32 +229,19 @@ export function InboxPage({
     },
   });
 
-  // Search, grouping & pagination state
+  // Search & grouping state
   const [searchQuery, setSearchQuery] = useState('');
   const [groupMode, setGroupModeState] = useState<InboxGroupMode>(readStoredInboxGroupMode);
-  const [pageSize, setPageSizeState] = useState<InboxPageSize>(readStoredInboxPageSize);
-  const [currentPage, setCurrentPage] = useState(1);
+  const inboxListRef = useRef<HTMLDivElement | null>(null);
 
   const handleSearchChange = (nextQuery: string) => {
     setSearchQuery(nextQuery);
-    setCurrentPage(1);
   };
 
   const handleGroupModeChange = (nextMode: InboxGroupMode) => {
     setGroupModeState(nextMode);
-    setCurrentPage(1);
     try {
       localStorage.setItem(INBOX_GROUP_MODE_STORAGE_KEY, nextMode);
-    } catch {
-      // Ignore storage errors
-    }
-  };
-
-  const handlePageSizeChange = (nextSize: InboxPageSize) => {
-    setPageSizeState(nextSize);
-    setCurrentPage(1);
-    try {
-      localStorage.setItem(INBOX_PAGE_SIZE_STORAGE_KEY, String(nextSize));
     } catch {
       // Ignore storage errors
     }
@@ -287,57 +257,75 @@ export function InboxPage({
     () => filterInboxStagedItems(sortedItems, searchQuery, libraryNameById),
     [sortedItems, searchQuery, libraryNameById]
   );
-
-  const pages = useMemo(
-    () => paginateInboxItems(filteredItems, pageSize, groupMode),
-    [filteredItems, pageSize, groupMode]
+  const groupedItems = useMemo(
+    () => groupInboxItems(filteredItems, groupMode),
+    [filteredItems, groupMode]
   );
-  const totalPages = Math.max(1, pages.length);
-  const clampedPage = Math.max(1, Math.min(currentPage, totalPages));
-  const currentPageSlice = pages[clampedPage - 1];
-  const pagedItems = currentPageSlice?.items ?? [];
-  const pageRangeStart = currentPageSlice?.startIndex;
-  const pageRangeEnd = currentPageSlice?.endIndex;
 
-  const handlePageChange = (nextPage: number) => {
-    setCurrentPage(nextPage);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const inboxVirtual = useVariableWindowVirtualizer({
+    count: groupedItems.length,
+    estimateSize: (index) => {
+      const group = groupedItems[index];
+      if (!group) return 260;
+      return group.kind === 'standalone' ? 260 : 120 + group.items.length * 240;
+    },
+    containerRef: inboxListRef,
+    overscan: 4,
+    gap: 16,
+    getItemKey: (index) => {
+      const group = groupedItems[index];
+      if (!group) return index;
+      return group.kind === 'standalone' ? group.item.id : `${group.kind}-${group.key}`;
+    },
+    resetKey: `${groupMode}:${trimmedSearchQuery}`,
+  });
+
+  const findGroupIndexForItem = useCallback(
+    (targetItemId: string): number =>
+      groupedItems.findIndex((group) =>
+        group.kind === 'standalone'
+          ? group.item.id === targetItemId
+          : group.items.some((item) => item.id === targetItemId)
+      ),
+    [groupedItems]
+  );
 
   const handleJumpToItem = useCallback(
     (targetItemId: string) => {
-      const filteredPage = getInboxItemPage(filteredItems, targetItemId, pageSize, groupMode);
-      if (filteredPage !== null) {
-        if (filteredPage !== clampedPage) {
-          setCurrentPage(filteredPage);
-          setPendingJumpItemId(targetItemId);
-          return;
-        }
-        const el = document.getElementById(`inbox-item-${targetItemId}`);
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
+      const groupIdx = findGroupIndexForItem(targetItemId);
+      if (groupIdx !== -1) {
+        inboxVirtual.scrollToIndex(groupIdx, { align: 'center', behavior: 'smooth' });
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById(`inbox-item-${targetItemId}`);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
         highlightItem(targetItemId);
         return;
       }
 
-      const unfilteredPage = getInboxItemPage(sortedItems, targetItemId, pageSize, groupMode);
-      if (unfilteredPage === null) return;
+      if (!sortedItems.some((item) => item.id === targetItemId)) return;
       setSearchQuery('');
-      setCurrentPage(unfilteredPage);
       setPendingJumpItemId(targetItemId);
     },
-    [filteredItems, sortedItems, pageSize, groupMode, clampedPage, highlightItem]
+    [findGroupIndexForItem, highlightItem, inboxVirtual, sortedItems]
   );
 
   useEffect(() => {
     if (!pendingJumpItemId) return;
-    const el = document.getElementById(`inbox-item-${pendingJumpItemId}`);
-    if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const groupIdx = findGroupIndexForItem(pendingJumpItemId);
+    if (groupIdx === -1) return;
+    inboxVirtual.scrollToIndex(groupIdx, { align: 'center', behavior: 'smooth' });
+    window.requestAnimationFrame(() => {
+      const el = document.getElementById(`inbox-item-${pendingJumpItemId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
     highlightItem(pendingJumpItemId);
     setPendingJumpItemId(null);
-  }, [pendingJumpItemId, pagedItems, highlightItem]);
+  }, [pendingJumpItemId, findGroupIndexForItem, highlightItem, inboxVirtual]);
 
   // Manual metadata search modal state
   const [matchingItem, setMatchingItem] = useState<InboxStagedItem | null>(null);
@@ -624,7 +612,6 @@ export function InboxPage({
       setScannedAt(null);
       setExpandedTracksById(new Set());
       setSearchQuery('');
-      setCurrentPage(1);
       setScanError(null);
     },
     [cancelInFlightPreview, items, previewItemId, scannedAt, stopItemPreview]
@@ -995,16 +982,16 @@ export function InboxPage({
     [autoQuickMatchInput, isInboxLocked, regionInput, splittingItemId, updateItemsAndPreview]
   );
 
-  const selectedItems = useMemo(() => pagedItems.filter((it) => it.selected), [pagedItems]);
+  const selectedItems = useMemo(() => filteredItems.filter((it) => it.selected), [filteredItems]);
   const selectedReadyItems = useMemo(
     () => selectedItems.filter((it) => it.status === 'ready'),
     [selectedItems]
   );
-  const allPageSelected = pagedItems.length > 0 && pagedItems.every((it) => it.selected);
+  const allFilteredSelected = filteredItems.length > 0 && filteredItems.every((it) => it.selected);
 
   const handleToggleAll = () => {
-    if (isInboxLocked || pagedItems.length === 0) return;
-    updateItemsAndPreview((prev) => toggleInboxItemsSelection(prev, pagedItems), 250);
+    if (isInboxLocked || filteredItems.length === 0) return;
+    updateItemsAndPreview((prev) => toggleInboxItemsSelection(prev, filteredItems), 250);
   };
 
   const handleBulkAssignLibrary = (libId: string) => {
@@ -1553,22 +1540,11 @@ export function InboxPage({
                 <button
                   type="button"
                   onClick={handleToggleAll}
-                  disabled={pagedItems.length === 0 || isInboxLocked}
-                  title={
-                    totalPages > 1
-                      ? `${allPageSelected ? 'Deselect' : 'Select'} all ${pagedItems.length} books on this page`
-                      : undefined
-                  }
+                  disabled={filteredItems.length === 0 || isInboxLocked}
                   className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 md:gap-2 md:px-3"
                 >
                   <Check className="h-3.5 w-3.5 text-amber-400" />
-                  {totalPages > 1
-                    ? allPageSelected
-                      ? 'Deselect Page'
-                      : 'Select Page'
-                    : allPageSelected
-                      ? 'Deselect All'
-                      : 'Select All'}
+                  {allFilteredSelected ? 'Deselect All' : 'Select All'}
                 </button>
 
                 <span className="min-w-0 truncate text-xs text-stone-400 tabular-nums">
@@ -1648,37 +1624,8 @@ export function InboxPage({
         </div>
       )}
 
-      {/* Pagination & Page Size Controls */}
-      {filteredItems.length > 0 && (
-        <PaginationBar
-          currentPage={clampedPage}
-          totalPages={totalPages}
-          totalItems={filteredItems.length}
-          pageSize={pageSize}
-          rangeStart={pageRangeStart}
-          rangeEnd={pageRangeEnd}
-          itemLabel={filteredItems.length === 1 ? 'book' : 'books'}
-          onPageChange={handlePageChange}
-          pageSizeControl={
-            <Select
-              id="inbox-page-size"
-              ariaLabel="Books per page"
-              value={String(pageSize)}
-              onChange={(val) => handlePageSizeChange(Number(val) as InboxPageSize)}
-              options={INBOX_PAGE_SIZE_OPTIONS.map((size) => ({
-                value: String(size),
-                label: `${size} / page`,
-              }))}
-              size="xs"
-              variant="surface"
-              triggerClassName="border-stone-700"
-            />
-          }
-        />
-      )}
-
       {/* Staged Items View */}
-      {pagedItems.length > 0 &&
+      {groupedItems.length > 0 &&
         (() => {
           const sharedItemProps: InboxItemSharedProps = {
             allItems: items,
@@ -1715,13 +1662,15 @@ export function InboxPage({
           };
 
           return (
-            <div className="space-y-4">
-              {groupInboxItems(pagedItems, groupMode).map((group) => {
-                if (group.kind === 'standalone') {
-                  return renderInboxStagedItemCard(group.item, sharedItemProps);
-                }
+            <div ref={inboxListRef} className="relative" style={{ height: inboxVirtual.totalSize }}>
+              {inboxVirtual.virtualItems.map((virtualRow) => {
+                const group = groupedItems[virtualRow.index];
+                if (!group) return null;
 
-                if (group.kind === 'folder') {
+                let content: React.ReactNode;
+                if (group.kind === 'standalone') {
+                  content = renderInboxStagedItemCard(group.item, sharedItemProps);
+                } else if (group.kind === 'folder') {
                   const firstId = group.items[0]?.id;
                   const folderIdSet = new Set(firstId ? findSameFolderItemIds(items, firstId) : []);
                   const folderItemsAll = items.filter((it) => folderIdSet.has(it.id));
@@ -1731,9 +1680,8 @@ export function InboxPage({
                     hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
                   };
 
-                  return (
+                  content = (
                     <InboxFolderGroup
-                      key={`folder-${group.key}`}
                       folderPath={group.folderPath}
                       items={group.items}
                       allItems={items}
@@ -1747,9 +1695,7 @@ export function InboxPage({
                       )}
                     </InboxFolderGroup>
                   );
-                }
-
-                if (group.kind === 'narrator') {
+                } else if (group.kind === 'narrator') {
                   const firstId = group.items[0]?.id;
                   const narratorIdSet = new Set(
                     firstId ? findSameNarratorStandaloneItemIds(items, firstId) : []
@@ -1761,9 +1707,8 @@ export function InboxPage({
                     hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
                   };
 
-                  return (
+                  content = (
                     <InboxNarratorGroup
-                      key={`narrator-${group.key}`}
                       narratorName={group.narratorName}
                       items={group.items}
                       allItems={items}
@@ -1777,54 +1722,57 @@ export function InboxPage({
                       )}
                     </InboxNarratorGroup>
                   );
+                } else {
+                  const firstId = group.items[0]?.id;
+                  const matchPrimaryNarrator = groupMode === 'series_narrator';
+                  const seriesIdSet = new Set(
+                    firstId ? findSameSeriesItemIds(items, firstId, { matchPrimaryNarrator }) : []
+                  );
+                  const seriesItemsAll = items.filter((it) => seriesIdSet.has(it.id));
+                  const librarySummary = summarizeSeriesLibraryState(seriesItemsAll);
+                  const cardGroupOptions = {
+                    libraryManagedByGroup: !librarySummary.isMixedLibrary,
+                    hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
+                  };
+
+                  content = (
+                    <InboxSeriesGroup
+                      seriesName={group.seriesName}
+                      matchPrimaryNarrator={matchPrimaryNarrator}
+                      items={group.items}
+                      allItems={items}
+                      libraries={libraries}
+                      libraryById={libraryById}
+                      locked={isInboxLocked}
+                      onUpdateItemsAndPreview={updateItemsAndPreview}
+                    >
+                      {group.items.map((item) =>
+                        renderInboxStagedItemCard(item, sharedItemProps, cardGroupOptions)
+                      )}
+                    </InboxSeriesGroup>
+                  );
                 }
 
-                const firstId = group.items[0]?.id;
-                const matchPrimaryNarrator = groupMode === 'series_narrator';
-                const seriesIdSet = new Set(
-                  firstId ? findSameSeriesItemIds(items, firstId, { matchPrimaryNarrator }) : []
-                );
-                const seriesItemsAll = items.filter((it) => seriesIdSet.has(it.id));
-                const librarySummary = summarizeSeriesLibraryState(seriesItemsAll);
-                const cardGroupOptions = {
-                  libraryManagedByGroup: !librarySummary.isMixedLibrary,
-                  hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
-                };
-
                 return (
-                  <InboxSeriesGroup
-                    key={`series-${group.key}`}
-                    seriesName={group.seriesName}
-                    matchPrimaryNarrator={matchPrimaryNarrator}
-                    items={group.items}
-                    allItems={items}
-                    libraries={libraries}
-                    libraryById={libraryById}
-                    locked={isInboxLocked}
-                    onUpdateItemsAndPreview={updateItemsAndPreview}
+                  <div
+                    key={virtualRow.key}
+                    ref={inboxVirtual.measureElement}
+                    data-index={virtualRow.index}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      transform: `translateY(${virtualRow.start - inboxVirtual.scrollMargin}px)`,
+                    }}
                   >
-                    {group.items.map((item) =>
-                      renderInboxStagedItemCard(item, sharedItemProps, cardGroupOptions)
-                    )}
-                  </InboxSeriesGroup>
+                    {content}
+                  </div>
                 );
               })}
             </div>
           );
         })()}
-
-      {filteredItems.length > 0 && totalPages > 1 && (
-        <PaginationBar
-          currentPage={clampedPage}
-          totalPages={totalPages}
-          totalItems={filteredItems.length}
-          pageSize={pageSize}
-          rangeStart={pageRangeStart}
-          rangeEnd={pageRangeEnd}
-          itemLabel="books"
-          onPageChange={handlePageChange}
-        />
-      )}
 
       {browsing && (
         <InboxDirBrowserModal

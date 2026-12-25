@@ -47,6 +47,10 @@ import { formatRelativeTime } from '../lib/format';
 import { useAppRefresh } from '../lib/app-refresh';
 import { ACTIVITY_LOGGED_EVENT } from '../lib/events';
 import { getHistoryEntryTargetHref } from '../lib/history-links';
+import {
+  useInfiniteScrollTrigger,
+  useVariableWindowVirtualizer,
+} from '../lib/useWindowVirtualizer';
 
 const PAGE_SIZE = 50;
 
@@ -154,6 +158,7 @@ export function HistoryPage() {
   );
 
   const requestIdRef = useRef(0);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
   const loadingMoreRef = useRef(loadingMore);
   loadingMoreRef.current = loadingMore;
   const entriesLengthRef = useRef(entries.length);
@@ -243,6 +248,33 @@ export function HistoryPage() {
     e.preventDefault();
     updateParam('q', searchInput.trim() || null);
   };
+
+  const handleLoadMore = useCallback(() => {
+    if (!data?.hasMore || loadingMoreRef.current) return;
+    void fetchPage(entriesLengthRef.current, true);
+  }, [data?.hasMore, fetchPage]);
+
+  const { virtualItems, totalSize, scrollMargin, measureElement } = useVariableWindowVirtualizer({
+    count: activeView === 'activity' ? entries.length : 0,
+    estimateSize: (index) => {
+      const entry = entries[index];
+      return entry && expandedIds.has(entry.id) ? 260 : 80;
+    },
+    containerRef: listContainerRef,
+    overscan: 6,
+    gap: 8,
+    getItemKey: (index) => entries[index]?.id ?? index,
+    resetKey: `${category}:${status}:${userId}:${qParam}`,
+  });
+
+  useInfiniteScrollTrigger({
+    virtualItems,
+    totalCount: entries.length,
+    hasMore: activeView === 'activity' && Boolean(data?.hasMore),
+    isLoading: loading || loadingMore,
+    onLoadMore: handleLoadMore,
+    threshold: 8,
+  });
 
   const handlePrune = async () => {
     setIsPruning(true);
@@ -431,134 +463,141 @@ export function HistoryPage() {
                 No matching history entries yet.
               </div>
             ) : (
-              <div className="space-y-2">
-                {entries.map((entry, idx) => {
-                  const expanded = expandedIds.has(entry.id);
-                  const meta = CATEGORY_MAP.get(entry.category);
-                  const Icon = meta?.icon ?? Activity;
-                  return (
-                    <div
-                      key={entry.id}
-                      className={`overflow-hidden rounded-xl border border-stone-800/80 bg-stone-900/50 transition hover:border-stone-700/80${idx >= 12 ? ' cv-auto-76' : ''}`}
-                    >
+              <div>
+                <div ref={listContainerRef} className="relative" style={{ height: totalSize }}>
+                  {virtualItems.map((virtualRow) => {
+                    const entry = entries[virtualRow.index];
+                    if (!entry) return null;
+                    const expanded = expandedIds.has(entry.id);
+                    const meta = CATEGORY_MAP.get(entry.category);
+                    const Icon = meta?.icon ?? Activity;
+                    return (
                       <div
-                        role="button"
-                        tabIndex={0}
-                        aria-expanded={expanded}
-                        onClick={() => toggleExpanded(entry.id)}
-                        onKeyDown={(e) => {
-                          if (e.target !== e.currentTarget) return;
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            toggleExpanded(entry.id);
-                          }
+                        key={virtualRow.key}
+                        ref={measureElement}
+                        data-index={virtualRow.index}
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          width: '100%',
+                          transform: `translateY(${virtualRow.start - scrollMargin}px)`,
                         }}
-                        className="flex cursor-pointer items-start gap-2.5 px-3.5 py-3 transition hover:bg-stone-800/30"
+                        className="overflow-hidden rounded-xl border border-stone-800/80 bg-stone-900/50 transition hover:border-stone-700/80"
                       >
-                        <span aria-hidden="true" className="mt-0.5 rounded p-0.5 text-stone-400">
-                          {expanded ? (
-                            <ChevronDown className="h-4 w-4" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4" />
-                          )}
-                        </span>
-
-                        <div className="mt-0.5 rounded-lg bg-stone-800/80 p-1.5 text-amber-400 shrink-0">
-                          <Icon className="h-3.5 w-3.5" />
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-left text-sm font-medium text-stone-100 break-words">
-                              {entry.summary}
-                            </span>
-                            <StatusBadge status={entry.status} />
-                          </div>
-
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
-                            <span className="capitalize">{meta?.label ?? entry.category}</span>
-                            {entry.actorUsername && (
-                              <span className="inline-flex items-center gap-1">
-                                <UserIcon className="h-3 w-3" />
-                                {entry.actorUsername}
-                              </span>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={expanded}
+                          onClick={() => toggleExpanded(entry.id)}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              toggleExpanded(entry.id);
+                            }
+                          }}
+                          className="flex cursor-pointer items-start gap-2.5 px-3.5 py-3 transition hover:bg-stone-800/30"
+                        >
+                          <span aria-hidden="true" className="mt-0.5 rounded p-0.5 text-stone-400">
+                            {expanded ? (
+                              <ChevronDown className="h-4 w-4" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4" />
                             )}
-                            {(() => {
-                              const targetHref = getHistoryEntryTargetHref(entry);
-                              if (!targetHref) return null;
-                              return (
-                                <Link
-                                  to={targetHref}
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="max-w-[220px] truncate text-amber-400 transition hover:text-amber-300"
-                                >
-                                  {entry.targetLabel ??
-                                    (entry.targetType === 'series' ? 'View series' : 'View book')}
-                                </Link>
-                              );
-                            })()}
-                            {entry.category === 'playback' &&
-                              entry.targetType === 'book' &&
-                              entry.targetId &&
-                              typeof entry.details.positionSec === 'number' && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const trackId =
-                                      typeof entry.details.trackId === 'string'
-                                        ? entry.details.trackId
-                                        : undefined;
-                                    void player.playBook(entry.targetId!, {
-                                      trackId,
-                                      positionSec: entry.details.positionSec as number,
-                                      autoplay: true,
-                                    });
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/20"
-                                >
-                                  <PlayCircle className="h-3 w-3" />
-                                  Jump to{' '}
-                                  {formatActivityPositionSec(
-                                    entry.details.overallPositionSec ?? entry.details.positionSec
-                                  )}
-                                </button>
+                          </span>
+
+                          <div className="mt-0.5 rounded-lg bg-stone-800/80 p-1.5 text-amber-400 shrink-0">
+                            <Icon className="h-3.5 w-3.5" />
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-left text-sm font-medium text-stone-100 break-words">
+                                {entry.summary}
+                              </span>
+                              <StatusBadge status={entry.status} />
+                            </div>
+
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
+                              <span className="capitalize">{meta?.label ?? entry.category}</span>
+                              {entry.actorUsername && (
+                                <span className="inline-flex items-center gap-1">
+                                  <UserIcon className="h-3 w-3" />
+                                  {entry.actorUsername}
+                                </span>
                               )}
-                            <span
-                              className="inline-flex items-center gap-1"
-                              title={new Date(entry.createdAt).toLocaleString()}
-                            >
-                              <Clock className="h-3 w-3" />
-                              {formatRelativeTime(entry.createdAt, {
-                                secondsPrecision: true,
-                                fallbackRaw: true,
-                              })}
-                            </span>
+                              {(() => {
+                                const targetHref = getHistoryEntryTargetHref(entry);
+                                if (!targetHref) return null;
+                                return (
+                                  <Link
+                                    to={targetHref}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="max-w-[220px] truncate text-amber-400 transition hover:text-amber-300"
+                                  >
+                                    {entry.targetLabel ??
+                                      (entry.targetType === 'series' ? 'View series' : 'View book')}
+                                  </Link>
+                                );
+                              })()}
+                              {entry.category === 'playback' &&
+                                entry.targetType === 'book' &&
+                                entry.targetId &&
+                                typeof entry.details.positionSec === 'number' && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const trackId =
+                                        typeof entry.details.trackId === 'string'
+                                          ? entry.details.trackId
+                                          : undefined;
+                                      void player.playBook(entry.targetId!, {
+                                        trackId,
+                                        positionSec: entry.details.positionSec as number,
+                                        autoplay: true,
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/20"
+                                  >
+                                    <PlayCircle className="h-3 w-3" />
+                                    Jump to{' '}
+                                    {formatActivityPositionSec(
+                                      entry.details.overallPositionSec ?? entry.details.positionSec
+                                    )}
+                                  </button>
+                                )}
+                              <span
+                                className="inline-flex items-center gap-1"
+                                title={new Date(entry.createdAt).toLocaleString()}
+                              >
+                                <Clock className="h-3 w-3" />
+                                {formatRelativeTime(entry.createdAt, {
+                                  secondsPrecision: true,
+                                  fallbackRaw: true,
+                                })}
+                              </span>
+                            </div>
                           </div>
                         </div>
+
+                        {expanded && (
+                          <div className="px-3.5 pb-3">
+                            <ActivityDetailsPanel entry={entry} />
+                          </div>
+                        )}
                       </div>
+                    );
+                  })}
+                </div>
 
-                      {expanded && (
-                        <div className="px-3.5 pb-3">
-                          <ActivityDetailsPanel entry={entry} />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-
-                {data?.hasMore && (
-                  <div className="pt-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => void fetchPage(entries.length, true)}
-                      disabled={loadingMore}
-                      className="rounded-lg border border-stone-700/80 bg-stone-900/70 px-4 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:opacity-50"
-                    >
-                      {loadingMore
-                        ? 'Loading...'
-                        : `Load more (${entries.length} of ${data.total})`}
-                    </button>
+                {loadingMore && (
+                  <div className="flex items-center justify-center gap-2 py-4 text-xs text-stone-400">
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                    <span>
+                      Loading more history ({entries.length} of {data?.total ?? entries.length})…
+                    </span>
                   </div>
                 )}
               </div>

@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.64.0',
+    date: '2026-12-25',
+    title: 'Unified Virtualized Scrolling',
+    changes: [
+      'Migrated all virtualized lists and grids to @tanstack/react-virtual for smoother rendering of thousands of books, chapters, audio tracks, and logs.',
+      'Replaced pagination and Load More controls on Inbox, Activity History, Changelog, and Search category tabs with seamless virtualized scrolling.',
+    ],
+  },
+  {
     version: '1.63.1',
     date: '2026-12-25',
     title: 'Server-to-Server Sync, Sidecar & Data Integrity Hardening',
