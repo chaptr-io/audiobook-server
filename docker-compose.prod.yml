@@ -1,3 +1,10 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+    compress: "true"
+
 services:
   api:
     build:
@@ -5,29 +12,23 @@ services:
       dockerfile: Dockerfile
       target: prod
     restart: unless-stopped
-    stop_grace_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
-        compress: "true"
+    init: true
+    stop_grace_period: 30s
+    logging: *default-logging
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # tmpfs counts toward mem_limit, so 10g leaves ~2 GB for the server/FFmpeg
-    # on top of the 8 GB /tmp below. (Lower-RAM hosts can reduce mem_limit to 4g
-    # and switch to Option 2 disk-backed /tmp below.)
-    mem_limit: 10g
-    pids_limit: 256
-    # /tmp Option 1 (default): Fast in-memory tmpfs (auto-cleaned on restart).
-    # Metadata embedding with remux can temporarily hold 2x a book's size in /tmp,
-    # so 8g safely covers audiobooks up to ~3-4 GB (only uses RAM while in use).
-    # For larger books or lower-RAM hosts, comment this out and use Option 2 below.
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=8g
+    # 4g fits comfortably on 4-8 GB hosts with disk-backed /tmp below (Option 1).
+    # If you switch to in-memory tmpfs (Option 2, 16 GB+ hosts), raise mem_limit to 8g
+    # because Linux counts tmpfs usage toward mem_limit.
+    mem_limit: 4g
+    pids_limit: 1024
+    # /tmp Option 2 (optional, 16 GB+ RAM hosts): Fast in-memory tmpfs instead of audiobook_tmp.
+    # Comment out `audiobook_tmp:/tmp` below, uncomment these lines, and raise mem_limit to 8g.
+    # tmpfs:
+    #   - /tmp:rw,noexec,nosuid,size=4g
     ports:
       - "${PORT:-3000}:3000"
     env_file:
@@ -38,7 +39,7 @@ services:
       PORT: 3000
       NODE_ENV: production
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
-      # Set TRUST_PROXY=true only when deployed behind a trusted reverse proxy
+      # Set TRUST_PROXY=true (or hop count / CIDR / cloudflare) only behind a trusted reverse proxy
       TRUST_PROXY: ${TRUST_PROXY:-false}
       ENABLE_API_DOCS: ${ENABLE_API_DOCS:-false}
       DATA_DIR: /data
@@ -46,13 +47,34 @@ services:
       WEB_DIST_DIR: /app/web/dist
     volumes:
       - audiobook_data:/data
-      # /tmp Option 2: Disk-backed /tmp (recommended for multi-GB audiobook metadata embedding).
-      # Uncomment this line + audiobook_tmp below, and comment out tmpfs above.
-      # - audiobook_tmp:/tmp
+      # /tmp Option 1 (default): Disk-backed /tmp — safe on 4-8 GB hosts and handles multi-GB
+      # audiobook metadata embedding / conversions without triggering OOM kills.
+      - audiobook_tmp:/tmp
       - ${AUDIOBOOKS_HOST_DIR:-./audiobooks}:/audiobooks
       # Optional: override the APK baked into the production image with a local build directory.
       # - ./android/app/build/outputs/apk/release:/android-apk:ro
 
+  # Optional local Whisper transcription container for Audio Intro Identification.
+  # Enable with: docker compose -f docker-compose.prod.yml --profile whisper up -d
+  whisper:
+    profiles: ["whisper"]
+    image: ghcr.io/speaches-ai/speaches:latest-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
+    restart: unless-stopped
+    init: true
+    logging: *default-logging
+    mem_limit: 4g
+    pids_limit: 256
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+    volumes:
+      - whisper_cache:/home/ubuntu/.cache/huggingface
+
 volumes:
   audiobook_data:
-  # audiobook_tmp:
+  audiobook_tmp:
+  whisper_cache:

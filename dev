@@ -164,12 +164,12 @@ cmd_e2e() {
     sh -c 'ffmpeg -y -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 3 -c:a libmp3lame -b:a 64k -metadata title="Smoke Test Audiobook" -metadata artist="Brandon Tester" -metadata album="Smoke Test Audiobook" /audiobooks/SmokeTest/book.mp3 && ffmpeg -y -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 2 -c:a libmp3lame -b:a 64k -metadata title="Chapter 1" -metadata artist="Inbox Author" -metadata album="Inbox E2E Book" -metadata track="1/1" "/inbox/E2E Incoming Book/01-chapter.mp3"'
 
   log_step "Starting isolated E2E server on http://127.0.0.1:13001"
-  E2E_CID="$(docker run -d --rm --user "${host_uid}:${host_gid}" \
+  E2E_CID="$(docker run -d --rm --init --user "${host_uid}:${host_gid}" \
     --read-only \
     --cap-drop=ALL \
     --security-opt=no-new-privileges:true \
     --tmpfs /tmp:rw,noexec,nosuid,size=1g \
-    --pids-limit 256 \
+    --pids-limit 1024 \
     -p 127.0.0.1:13001:3000 \
     -v "${tmp_books}:/audiobooks" \
     -v "${tmp_inbox}:/inbox" \
@@ -306,8 +306,12 @@ cmd_build() {
       fi
       ;;
     android-release)
-      log_step "Building Android release APK (R8/ProGuard + baseline profile, no versionCode bump)"
-      run_in android ./gradlew assembleRelease -PskipVersionBump
+      log_step "Building Android release APK (R8/ProGuard + baseline profile)"
+      if [[ -n "${ANDROID_RELEASE_KEYSTORE_PATH:-}" ]]; then
+        run_in android ./gradlew assembleRelease
+      else
+        run_in android ./gradlew assembleRelease -PallowDebugSigningForRelease
+      fi
       log_ok "Android release APK built successfully"
       ;;
     all)
@@ -538,19 +542,28 @@ cmd_bump_android() {
     exit 1
   fi
 
-  local cur_ver
+  local cur_ver cur_code next_code
   cur_ver="$(grep -E '^versionName=' "$props_file" | cut -d= -f2 | tr -d '[:space:]')"
+  cur_code="$(grep -E '^versionCode=' "$props_file" | cut -d= -f2 | tr -d '[:space:]')"
   if [[ -z "$cur_ver" ]]; then
     log_err "Could not read versionName from $props_file"
+    exit 1
+  fi
+  if [[ ! "$cur_code" =~ ^[0-9]+$ ]]; then
+    log_err "Could not read numeric versionCode from $props_file (got '$cur_code')"
     exit 1
   fi
 
   local next_ver
   next_ver="$(bump_semver "$cur_ver" "$level")"
+  next_code=$((10#$cur_code + 1))
   local today
   today="$(date +%Y-%m-%d)"
 
-  sed -i.bak "s/^versionName=.*/versionName=${next_ver}/" "$props_file"
+  sed -i.bak \
+    -e "s/^versionName=.*/versionName=${next_ver}/" \
+    -e "s/^versionCode=.*/versionCode=${next_code}/" \
+    "$props_file"
   rm -f "${props_file}.bak"
   prepend_changelog_entry \
     "web/src/data/android-changelog.ts" \
@@ -558,7 +571,7 @@ cmd_bump_android() {
     "$next_ver" "$today" "$title" "${changes[@]}"
   run_in web bunx oxfmt --write src/data/android-changelog.ts >/dev/null
 
-  log_ok "Bumped Android version: v${cur_ver} → v${next_ver} (${today})"
+  log_ok "Bumped Android version: v${cur_ver} (versionCode=${cur_code}) → v${next_ver} (versionCode=${next_code}) (${today})"
 }
 
 cmd_check() {
@@ -760,7 +773,7 @@ cmd_ci() {
     if grep -qE '^(web/|android/app/src/main/java/com/audiobookserver/app/ui/(AudiobookJsBridge|NativeBridgePayloads|VisualThemePresets)\.kt$|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$changed"; then check_web=1; fi
     if grep -qE '^web/' <<< "$changed"; then check_docker=1; fi
     if grep -qE '^(android/|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$changed"; then check_android=1; fi
-    if grep -qE '^(Dockerfile|\.dockerignore|docker-compose|e2e/|dev$)' <<< "$changed"; then check_docker=1; fi
+    if grep -qE '^(Dockerfile|\.dockerignore|docker-compose|compose\.release\.yml|e2e/|dev$)' <<< "$changed"; then check_docker=1; fi
   fi
 
   local check_args=()
@@ -778,11 +791,28 @@ cmd_ci() {
     cmd_check_versions
   fi
 
+  if [[ $check_server -eq 1 ]]; then
+    log_step "Running server dependency audit"
+    run_in api bun audit --audit-level=high
+  fi
+
+  if [[ $check_web -eq 1 ]]; then
+    log_step "Running web dependency audit"
+    run_in web bun audit --audit-level=high
+  fi
+
   if [[ $check_android -eq 1 ]]; then
+    log_step "Compiling Android instrumentation tests"
+    run_in android ./gradlew compileDebugAndroidTestKotlin
     cmd_build android-release
   fi
 
   if [[ $check_docker -eq 1 ]]; then
+    log_step "Validating Docker Compose configs"
+    docker compose -f docker-compose.yml config --quiet
+    docker compose -f docker-compose.prod.yml config --quiet
+    docker compose -f compose.release.yml config --quiet
+    log_ok "Docker Compose configs are valid"
     if [[ $run_e2e -eq 1 ]]; then
       cmd_e2e
     else

@@ -357,22 +357,33 @@
     image: ghcr.io/chaptr-io/audiobook-server:latest
     container_name: audiobook-server
     restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+        compress: "true"
     user: "1000:1000"
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=8g
+    mem_limit: 4g
+    pids_limit: 1024
     ports:
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
-      # Set to "true" only behind a trusted reverse proxy (Caddy, Nginx, Cloudflare Tunnel)
+      DATA_DIR: /data
+      AUDIOBOOKS_DIR: /audiobooks
+      # Set to "true" (or "loopback"/"private"/"cloudflare") only behind a trusted reverse proxy
       TRUST_PROXY: "false"
     volumes:
       - ./data:/data
+      - ./tmp:/tmp
       - ./audiobooks:/audiobooks</code></pre>
             </div>
           </div>
@@ -382,7 +393,7 @@
               <span class="step-num">2</span>
               <div>
                 <h3>Create folders and start the server</h3>
-                <p>Creating <code>data</code> and <code>audiobooks</code> first ensures your Linux user owns them.</p>
+                <p>Creating <code>data</code>, <code>audiobooks</code>, and <code>tmp</code> first ensures your Linux user owns them.</p>
               </div>
             </div>
 
@@ -391,7 +402,7 @@
                 <span>bash</span>
                 <button type="button" class="copy-btn" data-copy-target="start-code">Copy</button>
               </div>
-              <pre><code id="start-code">mkdir -p data audiobooks
+              <pre><code id="start-code">mkdir -p data audiobooks tmp
 docker compose up -d</code></pre>
             </div>
           </div>

@@ -35,6 +35,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CURRENT_REF: ${{ github.ref }}
         run: |
+          set -euo pipefail
           DEFAULT_REF="refs/heads/${DEFAULT_BRANCH}"
           if [[ "$CURRENT_REF" != "$DEFAULT_REF" && "$CURRENT_REF" != refs/tags/v* ]]; then
             echo "::error::Manual docker-publish dispatch must target the default branch ($DEFAULT_REF) or a v* tag (got $CURRENT_REF)."
@@ -59,9 +60,12 @@ jobs:
             ${{ runner.os }}-bun-1.5.0-
 
       - name: Install audio and metadata test dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg python3 python3-mutagen
+          set -euo pipefail
+          sudo -E apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          sudo -E apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg python3 python3-mutagen
 
       - name: Verify version and changelog sync
         run: ./dev check-versions
@@ -69,6 +73,7 @@ jobs:
       - name: Check & test server
         working-directory: server
         run: |
+          set -euo pipefail
           bun install --frozen-lockfile
           bun run check
           bun run typecheck
@@ -86,6 +91,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CURRENT_REF: ${{ github.ref }}
         run: |
+          set -euo pipefail
           DEFAULT_REF="refs/heads/${DEFAULT_BRANCH}"
           if [[ "$CURRENT_REF" != "$DEFAULT_REF" && "$CURRENT_REF" != refs/tags/v* ]]; then
             echo "::error::Manual docker-publish dispatch must target the default branch ($DEFAULT_REF) or a v* tag (got $CURRENT_REF)."
@@ -112,6 +118,7 @@ jobs:
       - name: Check & test web
         working-directory: web
         run: |
+          set -euo pipefail
           bun install --frozen-lockfile
           bun run check
           bun run typecheck
@@ -129,72 +136,46 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CURRENT_REF: ${{ github.ref }}
         run: |
+          set -euo pipefail
           DEFAULT_REF="refs/heads/${DEFAULT_BRANCH}"
           if [[ "$CURRENT_REF" != "$DEFAULT_REF" && "$CURRENT_REF" != refs/tags/v* ]]; then
             echo "::error::Manual docker-publish dispatch must target the default branch ($DEFAULT_REF) or a v* tag (got $CURRENT_REF)."
             exit 1
           fi
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Restore Android signing keystore
+      - name: Restore Android release signing keystore
         env:
           RELEASE_KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
-          DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
-          CURRENT_REF: ${{ github.ref }}
         run: |
-          RELEASE_SET_COUNT=0
-          [ -n "$RELEASE_KEYSTORE_B64" ] && RELEASE_SET_COUNT=$((RELEASE_SET_COUNT + 1))
-          [ -n "$RELEASE_KEYSTORE_PASSWORD" ] && RELEASE_SET_COUNT=$((RELEASE_SET_COUNT + 1))
-          [ -n "$RELEASE_KEY_ALIAS" ] && RELEASE_SET_COUNT=$((RELEASE_SET_COUNT + 1))
-          [ -n "$RELEASE_KEY_PASSWORD" ] && RELEASE_SET_COUNT=$((RELEASE_SET_COUNT + 1))
-          if [ "$RELEASE_SET_COUNT" -gt 0 ] && [ "$RELEASE_SET_COUNT" -lt 4 ]; then
-            echo "::error::Partial ANDROID_RELEASE_KEYSTORE_* configuration ($RELEASE_SET_COUNT/4 secrets set). Refusing to fall back to debug signing."
+          set -euo pipefail
+          if [ -z "$RELEASE_KEYSTORE_B64" ] || [ -z "$RELEASE_KEYSTORE_PASSWORD" ] || [ -z "$RELEASE_KEY_ALIAS" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::All 4 ANDROID_RELEASE_KEYSTORE_* secrets are required for published Docker images. Refusing to fall back to debug signing."
             exit 1
           fi
-          if [ "$RELEASE_SET_COUNT" -eq 4 ]; then
-            KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
-            printf '%s' "$RELEASE_KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
-            chmod 600 "$KEYSTORE_PATH"
-            EXPECTED_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
-            if [ -z "$EXPECTED_SHA256" ]; then
-              echo "::error::Failed to read SHA256 for alias $RELEASE_KEY_ALIAS from release keystore"
-              exit 1
-            fi
-            echo "ANDROID_RELEASE_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-            echo "EXPECTED_APK_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
-            echo "Using release signing keystore ($RELEASE_KEY_ALIAS)"
-          else
-            if [[ "$CURRENT_REF" == refs/tags/v* ]]; then
-              echo "::error::ANDROID_RELEASE_KEYSTORE_* secrets are required for v* tag releases."
-              exit 1
-            fi
-            if [ -z "$DEBUG_KEYSTORE_B64" ]; then
-              echo "::error::Neither ANDROID_RELEASE_KEYSTORE_* nor ANDROID_DEBUG_KEYSTORE_BASE64 secrets are set"
-              exit 1
-            fi
-            KEYSTORE_PATH="$RUNNER_TEMP/debug.keystore"
-            printf '%s' "$DEBUG_KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
-            chmod 600 "$KEYSTORE_PATH"
-            EXPECTED_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass android -alias androiddebugkey | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
-            if [ -z "$EXPECTED_SHA256" ]; then
-              echo "::error::Failed to read androiddebugkey SHA256 from decoded keystore"
-              exit 1
-            fi
-            echo "ANDROID_DEBUG_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-            echo "EXPECTED_APK_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
-            echo "Using consistent debug signing keystore fallback"
+          KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$RELEASE_KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          EXPECTED_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
+          if [ -z "$EXPECTED_SHA256" ]; then
+            echo "::error::Failed to read SHA256 for alias $RELEASE_KEY_ALIAS from release keystore"
+            exit 1
           fi
+          echo "ANDROID_RELEASE_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "EXPECTED_APK_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
+          echo "Using release signing keystore ($RELEASE_KEY_ALIAS)"
 
       - name: Cache built Android APK
         id: apk-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: android-apk
-          key: ${{ runner.os }}-android-apk-${{ hashFiles('android/**') }}-${{ env.EXPECTED_APK_SHA256 }}
+          key: ${{ runner.os }}-android-apk-${{ hashFiles('android/**', 'server/tests/fixtures/contract-golden.json') }}-${{ env.EXPECTED_APK_SHA256 }}
 
       - name: Set up JDK 21
         if: steps.apk-cache.outputs.cache-hit != 'true'
@@ -216,6 +197,7 @@ jobs:
       - name: Install Android SDK 37.2 & build-tools
         if: steps.apk-cache.outputs.cache-hit != 'true' && steps.android-sdk-cache.outputs.cache-hit != 'true'
         run: |
+          set -euo pipefail
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
@@ -235,25 +217,39 @@ jobs:
           ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
           ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
-        run: ./gradlew testDebugUnitTest assembleRelease -PskipVersionBump --stacktrace
-
-      - name: Verify Android APK signing certificate
-        if: steps.apk-cache.outputs.cache-hit != 'true'
-        run: |
-          APKSIGNER="${ANDROID_HOME}/build-tools/37.0.0/apksigner"
-          ACTUAL_SHA256="$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')"
-          if [ -z "$ACTUAL_SHA256" ] || [ "$ACTUAL_SHA256" != "$EXPECTED_APK_SHA256" ]; then
-            echo "::error::APK signing cert ($ACTUAL_SHA256) does not match keystore ($EXPECTED_APK_SHA256)"
-            exit 1
-          fi
-          echo "Verified APK signing certificate matches keystore (${ACTUAL_SHA256:0:16}...)"
+        run: ./gradlew testDebugUnitTest compileDebugAndroidTestKotlin assembleRelease --stacktrace
 
       - name: Stage Android APK
         if: steps.apk-cache.outputs.cache-hit != 'true'
         run: |
+          set -euo pipefail
           mkdir -p android-apk
           cp android/app/build/outputs/apk/release/app-release.apk android-apk/
           cp android/app/build/outputs/apk/release/output-metadata.json android-apk/
+
+      - name: Verify Android APK signing certificate (always, including cache hits)
+        run: |
+          set -euo pipefail
+          APK_PATH="android-apk/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::Expected staged APK at $APK_PATH"
+            exit 1
+          fi
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under ${ANDROID_HOME}/build-tools"
+            exit 1
+          fi
+          ACTUAL_SHA256="$("$APKSIGNER" verify --print-certs "$APK_PATH" | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')"
+          if [ -z "$ACTUAL_SHA256" ] || [ "$ACTUAL_SHA256" != "$EXPECTED_APK_SHA256" ]; then
+            echo "::error::APK signing cert ($ACTUAL_SHA256) does not match keystore ($EXPECTED_APK_SHA256)"
+            exit 1
+          fi
+          echo "Verified staged APK signing certificate matches keystore (${ACTUAL_SHA256:0:16}...)"
+
+      - name: Remove temporary signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -287,6 +283,7 @@ jobs:
           file: ./Dockerfile
           target: prod
           load: true
+          build-args: REQUIRE_APK=1
           tags: audiobook-server:e2e
           cache-from: type=gha,scope=prod-amd64
           cache-to: type=gha,mode=max,scope=prod-amd64
@@ -294,9 +291,18 @@ jobs:
       - name: Run Playwright E2E smoke tests against production image
         run: ./dev e2e --skip-build
 
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: prod-verify-e2e-results
+          path: e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   build:
     name: Build (${{ matrix.platform }})
-    needs: [test-server, test-web, android-apk]
+    needs: [test-server, test-web, android-apk, verify-prod-image]
     permissions:
       contents: read
       packages: write
@@ -346,10 +352,22 @@ jobs:
           file: ./Dockerfile
           target: prod
           platforms: ${{ matrix.platform }}
+          build-args: REQUIRE_APK=1
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=ghcr.io/chaptr-io/audiobook-server,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.cache_scope }}
           cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
+
+      - name: Smoke test native linux/arm64 runtime binaries
+        if: matrix.platform == 'linux/arm64'
+        env:
+          BUILD_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/chaptr-io/audiobook-server@${BUILD_DIGEST}"
+          docker run --rm --read-only --cap-drop=ALL --tmpfs /tmp:rw,noexec,nosuid,size=128m \
+            --entrypoint sh "$IMAGE" -eu -c \
+            'bun --version && ffmpeg -version | head -n 1 && python3 -c "import mutagen" && ls -1 /android-apk/*.apk'
 
       - name: Export digest
         shell: bash
@@ -376,6 +394,9 @@ jobs:
   merge:
     name: Merge Multi-Arch Manifest
     needs: [verify-prod-image, build]
+    concurrency:
+      group: docker-publish-merge
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -407,6 +428,7 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
 
@@ -460,11 +482,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           cp android-apk/app-release.apk android-apk/audiobook-server-android.apk
+          (cd android-apk && sha256sum audiobook-server-android.apk > audiobook-server-android.apk.sha256)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" android-apk/audiobook-server-android.apk --clobber
+            gh release upload "$TAG" \
+              android-apk/audiobook-server-android.apk \
+              android-apk/audiobook-server-android.apk.sha256 \
+              --clobber
           else
-            gh release create "$TAG" android-apk/audiobook-server-android.apk \
+            gh release create "$TAG" \
+              android-apk/audiobook-server-android.apk \
+              android-apk/audiobook-server-android.apk.sha256 \
               --title "$TAG" \
               --generate-notes
           fi

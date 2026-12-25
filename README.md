@@ -22,34 +22,37 @@ services:
     image: ghcr.io/chaptr-io/audiobook-server:latest
     container_name: audiobook-server
     restart: unless-stopped
-    # Match your host folder's UID:GID (run `id -u` / `id -g` on Linux, or use "0:0"
-    # if the folder is owned by root, e.g., Dockge/Portainer) so the container can write to 
-    # ./data and ./audiobooks.
+    init: true
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+        compress: "true"
+    # Match your host folder's UID:GID (run `id -u` / `id -g` on Linux) so the container
+    # can write to ./data, ./tmp, and ./audiobooks.
     user: "1000:1000"
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # /tmp Option 1 (default): Fast in-memory tmpfs (auto-cleaned on restart).
-    # Metadata embedding with remux can temporarily hold 2x a book's size in /tmp,
-    # so 8g safely covers audiobooks up to ~3-4 GB (only uses RAM while in use).
-    # For larger books or lower-RAM hosts, comment this out and use Option 2 below.
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=8g
+    mem_limit: 4g
+    pids_limit: 1024
     ports:
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
-      # Set to "true" only when running behind a trusted reverse proxy (Caddy, Nginx,
-      # Cloudflare Tunnel) so X-Forwarded-* headers are honored safely.
+      DATA_DIR: /data
+      AUDIOBOOKS_DIR: /audiobooks
+      # Set to "true" (or "loopback"/"private"/"cloudflare") only behind a trusted reverse proxy.
       TRUST_PROXY: "false"
     volumes:
-      # App database, covers, backups, and auto-generated secrets:
+      # App database, covers, backups, and auto-generated secrets (keep on local disk):
       - ./data:/data
-      # /tmp Option 2: Disk-backed /tmp (recommended for multi-GB audiobook metadata embedding).
-      # Uncomment this line and comment out tmpfs above.
-      # - ./tmp:/tmp
+      # Disk-backed /tmp (safe on 4-8 GB hosts and multi-GB audiobook embedding):
+      - ./tmp:/tmp
       # Your audiobook library folder (replace ./audiobooks with your path):
       - ./audiobooks:/audiobooks
 ```
@@ -57,7 +60,7 @@ services:
 2. Create the folders (so Linux sets your user ownership) and start the server:
 
 ```bash
-mkdir -p data audiobooks
+mkdir -p data audiobooks tmp
 docker compose up -d
 ```
 
@@ -96,7 +99,7 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 ./dev check                  # Smart diff check (versions + lint + typecheck + tests; add --build, --no-tests, or --base <ref>)
 ./dev check --all            # Run all checks across server, web, and Android
 ./dev ci                     # Pre-push local CI: check + Android release APK + prod Docker build & E2E (add --all or --no-e2e)
-./dev lint [api|web|all]     # Oxlint & Oxfmt check
+./dev lint [api|web|android|all] # Oxlint/Oxfmt & Kotlin import lint
 ./dev format [api|web|all]   # Auto-format server/ and web/ with Oxfmt
 ./dev test [api|web|android|android-instrumented|all]
 ./dev e2e                    # Playwright browser E2E smoke tests against prod Docker image
@@ -120,7 +123,7 @@ All server configuration options are documented with defaults in [`.env.example`
 - **Server & Logging:** `PORT` (`3000`), `WEB_PORT` (`5173`, dev only), `VITE_API_PROXY_TARGET` (dev Vite proxy target), `NODE_ENV` (`development`), `TZ`, `LOG_FORMAT` (`text` | `json`), `ENABLE_API_DOCS`, `ENABLE_ABS_COMPAT` (`true` — mounts an Audiobookshelf-compatible API at `/abs` for iOS/Android ABS clients like Plappa, ShelfPlayer, and Audiobookshelf)
 - **Auth & Security:** `JWT_SECRET` (auto-generated if unset), `ALLOW_REGISTRATION` (`false`), `ACCESS_TOKEN_TTL_SEC` (`900`), `REFRESH_TOKEN_TTL_DAYS` (`30`), `REFRESH_GRACE_SEC` (`20`), `COOKIE_SECURE` (`auto` | `true` | `false`), `CORS_ORIGINS`, `TRUST_PROXY` (`false`), `PUBLIC_URL` (canonical external origin for OIDC/SSO callbacks)
 - **Paths:** `DATA_DIR` (`/data`), `DATABASE_PATH`, `AUDIOBOOKS_DIR` (`/audiobooks`), `AUDIOBOOKS_HOST_DIR`, `INBOX_DIR`, `WEB_DIST_DIR`, `ANDROID_APK_PATH`
-- **Scanner, Audio & Metadata:** `SCAN_CONCURRENCY` (`8`), `SCAN_WALK_CONCURRENCY` (`24`), `OPUS_ENCODE_WORKERS` (auto, max `32`), `GOOGLE_BOOKS_API_KEY`. Optional **Audio Intro Identification** (Admin → Integrations) slices short intro/outro clips via `ffmpeg` and supports either the Gemini API, the built-in local Whisper Docker container (`./dev up --whisper`), or any custom OpenAI-compatible `/v1/audio/transcriptions` endpoint.
+- **Scanner, Audio & Metadata:** `SCAN_CONCURRENCY` (`8`), `SCAN_WALK_CONCURRENCY` (`24`), `OPUS_ENCODE_WORKERS` (auto max `8`, manual max `32`), `GOOGLE_BOOKS_API_KEY`. Optional **Audio Intro Identification** (Admin → Integrations) slices short intro/outro clips via `ffmpeg` and supports either the Gemini API, the opt-in local Whisper Docker container (`docker compose --profile whisper up -d`, or `./dev up --whisper` in dev), or any custom OpenAI-compatible `/v1/audio/transcriptions` endpoint.
 
 ## Project Layout
 

@@ -12,7 +12,10 @@ services:
       dockerfile: Dockerfile
       target: dev
     restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
     logging: *default-logging
+    pids_limit: 1024
     cap_drop:
       - ALL
     security_opt:
@@ -102,6 +105,7 @@ services:
     profiles: ["whisper"]
     image: ghcr.io/speaches-ai/speaches:latest-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
     restart: unless-stopped
+    init: true
     logging: *default-logging
     mem_limit: 4g
     pids_limit: 256

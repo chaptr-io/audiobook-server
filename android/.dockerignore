@@ -1,0 +1,11 @@
+.git
+.gradle
+.kotlin
+.idea
+*.iml
+build
+app/build
+local.properties
+*.jks
+*.keystore
+*.log

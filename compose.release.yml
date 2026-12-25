@@ -4,52 +4,90 @@
 #
 # Quick start:
 #   1. Replace ./audiobooks below with the path to your audiobook folder.
-#   2. Run: docker compose -f compose.release.yml up -d
-#   3. Open: http://localhost:3000
+#   2. Create local folders so your Linux user owns them:
+#        mkdir -p data audiobooks tmp
+#   3. Run:
+#        docker compose -f compose.release.yml up -d
+#      (Add `--profile whisper` to also enable local Whisper Audio Intro Identification.)
+#   4. Open: http://localhost:3000
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+    compress: "true"
 
 services:
   audiobook-server:
     image: ghcr.io/chaptr-io/audiobook-server:latest
     container_name: audiobook-server
     restart: unless-stopped
-    stop_grace_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
-        compress: "true"
-    # Match your host folder's UID:GID (run `id -u` / `id -g` on Linux, or use "0:0"
-    # if the folder is owned by root, e.g., Dockge/Portainer) so the container can write to ./data and ./audiobooks.
+    init: true
+    stop_grace_period: 30s
+    logging: *default-logging
+    # Match your host folder's UID:GID (run `id -u` / `id -g` on Linux) so the container
+    # can write to ./data, ./tmp, and ./audiobooks. Note: because `cap_drop: [ALL]` drops
+    # CAP_DAC_OVERRIDE, running as "0:0" will NOT grant write access to non-root-owned folders;
+    # instead match the folder's owner UID:GID or `chown` the mounted directories to 1000:1000.
     user: "1000:1000"
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # tmpfs counts toward mem_limit, so 10g leaves ~2 GB for the server/FFmpeg
-    # on top of the 8 GB /tmp below. (Lower-RAM hosts can reduce mem_limit to 4g
-    # and switch to Option 2 disk-backed /tmp below.)
-    mem_limit: 10g
-    pids_limit: 256
-    # /tmp Option 1 (default): Fast in-memory tmpfs (auto-cleaned on restart).
-    # Metadata embedding with remux can temporarily hold 2x a book's size in /tmp,
-    # so 8g safely covers audiobooks up to ~3-4 GB (only uses RAM while in use).
-    # For larger books or lower-RAM hosts, comment this out and use Option 2 below.
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=8g
+    # 4g fits comfortably on 4-8 GB hosts with disk-backed /tmp below (Option 1).
+    # If you switch to in-memory tmpfs (Option 2, 16 GB+ hosts), raise mem_limit to 8g
+    # because Linux counts tmpfs usage toward mem_limit.
+    mem_limit: 4g
+    pids_limit: 1024
+    # /tmp Option 2 (optional, 16 GB+ RAM hosts): Fast in-memory tmpfs instead of ./tmp.
+    # Comment out `- ./tmp:/tmp` under volumes below, uncomment these two lines, and
+    # raise `mem_limit` above to `8g`.
+    # tmpfs:
+    #   - /tmp:rw,noexec,nosuid,size=4g
     ports:
+      # When running behind a reverse proxy on the same host, prefer "127.0.0.1:3000:3000".
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
-      # Set to "true" only when running behind a trusted reverse proxy (Caddy, Nginx,
+      DATA_DIR: /data
+      AUDIOBOOKS_DIR: /audiobooks
+      # Set to "true", a hop count ("1"), or trusted CIDR/preset ("loopback", "private",
+      # "cloudflare") ONLY when behind a trusted reverse proxy (Caddy, Nginx, Traefik,
       # Cloudflare Tunnel) so X-Forwarded-* headers are honored safely.
       TRUST_PROXY: "false"
+      # Optional: canonical external HTTPS origin for OIDC/SSO callbacks & proxy safety:
+      # PUBLIC_URL: "https://books.example.com"
     volumes:
-      # App database, covers, backups, and auto-generated secrets:
+      # App database, covers, backups, and auto-generated secrets (keep on local disk, not NFS/SMB):
       - ./data:/data
-      # /tmp Option 2: Disk-backed /tmp (recommended for multi-GB audiobook metadata embedding).
-      # Uncomment this line and comment out tmpfs above.
-      # - ./tmp:/tmp
+      # /tmp Option 1 (default): Disk-backed /tmp — safe on 4-8 GB hosts and handles multi-GB
+      # audiobook metadata embedding / conversions without triggering OOM kills.
+      - ./tmp:/tmp
       # Your audiobook library folder (replace ./audiobooks with your path):
       - ./audiobooks:/audiobooks
+
+  # Optional local Whisper transcription container for Audio Intro Identification.
+  # Enable with: docker compose -f compose.release.yml --profile whisper up -d
+  # Then set Provider = OpenAI-compatible, Base URL = http://whisper:8000/v1 in Admin -> Integrations.
+  whisper:
+    profiles: ["whisper"]
+    image: ghcr.io/speaches-ai/speaches:latest-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
+    restart: unless-stopped
+    init: true
+    logging: *default-logging
+    mem_limit: 4g
+    pids_limit: 256
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+    volumes:
+      - whisper_cache:/home/ubuntu/.cache/huggingface
+
+volumes:
+  whisper_cache:

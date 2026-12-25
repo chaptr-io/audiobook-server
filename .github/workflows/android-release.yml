@@ -30,6 +30,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CURRENT_REF: ${{ github.ref }}
         run: |
+          set -euo pipefail
           DEFAULT_REF="refs/heads/${DEFAULT_BRANCH}"
           if [[ "$CURRENT_REF" != "$DEFAULT_REF" ]]; then
             echo "::error::Manual android-release dispatch must target the default branch ($DEFAULT_REF), got $CURRENT_REF."
@@ -78,14 +79,14 @@ jobs:
           echo "New Android version detected (${VERSION_NAME}): will build and publish ${TAG}."
           echo "should_release=true" >> "$GITHUB_OUTPUT"
 
-  release-android:
-    name: Build & Publish Android APK (${{ needs.check-version.outputs.tag }})
+  build-android:
+    name: Build & Verify Android APK (${{ needs.check-version.outputs.tag }})
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -122,7 +123,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: android-apk
-          key: ${{ runner.os }}-android-apk-${{ hashFiles('android/**') }}-${{ env.EXPECTED_APK_SHA256 }}
+          key: ${{ runner.os }}-android-apk-${{ hashFiles('android/**', 'server/tests/fixtures/contract-golden.json') }}-${{ env.EXPECTED_APK_SHA256 }}
 
       - name: Set up JDK 21
         if: steps.apk-cache.outputs.cache-hit != 'true'
@@ -144,6 +145,7 @@ jobs:
       - name: Install Android SDK 37.2 & build-tools
         if: steps.apk-cache.outputs.cache-hit != 'true' && steps.android-sdk-cache.outputs.cache-hit != 'true'
         run: |
+          set -euo pipefail
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
@@ -163,40 +165,83 @@ jobs:
           ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
           ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
-        run: ./gradlew testDebugUnitTest assembleRelease -PskipVersionBump --stacktrace
-
-      - name: Verify Android APK signing certificate
-        if: steps.apk-cache.outputs.cache-hit != 'true'
-        run: |
-          APKSIGNER="${ANDROID_HOME}/build-tools/37.0.0/apksigner"
-          ACTUAL_SHA256="$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')"
-          if [ -z "$ACTUAL_SHA256" ] || [ "$ACTUAL_SHA256" != "$EXPECTED_APK_SHA256" ]; then
-            echo "::error::APK signing cert ($ACTUAL_SHA256) does not match keystore ($EXPECTED_APK_SHA256)"
-            exit 1
-          fi
-          echo "Verified APK signing certificate matches keystore (${ACTUAL_SHA256:0:16}...)"
+        run: ./gradlew testDebugUnitTest compileDebugAndroidTestKotlin assembleRelease --stacktrace
 
       - name: Stage Android APK
         if: steps.apk-cache.outputs.cache-hit != 'true'
         run: |
+          set -euo pipefail
           mkdir -p android-apk
           cp android/app/build/outputs/apk/release/app-release.apk android-apk/
           cp android/app/build/outputs/apk/release/output-metadata.json android-apk/
 
+      - name: Verify Android APK signing certificate (always, including cache hits)
+        run: |
+          set -euo pipefail
+          APK_PATH="android-apk/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::Expected staged APK at $APK_PATH"
+            exit 1
+          fi
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under ${ANDROID_HOME}/build-tools"
+            exit 1
+          fi
+          ACTUAL_SHA256="$("$APKSIGNER" verify --print-certs "$APK_PATH" | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')"
+          if [ -z "$ACTUAL_SHA256" ] || [ "$ACTUAL_SHA256" != "$EXPECTED_APK_SHA256" ]; then
+            echo "::error::APK signing cert ($ACTUAL_SHA256) does not match keystore ($EXPECTED_APK_SHA256)"
+            exit 1
+          fi
+          echo "Verified staged APK signing certificate matches keystore (${ACTUAL_SHA256:0:16}...)"
+
+      - name: Remove temporary signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Upload verified Android APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-release-apk
+          path: android-apk/
+          retention-days: 1
+
+  publish-release:
+    name: Publish GitHub Release (${{ needs.check-version.outputs.tag }})
+    needs: [check-version, build-android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified Android APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android-release-apk
+          path: android-apk
+
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.check-version.outputs.tag }}
           VERSION_NAME: ${{ needs.check-version.outputs.version_name }}
           TARGET_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           cp android-apk/app-release.apk android-apk/audiobook-server-android.apk
+          (cd android-apk && sha256sum audiobook-server-android.apk > audiobook-server-android.apk.sha256)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" android-apk/audiobook-server-android.apk --clobber
+            gh release upload "$TAG" \
+              android-apk/audiobook-server-android.apk \
+              android-apk/audiobook-server-android.apk.sha256 \
+              --clobber
           else
-            gh release create "$TAG" android-apk/audiobook-server-android.apk \
+            gh release create "$TAG" \
+              android-apk/audiobook-server-android.apk \
+              android-apk/audiobook-server-android.apk.sha256 \
               --target "$TARGET_SHA" \
               --title "Android v${VERSION_NAME}" \
+              --latest=false \
               --generate-notes
           fi

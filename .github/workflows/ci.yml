@@ -8,8 +8,6 @@ on:
       - 'docs/**'
       - 'site/**'
       - '.agents/**'
-      - 'compose.release.yml'
-      - 'docker-compose.prod.yml'
       - '.gitignore'
       - '.env.example'
   pull_request:
@@ -19,8 +17,6 @@ on:
       - 'docs/**'
       - 'site/**'
       - '.agents/**'
-      - 'compose.release.yml'
-      - 'docker-compose.prod.yml'
       - '.gitignore'
       - '.env.example'
   workflow_dispatch:
@@ -42,6 +38,7 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       android: ${{ steps.filter.outputs.android }}
       e2e: ${{ steps.filter.outputs.e2e }}
+      compose: ${{ steps.filter.outputs.compose }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -57,6 +54,7 @@ jobs:
             echo "web=true" >> "$GITHUB_OUTPUT"
             echo "android=true" >> "$GITHUB_OUTPUT"
             echo "e2e=true" >> "$GITHUB_OUTPUT"
+            echo "compose=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -73,6 +71,7 @@ jobs:
             echo "web=true" >> "$GITHUB_OUTPUT"
             echo "android=true" >> "$GITHUB_OUTPUT"
             echo "e2e=true" >> "$GITHUB_OUTPUT"
+            echo "compose=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -85,6 +84,7 @@ jobs:
             echo "web=true" >> "$GITHUB_OUTPUT"
             echo "android=true" >> "$GITHUB_OUTPUT"
             echo "e2e=true" >> "$GITHUB_OUTPUT"
+            echo "compose=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -92,6 +92,7 @@ jobs:
           echo "web=$(grep -qE '^(web/|android/app/src/main/java/com/audiobookserver/app/ui/(AudiobookJsBridge|NativeBridgePayloads|VisualThemePresets)\.kt$|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "android=$(grep -qE '^(android/|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "e2e=$(grep -qE '^(server/|web/|e2e/|Dockerfile$|\.dockerignore$|docker-compose\.yml$|dev$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "compose=$(grep -qE '^(docker-compose(\.prod)?\.yml|compose\.release\.yml|Dockerfile|\.dockerignore)$' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   version-sync:
     name: Version & Changelog Sync
@@ -101,6 +102,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Verify web & android versions match changelogs
         run: ./dev check-versions
+
+  compose-validate:
+    name: Validate Docker Compose Files
+    needs: changes
+    if: needs.changes.outputs.compose == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Validate Compose configurations
+        run: |
+          set -euo pipefail
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.prod.yml config --quiet
+          docker compose -f compose.release.yml config --quiet
 
   server:
     name: Server (Typecheck & Tests)
@@ -166,10 +182,13 @@ jobs:
       - name: Web lint & format check
         working-directory: web
         run: bun run check
+      - name: Web typecheck (src + tests)
+        working-directory: web
+        run: bun run typecheck
       - name: Web tests
         working-directory: web
         run: bun run test
-      - name: Web typecheck & build
+      - name: Web build
         working-directory: web
         run: bun run build
       - name: Web dependency audit
@@ -177,7 +196,7 @@ jobs:
         run: bun audit --audit-level=high
 
   android:
-    name: Android (Unit Tests & Debug Build)
+    name: Android (Unit Tests & Debug/Release Build)
     needs: changes
     if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
@@ -190,6 +209,7 @@ jobs:
           java-version: '21'
       - name: Install Android SDK 37.2 & build-tools
         run: |
+          set -euo pipefail
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
@@ -198,7 +218,7 @@ jobs:
         run: python3 android/scripts/check-kotlin-lint.py
       - name: Android unit tests, androidTest compile & debug/release APK check
         working-directory: android
-        run: ./gradlew testDebugUnitTest compileDebugAndroidTestKotlin assembleDebug assembleRelease -PskipVersionBump --stacktrace
+        run: ./gradlew testDebugUnitTest compileDebugAndroidTestKotlin assembleDebug assembleRelease -PallowDebugSigningForRelease --stacktrace
 
   e2e:
     name: E2E (Playwright Smoke)
