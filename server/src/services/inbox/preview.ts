@@ -36,8 +36,6 @@ import {
 import { computeQuickFileFingerprint } from './upload';
 
 const DRAMATIZED_EDITION_RE = /\bdramatized(?:\s+adaptation)?\b/i;
-const NARRATOR_SERIES_DISAMBIGUATION_NOTE =
-  'Added narrator to series name to resolve destination conflict';
 const NARRATOR_TITLE_DISAMBIGUATION_NOTE =
   'Added narrator to title to resolve destination conflict';
 
@@ -67,10 +65,6 @@ function appendNarratorInParens(value: string, narrator: string): string {
     return cleanValue;
   }
   return `${cleanValue} ${suffix}`;
-}
-
-export function appendNarratorToSeries(series: string, narrator: string): string {
-  return appendNarratorInParens(series, narrator);
 }
 
 export function appendNarratorToTitle(title: string, narrator: string): string {
@@ -345,13 +339,12 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     item: InboxPreviewInput,
     lib: (typeof allLibraries)[number],
     targetFolder: LibraryFolder | null,
-    overrides?: { series?: string | null; title?: string }
+    overrides?: { title?: string }
   ) => {
     const orgConfig =
       orgConfigByLibId.get(lib.id) ?? parseLibraryOrganizationConfig(lib.organizationConfigJson);
     const effectiveTitle = (overrides?.title ?? item.title).trim() || 'Untitled';
-    const effectiveSeries =
-      (overrides && 'series' in overrides ? overrides.series : item.series)?.trim() || null;
+    const effectiveSeries = item.series?.trim() || null;
     const seriesStats = effectiveSeries
       ? seriesStatsByLibId.get(lib.id)?.get(effectiveSeries.toLowerCase())
       : undefined;
@@ -540,9 +533,9 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
 
     let placement = evaluateItemPlacement(item, lib, targetFolder);
 
-    // If destination conflicts with an existing library book that has a different narrator,
-    // automatically append this book's first narrator to its series name (or title for standalones).
-    if (placement.conflictingDbBook && !placement.manualTargetRelativePath) {
+    // If a standalone book's destination conflicts with an existing library book that has a
+    // different narrator, automatically append this book's first narrator to its title.
+    if (placement.conflictingDbBook && !placement.manualTargetRelativePath && !placement.series) {
       const itemNarrator = getPrimaryNarrator(item.narrators);
       const otherNarrator = getDbBookPrimaryNarrator(placement.conflictingDbBook);
       if (
@@ -550,35 +543,18 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
         otherNarrator &&
         normalizeForMatch(itemNarrator) !== normalizeForMatch(otherNarrator)
       ) {
-        if (placement.series) {
-          const disambiguatedSeries = appendNarratorToSeries(placement.series, itemNarrator);
-          if (disambiguatedSeries !== placement.series) {
-            const retry = evaluateItemPlacement(item, lib, targetFolder, {
-              series: disambiguatedSeries,
-            });
-            if (!retry.conflictReason) {
-              placement = {
-                ...retry,
-                warnings: retry.warnings.includes(NARRATOR_SERIES_DISAMBIGUATION_NOTE)
-                  ? retry.warnings
-                  : [...retry.warnings, NARRATOR_SERIES_DISAMBIGUATION_NOTE],
-              };
-            }
-          }
-        } else {
-          const disambiguatedTitle = appendNarratorToTitle(placement.title, itemNarrator);
-          if (disambiguatedTitle !== placement.title) {
-            const retry = evaluateItemPlacement(item, lib, targetFolder, {
-              title: disambiguatedTitle,
-            });
-            if (!retry.conflictReason) {
-              placement = {
-                ...retry,
-                warnings: retry.warnings.includes(NARRATOR_TITLE_DISAMBIGUATION_NOTE)
-                  ? retry.warnings
-                  : [...retry.warnings, NARRATOR_TITLE_DISAMBIGUATION_NOTE],
-              };
-            }
+        const disambiguatedTitle = appendNarratorToTitle(placement.title, itemNarrator);
+        if (disambiguatedTitle !== placement.title) {
+          const retry = evaluateItemPlacement(item, lib, targetFolder, {
+            title: disambiguatedTitle,
+          });
+          if (!retry.conflictReason) {
+            placement = {
+              ...retry,
+              warnings: retry.warnings.includes(NARRATOR_TITLE_DISAMBIGUATION_NOTE)
+                ? retry.warnings
+                : [...retry.warnings, NARRATOR_TITLE_DISAMBIGUATION_NOTE],
+            };
           }
         }
       }
@@ -880,7 +856,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   }
 
   // Intra-batch destination collision check among selected items.
-  // First, auto-disambiguate collisions caused by different narrators in the same series.
+  // First, auto-disambiguate standalone book collisions caused by different narrators.
   const activeByFolderId = new Map<string, InboxStagedItem[]>();
   for (const item of stagedItems) {
     if (!item.selected || item.status !== 'ready' || !item.targetFolderId) continue;
@@ -889,10 +865,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     activeByFolderId.set(item.targetFolderId, list);
   }
 
-  const disambiguationByItemId = new Map<
-    string,
-    { series?: string | null; title?: string; note: string }
-  >();
+  const disambiguationByItemId = new Map<string, { title: string; note: string }>();
   for (const group of activeByFolderId.values()) {
     for (let i = 0; i < group.length; i++) {
       const a = group[i]!;
@@ -910,22 +883,13 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
           normalizeForMatch(narratorA) !== normalizeForMatch(narratorB)
         ) {
           const queueDisambiguation = (target: InboxStagedItem, narrator: string) => {
-            if (target.series) {
-              const nextSeries = appendNarratorToSeries(target.series, narrator);
-              if (nextSeries !== target.series) {
-                disambiguationByItemId.set(target.id, {
-                  series: nextSeries,
-                  note: NARRATOR_SERIES_DISAMBIGUATION_NOTE,
-                });
-              }
-            } else {
-              const nextTitle = appendNarratorToTitle(target.title, narrator);
-              if (nextTitle !== target.title) {
-                disambiguationByItemId.set(target.id, {
-                  title: nextTitle,
-                  note: NARRATOR_TITLE_DISAMBIGUATION_NOTE,
-                });
-              }
+            if (target.series) return;
+            const nextTitle = appendNarratorToTitle(target.title, narrator);
+            if (nextTitle !== target.title) {
+              disambiguationByItemId.set(target.id, {
+                title: nextTitle,
+                note: NARRATOR_TITLE_DISAMBIGUATION_NOTE,
+              });
             }
           };
           queueDisambiguation(a, narratorA);
@@ -942,8 +906,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       const ctx = placementContextById.get(staged.id);
       if (!ctx) continue;
       const updated = evaluateItemPlacement(ctx.input, ctx.lib, ctx.targetFolder, {
-        series: 'series' in change ? change.series : staged.series,
-        title: change.title ?? staged.title,
+        title: change.title,
       });
       staged.title = updated.title;
       staged.series = updated.series;

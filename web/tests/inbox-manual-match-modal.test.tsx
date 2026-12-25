@@ -425,4 +425,102 @@ describe('InboxManualMatchModal', () => {
     ).toBeTruthy();
     expect(queryByText(/No .* matches found/i)).toBeNull();
   });
+
+  it('renders audio preview play/pause and 5-second bidirectional seek controls in the modal header', () => {
+    let toggleCount = 0;
+    const seekDeltas: number[] = [];
+    const itemWithTracks = {
+      ...STAGED_ITEM,
+      tracks: [
+        {
+          sourceRelativePath: 'Brandon Sanderson/Mistborn/01 The Final Empire.m4b',
+          targetFilename: '01 The Final Empire.m4b',
+          durationSec: 1200,
+          sizeBytes: 1024,
+        },
+      ],
+    } as InboxStagedItem;
+
+    const { getByLabelText, getByText, rerender } = render(
+      <InboxManualMatchModal
+        matchingItem={itemWithTracks}
+        matchProvider="auto"
+        matchQueryTitle="The Final Empire"
+        matchQueryAuthor="Brandon Sanderson"
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[]}
+        previewActive={false}
+        previewPlaying={false}
+        previewLoading={false}
+        previewTimeSec={0}
+        onTogglePreview={() => {
+          toggleCount += 1;
+        }}
+        onSeekPreview={(delta) => {
+          seekDeltas.push(delta);
+        }}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={() => {}}
+        onClose={() => {}}
+      />
+    );
+
+    const rewindBtn = getByLabelText(
+      'Rewind preview of The Final Empire 5 seconds'
+    ) as HTMLButtonElement;
+    const forwardBtn = getByLabelText(
+      'Fast forward preview of The Final Empire 5 seconds'
+    ) as HTMLButtonElement;
+    // Seek buttons disabled before preview is active
+    expect(rewindBtn.disabled).toBe(true);
+    expect(forwardBtn.disabled).toBe(true);
+
+    fireEvent.click(getByLabelText('Play preview of The Final Empire'));
+    expect(toggleCount).toBe(1);
+
+    // Rerender as active + playing at 12s
+    rerender(
+      <InboxManualMatchModal
+        matchingItem={itemWithTracks}
+        matchProvider="auto"
+        matchQueryTitle="The Final Empire"
+        matchQueryAuthor="Brandon Sanderson"
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[]}
+        previewActive={true}
+        previewPlaying={true}
+        previewLoading={false}
+        previewTimeSec={12}
+        onTogglePreview={() => {
+          toggleCount += 1;
+        }}
+        onSeekPreview={(delta) => {
+          seekDeltas.push(delta);
+        }}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={() => {}}
+        onClose={() => {}}
+      />
+    );
+
+    expect(getByText('0:12')).toBeTruthy();
+    fireEvent.click(getByLabelText('Rewind preview of The Final Empire 5 seconds'));
+    fireEvent.click(getByLabelText('Fast forward preview of The Final Empire 5 seconds'));
+    fireEvent.click(getByLabelText('Pause preview of The Final Empire'));
+
+    expect(seekDeltas).toEqual([-5, 5]);
+    expect(toggleCount).toBe(2);
+  });
 });

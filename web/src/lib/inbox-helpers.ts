@@ -582,7 +582,7 @@ export function groupInboxItemsBySeries<T extends Pick<InboxStagedItem, 'id' | '
 export function getInboxPreviewTrackPath(
   item: Pick<InboxStagedItem, 'sourceKind' | 'sourceRelativePath' | 'tracks'>
 ): string | null {
-  const firstTrackPath = item.tracks[0]?.sourceRelativePath?.trim();
+  const firstTrackPath = item.tracks?.[0]?.sourceRelativePath?.trim();
   if (firstTrackPath) return firstTrackPath;
   if (item.sourceKind === 'file' && item.sourceRelativePath.trim()) {
     return item.sourceRelativePath.trim();

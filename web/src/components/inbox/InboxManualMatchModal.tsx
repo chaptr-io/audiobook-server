@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { parseSavedAudioTranscript } from '../../lib/audio-transcript-parser';
 import { formatDuration } from '../../lib/format';
-import { AUDIBLE_REGION_LABELS } from '../../lib/inbox-helpers';
+import { AUDIBLE_REGION_LABELS, getInboxPreviewTrackPath } from '../../lib/inbox-helpers';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
 import { providerSupportsRegion, QUICK_MATCH_PROVIDER_OPTIONS } from '../../lib/metadata-providers';
 import type {
@@ -24,6 +24,7 @@ import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
 import { ExpandableRichText } from '../ui/RichText';
 import { Select } from '../ui/Select';
+import { InboxAudioPreviewControls } from './InboxAudioPreviewControls';
 
 export interface InboxManualMatchModalProps {
   matchingItem: InboxStagedItem;
@@ -55,6 +56,13 @@ export interface InboxManualMatchModalProps {
   onApplyAudioCredits?: (detected: AudioIdentifyResult) => void;
   onAudioTranscriptDetected?: (transcript: string) => void;
   onPreviewCover?: (cover: { src: string; title: string; subtitle?: string | null }) => void;
+  previewActive?: boolean;
+  previewPlaying?: boolean;
+  previewLoading?: boolean;
+  previewTimeSec?: number;
+  previewError?: string | null;
+  onTogglePreview?: () => void;
+  onSeekPreview?: (deltaSec: number) => void;
   onClose: () => void;
 }
 
@@ -98,6 +106,13 @@ export function InboxManualMatchModal({
   onApplyAudioCredits,
   onAudioTranscriptDetected,
   onPreviewCover,
+  previewActive = false,
+  previewPlaying = false,
+  previewLoading = false,
+  previewTimeSec = 0,
+  previewError = null,
+  onTogglePreview,
+  onSeekPreview,
   onClose,
 }: InboxManualMatchModalProps) {
   const savedAudioResult = matchingItem.audioTranscript?.trim()
@@ -237,23 +252,45 @@ export function InboxManualMatchModal({
         }).toString()}`
       : null);
 
+  const hasPreviewTrack = Boolean(getInboxPreviewTrackPath(matchingItem));
+  const previewDisplayTitle = matchingItem.title.trim() || matchingItem.sourceRelativePath;
+
   return (
     <Modal
       onClose={onClose}
       panelClassName="max-w-3xl rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-5 py-3.5">
-        <div className="min-w-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-stone-800 px-5 py-3.5">
+        <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold text-stone-100">Match Book Metadata</h3>
           <p className="truncate text-xs text-stone-400">{matchingItem.sourceRelativePath}</p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
+          aria-label="Close match modal"
+          className="order-2 shrink-0 rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200 sm:order-3"
         >
           <X className="h-4 w-4" />
         </button>
+        {onTogglePreview && hasPreviewTrack && (
+          <div className="order-3 flex w-full items-center gap-2 sm:order-2 sm:w-auto">
+            <InboxAudioPreviewControls
+              displayTitle={previewDisplayTitle}
+              hasPreviewTrack={hasPreviewTrack}
+              isThisPreview={previewActive}
+              isThisPlaying={previewActive && previewPlaying}
+              isThisLoading={previewActive && previewLoading}
+              previewTimeSec={previewActive ? previewTimeSec : 0}
+              errorMessage={previewError}
+              onToggle={onTogglePreview}
+              onSeek={onSeekPreview}
+            />
+            {previewError && (
+              <span className="truncate text-[11px] text-rose-300">{previewError}</span>
+            )}
+          </div>
+        )}
       </div>
 
       <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto">

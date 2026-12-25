@@ -7,6 +7,22 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.62.9',
+    date: '2026-12-25',
+    title: 'Inbox series conflict handling',
+    changes: [
+      'Stop auto-appending the narrator in parentheses to series names on inbox destination conflicts',
+    ],
+  },
+  {
+    version: '1.62.8',
+    date: '2026-12-25',
+    title: 'Inbox Match Modal Audio Preview',
+    changes: [
+      'Added audio preview play/pause and 5-second bidirectional seek controls to the Inbox Match Book Metadata modal header.',
+    ],
+  },
+  {
     version: '1.62.7',
     date: '2026-12-25',
     title: 'Inbox Match Review & Save',

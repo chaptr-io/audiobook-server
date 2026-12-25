@@ -455,7 +455,7 @@ describe('previewInboxItems duplicate detection', () => {
     expect(res17?.duplicate).toBeNull();
   });
 
-  test('auto-appends first narrator to series metadata on intra-batch destination conflict with different narrators', () => {
+  test('keeps intra-batch destination conflict without appending narrator to series metadata when narrators differ', () => {
     const editionA = makePreviewInput({
       id: 'staged-warbreaker-a',
       sourceRelativePath: 'Warbreaker (James Yaegashi).m4b',
@@ -500,18 +500,18 @@ describe('previewInboxItems duplicate detection', () => {
     });
 
     const [resA, resB] = previewInboxItems(makeDeps(), [editionA, editionB]);
-    expect(resA?.status).toBe('ready');
-    expect(resB?.status).toBe('ready');
-    expect(resA?.conflictReason).toBeNull();
-    expect(resB?.conflictReason).toBeNull();
-    expect(resA?.series).toBe('The Cosmere (James Yaegashi)');
-    expect(resB?.series).toBe('The Cosmere (Alyssa Bresnahan)');
-    expect(resA?.targetRelativePath).toContain('The Cosmere (James Yaegashi)');
-    expect(resB?.targetRelativePath).toContain('The Cosmere (Alyssa Bresnahan)');
+    expect(resA?.status).toBe('conflict');
+    expect(resB?.status).toBe('conflict');
+    expect(resA?.conflictReason).toBeTruthy();
+    expect(resB?.conflictReason).toBeTruthy();
+    expect(resA?.series).toBe('The Cosmere');
+    expect(resB?.series).toBe('The Cosmere');
+    expect(resA?.targetRelativePath).toBe('Brandon Sanderson/The Cosmere/Warbreaker');
+    expect(resB?.targetRelativePath).toBe('Brandon Sanderson/The Cosmere/Warbreaker');
     expect(resA?.duplicate).toBeNull();
     expect(resB?.duplicate).toBeNull();
-    expect(resA?.warnings.some((w) => w.includes('Added narrator to series name'))).toBe(true);
-    expect(resB?.warnings.some((w) => w.includes('Added narrator to series name'))).toBe(true);
+    expect(resA?.warnings.some((w) => w.includes('Added narrator to series name'))).toBe(false);
+    expect(resB?.warnings.some((w) => w.includes('Added narrator to series name'))).toBe(false);
   });
 
   test('keeps intra-batch destination conflict when narrators are identical or missing', () => {
@@ -543,7 +543,7 @@ describe('previewInboxItems duplicate detection', () => {
     expect(resB?.series).toBe('The Cosmere');
   });
 
-  test('auto-appends first narrator to series metadata when conflicting with an existing library book with a different narrator', () => {
+  test('keeps destination conflict without appending narrator to series metadata when conflicting with an existing library book with a different narrator', () => {
     seedBook({
       id: 'book-existing-warbreaker',
       relativePath: 'Brandon Sanderson/The Cosmere/Warbreaker',
@@ -567,14 +567,12 @@ describe('previewInboxItems duplicate detection', () => {
       }),
     ]);
 
-    expect(res?.status).toBe('ready');
-    expect(res?.conflictReason).toBeNull();
-    expect(res?.series).toBe('The Cosmere (James Yaegashi)');
-    expect(res?.targetRelativePath).toBe(
-      'Brandon Sanderson/The Cosmere (James Yaegashi)/Warbreaker'
-    );
+    expect(res?.status).toBe('conflict');
+    expect(res?.conflictReason).toBeTruthy();
+    expect(res?.series).toBe('The Cosmere');
+    expect(res?.targetRelativePath).toBe('Brandon Sanderson/The Cosmere/Warbreaker');
     expect(res?.duplicate).toBeNull();
-    expect(res?.warnings.some((w) => w.includes('Added narrator to series name'))).toBe(true);
+    expect(res?.warnings.some((w) => w.includes('Added narrator to series name'))).toBe(false);
   });
 
   test('auto-appends first narrator to title metadata on intra-batch destination conflict for standalone books', () => {

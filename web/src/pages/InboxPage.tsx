@@ -1887,6 +1887,13 @@ export function InboxPage({
             }));
           }}
           onPreviewCover={setCoverLightbox}
+          previewActive={previewItemId === matchingItem.id}
+          previewPlaying={previewPlaying}
+          previewLoading={previewLoading}
+          previewTimeSec={previewItemId === matchingItem.id ? previewTimeSec : 0}
+          previewError={previewError?.itemId === matchingItem.id ? previewError.message : null}
+          onTogglePreview={() => void handleToggleItemPreview(matchingItem)}
+          onSeekPreview={(deltaSec) => handleSeekItemPreview(matchingItem, deltaSec)}
           onClose={closeAudibleSearchModal}
         />
       )}
