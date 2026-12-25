@@ -41,8 +41,11 @@ function isAllowedOrigin(
  *   or `CORS_ORIGINS`. Requests sending none of these headers are rejected.
  */
 export function createCsrfMiddleware(
-  config: Pick<AppConfig, 'COOKIE_SECURE' | 'TRUST_PROXY' | 'PUBLIC_URL' | 'CORS_ORIGINS'>
+  config: Pick<AppConfig, 'COOKIE_SECURE' | 'TRUST_PROXY' | 'PUBLIC_URL' | 'CORS_ORIGINS'> &
+    Partial<Pick<AppConfig, 'trustProxyPolicy'>>
 ) {
+  let lastProxyMismatchWarnMs = 0;
+
   return createMiddleware<HonoEnv>(async (c, next) => {
     if (!STATE_CHANGING_METHODS.has(c.req.method.toUpperCase())) {
       await next();
@@ -74,6 +77,20 @@ export function createCsrfMiddleware(
     if (secFetchSite) {
       if (secFetchSite === 'same-origin' || secFetchSite === 'none') {
         if (requestOrigin && !isAllowedOrigin(requestOrigin, expectedOrigin, config.CORS_ORIGINS)) {
+          if (
+            !config.TRUST_PROXY &&
+            requestOrigin.startsWith('https://') &&
+            expectedOrigin.startsWith('http://') &&
+            requestOrigin.slice('https://'.length) === expectedOrigin.slice('http://'.length)
+          ) {
+            const now = Date.now();
+            if (now - lastProxyMismatchWarnMs > 60_000) {
+              lastProxyMismatchWarnMs = now;
+              console.warn(
+                `[csrf] Rejected same-origin HTTPS request (${requestOrigin}) against expected HTTP origin (${expectedOrigin}) because TRUST_PROXY is false. Set TRUST_PROXY=true (and PUBLIC_URL=${requestOrigin}) when running behind a TLS reverse proxy.`
+              );
+            }
+          }
           return c.json({ error: 'Cross-site request rejected' }, 403);
         }
         await next();

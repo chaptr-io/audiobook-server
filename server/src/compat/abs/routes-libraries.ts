@@ -37,7 +37,11 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
     }
 
     return c.json({
-      libraries: accessible.map((lib) => mapAbsLibrary(lib, foldersByLib.get(lib.id) ?? [])),
+      libraries: accessible.map((lib) =>
+        mapAbsLibrary(lib, foldersByLib.get(lib.id) ?? [], {
+          includeFullPath: auth.role === 'admin',
+        })
+      ),
     });
   });
 
@@ -54,7 +58,9 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
       .from(libraryFolders)
       .where(eq(libraryFolders.libraryId, libId))
       .all();
-    const mappedLib = mapAbsLibrary(lib, folders);
+    const mappedLib = mapAbsLibrary(lib, folders, {
+      includeFullPath: auth.role === 'admin',
+    });
 
     const include = (c.req.query('include') ?? '').split(',').map((s) => s.trim());
     if (include.includes('filterdata')) {

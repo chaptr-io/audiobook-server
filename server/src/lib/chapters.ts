@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import type { ProbedChapter } from './ffprobe';
 import type { SidecarChapterEntry } from './sidecar';
+import { FFMPEG_SINGLE_THREAD_ARGS } from './spawn-utils';
 
 export interface BookChapterInput {
   title: string;
@@ -388,11 +389,21 @@ export async function detectSilenceChapters(
     });
   };
 
+  const totalBookDeadlineMs = Math.max(timeoutMs, Math.min(45 * 60_000, timeoutMs * 3));
+  const startedAtMs = Date.now();
+
   for (let trackIndex = 0; trackIndex < tracks.length; trackIndex++) {
     const track = tracks[trackIndex]!;
     if (signal?.aborted) {
       throw new Error('Silence detection cancelled');
     }
+    const remainingBookMs = totalBookDeadlineMs - (Date.now() - startedAtMs);
+    if (remainingBookMs <= 0) {
+      throw new Error(
+        `Silence detection exceeded overall book timeout (${Math.round(totalBookDeadlineMs / 1000)}s)`
+      );
+    }
+    const effectiveTrackTimeoutMs = Math.min(timeoutMs, remainingBookMs);
 
     const trackName = basename(track.absPath);
     emitProgress(trackIndex, trackName, 0, silenceCount, true);
@@ -402,6 +413,7 @@ export async function detectSilenceChapters(
         'ffmpeg',
         '-nostdin',
         '-hide_banner',
+        ...FFMPEG_SINGLE_THREAD_ARGS,
         '-i',
         track.absPath,
         '-vn',
@@ -444,7 +456,7 @@ export async function detectSilenceChapters(
     const timer = setTimeout(() => {
       timedOut = true;
       terminateProcess();
-    }, timeoutMs);
+    }, effectiveTrackTimeoutMs);
 
     try {
       // Parse silencedetect output incrementally line-by-line to keep memory O(1)

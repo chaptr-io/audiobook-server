@@ -193,6 +193,7 @@ const SINGLETON_OR_PAUSABLE_KINDS = new Set<BatchJobKind>([
   'quick_match',
   'refresh_ratings',
   'analyze_loudness',
+  'detect_silence',
   'check_file_metadata',
   'check_series_audible',
   'check_authors_audible',

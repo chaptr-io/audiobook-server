@@ -398,7 +398,11 @@ export async function restoreRecycledBooks(
 
   if (targetInboxItems.length > 0) {
     const inboxConfig = getInboxConfig(deps.db, deps.config);
-    const inboxValidation = validateInboxPath(deps.db, inboxConfig.inboxPath);
+    const inboxValidation = validateInboxPath(deps.db, inboxConfig.inboxPath, [
+      deps.config.DATA_DIR,
+      deps.config.coversDir,
+      deps.config.backupsDir,
+    ]);
     const activeInboxRoot =
       inboxValidation.valid && inboxValidation.normalizedPath
         ? resolve(inboxValidation.normalizedPath)

@@ -4,6 +4,7 @@ import type { AppDatabase } from '../db';
 import { type ActivityLogRow, activityLog, books, libraries, users } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import { getClientIp } from '../lib/rate-limit';
+import type { TrustProxyPolicy } from '../lib/request-security';
 import { readStreamWithLimit } from '../lib/read-body';
 import type { HonoEnv } from '../types';
 import type { BatchJobState, EventBus, ServerEvent } from './events';
@@ -724,9 +725,9 @@ const MAX_AUDIT_JSON_BODY_BYTES = 64 * 1024;
 
 export function createActivityAuditMiddleware(
   db: AppDatabase,
-  options?: { trustProxy?: boolean }
+  options?: { trustProxy?: boolean | TrustProxyPolicy }
 ): MiddlewareHandler<HonoEnv> {
-  const trustProxy = Boolean(options?.trustProxy);
+  const trustProxy = options?.trustProxy ?? false;
   return async (c, next) => {
     const method = c.req.method.toUpperCase();
     if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {

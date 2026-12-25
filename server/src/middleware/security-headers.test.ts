@@ -54,12 +54,18 @@ describe('security-headers middleware', () => {
       'max-age=31536000; includeSubDomains'
     );
 
+    // Single trusted proxy (1 hop) honors rightmost hop (defends against client-spoofed leftmost header)
     const proxiedHttps = await appTrusted.request('http://localhost:3000/health', {
-      headers: { 'X-Forwarded-Proto': 'https, http' },
+      headers: { 'X-Forwarded-Proto': 'http, https' },
     });
     expect(proxiedHttps.headers.get('Strict-Transport-Security')).toBe(
       'max-age=31536000; includeSubDomains'
     );
+
+    const spoofedLeftmost = await appTrusted.request('http://localhost:3000/health', {
+      headers: { 'X-Forwarded-Proto': 'https, http' },
+    });
+    expect(spoofedLeftmost.headers.get('Strict-Transport-Security')).toBeNull();
 
     const appUntrusted = new Hono();
     appUntrusted.use(

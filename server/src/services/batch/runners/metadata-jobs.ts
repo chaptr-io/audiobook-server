@@ -1311,6 +1311,9 @@ export function startBatchCheckFileMetadata(
     },
     {
       conflictingKinds: [
+        'detect_silence',
+        'analyze_loudness',
+        'check_file_metadata',
         'organize',
         'move_library',
         'batch_delete',
@@ -1473,6 +1476,9 @@ export function startDetectSilenceJob(
     undefined,
     {
       conflictingKinds: [
+        'detect_silence',
+        'analyze_loudness',
+        'check_file_metadata',
         'organize',
         'move_library',
         'batch_delete',

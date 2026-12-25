@@ -40,7 +40,7 @@ export function createRequestLoggerMiddleware(deps: AppDependencies): Middleware
 
     const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
     const safePath = sanitizeRequestLogPath(rawPath);
-    const ip = getClientIp(c, deps.config.TRUST_PROXY);
+    const ip = getClientIp(c, deps.config.trustProxyPolicy ?? deps.config.TRUST_PROXY);
 
     emitStructuredHttpLog({
       method,

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, eq, isNull } from 'drizzle-orm';
 import { streamSSE } from 'hono/streaming';
@@ -14,6 +15,8 @@ import { ErrorSchema } from './schemas';
 
 const HEARTBEAT_MS = 15_000;
 const MAX_SSE_CONNECTIONS_PER_USER = 20;
+const MAX_SSE_CONNECTIONS_GLOBAL = 200;
+export const SERVER_BOOT_ID = randomUUID();
 
 const eventsRoute = createRoute({
   method: 'get',
@@ -64,6 +67,7 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
   const router = new OpenAPIHono<HonoEnv>();
   const requireAuth = createAuthMiddleware(deps);
   const activeConnectionsByUser = new Map<string, number>();
+  let totalActiveConnections = 0;
 
   router.use('/events', requireAuth);
   router.use('/events', async (c, next) => {
@@ -80,7 +84,12 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
     if (currentCount >= MAX_SSE_CONNECTIONS_PER_USER) {
       return c.json({ error: 'Too many concurrent event streams' }, 429 as never);
     }
+    if (totalActiveConnections >= MAX_SSE_CONNECTIONS_GLOBAL) {
+      c.header('Retry-After', '5');
+      return c.json({ error: 'Server event stream capacity reached' }, 503);
+    }
     activeConnectionsByUser.set(initialAuth.userId, currentCount + 1);
+    totalActiveConnections++;
     let currentAuth: AuthContext = {
       ...initialAuth,
       permissions: {
@@ -110,6 +119,7 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
         } else {
           activeConnectionsByUser.set(initialAuth.userId, remaining);
         }
+        totalActiveConnections = Math.max(0, totalActiveConnections - 1);
         if (heartbeat !== null) {
           clearInterval(heartbeat);
           heartbeat = null;
@@ -141,6 +151,7 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
           data: JSON.stringify({
             sessionId: currentAuth.sessionId,
             serverTime: new Date().toISOString(),
+            bootId: SERVER_BOOT_ID,
           }),
         });
 

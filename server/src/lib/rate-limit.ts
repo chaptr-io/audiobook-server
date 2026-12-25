@@ -1,4 +1,9 @@
 import type { Context, MiddlewareHandler } from 'hono';
+import {
+  isPeerTrustedProxy,
+  normalizeTrustProxyPolicy,
+  type TrustProxyPolicy,
+} from './request-security';
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -88,20 +93,7 @@ export function createRateLimiter(options: {
   };
 }
 
-export function getClientIp(c: Context, trustProxy: boolean): string {
-  if (trustProxy) {
-    const xff = c.req.header('x-forwarded-for');
-    if (xff) {
-      const parts = xff
-        .split(',')
-        .map((part) => part.trim())
-        .filter(Boolean);
-      const rightmost = parts[parts.length - 1];
-      if (rightmost) return rightmost;
-    }
-    const realIp = c.req.header('x-real-ip')?.trim();
-    if (realIp) return realIp;
-  }
+function extractPeerAddress(c: Context): string | null {
   const env = c.env as
     | {
         remoteAddress?: unknown;
@@ -117,7 +109,30 @@ export function getClientIp(c: Context, trustProxy: boolean): string {
       return addr.trim();
     }
   }
-  return 'direct';
+  return null;
+}
+
+export function getClientIp(c: Context, trustProxy: boolean | TrustProxyPolicy): string {
+  const peerIp = extractPeerAddress(c);
+  const policy = normalizeTrustProxyPolicy(trustProxy);
+  if (policy.enabled && isPeerTrustedProxy(peerIp, policy)) {
+    if (policy.trustCfHeader) {
+      const cfIp = c.req.header('cf-connecting-ip')?.trim();
+      if (cfIp) return cfIp;
+    }
+    const xff = c.req.header('x-forwarded-for');
+    if (xff) {
+      const parts = xff
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      const selected = parts[Math.max(0, parts.length - policy.hops)];
+      if (selected) return selected;
+    }
+    const realIp = c.req.header('x-real-ip')?.trim();
+    if (realIp) return realIp;
+  }
+  return peerIp ?? 'direct';
 }
 
 export function setRateLimitHeaders(c: Context, result: RateLimitResult): void {
@@ -132,7 +147,7 @@ export function setRateLimitHeaders(c: Context, result: RateLimitResult): void {
 export function createRateLimitMiddleware(options: {
   limiter: RateLimiter;
   scope: string;
-  trustProxy: boolean;
+  trustProxy: boolean | TrustProxyPolicy;
   methods?: readonly string[];
 }): MiddlewareHandler {
   const allowedMethods = options.methods
@@ -207,9 +222,24 @@ export function createAccountLockoutTracker(options?: {
     }
     if (!entries.has(key)) {
       while (entries.size >= effectiveMaxKeys) {
-        const oldest = entries.keys().next().value;
-        if (oldest === undefined) break;
-        entries.delete(oldest);
+        // Prefer evicting an unlocked entry with the fewest failures so a flood of
+        // nonexistent usernames cannot evict an actively locked-out account.
+        let victimKey: string | undefined;
+        let victimFailures = Number.POSITIVE_INFINITY;
+        for (const [candidateKey, candidate] of entries) {
+          if (candidate.lockedUntilMs <= nowMs) {
+            if (candidate.failures < victimFailures) {
+              victimKey = candidateKey;
+              victimFailures = candidate.failures;
+              if (victimFailures <= 1) break;
+            }
+          }
+        }
+        if (victimKey === undefined) {
+          victimKey = entries.keys().next().value;
+        }
+        if (victimKey === undefined) break;
+        entries.delete(victimKey);
       }
     }
   }
@@ -222,6 +252,9 @@ export function createAccountLockoutTracker(options?: {
       if (!entry) return { locked: false, retryAfterSec: 0, failures: 0 };
 
       if (entry.lockedUntilMs > nowMs) {
+        // Refresh LRU position so active locked entries are never oldest
+        entries.delete(key);
+        entries.set(key, entry);
         return {
           locked: true,
           retryAfterSec: Math.ceil((entry.lockedUntilMs - nowMs) / 1000),

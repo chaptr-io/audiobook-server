@@ -62,13 +62,18 @@ export function buildAbsServerSettings() {
   };
 }
 
-export function mapAbsLibrary(lib: Library, folders: LibraryFolder[]) {
+export function mapAbsLibrary(
+  lib: Library,
+  folders: LibraryFolder[],
+  options?: { includeFullPath?: boolean }
+) {
+  const includeFullPath = options?.includeFullPath ?? false;
   return {
     id: lib.id,
     name: lib.name,
     folders: folders.map((f) => ({
       id: f.id,
-      fullPath: f.fullPath,
+      fullPath: includeFullPath ? f.fullPath : `/libraries/${lib.id}/${f.id}`,
       libraryId: f.libraryId,
       addedAt: toUnixMs(f.createdAt),
     })),

@@ -177,6 +177,7 @@ export function startBatchConvertJob(
               sourceVersionId: options.sourceVersionId,
               originalHandling: options.originalHandling,
               coversDir: host.config.coversDir,
+              opusEncodeWorkers: host.config.OPUS_ENCODE_WORKERS,
               actor: options.actor,
               signal,
               onProgress: (p) => {

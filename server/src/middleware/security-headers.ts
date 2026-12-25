@@ -22,7 +22,8 @@ export const DEFAULT_CSP = [
  * Skips the strict CSP on `/api/docs` so Scalar API docs can load its assets in dev/opt-in mode.
  */
 export function createSecurityHeadersMiddleware(
-  config: Pick<AppConfig, 'COOKIE_SECURE'> & Partial<Pick<AppConfig, 'TRUST_PROXY'>>
+  config: Pick<AppConfig, 'COOKIE_SECURE'> &
+    Partial<Pick<AppConfig, 'TRUST_PROXY' | 'trustProxyPolicy' | 'PUBLIC_URL'>>
 ): MiddlewareHandler {
   return async (c, next) => {
     await next();

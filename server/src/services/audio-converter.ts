@@ -77,6 +77,7 @@ export interface ConvertBookOptions {
   originalHandling?: ConvertOriginalHandling;
   makePrimary?: boolean;
   coversDir?: string;
+  opusEncodeWorkers?: number;
   actor?: BookHistoryActor;
   signal?: AbortSignal;
   onProgress?: (progress: ConvertBookProgress) => void;
@@ -1324,7 +1325,9 @@ export async function convertBookAudio(
     });
 
     const opusWorkers =
-      opts.format === 'opus' && !isStreamCopy ? resolveOpusEncodeConcurrency() : 1;
+      opts.format === 'opus' && !isStreamCopy
+        ? resolveOpusEncodeConcurrency(opts.opusEncodeWorkers)
+        : 1;
     const opusChunks =
       opts.format === 'opus' && !isStreamCopy
         ? planOpusEncodingChunks(bookTracks, totalDurationSec, opusWorkers)

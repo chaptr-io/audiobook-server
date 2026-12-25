@@ -681,13 +681,13 @@ describe('TRUST_PROXY=true end-to-end through createApp', () => {
     expect(refreshSetCookie).toContain('; Secure');
     expect(jarSetCookie).toContain('; Secure');
 
-    // Multi-hop X-Forwarded-Proto honors the first entry
+    // Single trusted proxy (1 hop) honors rightmost X-Forwarded-Proto entry (immune to client-spoofed leftmost)
     const multiHopLogin = await trustedCtx.app.request('http://internal-api:3000/api/auth/login', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Forwarded-Proto': 'https, http',
-        'X-Forwarded-Host': 'audiobooks.example.com',
+        'X-Forwarded-Proto': 'http, https',
+        'X-Forwarded-Host': 'spoof.invalid, audiobooks.example.com',
       },
       body: JSON.stringify({
         username: 'proxy_user',

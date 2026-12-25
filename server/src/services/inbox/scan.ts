@@ -177,9 +177,7 @@ export function validateInboxPath(
   const effectiveProtected = (
     protectedDirs && protectedDirs.length > 0
       ? protectedDirs
-      : process.env.DATA_DIR
-        ? [process.env.DATA_DIR]
-        : []
+      : [process.env.DATA_DIR?.trim() || '/data']
   ).filter((d): d is string => Boolean(d?.trim()));
 
   for (const dir of effectiveProtected) {
@@ -516,7 +514,11 @@ export async function listInboxBookRelativePaths(
     return { inboxPath: null, configured: false, valid: false, bookPaths: [] };
   }
 
-  const validation = validateInboxPath(deps.db, inboxConfig.inboxPath);
+  const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, [
+    deps.config.DATA_DIR,
+    deps.config.coversDir,
+    deps.config.backupsDir,
+  ]);
   if (!validation.valid || !validation.normalizedPath) {
     return {
       inboxPath: validation.normalizedPath,
@@ -632,7 +634,11 @@ export async function scanInbox(
   const onProgress = options.onProgress;
   const onPartialResult = options.onPartialResult;
   const inboxConfig = getInboxConfig(db, config);
-  const validation = validateInboxPath(db, inboxConfig.inboxPath);
+  const validation = validateInboxPath(db, inboxConfig.inboxPath, [
+    config.DATA_DIR,
+    config.coversDir,
+    config.backupsDir,
+  ]);
   if (!validation.valid || !validation.normalizedPath) {
     throw new InboxValidationError(validation.error ?? 'Inbox path is not configured', 400);
   }

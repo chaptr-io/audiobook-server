@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq, inArray } from 'drizzle-orm';
-import { books } from '../db/schema';
+import { books, bookSeries } from '../db/schema';
 import { getBookHistoryEnabled } from '../lib/app-settings';
 import { fetchRemoteImage } from '../lib/audible';
 import { archiveBookCover } from '../lib/cover-history';
@@ -317,7 +317,49 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       });
     }
 
-    const collage = await getOrCreateSeriesCollageThumbnail(deps.config.coversDir, sources, size);
+    // Prevent arbitrary N-choose-4 UUID permutation DoS (FFmpeg + disk cache exhaustion):
+    // verify all requested books belong to at least one common series.
+    const uniqueRequestedIds = Array.from(new Set(requestedIds));
+    const seriesLinks = deps.db
+      .select({ bookId: bookSeries.bookId, seriesId: bookSeries.seriesId })
+      .from(bookSeries)
+      .where(inArray(bookSeries.bookId, uniqueRequestedIds))
+      .all();
+    const booksBySeriesId = new Map<string, Set<string>>();
+    for (const link of seriesLinks) {
+      let set = booksBySeriesId.get(link.seriesId);
+      if (!set) {
+        set = new Set();
+        booksBySeriesId.set(link.seriesId, set);
+      }
+      set.add(link.bookId);
+    }
+    let sharesCommonSeries = false;
+    for (const memberIds of booksBySeriesId.values()) {
+      if (uniqueRequestedIds.every((id) => memberIds.has(id))) {
+        sharesCommonSeries = true;
+        break;
+      }
+    }
+    if (!sharesCommonSeries) {
+      const legacySeriesNames = uniqueRequestedIds.map(
+        (id) => bookById.get(id)?.series?.trim().toLowerCase() || null
+      );
+      const firstSeries = legacySeriesNames[0];
+      if (firstSeries && legacySeriesNames.every((name) => name === firstSeries)) {
+        sharesCommonSeries = true;
+      }
+    }
+    if (!sharesCommonSeries) {
+      return c.json({ error: 'Requested books must belong to the same series' }, 400);
+    }
+
+    const collage = await getOrCreateSeriesCollageThumbnail(
+      deps.config.coversDir,
+      sources,
+      size,
+      deps.shutdownSignal
+    );
     if (!collage) {
       return c.json({ error: 'Failed to generate series collage' }, 404);
     }

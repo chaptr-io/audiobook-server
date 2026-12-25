@@ -714,7 +714,11 @@ export function startInboxScanJob(
   }
 
   const inboxConfig = getInboxConfig(host.db, host.config);
-  const validation = validateInboxPath(host.db, inboxConfig.inboxPath);
+  const validation = validateInboxPath(host.db, inboxConfig.inboxPath, [
+    host.config.DATA_DIR,
+    host.config.coversDir,
+    host.config.backupsDir,
+  ]);
   if (!validation.valid || !validation.normalizedPath) {
     throw new InboxValidationError(validation.error ?? 'Inbox path is not configured', 400);
   }

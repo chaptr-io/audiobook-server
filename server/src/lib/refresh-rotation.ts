@@ -18,6 +18,7 @@ export type RefreshRotationResult =
       ok: false;
       status: 401 | 403;
       error: string;
+      code?: 'account_disabled';
       clearCookies: boolean;
     };
 
@@ -89,6 +90,7 @@ export async function rotateRefreshTokenSession(
         status: inactiveActiveStatus,
         error:
           inactiveActiveStatus === 401 ? 'Invalid or expired refresh token' : 'Account is disabled',
+        ...(inactiveActiveStatus === 403 ? { code: 'account_disabled' as const } : {}),
         clearCookies: true,
       };
     }

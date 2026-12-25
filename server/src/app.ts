@@ -190,9 +190,11 @@ export function createApp(deps: AppDependencies) {
       allowHeaders: [
         'Authorization',
         'Content-Type',
+        'Content-Encoding',
         'Range',
         'If-None-Match',
         'If-Range',
+        'X-App-Version',
         'X-Backup-Filename',
         'X-Clear-Sessions',
       ],
@@ -222,6 +224,8 @@ export function createApp(deps: AppDependencies) {
         'Range',
         'If-None-Match',
         'If-Range',
+        'X-Refresh-Token',
+        'X-Return-Tokens',
         'X-Backup-Filename',
         'X-Clear-Sessions',
       ],
@@ -262,17 +266,19 @@ export function createApp(deps: AppDependencies) {
   app.use('/api/*', bodyLimitMiddleware);
   app.use('/abs/*', bodyLimitMiddleware);
 
-  app.use(
-    '/api/*',
-    createActivityAuditMiddleware(deps.db, { trustProxy: deps.config.TRUST_PROXY })
-  );
+  const trustProxy = deps.config.trustProxyPolicy ?? deps.config.TRUST_PROXY;
+
+  app.use('/api/*', createActivityAuditMiddleware(deps.db, { trustProxy }));
 
   // Rate limiting for public, outbound-network, and CPU/disk-heavy endpoints
-  const trustProxy = deps.config.TRUST_PROXY;
   const publicInfoLimiter = createRateLimiter({ windowMs: 60_000, max: 120 });
   const outboundSyncLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
   const externalLookupLimiter = createRateLimiter({ windowMs: 60_000, max: 60 });
   const heavyJobLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
+  const searchAndCollageLimiter = createRateLimiter({ windowMs: 60_000, max: 120 });
+  const sseConnectLimiter = createRateLimiter({ windowMs: 60_000, max: 60 });
+  const absApiLimiter = createRateLimiter({ windowMs: 60_000, max: 300 });
+  const absCoverLimiter = createRateLimiter({ windowMs: 60_000, max: 180 });
 
   app.use(
     '/api/changelog',
@@ -313,6 +319,10 @@ export function createApp(deps: AppDependencies) {
     '/api/hardcover/search',
     '/api/hardcover/books/:bookId/sync',
     '/api/books/cover-search',
+    '/api/books/:id/reviews',
+    '/api/books/:id/cover/from-url',
+    '/api/authors/:id/image',
+    '/api/missing-books/audible/:asin',
     '/api/inbox/audible-search',
     '/api/missing-series/detail',
     '/api/admin/sso/providers/discover',
@@ -331,8 +341,12 @@ export function createApp(deps: AppDependencies) {
   for (const p of [
     '/api/books/batch/convert',
     '/api/books/batch/download',
+    '/api/books/:id/convert-preview',
+    '/api/books/:id/embed',
+    '/api/books/:id/chapters/detect-silence',
     '/api/books/:id/identify-audio',
     '/api/inbox/identify-audio',
+    '/api/libraries/:id/scan',
     '/api/admin/scan',
     '/api/admin/backups',
   ]) {
@@ -346,6 +360,43 @@ export function createApp(deps: AppDependencies) {
       })
     );
   }
+  for (const p of ['/api/search', '/api/books/series-collage']) {
+    app.use(
+      p,
+      createRateLimitMiddleware({
+        limiter: searchAndCollageLimiter,
+        scope: 'search-collage',
+        trustProxy,
+        methods: ['GET'],
+      })
+    );
+  }
+  app.use(
+    '/api/events',
+    createRateLimitMiddleware({
+      limiter: sseConnectLimiter,
+      scope: 'sse-connect',
+      trustProxy,
+      methods: ['GET'],
+    })
+  );
+  app.use(
+    '/abs/api/items/:id/cover',
+    createRateLimitMiddleware({
+      limiter: absCoverLimiter,
+      scope: 'abs-cover',
+      trustProxy,
+      methods: ['GET'],
+    })
+  );
+  app.use(
+    '/abs/api/*',
+    createRateLimitMiddleware({
+      limiter: absApiLimiter,
+      scope: 'abs-api',
+      trustProxy,
+    })
+  );
 
   const sharedLoginLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
   const sharedAccountLockout = createAccountLockoutTracker();

@@ -511,7 +511,7 @@ export function createAuthRoutes(deps: AppDependencies, sharedProtection?: Share
         await next();
         return;
       }
-      const ip = getClientIp(c, deps.config.TRUST_PROXY);
+      const ip = getClientIp(c, deps.config.trustProxyPolicy ?? deps.config.TRUST_PROXY);
       const result = limiter.check(`${scope}:${ip}`);
       setRateLimitHeaders(c, result);
       if (!result.allowed) {
@@ -646,7 +646,7 @@ export function createAuthRoutes(deps: AppDependencies, sharedProtection?: Share
     const recordFailedAttempt = () => {
       const failResult = accountLockout.recordFailure(usernameLower);
       if (failResult.locked) {
-        const clientIp = getClientIp(c, deps.config.TRUST_PROXY);
+        const clientIp = getClientIp(c, deps.config.trustProxyPolicy ?? deps.config.TRUST_PROXY);
         const userAgent = c.req.header('user-agent')?.slice(0, 160);
         console.warn(
           `[auth] Account "${usernameLower}" locked for ${failResult.retryAfterSec}s after ${failResult.failures} failed attempts (ip=${clientIp})`
@@ -688,7 +688,7 @@ export function createAuthRoutes(deps: AppDependencies, sharedProtection?: Share
     }
 
     if (!user.isActive) {
-      return c.json({ error: 'Account is disabled' }, 403);
+      return c.json({ error: 'Account is disabled', code: 'account_disabled' }, 403);
     }
 
     if (user.role !== 'admin' && getDisableLocalLogin(deps.db)) {
@@ -752,7 +752,10 @@ export function createAuthRoutes(deps: AppDependencies, sharedProtection?: Share
 
     if (!result.ok) {
       if (result.clearCookies) clearAuthCookies(c, deps);
-      return c.json({ error: result.error }, result.status);
+      return c.json(
+        { error: result.error, ...(result.code ? { code: result.code } : {}) },
+        result.status
+      );
     }
 
     const { sessionId, user, accessToken, refreshToken } = result;

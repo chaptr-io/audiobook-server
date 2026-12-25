@@ -98,12 +98,19 @@ const exchangeRoute = createRoute({
   },
 });
 
-function pruneMap<T extends { expiresAtMs: number }>(map: Map<string, T>, nowMs: number): void {
+function pruneExpiredEntries<T extends { expiresAtMs: number }>(
+  map: Map<string, T>,
+  nowMs: number
+): void {
   for (const [key, value] of map.entries()) {
     if (value.expiresAtMs <= nowMs) {
       map.delete(key);
     }
   }
+}
+
+function pruneMap<T extends { expiresAtMs: number }>(map: Map<string, T>, nowMs: number): void {
+  pruneExpiredEntries(map, nowMs);
   while (map.size >= MAX_PENDING_ENTRIES) {
     const oldestKey = map.keys().next().value;
     if (oldestKey === undefined) break;
@@ -135,7 +142,7 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
         await next();
         return;
       }
-      const ip = getClientIp(c, deps.config.TRUST_PROXY);
+      const ip = getClientIp(c, deps.config.trustProxyPolicy ?? deps.config.TRUST_PROXY);
       const result = limiter.check(`${scope}:${ip}`);
       setRateLimitHeaders(c, result);
       if (!result.allowed) {
@@ -200,7 +207,14 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       const redirectUri = `${origin}/api/auth/sso/${encodeURIComponent(provider.slug)}/callback`;
 
       const nowMs = Date.now();
-      pruneMap(pendingTxs, nowMs);
+      pruneExpiredEntries(pendingTxs, nowMs);
+      if (pendingTxs.size >= MAX_PENDING_ENTRIES) {
+        c.header('Retry-After', '30');
+        return c.json(
+          { error: 'Too many active sign-in requests. Please try again shortly.' },
+          503 as never
+        );
+      }
       pendingTxs.set(state, {
         providerId: provider.id,
         providerSlug: provider.slug,
@@ -368,7 +382,7 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       const policy = evaluateSsoAccessPolicy(provider, claims);
       if (!policy.allowed) {
         const ssoUa = c.req.header('user-agent')?.slice(0, 160);
-        const rawSsoIp = getClientIp(c, deps.config.TRUST_PROXY);
+        const rawSsoIp = getClientIp(c, deps.config.trustProxyPolicy ?? deps.config.TRUST_PROXY);
         const ssoIp =
           rawSsoIp && rawSsoIp !== 'unknown' && rawSsoIp !== 'direct'
             ? rawSsoIp.slice(0, 64)
@@ -505,7 +519,7 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       );
 
       const ssoUa = c.req.header('user-agent')?.slice(0, 160);
-      const rawSsoIp = getClientIp(c, deps.config.TRUST_PROXY);
+      const rawSsoIp = getClientIp(c, deps.config.trustProxyPolicy ?? deps.config.TRUST_PROXY);
       const ssoIp =
         rawSsoIp && rawSsoIp !== 'unknown' && rawSsoIp !== 'direct'
           ? rawSsoIp.slice(0, 64)
@@ -598,7 +612,7 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       return c.json({ error: 'User account not found' }, 401);
     }
     if (!user.isActive) {
-      return c.json({ error: 'Account is disabled' }, 403);
+      return c.json({ error: 'Account is disabled', code: 'account_disabled' }, 403);
     }
 
     const sessionResult = await createDeviceSession(

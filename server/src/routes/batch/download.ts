@@ -42,7 +42,34 @@ const batchDownloadRoute = createRoute({
   },
 });
 
+const MAX_CONCURRENT_ZIP_PER_USER = 2;
+const MAX_CONCURRENT_ZIP_GLOBAL = 4;
+
 export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
+  const activeDownloadsByUser = new Map<string, number>();
+  let totalActiveDownloads = 0;
+
+  const acquireDownloadSlot = (userId: string): (() => void) | null => {
+    const userCount = activeDownloadsByUser.get(userId) ?? 0;
+    if (
+      userCount >= MAX_CONCURRENT_ZIP_PER_USER ||
+      totalActiveDownloads >= MAX_CONCURRENT_ZIP_GLOBAL
+    ) {
+      return null;
+    }
+    activeDownloadsByUser.set(userId, userCount + 1);
+    totalActiveDownloads++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = (activeDownloadsByUser.get(userId) ?? 1) - 1;
+      if (next <= 0) activeDownloadsByUser.delete(userId);
+      else activeDownloadsByUser.set(userId, next);
+      totalActiveDownloads = Math.max(0, totalActiveDownloads - 1);
+    };
+  };
+
   // 8. Batch Download ZIP (Any authenticated user with download permission; supports JSON or native form POST)
   router.openapi(batchDownloadRoute, async (c) => {
     const auth = c.get('auth');
@@ -229,13 +256,49 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       );
     }
 
+    const releaseSlot = acquireDownloadSlot(auth.userId);
+    if (!releaseSlot) {
+      c.header('Retry-After', '10');
+      return c.json(
+        { error: 'Too many concurrent batch downloads in progress. Please wait and retry.' },
+        429 as never
+      );
+    }
+
     const zipFilename =
       orderedBooks.length === 1
         ? `${sanitizeZipSegment(orderedBooks[0]!.title, 'audiobook')}.zip`
         : `audiobooks-${orderedBooks.length}-items.zip`;
 
-    const stream = createStoreZipStream(entries, { signal: c.req.raw.signal });
-    return new Response(stream, {
+    const rawStream = createStoreZipStream(entries, { signal: c.req.raw.signal });
+    const trackedStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const reader = rawStream.getReader();
+        const pump = (): void => {
+          reader
+            .read()
+            .then(({ done, value }) => {
+              if (done) {
+                releaseSlot();
+                controller.close();
+                return;
+              }
+              if (value) controller.enqueue(value);
+              pump();
+            })
+            .catch((err) => {
+              releaseSlot();
+              controller.error(err);
+            });
+        };
+        pump();
+      },
+      cancel(reason) {
+        releaseSlot();
+        return rawStream.cancel(reason);
+      },
+    });
+    return new Response(trackedStream, {
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
