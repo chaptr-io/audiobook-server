@@ -40,6 +40,11 @@ services:
       - no-new-privileges:true
     mem_limit: 4g
     pids_limit: 1024
+    # Optional (16 GB+ RAM hosts): in-memory /tmp instead of ./tmp (comment out `- ./tmp:/tmp`
+    # below and raise `mem_limit` to `8g`). Uses ~0 MB idle, up to ~2x book size (capped at 4g)
+    # during metadata embedding/conversion, counted toward `mem_limit`.
+    # tmpfs:
+    #   - /tmp:rw,noexec,nosuid,size=4g
     ports:
       - "3000:3000"
     environment:
@@ -51,7 +56,7 @@ services:
     volumes:
       # App database, covers, backups, and auto-generated secrets (keep on local disk):
       - ./data:/data
-      # Disk-backed /tmp (safe on 4-8 GB hosts and multi-GB audiobook embedding):
+      # Disc-backed temp staging for metadata embedding/conversions
       - ./tmp:/tmp
       # Your audiobook library folder (replace ./audiobooks with your path):
       - ./audiobooks:/audiobooks

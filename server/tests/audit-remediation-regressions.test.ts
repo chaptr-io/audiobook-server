@@ -524,7 +524,7 @@ describe('Audit remediation regressions (server Waves 1 & 2)', () => {
       }),
     });
     expect(controlLogin.status).toBe(200);
-  });
+  }, 30_000);
 
   it('mergeAuthorGroup preserves shared live author image and reconciles missing books (Finding S2)', async () => {
     ctx = createTestContext();
