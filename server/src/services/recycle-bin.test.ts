@@ -723,4 +723,86 @@ describe('recycle-bin service', () => {
     expect(resolveRecycledVersionPreviewFile(deps, versionId, 0)).toBeNull();
     expect(getRecycledVersionPlaybackDetail(deps, versionId)).toBeNull();
   });
+
+  test('rolls back already-moved tracks when a later track fails during shared-folder trash', () => {
+    const deps = makeDeps();
+    const sharedDir = join(audioDir, 'SharedAuthor');
+    mkdirSync(join(sharedDir, 'OtherBook'), { recursive: true });
+    writeFileSync(join(sharedDir, 'OtherBook', 'other.mp3'), 'other-bytes');
+    const realTrack1 = join(sharedDir, 'part1.mp3');
+    writeFileSync(realTrack1, 'track-1-bytes');
+
+    const now = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+    const otherBookId = crypto.randomUUID();
+
+    deps.db
+      .insert(books)
+      .values([
+        {
+          id: bookId,
+          libraryId: libId,
+          folderId,
+          title: 'Rollback Book',
+          relativePath: 'SharedAuthor',
+          durationSec: 200,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: otherBookId,
+          libraryId: libId,
+          folderId,
+          title: 'Nested Other Book',
+          relativePath: 'SharedAuthor/OtherBook',
+          durationSec: 100,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    deps.db
+      .insert(tracks)
+      .values([
+        {
+          id: crypto.randomUUID(),
+          bookId,
+          trackIndex: 0,
+          filename: 'part1.mp3',
+          relativePath: 'SharedAuthor/part1.mp3',
+          mimeType: 'audio/mpeg',
+          durationSec: 100,
+          sizeBytes: 13,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-rb-1',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          bookId,
+          trackIndex: 1,
+          filename: 'part1.mp3',
+          relativePath: 'OtherRoot/part1.mp3',
+          mimeType: 'audio/mpeg',
+          durationSec: 100,
+          sizeBytes: 13,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-rb-2',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const res = moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+    expect(res.trashedCount).toBe(0);
+    expect(res.filesMovedCount).toBe(0);
+    expect(res.warnings.some((w) => w.includes('Failed to move files'))).toBe(true);
+    // Track 1 must have been rolled back to its original path
+    expect(existsSync(realTrack1)).toBe(true);
+    const dbBook = deps.db.select().from(books).where(eq(books.id, bookId)).get();
+    expect(dbBook?.trashedAt).toBeNull();
+  });
 });

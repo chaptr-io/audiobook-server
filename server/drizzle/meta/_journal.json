@@ -673,6 +673,20 @@
       "when": 1799040800000,
       "tag": "0096_hardcover_review_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "6",
+      "when": 1799127200000,
+      "tag": "0097_session_audience",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "6",
+      "when": 1799213600000,
+      "tag": "0098_book_audio_transcript",
+      "breakpoints": true
     }
   ]
 }

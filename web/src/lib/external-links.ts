@@ -1,4 +1,9 @@
-import type { AudibleRegion, CustomSearchLink, SearchLinkLayoutItem } from '../types/api';
+import type {
+  AudibleBookMatch,
+  AudibleRegion,
+  CustomSearchLink,
+  SearchLinkLayoutItem,
+} from '../types/api';
 
 export const AUDIBLE_REGION_STORAGE_KEY = 'audiobook_audible_region';
 export const CUSTOM_SEARCH_LINKS_STORAGE_KEY = 'audiobook_custom_search_links';
@@ -548,6 +553,84 @@ export function buildAudibleAsinUrl(asin: string, region: AudibleRegion = 'us'):
   if (!normalized) return null;
   const tld = AUDIBLE_REGION_TLD[region];
   return `https://www.audible.${tld}/pd/${encodeURIComponent(normalized)}`;
+}
+
+export interface MatchProviderLink {
+  href: string;
+  label: string;
+  title: string;
+}
+
+const MATCH_PROVIDER_LINK_LABELS: Record<string, string> = {
+  audible: 'Audible',
+  audnexus: 'Audible',
+  hardcover: 'Hardcover',
+  itunes: 'Apple Books',
+  google_books: 'Google Books',
+  open_library: 'Open Library',
+  librivox: 'LibriVox',
+  internet_archive: 'Internet Archive',
+};
+
+function sanitizeHttpUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function buildMatchProviderLink(
+  match: Pick<AudibleBookMatch, 'source' | 'sourceUrl' | 'asin' | 'region'>
+): MatchProviderLink | null {
+  const rawSource = (match.source ?? '').trim().toLowerCase();
+  const baseSource = rawSource.startsWith('audible:') ? 'audible' : rawSource;
+  const safeSourceUrl = sanitizeHttpUrl(match.sourceUrl);
+  const audibleUrl = buildAudibleAsinUrl(match.asin, match.region);
+
+  if (!baseSource || baseSource === 'audible' || baseSource === 'audnexus') {
+    const href = safeSourceUrl ?? audibleUrl;
+    if (!href) return null;
+    const normalizedAsin = normalizeAsin(match.asin);
+    return {
+      href,
+      label: 'Audible',
+      title: normalizedAsin ? `Open on Audible (${normalizedAsin})` : 'Open on Audible',
+    };
+  }
+
+  if (safeSourceUrl) {
+    const label =
+      MATCH_PROVIDER_LINK_LABELS[baseSource] ??
+      baseSource
+        .split(/[_-]+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
+    return {
+      href: safeSourceUrl,
+      label,
+      title: `Open on ${label}`,
+    };
+  }
+
+  if (audibleUrl) {
+    const normalizedAsin = normalizeAsin(match.asin);
+    return {
+      href: audibleUrl,
+      label: 'Audible',
+      title: normalizedAsin ? `Open on Audible (${normalizedAsin})` : 'Open on Audible',
+    };
+  }
+
+  return null;
 }
 
 export function buildAudibleBookUrl(

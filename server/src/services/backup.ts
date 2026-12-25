@@ -8,7 +8,11 @@ export {
   pruneScheduledBackups,
 } from './backup/catalog';
 export { createBackup } from './backup/create';
-export { applyPendingRestoreIfPresent, stageRestoreFromArchive } from './backup/restore';
+export {
+  applyPendingRestoreIfPresent,
+  isRestoreStagingInFlight,
+  stageRestoreFromArchive,
+} from './backup/restore';
 export { estimateTarStreamBytes, resolveBackupFilePath } from './backup/tar';
 export {
   BackupAlreadyRunningError,

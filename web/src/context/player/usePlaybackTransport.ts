@@ -150,7 +150,11 @@ export function usePlaybackTransport({
   const resumeGenRef = useRef(0);
   const resumeInFlightRef = useRef(false);
   const seekSyncTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
-  const pendingSeekSyncPositionRef = useRef<number | null>(null);
+  const pendingSeekSyncRef = useRef<{
+    bookId: string | null;
+    trackId: string | null;
+    positionSec: number;
+  } | null>(null);
   const durationRef = useRef(duration);
   durationRef.current = duration;
 
@@ -159,10 +163,15 @@ export function usePlaybackTransport({
       globalThis.clearTimeout(seekSyncTimerRef.current);
       seekSyncTimerRef.current = null;
     }
-    const pendingPos = pendingSeekSyncPositionRef.current;
-    if (pendingPos !== null) {
-      pendingSeekSyncPositionRef.current = null;
-      void syncProgressNow({ overridePosition: pendingPos });
+    const pending = pendingSeekSyncRef.current;
+    if (pending !== null) {
+      pendingSeekSyncRef.current = null;
+      const matchesBook = !pending.bookId || bookRef.current?.id === pending.bookId;
+      const matchesTrack =
+        !pending.trackId || bookRef.current?.tracks[trackIndexRef.current]?.id === pending.trackId;
+      if (matchesBook && matchesTrack) {
+        void syncProgressNow({ overridePosition: pending.positionSec });
+      }
     }
   }, [syncProgressNow]);
 
@@ -415,20 +424,25 @@ export function usePlaybackTransport({
       lastLocalProgressMsRef.current = Date.now();
       const seekBookId = activeBook?.id ?? null;
       const seekTrackId = track?.id ?? null;
-      pendingSeekSyncPositionRef.current = clamped;
+      pendingSeekSyncRef.current = {
+        bookId: seekBookId,
+        trackId: seekTrackId,
+        positionSec: clamped,
+      };
       if (seekSyncTimerRef.current !== null) {
         globalThis.clearTimeout(seekSyncTimerRef.current);
       }
       seekSyncTimerRef.current = globalThis.setTimeout(() => {
         seekSyncTimerRef.current = null;
-        const pos = pendingSeekSyncPositionRef.current;
-        pendingSeekSyncPositionRef.current = null;
+        const pending = pendingSeekSyncRef.current;
+        pendingSeekSyncRef.current = null;
         if (
-          pos !== null &&
-          (!seekBookId || bookRef.current?.id === seekBookId) &&
-          (!seekTrackId || bookRef.current?.tracks[trackIndexRef.current]?.id === seekTrackId)
+          pending !== null &&
+          (!pending.bookId || bookRef.current?.id === pending.bookId) &&
+          (!pending.trackId ||
+            bookRef.current?.tracks[trackIndexRef.current]?.id === pending.trackId)
         ) {
-          void syncProgressNow({ overridePosition: pos });
+          void syncProgressNow({ overridePosition: pending.positionSec });
         }
       }, SEEK_SYNC_DEBOUNCE_MS);
     },

@@ -292,7 +292,7 @@ class DownloadStore(
                 return false
             }
             val merged = freshBook.copy(
-                progress = freshBook.progress ?: existing.book.progress,
+                progress = selectNewerProgress(existing.book.progress, freshBook.progress),
             )
             saveDownloadedBook(existing.copy(book = merged))
             return true
@@ -385,5 +385,22 @@ class DownloadStore(
     companion object {
         private const val SERVERS_DIR_NAME = "servers"
         private val INVALID_ID_CHARS_REGEX = Regex("[^a-zA-Z0-9_-]")
+
+        internal fun selectNewerProgress(
+            existing: ProgressDto?,
+            incoming: ProgressDto?,
+        ): ProgressDto? {
+            if (existing == null) return incoming
+            if (incoming == null) return existing
+            val existingTs = existing.clientUpdatedAt.ifBlank { existing.serverUpdatedAt }
+            val incomingTs = incoming.clientUpdatedAt.ifBlank { incoming.serverUpdatedAt }
+            if (existingTs.isBlank()) return incoming
+            if (incomingTs.isBlank()) return existing
+            return if (OfflineSyncStore.isTimestampNewerOrEqual(incomingTs, existingTs)) {
+                incoming
+            } else {
+                existing
+            }
+        }
     }
 }

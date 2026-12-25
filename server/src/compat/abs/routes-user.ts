@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull, like } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { bookmarks, books, listeningSessions, progress } from '../../db/schema';
 import { canAccessBook } from '../../lib/permissions';
+import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDependencies } from '../../types';
 import { type AbsEnv, buildAbsLoginResponse } from './auth';
 import {
@@ -13,12 +14,7 @@ import {
   parseJsonStringArray,
   toUnixMs,
 } from './mappers';
-import {
-  chunkIds,
-  loadBookRelations,
-  loadPrimaryTracksByBookIds,
-  upsertBookProgress,
-} from './routes-shared';
+import { loadBookRelations, loadPrimaryTracksByBookIds, upsertBookProgress } from './routes-shared';
 
 export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencies) {
   router.get('/api/me', (c) => {
@@ -148,8 +144,12 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
 
   router.get('/api/me/listening-sessions', (c) => {
     const auth = c.get('auth');
-    const itemsPerPage = Math.min(100, Math.max(1, Number(c.req.query('itemsPerPage') ?? 10)));
-    const page = Math.max(0, Number(c.req.query('page') ?? 0));
+    const rawItemsPerPage = Number(c.req.query('itemsPerPage') ?? 10);
+    const itemsPerPage = Number.isFinite(rawItemsPerPage)
+      ? Math.min(100, Math.max(1, Math.floor(rawItemsPerPage)))
+      : 10;
+    const rawPage = Number(c.req.query('page') ?? 0);
+    const page = Number.isFinite(rawPage) ? Math.max(0, Math.floor(rawPage)) : 0;
 
     const allRows = deps.db
       .select()
@@ -234,10 +234,9 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     const bookIds = Array.from(
       new Set(yearSessions.map((s) => s.bookId).filter((id): id is string => Boolean(id)))
     );
-    const yearBooks: Array<typeof books.$inferSelect> = [];
-    for (const chunk of chunkIds(bookIds)) {
-      yearBooks.push(...deps.db.select().from(books).where(inArray(books.id, chunk)).all());
-    }
+    const yearBooks = queryInChunks(bookIds, (chunk) =>
+      deps.db.select().from(books).where(inArray(books.id, chunk)).all()
+    );
     const bookMap = new Map(yearBooks.map((b) => [b.id, b]));
 
     const finishedThisYear = userId
@@ -258,10 +257,9 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
           .where(and(eq(progress.isFinished, true), like(progress.finishedAt, yearLike)))
           .all();
     const finishedBookIds = Array.from(new Set(finishedThisYear.map((p) => p.bookId)));
-    const finishedBooks: Array<typeof books.$inferSelect> = [];
-    for (const chunk of chunkIds(finishedBookIds)) {
-      finishedBooks.push(...deps.db.select().from(books).where(inArray(books.id, chunk)).all());
-    }
+    const finishedBooks = queryInChunks(finishedBookIds, (chunk) =>
+      deps.db.select().from(books).where(inArray(books.id, chunk)).all()
+    );
 
     let totalListeningTime = 0;
     const authorTime = new Map<string, number>();

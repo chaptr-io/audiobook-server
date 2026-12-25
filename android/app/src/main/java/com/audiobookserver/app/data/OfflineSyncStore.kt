@@ -315,15 +315,21 @@ class OfflineSyncStore(
     private fun isPermanentHttpStatus(code: Int): Boolean =
         code == 400 || code == 404 || code == 410 || code == 422
 
-    private fun removePendingProgressIfUnchanged(bookId: String, expectedUpdatedAt: String, serverId: String?) {
+    private fun removePendingProgressIfUnchanged(
+        bookId: String,
+        expectedUpdatedAt: String,
+        serverId: String?,
+    ): Boolean {
         synchronized(fileLock) {
             val cur = readSnapshot(serverId)
-            val latest = cur.pendingProgress[bookId]
-            if (latest != null && isTimestampNewerOrEqual(expectedUpdatedAt, latest.request.updatedAt)) {
+            val latest = cur.pendingProgress[bookId] ?: return true
+            if (isTimestampNewerOrEqual(expectedUpdatedAt, latest.request.updatedAt)) {
                 val nextMap = cur.pendingProgress.toMutableMap()
                 nextMap.remove(bookId)
                 writeSnapshot(cur.copy(pendingProgress = nextMap), serverId)
+                return true
             }
+            return false
         }
     }
 
@@ -422,8 +428,10 @@ class OfflineSyncStore(
                 if (serverChanged()) {
                     return@withLock FlushOutcome(computePendingCount(targetServerId))
                 }
-                removePendingProgressIfUnchanged(bookId, entry.request.updatedAt, targetServerId)
-                downloadStore?.updateLocalBookProgressForServer(targetServerId, bookId, result.progress)
+                val removed = removePendingProgressIfUnchanged(bookId, entry.request.updatedAt, targetServerId)
+                if (removed) {
+                    downloadStore?.updateLocalBookProgressForServer(targetServerId, bookId, result.progress)
+                }
                 onProgressSynced?.invoke(bookId, result)
             } catch (e: AuthExpiredException) {
                 Log.w("OfflineSyncStore", "Auth expired flushing progress for $bookId", e)
@@ -442,8 +450,10 @@ class OfflineSyncStore(
                         if (serverChanged()) {
                             return@withLock FlushOutcome(computePendingCount(targetServerId))
                         }
-                        removePendingProgressIfUnchanged(bookId, entry.request.updatedAt, targetServerId)
-                        downloadStore?.updateLocalBookProgressForServer(targetServerId, bookId, retryResult.progress)
+                        val removed = removePendingProgressIfUnchanged(bookId, entry.request.updatedAt, targetServerId)
+                        if (removed) {
+                            downloadStore?.updateLocalBookProgressForServer(targetServerId, bookId, retryResult.progress)
+                        }
                         onProgressSynced?.invoke(bookId, retryResult)
                     } catch (retryAuth: AuthExpiredException) {
                         Log.w("OfflineSyncStore", "Auth expired retrying progress sync for $bookId", retryAuth)

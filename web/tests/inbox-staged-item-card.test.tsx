@@ -638,4 +638,130 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
       targetFolderId: 'folder-2',
     });
   });
+
+  it('hides Delete text on mobile viewports while keeping Links text visible and accessible labels intact', () => {
+    const item = makeStagedItem();
+
+    const { getByRole } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const linksBtn = getByRole('button', { name: 'External links' });
+    const linksLabel = Array.from(linksBtn.querySelectorAll('span')).find(
+      (el) => el.textContent === 'Links'
+    );
+    expect(linksLabel).toBeDefined();
+    expect(linksLabel?.className ?? '').not.toContain('hidden');
+
+    const deleteBtn = getByRole('button', { name: 'Delete Dragonsteel Prime from inbox' });
+    const deleteLabel = Array.from(deleteBtn.querySelectorAll('span')).find(
+      (el) => el.textContent === 'Delete'
+    );
+    expect(deleteLabel?.className).toContain('hidden sm:inline');
+  });
+
+  it('renders 5s rewind and fast-forward buttons flanking Play/Pause and seeks only when active without toggling selection', () => {
+    const item = makeStagedItem();
+    const seekCalls: Array<{ id: string; delta: number }> = [];
+    const selectionToggles: boolean[] = [];
+
+    const renderCard = (previewItemId: string | null, previewPlaying: boolean) => (
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={previewItemId}
+          previewPlaying={previewPlaying}
+          previewLoading={false}
+          previewTimeSec={previewItemId ? 13 : 0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={(_id, updater) => {
+            selectionToggles.push(updater(item).selected);
+          }}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onSeekItemPreview={(target, delta) => {
+            seekCalls.push({ id: target.id, delta });
+          }}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const { getByRole, rerender } = render(renderCard(null, false));
+
+    const rewindBtn = getByRole('button', {
+      name: 'Rewind preview of Dragonsteel Prime 5 seconds',
+    }) as HTMLButtonElement;
+    const playBtn = getByRole('button', {
+      name: 'Play preview of Dragonsteel Prime',
+    }) as HTMLButtonElement;
+    const forwardBtn = getByRole('button', {
+      name: 'Fast forward preview of Dragonsteel Prime 5 seconds',
+    }) as HTMLButtonElement;
+
+    // Flanking order: rewind -> play -> fast-forward inside the same parent pill
+    expect(rewindBtn.parentElement).toBe(playBtn.parentElement);
+    expect(forwardBtn.parentElement).toBe(playBtn.parentElement);
+    expect(rewindBtn.nextElementSibling).toBe(playBtn);
+    expect(playBtn.nextElementSibling).toBe(forwardBtn);
+
+    // Disabled when card is not the active preview
+    expect(rewindBtn.disabled).toBe(true);
+    expect(forwardBtn.disabled).toBe(true);
+
+    // Enabled when card is the active preview (playing or paused)
+    rerender(renderCard(item.id, true));
+    expect(rewindBtn.disabled).toBe(false);
+    expect(forwardBtn.disabled).toBe(false);
+
+    fireEvent.click(rewindBtn);
+    fireEvent.click(forwardBtn);
+
+    expect(seekCalls).toEqual([
+      { id: item.id, delta: -5 },
+      { id: item.id, delta: 5 },
+    ]);
+    expect(selectionToggles).toEqual([]);
+  });
 });

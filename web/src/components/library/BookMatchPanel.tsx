@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ExternalLink,
   FolderOpen,
   Info,
   Loader2,
@@ -14,8 +15,10 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
+import { parseSavedAudioTranscript } from '../../lib/audio-transcript-parser';
 import { buildCoverUrl } from '../../lib/cover-url';
 import {
+  buildMatchProviderLink,
   isValidAudibleRegion,
   readStoredAudibleRegion,
   writeStoredAudibleRegion,
@@ -39,12 +42,19 @@ import type {
   AudibleMatchConfidence,
   AudibleRegion,
   AudibleSearchInfo,
+  AudioIdentifyResult,
   BookDetail,
   BookSummary,
   EmbedJob,
   QuickMatchProvider,
   SuggestedAudibleQuery,
 } from '../../types/api';
+import { AudioIdentifyPanel } from '../shared/AudioIdentifyPanel';
+import {
+  AudioTranscriptMatchCard,
+  hasDetectedAudioDetails,
+} from '../shared/AudioTranscriptMatchCard';
+import { MatchSourceBadge } from '../shared/MatchSourceBadge';
 import { RatingBadge } from '../shared/RatingBadge';
 import { ClearableInput } from '../ui/ClearableInput';
 import { RichText } from '../ui/RichText';
@@ -164,6 +174,28 @@ export function BookMatchPanel({
 
   const [searching, setSearching] = useState(false);
   const [markingManual, setMarkingManual] = useState(false);
+  const [applyingAudioCredits, setApplyingAudioCredits] = useState(false);
+  const savedAudioResult = detail.audioTranscript?.trim()
+    ? parseSavedAudioTranscript(detail.audioTranscript.trim())
+    : null;
+  const [detectedAudio, setDetectedAudio] = useState<AudioIdentifyResult | null>(savedAudioResult);
+  const [preserveAudioCredits, setPreserveAudioCredits] = useState(true);
+  const [searchSeries, setSearchSeries] = useState(
+    detail.seriesList[0]?.name ?? detail.series ?? ''
+  );
+  const [searchSeriesIndex, setSearchSeriesIndex] = useState(
+    detail.seriesList[0]?.sequence ?? detail.seriesIndex ?? ''
+  );
+
+  useEffect(() => {
+    setDetectedAudio(
+      detail.audioTranscript?.trim()
+        ? parseSavedAudioTranscript(detail.audioTranscript.trim())
+        : null
+    );
+    setSearchSeries(detail.seriesList[0]?.name ?? detail.series ?? '');
+    setSearchSeriesIndex(detail.seriesList[0]?.sequence ?? detail.seriesIndex ?? '');
+  }, [detail.id, detail.audioTranscript, detail.seriesList, detail.series, detail.seriesIndex]);
   const { book: activePlayerBook } = usePlayerState();
   const { closePlayer } = usePlayerActions();
   const player = { book: activePlayerBook, closePlayer };
@@ -341,8 +373,17 @@ export function BookMatchPanel({
   };
 
   const handleSelectCandidate = (match: AudibleBookMatch) => {
-    setSelectedMatch(match);
-    setSelectedFields(defaultSelectionForMatch(match));
+    const mergedMatch =
+      detectedAudio && preserveAudioCredits
+        ? {
+            ...match,
+            narrators:
+              detectedAudio.narrators.length > 0 ? detectedAudio.narrators : match.narrators,
+            publisher: detectedAudio.publisher ?? match.publisher,
+          }
+        : match;
+    setSelectedMatch(mergedMatch);
+    setSelectedFields(defaultSelectionForMatch(mergedMatch));
     setAudibleCoverDims(null);
     setApplyError(null);
   };
@@ -695,6 +736,46 @@ export function BookMatchPanel({
                 />
               </div>
               <div className="sm:col-span-4">
+                <label
+                  htmlFor="audible-match-series"
+                  className="mb-1 block text-[11px] text-stone-400"
+                >
+                  Series
+                </label>
+                <ClearableInput
+                  id="audible-match-series"
+                  name="series"
+                  type="text"
+                  clearSize="sm"
+                  value={searchSeries}
+                  onChange={(e) => setSearchSeries(e.target.value)}
+                  onClear={() => setSearchSeries('')}
+                  clearLabel="Clear series"
+                  placeholder="Optional series"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="audible-match-series-index"
+                  className="mb-1 block text-[11px] text-stone-400"
+                >
+                  Number
+                </label>
+                <ClearableInput
+                  id="audible-match-series-index"
+                  name="seriesIndex"
+                  type="text"
+                  clearSize="sm"
+                  value={searchSeriesIndex}
+                  onChange={(e) => setSearchSeriesIndex(e.target.value)}
+                  onClear={() => setSearchSeriesIndex('')}
+                  clearLabel="Clear series number"
+                  placeholder="#"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
+                />
+              </div>
+              <div className="sm:col-span-4">
                 <label htmlFor="match-provider" className="mb-1 block text-[11px] text-stone-400">
                   Provider
                 </label>
@@ -867,6 +948,43 @@ export function BookMatchPanel({
                 </button>
               </div>
             </div>
+            <div className="pt-1">
+              <AudioIdentifyPanel
+                initialTranscript={detail.audioTranscript}
+                disabled={searching}
+                onResultChange={(res) => setDetectedAudio(res ?? savedAudioResult)}
+                preserveEditionCredits={preserveAudioCredits}
+                onPreserveEditionCreditsChange={setPreserveAudioCredits}
+                onIdentify={() => api.identifyBookAudio(detail.id)}
+                onUseForSearch={(detected) => {
+                  const nextTitle = detected.title
+                    ? detected.dramatized && !/dramatized|graphic\s*audio/i.test(detected.title)
+                      ? `${detected.title} (GraphicAudio)`
+                      : detected.title
+                    : searchTitle;
+                  const nextAuthor = detected.authors[0] ?? searchAuthor;
+                  const nextNarrator = detected.narrators[0] ?? searchNarrator;
+                  setSearchTitle(nextTitle);
+                  setSearchAuthor(nextAuthor);
+                  setSearchNarrator(nextNarrator);
+                  if (detected.series) {
+                    setSearchSeries(detected.series);
+                    setSearchSeriesIndex(detected.seriesIndex ?? '');
+                  }
+                  setSearchAsin('');
+                  setSearchIsbn('');
+                  void runSearch({
+                    mode: 'manual',
+                    title: nextTitle,
+                    author: nextAuthor,
+                    narrator: nextNarrator,
+                    region,
+                    provider,
+                  });
+                }}
+              />
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] text-stone-500">
                 Tip: Entering an exact 10-character ASIN bypasses title search. Local duration:{' '}
@@ -1030,6 +1148,82 @@ export function BookMatchPanel({
             </div>
           )}
 
+          {detectedAudio && hasDetectedAudioDetails(detectedAudio) && (
+            <AudioTranscriptMatchCard
+              detected={detectedAudio}
+              fallbackTitle={detail.title}
+              fallbackAuthors={detail.authors.map((a) => a.name)}
+              fallbackSeriesList={
+                searchSeries.trim()
+                  ? [{ name: searchSeries.trim(), sequence: searchSeriesIndex.trim() || null }]
+                  : detail.seriesList.length > 0
+                    ? detail.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
+                    : detail.series
+                      ? [{ name: detail.series, sequence: detail.seriesIndex }]
+                      : []
+              }
+              coverUrl={buildCoverUrl(detail.coverUrl, {
+                version: coverVersion,
+                size: 'full',
+              })}
+              durationSec={detail.durationSec}
+              language={detail.language}
+              genres={detail.genres}
+              tags={detail.tags}
+              description={detail.description}
+              applying={applyingAudioCredits}
+              onApply={async () => {
+                setApplyingAudioCredits(true);
+                setSearchError(null);
+                try {
+                  const updated = await api.updateBook(detail.id, {
+                    ...(detectedAudio.title ? { title: detectedAudio.title } : {}),
+                    ...(detectedAudio.subtitle !== null
+                      ? { subtitle: detectedAudio.subtitle }
+                      : {}),
+                    ...(detectedAudio.authors.length > 0 ? { authors: detectedAudio.authors } : {}),
+                    ...(detectedAudio.narrators.length > 0
+                      ? { narrators: detectedAudio.narrators }
+                      : {}),
+                    ...(detectedAudio.series || searchSeries.trim()
+                      ? {
+                          seriesList: [
+                            {
+                              name: detectedAudio.series ?? searchSeries.trim(),
+                              sequence:
+                                detectedAudio.seriesIndex ?? (searchSeriesIndex.trim() || null),
+                            },
+                          ],
+                        }
+                      : {}),
+                    ...(detectedAudio.publisher ? { publisher: detectedAudio.publisher } : {}),
+                    ...(detectedAudio.publishedYear
+                      ? { publishedYear: detectedAudio.publishedYear }
+                      : {}),
+                    ...(detectedAudio.abridged !== null
+                      ? { abridged: detectedAudio.abridged }
+                      : {}),
+                    writeSidecar: true,
+                  });
+                  const marked = await api.markBookManualMatch(detail.id, true);
+                  onApplied({
+                    book: marked.book ?? updated.book,
+                    sidecarWritten: marked.sidecarWritten,
+                    coverUpdated: false,
+                    coverError: null,
+                    embedJob: null,
+                  });
+                } catch (err) {
+                  setSearchError(
+                    err instanceof Error ? err.message : 'Failed to apply detected credits'
+                  );
+                } finally {
+                  setApplyingAudioCredits(false);
+                }
+              }}
+            />
+          )}
+
           {searching ? (
             <div className="flex items-center justify-center gap-2 py-8 text-xs text-stone-400">
               <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
@@ -1123,12 +1317,23 @@ export function BookMatchPanel({
                       ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
                       : 'bg-stone-800 text-stone-400 ring-1 ring-stone-700';
 
+                const sourceLabel = formatMatchSourceLabel(
+                  match.source === 'audnexus' ? 'audible' : match.source
+                );
+
                 return (
-                  <button
+                  <div
                     key={getMatchKey(match)}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => handleSelectCandidate(match)}
-                    className="flex w-full items-start gap-3.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3 text-left transition hover:border-amber-500/50 hover:bg-stone-900"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleSelectCandidate(match);
+                      }
+                    }}
+                    className="flex w-full cursor-pointer items-start gap-3.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3 text-left transition hover:border-amber-500/50 hover:bg-stone-900"
                   >
                     <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
                       {match.coverUrl ? (
@@ -1185,11 +1390,7 @@ export function BookMatchPanel({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-stone-400">
-                        <span className="rounded bg-stone-800/90 px-1.5 py-0.5 font-medium text-stone-200 ring-1 ring-stone-700/80">
-                          {formatMatchSourceLabel(
-                            match.source === 'audnexus' ? 'audible' : match.source
-                          )}
-                        </span>
+                        <MatchSourceBadge match={match} sourceLabel={sourceLabel} stopPropagation />
                         {match.rating != null && match.rating > 0 && (
                           <RatingBadge
                             rating={match.rating}
@@ -1226,7 +1427,7 @@ export function BookMatchPanel({
                         />
                       )}
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -1260,20 +1461,37 @@ export function BookMatchPanel({
                 Back to results
               </button>
 
-              <button
-                type="button"
-                disabled={applying}
-                onClick={() => void handleApply()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60 sm:px-4"
-              >
-                {applying ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Check className="h-3.5 w-3.5" />
-                )}
-                Apply Selected Metadata
-                {selectedCount > 0 ? ` (${selectedCount})` : ''}
-              </button>
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const selectedLink = buildMatchProviderLink(selectedMatch);
+                  return selectedLink ? (
+                    <a
+                      href={selectedLink.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={selectedLink.title}
+                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      {selectedLink.label}
+                    </a>
+                  ) : null;
+                })()}
+                <button
+                  type="button"
+                  disabled={applying}
+                  onClick={() => void handleApply()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60 sm:px-4"
+                >
+                  {applying ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  Apply Selected Metadata
+                  {selectedCount > 0 ? ` (${selectedCount})` : ''}
+                </button>
+              </div>
             </div>
           </div>
 

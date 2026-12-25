@@ -177,6 +177,7 @@ internal fun AudiobookMediaService.seekToTrackAndPosition(
     if (cancelPendingSync) {
         cancelPendingSyncAndResume()
     }
+    localManualSeekSeq++
     hasUnsyncedLocalChange = true
     localProgressUpdatedAtMs = System.currentTimeMillis()
     recordValidPlaybackPosition(clampedIdx, clampedSec)

@@ -1,0 +1,47 @@
+{
+  "name": "Warbreaker GraphicAudio (1 of 2) matches dramatized split edition over standard edition",
+  "region": "us",
+  "hasHardcoverToken": false,
+  "input": {
+    "title": "Warbreaker (1 of 2) (GraphicAudio)",
+    "authors": ["Brandon Sanderson"],
+    "narrators": ["Full Cast"],
+    "durationSec": 32100,
+    "relativePath": "Brandon Sanderson/Cosmere/Warbreaker/GraphicAudio/Warbreaker (1 of 2).m4b",
+    "trackFilenames": ["Warbreaker (1 of 2).m4b"]
+  },
+  "exchanges": [
+    {
+      "provider": "audible",
+      "url": "https://api.audible.com/1.0/catalog/products?title=Warbreaker",
+      "status": 200,
+      "body": {
+        "products": [
+          {
+            "asin": "B018UG5HJY",
+            "title": "Warbreaker",
+            "authors": [{ "name": "Brandon Sanderson" }],
+            "narrators": [{ "name": "Alyssa Bresnahan" }],
+            "runtime_length_min": 1496,
+            "series": [{ "title": "Warbreaker", "sequence": "1" }]
+          },
+          {
+            "asin": "B089GA0001",
+            "title": "Warbreaker: Tenth Anniversary Edition (1 of 2) [Dramatized Adaptation]",
+            "authors": [{ "name": "Brandon Sanderson" }],
+            "narrators": [{ "name": "Full Cast" }],
+            "publisher_name": "GraphicAudio",
+            "runtime_length_min": 535,
+            "series": [{ "title": "Warbreaker", "sequence": "1" }]
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "matched": true,
+    "asin": "B089GA0001",
+    "source": "audible",
+    "forbiddenTitles": ["Warbreaker"]
+  }
+}

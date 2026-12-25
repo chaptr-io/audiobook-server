@@ -65,12 +65,13 @@ function cleanHardcoverSeriesName(seriesName: string, authors: string[]): string
 
 export function mapHardcoverBookToMatch(
   book: HardcoverBookCandidate,
-  region: AudibleRegion
+  region: AudibleRegion,
+  editionOpts?: { localDurationSec?: number | null; asin?: string | null; isbn?: string | null }
 ): AudibleBookMatch | null {
   const title = cleanString(book.title);
   if (!title) return null;
 
-  const bestEdition = pickBestEdition(book.editions);
+  const bestEdition = pickBestEdition(book.editions, editionOpts);
   const isbn = cleanString(bestEdition?.isbn13 ?? bestEdition?.isbn10 ?? null);
   const asin = cleanString(bestEdition?.asin ?? null) ?? '';
   const durationSec =
@@ -148,6 +149,11 @@ export async function searchHardcoverMetadata(
 
   const client = getMetadataHardcoverClient(token, opts.fetchFn);
 
+  const editionOpts = {
+    localDurationSec: opts.durationSec ?? null,
+    isbn,
+  };
+
   if (isbn) {
     const byId = await client.findEditionsByIdentifiers({ isbn }, opts.signal);
     if (byId.length > 0) {
@@ -159,7 +165,7 @@ export async function searchHardcoverMetadata(
       for (const hit of sourceBooks) {
         if (seen.has(hit.id)) continue;
         seen.add(hit.id);
-        const mapped = mapHardcoverBookToMatch(hit, region);
+        const mapped = mapHardcoverBookToMatch(hit, region, editionOpts);
         if (mapped) matches.push(mapped);
         if (matches.length >= limit) break;
       }
@@ -175,7 +181,7 @@ export async function searchHardcoverMetadata(
 
   const matches: AudibleBookMatch[] = [];
   for (const book of books) {
-    const mapped = mapHardcoverBookToMatch(book, region);
+    const mapped = mapHardcoverBookToMatch(book, region, editionOpts);
     if (mapped) matches.push(mapped);
     if (matches.length >= limit) break;
   }

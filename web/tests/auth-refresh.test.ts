@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import {
-  isConfirmedUnauthorizedAfterHydrate,
-  resolveRefreshUserSession,
-} from '../src/context/AuthContext';
+import { resolveRefreshUserSession } from '../src/context/AuthContext';
 import {
   ApiError,
   api,
@@ -160,36 +157,6 @@ describe('AuthContext offline resilience helpers', () => {
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
   };
-
-  it('does not confirm unauthorized when post-refresh hydrate retry fails transiently', () => {
-    expect(
-      isConfirmedUnauthorizedAfterHydrate({
-        refreshResult: 'ok',
-        retryError: new TypeError('Failed to fetch'),
-      })
-    ).toBe(false);
-
-    expect(
-      isConfirmedUnauthorizedAfterHydrate({
-        refreshResult: 'ok',
-        retryError: new ApiError(503, 'Service Unavailable'),
-      })
-    ).toBe(false);
-
-    expect(
-      isConfirmedUnauthorizedAfterHydrate({
-        refreshResult: 'ok',
-        retryError: new ApiError(401, 'Unauthorized'),
-      })
-    ).toBe(true);
-
-    expect(
-      isConfirmedUnauthorizedAfterHydrate({
-        refreshResult: 'unauthorized',
-        retryError: null,
-      })
-    ).toBe(true);
-  });
 
   it('resolveRefreshUserSession preserves auth on transient refresh/retry failures and clears only on confirmed 401/403', async () => {
     // Initial 401 -> refresh transient_error -> transient_error (no sign-out)

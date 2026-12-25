@@ -1,0 +1,133 @@
+{
+  "name": "Warbreaker (James Yaegashi) skips Hardcover Nightblood & iTunes GraphicAudio (1 of 2)",
+  "region": "us",
+  "hasHardcoverToken": true,
+  "autoMatchSettings": {
+    "confidentMatchThreshold": 95
+  },
+  "input": {
+    "title": "Warbreaker",
+    "authors": ["Brandon Sanderson"],
+    "narrators": ["James Yaegashi"],
+    "series": "Warbreaker",
+    "seriesIndex": null,
+    "durationSec": 89460,
+    "relativePath": "Brandon Sanderson/Cosmere/Warbreaker/James Yaegashi/Warbreaker (Unabridged).m4b",
+    "trackFilenames": ["Warbreaker (Unabridged).m4b"]
+  },
+  "exchanges": [
+    {
+      "provider": "audible",
+      "url": "https://api.audible.com/1.0/catalog/products?title=Warbreaker&author=Brandon+Sanderson",
+      "status": 200,
+      "body": { "products": [] }
+    },
+    {
+      "provider": "hardcover",
+      "url": "https://api.hardcover.app/v1/graphql",
+      "method": "POST",
+      "bodyContains": "search(",
+      "status": 200,
+      "body": {
+        "data": {
+          "search": {
+            "results": {
+              "hits": [
+                {
+                  "document": {
+                    "id": 9001,
+                    "title": "Nightblood",
+                    "slug": "nightblood",
+                    "author_names": ["Brandon Sanderson"],
+                    "release_year": null,
+                    "image": null
+                  }
+                },
+                {
+                  "document": {
+                    "id": 9002,
+                    "title": "Warbreaker",
+                    "slug": "warbreaker",
+                    "author_names": ["Brandon Sanderson"],
+                    "release_year": 2009,
+                    "image": { "url": "https://assets.hardcover.app/books/warbreaker.jpg" }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "provider": "hardcover",
+      "url": "https://api.hardcover.app/v1/graphql",
+      "method": "POST",
+      "bodyContains": "books(",
+      "status": 200,
+      "body": {
+        "data": {
+          "books": [
+            {
+              "id": 9001,
+              "title": "Nightblood",
+              "slug": "nightblood",
+              "contributions": [
+                { "contribution": "Author", "author": { "name": "Brandon Sanderson" } }
+              ],
+              "book_series": [{ "position": 2, "series": { "name": "Warbreaker" } }],
+              "editions": []
+            },
+            {
+              "id": 9002,
+              "title": "Warbreaker",
+              "slug": "warbreaker",
+              "release_year": 2009,
+              "image": { "url": "https://assets.hardcover.app/books/warbreaker.jpg" },
+              "contributions": [
+                { "contribution": "Author", "author": { "name": "Brandon Sanderson" } }
+              ],
+              "book_series": [{ "position": 1, "series": { "name": "Warbreaker" } }],
+              "editions": [
+                {
+                  "id": 501,
+                  "audio_seconds": 85320,
+                  "edition_format": "Audiobook"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "provider": "itunes",
+      "url": "https://itunes.apple.com/search?media=audiobook&entity=audiobook&term=Warbreaker+Brandon+Sanderson",
+      "status": 200,
+      "body": {
+        "resultCount": 1,
+        "results": [
+          {
+            "collectionId": 1512345678,
+            "collectionName": "Warbreaker: Tenth Anniversary Edition (1 of 2) [Dramatized Adaptation]",
+            "artistName": "Brandon Sanderson",
+            "copyright": "℗ 2020 GraphicAudio",
+            "primaryGenreName": "Sci-Fi & Fantasy"
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "matched": true,
+    "title": "Warbreaker",
+    "source": "hardcover",
+    "seriesName": "Warbreaker",
+    "seriesSequence": "1",
+    "forbiddenTitles": [
+      "Nightblood",
+      "Warbreaker: Tenth Anniversary Edition (1 of 2) [Dramatized Adaptation]"
+    ],
+    "preserveLocalNarrator": true
+  }
+}

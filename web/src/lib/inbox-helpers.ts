@@ -111,20 +111,57 @@ export function getSourceDisplayInfo(
   };
 }
 
+export type InboxGroupMode = 'author_series' | 'series_narrator';
+
 export function normalizeInboxSeriesKey(series: string | null | undefined): string {
   return (series ?? '').trim().toLowerCase();
 }
 
+export function normalizeInboxNarratorKey(narrator: string | null | undefined): string {
+  return (narrator ?? '').trim().toLowerCase();
+}
+
 export function findSameSeriesItemIds(
-  items: ReadonlyArray<Pick<InboxStagedItem, 'id' | 'series'>>,
-  targetItemId: string
+  items: ReadonlyArray<
+    Pick<InboxStagedItem, 'id' | 'series'> & { narrators?: ReadonlyArray<string> }
+  >,
+  targetItemId: string,
+  options?: { matchPrimaryNarrator?: boolean }
 ): string[] {
   const target = items.find((item) => item.id === targetItemId);
   if (!target) return [];
   const key = normalizeInboxSeriesKey(target.series);
   if (!key) return [target.id];
+  const matchNarrator = options?.matchPrimaryNarrator === true;
+  const targetNarratorKey = matchNarrator
+    ? normalizeInboxNarratorKey(getPrimaryNarrator(target.narrators ?? []))
+    : '';
   return items
-    .filter((item) => normalizeInboxSeriesKey(item.series) === key)
+    .filter((item) => {
+      if (normalizeInboxSeriesKey(item.series) !== key) return false;
+      if (!matchNarrator) return true;
+      return (
+        normalizeInboxNarratorKey(getPrimaryNarrator(item.narrators ?? [])) === targetNarratorKey
+      );
+    })
+    .map((item) => item.id);
+}
+
+export function findSameNarratorStandaloneItemIds(
+  items: ReadonlyArray<Pick<InboxStagedItem, 'id' | 'series' | 'narrators'>>,
+  targetItemId: string
+): string[] {
+  const target = items.find((item) => item.id === targetItemId);
+  if (!target) return [];
+  if (normalizeInboxSeriesKey(target.series)) return [target.id];
+  const key = normalizeInboxNarratorKey(getPrimaryNarrator(target.narrators));
+  if (!key) return [target.id];
+  return items
+    .filter(
+      (item) =>
+        !normalizeInboxSeriesKey(item.series) &&
+        normalizeInboxNarratorKey(getPrimaryNarrator(item.narrators)) === key
+    )
     .map((item) => item.id);
 }
 
@@ -141,6 +178,31 @@ export function applySeriesEditToItems(
         }
       : item
   );
+}
+
+export function applyPrimaryNarratorEditToItems(
+  items: InboxStagedItem[],
+  targetIds: ReadonlySet<string>,
+  nextNarrator: string | null
+): InboxStagedItem[] {
+  const trimmedNext = nextNarrator?.trim() ?? '';
+  const nextKey = trimmedNext.toLowerCase();
+  return items.map((item) => {
+    if (!targetIds.has(item.id)) return item;
+    const cleaned = item.narrators.map((n) => n.trim()).filter(Boolean);
+    const rest = cleaned.slice(1);
+    if (!trimmedNext) {
+      return {
+        ...item,
+        narrators: rest,
+      };
+    }
+    const dedupedRest = rest.filter((n) => n.toLowerCase() !== nextKey);
+    return {
+      ...item,
+      narrators: [trimmedNext, ...dedupedRest],
+    };
+  });
 }
 
 export function applyLibraryToItems(
@@ -251,6 +313,13 @@ export type InboxDisplayGroup<T> =
       kind: 'series';
       key: string;
       seriesName: string;
+      narratorName?: string | null;
+      items: T[];
+    }
+  | {
+      kind: 'narrator';
+      key: string;
+      narratorName: string;
       items: T[];
     }
   | {
@@ -259,30 +328,72 @@ export type InboxDisplayGroup<T> =
       item: T;
     };
 
+export function groupInboxItems<
+  T extends Pick<InboxStagedItem, 'id' | 'series'> & { narrators?: ReadonlyArray<string> },
+>(items: ReadonlyArray<T>, mode: InboxGroupMode = 'author_series'): InboxDisplayGroup<T>[] {
+  const rawGroups: InboxDisplayGroup<T>[] = [];
+  for (const item of items) {
+    const seriesName = item.series?.trim() ?? '';
+    if (seriesName) {
+      const seriesKey = seriesName.toLowerCase();
+      const narratorName =
+        mode === 'series_narrator' ? getPrimaryNarrator(item.narrators ?? []) : null;
+      const normKey =
+        mode === 'series_narrator'
+          ? `${seriesKey}::${normalizeInboxNarratorKey(narratorName)}`
+          : seriesKey;
+      const prev = rawGroups[rawGroups.length - 1];
+      if (prev && prev.kind === 'series' && prev.key === normKey) {
+        prev.items.push(item);
+      } else {
+        rawGroups.push({
+          kind: 'series',
+          key: normKey,
+          seriesName,
+          ...(mode === 'series_narrator' ? { narratorName } : {}),
+          items: [item],
+        });
+      }
+      continue;
+    }
+
+    if (mode === 'series_narrator') {
+      const narratorName = getPrimaryNarrator(item.narrators ?? []);
+      if (narratorName) {
+        const normKey = narratorName.toLowerCase();
+        const prev = rawGroups[rawGroups.length - 1];
+        if (prev && prev.kind === 'narrator' && prev.key === normKey) {
+          prev.items.push(item);
+        } else {
+          rawGroups.push({
+            kind: 'narrator',
+            key: normKey,
+            narratorName,
+            items: [item],
+          });
+        }
+        continue;
+      }
+    }
+
+    rawGroups.push({ kind: 'standalone', key: item.id, item });
+  }
+
+  if (mode !== 'series_narrator') return rawGroups;
+
+  return rawGroups.map((group) => {
+    if (group.kind === 'narrator' && group.items.length < 2) {
+      const onlyItem = group.items[0]!;
+      return { kind: 'standalone', key: onlyItem.id, item: onlyItem };
+    }
+    return group;
+  });
+}
+
 export function groupInboxItemsBySeries<T extends Pick<InboxStagedItem, 'id' | 'series'>>(
   items: ReadonlyArray<T>
 ): InboxDisplayGroup<T>[] {
-  const groups: InboxDisplayGroup<T>[] = [];
-  for (const item of items) {
-    const seriesName = item.series?.trim() ?? '';
-    if (!seriesName) {
-      groups.push({ kind: 'standalone', key: item.id, item });
-      continue;
-    }
-    const normKey = seriesName.toLowerCase();
-    const prev = groups[groups.length - 1];
-    if (prev && prev.kind === 'series' && prev.key === normKey) {
-      prev.items.push(item);
-    } else {
-      groups.push({
-        kind: 'series',
-        key: normKey,
-        seriesName,
-        items: [item],
-      });
-    }
-  }
-  return groups;
+  return groupInboxItems(items, 'author_series');
 }
 
 export function getInboxPreviewTrackPath(
@@ -297,9 +408,59 @@ export function getInboxPreviewTrackPath(
 }
 
 export function sortInboxStagedItems<
-  T extends Pick<InboxStagedItem, 'id' | 'authors' | 'series' | 'seriesIndex' | 'title'>,
->(items: ReadonlyArray<T>): T[] {
+  T extends Pick<InboxStagedItem, 'id' | 'authors' | 'series' | 'seriesIndex' | 'title'> & {
+    narrators?: ReadonlyArray<string>;
+  },
+>(items: ReadonlyArray<T>, mode: InboxGroupMode = 'author_series'): T[] {
   return [...items].sort((a, b) => {
+    if (mode === 'series_narrator') {
+      const seriesA = a.series?.trim() || '';
+      const seriesB = b.series?.trim() || '';
+      if (seriesA && !seriesB) return -1;
+      if (!seriesA && seriesB) return 1;
+      if (seriesA && seriesB) {
+        const seriesCmp = naturalCompare(seriesA, seriesB);
+        if (seriesCmp !== 0) return seriesCmp;
+
+        const narratorA = getPrimaryNarrator(a.narrators ?? []) || '';
+        const narratorB = getPrimaryNarrator(b.narrators ?? []) || '';
+        if (narratorA && !narratorB) return -1;
+        if (!narratorA && narratorB) return 1;
+        if (narratorA && narratorB) {
+          const narratorCmp = naturalCompare(narratorA, narratorB);
+          if (narratorCmp !== 0) return narratorCmp;
+        }
+
+        const seqCmp = compareSeriesSequence(a.seriesIndex, b.seriesIndex, a.title, b.title);
+        if (seqCmp !== 0) return seqCmp;
+
+        return a.id.localeCompare(b.id);
+      }
+
+      const narratorA = getPrimaryNarrator(a.narrators ?? []) || '';
+      const narratorB = getPrimaryNarrator(b.narrators ?? []) || '';
+      if (narratorA && !narratorB) return -1;
+      if (!narratorA && narratorB) return 1;
+      if (narratorA && narratorB) {
+        const narratorCmp = naturalCompare(narratorA, narratorB);
+        if (narratorCmp !== 0) return narratorCmp;
+      }
+
+      const authorA = a.authors[0]?.trim() || '';
+      const authorB = b.authors[0]?.trim() || '';
+      if (authorA && !authorB) return -1;
+      if (!authorA && authorB) return 1;
+      if (authorA && authorB) {
+        const authorCmp = naturalCompare(authorA, authorB);
+        if (authorCmp !== 0) return authorCmp;
+      }
+
+      const titleCmp = naturalCompare(a.title, b.title);
+      if (titleCmp !== 0) return titleCmp;
+
+      return a.id.localeCompare(b.id);
+    }
+
     const authorA = a.authors[0]?.trim() || '';
     const authorB = b.authors[0]?.trim() || '';
     if (authorA && !authorB) return -1;
@@ -401,13 +562,18 @@ export interface InboxPageSlice<T> {
 }
 
 export function paginateInboxItems<
-  T extends Pick<InboxStagedItem, 'id'> & { series?: string | null },
->(items: ReadonlyArray<T>, pageSize: number): InboxPageSlice<T>[] {
+  T extends Pick<InboxStagedItem, 'id'> & {
+    series?: string | null;
+    narrators?: ReadonlyArray<string>;
+  },
+>(
+  items: ReadonlyArray<T>,
+  pageSize: number,
+  mode: InboxGroupMode = 'author_series'
+): InboxPageSlice<T>[] {
   if (items.length === 0 || pageSize <= 0) return [];
 
-  const groups = groupInboxItemsBySeries(
-    items as ReadonlyArray<T & Pick<InboxStagedItem, 'series'>>
-  );
+  const groups = groupInboxItems(items as ReadonlyArray<T & Pick<InboxStagedItem, 'series'>>, mode);
   const pages: InboxPageSlice<T>[] = [];
   let currentItems: T[] = [];
   let offset = 0;
@@ -422,7 +588,7 @@ export function paginateInboxItems<
   };
 
   for (const group of groups) {
-    const groupItems = group.kind === 'series' ? group.items : [group.item];
+    const groupItems = group.kind === 'standalone' ? [group.item] : group.items;
     if (currentItems.length > 0 && currentItems.length + groupItems.length > pageSize) {
       flushPage();
     }
@@ -437,12 +603,18 @@ export function paginateInboxItems<
 }
 
 export function getInboxItemPage(
-  items: ReadonlyArray<Pick<InboxStagedItem, 'id'> & { series?: string | null }>,
+  items: ReadonlyArray<
+    Pick<InboxStagedItem, 'id'> & {
+      series?: string | null;
+      narrators?: ReadonlyArray<string>;
+    }
+  >,
   targetItemId: string,
-  pageSize: number
+  pageSize: number,
+  mode: InboxGroupMode = 'author_series'
 ): number | null {
   if (pageSize <= 0) return null;
-  const pages = paginateInboxItems(items, pageSize);
+  const pages = paginateInboxItems(items, pageSize, mode);
   for (let i = 0; i < pages.length; i++) {
     if (pages[i]!.items.some((item) => item.id === targetItemId)) {
       return i + 1;

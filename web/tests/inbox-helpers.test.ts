@@ -2,13 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import {
   applyFolderToItems,
   applyLibraryToItems,
+  applyPrimaryNarratorEditToItems,
   filterInboxStagedItems,
+  findSameNarratorStandaloneItemIds,
   getDefaultInboxCardExpansion,
   getInboxItemPage,
   getInboxSelectionState,
+  groupInboxItems,
   groupInboxItemsBySeries,
   paginateInboxItems,
   shouldIgnoreInboxCardClick,
+  sortInboxStagedItems,
   summarizeSeriesLibraryState,
 } from '../src/lib/inbox-helpers';
 import type { InboxStagedItem } from '../src/types/api';
@@ -274,6 +278,194 @@ describe('series-aware inbox pagination', () => {
       [1, 3, 3],
       [4, 6, 3],
       [7, 7, 1],
+    ]);
+  });
+
+  test('never splits a narrator group across a page boundary in series_narrator mode', () => {
+    const items = [
+      makeStagedItem({ id: 'm1', series: 'Mistborn', narrators: ['Michael Kramer'] }),
+      makeStagedItem({ id: 'm2', series: 'Mistborn', narrators: ['Michael Kramer'] }),
+      makeStagedItem({ id: 'r1', series: null, narrators: ['Ray Porter'] }),
+      makeStagedItem({ id: 'r2', series: null, narrators: ['Ray Porter'] }),
+      makeStagedItem({ id: 'r3', series: null, narrators: ['Ray Porter'] }),
+      makeStagedItem({ id: 's1', series: null, narrators: [] }),
+    ];
+
+    const pages = paginateInboxItems(items, 4, 'series_narrator');
+    expect(pages).toHaveLength(2);
+    expect(pages[0]!.items.map((it) => it.id)).toEqual(['m1', 'm2']);
+    expect(pages[1]!.items.map((it) => it.id)).toEqual(['r1', 'r2', 'r3', 's1']);
+    expect(getInboxItemPage(items, 'r1', 4, 'series_narrator')).toBe(2);
+    expect(getInboxItemPage(items, 'r3', 4, 'series_narrator')).toBe(2);
+  });
+});
+
+describe('series -> narrator grouping mode', () => {
+  test('sortInboxStagedItems orders series by series -> primary narrator -> sequence, then standalones by primary narrator, then unattributed standalones', () => {
+    const items = [
+      makeStagedItem({
+        id: 'none',
+        title: 'Anonymous Book',
+        authors: ['Zoe Author'],
+        narrators: [],
+        series: null,
+      }),
+      makeStagedItem({
+        id: 'n-b',
+        title: 'Bob Book',
+        authors: ['Alan Author'],
+        narrators: ['Ray Porter'],
+        series: null,
+      }),
+      makeStagedItem({
+        id: 'n-a',
+        title: 'Alpha Book',
+        authors: ['Zelda Author'],
+        narrators: ['Jeff Hays'],
+        series: null,
+      }),
+      makeStagedItem({
+        id: 'ser-mk-2',
+        title: 'Well of Ascension',
+        authors: ['Brandon Sanderson'],
+        narrators: ['Michael Kramer'],
+        series: 'Mistborn',
+        seriesIndex: '2',
+      }),
+      makeStagedItem({
+        id: 'ser-ga-1',
+        title: 'The Final Empire (GraphicAudio)',
+        authors: ['Brandon Sanderson'],
+        narrators: ['GraphicAudio'],
+        series: 'Mistborn',
+        seriesIndex: '1',
+      }),
+      makeStagedItem({
+        id: 'ser-mk-1',
+        title: 'The Final Empire',
+        authors: ['Brandon Sanderson'],
+        narrators: ['Michael Kramer'],
+        series: 'Mistborn',
+        seriesIndex: '1',
+      }),
+    ];
+
+    const sorted = sortInboxStagedItems(items, 'series_narrator');
+    expect(sorted.map((it) => it.id)).toEqual([
+      'ser-ga-1',
+      'ser-mk-1',
+      'ser-mk-2',
+      'n-a',
+      'n-b',
+      'none',
+    ]);
+  });
+
+  test('groupInboxItems in series_narrator mode splits multi-narrator series into separate series groups per narrator, groups 2+ standalones by narrator, and leaves 1-book narrators standalone', () => {
+    const items = sortInboxStagedItems(
+      [
+        makeStagedItem({
+          id: 'ga-1',
+          series: 'Mistborn',
+          seriesIndex: '1',
+          narrators: ['GraphicAudio'],
+        }),
+        makeStagedItem({
+          id: 'mk-1',
+          series: 'Mistborn',
+          seriesIndex: '1',
+          narrators: ['Michael Kramer'],
+        }),
+        makeStagedItem({
+          id: 'mk-2',
+          series: 'Mistborn',
+          seriesIndex: '2',
+          narrators: ['Michael Kramer'],
+        }),
+        makeStagedItem({
+          id: 'r1',
+          title: 'Hail Mary',
+          series: null,
+          narrators: ['Ray Porter'],
+        }),
+        makeStagedItem({
+          id: 'r2',
+          title: 'Bobiverse',
+          series: null,
+          narrators: ['ray porter', 'Second Narrator'],
+        }),
+        makeStagedItem({
+          id: 'solo',
+          title: 'Solo Narrator Book',
+          series: null,
+          narrators: ['Tim Gerard Reynolds'],
+        }),
+        makeStagedItem({
+          id: 'none',
+          title: 'No Narrator',
+          series: null,
+          narrators: [],
+        }),
+      ],
+      'series_narrator'
+    );
+
+    const groups = groupInboxItems(items, 'series_narrator');
+    expect(groups.map((g) => g.kind)).toEqual([
+      'series',
+      'series',
+      'narrator',
+      'standalone',
+      'standalone',
+    ]);
+    expect(groups[0]).toMatchObject({
+      kind: 'series',
+      seriesName: 'Mistborn',
+      narratorName: 'GraphicAudio',
+    });
+    if (groups[0]!.kind === 'series') {
+      expect(groups[0]!.items.map((it) => it.id)).toEqual(['ga-1']);
+    }
+    expect(groups[1]).toMatchObject({
+      kind: 'series',
+      seriesName: 'Mistborn',
+      narratorName: 'Michael Kramer',
+    });
+    if (groups[1]!.kind === 'series') {
+      expect(groups[1]!.items.map((it) => it.id)).toEqual(['mk-1', 'mk-2']);
+    }
+    expect(groups[2]).toMatchObject({ kind: 'narrator', key: 'ray porter' });
+    if (groups[2]!.kind === 'narrator') {
+      expect(groups[2]!.items.map((it) => it.id)).toEqual(['r2', 'r1']);
+    }
+    expect(groups[3]).toMatchObject({ kind: 'standalone', key: 'solo' });
+    expect(groups[4]).toMatchObject({ kind: 'standalone', key: 'none' });
+  });
+
+  test('findSameNarratorStandaloneItemIds excludes series books and applyPrimaryNarratorEditToItems preserves secondary narrators', () => {
+    const items = [
+      makeStagedItem({ id: 'ser', series: 'Mistborn', narrators: ['Ray Porter'] }),
+      makeStagedItem({ id: 'a', series: null, narrators: ['Ray Porter', 'Emily Woo Zeller'] }),
+      makeStagedItem({ id: 'b', series: null, narrators: ['ray porter'] }),
+      makeStagedItem({ id: 'c', series: null, narrators: ['Jeff Hays'] }),
+    ];
+
+    expect(findSameNarratorStandaloneItemIds(items, 'a')).toEqual(['a', 'b']);
+
+    const renamed = applyPrimaryNarratorEditToItems(items, new Set(['a', 'b']), 'R. Porter');
+    expect(renamed.map((it) => [it.id, it.narrators])).toEqual([
+      ['ser', ['Ray Porter']],
+      ['a', ['R. Porter', 'Emily Woo Zeller']],
+      ['b', ['R. Porter']],
+      ['c', ['Jeff Hays']],
+    ]);
+
+    const cleared = applyPrimaryNarratorEditToItems(items, new Set(['a', 'b']), null);
+    expect(cleared.map((it) => [it.id, it.narrators])).toEqual([
+      ['ser', ['Ray Porter']],
+      ['a', ['Emily Woo Zeller']],
+      ['b', []],
+      ['c', ['Jeff Hays']],
     ]);
   });
 });

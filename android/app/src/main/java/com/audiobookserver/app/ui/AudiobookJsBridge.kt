@@ -236,15 +236,17 @@ class AudiobookJsBridge(
         )
     }
 
-    @JavascriptInterface
-    fun togglePlay() {
-        if (!requireTrustedOrigin("togglePlay")) return
+    internal fun togglePlayNative() {
         sendCommand(AudiobookMediaService.CMD_TOGGLE_PLAY, emptyBundle())
     }
 
     @JavascriptInterface
-    fun seek(trackPositionSec: Double) {
-        if (!requireTrustedOrigin("seek")) return
+    fun togglePlay() {
+        if (!requireTrustedOrigin("togglePlay")) return
+        togglePlayNative()
+    }
+
+    internal fun seekNative(trackPositionSec: Double) {
         sendCommand(
             AudiobookMediaService.CMD_SEEK_TRACK,
             Bundle().apply { putDouble(AudiobookMediaService.ARG_POSITION_SEC, trackPositionSec) },
@@ -252,8 +254,12 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun seekOverall(overallSec: Double) {
-        if (!requireTrustedOrigin("seekOverall")) return
+    fun seek(trackPositionSec: Double) {
+        if (!requireTrustedOrigin("seek")) return
+        seekNative(trackPositionSec)
+    }
+
+    internal fun seekOverallNative(overallSec: Double) {
         sendCommand(
             AudiobookMediaService.CMD_SEEK_OVERALL,
             Bundle().apply { putDouble(AudiobookMediaService.ARG_POSITION_SEC, overallSec) },
@@ -261,8 +267,12 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun skip(deltaSec: Double) {
-        if (!requireTrustedOrigin("skip")) return
+    fun seekOverall(overallSec: Double) {
+        if (!requireTrustedOrigin("seekOverall")) return
+        seekOverallNative(overallSec)
+    }
+
+    internal fun skipNative(deltaSec: Double) {
         sendCommand(
             AudiobookMediaService.CMD_SKIP,
             Bundle().apply { putDouble(AudiobookMediaService.ARG_DELTA_SEC, deltaSec) },
@@ -270,8 +280,12 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun selectTrack(trackIndex: Int, startSec: Double, autoplay: Boolean) {
-        if (!requireTrustedOrigin("selectTrack")) return
+    fun skip(deltaSec: Double) {
+        if (!requireTrustedOrigin("skip")) return
+        skipNative(deltaSec)
+    }
+
+    internal fun selectTrackNative(trackIndex: Int, startSec: Double, autoplay: Boolean) {
         sendCommand(
             AudiobookMediaService.CMD_SELECT_TRACK,
             Bundle().apply {
@@ -283,8 +297,12 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun selectChapter(chapterId: String, autoplay: Boolean) {
-        if (!requireTrustedOrigin("selectChapter")) return
+    fun selectTrack(trackIndex: Int, startSec: Double, autoplay: Boolean) {
+        if (!requireTrustedOrigin("selectTrack")) return
+        selectTrackNative(trackIndex, startSec, autoplay)
+    }
+
+    internal fun selectChapterNative(chapterId: String, autoplay: Boolean) {
         sendCommand(
             AudiobookMediaService.CMD_SELECT_CHAPTER,
             Bundle().apply {
@@ -292,6 +310,12 @@ class AudiobookJsBridge(
                 putBoolean(AudiobookMediaService.ARG_AUTOPLAY, autoplay)
             },
         )
+    }
+
+    @JavascriptInterface
+    fun selectChapter(chapterId: String, autoplay: Boolean) {
+        if (!requireTrustedOrigin("selectChapter")) return
+        selectChapterNative(chapterId, autoplay)
     }
 
     fun jumpToHistoryEntry(trackId: String?, positionSec: Double) {
@@ -304,9 +328,12 @@ class AudiobookJsBridge(
         )
     }
 
-    @JavascriptInterface
-    fun jumpToBookmark(trackIndex: Int, positionSec: Double, bookmarkTitle: String, autoplay: Boolean) {
-        if (!requireTrustedOrigin("jumpToBookmark")) return
+    internal fun jumpToBookmarkNative(
+        trackIndex: Int,
+        positionSec: Double,
+        bookmarkTitle: String,
+        autoplay: Boolean,
+    ) {
         sendCommand(
             AudiobookMediaService.CMD_JUMP_TO_BOOKMARK,
             Bundle().apply {
@@ -319,48 +346,76 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
+    fun jumpToBookmark(trackIndex: Int, positionSec: Double, bookmarkTitle: String, autoplay: Boolean) {
+        if (!requireTrustedOrigin("jumpToBookmark")) return
+        jumpToBookmarkNative(trackIndex, positionSec, bookmarkTitle, autoplay)
+    }
+
+    internal fun returnFromBookmarkNative() {
+        sendCommand(AudiobookMediaService.CMD_RETURN_FROM_BOOKMARK, emptyBundle())
+    }
+
+    @JavascriptInterface
     fun returnFromBookmark() {
         if (!requireTrustedOrigin("returnFromBookmark")) return
-        sendCommand(AudiobookMediaService.CMD_RETURN_FROM_BOOKMARK, emptyBundle())
+        returnFromBookmarkNative()
+    }
+
+    internal fun stayAtBookmarkPositionNative() {
+        sendCommand(AudiobookMediaService.CMD_STAY_AT_BOOKMARK, emptyBundle())
     }
 
     @JavascriptInterface
     fun stayAtBookmarkPosition() {
         if (!requireTrustedOrigin("stayAtBookmarkPosition")) return
-        sendCommand(AudiobookMediaService.CMD_STAY_AT_BOOKMARK, emptyBundle())
+        stayAtBookmarkPositionNative()
     }
 
-    @JavascriptInterface
-    fun nextTrack() {
-        if (!requireTrustedOrigin("nextTrack")) return
+    internal fun nextTrackNative() {
         scope.launch(Dispatchers.Main) {
             controllerProvider()?.seekToNextMediaItem()
         }
     }
 
     @JavascriptInterface
-    fun prevTrack() {
-        if (!requireTrustedOrigin("prevTrack")) return
+    fun nextTrack() {
+        if (!requireTrustedOrigin("nextTrack")) return
+        nextTrackNative()
+    }
+
+    internal fun prevTrackNative() {
         scope.launch(Dispatchers.Main) {
             controllerProvider()?.seekToPreviousMediaItem()
         }
     }
 
     @JavascriptInterface
+    fun prevTrack() {
+        if (!requireTrustedOrigin("prevTrack")) return
+        prevTrackNative()
+    }
+
+    internal fun nextChapterNative() {
+        sendCommand(AudiobookMediaService.CMD_NEXT_CHAPTER, emptyBundle())
+    }
+
+    @JavascriptInterface
     fun nextChapter() {
         if (!requireTrustedOrigin("nextChapter")) return
-        sendCommand(AudiobookMediaService.CMD_NEXT_CHAPTER, emptyBundle())
+        nextChapterNative()
+    }
+
+    internal fun prevChapterNative() {
+        sendCommand(AudiobookMediaService.CMD_PREV_CHAPTER, emptyBundle())
     }
 
     @JavascriptInterface
     fun prevChapter() {
         if (!requireTrustedOrigin("prevChapter")) return
-        sendCommand(AudiobookMediaService.CMD_PREV_CHAPTER, emptyBundle())
+        prevChapterNative()
     }
 
-    @JavascriptInterface
-    fun setPlaybackRate(rate: Double) {
-        if (!requireTrustedOrigin("setPlaybackRate")) return
+    internal fun setPlaybackRateNative(rate: Double) {
         sendCommand(
             AudiobookMediaService.CMD_SET_SPEED,
             Bundle().apply { putFloat(AudiobookMediaService.ARG_SPEED, rate.toFloat()) },
@@ -368,8 +423,12 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun setVolumeBoost(db: Int) {
-        if (!requireTrustedOrigin("setVolumeBoost")) return
+    fun setPlaybackRate(rate: Double) {
+        if (!requireTrustedOrigin("setPlaybackRate")) return
+        setPlaybackRateNative(rate)
+    }
+
+    internal fun setVolumeBoostNative(db: Int) {
         serverConfigStoreProvider?.invoke()?.volumeBoostDb = db.coerceIn(0, 12)
         sendCommand(
             AudiobookMediaService.CMD_SET_VOLUME_BOOST,
@@ -378,12 +437,16 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun setAudioLeveling(
+    fun setVolumeBoost(db: Int) {
+        if (!requireTrustedOrigin("setVolumeBoost")) return
+        setVolumeBoostNative(db)
+    }
+
+    internal fun setAudioLevelingNative(
         autoNormalizeEnabled: Boolean,
         bookLoudnessLufs: Double,
-        bookTruePeakDb: Double,
+        @Suppress("UNUSED_PARAMETER") bookTruePeakDb: Double,
     ) {
-        if (!requireTrustedOrigin("setAudioLeveling")) return
         serverConfigStoreProvider?.invoke()?.let { store ->
             store.autoNormalizeEnabled = autoNormalizeEnabled
         }
@@ -400,8 +463,16 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun setDrcEnabled(enabled: Boolean) {
-        if (!requireTrustedOrigin("setDrcEnabled")) return
+    fun setAudioLeveling(
+        autoNormalizeEnabled: Boolean,
+        bookLoudnessLufs: Double,
+        bookTruePeakDb: Double,
+    ) {
+        if (!requireTrustedOrigin("setAudioLeveling")) return
+        setAudioLevelingNative(autoNormalizeEnabled, bookLoudnessLufs, bookTruePeakDb)
+    }
+
+    internal fun setDrcEnabledNative(enabled: Boolean) {
         serverConfigStoreProvider?.invoke()?.let { store ->
             store.drcEnabled = enabled
         }
@@ -412,8 +483,12 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun setAudioEq(preset: String, bandsJson: String) {
-        if (!requireTrustedOrigin("setAudioEq")) return
+    fun setDrcEnabled(enabled: Boolean) {
+        if (!requireTrustedOrigin("setDrcEnabled")) return
+        setDrcEnabledNative(enabled)
+    }
+
+    internal fun setAudioEqNative(preset: String, bandsJson: String) {
         serverConfigStoreProvider?.invoke()?.let { store ->
             store.eqPreset = preset
             store.eqBandsJson = bandsJson
@@ -428,8 +503,12 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun setSleepMinutes(minutes: Int) {
-        if (!requireTrustedOrigin("setSleepMinutes")) return
+    fun setAudioEq(preset: String, bandsJson: String) {
+        if (!requireTrustedOrigin("setAudioEq")) return
+        setAudioEqNative(preset, bandsJson)
+    }
+
+    internal fun setSleepMinutesNative(minutes: Int) {
         sendCommand(
             AudiobookMediaService.CMD_SET_SLEEP_MINUTES,
             Bundle().apply { putInt(AudiobookMediaService.ARG_MINUTES, minutes) },
@@ -437,8 +516,12 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun setSleepSeconds(seconds: Int) {
-        if (!requireTrustedOrigin("setSleepSeconds")) return
+    fun setSleepMinutes(minutes: Int) {
+        if (!requireTrustedOrigin("setSleepMinutes")) return
+        setSleepMinutesNative(minutes)
+    }
+
+    internal fun setSleepSecondsNative(seconds: Int) {
         sendCommand(
             AudiobookMediaService.CMD_SET_SLEEP_SECONDS,
             Bundle().apply { putInt(AudiobookMediaService.ARG_SECONDS, seconds) },
@@ -446,9 +529,19 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
+    fun setSleepSeconds(seconds: Int) {
+        if (!requireTrustedOrigin("setSleepSeconds")) return
+        setSleepSecondsNative(seconds)
+    }
+
+    internal fun setSleepEndOfChapterNative() {
+        sendCommand(AudiobookMediaService.CMD_SET_SLEEP_EOC, emptyBundle())
+    }
+
+    @JavascriptInterface
     fun setSleepEndOfChapter() {
         if (!requireTrustedOrigin("setSleepEndOfChapter")) return
-        sendCommand(AudiobookMediaService.CMD_SET_SLEEP_EOC, emptyBundle())
+        setSleepEndOfChapterNative()
     }
 
     @JavascriptInterface
@@ -520,15 +613,12 @@ class AudiobookJsBridge(
         }
     }
 
-    @JavascriptInterface
-    fun playTonePreview(event: String, preset: String, loudnessPercent: Int) {
-        if (!requireTrustedOrigin("playTonePreview")) return
-        playTonePreviewWithDucking(event, preset, loudnessPercent, 0)
-    }
-
-    @JavascriptInterface
-    fun playTonePreviewWithDucking(event: String, preset: String, loudnessPercent: Int, duckPercent: Int) {
-        if (!requireTrustedOrigin("playTonePreviewWithDucking")) return
+    internal fun playTonePreviewWithDuckingNative(
+        event: String,
+        preset: String,
+        loudnessPercent: Int,
+        duckPercent: Int,
+    ) {
         sendCommand(
             AudiobookMediaService.CMD_PLAY_TONE_PREVIEW,
             Bundle().apply {
@@ -541,9 +631,25 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
+    fun playTonePreview(event: String, preset: String, loudnessPercent: Int) {
+        if (!requireTrustedOrigin("playTonePreview")) return
+        playTonePreviewWithDuckingNative(event, preset, loudnessPercent, 0)
+    }
+
+    @JavascriptInterface
+    fun playTonePreviewWithDucking(event: String, preset: String, loudnessPercent: Int, duckPercent: Int) {
+        if (!requireTrustedOrigin("playTonePreviewWithDucking")) return
+        playTonePreviewWithDuckingNative(event, preset, loudnessPercent, duckPercent)
+    }
+
+    internal fun closePlayerNative() {
+        sendCommand(AudiobookMediaService.CMD_CLOSE_PLAYER, emptyBundle())
+    }
+
+    @JavascriptInterface
     fun closePlayer() {
         if (!requireTrustedOrigin("closePlayer")) return
-        sendCommand(AudiobookMediaService.CMD_CLOSE_PLAYER, emptyBundle())
+        closePlayerNative()
     }
 
     @JavascriptInterface

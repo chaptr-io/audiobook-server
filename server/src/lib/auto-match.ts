@@ -242,6 +242,7 @@ export interface RunAutoMatchParams {
   maxAudibleRateLimitRetries?: number;
   onAudibleRateLimitWait?: (info: AudibleRateLimitWaitInfo) => void;
   onBeforeEnrich?: () => void;
+  onStatus?: (detail: string) => void;
 }
 
 export interface RunAutoMatchResult {
@@ -308,6 +309,19 @@ export function applyDramatizedSeriesRule(
   };
 }
 
+const PROVIDER_DISPLAY_LABELS: Record<string, string> = {
+  audible: 'Audible',
+  itunes: 'iTunes',
+  google_books: 'Google Books',
+  open_library: 'Open Library',
+  hardcover: 'Hardcover',
+  goodreads: 'Goodreads',
+};
+
+function formatProviderLabel(provider: MetadataProvider): string {
+  return PROVIDER_DISPLAY_LABELS[provider] ?? provider;
+}
+
 /**
  * Unified auto-match runner shared by Quick Match and Inbox Auto Quick Match.
  *
@@ -332,6 +346,7 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
     maxAudibleRateLimitRetries = 3,
     onAudibleRateLimitWait,
     onBeforeEnrich,
+    onStatus,
   } = params;
 
   const isAuto = provider === 'auto';
@@ -424,6 +439,7 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
         let regionPick: AudibleBookMatch | null = null;
 
         if (input.asin && input.asin.trim().length > 0) {
+          onStatus?.(`Searching Audible (${targetRegion.toUpperCase()}) by ASIN`);
           const asinRes = await searchAudibleCatalog(
             {
               asin: input.asin.trim(),
@@ -453,6 +469,11 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
             if (signal?.aborted) {
               throw createAbortError(abortMessage);
             }
+            onStatus?.(
+              regionQueries.length > 1
+                ? `Searching Audible (${targetRegion.toUpperCase()}) ${passIdx + 1}/${regionQueries.length}`
+                : `Searching Audible (${targetRegion.toUpperCase()})`
+            );
             const batchRes = await searchAudibleCatalog(
               {
                 title: q.title,
@@ -515,11 +536,18 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
           throw createAbortError(abortMessage);
         }
         const extQuery = externalQueries[qIdx]!;
+        const providerLabel = formatProviderLabel(activeProvider);
+        onStatus?.(
+          externalQueries.length > 1
+            ? `Searching ${providerLabel} ${qIdx + 1}/${externalQueries.length}`
+            : `Searching ${providerLabel}`
+        );
         try {
           const extItems = await searchExternalMetadataProvider(activeProvider, {
             title: extQuery.title,
             author: extQuery.author,
             isbn: qIdx === 0 ? (isbn ?? undefined) : undefined,
+            durationSec: input.durationSec ?? null,
             region,
             limit: 10,
             fetchFn,
@@ -597,6 +625,7 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
 
   let finalMatch = bestMatch.candidate;
   if (shouldEnrichAudible) {
+    onStatus?.('Enriching via Audnexus');
     onBeforeEnrich?.();
     finalMatch = await enrichAudibleCandidate(
       bestMatch.candidate,

@@ -128,6 +128,20 @@ export function useInboxAudioPreview({
     [isMainPlayerPlaying, previewItemId, toggleMainPlayerPlay]
   );
 
+  const handleSeekItemPreview = useCallback(
+    (item: InboxStagedItem, deltaSec: number) => {
+      const audio = previewAudioRef.current;
+      if (!audio || previewItemId !== item.id) return;
+      const current = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      const maxTime =
+        Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Infinity;
+      const nextTime = Math.max(0, Math.min(maxTime, current + deltaSec));
+      audio.currentTime = nextTime;
+      setPreviewTimeSec(Math.floor(nextTime));
+    },
+    [previewItemId]
+  );
+
   return {
     previewItemId,
     previewPlaying,
@@ -136,5 +150,6 @@ export function useInboxAudioPreview({
     previewError,
     stopItemPreview,
     handleToggleItemPreview,
+    handleSeekItemPreview,
   };
 }

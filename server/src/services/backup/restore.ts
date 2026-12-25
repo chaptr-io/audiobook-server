@@ -26,6 +26,10 @@ import {
 
 let restoreStagingInFlight = false;
 
+export function isRestoreStagingInFlight(): boolean {
+  return restoreStagingInFlight;
+}
+
 function validateAndPrepareStagedDatabase(dbPath: string, clearSessions: boolean): void {
   const stagedDb = new Database(dbPath);
   try {

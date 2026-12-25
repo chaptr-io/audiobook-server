@@ -65,6 +65,7 @@ export interface SidecarMetadata {
   matchedSource?: string | null;
   matchedMethod?: MatchMethod | null;
   matchedAt?: string | null;
+  audioTranscript?: string | null;
   loudness?: SidecarLoudness;
   chapters?: SidecarChapterEntry[];
 }
@@ -479,6 +480,7 @@ function parseSidecarMetadataJson(rawText: string): SidecarMetadata | null {
     const matchedSource = normalizeMatchSource(parsed['matchedSource'] ?? parsed['matched_source']);
     const matchedMethod = normalizeMatchMethod(parsed['matchedMethod'] ?? parsed['matched_method']);
     const matchedAt = normalizeMatchTimestamp(parsed['matchedAt'] ?? parsed['matched_at']);
+    const audioTranscript = cleanString(parsed['audioTranscript'] ?? parsed['audio_transcript']);
     const loudness = parseSidecarLoudness(parsed['loudness']);
     const chapters = parseSidecarChapters(parsed['chapters']);
 
@@ -512,6 +514,7 @@ function parseSidecarMetadataJson(rawText: string): SidecarMetadata | null {
     if (matchedSource !== null) result.matchedSource = matchedSource;
     if (matchedMethod !== null) result.matchedMethod = matchedMethod;
     if (matchedAt !== null) result.matchedAt = matchedAt;
+    if (audioTranscript !== undefined) result.audioTranscript = audioTranscript;
     if (loudness !== undefined) result.loudness = loudness;
     if (chapters !== undefined) result.chapters = chapters;
 
@@ -582,6 +585,7 @@ export function writeSidecarMetadata(
     matchedSource?: string | null;
     matchedMethod?: string | null;
     matchedAt?: string | null;
+    audioTranscript?: string | null;
     loudness?: SidecarLoudness | null;
     chapters?: SidecarChapterEntry[];
   }
@@ -635,6 +639,16 @@ export function writeSidecarMetadata(
     delete payload['seriesSequence'];
     delete payload['sequence'];
     delete payload['genre'];
+
+    if (data.audioTranscript !== undefined) {
+      delete payload['audio_transcript'];
+      const cleanedTranscript = cleanString(data.audioTranscript);
+      if (cleanedTranscript) {
+        payload['audioTranscript'] = cleanedTranscript;
+      } else {
+        delete payload['audioTranscript'];
+      }
+    }
 
     const hasExplicitMatchArgs =
       data.matchedSource !== undefined ||

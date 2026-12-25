@@ -717,11 +717,16 @@ export function startInboxScanJob(
               const current = host.getJobRef(jobId);
               if (!current) return;
               const stageChanged = current.stage !== update.stage;
+              const detailChanged =
+                update.detail !== undefined && current.currentFile !== update.detail;
               current.stage = update.stage;
               current.totalBooks = update.totalBooks;
               current.completedBooks = update.completedBooks;
               if (update.currentTitle !== undefined) {
                 current.currentBookTitle = update.currentTitle;
+              }
+              if (update.detail !== undefined) {
+                current.currentFile = update.detail;
               }
               current.percent = Math.max(current.percent, Math.min(99, update.percent));
 
@@ -729,7 +734,7 @@ export function startInboxScanJob(
               const lastEmit = host.lastTelemetryEmitMs.get(jobId) ?? 0;
               const phaseFinished =
                 update.totalBooks > 0 && update.completedBooks >= update.totalBooks;
-              if (stageChanged || phaseFinished || now - lastEmit >= 150) {
+              if (stageChanged || detailChanged || phaseFinished || now - lastEmit >= 150) {
                 host.lastTelemetryEmitMs.set(jobId, now);
                 host.events.emitBatchProgress(current);
               }

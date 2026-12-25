@@ -633,4 +633,290 @@ describe('Audible Quick Match search & scoring', () => {
     expect(scoreAudibleCandidate(book, wrongInstallment).sequenceStatus).toBe('conflict');
     expect(pickBestAudibleMatch(book, [wrongInstallment], 45)).toBeNull();
   });
+
+  it('softens decimal novella sequence conflict when title, author, narrator, and exact duration all match', () => {
+    const evershoreBook: QuickMatchBookInput = {
+      title: 'Skyward 2.3: Evershore (Suzy Jackson)',
+      authors: ['Brandon Sanderson', 'Janci Patterson'],
+      narrators: ['Suzy Jackson'],
+      series: 'Skyward',
+      seriesIndex: '2.3',
+      durationSec: 24886,
+      relativePath:
+        'Brandon Sanderson/Cytoverse/Skyward/Suzy Jackson/02.3 Evershore Skyward Flight Novella 3',
+      trackFilenames: ['Evershore Skyward Flight Novella 3.m4b'],
+    };
+
+    const audibleEvershore = makeCandidate({
+      asin: 'B09G3HRMTK',
+      title: 'Evershore',
+      subtitle: 'Skyward Flight: Novella 3',
+      authors: ['Brandon Sanderson', 'Janci Patterson'],
+      narrators: ['Suzy Jackson'],
+      seriesList: [{ name: 'The Skyward Series', sequence: '3.1' }],
+      durationSec: 24840, // 6h 54m exact match (within 90s)
+      publishedYear: 2021,
+    });
+
+    const scored = scoreAudibleCandidate(evershoreBook, audibleEvershore);
+    expect(scored.disqualified).toBe(false);
+    expect(scored.sequenceStatus).toBe('neutral');
+    expect(scored.confidencePercent).toBeGreaterThanOrEqual(85);
+    expect(scored.breakdown).toContain('Novella # differs');
+    expect(pickBestAudibleMatch(evershoreBook, [audibleEvershore])?.asin).toBe('B09G3HRMTK');
+
+    // Without exact duration match, the conflict must remain strict
+    const differentDuration = makeCandidate({
+      ...audibleEvershore,
+      durationSec: 36000,
+    });
+    const scoredDiffDuration = scoreAudibleCandidate(evershoreBook, differentDuration);
+    expect(scoredDiffDuration.sequenceStatus).toBe('conflict');
+    expect(scoredDiffDuration.confidencePercent).toBeLessThanOrEqual(50);
+    expect(pickBestAudibleMatch(evershoreBook, [differentDuration])).toBeNull();
+
+    // Two integer main-series books must still conflict even with matching author/narrator/duration
+    const integerBook: QuickMatchBookInput = {
+      title: 'Skyward',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Suzy Jackson'],
+      series: 'Skyward',
+      seriesIndex: '2',
+      durationSec: 24886,
+    };
+    const integerCandidate = makeCandidate({
+      asin: 'B0INT00003',
+      title: 'Skyward',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Suzy Jackson'],
+      seriesList: [{ name: 'The Skyward Series', sequence: '3' }],
+      durationSec: 24840,
+    });
+    const scoredInt = scoreAudibleCandidate(integerBook, integerCandidate);
+    expect(scoredInt.sequenceStatus).toBe('conflict');
+    expect(scoredInt.confidencePercent).toBeLessThanOrEqual(50);
+    expect(pickBestAudibleMatch(integerBook, [integerCandidate])).toBeNull();
+  });
+
+  it('rejects an exact ASIN match when concrete narrator and duration both conflict with a different edition', () => {
+    const warbreakerKramer: QuickMatchBookInput = {
+      title: 'Cosmere: Warbreaker (Michael Kramer)',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Michael Kramer'],
+      asin: 'B018UG5HJY',
+      durationSec: 85347, // 23h 42m
+      relativePath: 'Brandon Sanderson/Cosmere/Warbreaker/Michael Kramer',
+      trackFilenames: ['Warbreaker by Brandon Sanderson.m4b'],
+    };
+
+    const alyssaEdition = makeCandidate({
+      asin: 'B018UG5HJY',
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Alyssa Bresnahan'],
+      durationSec: 89824, // 24h 57m (75 min difference)
+    });
+
+    const scoredConflict = scoreAudibleCandidate(warbreakerKramer, alyssaEdition);
+    expect(scoredConflict.disqualified).toBe(true);
+    expect(scoredConflict.confidencePercent).toBeLessThanOrEqual(50);
+    expect(scoredConflict.breakdown).toContain('Narrator mismatch');
+    expect(pickBestAudibleMatch(warbreakerKramer, [alyssaEdition])).toBeNull();
+
+    // Full Cast / GraphicAudio studio tag with exact ASIN and matching duration must still match 100%
+    const warbreakerGA: QuickMatchBookInput = {
+      title: 'Cosmere: Warbreaker (GraphicAudio)',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Full Cast'],
+      asin: '1685081851',
+      durationSec: 64266,
+    };
+    const gaCandidate = makeCandidate({
+      asin: '1685081851',
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Christopher Graybill', 'Colleen Delany'],
+      durationSec: 64260,
+    });
+    const scoredGA = scoreAudibleCandidate(warbreakerGA, gaCandidate);
+    expect(scoredGA.disqualified).toBe(false);
+    expect(scoredGA.confidencePercent).toBe(100);
+    expect(pickBestAudibleMatch(warbreakerGA, [gaCandidate])?.asin).toBe('1685081851');
+  });
+
+  it('does not match a differently titled sequel via synthesized series+sequence when local book has no sequence', () => {
+    const warbreakerJames: QuickMatchBookInput = {
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['James Yaegashi'],
+      series: 'Warbreaker',
+      seriesIndex: null,
+      durationSec: 24 * 3600 + 51 * 60, // 24h 51m
+      relativePath:
+        'Brandon Sanderson/Cosmere/Warbreaker/James Yaegashi/Warbreaker (Unabridged).m4b',
+      trackFilenames: ['Warbreaker (Unabridged).m4b'],
+    };
+
+    const nightbloodHardcover = makeCandidate({
+      asin: '',
+      externalId: 'hc:nightblood',
+      source: 'hardcover',
+      title: 'Nightblood',
+      subtitle: null,
+      authors: ['Brandon Sanderson'],
+      narrators: [],
+      seriesList: [{ name: 'Warbreaker', sequence: '2' }],
+      durationSec: null,
+    });
+
+    const nightbloodWithSubtitle = makeCandidate({
+      asin: 'B0NIGHTBLD',
+      title: 'Nightblood',
+      subtitle: 'Warbreaker, Book 2',
+      authors: ['Brandon Sanderson'],
+      narrators: [],
+      seriesList: [{ name: 'Warbreaker', sequence: '2' }],
+      durationSec: null,
+    });
+
+    const warbreakerHardcover = makeCandidate({
+      asin: '',
+      externalId: 'hc:warbreaker',
+      source: 'hardcover',
+      title: 'Warbreaker',
+      subtitle: null,
+      authors: ['Brandon Sanderson'],
+      narrators: [],
+      seriesList: [{ name: 'Warbreaker', sequence: '1' }],
+      durationSec: 23 * 3600 + 42 * 60, // 23h 42m
+    });
+
+    const scoredNightblood = scoreAudibleCandidate(warbreakerJames, nightbloodHardcover);
+    expect(scoredNightblood.titleScore).toBe(0);
+    expect(scoredNightblood.disqualified).toBe(true);
+
+    const scoredNightbloodSub = scoreAudibleCandidate(warbreakerJames, nightbloodWithSubtitle);
+    expect(scoredNightbloodSub.titleScore).toBe(0);
+    expect(scoredNightbloodSub.disqualified).toBe(true);
+
+    const picked = pickBestAudibleMatch(warbreakerJames, [
+      nightbloodHardcover,
+      nightbloodWithSubtitle,
+      warbreakerHardcover,
+    ]);
+    expect(picked?.externalId).toBe('hc:warbreaker');
+  });
+
+  it('penalizes dramatized and split-part (1 of 2) editions when matching a standard unabridged book', () => {
+    const warbreakerJames: QuickMatchBookInput = {
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['James Yaegashi'],
+      series: 'Warbreaker',
+      seriesIndex: null,
+      durationSec: 24 * 3600 + 51 * 60,
+      relativePath:
+        'Brandon Sanderson/Cosmere/Warbreaker/James Yaegashi/Warbreaker (Unabridged).m4b',
+      trackFilenames: ['Warbreaker (Unabridged).m4b'],
+    };
+
+    const itunesGraphicAudioPart1 = makeCandidate({
+      asin: '',
+      externalId: 'itunes:1512345678',
+      source: 'itunes',
+      title: 'Warbreaker: Tenth Anniversary Edition (1 of 2) [Dramatized Adaptation]',
+      subtitle: null,
+      authors: ['Brandon Sanderson'],
+      narrators: [],
+      publisher: 'GraphicAudio',
+      seriesList: [],
+      durationSec: null,
+    });
+
+    const hardcoverWarbreaker = makeCandidate({
+      asin: '',
+      externalId: 'hc:warbreaker',
+      source: 'hardcover',
+      title: 'Warbreaker',
+      subtitle: null,
+      authors: ['Brandon Sanderson'],
+      narrators: [],
+      seriesList: [{ name: 'Warbreaker', sequence: '1' }],
+      durationSec: 23 * 3600 + 42 * 60,
+    });
+
+    const scoredDramatized = scoreAudibleCandidate(warbreakerJames, itunesGraphicAudioPart1);
+    expect(scoredDramatized.disqualified).toBe(true);
+    expect(scoredDramatized.breakdown).toContain('Dramatized mismatch');
+    expect(scoredDramatized.breakdown).toContain('Split-part mismatch');
+
+    const picked = pickBestAudibleMatch(warbreakerJames, [
+      itunesGraphicAudioPart1,
+      hardcoverWarbreaker,
+    ]);
+    expect(picked?.externalId).toBe('hc:warbreaker');
+
+    // Conversely, a local GraphicAudio part 1 of 2 should match the dramatized part 1 of 2 edition
+    const localGraphicAudioPart1: QuickMatchBookInput = {
+      title: 'Warbreaker (1 of 2) (GraphicAudio)',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Full Cast'],
+    };
+    const scoredMatchingDramatized = scoreAudibleCandidate(
+      localGraphicAudioPart1,
+      itunesGraphicAudioPart1
+    );
+    expect(scoredMatchingDramatized.disqualified).toBe(false);
+    expect(scoredMatchingDramatized.breakdown).not.toContain('Dramatized mismatch');
+    expect(scoredMatchingDramatized.breakdown).not.toContain('Split-part mismatch');
+    expect(scoredMatchingDramatized.confidencePercent).toBeGreaterThanOrEqual(70);
+  });
+
+  it('rejects exact ASIN match when local GraphicAudio edition conflicts with standard edition duration', () => {
+    const alloyGraphicAudio: QuickMatchBookInput = {
+      title: 'The Alloy of Law',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Michael Kramer'], // stale tag or cached narrator
+      asin: 'B005Z18K1G',
+      durationSec: 484 * 60, // 8h 4m GraphicAudio
+      relativePath: 'Brandon Sanderson/Mistborn/GraphicAudio/The Alloy of Law.m4b',
+    };
+
+    const standardEdition = makeCandidate({
+      asin: 'B005Z18K1G',
+      title: 'The Alloy of Law',
+      authors: ['Brandon Sanderson'],
+      narrators: ['Michael Kramer'],
+      durationSec: 648 * 60, // 10h 48m standard narration
+    });
+
+    const scored = scoreAudibleCandidate(alloyGraphicAudio, standardEdition);
+    expect(scored.disqualified).toBe(true);
+    expect(scored.breakdown).toContain('Standard edition mismatch');
+    expect(pickBestAudibleMatch(alloyGraphicAudio, [standardEdition])).toBeNull();
+  });
+
+  it('disqualifies Audible spam "Preview Kindle Edition ... 3 Books Set ... Unabridged Insights" bundles', () => {
+    const warbreakerJames: QuickMatchBookInput = {
+      title: 'Warbreaker',
+      authors: ['Brandon Sanderson'],
+      narrators: ['James Yaegashi'],
+      durationSec: 24 * 3600 + 51 * 60,
+    };
+
+    const spamBundle = makeCandidate({
+      asin: 'B0SPAM0001',
+      title:
+        'Preview Kindle Edition Brandon Sanderson Collection 3 Books Set (Arcanum Unbounded, Elantris & Warbreaker): Unabridged Insights High Quality Trending Title',
+      authors: ['Brandon Sanderson'],
+      narrators: [],
+      durationSec: null,
+    });
+
+    const scored = scoreAudibleCandidate(warbreakerJames, spamBundle);
+    expect(scored.disqualified).toBe(true);
+    expect(scored.breakdown).toContain('Omnibus mismatch');
+    expect(scored.breakdown).toContain('Summary/guide mismatch');
+    expect(pickBestAudibleMatch(warbreakerJames, [spamBundle])).toBeNull();
+  });
 });

@@ -238,13 +238,15 @@ export function getRawFallbackTitle(bookRelPath: string): string {
 
 export function inferFolderFallback(
   group: BookGroup,
-  knownAuthors?: string[]
+  knownAuthors?: string[],
+  knownNarrators?: string[]
 ): ResolvedPathFallback {
   return resolvePathFallbackMetadata({
     relativePath: group.bookRelPath,
     trackFilenames: group.files.map((f) => f.filename),
     isSingleFile: group.isSingleFile,
     knownAuthors,
+    knownNarrators,
   });
 }
 
@@ -276,8 +278,13 @@ export function inferBookMetadata(
   const knownTaggedAuthors = splitNames(firstProbe?.albumArtist ?? firstProbe?.artist).filter(
     (name) => !isPlaceholderAuthorTag(name) && !isStudioOrPublisherAuthorTag(name)
   );
+  const knownTaggedNarrators = splitNames(firstProbe?.narrator).filter(
+    (name) => !isPlaceholderAuthorTag(name)
+  );
 
-  const pathFallback = usePathFallback ? inferFolderFallback(group, knownTaggedAuthors) : null;
+  const pathFallback = usePathFallback
+    ? inferFolderFallback(group, knownTaggedAuthors, knownTaggedNarrators)
+    : null;
 
   const combined = combineProbeAndPathMetadata({
     probe: firstProbe,
@@ -333,6 +340,7 @@ interface ResolvedBookMetadata {
   finalMatchedSource: string | null;
   finalMatchedMethod: string | null;
   finalMatchedAt: string | null;
+  finalAudioTranscript: string | null;
   finalLoudnessI: number | null;
   finalLoudnessTp: number | null;
   finalLoudnessLra: number | null;
@@ -471,6 +479,12 @@ export function resolveBookMetadata(params: {
     finalExplicit: sidecar?.explicit !== undefined ? sidecar.explicit : baseExplicit,
     finalAbridged: sidecar?.abridged !== undefined ? sidecar.abridged : baseAbridged,
     ...resolvedMatch,
+    finalAudioTranscript:
+      sidecar?.audioTranscript !== undefined
+        ? sidecar.audioTranscript
+        : isNewBook
+          ? null
+          : (targetBook?.audioTranscript ?? null),
     ...resolvedLoudness,
   };
 }

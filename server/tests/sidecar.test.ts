@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readSidecarMetadata, writeSidecarMetadata } from '../src/lib/sidecar';
 import {
   createCoverImage,
   createM4bWithChaptersAndCover,
@@ -516,5 +517,62 @@ describe('Optional Sidecar metadata.json & cover.jpg/cover.png Support', () => {
       author?: string;
     };
     expect(siblingSidecar.author).toBe('Frank Herbert');
+  });
+
+  it('persists audioTranscript in metadata.json and ingests it during library scans', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const bookDir = join(ctx.audiobooksDir, 'Brandon Sanderson', 'Warbreaker');
+    await createMp3Fixture(join(bookDir, '01.mp3'), {
+      durationSec: 1.0,
+      title: 'Warbreaker',
+      album: 'Warbreaker',
+      artist: 'Brandon Sanderson',
+    });
+    const sidecarPath = join(bookDir, 'metadata.json');
+    const transcript =
+      'Whole Story Audiobooks presents Warbreaker, by Brandon Sanderson, narrated by James Yaegashi.';
+
+    const wrote = writeSidecarMetadata(sidecarPath, {
+      title: 'Warbreaker',
+      subtitle: null,
+      author: 'Brandon Sanderson',
+      narrator: 'James Yaegashi',
+      series: 'Warbreaker',
+      seriesIndex: '1',
+      publisher: 'Whole Story Audiobooks',
+      description: null,
+      publishedYear: 2009,
+      publishedDate: '2009',
+      genres: ['Fantasy'],
+      tags: [],
+      language: 'English',
+      asin: null,
+      isbn: null,
+      explicit: false,
+      abridged: false,
+      audioTranscript: transcript,
+    });
+    expect(wrote).toBe(true);
+
+    const parsed = readSidecarMetadata(sidecarPath);
+    expect(parsed?.audioTranscript).toBe(transcript);
+
+    const scanRes = await ctx.app.request('/api/admin/scan', {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    expect(scanRes.status).toBe(200);
+
+    const list = (await (await ctx.app.request('/api/books', { headers: authHeaders })).json()) as {
+      items: Array<{ id: string; title: string; audioTranscript: string | null }>;
+    };
+    const warbreaker = list.items.find((b) => b.title === 'Warbreaker');
+    expect(warbreaker?.audioTranscript).toBe(transcript);
   });
 });

@@ -119,6 +119,7 @@ export interface InboxStagedItem {
   matchedSource: string | null;
   matchedMethod: MatchMethod | null;
   matchedAt: string | null;
+  audioTranscript?: string | null;
   suggestedLibraryId: string;
   suggestedFolderId: string;
   suggestionReason: string;
@@ -167,6 +168,7 @@ export interface InboxPreviewInput {
   matchedSource?: string | null;
   matchedMethod?: MatchMethod | null;
   matchedAt?: string | null;
+  audioTranscript?: string | null;
   suggestedLibraryId?: string;
   suggestedFolderId?: string;
   suggestionReason?: string;
@@ -221,6 +223,7 @@ export interface InboxScanProgressUpdate {
   totalBooks: number;
   completedBooks: number;
   currentTitle?: string | null;
+  detail?: string | null;
   percent: number;
 }
 

@@ -1,5 +1,6 @@
 import type {
   AudibleRegion,
+  AudioIdentifyResult,
   BatchJob,
   InboxAudibleSearchResponse,
   InboxConfigResponse,
@@ -121,6 +122,16 @@ export const inboxApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items, mode }),
+    }),
+  identifyInboxAudio: (
+    payload: { trackRelativePaths: string[]; durationSec?: number | null },
+    signal?: AbortSignal
+  ) =>
+    apiRequest<AudioIdentifyResult>('/api/inbox/identify-audio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
     }),
   uploadInboxFile: (
     file: File,

@@ -700,6 +700,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       matchedSource: item.matchedSource ?? null,
       matchedMethod: item.matchedMethod ?? null,
       matchedAt: item.matchedAt ?? null,
+      audioTranscript: item.audioTranscript ?? null,
       suggestedLibraryId: suggestedLibId,
       suggestedFolderId: suggestedFoldId,
       suggestionReason: item.suggestionReason ?? 'Default library',

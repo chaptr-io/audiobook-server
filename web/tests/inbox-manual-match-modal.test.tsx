@@ -157,4 +157,95 @@ describe('InboxManualMatchModal', () => {
     fireEvent.click(getByRole('button', { name: 'Apply' }));
     expect(applied?.asin).toBe('B002V0QCYU');
   });
+
+  it('renders external provider links inside the source badge without duplicating provider names', () => {
+    const hardcoverCand: AudibleBookMatch = {
+      ...CANDIDATE,
+      asin: '',
+      externalId: 'hc:42',
+      source: 'hardcover',
+      sourceUrl: 'https://hardcover.app/books/nightblood',
+      title: 'Nightblood',
+    };
+    const appleCand: AudibleBookMatch = {
+      ...CANDIDATE,
+      asin: '',
+      externalId: 'itunes:99',
+      source: 'itunes',
+      sourceUrl: 'https://books.apple.com/us/audiobook/warbreaker/id99',
+      title: 'Warbreaker',
+    };
+    const fallbackCand: AudibleBookMatch = {
+      ...CANDIDATE,
+      asin: 'B08KRL2DQT',
+      externalId: 'hc:99',
+      source: 'hardcover',
+      sourceUrl: undefined,
+      title: 'Warbreaker (Fallback)',
+    };
+
+    const { getAllByText, getByRole } = render(
+      <InboxManualMatchModal
+        matchingItem={STAGED_ITEM}
+        matchProvider="auto"
+        matchQueryTitle="Nightblood"
+        matchQueryAuthor="Brandon Sanderson"
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[hardcoverCand, appleCand, CANDIDATE, fallbackCand]}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={() => {}}
+        onClose={() => {}}
+      />
+    );
+
+    const hcLink = getByRole('link', { name: 'Hardcover' });
+    expect(hcLink.getAttribute('href')).toBe('https://hardcover.app/books/nightblood');
+    // Only two "Hardcover" labels across both Hardcover candidates (no duplicate badge + button)
+    expect(getAllByText('Hardcover')).toHaveLength(2);
+
+    const appleLink = getByRole('link', { name: 'Apple Books' });
+    expect(appleLink.getAttribute('href')).toBe(
+      'https://books.apple.com/us/audiobook/warbreaker/id99'
+    );
+
+    const audibleLink = getByRole('link', { name: 'Audible (US)' });
+    expect(audibleLink.getAttribute('href')).toBe('https://www.audible.com/pd/B002V0QCYU');
+
+    const fallbackAudibleLink = getByRole('link', { name: 'Audible' });
+    expect(fallbackAudibleLink.getAttribute('href')).toBe('https://www.audible.com/pd/B08KRL2DQT');
+  });
+
+  it('places the search form, audio identify panel, and results inside a single scroll container', () => {
+    const { getByLabelText, getByText } = render(
+      <InboxManualMatchModal
+        matchingItem={STAGED_ITEM}
+        matchProvider="auto"
+        matchQueryTitle="The Final Empire"
+        matchQueryAuthor="Brandon Sanderson"
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[CANDIDATE]}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={() => {}}
+        onClose={() => {}}
+      />
+    );
+
+    const form = getByLabelText('Search title').closest('form');
+    const scrollContainer = form?.parentElement;
+    expect(scrollContainer?.className).toContain('overflow-y-auto');
+    expect(scrollContainer?.contains(getByText('Identify from Audio'))).toBe(true);
+    expect(scrollContainer?.contains(getByText('Mistborn: The Final Empire'))).toBe(true);
+  });
 });

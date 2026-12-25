@@ -16,11 +16,11 @@
     "db:migrate": "bun src/db/migrate.ts"
   },
   "dependencies": {
-    "@hono/zod-openapi": "^1.6.5",
+    "@hono/zod-openapi": "^1.7.0",
     "@scalar/hono-api-reference": "^0.12.34",
     "drizzle-orm": "^0.45.4",
-    "hono": "^5.0.4",
-    "music-metadata": "^13.6.3",
+    "hono": "^5.0.5",
+    "music-metadata": "^13.7.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

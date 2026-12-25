@@ -6,7 +6,7 @@ import { books, type Progress, progress } from '../../db/schema';
 import { parseStringListJson } from '../../lib/metadata-utils';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import { resolveSidecarMetadataPath, writeSidecarMetadata } from '../../lib/sidecar';
-import { getBookRootDir } from '../../services/libraries';
+import { loadLibraryFolderRootMap, resolveBookRootDirFromMap } from '../../services/libraries';
 import { loadBookRelationsMap } from '../../services/relations';
 import type { AppDependencies } from '../../types';
 
@@ -64,10 +64,11 @@ export function syncBookSidecars(
     affectedBooks.map((b) => b.id)
   );
 
+  const folderRootMap = loadLibraryFolderRootMap(deps.db);
   let written = 0;
   for (const book of affectedBooks) {
     if (book.missingAt !== null) continue;
-    const rootDir = getBookRootDir(deps.db, deps.config, book);
+    const rootDir = resolveBookRootDirFromMap(folderRootMap, deps.config, book);
     const sidecarPath = resolveSidecarMetadataPath(rootDir, book.relativePath);
     if (!sidecarPath || !existsSync(dirname(sidecarPath))) continue;
 
@@ -97,6 +98,7 @@ export function syncBookSidecars(
       matchedSource: book.matchedSource,
       matchedMethod: book.matchedMethod,
       matchedAt: book.matchedAt,
+      audioTranscript: book.audioTranscript,
     });
     if (ok) written++;
   }

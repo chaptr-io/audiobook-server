@@ -105,7 +105,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
 import kotlin.math.ceil
 
 class MainActivity : ComponentActivity() {
@@ -555,12 +554,12 @@ class MainActivity : ComponentActivity() {
                                         )
                                     },
                                     onExpand = { expandOnlinePlayer() },
-                                    onTogglePlay = { jsBridge.togglePlay() },
-                                    onSkip = { delta -> jsBridge.skip(delta) },
+                                    onTogglePlay = { jsBridge.togglePlayNative() },
+                                    onSkip = { delta -> jsBridge.skipNative(delta) },
                                     onClose = {
                                         nativeChromeState.playerExpanded = false
                                         sheetMotion.requestSnapTo(false)
-                                        jsBridge.closePlayer()
+                                        jsBridge.closePlayerNative()
                                         syncOnlineOverlayVisibility()
                                     },
                                 )
@@ -724,7 +723,7 @@ class MainActivity : ComponentActivity() {
                             onClosePlayer = {
                                 nativeChromeState.playerExpanded = false
                                 nativeChromeState.playerSheetMotion.requestSnapTo(false)
-                                jsBridge.closePlayer()
+                                jsBridge.closePlayerNative()
                                 syncOnlineOverlayVisibility()
                             },
                             controls = controls,
@@ -1100,35 +1099,35 @@ class MainActivity : ComponentActivity() {
         app.serverConfigStore.readPlayerPreferencesDto()
 
     internal fun buildBasePlayerControlsCallbacks(): PlayerControlsCallbacks = PlayerControlsCallbacks(
-        onTogglePlay = { jsBridge.togglePlay() },
-        onSkip = { delta -> jsBridge.skip(delta) },
-        onSeekOverall = { sec -> jsBridge.seekOverall(sec) },
-        onPrevChapter = { jsBridge.prevChapter() },
-        onNextChapter = { jsBridge.nextChapter() },
-        onPrevTrack = { jsBridge.prevTrack() },
-        onNextTrack = { jsBridge.nextTrack() },
-        onSelectChapter = { chId -> jsBridge.selectChapter(chId, true) },
-        onSelectTrack = { idx -> jsBridge.selectTrack(idx, 0.0, true) },
-        onSetPlaybackRate = { rate -> jsBridge.setPlaybackRate(rate) },
-        onSetVolumeBoostDb = { db -> jsBridge.setVolumeBoost(db) },
+        onTogglePlay = { jsBridge.togglePlayNative() },
+        onSkip = { delta -> jsBridge.skipNative(delta) },
+        onSeekOverall = { sec -> jsBridge.seekOverallNative(sec) },
+        onPrevChapter = { jsBridge.prevChapterNative() },
+        onNextChapter = { jsBridge.nextChapterNative() },
+        onPrevTrack = { jsBridge.prevTrackNative() },
+        onNextTrack = { jsBridge.nextTrackNative() },
+        onSelectChapter = { chId -> jsBridge.selectChapterNative(chId, true) },
+        onSelectTrack = { idx -> jsBridge.selectTrackNative(idx, 0.0, true) },
+        onSetPlaybackRate = { rate -> jsBridge.setPlaybackRateNative(rate) },
+        onSetVolumeBoostDb = { db -> jsBridge.setVolumeBoostNative(db) },
         onSetAudioLeveling = { autoNorm ->
-            jsBridge.setAudioLeveling(
+            jsBridge.setAudioLevelingNative(
                 autoNormalizeEnabled = autoNorm,
                 bookLoudnessLufs = playerSnapshot.bookLoudnessLufs ?: Double.NaN,
                 bookTruePeakDb = Double.NaN,
             )
         },
-        onSetDrcEnabled = { enabled -> jsBridge.setDrcEnabled(enabled) },
-        onSetAudioEq = { preset, bandsJson -> jsBridge.setAudioEq(preset, bandsJson) },
-        onSetSleepMinutes = { mins -> jsBridge.setSleepMinutes(mins) },
-        onSetSleepSeconds = { secs -> jsBridge.setSleepSeconds(secs) },
-        onSetSleepEndOfChapter = { jsBridge.setSleepEndOfChapter() },
+        onSetDrcEnabled = { enabled -> jsBridge.setDrcEnabledNative(enabled) },
+        onSetAudioEq = { preset, bandsJson -> jsBridge.setAudioEqNative(preset, bandsJson) },
+        onSetSleepMinutes = { mins -> jsBridge.setSleepMinutesNative(mins) },
+        onSetSleepSeconds = { secs -> jsBridge.setSleepSecondsNative(secs) },
+        onSetSleepEndOfChapter = { jsBridge.setSleepEndOfChapterNative() },
         onUpdatePreferences = { prefs -> updateOfflinePlayerPreferences(prefs) },
         onPlayTonePreview = { event, preset, loudness, duckPercent ->
-            jsBridge.playTonePreviewWithDucking(event, preset, loudness, duckPercent)
+            jsBridge.playTonePreviewWithDuckingNative(event, preset, loudness, duckPercent)
         },
-        onReturnFromBookmark = { jsBridge.returnFromBookmark() },
-        onStayAtBookmarkPosition = { jsBridge.stayAtBookmarkPosition() },
+        onReturnFromBookmark = { jsBridge.returnFromBookmarkNative() },
+        onStayAtBookmarkPosition = { jsBridge.stayAtBookmarkPositionNative() },
         onJumpToHistoryEntry = { entry -> jumpToNativeHistoryEntry(entry) },
         onDismissPlaybackError = { AudiobookMediaService.dismissPlaybackError() },
     )
@@ -1274,7 +1273,7 @@ class MainActivity : ComponentActivity() {
                             playbackHistory = nativeChromeState.playbackHistory,
                             onClosePlayer = {
                                 offlinePlayerExpanded = false
-                                jsBridge.closePlayer()
+                                jsBridge.closePlayerNative()
                                 syncUiState()
                             },
                             onDeleteDownload = { bookId -> app.downloadManager.deleteDownload(bookId) },
@@ -2077,24 +2076,6 @@ class MainActivity : ComponentActivity() {
     internal fun handleApkDownloadComplete(downloadId: Long, tracked: TrackedApkDownload) {
         apkUpdateController.handleApkDownloadComplete(downloadId, tracked.localFile, tracked.filename)
     }
-
-    internal fun consumePendingApkTarget(): Pair<File?, Uri?> =
-        apkUpdateController.consumePendingApkTarget()
-
-    internal fun clearPendingApkInstall() {
-        apkUpdateController.clearPendingApkInstall()
-    }
-
-    internal fun requestApkInstall(apkFile: File?, fallbackUri: Uri?) {
-        apkUpdateController.requestApkInstall(apkFile, fallbackUri)
-    }
-
-    internal fun launchApkInstaller(apkFile: File?, fallbackUri: Uri?) {
-        apkUpdateController.launchApkInstaller(apkFile, fallbackUri)
-    }
-
-    internal fun launchExternalIntent(uri: Uri): Boolean =
-        ExternalContentHelper.launchExternalIntent(this, uri, ::clearResumeSnapshot)
 
     internal fun openExternalUrl(uri: Uri): Boolean =
         ExternalContentHelper.openExternalUrl(

@@ -3,6 +3,7 @@ import {
   isPlaceholderAuthorTag,
   isPlaceholderTitleTag,
   isStudioOrPublisherAuthorTag,
+  knownAuthorsMatchDir,
   normalizeForMatch,
   normalizeSequenceValue,
 } from './normalize';
@@ -183,6 +184,14 @@ export function combineProbeAndPathMetadata(
   const publisher = probe?.publisher ?? demotedStudios[0] ?? null;
 
   // 4. Series & Sequence: embedded series tags -> clean path series+index -> structured album/title tag -> path series
+  // Guard against narrator subfolders (e.g. "Author/Series/Suzy Jackson/02.3 Book") leaking into
+  // pathFallback.series when a caller did not pass knownNarrators into resolvePathFallbackMetadata.
+  const effectivePathSeries =
+    pathFallback?.series &&
+    (narrators.length === 0 || !knownAuthorsMatchDir(narrators, pathFallback.series))
+      ? pathFallback.series
+      : null;
+
   const taggedSeriesList: CombinedSeriesEntry[] =
     probe?.seriesList && probe.seriesList.length > 0
       ? probe.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
@@ -197,10 +206,10 @@ export function combineProbeAndPathMetadata(
   let seriesList: CombinedSeriesEntry[];
   if (taggedSeriesList.length > 0) {
     seriesList = taggedSeriesList;
-  } else if (pathFallback?.series && pathFallback.seriesIndex) {
+  } else if (effectivePathSeries && pathFallback?.seriesIndex) {
     seriesList = [
       {
-        name: pathFallback.series,
+        name: effectivePathSeries,
         sequence: taggedSeriesIndex ?? pathFallback.seriesIndex,
       },
     ];
@@ -217,11 +226,11 @@ export function combineProbeAndPathMetadata(
             taggedSeriesIndex ?? tagDerivedSeries.sequence ?? pathFallback?.seriesIndex ?? null,
         },
       ];
-    } else if (pathFallback?.series) {
+    } else if (effectivePathSeries) {
       seriesList = [
         {
-          name: pathFallback.series,
-          sequence: taggedSeriesIndex ?? pathFallback.seriesIndex,
+          name: effectivePathSeries,
+          sequence: taggedSeriesIndex ?? pathFallback?.seriesIndex ?? null,
         },
       ];
     } else {

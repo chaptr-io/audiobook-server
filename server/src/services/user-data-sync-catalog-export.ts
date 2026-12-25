@@ -37,7 +37,7 @@ import type {
   UserDataSyncCategory,
 } from './user-data-sync-schemas';
 
-const SAFE_SYNC_APP_SETTING_KEYS = [
+export const SAFE_SYNC_APP_SETTING_KEYS = [
   'allow_registration',
   'disable_local_login',
   'book_history_enabled',
@@ -45,7 +45,7 @@ const SAFE_SYNC_APP_SETTING_KEYS = [
   'auto_match_settings',
 ] as const;
 
-const INBOX_CONFIG_KEY = 'inbox_config';
+export const INBOX_CONFIG_KEY = 'inbox_config';
 
 function parseStringArrayJson(raw: string | null | undefined): string[] {
   if (!raw) return [];
@@ -58,7 +58,7 @@ function parseStringArrayJson(raw: string | null | undefined): string[] {
   }
 }
 
-function selectPrimaryTracksForBook(
+export function selectPrimaryTracksForBook(
   allBookTracks: Array<{
     id: string;
     versionId: string | null;
@@ -78,7 +78,7 @@ function selectPrimaryTracksForBook(
   return active.sort((a, b) => a.trackIndex - b.trackIndex);
 }
 
-function toGlobalBookChapters(
+export function toGlobalBookChapters(
   bookTracks: ReadonlyArray<{ id: string; durationSec: number }>,
   bookChapters: ReadonlyArray<{
     trackId: string;
@@ -433,6 +433,7 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         matchedSource: b.matchedSource ?? null,
         matchedMethod: b.matchedMethod ?? null,
         matchedAt: b.matchedAt ?? null,
+        audioTranscript: b.audioTranscript ?? null,
         metadataUpdatedAt: b.metadataUpdatedAt ?? null,
         updatedAt: b.updatedAt,
       });

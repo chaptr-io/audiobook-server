@@ -10,15 +10,11 @@ import {
   series,
 } from '../../db/schema';
 import { canAccessBook, canAccessLibrary } from '../../lib/permissions';
+import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDependencies } from '../../types';
 import type { AbsEnv } from './auth';
 import { mapAbsLibraryItem, toUnixMs } from './mappers';
-import {
-  chunkIds,
-  filterAccessibleBooks,
-  loadBookCounts,
-  loadBookRelations,
-} from './routes-shared';
+import { filterAccessibleBooks, loadBookCounts, loadBookRelations } from './routes-shared';
 
 function toLastFirst(name: string): string {
   const trimmed = name.trim();
@@ -268,18 +264,15 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
       .all();
 
     const colIds = userCols.map((col) => col.id);
-    const colBookRows: Array<{ collectionId: string; book: typeof books.$inferSelect }> = [];
-    for (const chunk of chunkIds(colIds)) {
-      colBookRows.push(
-        ...deps.db
-          .select({ collectionId: collectionBooks.collectionId, book: books })
-          .from(collectionBooks)
-          .innerJoin(books, eq(collectionBooks.bookId, books.id))
-          .where(and(inArray(collectionBooks.collectionId, chunk), isNull(books.trashedAt)))
-          .all()
-          .filter((r) => r.book.libraryId === libId && canAccessBook(auth, r.book))
-      );
-    }
+    const colBookRows = queryInChunks(colIds, (chunk) =>
+      deps.db
+        .select({ collectionId: collectionBooks.collectionId, book: books })
+        .from(collectionBooks)
+        .innerJoin(books, eq(collectionBooks.bookId, books.id))
+        .where(and(inArray(collectionBooks.collectionId, chunk), isNull(books.trashedAt)))
+        .all()
+        .filter((r) => r.book.libraryId === libId && canAccessBook(auth, r.book))
+    );
 
     const allBookIds = Array.from(new Set(colBookRows.map((r) => r.book.id)));
     const rels = loadBookRelations(deps, allBookIds);

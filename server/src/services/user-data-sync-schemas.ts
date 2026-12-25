@@ -386,6 +386,7 @@ export const PortableBookMetadataSchema = z.object({
   matchedSource: z.string().nullable().optional().default(null),
   matchedMethod: z.string().nullable().optional().default(null),
   matchedAt: z.string().nullable().optional().default(null),
+  audioTranscript: z.string().nullable().optional().default(null),
   metadataUpdatedAt: z.string().nullable().optional(),
   updatedAt: z.string().min(1),
 });

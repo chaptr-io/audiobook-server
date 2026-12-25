@@ -17,26 +17,34 @@ import {
 } from '../../lib/path-safety';
 import type { AppDependencies } from '../../types';
 import { purgeBookVersion } from '../book-versions';
-import { getBookRootDir } from '../libraries';
+import { loadLibraryFolderRootMap, resolveBookRootDirFromMap } from '../libraries';
 import { archiveBooksUserData } from '../progress-archive';
 import { cleanupOrphanedEntities } from '../relations';
 import { cleanupEmptyParentDirs, normalizeRecycleBinFilter } from './helpers';
 import { RECYCLE_BIN_DIR_NAME, type RecycleBinFilter, type RecyclePurgeResult } from './types';
 
+export interface PurgeRecycledBooksOptions {
+  skipEmitEvent?: boolean;
+  skipOrphanCleanup?: boolean;
+  folderRootMap?: ReadonlyMap<string, string>;
+}
+
 function purgeBookRowsAndFiles(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
-  targetBooks: Book[]
+  targetBooks: Book[],
+  options?: PurgeRecycledBooksOptions
 ): RecyclePurgeResult {
   if (targetBooks.length === 0) {
     return { deletedCount: 0, filesDeletedCount: 0, deletedBookIds: [], warnings: [] };
   }
 
+  const folderRootMap = options?.folderRootMap ?? loadLibraryFolderRootMap(deps.db);
   const warnings: string[] = [];
   let filesDeletedCount = 0;
   const failedBookIds = new Set<string>();
 
   for (const book of targetBooks) {
-    const rootDir = resolve(getBookRootDir(deps.db, deps.config, book));
+    const rootDir = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, book));
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
     if (isStrictlyInsideRoot(rootDir, binBookAbsDir) && existsSync(binBookAbsDir)) {
       try {
@@ -68,7 +76,7 @@ function purgeBookRowsAndFiles(
     if (!v.trashedRecycleDir) continue;
     const parentBook = bookById.get(v.bookId);
     if (!parentBook) continue;
-    const rootDir = resolve(getBookRootDir(deps.db, deps.config, parentBook));
+    const rootDir = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, parentBook));
     const recycleRootDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME);
     const versionBinAbsDir = resolvePathInsideRoot(rootDir, v.trashedRecycleDir);
     if (
@@ -91,7 +99,9 @@ function purgeBookRowsAndFiles(
   const tx = deps.sqlite.transaction(() => {
     archiveBooksUserData(deps.db, targetIds);
     deps.db.delete(books).where(inArray(books.id, targetIds)).run();
-    cleanupOrphanedEntities(deps.db);
+    if (!options?.skipOrphanCleanup) {
+      cleanupOrphanedEntities(deps.db);
+    }
   });
   tx();
 
@@ -107,7 +117,9 @@ function purgeBookRowsAndFiles(
     invalidateCoverThumbnail(deps.config.coversDir, b.id);
   }
 
-  deps.events.emitLibraryUpdated('prune');
+  if (!options?.skipEmitEvent) {
+    deps.events.emitLibraryUpdated('prune');
+  }
 
   return {
     deletedCount: targetIds.length,
@@ -212,7 +224,8 @@ function mergePurgeResults(...results: RecyclePurgeResult[]): RecyclePurgeResult
 
 export function permanentlyDeleteRecycledBooks(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
-  bookIds: string[]
+  bookIds: string[],
+  options?: PurgeRecycledBooksOptions
 ): RecyclePurgeResult {
   const uniqueIds = Array.from(new Set(bookIds));
   if (uniqueIds.length === 0) {
@@ -239,12 +252,12 @@ export function permanentlyDeleteRecycledBooks(
     .all()
     .filter((v) => !targetBookIdSet.has(v.bookId));
 
-  const bookRes = purgeBookRowsAndFiles(deps, targetBooks);
+  const bookRes = purgeBookRowsAndFiles(deps, targetBooks, options);
   const inboxRes = purgeInboxRowsAndFiles(deps, targetInboxItems);
   const versionRes = purgeVersionIds(
     deps,
     targetVersionRows.map((v) => v.id),
-    { emitEvent: bookRes.deletedCount === 0 }
+    { emitEvent: !options?.skipEmitEvent && bookRes.deletedCount === 0 }
   );
   return mergePurgeResults(bookRes, inboxRes, versionRes);
 }

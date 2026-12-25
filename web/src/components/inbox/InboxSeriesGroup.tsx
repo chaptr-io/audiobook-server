@@ -27,6 +27,7 @@ import { InboxTriStateCheckbox } from './InboxViewPrimitives';
 
 interface InboxSeriesGroupProps {
   seriesName: string;
+  matchPrimaryNarrator?: boolean;
   items: InboxStagedItem[];
   allItems: InboxStagedItem[];
   libraries: LibrarySummary[];
@@ -41,6 +42,7 @@ interface InboxSeriesGroupProps {
 
 export function InboxSeriesGroup({
   seriesName,
+  matchPrimaryNarrator = false,
   items,
   allItems,
   libraries,
@@ -69,8 +71,8 @@ export function InboxSeriesGroup({
   const seriesItemIds = useMemo(() => {
     const firstId = items[0]?.id;
     if (!firstId) return [];
-    return findSameSeriesItemIds(allItems, firstId);
-  }, [allItems, items]);
+    return findSameSeriesItemIds(allItems, firstId, { matchPrimaryNarrator });
+  }, [allItems, items, matchPrimaryNarrator]);
 
   const seriesItemsAll = useMemo(() => {
     const idSet = new Set(seriesItemIds);

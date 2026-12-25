@@ -6,10 +6,12 @@ import { appSettings, libraryFolders } from '../../db/schema';
 import {
   type AutoMatchSettings,
   DEFAULT_AUTO_MATCH_SETTINGS,
+  getAudioIdentifyResolvedConfig,
   getAutoMatchSettings,
   getGoogleBooksApiKey,
   getInboxConfig,
 } from '../../lib/app-settings';
+import { identifyAudiobookFromAudio } from '../../lib/audio-identify';
 import {
   type AudibleBookMatch,
   type AudibleRateLimitGate,
@@ -295,11 +297,15 @@ export function buildInitialGroupMetadata(
   const knownTaggedAuthors = splitNames(firstProbe?.albumArtist ?? firstProbe?.artist).filter(
     (name) => !isPlaceholderAuthorTag(name) && !isStudioOrPublisherAuthorTag(name)
   );
+  const knownTaggedNarrators = splitNames(firstProbe?.narrator).filter(
+    (name) => !isPlaceholderAuthorTag(name)
+  );
   const pathFallback = resolvePathFallbackMetadata({
     relativePath: group.bookRelPath,
     trackFilenames: group.files.map((f) => f.filename),
     isSingleFile: group.isSingleFile,
     knownAuthors: knownTaggedAuthors,
+    knownNarrators: knownTaggedNarrators,
   });
 
   const combined = combineProbeAndPathMetadata({
@@ -339,6 +345,7 @@ export function buildInitialGroupMetadata(
     matchedSource: sidecar?.matchedSource ?? null,
     matchedMethod: sidecar?.matchedMethod ?? null,
     matchedAt: sidecar?.matchedAt ?? null,
+    audioTranscript: sidecar?.audioTranscript ?? null,
   };
 }
 
@@ -365,6 +372,7 @@ export async function runAutoQuickMatchForStagedBook(params: {
   audibleRateLimitGate?: AudibleRateLimitGate;
   maxAudibleRateLimitRetries?: number;
   onAudibleRateLimitWait?: (info: AudibleRateLimitWaitInfo) => void;
+  onStatus?: (detail: string) => void;
 }): Promise<{
   match: AudibleBookMatch | null;
   confidence: number | null;
@@ -635,6 +643,8 @@ export async function scanInbox(
   const googleBooksApiKey = getGoogleBooksApiKey(db, config).apiKey ?? undefined;
   const hardcoverToken = options.hardcoverToken;
   const autoMatchSettings = getAutoMatchSettings(db);
+  const audioIdentifyConfig = getAudioIdentifyResolvedConfig(db, config);
+  const audioIdentifyLimiter = createConcurrencyLimiter(2);
 
   const persistedCache = !force || skipMatched ? loadPersistedInboxScanCache(db) : null;
   const sameInboxCache = persistedCache !== null && persistedCache.inboxPath === inboxPath;
@@ -768,7 +778,17 @@ export async function scanInbox(
 
   let probedCount = 0;
   let matchedCount = 0;
-  const activeAudibleTitles: string[] = [];
+  const activeQuickMatchByTitle = new Map<string, string>();
+  const getPrimaryActiveQuickMatch = (): { title: string | null; detail: string | null } => {
+    const firstEntry = activeQuickMatchByTitle.entries().next().value as
+      | [string, string]
+      | undefined;
+    if (!firstEntry) return { title: null, detail: null };
+    const [activeTitle, statusDetail] = firstEntry;
+    const activeCount = activeQuickMatchByTitle.size;
+    const detail = activeCount > 1 ? `${statusDetail} (${activeCount} active)` : statusDetail;
+    return { title: activeTitle, detail };
+  };
 
   const rawScannedInputs: Array<InboxPreviewInput | null> = await Promise.all(
     groupsToScan.map(async ({ group, relPath }) => {
@@ -820,11 +840,13 @@ export async function scanInbox(
       if (autoQuickMatch) {
         if (matchedCount === 0) {
           if (probedCount === workTotal) {
+            const active = getPrimaryActiveQuickMatch();
             onProgress?.({
               stage: `Quick Matching${skippedSuffix}`,
               totalBooks: workTotal,
               completedBooks: 0,
-              currentTitle: activeAudibleTitles[0] ?? localMeta.title,
+              currentTitle: active.title ?? localMeta.title,
+              detail: active.detail,
               percent: 55,
             });
           } else {
@@ -833,6 +855,7 @@ export async function scanInbox(
               totalBooks: workTotal,
               completedBooks: probedCount,
               currentTitle: localMeta.title,
+              detail: null,
               percent: Math.min(54, 10 + Math.round((probedCount / workTotal) * 44)),
             });
           }
@@ -891,6 +914,7 @@ export async function scanInbox(
       let matchedSource: string | null = localMeta.matchedSource;
       let matchedMethod: MatchMethod | null = localMeta.matchedMethod;
       let matchedAt: string | null = localMeta.matchedAt;
+      let audioTranscript: string | null = localMeta.audioTranscript;
 
       const itemId = generateId();
       const tracks = probedFiles.map(({ file, probe }) => ({
@@ -953,6 +977,7 @@ export async function scanInbox(
           matchedSource,
           matchedMethod,
           matchedAt,
+          audioTranscript,
           suggestedLibraryId: suggestion.libraryId,
           suggestedFolderId: suggestion.folderId,
           suggestionReason: suggestion.reason,
@@ -971,11 +996,13 @@ export async function scanInbox(
 
       if (autoQuickMatch && skipSidecarMatchedQuickMatch) {
         matchedCount += 1;
+        const active = getPrimaryActiveQuickMatch();
         onProgress?.({
           stage: `Quick Matching${skippedSuffix}`,
           totalBooks: workTotal,
           completedBooks: matchedCount,
-          currentTitle: activeAudibleTitles[0] ?? title,
+          currentTitle: active.title ?? title,
+          detail: active.detail,
           percent: 55 + Math.round((matchedCount / workTotal) * 35),
         });
       } else if (autoQuickMatch) {
@@ -1001,16 +1028,24 @@ export async function scanInbox(
         };
 
         const quickRes = await audibleLimiter.run(async () => {
-          activeAudibleTitles.push(localMeta.title);
-          if (probedCount === workTotal && activeAudibleTitles.length === 1) {
+          const emitQuickMatchProgress = (stageOverride?: string) => {
+            if (probedCount < workTotal && matchedCount === 0 && !stageOverride) return;
+            const active = getPrimaryActiveQuickMatch();
             onProgress?.({
-              stage: `Quick Matching${skippedSuffix}`,
+              stage: stageOverride ?? `Quick Matching${skippedSuffix}`,
               totalBooks: workTotal,
               completedBooks: matchedCount,
-              currentTitle: localMeta.title,
+              currentTitle: active.title ?? localMeta.title,
+              detail: active.detail,
               percent: 55 + Math.round((matchedCount / workTotal) * 35),
             });
-          }
+          };
+
+          activeQuickMatchByTitle.set(
+            localMeta.title,
+            `Searching Audible (${region.toUpperCase()})`
+          );
+          emitQuickMatchProgress();
 
           let res: Awaited<ReturnType<typeof runAutoQuickMatchForStagedBook>> | null = null;
           try {
@@ -1024,15 +1059,17 @@ export async function scanInbox(
               hardcoverToken,
               autoMatchSettings,
               audibleRateLimitGate,
+              onStatus: (statusDetail) => {
+                activeQuickMatchByTitle.set(localMeta.title, statusDetail);
+                emitQuickMatchProgress();
+              },
               onAudibleRateLimitWait: ({ waitMs }) => {
                 const waitSec = Math.max(1, Math.ceil(waitMs / 1000));
-                onProgress?.({
-                  stage: `Rate limited by Audible — waiting ${waitSec}s…`,
-                  totalBooks: workTotal,
-                  completedBooks: matchedCount,
-                  currentTitle: activeAudibleTitles[0] ?? localMeta.title,
-                  percent: 55 + Math.round((matchedCount / workTotal) * 35),
-                });
+                activeQuickMatchByTitle.set(
+                  localMeta.title,
+                  `Rate limited by Audible — waiting ${waitSec}s…`
+                );
+                emitQuickMatchProgress(`Rate limited by Audible — waiting ${waitSec}s…`);
               },
             });
           } catch (err) {
@@ -1041,19 +1078,18 @@ export async function scanInbox(
             }
             // Non-fatal: fall back to local tags/path metadata when Quick Match lookup fails
           } finally {
-            const idx = activeAudibleTitles.indexOf(localMeta.title);
-            if (idx !== -1) {
-              activeAudibleTitles.splice(idx, 1);
-            }
+            activeQuickMatchByTitle.delete(localMeta.title);
           }
 
           matchedCount += 1;
           const resolvedTitle = res?.match?.title || title;
+          const active = getPrimaryActiveQuickMatch();
           onProgress?.({
             stage: `Quick Matching${skippedSuffix}`,
             totalBooks: workTotal,
             completedBooks: matchedCount,
-            currentTitle: activeAudibleTitles[0] ?? resolvedTitle,
+            currentTitle: active.title ?? resolvedTitle,
+            detail: active.detail,
             percent: 55 + Math.round((matchedCount / workTotal) * 35),
           });
           return res;
@@ -1100,6 +1136,146 @@ export async function scanInbox(
                 : 'low_confidence';
           }
         }
+
+        // Optional opt-in Audio Intro/Outro Identification fallback when enabled and the
+        // book is unmatched, low-confidence, or still missing a narrator.
+        const needsAudioFallback =
+          audioIdentifyConfig.enabled &&
+          audioIdentifyConfig.configured &&
+          audioIdentifyConfig.autoFallbackInInbox &&
+          (matchStatus === 'unmatched' ||
+            matchStatus === 'low_confidence' ||
+            narrators.length === 0);
+
+        if (needsAudioFallback && probedFiles.length > 0 && !options.signal?.aborted) {
+          try {
+            const firstPath = probedFiles[0]!.file.absPath;
+            const lastPath = probedFiles[probedFiles.length - 1]!.file.absPath;
+            const identified = await audioIdentifyLimiter.run(async () => {
+              activeQuickMatchByTitle.set(localMeta.title, 'Transcribing audio intro…');
+              const active = getPrimaryActiveQuickMatch();
+              onProgress?.({
+                stage: `Quick Matching${skippedSuffix}`,
+                totalBooks: workTotal,
+                completedBooks: matchedCount,
+                currentTitle: active.title ?? localMeta.title,
+                detail: active.detail,
+                percent: 55 + Math.round((matchedCount / workTotal) * 35),
+              });
+              try {
+                return await identifyAudiobookFromAudio({
+                  trackPaths: [firstPath, lastPath],
+                  totalDurationSec: totalDurationSec > 0 ? totalDurationSec : null,
+                  settings: audioIdentifyConfig,
+                  fetchFn,
+                  signal: options.signal,
+                });
+              } finally {
+                activeQuickMatchByTitle.delete(localMeta.title);
+              }
+            }, options.signal);
+
+            if (identified.transcript.trim().length > 0) {
+              audioTranscript = identified.transcript.trim();
+            }
+            if (identified.narrators.length > 0 && narrators.length === 0) {
+              narrators = identified.narrators;
+            }
+            if (identified.publisher && !publisher) publisher = identified.publisher;
+            if (identified.publishedYear && !publishedYear)
+              publishedYear = identified.publishedYear;
+            if (identified.abridged !== null) abridged = identified.abridged;
+
+            const enrichedTitle = identified.title ?? localMeta.title;
+            const enrichedAuthors =
+              identified.authors.length > 0 ? identified.authors : localMeta.authors;
+            const enrichedNarrators =
+              identified.narrators.length > 0 ? identified.narrators : narrators;
+
+            if (matchStatus !== 'matched' && (identified.title || identified.authors.length > 0)) {
+              const retryRes = await runAutoQuickMatchForStagedBook({
+                input: {
+                  ...quickInput,
+                  title:
+                    identified.dramatized && !/dramatized|graphic\s*audio/i.test(enrichedTitle)
+                      ? `${enrichedTitle} (GraphicAudio)`
+                      : enrichedTitle,
+                  subtitle: identified.subtitle ?? quickInput.subtitle,
+                  author: enrichedAuthors.join(', ') || quickInput.author,
+                  authors: enrichedAuthors,
+                  narrator: enrichedNarrators.join(', ') || quickInput.narrator,
+                  narrators: enrichedNarrators,
+                  series: identified.series ?? quickInput.series,
+                  seriesIndex: identified.seriesIndex ?? quickInput.seriesIndex,
+                },
+                region,
+                fetchFn,
+                signal: options.signal,
+                isbn: localMeta.isbn,
+                googleBooksApiKey,
+                hardcoverToken,
+                autoMatchSettings,
+                audibleRateLimitGate,
+              });
+
+              if (retryRes.match && (retryRes.confidence ?? 0) >= (matchConfidence ?? 0)) {
+                const m = retryRes.match;
+                matchConfidence = retryRes.confidence;
+                matchBreakdown = retryRes.breakdown
+                  ? `${retryRes.breakdown} · Audio intro`
+                  : 'Audio intro';
+                title = m.title || enrichedTitle;
+                subtitle = m.subtitle ?? subtitle;
+                if (m.authors.length > 0) {
+                  const normalizedMatchAuthors = normalizeAuthorNames(m.authors);
+                  authors = excludeTranslators
+                    ? filterTranslatorAuthors(normalizedMatchAuthors)
+                    : normalizedMatchAuthors;
+                }
+                if (m.narrators.length > 0) narrators = m.narrators;
+                if (m.seriesList.length > 0) {
+                  series = m.seriesList[0]!.name;
+                  seriesIndex = m.seriesList[0]!.sequence;
+                }
+                publishedYear = m.publishedYear ?? publishedYear;
+                publishedDate = m.publishedDate ?? publishedDate;
+                publisher = m.publisher ?? publisher;
+                description = m.description ?? description;
+                if (m.genres.length > 0) genres = m.genres;
+                if (m.tags.length > 0) tags = m.tags;
+                language = m.language ?? language;
+                asin = m.asin || asin;
+                isbn = m.isbn ?? isbn;
+                explicit = m.explicit;
+                abridged = m.abridged;
+                coverUrl = resolveAutoMatchCoverUrl(m, hasLocalCover);
+                matchedSource =
+                  m.source === 'audible' || m.source === 'audnexus'
+                    ? `audible:${m.region}`
+                    : m.source;
+                matchedMethod = 'quick';
+                matchedAt = new Date().toISOString();
+                matchStatus =
+                  (retryRes.confidence ?? 0) >= autoMatchSettings.confidentMatchThreshold
+                    ? 'matched'
+                    : 'low_confidence';
+              } else if (matchStatus === 'unmatched') {
+                if (identified.title) title = identified.title;
+                if (identified.subtitle && !subtitle) subtitle = identified.subtitle;
+                if (identified.authors.length > 0 && authors.length === 0) {
+                  authors = normalizeAuthorNames(identified.authors);
+                }
+                if (identified.series && !series) {
+                  series = identified.series;
+                  seriesIndex = identified.seriesIndex ?? seriesIndex;
+                }
+              }
+            }
+          } catch (err) {
+            if (isAbortError(err) || options.signal?.aborted) throw err;
+            // Non-fatal: keep existing match/local tags if audio intro identification fails
+          }
+        }
       }
 
       const finalInput = buildPreviewInput();
@@ -1124,6 +1300,7 @@ export async function scanInbox(
       totalBooks: groups.length,
       completedBooks: groups.length,
       currentTitle: null,
+      detail: null,
       percent: 95,
     });
   }

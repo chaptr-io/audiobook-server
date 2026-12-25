@@ -1613,4 +1613,48 @@ describe('Audiobook Inbox Importer', () => {
     expect(mp3?.duplicate?.reason).toContain('(different format: .mp3 vs .m4b)');
     expect(m4b?.duplicate?.reason).toContain('(different format: .m4b vs .mp3)');
   });
+
+  it('serves local folder covers and rejects path traversal on GET /api/inbox/cover', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const jsonHeaders = { ...headers, 'Content-Type': 'application/json' };
+
+    const inboxDir = join(ctx.rootDir, 'inbox');
+    const bookDir = join(inboxDir, 'Warbreaker');
+    const emptyDir = join(inboxDir, 'NoCoverBook');
+    mkdirSync(bookDir, { recursive: true });
+    mkdirSync(emptyDir, { recursive: true });
+
+    await ctx.app.request('/api/inbox/config', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ inboxPath: inboxDir }),
+    });
+
+    // Minimal valid 1x1 PNG
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64'
+    );
+    writeFileSync(join(bookDir, 'cover.png'), pngBytes);
+
+    const okRes = await ctx.app.request('/api/inbox/cover?sourceRelativePath=Warbreaker', {
+      headers,
+    });
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get('content-type')).toBe('image/png');
+    expect((await okRes.arrayBuffer()).byteLength).toBe(pngBytes.byteLength);
+
+    const missingRes = await ctx.app.request('/api/inbox/cover?sourceRelativePath=NoCoverBook', {
+      headers,
+    });
+    expect(missingRes.status).toBe(404);
+
+    const traversalRes = await ctx.app.request(
+      '/api/inbox/cover?sourceRelativePath=../../etc/passwd',
+      { headers }
+    );
+    expect(traversalRes.status).toBe(400);
+  });
 });

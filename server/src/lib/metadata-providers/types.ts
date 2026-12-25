@@ -16,6 +16,7 @@ export interface ProviderSearchOptions {
   title?: string;
   author?: string;
   isbn?: string;
+  durationSec?: number | null;
   region?: AudibleRegion;
   limit?: number;
   fetchFn?: FetchLike;

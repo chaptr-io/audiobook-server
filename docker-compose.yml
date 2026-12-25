@@ -95,9 +95,25 @@ services:
       - android_user_home:/home/android/.android
     working_dir: /app/android
 
+  whisper:
+    profiles: ["whisper"]
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    restart: unless-stopped
+    logging: *default-logging
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+    volumes:
+      - whisper_cache:/home/ubuntu/.cache/huggingface
+
 volumes:
   server_node_modules:
   web_node_modules:
   audiobook_data:
   android_gradle_cache:
   android_user_home:
+  whisper_cache:

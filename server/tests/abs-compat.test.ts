@@ -874,5 +874,94 @@ describe('Audiobookshelf (/abs) compatibility layer', () => {
     const found = inProgJson.libraryItems.find((i) => i.id === bookId);
     expect(found).toBeDefined();
     expect(found?.userMediaProgress?.currentTime).toBe(3600);
+
+    // PATCH omitting currentTime on Track 2 must preserve overall 3600s (not rewind to Track 1)
+    const patchNoTimeRes = await ctx.app.request(`/abs/api/me/progress/${bookId}`, {
+      method: 'PATCH',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isFinished: false }),
+    });
+    expect(patchNoTimeRes.status).toBe(200);
+    const afterNoTimeRes = await ctx.app.request(`/abs/api/me/progress/${bookId}`, { headers });
+    const afterNoTimeJson = (await afterNoTimeRes.json()) as { currentTime: number };
+    expect(afterNoTimeJson.currentTime).toBe(3600);
+
+    // filter=progress.in-progress must include Track 2 at 0s (overall 3600s)
+    const inProgFilter = Buffer.from('in-progress', 'utf8').toString('base64');
+    const filteredRes = await ctx.app.request(
+      `/abs/api/libraries/${lib.id}/items?filter=progress.${inProgFilter}`,
+      { headers }
+    );
+    expect(filteredRes.status).toBe(200);
+    const filteredJson = (await filteredRes.json()) as { results: Array<{ id: string }> };
+    expect(filteredJson.results.some((b) => b.id === bookId)).toBe(true);
+
+    // Resetting to 0s must exclude the book from /personalized Continue Listening
+    await ctx.app.request(`/abs/api/me/progress/${bookId}`, {
+      method: 'PATCH',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentTime: 0, isFinished: false }),
+    });
+    const persRes = await ctx.app.request(`/abs/api/libraries/${lib.id}/personalized`, { headers });
+    expect(persRes.status).toBe(200);
+    const persJson = (await persRes.json()) as Array<{
+      id: string;
+      entities: Array<{ id: string }>;
+    }>;
+    const continueShelf = persJson.find((s) => s.id === 'continue-listening');
+    expect(continueShelf?.entities.some((e) => e.id === bookId)).toBeFalsy();
+  });
+
+  it('isolates ABS and native refresh tokens across surfaces and sanitizes listening-sessions pagination', async () => {
+    await registerUser(ctx.app, 'admin', 'Password123!');
+
+    // 1. ABS refresh token must be rejected by native /api/auth/refresh
+    const absLogin = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-return-tokens': 'true' },
+      body: JSON.stringify({ username: 'admin', password: 'Password123!' }),
+    });
+    expect(absLogin.status).toBe(200);
+    const absLoginJson = (await absLogin.json()) as {
+      user: { accessToken: string; refreshToken: string };
+    };
+    expect(absLoginJson.user.refreshToken).toBeTruthy();
+
+    const escalateRes = await ctx.app.request('/api/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: absLoginJson.user.refreshToken, setCookies: false }),
+    });
+    expect(escalateRes.status).toBe(401);
+
+    // 2. Native refresh token must be rejected by /abs/auth/refresh
+    const nativeLogin = await ctx.app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'Password123!', setCookies: false }),
+    });
+    expect(nativeLogin.status).toBe(200);
+    const nativeLoginJson = (await nativeLogin.json()) as { refreshToken: string };
+
+    const crossAbsRes = await ctx.app.request('/abs/auth/refresh', {
+      method: 'POST',
+      headers: { 'x-refresh-token': nativeLoginJson.refreshToken },
+    });
+    expect(crossAbsRes.status).toBe(401);
+
+    // 3. Non-numeric pagination params on /abs/api/me/listening-sessions must not return null
+    const sessionsRes = await ctx.app.request(
+      '/abs/api/me/listening-sessions?itemsPerPage=abc&page=xyz',
+      { headers: { Authorization: `Bearer ${absLoginJson.user.accessToken}` } }
+    );
+    expect(sessionsRes.status).toBe(200);
+    const sessionsJson = (await sessionsRes.json()) as {
+      page: number;
+      itemsPerPage: number;
+      numPages: number;
+    };
+    expect(sessionsJson.page).toBe(0);
+    expect(sessionsJson.itemsPerPage).toBe(10);
+    expect(typeof sessionsJson.numPages).toBe('number');
   });
 });

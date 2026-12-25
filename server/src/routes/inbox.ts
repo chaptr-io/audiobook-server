@@ -1,16 +1,19 @@
-import { statSync } from 'node:fs';
-import { basename, extname } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { basename, dirname, extname, join } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq, inArray } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { libraries } from '../db/schema';
 import {
+  getAudioIdentifyResolvedConfig,
   getAutoMatchSettings,
   getGoogleBooksApiKey,
   getInboxConfig,
   INBOX_ROUTING_RULE_FIELDS,
   setInboxConfig,
 } from '../lib/app-settings';
+import { AudioIdentifyError, identifyAudiobookFromAudio } from '../lib/audio-identify';
 import { type AudibleBookMatch } from '../lib/audible';
 import { scoreAudibleCandidate, toConfidenceDTO } from '../lib/audible-match';
 import { applyDramatizedSeriesRule, searchAudibleAcrossRegions } from '../lib/auto-match';
@@ -21,6 +24,11 @@ import {
   searchExternalMetadataProvider,
 } from '../lib/metadata-providers';
 import { safeClientError } from '../lib/error-response';
+import {
+  extractEmbeddedCoverBytes,
+  findExistingSidecarCoverPath,
+  inspectImageBytes,
+} from '../lib/image-info';
 import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { serveAudioFile } from '../lib/range';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
@@ -171,6 +179,7 @@ const InboxStagedItemSchema = z
     matchedSource: z.string().nullable(),
     matchedMethod: MatchMethodSchema.nullable(),
     matchedAt: z.string().nullable(),
+    audioTranscript: z.string().nullable().optional(),
     suggestedLibraryId: z.string().uuid(),
     suggestedFolderId: z.string().uuid(),
     suggestionReason: z.string(),
@@ -221,6 +230,7 @@ const InboxPreviewItemInputSchema = z
     matchedSource: z.string().nullable().optional(),
     matchedMethod: MatchMethodSchema.nullable().optional(),
     matchedAt: z.string().nullable().optional(),
+    audioTranscript: z.string().nullable().optional(),
     suggestedLibraryId: z.string().uuid().optional(),
     suggestedFolderId: z.string().optional(),
     suggestionReason: z.string().optional(),
@@ -1459,6 +1469,208 @@ export function createInboxRoutes(deps: AppDependencies) {
   router.openapi(streamInboxHeadRoute, async (c) => {
     const { path } = c.req.valid('query');
     return handleInboxStream(c, path);
+  });
+
+  const InboxAudioIdentifyResultSchema = z
+    .object({
+      provider: z.enum(['gemini', 'openai_compatible']),
+      model: z.string(),
+      title: z.string().nullable(),
+      subtitle: z.string().nullable(),
+      authors: z.array(z.string()),
+      narrators: z.array(z.string()),
+      series: z.string().nullable(),
+      seriesIndex: z.string().nullable(),
+      publisher: z.string().nullable(),
+      publishedYear: z.number().int().nullable(),
+      abridged: z.boolean().nullable(),
+      dramatized: z.boolean().nullable(),
+      transcript: z.string(),
+      elapsedMs: z.number().int().nonnegative(),
+    })
+    .openapi('InboxAudioIdentifyResult');
+
+  const identifyInboxAudioRoute = createRoute({
+    method: 'post',
+    path: '/identify-audio',
+    tags: ['Inbox'],
+    summary: 'Identify a staged inbox audiobook by analyzing intro/outro audio clips (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              trackRelativePaths: z.array(z.string().min(1)).min(1).max(200),
+              durationSec: z.number().nonnegative().nullable().optional(),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Extracted bibliographic metadata and transcript from audio intro/outro',
+        content: { 'application/json': { schema: InboxAudioIdentifyResultSchema } },
+      },
+      400: {
+        description: 'Invalid request or audio identification disabled',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      502: {
+        description: 'Audio identification provider failed',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(identifyInboxAudioRoute, async (c) => {
+    const audioSettings = getAudioIdentifyResolvedConfig(deps.db, deps.config);
+    if (!audioSettings.enabled || !audioSettings.configured) {
+      return c.json(
+        {
+          error:
+            'Audio intro identification is not enabled or configured. Configure it in Admin → Integrations.',
+        },
+        400
+      );
+    }
+
+    const inboxConfig = getInboxConfig(deps.db, deps.config);
+    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
+    if (!validation.valid || !inboxConfig.inboxPath) {
+      return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
+    }
+
+    const { trackRelativePaths, durationSec } = c.req.valid('json');
+    const safePaths: string[] = [];
+    for (const rawRel of trackRelativePaths) {
+      const cleanedRel = rawRel.replace(/^\/+/, '');
+      if (!cleanedRel || cleanedRel.includes('\0')) continue;
+      const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel);
+      if (!fullPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], fullPath)) continue;
+      const ext = extname(fullPath).toLowerCase();
+      if (!INBOX_AUDIO_MIME_TYPES[ext]) continue;
+      try {
+        if (statSync(fullPath).isFile()) {
+          safePaths.push(fullPath);
+        }
+      } catch {
+        // skip unreadable track
+      }
+    }
+
+    if (safePaths.length === 0) {
+      return c.json({ error: 'No readable inbox audio tracks found for identification' }, 400);
+    }
+
+    try {
+      const result = await identifyAudiobookFromAudio({
+        trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
+        totalDurationSec: durationSec ?? null,
+        settings: audioSettings,
+        fetchFn: deps.fetchFn,
+        signal: c.req.raw.signal,
+      });
+      return c.json(result, 200);
+    } catch (err) {
+      const msg =
+        err instanceof AudioIdentifyError
+          ? err.message
+          : safeClientError(err, 'Audio intro identification failed');
+      return c.json({ error: msg }, 502);
+    }
+  });
+
+  router.get('/cover', async (c) => {
+    const inboxConfig = getInboxConfig(deps.db, deps.config);
+    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
+    if (!validation.valid || !inboxConfig.inboxPath) {
+      return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
+    }
+
+    const rawSourceRel = (c.req.query('sourceRelativePath') ?? '').replace(/^\/+/, '');
+    if (!rawSourceRel || rawSourceRel.includes('\0')) {
+      return c.json({ error: 'Invalid sourceRelativePath' }, 400);
+    }
+
+    const sourceAbsPath = resolvePathInsideRoot(inboxConfig.inboxPath, rawSourceRel);
+    if (!sourceAbsPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], sourceAbsPath)) {
+      return c.json({ error: 'Path is outside inbox' }, 400);
+    }
+
+    let sourceStat: ReturnType<typeof statSync> | null = null;
+    try {
+      sourceStat = statSync(sourceAbsPath);
+    } catch {
+      return c.json({ error: 'Inbox item not found' }, 404);
+    }
+
+    const sendImageBytes = (bytes: Uint8Array) => {
+      const info = inspectImageBytes(bytes);
+      const contentType = info?.mimeType ?? 'image/jpeg';
+      return new Response(new Uint8Array(bytes), {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Cache-Control': 'private, max-age=300',
+        },
+      });
+    };
+
+    if (sourceStat.isDirectory()) {
+      const sidecarCover = findExistingSidecarCoverPath(inboxConfig.inboxPath, rawSourceRel);
+      if (sidecarCover && isRealPathInsideAnyRoot([inboxConfig.inboxPath], sidecarCover)) {
+        try {
+          const bytes = new Uint8Array(await readFile(sidecarCover));
+          if (bytes.length > 0) return sendImageBytes(bytes);
+        } catch {
+          // fall through to embedded cover extraction
+        }
+      }
+    } else if (sourceStat.isFile()) {
+      const stem = basename(sourceAbsPath, extname(sourceAbsPath));
+      const parentDir = dirname(sourceAbsPath);
+      for (const imgExt of ['.jpg', '.jpeg', '.png', '.webp']) {
+        const candidate = join(parentDir, `${stem}${imgExt}`);
+        if (existsSync(candidate) && isRealPathInsideAnyRoot([inboxConfig.inboxPath], candidate)) {
+          try {
+            const bytes = new Uint8Array(await readFile(candidate));
+            if (bytes.length > 0) return sendImageBytes(bytes);
+          } catch {
+            // fall through
+          }
+        }
+      }
+      const embedded = await extractEmbeddedCoverBytes(sourceAbsPath, c.req.raw.signal);
+      if (embedded && embedded.length > 0) {
+        return sendImageBytes(embedded);
+      }
+      return c.json({ error: 'No local cover found' }, 404);
+    }
+
+    const rawTrackRel = (c.req.query('trackRelativePath') ?? '').replace(/^\/+/, '');
+    if (rawTrackRel && !rawTrackRel.includes('\0')) {
+      const trackAbsPath = resolvePathInsideRoot(inboxConfig.inboxPath, rawTrackRel);
+      if (
+        trackAbsPath &&
+        isRealPathInsideAnyRoot([inboxConfig.inboxPath], trackAbsPath) &&
+        INBOX_AUDIO_MIME_TYPES[extname(trackAbsPath).toLowerCase()]
+      ) {
+        try {
+          if (statSync(trackAbsPath).isFile()) {
+            const embedded = await extractEmbeddedCoverBytes(trackAbsPath, c.req.raw.signal);
+            if (embedded && embedded.length > 0) {
+              return sendImageBytes(embedded);
+            }
+          }
+        } catch {
+          // fall through to 404
+        }
+      }
+    }
+
+    return c.json({ error: 'No local cover found' }, 404);
   });
 
   return router;

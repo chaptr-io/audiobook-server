@@ -28,6 +28,7 @@ import {
   InboxScanConfirmModal,
   type InboxScanConfirmOptions,
 } from '../components/inbox/InboxScanConfirmModal';
+import { InboxNarratorGroup } from '../components/inbox/InboxNarratorGroup';
 import { InboxSeriesGroup } from '../components/inbox/InboxSeriesGroup';
 import { renderInboxStagedItemCard } from '../components/inbox/InboxViewPrimitives';
 import type { InboxItemSharedProps } from '../components/inbox/inbox-view-types';
@@ -42,11 +43,13 @@ import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import { writeStoredAudibleRegion } from '../lib/external-links';
 import {
+  type InboxGroupMode,
   assignInboxLibraryToItems,
   filterInboxStagedItems,
+  findSameNarratorStandaloneItemIds,
   findSameSeriesItemIds,
   getInboxItemPage,
-  groupInboxItemsBySeries,
+  groupInboxItems,
   paginateInboxItems,
   sortInboxStagedItems,
   summarizeSeriesLibraryState,
@@ -71,8 +74,14 @@ import type {
 } from '../types/api';
 
 const INBOX_PAGE_SIZE_STORAGE_KEY = 'audiobook_inbox_page_size';
+const INBOX_GROUP_MODE_STORAGE_KEY = 'audiobook_inbox_group_mode';
 const INBOX_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 type InboxPageSize = (typeof INBOX_PAGE_SIZE_OPTIONS)[number];
+
+const INBOX_GROUP_MODE_OPTIONS: ReadonlyArray<{ value: InboxGroupMode; label: string }> = [
+  { value: 'author_series', label: 'Group: Author / Series' },
+  { value: 'series_narrator', label: 'Group: Series → Narrator' },
+];
 
 function readStoredInboxPageSize(): InboxPageSize {
   try {
@@ -84,6 +93,18 @@ function readStoredInboxPageSize(): InboxPageSize {
     // Ignore storage errors
   }
   return 25;
+}
+
+function readStoredInboxGroupMode(): InboxGroupMode {
+  try {
+    const raw = localStorage.getItem(INBOX_GROUP_MODE_STORAGE_KEY);
+    if (raw === 'author_series' || raw === 'series_narrator') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'author_series';
 }
 
 interface CachedInboxViewState {
@@ -206,6 +227,7 @@ export function InboxPage({
     previewError,
     stopItemPreview,
     handleToggleItemPreview,
+    handleSeekItemPreview,
   } = useInboxAudioPreview({
     items,
     isMainPlayerPlaying,
@@ -214,14 +236,25 @@ export function InboxPage({
     },
   });
 
-  // Search & pagination state
+  // Search, grouping & pagination state
   const [searchQuery, setSearchQuery] = useState('');
+  const [groupMode, setGroupModeState] = useState<InboxGroupMode>(readStoredInboxGroupMode);
   const [pageSize, setPageSizeState] = useState<InboxPageSize>(readStoredInboxPageSize);
   const [currentPage, setCurrentPage] = useState(1);
 
   const handleSearchChange = (nextQuery: string) => {
     setSearchQuery(nextQuery);
     setCurrentPage(1);
+  };
+
+  const handleGroupModeChange = (nextMode: InboxGroupMode) => {
+    setGroupModeState(nextMode);
+    setCurrentPage(1);
+    try {
+      localStorage.setItem(INBOX_GROUP_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   const handlePageSizeChange = (nextSize: InboxPageSize) => {
@@ -239,14 +272,15 @@ export function InboxPage({
     [libraries]
   );
   const trimmedSearchQuery = searchQuery.trim();
+  const sortedItems = useMemo(() => sortInboxStagedItems(items, groupMode), [items, groupMode]);
   const filteredItems = useMemo(
-    () => filterInboxStagedItems(items, searchQuery, libraryNameById),
-    [items, searchQuery, libraryNameById]
+    () => filterInboxStagedItems(sortedItems, searchQuery, libraryNameById),
+    [sortedItems, searchQuery, libraryNameById]
   );
 
   const pages = useMemo(
-    () => paginateInboxItems(filteredItems, pageSize),
-    [filteredItems, pageSize]
+    () => paginateInboxItems(filteredItems, pageSize, groupMode),
+    [filteredItems, pageSize, groupMode]
   );
   const totalPages = Math.max(1, pages.length);
   const clampedPage = Math.max(1, Math.min(currentPage, totalPages));
@@ -262,7 +296,7 @@ export function InboxPage({
 
   const handleJumpToItem = useCallback(
     (targetItemId: string) => {
-      const filteredPage = getInboxItemPage(filteredItems, targetItemId, pageSize);
+      const filteredPage = getInboxItemPage(filteredItems, targetItemId, pageSize, groupMode);
       if (filteredPage !== null) {
         if (filteredPage !== clampedPage) {
           setCurrentPage(filteredPage);
@@ -277,13 +311,13 @@ export function InboxPage({
         return;
       }
 
-      const unfilteredPage = getInboxItemPage(items, targetItemId, pageSize);
+      const unfilteredPage = getInboxItemPage(sortedItems, targetItemId, pageSize, groupMode);
       if (unfilteredPage === null) return;
       setSearchQuery('');
       setCurrentPage(unfilteredPage);
       setPendingJumpItemId(targetItemId);
     },
-    [filteredItems, items, pageSize, clampedPage, highlightItem]
+    [filteredItems, sortedItems, pageSize, groupMode, clampedPage, highlightItem]
   );
 
   useEffect(() => {
@@ -1145,6 +1179,14 @@ export function InboxPage({
     [handleToggleItemPreview, isInboxLocked]
   );
 
+  const handleSeekItemPreviewStable = useCallback(
+    (target: InboxStagedItem, deltaSec: number) => {
+      if (isInboxLocked) return;
+      handleSeekItemPreview(target, deltaSec);
+    },
+    [handleSeekItemPreview, isInboxLocked]
+  );
+
   const handleOpenDeleteSingle = useCallback(
     (target: InboxStagedItem) => {
       openDeleteModal([target]);
@@ -1429,29 +1471,45 @@ export function InboxPage({
       {/* Bulk Actions & Search Toolbar */}
       {items.length > 0 && (
         <div className="space-y-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-2.5 sm:p-3">
-          <div className="flex items-center gap-2">
-            <ClearableInput
-              id="inbox-search"
-              name="inboxSearch"
-              type="search"
-              value={searchQuery}
-              onChange={(e) => handleSearchChange(e.target.value)}
-              onClear={() => handleSearchChange('')}
-              placeholder="Search title, author, narrator, series, path…"
-              aria-label="Search inbox audiobooks"
-              clearLabel="Clear search"
-              clearSize="sm"
-              wrapperClassName="min-w-0 flex-1"
-              leftAdornment={
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-              }
-              className="min-h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 py-2 pl-8 text-xs leading-4 text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <ClearableInput
+                id="inbox-search"
+                name="inboxSearch"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                onClear={() => handleSearchChange('')}
+                placeholder="Search title, author, narrator, series, path…"
+                aria-label="Search inbox audiobooks"
+                clearLabel="Clear search"
+                clearSize="sm"
+                wrapperClassName="min-w-0 flex-1"
+                leftAdornment={
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+                }
+                className="min-h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 py-2 pl-8 text-xs leading-4 text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
+              />
+              {trimmedSearchQuery && (
+                <span className="shrink-0 text-xs text-stone-400 tabular-nums">
+                  {filteredItems.length} of {items.length}
+                </span>
+              )}
+            </div>
+            <Select
+              id="inbox-group-mode"
+              ariaLabel="Inbox grouping mode"
+              value={groupMode}
+              onChange={(val) => handleGroupModeChange(val as InboxGroupMode)}
+              options={INBOX_GROUP_MODE_OPTIONS.map((opt) => ({
+                value: opt.value,
+                label: opt.label,
+              }))}
+              size="sm"
+              variant="surface"
+              className="sm:shrink-0"
+              triggerClassName="min-h-9 rounded-xl border-stone-800 bg-stone-950/70 text-xs font-medium text-stone-200"
             />
-            {trimmedSearchQuery && (
-              <span className="shrink-0 text-xs text-stone-400 tabular-nums">
-                {filteredItems.length} of {items.length}
-              </span>
-            )}
           </div>
 
           <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
@@ -1610,6 +1668,7 @@ export function InboxPage({
             onUpdateItemsAndPreview: updateItemsAndPreview,
             onToggleTracksExpanded: toggleTracksExpanded,
             onToggleItemPreview: handleToggleItemPreviewStable,
+            onSeekItemPreview: handleSeekItemPreviewStable,
             onOpenAudibleSearchModal: openAudibleSearchModal,
             onOpenDeleteModal: handleOpenDeleteSingle,
             onOpenCoverLightbox: setCoverLightbox,
@@ -1619,13 +1678,46 @@ export function InboxPage({
 
           return (
             <div className="space-y-4">
-              {groupInboxItemsBySeries(pagedItems).map((group) => {
+              {groupInboxItems(pagedItems, groupMode).map((group) => {
                 if (group.kind === 'standalone') {
                   return renderInboxStagedItemCard(group.item, sharedItemProps);
                 }
 
+                if (group.kind === 'narrator') {
+                  const firstId = group.items[0]?.id;
+                  const narratorIdSet = new Set(
+                    firstId ? findSameNarratorStandaloneItemIds(items, firstId) : []
+                  );
+                  const narratorItemsAll = items.filter((it) => narratorIdSet.has(it.id));
+                  const librarySummary = summarizeSeriesLibraryState(narratorItemsAll);
+                  const cardGroupOptions = {
+                    libraryManagedByGroup: !librarySummary.isMixedLibrary,
+                    hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
+                  };
+
+                  return (
+                    <InboxNarratorGroup
+                      key={`narrator-${group.key}`}
+                      narratorName={group.narratorName}
+                      items={group.items}
+                      allItems={items}
+                      libraries={libraries}
+                      libraryById={libraryById}
+                      locked={isInboxLocked}
+                      onUpdateItemsAndPreview={updateItemsAndPreview}
+                    >
+                      {group.items.map((item) =>
+                        renderInboxStagedItemCard(item, sharedItemProps, cardGroupOptions)
+                      )}
+                    </InboxNarratorGroup>
+                  );
+                }
+
                 const firstId = group.items[0]?.id;
-                const seriesIdSet = new Set(firstId ? findSameSeriesItemIds(items, firstId) : []);
+                const matchPrimaryNarrator = groupMode === 'series_narrator';
+                const seriesIdSet = new Set(
+                  firstId ? findSameSeriesItemIds(items, firstId, { matchPrimaryNarrator }) : []
+                );
                 const seriesItemsAll = items.filter((it) => seriesIdSet.has(it.id));
                 const librarySummary = summarizeSeriesLibraryState(seriesItemsAll);
                 const cardGroupOptions = {
@@ -1637,6 +1729,7 @@ export function InboxPage({
                   <InboxSeriesGroup
                     key={`series-${group.key}`}
                     seriesName={group.seriesName}
+                    matchPrimaryNarrator={matchPrimaryNarrator}
                     items={group.items}
                     allItems={items}
                     libraries={libraries}
@@ -1735,6 +1828,33 @@ export function InboxPage({
             )
           }
           onApplyMatch={applyAudibleMatch}
+          onApplyAudioCredits={(detected) => {
+            if (!matchingItem) return;
+            updateItemAndPreview(matchingItem.id, (prev) => ({
+              ...prev,
+              title: detected.title || prev.title,
+              subtitle: detected.subtitle ?? prev.subtitle,
+              authors: detected.authors.length > 0 ? detected.authors : prev.authors,
+              narrators: detected.narrators.length > 0 ? detected.narrators : prev.narrators,
+              series: detected.series ?? prev.series,
+              seriesIndex: detected.seriesIndex ?? prev.seriesIndex,
+              publisher: detected.publisher ?? prev.publisher,
+              publishedYear: detected.publishedYear ?? prev.publishedYear,
+              abridged: detected.abridged ?? prev.abridged,
+              audioTranscript: detected.transcript?.trim() || prev.audioTranscript || null,
+              matchStatus: 'manual',
+              matchedMethod: 'manual',
+              matchedAt: new Date().toISOString(),
+            }));
+            closeAudibleSearchModal();
+          }}
+          onAudioTranscriptDetected={(transcript) => {
+            if (!matchingItem) return;
+            updateItemAndPreview(matchingItem.id, (prev) => ({
+              ...prev,
+              audioTranscript: transcript,
+            }));
+          }}
           onPreviewCover={setCoverLightbox}
           onClose={closeAudibleSearchModal}
         />

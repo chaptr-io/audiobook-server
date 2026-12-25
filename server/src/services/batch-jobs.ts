@@ -18,11 +18,12 @@ import { generateId } from '../lib/crypto';
 import { isAbortError } from '../lib/ffprobe';
 import type { AppDependencies } from '../types';
 import { recordBatchJobActivity } from './activity-log';
-import type {
-  CreateBackupOptions,
-  CreateBackupResult,
-  StageRestoreOptions,
-  StageRestoreResult,
+import {
+  type CreateBackupOptions,
+  type CreateBackupResult,
+  isRestoreStagingInFlight,
+  type StageRestoreOptions,
+  type StageRestoreResult,
 } from './backup';
 import { createThrottledLibraryNotifier } from './batch/throttled-library-notify';
 
@@ -1439,6 +1440,10 @@ export class BatchJobManager {
     spec: JobConflictSpec | undefined,
     earlierQueued: readonly QueuedBatchJobEntry[]
   ): string | null {
+    if (isRestoreStagingInFlight()) {
+      return 'Waiting for Restore Backup';
+    }
+
     // 1. Check currently executing (running/cancelling) jobs symmetrically
     for (const [activeId, activeEntry] of this.activeJobs.entries()) {
       const activeJob = this.jobs.get(activeId);

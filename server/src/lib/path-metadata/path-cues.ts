@@ -28,6 +28,60 @@ import {
   SERIES_FOLDER_SUFFIX_REGEX,
 } from './types-and-patterns';
 
+function buildKnownNarratorCandidates(
+  knownNarrators: string[] | undefined,
+  cues: Pick<PathMetadataCues, 'filenameNarrator' | 'folderNarrator'>
+): string[] {
+  const out: string[] = [];
+  if (knownNarrators) {
+    for (const n of knownNarrators) {
+      if (n.trim()) out.push(n.trim());
+    }
+  }
+  for (const raw of [cues.filenameNarrator, cues.folderNarrator]) {
+    if (!raw) continue;
+    for (const part of raw.split(/[,;]+/)) {
+      if (part.trim()) out.push(part.trim());
+    }
+  }
+  return out;
+}
+
+function resolveSeriesDirFromAncestors(
+  dirs: string[],
+  startIndex: number,
+  knownAuthors: string[] | undefined,
+  folderAuthor: string | null,
+  knownNarrators: string[] | undefined,
+  cues: Pick<PathMetadataCues, 'filenameNarrator' | 'folderNarrator'>
+): { seriesDir: string | null; skippedNarratorDir: string | null } {
+  const narratorCandidates = buildKnownNarratorCandidates(knownNarrators, cues);
+  let skippedNarratorDir: string | null = null;
+
+  for (let idx = startIndex; idx >= 0; idx--) {
+    const candidate = dirs[idx]!;
+    if (narratorCandidates.length > 0 && knownAuthorsMatchDir(narratorCandidates, candidate)) {
+      if (!skippedNarratorDir) skippedNarratorDir = candidate;
+      continue;
+    }
+
+    if (skippedNarratorDir) {
+      const matchesAuthor =
+        knownAuthorsMatchDir(knownAuthors, candidate) ||
+        (folderAuthor !== null &&
+          normalizeForMatch(folderAuthor) === normalizeForMatch(candidate)) ||
+        (idx === 0 && looksLikeAuthorSegment(candidate));
+      if (matchesAuthor) {
+        return { seriesDir: null, skippedNarratorDir };
+      }
+    }
+
+    return { seriesDir: candidate, skippedNarratorDir };
+  }
+
+  return { seriesDir: null, skippedNarratorDir };
+}
+
 /**
  * Extracts structured metadata cues (ASIN, title, author, narrator, series, sequence,
  * publish year, abridged) from a book's relative path and track filename(s).
@@ -38,7 +92,8 @@ import {
 export function extractPathMetadataCues(
   relativePath: string | null | undefined,
   trackFilenamesOrPrimary?: string | string[] | null,
-  knownAuthors?: string[]
+  knownAuthors?: string[],
+  knownNarrators?: string[]
 ): PathMetadataCues {
   const cues: PathMetadataCues = {
     asin: null,
@@ -148,7 +203,18 @@ export function extractPathMetadataCues(
         const lastDirLeading =
           meaningfulDirs.length >= 3 ? stripLeadingIndexFromStem(lastDir) : null;
         if (lastDirLeading?.sequence) {
-          cues.folderSeries = meaningfulDirs[meaningfulDirs.length - 2]!;
+          const resolved = resolveSeriesDirFromAncestors(
+            meaningfulDirs,
+            meaningfulDirs.length - 2,
+            knownAuthors,
+            cues.folderAuthor,
+            knownNarrators,
+            cues
+          );
+          cues.folderSeries = resolved.seriesDir;
+          if (resolved.skippedNarratorDir && !cues.folderNarrator) {
+            cues.folderNarrator = normalizePathPersonList(resolved.skippedNarratorDir);
+          }
           if (!cues.folderSequence) {
             cues.folderSequence = lastDirLeading.sequence;
             cues.folderSequenceStrength = 'strong';
@@ -156,7 +222,18 @@ export function extractPathMetadataCues(
           const wrapperTokens = extractInlineStemTokens(lastDirLeading.rest);
           cues.folderTitle = wrapperTokens.working || lastDirLeading.rest;
         } else {
-          cues.folderSeries = lastDir;
+          const resolved = resolveSeriesDirFromAncestors(
+            meaningfulDirs,
+            meaningfulDirs.length - 1,
+            knownAuthors,
+            cues.folderAuthor,
+            knownNarrators,
+            cues
+          );
+          cues.folderSeries = resolved.seriesDir;
+          if (resolved.skippedNarratorDir && !cues.folderNarrator) {
+            cues.folderNarrator = normalizePathPersonList(resolved.skippedNarratorDir);
+          }
         }
       } else {
         const onlyDir = meaningfulDirs[0]!;
@@ -207,6 +284,22 @@ export function extractPathMetadataCues(
       cues.folderNarrator = folderTokens.narrator;
       cues.folderYear = folderTokens.publishedYear;
       cues.folderAbridged = folderTokens.abridged;
+
+      const resolvedSeriesAncestor =
+        meaningfulDirs.length >= 2
+          ? resolveSeriesDirFromAncestors(
+              meaningfulDirs,
+              meaningfulDirs.length - 2,
+              knownAuthors,
+              cues.folderAuthor,
+              knownNarrators,
+              cues
+            )
+          : { seriesDir: null, skippedNarratorDir: null };
+      if (resolvedSeriesAncestor.skippedNarratorDir && !cues.folderNarrator) {
+        cues.folderNarrator = normalizePathPersonList(resolvedSeriesAncestor.skippedNarratorDir);
+      }
+      const effectiveSeriesParentDir = resolvedSeriesAncestor.seriesDir;
 
       const parentMatchesKnownAuthor =
         meaningfulDirs.length === 2 &&
@@ -284,9 +377,9 @@ export function extractPathMetadataCues(
         if (!cues.folderAuthor && grandParentDir && looksLikeAuthorSegment(grandParentDir)) {
           cues.folderAuthor = normalizePathPersonList(grandParentDir);
         }
-      } else if (pureFolderSeq && parentDir) {
+      } else if (pureFolderSeq && effectiveSeriesParentDir) {
         // Pure-sequence folder inside a parent folder ("Discworld/09", "Discworld/Book 09", "Discworld/#9")
-        cues.folderSeries = parentDir;
+        cues.folderSeries = effectiveSeriesParentDir;
         cues.folderSequence = pureFolderSeq;
         cues.folderSequenceStrength = 'strong';
         cues.folderTitle = null;
@@ -295,12 +388,13 @@ export function extractPathMetadataCues(
         }
       } else {
         const confirmedSeriesForLeading =
-          meaningfulDirs.length >= 3 && parentDir
-            ? parentDir
-            : parentDir &&
+          meaningfulDirs.length >= 3 && effectiveSeriesParentDir
+            ? effectiveSeriesParentDir
+            : effectiveSeriesParentDir &&
                 cues.filenameSeries &&
-                normalizeForMatch(parentDir) === normalizeForMatch(cues.filenameSeries)
-              ? parentDir
+                normalizeForMatch(effectiveSeriesParentDir) ===
+                  normalizeForMatch(cues.filenameSeries)
+              ? effectiveSeriesParentDir
               : null;
 
         let folderWorking = folderTokens.working;
@@ -339,29 +433,29 @@ export function extractPathMetadataCues(
               cues.folderAuthor = ancestorAuthor;
             }
           }
-          if (!cues.folderSeries && parentDir) {
-            cues.folderSeries = parentDir;
+          if (!cues.folderSeries && effectiveSeriesParentDir) {
+            cues.folderSeries = effectiveSeriesParentDir;
           }
-        } else if (meaningfulDirs.length === 2 && parentDir) {
-          const normParent = normalizeForMatch(parentDir);
+        } else if (meaningfulDirs.length === 2 && effectiveSeriesParentDir) {
+          const normParent = normalizeForMatch(effectiveSeriesParentDir);
           const normFnSeries = normalizeForMatch(cues.filenameSeries);
           const normFolderSeries = normalizeForMatch(cues.folderSeries);
           const hasExplicitDifferentAuthor =
             (Boolean(cues.filenameAuthor) &&
               normalizeForMatch(cues.filenameAuthor) !== normParent) ||
             (Boolean(cues.folderAuthor) && normalizeForMatch(cues.folderAuthor) !== normParent) ||
-            knownAuthorsContainDifferentAuthor(knownAuthors, parentDir);
+            knownAuthorsContainDifferentAuthor(knownAuthors, effectiveSeriesParentDir);
 
           const parentIsSeries =
             (normFnSeries.length > 0 && normParent === normFnSeries) ||
             (normFolderSeries.length > 0 && normParent === normFolderSeries) ||
-            SERIES_FOLDER_SUFFIX_REGEX.test(parentDir) ||
+            SERIES_FOLDER_SUFFIX_REGEX.test(effectiveSeriesParentDir) ||
             (Boolean(cues.folderSequence || cues.filenameSequence) && hasExplicitDifferentAuthor);
 
           if (parentIsSeries) {
-            cues.folderSeries = parentDir;
-          } else if (!cues.folderAuthor && looksLikeAuthorSegment(parentDir)) {
-            cues.folderAuthor = normalizePathPersonList(parentDir);
+            cues.folderSeries = effectiveSeriesParentDir;
+          } else if (!cues.folderAuthor && looksLikeAuthorSegment(effectiveSeriesParentDir)) {
+            cues.folderAuthor = normalizePathPersonList(effectiveSeriesParentDir);
           }
         }
       }
@@ -407,8 +501,14 @@ export function resolvePathFallbackMetadata(opts: {
   trackFilenames?: string[];
   isSingleFile?: boolean;
   knownAuthors?: string[];
+  knownNarrators?: string[];
 }): ResolvedPathFallback {
-  const cues = extractPathMetadataCues(opts.relativePath, opts.trackFilenames, opts.knownAuthors);
+  const cues = extractPathMetadataCues(
+    opts.relativePath,
+    opts.trackFilenames,
+    opts.knownAuthors,
+    opts.knownNarrators
+  );
 
   const normalizedRel = opts.relativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   const rawLastSeg = basename(normalizedRel);

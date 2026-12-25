@@ -154,6 +154,7 @@ export interface BookSummary {
   matchedSource: string | null;
   matchedMethod: MatchMethod | null;
   matchedAt: string | null;
+  audioTranscript?: string | null;
   rating?: number | null;
   ratingCount?: number | null;
   ratingSource?: string | null;
@@ -838,4 +839,36 @@ export interface ServerSearchResponse {
   narrators: ServerSearchNarratorItem[];
   totalNarrators: number;
   totalCount: number;
+}
+
+export type AudioIdentifyProvider = 'gemini' | 'openai_compatible';
+
+export interface AudioIdentifySettings {
+  enabled: boolean;
+  provider: AudioIdentifyProvider;
+  geminiModel: string;
+  openaiBaseUrl: string;
+  openaiModel: string;
+  introSeconds: number;
+  outroSeconds: number;
+  autoFallbackInInbox: boolean;
+  hasApiKey: boolean;
+  configured: boolean;
+}
+
+export interface AudioIdentifyResult {
+  provider: AudioIdentifyProvider;
+  model: string;
+  title: string | null;
+  subtitle: string | null;
+  authors: string[];
+  narrators: string[];
+  series: string | null;
+  seriesIndex: string | null;
+  publisher: string | null;
+  publishedYear: number | null;
+  abridged: boolean | null;
+  dramatized: boolean | null;
+  transcript: string;
+  elapsedMs: number;
 }

@@ -21,9 +21,15 @@ import {
   loadUserAllowedLibraryIds,
   resolveEffectivePermissions,
 } from '../../lib/permissions';
+import { chunkArray, queryInChunks } from '../../lib/sql-chunks';
 import { getNonPrimaryVersionIds } from '../../services/book-versions';
 import type { AppDependencies, AuthContext } from '../../types';
-import { type BookAuthorEntry, type BookSeriesEntry, mapAbsMediaProgress } from './mappers';
+import {
+  type BookAuthorEntry,
+  type BookSeriesEntry,
+  computeAbsOverallPositionSec,
+  mapAbsMediaProgress,
+} from './mappers';
 
 export const ABS_PLAYBACK_SESSION_IDLE_TTL_MS = 12 * 60 * 60 * 1000;
 export const ABS_PLAYBACK_SESSION_MAX_TTL_MS = 24 * 60 * 60 * 1000;
@@ -132,16 +138,6 @@ export function resolveActivePlaybackAccess(
 export const MAX_ABS_ITEMS_LIMIT = 1000;
 export const MAX_ABS_LOCAL_SESSIONS = 200;
 export const MAX_ABS_TIME_LISTENING_SEC = 86_400;
-const ABS_SQL_IN_CHUNK_SIZE = 400;
-
-export function chunkIds<T>(items: T[], size = ABS_SQL_IN_CHUNK_SIZE): T[][] {
-  if (items.length <= size) return items.length > 0 ? [items] : [];
-  const chunks: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    chunks.push(items.slice(i, i + size));
-  }
-  return chunks;
-}
 
 export interface PrimaryTrackSummary {
   id: string;
@@ -156,7 +152,7 @@ export function loadPrimaryTracksByBookIds(
   const result = new Map<string, PrimaryTrackSummary[]>();
   if (bookIds.length === 0) return result;
 
-  const chunks = chunkIds(bookIds);
+  const chunks = chunkArray(bookIds);
   const nonPrimaryVersionIds = new Set<string>();
   for (const chunk of chunks) {
     const rows = deps.db
@@ -200,7 +196,7 @@ export function loadBookCounts(
   const result = new Map<string, { trackCount: number; chapterCount: number; sizeBytes: number }>();
   if (bookIds.length === 0) return result;
 
-  const chunks = chunkIds(bookIds);
+  const chunks = chunkArray(bookIds);
   const nonPrimaryVersionIds = new Set<string>();
   for (const chunk of chunks) {
     const rows = deps.db
@@ -214,6 +210,7 @@ export function loadBookCounts(
   for (const chunk of chunks) {
     const trackRows = deps.db
       .select({
+        id: tracks.id,
         bookId: tracks.bookId,
         versionId: tracks.versionId,
         sizeBytes: tracks.sizeBytes,
@@ -221,27 +218,33 @@ export function loadBookCounts(
       .from(tracks)
       .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
       .all();
+    const activeTrackIds: string[] = [];
     for (const t of trackRows) {
       if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
+      activeTrackIds.push(t.id);
       const entry = result.get(t.bookId) ?? { trackCount: 0, chapterCount: 0, sizeBytes: 0 };
       entry.trackCount += 1;
       entry.sizeBytes += t.sizeBytes ?? 0;
       result.set(t.bookId, entry);
     }
 
-    const chapterRows = deps.db
-      .select({
-        bookId: chapters.bookId,
-        count: sql<number>`count(*)`,
-      })
-      .from(chapters)
-      .where(inArray(chapters.bookId, chunk))
-      .groupBy(chapters.bookId)
-      .all();
-    for (const ch of chapterRows) {
-      const entry = result.get(ch.bookId) ?? { trackCount: 0, chapterCount: 0, sizeBytes: 0 };
-      entry.chapterCount = Number(ch.count ?? 0);
-      result.set(ch.bookId, entry);
+    if (activeTrackIds.length > 0) {
+      const chapterRows = queryInChunks(activeTrackIds, (trackChunk) =>
+        deps.db
+          .select({
+            bookId: chapters.bookId,
+            count: sql<number>`count(*)`,
+          })
+          .from(chapters)
+          .where(inArray(chapters.trackId, trackChunk))
+          .groupBy(chapters.bookId)
+          .all()
+      );
+      for (const ch of chapterRows) {
+        const entry = result.get(ch.bookId) ?? { trackCount: 0, chapterCount: 0, sizeBytes: 0 };
+        entry.chapterCount += Number(ch.count ?? 0);
+        result.set(ch.bookId, entry);
+      }
     }
   }
 
@@ -264,7 +267,7 @@ export function loadBookRelations(
     return { tracksByBook, chaptersByBook, authorsByBook, narratorsByBook, seriesByBook };
   }
 
-  const bookIdChunks = chunkIds(bookIds);
+  const bookIdChunks = chunkArray(bookIds);
   if (includeTracksAndChapters) {
     const nonPrimaryVersionIds = new Set<string>();
     for (const chunk of bookIdChunks) {
@@ -276,6 +279,8 @@ export function loadBookRelations(
       for (const v of rows) nonPrimaryVersionIds.add(v.id);
     }
 
+    const activeTrackIds: string[] = [];
+    const trackOrderById = new Map<string, number>();
     for (const chunk of bookIdChunks) {
       const allTracks = deps.db
         .select()
@@ -284,22 +289,30 @@ export function loadBookRelations(
         .all();
       for (const t of allTracks) {
         if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
+        activeTrackIds.push(t.id);
+        trackOrderById.set(t.id, t.trackIndex);
         const list = tracksByBook.get(t.bookId) ?? [];
         list.push(t);
         tracksByBook.set(t.bookId, list);
       }
     }
 
-    for (const chunk of bookIdChunks) {
-      const allChapters = deps.db
-        .select()
-        .from(chapters)
-        .where(inArray(chapters.bookId, chunk))
-        .all();
+    if (activeTrackIds.length > 0) {
+      const allChapters = queryInChunks(activeTrackIds, (trackChunk) =>
+        deps.db.select().from(chapters).where(inArray(chapters.trackId, trackChunk)).all()
+      );
       for (const ch of allChapters) {
         const list = chaptersByBook.get(ch.bookId) ?? [];
         list.push(ch);
         chaptersByBook.set(ch.bookId, list);
+      }
+      for (const list of chaptersByBook.values()) {
+        list.sort((a, b) => {
+          const trackCmp =
+            (a.trackId ? (trackOrderById.get(a.trackId) ?? 0) : 0) -
+            (b.trackId ? (trackOrderById.get(b.trackId) ?? 0) : 0);
+          return trackCmp !== 0 ? trackCmp : a.chapterIndex - b.chapterIndex;
+        });
       }
     }
   }
@@ -405,22 +418,6 @@ export function upsertBookProgress(
     .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
     .get();
 
-  const nowIso = new Date().toISOString();
-  const nextPosition =
-    typeof update.currentTime === 'number' && Number.isFinite(update.currentTime)
-      ? Math.max(0, update.currentTime)
-      : (existing?.positionSec ?? 0);
-
-  const duration = Math.max(0, book.durationSec ?? 0);
-  const nextFinished =
-    typeof update.isFinished === 'boolean'
-      ? update.isFinished
-      : duration > 0 && nextPosition >= duration - 1
-        ? true
-        : (existing?.isFinished ?? false);
-
-  const nextFinishedAt = nextFinished ? (existing?.finishedAt ?? nowIso) : null;
-
   const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db, bookId);
   const primaryTracks = deps.db
     .select({
@@ -434,6 +431,22 @@ export function upsertBookProgress(
     .all()
     .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId))
     .sort((a, b) => a.trackIndex - b.trackIndex);
+
+  const nowIso = new Date().toISOString();
+  const nextPosition =
+    typeof update.currentTime === 'number' && Number.isFinite(update.currentTime)
+      ? Math.max(0, update.currentTime)
+      : computeAbsOverallPositionSec(existing, primaryTracks);
+
+  const duration = Math.max(0, book.durationSec ?? 0);
+  const nextFinished =
+    typeof update.isFinished === 'boolean'
+      ? update.isFinished
+      : duration > 0 && nextPosition >= duration - 1
+        ? true
+        : (existing?.isFinished ?? false);
+
+  const nextFinishedAt = nextFinished ? (existing?.finishedAt ?? nowIso) : null;
 
   // Convert ABS book-overall currentTime to per-track { trackId, positionSec }
   let resolvedTrackId: string | null = primaryTracks[0]?.id ?? existing?.trackId ?? null;

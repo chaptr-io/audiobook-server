@@ -220,4 +220,59 @@ describe('combineProbeAndPathMetadata', () => {
     expect(combined.seriesList).toEqual([{ name: 'Stormlight Archive', sequence: '3' }]);
     expect(combined.seriesIndex).toBe('3');
   });
+
+  it('ignores narrator subfolder as series and extracts Skyward #2.3 for Evershore', () => {
+    const probe = {
+      title: 'Skyward 2.3: Evershore (Suzy Jackson)',
+      album: 'Skyward 2.3: Evershore (Suzy Jackson)',
+      artist: 'Brandon Sanderson, Janci Patterson',
+      albumArtist: 'Brandon Sanderson, Janci Patterson',
+      narrator: 'Suzy Jackson',
+      series: null,
+      seriesIndex: null,
+      seriesList: [],
+      publisher: null,
+      publishedYear: 2021,
+      asin: null,
+      abridged: false,
+      rawTags: {},
+    };
+
+    // With knownNarrators passed to resolvePathFallbackMetadata
+    const withNarrators = resolvePathFallbackMetadata({
+      relativePath:
+        'Brandon Sanderson/Cytoverse/Skyward/Suzy Jackson/02.3 Evershore Skyward Flight Novella 3',
+      trackFilenames: ['Evershore Skyward Flight Novella 3.m4b'],
+      knownAuthors: ['Brandon Sanderson', 'Janci Patterson'],
+      knownNarrators: ['Suzy Jackson'],
+    });
+    const combinedWithNarrators = combineProbeAndPathMetadata({
+      probe,
+      isMultiFile: false,
+      pathFallback: withNarrators,
+      rawFallbackTitle: '02.3 Evershore Skyward Flight Novella 3',
+      splitNames,
+    });
+    expect(combinedWithNarrators.seriesList).toEqual([{ name: 'Skyward', sequence: '2.3' }]);
+    expect(combinedWithNarrators.seriesIndex).toBe('2.3');
+    expect(combinedWithNarrators.narrators).toEqual(['Suzy Jackson']);
+
+    // Defense-in-depth: even if caller omitted knownNarrators, combineProbeAndPathMetadata
+    // must not treat the narrator folder as a series
+    const withoutNarrators = resolvePathFallbackMetadata({
+      relativePath:
+        'Brandon Sanderson/Cytoverse/Skyward/Suzy Jackson/02.3 Evershore Skyward Flight Novella 3',
+      trackFilenames: ['Evershore Skyward Flight Novella 3.m4b'],
+      knownAuthors: ['Brandon Sanderson', 'Janci Patterson'],
+    });
+    const combinedFallback = combineProbeAndPathMetadata({
+      probe,
+      isMultiFile: false,
+      pathFallback: withoutNarrators,
+      rawFallbackTitle: '02.3 Evershore Skyward Flight Novella 3',
+      splitNames,
+    });
+    expect(combinedFallback.seriesList).toEqual([{ name: 'Skyward', sequence: '2.3' }]);
+    expect(combinedFallback.seriesIndex).toBe('2.3');
+  });
 });

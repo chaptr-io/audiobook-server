@@ -208,6 +208,7 @@ class AudiobookMediaService : MediaLibraryService() {
     internal var lastValidTrackIndex: Int? = null
     internal var lastValidPositionSec: Double? = null
     internal var localProgressUpdatedAtMs: Long? = null
+    internal var localManualSeekSeq: Long = 0L
     internal var hasUnsyncedLocalChange: Boolean = false
     internal var isApplyingRemoteProgress: Boolean = false
     internal var isResuming: Boolean = false
@@ -659,6 +660,7 @@ class AudiobookMediaService : MediaLibraryService() {
             val prePlayHasUnsyncedLocalChange =
                 hasUnsyncedLocalChange || app.offlineSyncStore.getPendingProgress(book.id) != null
             val prePlayLocalUpdatedAtMs = localProgressUpdatedAtMs
+            val prePlayManualSeekSeq = localManualSeekSeq
 
             startPlayerPlayback()
 
@@ -671,6 +673,7 @@ class AudiobookMediaService : MediaLibraryService() {
                         lastServerUnreachableMs = SystemClock.elapsedRealtime()
                     }
                     if (gen != playbackGeneration || activeBook?.id != targetBookId) return@launch
+                    if (localManualSeekSeq != prePlayManualSeekSeq) return@launch
 
                     if (fresh != null) {
                         lastRemoteSyncCompletedMs = SystemClock.elapsedRealtime()
@@ -1246,6 +1249,7 @@ class AudiobookMediaService : MediaLibraryService() {
             val prePlayWasFinished = book.progress?.isFinished == true
             val prePlayHasUnsyncedLocalChange = hasUnsyncedLocalChange
             val prePlayLocalUpdatedAtMs = localProgressUpdatedAtMs
+            val prePlayManualSeekSeq = localManualSeekSeq
             val gen = playbackGeneration
 
             recordValidPlaybackPosition(targetIdx, safeStartSec)
@@ -1312,6 +1316,7 @@ class AudiobookMediaService : MediaLibraryService() {
                         }
 
                         if (gen != playbackGeneration || activeBook?.id != bookId) return@launch
+                        if (localManualSeekSeq != prePlayManualSeekSeq) return@launch
                         lastRemoteSyncCompletedMs = SystemClock.elapsedRealtime()
                         val remoteProgress = fresh.progress
                         if (!trackId.isNullOrBlank() || remoteProgress == null) return@launch

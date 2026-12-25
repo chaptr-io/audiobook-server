@@ -159,6 +159,7 @@ export function startBatchDeleteJob(
                 {
                   folderRootMap,
                   sortedOtherActiveBookPaths: sortedNonSelectedPaths,
+                  skipEmitEvent: true,
                 }
               );
               const deleteDetails = buildItemDetails([
@@ -253,7 +254,6 @@ export function startBatchDeleteJob(
               const tx = host.sqlite.transaction(() => {
                 archiveBooksUserData(host.db, [book.id]);
                 host.db.delete(books).where(eq(books.id, book.id)).run();
-                cleanupOrphanedEntities(host.db);
               });
               tx();
 
@@ -320,6 +320,12 @@ export function startBatchDeleteJob(
         }
 
         const done = host.getJobRef(jobId)!;
+        if (done.succeededCount > 0) {
+          if (mode !== 'recycle_bin') {
+            cleanupOrphanedEntities(host.db);
+          }
+          host.events.emitLibraryUpdated('prune');
+        }
         done.currentBookId = null;
         done.currentBookTitle = null;
         host.clearJobTelemetry(done);
@@ -373,6 +379,7 @@ export function startRecycleRestoreJob(
         const itemById = new Map(listed.items.map((item) => [item.id, item]));
         let cancelled = false;
 
+        const folderRootMap = loadLibraryFolderRootMap(host.db);
         for (const id of uniqueIds) {
           if (signal.aborted) {
             cancelled = true;
@@ -399,7 +406,8 @@ export function startRecycleRestoreJob(
             const res = await restoreRecycledBooks(
               { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
               [id],
-              actor
+              actor,
+              { skipEmitEvent: true, folderRootMap }
             );
             const restoreDetails = buildItemDetails([
               recycledItem?.source && { label: 'Source', value: recycledItem.source },
@@ -476,6 +484,9 @@ export function startRecycleRestoreJob(
         }
 
         const done = host.getJobRef(jobId)!;
+        if (done.succeededCount > 0) {
+          host.events.emitLibraryUpdated('scan');
+        }
         done.currentBookId = null;
         done.currentBookTitle = null;
         host.clearJobTelemetry(done);
@@ -553,6 +564,7 @@ export function startRecycleDeleteJob(
           return host.cloneJob(done);
         }
 
+        const purgeFolderRootMap = loadLibraryFolderRootMap(host.db);
         let cancelled = false;
         for (const id of targetIds) {
           if (signal.aborted) {
@@ -572,7 +584,8 @@ export function startRecycleDeleteJob(
           try {
             const res = permanentlyDeleteRecycledBooks(
               { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
-              [id]
+              [id],
+              { skipEmitEvent: true, skipOrphanCleanup: true, folderRootMap: purgeFolderRootMap }
             );
             const recycled = itemById.get(id);
             const purgeDetails = buildItemDetails([
@@ -631,6 +644,10 @@ export function startRecycleDeleteJob(
         }
 
         const done = host.getJobRef(jobId)!;
+        if (done.succeededCount > 0) {
+          cleanupOrphanedEntities(host.db);
+          host.events.emitLibraryUpdated('prune');
+        }
         done.currentBookId = null;
         done.currentBookTitle = null;
         host.clearJobTelemetry(done);

@@ -184,6 +184,7 @@ export const BookSummarySchema = z
     matchedSource: z.string().nullable(),
     matchedMethod: MatchMethodSchema.nullable(),
     matchedAt: z.string().datetime().nullable(),
+    audioTranscript: z.string().nullable().optional(),
     rating: z.number().min(0).max(5).nullable(),
     ratingCount: z.number().int().nonnegative().nullable(),
     ratingSource: z.string().nullable(),

@@ -167,21 +167,6 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-export function isConfirmedUnauthorizedAfterHydrate(params: {
-  refreshResult: AuthRefreshResult;
-  retryError: unknown;
-}): boolean {
-  if (params.refreshResult === 'unauthorized') return true;
-  if (
-    params.retryError instanceof ApiError &&
-    (params.retryError.status === 401 || params.retryError.status === 403) &&
-    !params.retryError.authRefreshTransient
-  ) {
-    return true;
-  }
-  return false;
-}
-
 export type RefreshUserOutcome =
   | { status: 'ok'; user: User; sessionId: string }
   | { status: 'unauthorized' }

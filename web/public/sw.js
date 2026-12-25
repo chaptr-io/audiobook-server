@@ -300,7 +300,23 @@ async function swFetchWithAuthRefresh(url, init) {
   return res;
 }
 
+const OFFLINE_SYNC_LOCK_NAME = 'audiobook-offline-sync';
+
 async function flushOfflineQueueInSw() {
+  if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+    return navigator.locks.request(
+      OFFLINE_SYNC_LOCK_NAME,
+      { ifAvailable: true },
+      async (lock) => {
+        if (!lock) return;
+        return flushOfflineQueueInSwUnlocked();
+      }
+    );
+  }
+  return flushOfflineQueueInSwUnlocked();
+}
+
+async function flushOfflineQueueInSwUnlocked() {
   const db = await openOfflineDbInSw();
   let hadTransientFailure = false;
 

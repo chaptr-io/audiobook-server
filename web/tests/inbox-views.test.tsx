@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { InboxNarratorGroup } from '../src/components/inbox/InboxNarratorGroup';
 import { InboxSeriesGroup } from '../src/components/inbox/InboxSeriesGroup';
 import type { InboxStagedItem, LibrarySummary } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
@@ -249,6 +250,168 @@ describe('InboxSeriesGroup', () => {
     expect(allItems.map((it) => [it.id, it.selected])).toEqual([
       ['b1', false],
       ['b2', false],
+    ]);
+  });
+
+  it('scopes library changes to the matching primary narrator when matchPrimaryNarrator is true', () => {
+    const gaBook = makeItem({
+      id: 'ga-1',
+      title: 'Mistborn 1 (GraphicAudio)',
+      series: 'Mistborn',
+      narrators: ['GraphicAudio'],
+      targetLibraryId: 'lib-fantasy',
+      targetFolderId: 'folder-1',
+    });
+    const mkBook = makeItem({
+      id: 'mk-1',
+      title: 'Mistborn 1',
+      series: 'Mistborn',
+      narrators: ['Michael Kramer'],
+      targetLibraryId: 'lib-fantasy',
+      targetFolderId: 'folder-1',
+    });
+    let allItems = [gaBook, mkBook];
+
+    const { getByLabelText, getByRole } = render(
+      <MemoryRouter>
+        <InboxSeriesGroup
+          seriesName="Mistborn"
+          matchPrimaryNarrator
+          items={[gaBook]}
+          allItems={allItems}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          onUpdateItemsAndPreview={(updater) => {
+            allItems = updater(allItems);
+          }}
+        >
+          <div>Child card</div>
+        </InboxSeriesGroup>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(getByLabelText('Target library for series Mistborn'));
+    fireEvent.click(getByRole('option', { name: 'Sci-Fi' }));
+
+    expect(allItems.map((it) => [it.id, it.targetLibraryId, it.targetFolderId])).toEqual([
+      ['ga-1', 'lib-scifi', 'folder-2'],
+      ['mk-1', 'lib-fantasy', 'folder-1'],
+    ]);
+  });
+});
+
+describe('InboxNarratorGroup', () => {
+  it('applies narrator-level library changes only to standalone books with that narrator across pages', () => {
+    const standaloneA = makeItem({
+      id: 'n1',
+      title: 'Project Hail Mary',
+      series: null,
+      narrators: ['Ray Porter'],
+      targetLibraryId: 'lib-fantasy',
+      targetFolderId: 'folder-1',
+    });
+    const standaloneB = makeItem({
+      id: 'n2',
+      title: 'The Martian',
+      series: null,
+      narrators: ['ray porter'],
+      targetLibraryId: 'lib-scifi',
+      targetFolderId: 'folder-2',
+    });
+    const seriesSameNarrator = makeItem({
+      id: 's1',
+      title: 'Bobiverse 1',
+      series: 'Bobiverse',
+      narrators: ['Ray Porter'],
+      targetLibraryId: 'lib-fantasy',
+      targetFolderId: 'folder-1',
+    });
+    let allItems = [standaloneA, standaloneB, seriesSameNarrator];
+
+    const { getByLabelText, getByRole, getByText } = render(
+      <MemoryRouter>
+        <InboxNarratorGroup
+          narratorName="Ray Porter"
+          items={[standaloneA]}
+          allItems={allItems}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          onUpdateItemsAndPreview={(updater) => {
+            allItems = updater(allItems);
+          }}
+        >
+          <div>Child card</div>
+        </InboxNarratorGroup>
+      </MemoryRouter>
+    );
+
+    expect(getByText('Mixed libraries')).toBeTruthy();
+
+    fireEvent.click(getByLabelText('Target library for narrator Ray Porter'));
+    fireEvent.click(getByRole('option', { name: 'Sci-Fi' }));
+
+    expect(allItems.map((it) => [it.id, it.targetLibraryId, it.targetFolderId])).toEqual([
+      ['n1', 'lib-scifi', 'folder-2'],
+      ['n2', 'lib-scifi', 'folder-2'],
+      ['s1', 'lib-fantasy', 'folder-1'],
+    ]);
+  });
+
+  it('toggles selection and supports inline primary narrator rename for standalone books', () => {
+    let allItems = [
+      makeItem({
+        id: 'n1',
+        title: 'Standalone 1',
+        series: null,
+        narrators: ['Ray Porter', 'Guest Reader'],
+        selected: true,
+      }),
+      makeItem({
+        id: 'n2',
+        title: 'Standalone 2',
+        series: null,
+        narrators: ['Ray Porter'],
+        selected: false,
+      }),
+    ];
+
+    const { getByLabelText, getByRole, getByText } = render(
+      <MemoryRouter>
+        <InboxNarratorGroup
+          narratorName="Ray Porter"
+          items={allItems}
+          allItems={allItems}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          onUpdateItemsAndPreview={(updater) => {
+            allItems = updater(allItems);
+          }}
+        >
+          <div>Child cards</div>
+        </InboxNarratorGroup>
+      </MemoryRouter>
+    );
+
+    const checkbox = getByLabelText(
+      'Select all standalone books narrated by Ray Porter'
+    ) as HTMLInputElement;
+    expect(checkbox.indeterminate).toBe(true);
+
+    fireEvent.click(checkbox);
+    expect(allItems.map((it) => [it.id, it.selected])).toEqual([
+      ['n1', true],
+      ['n2', true],
+    ]);
+
+    fireEvent.click(getByLabelText('Edit narrator'));
+    const input = getByLabelText(/Primary narrator/i) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Raymond Porter' } });
+    fireEvent.click(getByRole('button', { name: 'Apply' }));
+
+    expect(getByText('Ray Porter')).toBeTruthy();
+    expect(allItems.map((it) => [it.id, it.narrators])).toEqual([
+      ['n1', ['Raymond Porter', 'Guest Reader']],
+      ['n2', ['Raymond Porter']],
     ]);
   });
 });

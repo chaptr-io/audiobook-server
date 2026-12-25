@@ -290,6 +290,7 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
         id: sessionId,
         userId: userRow.id,
         refreshTokenHash,
+        audience: 'abs',
         deviceName: 'ABS Client',
         userAgent: c.req.header('user-agent') ?? null,
         createdAt: now.toISOString(),
@@ -391,7 +392,7 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(eq(sessions.refreshTokenHash, tokenHash))
+      .where(and(eq(sessions.refreshTokenHash, tokenHash), eq(sessions.audience, 'abs')))
       .get();
 
     if (sessionRow) {
@@ -486,7 +487,7 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(eq(sessions.prevRefreshTokenHash, tokenHash))
+      .where(and(eq(sessions.prevRefreshTokenHash, tokenHash), eq(sessions.audience, 'abs')))
       .get();
 
     if (prevRow) {

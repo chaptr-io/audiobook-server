@@ -9,6 +9,7 @@ import {
   extractExplicitSequenceFromText,
   extractPathMetadataCues,
   extractSharedMultiFileStem,
+  isStudioOrPublisherAuthorTag,
   normalizeForMatch,
   normalizeSequenceValue,
   PATH_AUDIO_EXTENSIONS,
@@ -81,7 +82,16 @@ const ROMAN_NUMERALS: Record<string, string> = {
 };
 
 const OMNIBUS_PATTERN =
-  /\b(?:omnibus|box(?:ed)?\s*set|complete\s+(?:series|trilogy|collection|saga)|books?\s+\d+(?:\.\d+)?\s*(?:-|–|—|to|&)\s*\d+(?:\.\d+)?)\b/i;
+  /\b(?:omnibus|box(?:ed)?\s*set|complete\s+(?:series|trilogy|collection|saga)|books?\s+\d+(?:\.\d+)?\s*(?:-|–|—|to|&)\s*\d+(?:\.\d+)?|\d+\s*[- ]?books?\s+(?:set|bundle|collection|pack)|book\s+set)\b/i;
+
+const DRAMATIZED_PATTERN =
+  /\b(?:dramatized(?:\s+adaptation)?|graphic\s*audio|full[\s-]*cast(?:\s+(?:audio|edition|production|recording))?|audio\s+drama|radio\s+drama)\b/i;
+
+const SPLIT_PART_OF_TOTAL_PATTERN =
+  /(?:\(\s*(?:part\s*)?\d+\s+of\s+\d+\s*\)|\[\s*(?:part\s*)?\d+\s+of\s+\d+\s*\]|\bpart\s+\d+\s+of\s+\d+\b)/i;
+
+const STUDY_GUIDE_OR_SUMMARY_PATTERN =
+  /\b(?:summary\s+of|study\s+guide|reading\s+guide|book\s+summary|cliffs?\s*notes|sparknotes|key\s+takeaways|companion\s+guide|preview\s+kindle\s+edition|unabridged\s+insights|high\s+quality\s+trending\s+title)\b/i;
 
 const GENERIC_TRACK_STEM_REGEX =
   /^(?:(?:part|pt\.?|cd|disc|disk|track|trk|chapter|ch\.?|chap\.?|section|sec\.?|file|segment|seg\.?|side)\s*[-–_.:#]?\s*\d+(?:\s*(?:of|\/)\s*\d+)?|\d+(?:\s*(?:of|\/)\s*\d+)?|\d+\s*[-–_.:)]+\s*(?:part|pt\.?|cd|disc|disk|track|trk|chapter|ch\.?|chap\.?|prologue|epilogue|intro|introduction|outro|opening|closing|credits)\b.*|cd\s*\d+\s*[-–_.:]+\s*\d+)$/i;
@@ -358,6 +368,16 @@ function resolveLocalAuthorsRaw(book: QuickMatchBookInput): string[] {
     : splitBasicNames(book.author);
 }
 
+function resolveLocalNarratorsRaw(book: QuickMatchBookInput): string[] {
+  return book.narrators && book.narrators.length > 0
+    ? book.narrators.filter((n) => !PLACEHOLDER_AUTHOR_PATTERN.test(n.trim()))
+    : splitBasicNames(book.narrator);
+}
+
+function isDecimalSequenceValue(raw: string | null | undefined): boolean {
+  return Boolean(raw && /^\d+\.\d+$/.test(raw));
+}
+
 export function extractLocalSequenceInfo(book: QuickMatchBookInput): LocalSequenceInfo | null {
   // 1. Explicit marker in title ("The Order of Architects: Book 04", "Mistborn #2")
   const titleExplicit = extractExplicitSequenceFromText(book.title);
@@ -385,8 +405,14 @@ export function extractLocalSequenceInfo(book: QuickMatchBookInput): LocalSequen
   }
 
   const localAuthorsRaw = resolveLocalAuthorsRaw(book);
+  const localNarratorsRaw = resolveLocalNarratorsRaw(book);
   const trackFilesInput = resolveBookTrackFilenames(book);
-  const cues = extractPathMetadataCues(book.relativePath, trackFilesInput, localAuthorsRaw);
+  const cues = extractPathMetadataCues(
+    book.relativePath,
+    trackFilesInput,
+    localAuthorsRaw,
+    localNarratorsRaw
+  );
 
   // 5. Series-code prefix in DB title ("DW09 - Eric", "DW09", "WoT04 - Shadow Rising")
   const titleCodeSeriesHint =
@@ -479,6 +505,21 @@ function isOmnibusText(text: string | null | undefined): boolean {
   return OMNIBUS_PATTERN.test(text);
 }
 
+function isDramatizedText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return DRAMATIZED_PATTERN.test(text);
+}
+
+function isSplitPartText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return SPLIT_PART_OF_TOTAL_PATTERN.test(text);
+}
+
+function isStudyGuideOrSummaryText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return STUDY_GUIDE_OR_SUMMARY_PATTERN.test(text);
+}
+
 function isSequenceRange(seq: string | null | undefined): boolean {
   return Boolean(seq?.includes('-'));
 }
@@ -513,8 +554,11 @@ function scoreTitlePair(
       (normB.length >= 4 && normA.includes(normB))
     ) {
       const ratio = Math.min(normA.length, normB.length) / Math.max(normA.length, normB.length);
-      const base = Math.min(0.88, 0.7 + ratio * 0.18);
-      return opts.candidateHasUnconfirmedBookSuffix ? Math.min(base, 0.76) : base;
+      const isPrefixMatch = normA.startsWith(normB) || normB.startsWith(normA);
+      if (isPrefixMatch || ratio >= 0.35) {
+        const base = Math.min(0.88, 0.7 + ratio * 0.18);
+        return opts.candidateHasUnconfirmedBookSuffix ? Math.min(base, 0.76) : base;
+      }
     }
   }
 
@@ -528,7 +572,8 @@ function scoreTitlePair(
   }
   const dice = (2 * overlap) / (tokensA.size + tokensB.size);
   const minRecall = overlap / Math.min(tokensA.size, tokensB.size);
-  return Math.max(dice, minRecall * 0.85);
+  const sizeRatio = Math.min(tokensA.size, tokensB.size) / Math.max(tokensA.size, tokensB.size);
+  return Math.max(dice, minRecall * (0.45 + 0.4 * sizeRatio));
 }
 
 function scoreNameListSimilarity(localNames: string[], candidateNames: string[]): number | null {
@@ -658,10 +703,12 @@ export function scoreAudibleCandidate(
   minScore = 0.55
 ): ScoredAudibleCandidate {
   const localAuthorsRaw = resolveLocalAuthorsRaw(book);
+  const localNarratorsRaw = resolveLocalNarratorsRaw(book);
   const pathCues = extractPathMetadataCues(
     book.relativePath,
     resolveBookTrackFilenames(book),
-    localAuthorsRaw
+    localAuthorsRaw,
+    localNarratorsRaw
   );
 
   const durationScore = scoreDurationSimilarity(book.durationSec, cand.durationSec);
@@ -669,8 +716,59 @@ export function scoreAudibleCandidate(
 
   const targetAsin = book.asin?.trim().toUpperCase() || pathCues.asin;
   if (targetAsin && cand.asin.trim().toUpperCase() === targetAsin) {
+    const asinLocalNarrators =
+      localNarratorsRaw.length > 0
+        ? localNarratorsRaw
+        : splitBasicNames(pathCues.filenameNarrator ?? pathCues.folderNarrator);
+    const concreteLocalNarrators = asinLocalNarrators.filter(
+      (n) => !isStudioOrPublisherAuthorTag(n)
+    );
+    const asinNarratorScore = scoreNameListSimilarity(concreteLocalNarrators, cand.narrators);
+    const asinLocalIsDramatized =
+      isDramatizedText(book.title) ||
+      isDramatizedText(book.subtitle) ||
+      isDramatizedText(book.series) ||
+      isDramatizedText(book.relativePath) ||
+      asinLocalNarrators.some((n) => isDramatizedText(n));
+    const asinCandIsDramatized =
+      isDramatizedText(cand.title) ||
+      isDramatizedText(cand.subtitle) ||
+      isDramatizedText(cand.publisher) ||
+      cand.narrators.some((n) => isDramatizedText(n)) ||
+      (cand.seriesList ?? []).some((s) => isDramatizedText(s.name));
+    const hasAsinDramatizedConflict =
+      asinLocalIsDramatized !== asinCandIsDramatized &&
+      durationScore !== null &&
+      durationLabel === null;
+    const hasAsinEditionConflict =
+      (asinNarratorScore === 0 && durationScore !== null && durationLabel === null) ||
+      hasAsinDramatizedConflict;
+
     const reasons = [book.asin?.trim() ? 'Exact ASIN match' : 'Exact path ASIN match'];
     if (durationLabel) reasons.push(`Duration ${durationLabel}`);
+    if (hasAsinEditionConflict) {
+      if (asinNarratorScore === 0) reasons.push('Narrator mismatch');
+      if (hasAsinDramatizedConflict) {
+        reasons.push(asinCandIsDramatized ? 'Dramatized mismatch' : 'Standard edition mismatch');
+      }
+      reasons.push(`Duration ${Math.round(durationScore! * 100)}%`);
+      const penalizedScore = Math.max(0.25, Math.min(0.5, 0.25 + durationScore! * 0.25));
+      return {
+        candidate: cand,
+        score: penalizedScore,
+        confidencePercent: Math.round(penalizedScore * 100),
+        durationLabel,
+        breakdown: reasons.join(' · '),
+        titleScore: 1.0,
+        authorScore: null,
+        durationScore,
+        narratorScore: asinNarratorScore,
+        seriesScore: null,
+        sequenceStatus: 'neutral',
+        disqualified: true,
+      };
+    }
+
     return {
       candidate: cand,
       score: 1.0,
@@ -680,7 +778,7 @@ export function scoreAudibleCandidate(
       titleScore: 1.0,
       authorScore: null,
       durationScore,
-      narratorScore: null,
+      narratorScore: asinNarratorScore,
       seriesScore: null,
       sequenceStatus: 'match',
       disqualified: false,
@@ -774,13 +872,27 @@ export function scoreAudibleCandidate(
     { text: cand.title, scale: 1.0 },
   ];
   if (cand.subtitle?.trim()) {
-    candTitleVariants.push({ text: `${cand.title} ${cand.subtitle}`, scale: 0.98 });
+    const subtitleHasUnconfirmedSeries =
+      subtitleSeries !== null && (!localSeq || subtitleSeries.sequence !== localSeq.value);
+    const candTitleTokens = tokenizeForMatch(cand.title);
+    const candTitleHasLocalOverlap = localTitleVariants.some((lv) => {
+      const lvTokens = tokenizeForMatch(lv.text);
+      for (const tok of lvTokens) {
+        if (candTitleTokens.has(tok)) return true;
+      }
+      return false;
+    });
+    const subtitleConfirmsLocalSeq =
+      subtitleSeries !== null && localSeq !== null && subtitleSeries.sequence === localSeq.value;
+    if (!subtitleHasUnconfirmedSeries && (candTitleHasLocalOverlap || subtitleConfirmsLocalSeq)) {
+      candTitleVariants.push({ text: `${cand.title} ${cand.subtitle}`, scale: 0.98 });
+    }
   }
-  if (!sequenceConflict) {
+  if (!sequenceConflict && localSeq) {
     for (const s of candSeriesEntries) {
       const seriesName = s.name?.trim();
       const seq = normalizeSequenceValue(s.sequence);
-      if (seriesName && seq) {
+      if (seriesName && seq && seq === localSeq.value) {
         candTitleVariants.push({ text: `${seriesName} ${seq}`, scale: 0.92 });
         candTitleVariants.push({ text: `${seriesName} Book ${seq}`, scale: 0.92 });
       }
@@ -911,10 +1023,36 @@ export function scoreAudibleCandidate(
     }
   }
 
+  const isDecimalNovellaNumbering =
+    sequenceConflict &&
+    Boolean(localSeq) &&
+    !isSequenceRange(localSeq?.value) &&
+    !Array.from(candSeqInfo.all).some((s) => isSequenceRange(s)) &&
+    (isDecimalSequenceValue(localSeq?.value) ||
+      Array.from(candSeqInfo.all).some((s) => isDecimalSequenceValue(s)));
+
+  const softenDecimalNovellaConflict =
+    isDecimalNovellaNumbering &&
+    titleScore >= 0.85 &&
+    authorScore !== null &&
+    authorScore >= 0.8 &&
+    narratorScore !== null &&
+    narratorScore >= 0.8 &&
+    durationLabel === 'exact match';
+
+  if (softenDecimalNovellaConflict) {
+    sequenceStatus = 'neutral';
+  }
+
   let disqualified = false;
   if (titleScore < 0.45) {
     disqualified = true;
-  } else if (sequenceConflict && localSeq && localSeq.strength === 'strong') {
+  } else if (
+    sequenceConflict &&
+    !softenDecimalNovellaConflict &&
+    localSeq &&
+    localSeq.strength === 'strong'
+  ) {
     const titleOrSubtitleExplicit =
       localSeq.source === 'title' ||
       localSeq.source === 'subtitle' ||
@@ -972,6 +1110,9 @@ export function scoreAudibleCandidate(
   if (sequenceStatus === 'match') {
     score += 0.12;
     if (localSeq) reasons.push(`Book #${localSeq.value} match`);
+  } else if (softenDecimalNovellaConflict) {
+    score -= 0.05;
+    reasons.push('Novella # differs');
   } else if (sequenceStatus === 'conflict') {
     score -= 0.4;
     reasons.push('Book # mismatch');
@@ -986,6 +1127,42 @@ export function scoreAudibleCandidate(
   if (localIsOmnibus !== candIsOmnibus) {
     score -= 0.3;
     reasons.push(candIsOmnibus ? 'Omnibus mismatch' : 'Single-book mismatch');
+  }
+
+  const localIsDramatized =
+    isDramatizedText(book.title) ||
+    isDramatizedText(book.subtitle) ||
+    isDramatizedText(book.series) ||
+    isDramatizedText(book.relativePath) ||
+    localNarrators.some((n) => isDramatizedText(n));
+  const candIsDramatized =
+    isDramatizedText(cand.title) ||
+    isDramatizedText(cand.subtitle) ||
+    isDramatizedText(cand.publisher) ||
+    cand.narrators.some((n) => isDramatizedText(n)) ||
+    candSeriesNames.some((s) => isDramatizedText(s));
+  if (localIsDramatized !== candIsDramatized) {
+    score -= 0.3;
+    reasons.push(candIsDramatized ? 'Dramatized mismatch' : 'Standard edition mismatch');
+  }
+
+  const localIsSplitPart =
+    isSplitPartText(book.title) ||
+    isSplitPartText(book.subtitle) ||
+    isSplitPartText(book.relativePath);
+  const candIsSplitPart = isSplitPartText(cand.title) || isSplitPartText(cand.subtitle);
+  if (localIsSplitPart !== candIsSplitPart) {
+    score -= 0.25;
+    reasons.push(candIsSplitPart ? 'Split-part mismatch' : 'Complete-edition mismatch');
+  }
+
+  const localIsStudyGuide =
+    isStudyGuideOrSummaryText(book.title) || isStudyGuideOrSummaryText(book.subtitle);
+  const candIsStudyGuide =
+    isStudyGuideOrSummaryText(cand.title) || isStudyGuideOrSummaryText(cand.subtitle);
+  if (localIsStudyGuide !== candIsStudyGuide) {
+    score -= 0.35;
+    reasons.push(candIsStudyGuide ? 'Summary/guide mismatch' : 'Full-book mismatch');
   }
 
   if (score < minScore) {
@@ -1036,15 +1213,18 @@ export function pickBestAudibleMatch(
   const pathCues = extractPathMetadataCues(
     book.relativePath,
     resolveBookTrackFilenames(book),
-    resolveLocalAuthorsRaw(book)
+    resolveLocalAuthorsRaw(book),
+    resolveLocalNarratorsRaw(book)
   );
+  const effectiveMinScore = Math.max(0, Math.min(1, minConfidence / 100));
   const targetAsin = book.asin?.trim().toLowerCase() || pathCues.asin?.toLowerCase() || null;
   if (targetAsin) {
     const exact = candidates.find((c) => c.asin.trim().toLowerCase() === targetAsin);
-    if (exact) return exact;
+    if (exact) {
+      const scoredExact = scoreAudibleCandidate(book, exact, effectiveMinScore);
+      if (!scoredExact.disqualified) return exact;
+    }
   }
-
-  const effectiveMinScore = Math.max(0, Math.min(1, minConfidence / 100));
   let best: ScoredAudibleCandidate | null = null;
   for (const cand of candidates) {
     const scored = scoreAudibleCandidate(book, cand, effectiveMinScore);
@@ -1110,7 +1290,8 @@ export function buildQuickMatchSearchQueries(book: QuickMatchBookInput): Audible
   const pathCues = extractPathMetadataCues(
     book.relativePath,
     resolveBookTrackFilenames(book),
-    localAuthorsRaw.length > 0 ? localAuthorsRaw : dbAuthor ? [dbAuthor] : undefined
+    localAuthorsRaw.length > 0 ? localAuthorsRaw : dbAuthor ? [dbAuthor] : undefined,
+    resolveLocalNarratorsRaw(book)
   );
 
   const filenamePrimaryAuthor = cleanQueryAuthor(pathCues.filenameAuthor);
@@ -1327,7 +1508,8 @@ export function buildSuggestedSearchQueries(book: QuickMatchBookInput): Suggeste
   const pathCues = extractPathMetadataCues(
     book.relativePath,
     resolveBookTrackFilenames(book),
-    localAuthorsRaw.length > 0 ? localAuthorsRaw : dbAuthor ? [dbAuthor] : undefined
+    localAuthorsRaw.length > 0 ? localAuthorsRaw : dbAuthor ? [dbAuthor] : undefined,
+    resolveLocalNarratorsRaw(book)
   );
   const filenamePrimaryAuthor = cleanQueryAuthor(pathCues.filenameAuthor);
   const folderPrimaryAuthor = cleanQueryAuthor(pathCues.folderAuthor);

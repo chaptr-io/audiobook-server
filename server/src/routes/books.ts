@@ -1023,6 +1023,7 @@ export function createBookRoutes(deps: AppDependencies) {
       series: string | null;
       seriesIndex: string | null;
       coverPath: string | null;
+      coverHash: string | null;
       updatedAt: string;
       durationSec: number;
       sequence: string | null;
@@ -1058,6 +1059,7 @@ export function createBookRoutes(deps: AppDependencies) {
           series: row.book.series,
           seriesIndex: row.sequence ?? row.book.seriesIndex,
           coverPath: row.book.coverPath,
+          coverHash: row.book.coverHash,
           updatedAt: row.book.updatedAt,
           durationSec: row.book.durationSec,
           sequence: row.sequence ?? row.book.seriesIndex,
@@ -1086,6 +1088,7 @@ export function createBookRoutes(deps: AppDependencies) {
           series: b.series,
           seriesIndex: b.seriesIndex,
           coverPath: b.coverPath,
+          coverHash: b.coverHash,
           updatedAt: b.updatedAt,
           durationSec: b.durationSec,
           sequence: b.seriesIndex,
@@ -1113,7 +1116,12 @@ export function createBookRoutes(deps: AppDependencies) {
           author: nextBook.author,
           series: nextBook.series,
           seriesIndex: nextBook.seriesIndex,
-          coverUrl: buildBookCoverUrl(nextBook.id, nextBook.coverPath, nextBook.updatedAt),
+          coverUrl: buildBookCoverUrl(
+            nextBook.id,
+            nextBook.coverPath,
+            nextBook.coverHash,
+            nextBook.updatedAt
+          ),
           durationSec: nextBook.durationSec,
           isFinished: Boolean(nextProgress?.isFinished),
         },

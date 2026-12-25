@@ -1,0 +1,47 @@
+{
+  "name": "Broken Universe 01 Homecoming matches Homecoming #1 over Book #2",
+  "region": "us",
+  "hasHardcoverToken": false,
+  "input": {
+    "title": "Broken Universe 01",
+    "authors": ["D.K. Landtroop"],
+    "durationSec": 36000,
+    "relativePath": "_litrpg/Broken Universe/Broken Universe 01 Homecoming",
+    "trackFilenames": ["Homecoming (Broken Universe #1) - D.K. Landtroop.m4b"]
+  },
+  "exchanges": [
+    {
+      "provider": "audible",
+      "url": "https://api.audible.com/1.0/catalog/products?title=Homecoming",
+      "status": 200,
+      "body": {
+        "products": [
+          {
+            "asin": "B0BROKEN02",
+            "title": "Exile",
+            "subtitle": "Broken Universe, Book 2",
+            "authors": [{ "name": "D.K. Landtroop" }],
+            "runtime_length_min": 610,
+            "series": [{ "title": "Broken Universe", "sequence": "2" }]
+          },
+          {
+            "asin": "B0FPMQ4TD8",
+            "title": "Homecoming",
+            "subtitle": "Broken Universe, Book 1",
+            "authors": [{ "name": "D.K. Landtroop" }],
+            "runtime_length_min": 600,
+            "series": [{ "title": "Broken Universe", "sequence": "1" }]
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "matched": true,
+    "title": "Homecoming",
+    "asin": "B0FPMQ4TD8",
+    "seriesName": "Broken Universe",
+    "seriesSequence": "1",
+    "forbiddenTitles": ["Exile"]
+  }
+}

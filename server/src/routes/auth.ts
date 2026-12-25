@@ -742,11 +742,11 @@ export function createAuthRoutes(deps: AppDependencies) {
     const now = new Date();
     const nowIso = now.toISOString();
 
-    // 1. Primary lookup: current active refresh token
+    // 1. Primary lookup: current active refresh token (native sessions only)
     const currentSession = deps.db
       .select()
       .from(sessions)
-      .where(eq(sessions.refreshTokenHash, tokenHash))
+      .where(and(eq(sessions.refreshTokenHash, tokenHash), eq(sessions.audience, 'native')))
       .get();
 
     if (currentSession) {
@@ -869,11 +869,11 @@ export function createAuthRoutes(deps: AppDependencies) {
       );
     }
 
-    // 2. Grace-window / reuse detection lookup: previous refresh token
+    // 2. Grace-window / reuse detection lookup: previous refresh token (native sessions only)
     const prevSession = deps.db
       .select()
       .from(sessions)
-      .where(eq(sessions.prevRefreshTokenHash, tokenHash))
+      .where(and(eq(sessions.prevRefreshTokenHash, tokenHash), eq(sessions.audience, 'native')))
       .get();
 
     if (prevSession) {

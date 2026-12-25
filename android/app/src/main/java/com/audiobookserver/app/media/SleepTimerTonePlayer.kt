@@ -101,23 +101,6 @@ class SleepTimerTonePlayer {
         )
     }
 
-    fun playSingleTone(
-        scope: CoroutineScope,
-        preset: SingleTonePreset = SingleTonePreset.SOFT_PING,
-        loudnessPercent: Int = 80,
-        onBeforePlay: (suspend () -> Unit)? = null,
-        onAfterPlay: (suspend () -> Unit)? = null,
-    ) {
-        playWithKey(
-            scope = scope,
-            event = ToneEvent.HEADSET_REWIND,
-            presetKey = preset.key,
-            loudnessPercent = loudnessPercent,
-            onBeforePlay = onBeforePlay,
-            onAfterPlay = onAfterPlay,
-        )
-    }
-
     fun playWithKey(
         scope: CoroutineScope,
         event: ToneEvent,

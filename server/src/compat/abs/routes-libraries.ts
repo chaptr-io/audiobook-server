@@ -5,8 +5,19 @@ import { canAccessLibrary } from '../../lib/permissions';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDependencies } from '../../types';
 import type { AbsEnv } from './auth';
-import { mapAbsLibrary, mapAbsLibraryItem, parseJsonStringArray, toUnixMs } from './mappers';
-import { filterAccessibleBooks, loadBookRelations, MAX_ABS_ITEMS_LIMIT } from './routes-shared';
+import {
+  computeAbsOverallPositionSec,
+  mapAbsLibrary,
+  mapAbsLibraryItem,
+  parseJsonStringArray,
+  toUnixMs,
+} from './mappers';
+import {
+  filterAccessibleBooks,
+  loadBookRelations,
+  loadPrimaryTracksByBookIds,
+  MAX_ABS_ITEMS_LIMIT,
+} from './routes-shared';
 
 export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependencies) {
   router.get('/api/libraries', (c) => {
@@ -192,13 +203,22 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
             .where(eq(progress.userId, auth.userId))
             .all();
           const progByBook = new Map(progRows.map((p) => [p.bookId, p]));
+          const tracksByBook =
+            filterLower === 'in-progress' || filterLower === 'not-started'
+              ? loadPrimaryTracksByBookIds(
+                  deps,
+                  progRows.filter((p) => !p.isFinished).map((p) => p.bookId)
+                )
+              : null;
           accessible = accessible.filter((b) => {
             const p = progByBook.get(b.id);
             if (filterLower === 'finished') return Boolean(p?.isFinished);
             if (filterLower === 'not-finished') return !p?.isFinished;
-            if (filterLower === 'in-progress')
-              return Boolean(p && !p.isFinished && p.positionSec > 0);
-            if (filterLower === 'not-started') return !p || (!p.isFinished && p.positionSec <= 0);
+            const overallSec = p
+              ? computeAbsOverallPositionSec(p, tracksByBook?.get(b.id) ?? [])
+              : 0;
+            if (filterLower === 'in-progress') return Boolean(p && !p.isFinished && overallSec > 0);
+            if (filterLower === 'not-started') return !p || (!p.isFinished && overallSec <= 0);
             return true;
           });
         }
@@ -297,8 +317,8 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
       ...(auth.permissions.canAccessExplicit ? [] : [eq(books.explicit, false)]),
     ];
 
-    const continueListeningBooks = deps.db
-      .select({ book: books })
+    const continueListeningCandidates = deps.db
+      .select({ book: books, prog: progress })
       .from(books)
       .innerJoin(progress, eq(progress.bookId, books.id))
       .where(
@@ -310,8 +330,17 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
         )
       )
       .orderBy(desc(progress.serverUpdatedAt))
-      .limit(limit)
-      .all()
+      .all();
+
+    const candidateTracksByBook = loadPrimaryTracksByBookIds(
+      deps,
+      continueListeningCandidates.map((r) => r.book.id)
+    );
+    const continueListeningBooks = continueListeningCandidates
+      .filter(
+        (r) => computeAbsOverallPositionSec(r.prog, candidateTracksByBook.get(r.book.id) ?? []) > 0
+      )
+      .slice(0, limit)
       .map((r) => r.book);
 
     const recentlyAddedBooks = deps.db

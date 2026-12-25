@@ -69,8 +69,14 @@ Version & Changelog Helpers:
   bump-web [--patch|--minor|--major] "<t>" ...    Bump WEB_APP_VERSION & prepend web-changelog.ts entry
   bump-android [--patch|--minor|--major] "<t>" ... Bump Android versionName & prepend android-changelog.ts entry
 
+Match Testing & Audits:
+  audit-matches [--source inbox|library|all] [--limit N] [--out f] [--diff base]
+                                 Read-only dry-run auto-match audit & anomaly/diff report
+  capture-match --title "<t>" [--author "<a>"] [--narrator "<n>"] [--slug <s>]
+                                 Capture sanitized live provider responses into golden corpus
+
 Containers & Setup:
-  up [--android]                 Start dev containers in background
+  up [--android] [--whisper]     Start dev containers in background (optional android/whisper)
   restart [api|web|all]          Restart running service(s) (default: api)
   logs [api|web]                 Tail container logs (default: api)
   install-hooks                  Configure git to use tracked .githooks/
@@ -782,9 +788,20 @@ cmd_ci() {
 }
 
 cmd_up() {
-  if [[ "${1:-}" == "--android" ]]; then
-    log_step "Starting api, web, and android containers"
-    docker compose --profile android up -d
+  local profiles=()
+  for arg in "$@"; do
+    case "$arg" in
+      --android) profiles+=(--profile android) ;;
+      --whisper) profiles+=(--profile whisper) ;;
+      *)
+        log_err "Unknown option for up: $arg (expected: --android, --whisper)"
+        exit 1
+        ;;
+    esac
+  done
+  if [[ ${#profiles[@]} -gt 0 ]]; then
+    log_step "Starting containers with profiles (${profiles[*]})"
+    docker compose "${profiles[@]}" up -d
   else
     log_step "Starting api and web containers"
     docker compose up -d
@@ -813,6 +830,14 @@ cmd_install_hooks() {
   log_ok "Git hooks installed (core.hooksPath=.githooks)"
 }
 
+cmd_audit_matches() {
+  run_in api bun scripts/audit-matches.ts "$@"
+}
+
+cmd_capture_match() {
+  run_in api bun scripts/capture-match-fixture.ts "$@"
+}
+
 # ---------------------------------------------------------------------------
 # Dispatch
 # ---------------------------------------------------------------------------
@@ -832,6 +857,8 @@ case "$subcmd" in
   check-versions) cmd_check_versions "$@" ;;
   bump-web)       cmd_bump_web "$@" ;;
   bump-android)   cmd_bump_android "$@" ;;
+  audit-matches)  cmd_audit_matches "$@" ;;
+  capture-match)  cmd_capture_match "$@" ;;
   up)             cmd_up "$@" ;;
   restart)        cmd_restart "$@" ;;
   logs)           cmd_logs "$@" ;;

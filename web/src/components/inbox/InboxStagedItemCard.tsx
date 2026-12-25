@@ -5,11 +5,13 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  FastForward,
   Folder,
   Loader2,
   Pause,
   Pencil,
   Play,
+  Rewind,
   Search,
   Sparkles,
   Trash2,
@@ -76,6 +78,7 @@ interface InboxStagedItemCardProps {
   ) => void;
   onToggleTracksExpanded: (id: string) => void;
   onToggleItemPreview: (item: InboxStagedItem) => void;
+  onSeekItemPreview?: (item: InboxStagedItem, deltaSec: number) => void;
   onOpenAudibleSearchModal: (item: InboxStagedItem) => void;
   onOpenDeleteModal: (item: InboxStagedItem) => void;
   onOpenCoverLightbox: (cover: { src: string; title: string; subtitle?: string | null }) => void;
@@ -109,6 +112,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   onUpdateItemsAndPreview,
   onToggleTracksExpanded,
   onToggleItemPreview,
+  onSeekItemPreview,
   onOpenAudibleSearchModal,
   onOpenDeleteModal,
   onOpenCoverLightbox,
@@ -450,44 +454,88 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onToggleItemPreview(item)}
-              disabled={!previewPath || locked}
-              title={
-                hasThisError
-                  ? previewError.message
-                  : isThisPlaying
-                    ? `Pause preview of ${displayTitle}`
-                    : `Play preview of ${displayTitle}`
-              }
-              aria-label={
+            <div
+              className={`inline-flex items-stretch divide-x overflow-hidden rounded-lg border transition ${
                 isThisPlaying
-                  ? `Pause preview of ${displayTitle}`
-                  : `Play preview of ${displayTitle}`
-              }
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-40 sm:gap-1.5 sm:px-2.5 sm:text-xs ${
-                isThisPlaying
-                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                  ? 'divide-amber-500/30 border-amber-500/50 bg-amber-500/15 text-amber-300'
                   : hasThisError
-                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
-                    : 'border-stone-700 bg-stone-950 text-stone-200 hover:border-amber-500/40 hover:bg-stone-800'
+                    ? 'divide-rose-500/25 border-rose-500/40 bg-rose-500/10 text-rose-300'
+                    : 'divide-stone-800 border-stone-700 bg-stone-950 text-stone-200'
               }`}
             >
-              {isThisLoading ? (
-                <Loader2 className="h-3 w-3 animate-spin text-amber-400 sm:h-3.5 sm:w-3.5" />
-              ) : isThisPlaying ? (
-                <Pause className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
-              ) : (
-                <Play className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
-              )}
-              <span>{isThisPlaying ? 'Pause' : 'Play'}</span>
-              {isThisPreview && previewTimeSec > 0 && (
-                <span className="font-mono text-[11px] tabular-nums opacity-80">
-                  {formatClock(previewTimeSec)}
-                </span>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => onSeekItemPreview?.(item, -5)}
+                disabled={!isThisPreview || !previewPath || locked || !onSeekItemPreview}
+                title="Rewind 5 seconds"
+                aria-label={`Rewind preview of ${displayTitle} 5 seconds`}
+                className={`inline-flex items-center justify-center px-1.5 py-1 transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isThisPlaying
+                    ? 'hover:bg-amber-500/25'
+                    : hasThisError
+                      ? 'hover:bg-rose-500/20'
+                      : 'hover:bg-stone-800'
+                }`}
+              >
+                <Rewind className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onToggleItemPreview(item)}
+                disabled={!previewPath || locked}
+                title={
+                  hasThisError
+                    ? previewError.message
+                    : isThisPlaying
+                      ? `Pause preview of ${displayTitle}`
+                      : `Play preview of ${displayTitle}`
+                }
+                aria-label={
+                  isThisPlaying
+                    ? `Pause preview of ${displayTitle}`
+                    : `Play preview of ${displayTitle}`
+                }
+                className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-40 sm:gap-1.5 sm:px-2.5 sm:text-xs ${
+                  isThisPlaying
+                    ? 'hover:bg-amber-500/25'
+                    : hasThisError
+                      ? 'hover:bg-rose-500/20'
+                      : 'hover:bg-stone-800'
+                }`}
+              >
+                {isThisLoading ? (
+                  <Loader2 className="h-3 w-3 animate-spin text-amber-400 sm:h-3.5 sm:w-3.5" />
+                ) : isThisPlaying ? (
+                  <Pause className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
+                ) : (
+                  <Play className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
+                )}
+                <span>{isThisPlaying ? 'Pause' : 'Play'}</span>
+                {isThisPreview && previewTimeSec > 0 && (
+                  <span className="font-mono text-[11px] tabular-nums opacity-80">
+                    {formatClock(previewTimeSec)}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSeekItemPreview?.(item, 5)}
+                disabled={!isThisPreview || !previewPath || locked || !onSeekItemPreview}
+                title="Fast forward 5 seconds"
+                aria-label={`Fast forward preview of ${displayTitle} 5 seconds`}
+                className={`inline-flex items-center justify-center px-1.5 py-1 transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isThisPlaying
+                    ? 'hover:bg-amber-500/25'
+                    : hasThisError
+                      ? 'hover:bg-rose-500/20'
+                      : 'hover:bg-stone-800'
+                }`}
+              >
+                <FastForward className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
+              </button>
+            </div>
 
             <button
               type="button"
@@ -528,10 +576,10 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
               disabled={disableDelete || locked}
               title="Delete from inbox"
               aria-label={`Delete ${displayTitle} from inbox`}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 sm:px-2.5 sm:text-xs"
+              className="inline-flex h-[26px] w-[26px] items-center justify-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 text-[11px] font-medium whitespace-nowrap text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 sm:h-auto sm:w-auto sm:px-2.5 sm:py-1 sm:text-xs"
             >
-              <Trash2 className="h-3 w-3" />
-              <span>Delete</span>
+              <Trash2 className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+              <span className="hidden sm:inline">Delete</span>
             </button>
           </div>
         </div>

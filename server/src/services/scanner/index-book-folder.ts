@@ -323,6 +323,7 @@ export async function indexBookFolderEntry(
         matchedSource: resolvedMeta.finalMatchedSource,
         matchedMethod: resolvedMeta.finalMatchedMethod,
         matchedAt: resolvedMeta.finalMatchedAt,
+        audioTranscript: resolvedMeta.finalAudioTranscript,
         loudnessI: resolvedMeta.finalLoudnessI,
         loudnessTp: resolvedMeta.finalLoudnessTp,
         loudnessLra: resolvedMeta.finalLoudnessLra,

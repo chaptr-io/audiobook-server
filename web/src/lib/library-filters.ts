@@ -310,6 +310,9 @@ export function sanitizePersistedLibraryFilters(
   if (typeof obj.rating === 'string' && isValidLibraryRatingFilter(obj.rating)) {
     out.rating = obj.rating;
   }
+  if (typeof obj.myRating === 'string' && isValidLibraryMyRatingFilter(obj.myRating)) {
+    out.myRating = obj.myRating;
+  }
   if (typeof obj.author === 'string' && obj.author.trim()) {
     out.author = obj.author.trim();
   }

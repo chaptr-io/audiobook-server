@@ -510,15 +510,25 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     expect(areSequentialBookPartFiles(['01 - Dune.m4b', '02 - Dune.m4b'])).toBe(true);
     expect(areSequentialBookPartFiles(['Dune (01).m4b', 'Dune (02).m4b'])).toBe(true);
     expect(areSequentialBookPartFiles(['Dune 01.m4b', 'Dune 02.m4b', 'Dune 10.m4b'])).toBe(true);
+    expect(
+      areSequentialBookPartFiles(['MISTBORN0301.m4b', 'MISTBORN0302.m4b', 'MISTBORN0303.m4b'])
+    ).toBe(true);
+    expect(
+      areSequentialBookPartFiles(['MISTBORN1001.m4b', 'MISTBORN1002.m4b', 'MISTBORN1003.m4b'])
+    ).toBe(true);
+    expect(areSequentialBookPartFiles(['Dune01.m4b', 'Dune02.m4b', 'Dune10.m4b'])).toBe(true);
 
     // True negatives: separate books sharing a folder
     expect(areSequentialBookPartFiles(['Book1.m4b', 'Book2.m4b'])).toBe(false);
+    expect(areSequentialBookPartFiles(['Book01.m4b', 'Book02.m4b'])).toBe(false);
     expect(areSequentialBookPartFiles(['Book 1.m4b', 'Book 2.m4b'])).toBe(false);
     expect(areSequentialBookPartFiles(['Mistborn Book 01.m4b', 'Mistborn Book 02.m4b'])).toBe(
       false
     );
     expect(areSequentialBookPartFiles(['Mistborn #01.m4b', 'Mistborn #02.m4b'])).toBe(false);
     expect(areSequentialBookPartFiles(['Harry Potter 1.m4b', 'Harry Potter 2.m4b'])).toBe(false);
+    expect(areSequentialBookPartFiles(['HarryPotter1.m4b', 'HarryPotter2.m4b'])).toBe(false);
+    expect(areSequentialBookPartFiles(['Anthology2021.m4b', 'Anthology2022.m4b'])).toBe(false);
     expect(
       areSequentialBookPartFiles(['01 - The Final Empire.m4b', '02 - The Well of Ascension.m4b'])
     ).toBe(false);

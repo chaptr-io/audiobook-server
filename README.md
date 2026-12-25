@@ -108,6 +108,8 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 ./dev check-versions         # Verify SemVer versions match changelogs
 ./dev bump-web --patch "Title" "Change 1"
 ./dev bump-android --patch "Title" "Change 1"
+./dev audit-matches [--source inbox|library|all] [--limit 25] [--out report.json] [--diff base.json]
+./dev capture-match --title "Title" [--author "Author"] [--narrator "Narrator"] [--slug name]
 ./dev help                   # Show full ./dev CLI help
 ```
 
@@ -118,7 +120,7 @@ All server configuration options are documented with defaults in [`.env.example`
 - **Server & Logging:** `PORT` (`3000`), `WEB_PORT` (`5173`, dev only), `VITE_API_PROXY_TARGET` (dev Vite proxy target), `NODE_ENV` (`development`), `TZ`, `LOG_FORMAT` (`text` | `json`), `ENABLE_API_DOCS`, `ENABLE_ABS_COMPAT` (`true` — mounts an Audiobookshelf-compatible API at `/abs` for iOS/Android ABS clients like Plappa, ShelfPlayer, and Audiobookshelf)
 - **Auth & Security:** `JWT_SECRET` (auto-generated if unset), `ALLOW_REGISTRATION` (`false`), `ACCESS_TOKEN_TTL_SEC` (`900`), `REFRESH_TOKEN_TTL_DAYS` (`30`), `REFRESH_GRACE_SEC` (`20`), `COOKIE_SECURE` (`auto` | `true` | `false`), `CORS_ORIGINS`, `TRUST_PROXY` (`false`), `PUBLIC_URL` (canonical external origin for OIDC/SSO callbacks)
 - **Paths:** `DATA_DIR` (`/data`), `DATABASE_PATH`, `AUDIOBOOKS_DIR` (`/audiobooks`), `AUDIOBOOKS_HOST_DIR`, `INBOX_DIR`, `WEB_DIST_DIR`, `ANDROID_APK_PATH`
-- **Scanner, Audio & Metadata:** `SCAN_CONCURRENCY` (`8`), `SCAN_WALK_CONCURRENCY` (`24`), `OPUS_ENCODE_WORKERS` (auto, max `32`), `GOOGLE_BOOKS_API_KEY`
+- **Scanner, Audio & Metadata:** `SCAN_CONCURRENCY` (`8`), `SCAN_WALK_CONCURRENCY` (`24`), `OPUS_ENCODE_WORKERS` (auto, max `32`), `GOOGLE_BOOKS_API_KEY`. Optional **Audio Intro Identification** (Admin → Integrations) slices short intro/outro clips via `ffmpeg` and supports either the Gemini API, the built-in local Whisper Docker container (`./dev up --whisper`), or any custom OpenAI-compatible `/v1/audio/transcriptions` endpoint.
 
 ## Project Layout
 

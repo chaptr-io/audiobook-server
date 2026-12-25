@@ -10,7 +10,7 @@ import type { AppDependencies } from '../../types';
 import { type BookHistoryActor, recordBookDiff } from '../book-history';
 import { restoreBookVersion } from '../book-versions';
 import { validateInboxPath } from '../inbox';
-import { getBookRootDir } from '../libraries';
+import { loadLibraryFolderRootMap, resolveBookRootDirFromMap } from '../libraries';
 import {
   cleanupEmptyParentDirs,
   getActiveVersionTracksForBook,
@@ -48,7 +48,8 @@ function removeDirTreeIfEmpty(dirAbs: string): boolean {
 export async function restoreRecycledBooks(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
   bookIds: string[],
-  actor: BookHistoryActor | null = null
+  actor: BookHistoryActor | null = null,
+  options?: { skipEmitEvent?: boolean; folderRootMap?: ReadonlyMap<string, string> }
 ): Promise<RecycleRestoreResult> {
   const uniqueIds = Array.from(new Set(bookIds));
   if (uniqueIds.length === 0) {
@@ -72,6 +73,10 @@ export async function restoreRecycledBooks(
   const conflicts: Array<{ bookId: string; title: string; reason: string }> = [];
   const warnings: string[] = [];
   const nowIso = new Date().toISOString();
+  const folderRootMap =
+    targetBooks.length > 0
+      ? (options?.folderRootMap ?? loadLibraryFolderRootMap(deps.db))
+      : new Map<string, string>();
 
   for (const book of targetBooks) {
     const originalRel = book.trashedOriginalRelativePath;
@@ -105,7 +110,7 @@ export async function restoreRecycledBooks(
       continue;
     }
 
-    const rootDir = resolve(getBookRootDir(deps.db, deps.config, book));
+    const rootDir = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, book));
     const destAbs = resolve(rootDir, originalRel);
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
     const currentAbs = resolve(rootDir, book.relativePath);
@@ -180,10 +185,15 @@ export async function restoreRecycledBooks(
         }
       }
 
+      const movedPaths: Array<{ from: string; to: string }> = [];
+      const moveTracked = (src: string, dest: string) => {
+        movePath(src, dest);
+        movedPaths.push({ from: src, to: dest });
+      };
       try {
         if (isStandaloneFile) {
           if (existsSync(currentAbs)) {
-            movePath(currentAbs, destAbs);
+            moveTracked(currentAbs, destAbs);
           }
           // Move back any sidecar files stored alongside in binBookAbsDir
           if (existsSync(binBookAbsDir)) {
@@ -192,7 +202,7 @@ export async function restoreRecycledBooks(
               const srcEntry = join(binBookAbsDir, entry.name);
               const targetEntry = join(destDir, entry.name);
               if (!existsSync(targetEntry)) {
-                movePath(srcEntry, targetEntry);
+                moveTracked(srcEntry, targetEntry);
               }
             }
           }
@@ -200,17 +210,27 @@ export async function restoreRecycledBooks(
           mkdirSync(destAbs, { recursive: true });
           for (const { srcTrack, destTrack } of sharedTrackMoves) {
             if (existsSync(srcTrack)) {
-              movePath(srcTrack, destTrack);
+              moveTracked(srcTrack, destTrack);
             }
           }
         } else if (existsSync(currentAbs)) {
-          movePath(currentAbs, destAbs);
+          moveTracked(currentAbs, destAbs);
         }
 
         // Remove .recycle-bin/<bookId> only if empty so any skipped files are never destroyed
         removeDirTreeIfEmpty(binBookAbsDir);
         cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
       } catch (err) {
+        for (let i = movedPaths.length - 1; i >= 0; i--) {
+          const moved = movedPaths[i]!;
+          try {
+            if (existsSync(moved.to) && !existsSync(moved.from)) {
+              movePath(moved.to, moved.from);
+            }
+          } catch {
+            // Best-effort rollback of already-moved files
+          }
+        }
         warnings.push(
           `Failed to restore files for "${book.title}": ${err instanceof Error ? err.message : String(err)}`
         );
@@ -379,10 +399,12 @@ export async function restoreRecycledBooks(
     }
   }
 
-  if (restoredLibraryBookIds.length > 0) {
-    deps.events.emitLibraryUpdated('scan');
-  } else if (restoredVersionCount > 0) {
-    deps.events.emitLibraryUpdated('book_updated');
+  if (!options?.skipEmitEvent) {
+    if (restoredLibraryBookIds.length > 0) {
+      deps.events.emitLibraryUpdated('scan');
+    } else if (restoredVersionCount > 0) {
+      deps.events.emitLibraryUpdated('book_updated');
+    }
   }
 
   return {

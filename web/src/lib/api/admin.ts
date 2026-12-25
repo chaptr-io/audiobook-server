@@ -1,6 +1,8 @@
 import type {
   AdminAndroidClientsResponse,
   AdminSettings,
+  AudioIdentifyProvider,
+  AudioIdentifySettings,
   AdminSsoProvider,
   AdminSystemDiagnostics,
   AndroidApkInfo,
@@ -185,6 +187,46 @@ export const adminApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),
+  getAudioIdentifySettings: () =>
+    apiRequest<AudioIdentifySettings>('/api/admin/audio-identify-settings'),
+  updateAudioIdentifySettings: (data: {
+    enabled?: boolean;
+    provider?: AudioIdentifyProvider;
+    geminiModel?: string;
+    openaiBaseUrl?: string;
+    openaiModel?: string;
+    introSeconds?: number;
+    outroSeconds?: number;
+    autoFallbackInInbox?: boolean;
+    apiKey?: string;
+    clearApiKey?: boolean;
+  }) =>
+    apiRequest<AudioIdentifySettings>('/api/admin/audio-identify-settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+  testAudioIdentifySettings: (data?: {
+    provider?: AudioIdentifyProvider;
+    geminiModel?: string;
+    openaiBaseUrl?: string;
+    openaiModel?: string;
+    apiKey?: string;
+  }) =>
+    apiRequest<{ ok: boolean; message: string }>('/api/admin/audio-identify-settings/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data ?? {}),
+    }),
+  listAudioIdentifyGeminiModels: (apiKey?: string) =>
+    apiRequest<{ models: Array<{ id: string; displayName: string }> }>(
+      '/api/admin/audio-identify-settings/gemini-models',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(apiKey?.trim() ? { apiKey: apiKey.trim() } : {}),
+      }
+    ),
   updateAdminSettings: (data: {
     allowRegistration?: boolean;
     disableLocalLogin?: boolean;

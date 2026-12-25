@@ -638,7 +638,7 @@ export interface UpdateAutoSyncInput {
 
 export class UserRemoteSyncService {
   private readonly deps: AppDependencies;
-  private readonly inFlightUsers = new Set<string>();
+  private readonly inFlightUsers = new Map<string, AbortController>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private tickRunning = false;
 
@@ -802,6 +802,8 @@ export class UserRemoteSyncService {
       .where(eq(userRemoteSyncSettings.userId, userId))
       .get();
 
+    this.inFlightUsers.get(userId)?.abort();
+
     if (existing?.encryptedRefreshToken) {
       await this.bestEffortRevokeRemoteToken(existing.remoteUrl, existing.encryptedRefreshToken);
     }
@@ -910,6 +912,8 @@ export class UserRemoteSyncService {
   }
 
   async disconnect(userId: string): Promise<SerializedUserRemoteSyncSettings> {
+    this.inFlightUsers.get(userId)?.abort();
+
     const existing = this.deps.db
       .select()
       .from(userRemoteSyncSettings)
@@ -960,7 +964,17 @@ export class UserRemoteSyncService {
         ? Array.from(new Set(options.categoriesOverride))
         : parseCategoriesJson(row.categoriesJson);
 
-    this.inFlightUsers.add(userId);
+    const controller = new AbortController();
+    const onExternalAbort = () => controller.abort();
+    if (options?.signal) {
+      if (options.signal.aborted) {
+        controller.abort();
+      } else {
+        options.signal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    const syncSignal = controller.signal;
+    this.inFlightUsers.set(userId, controller);
     const startedAtMs = Date.now();
 
     try {
@@ -1001,9 +1015,12 @@ export class UserRemoteSyncService {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken }),
           redirect: 'error',
-          signal: combineAbortSignals(options?.signal, 15_000),
+          signal: combineAbortSignals(syncSignal, 15_000),
         });
       } catch (err) {
+        if (syncSignal.aborted) {
+          throw new RemoteSyncError('Remote sync cancelled.', 499);
+        }
         const msg = formatRemoteSyncFetchError(err, 'Could not reach remote server');
         if (!dryRun) {
           this.markTransientFailure(row, msg, trigger, options?.actorUsername ?? null);
@@ -1043,6 +1060,10 @@ export class UserRemoteSyncService {
         throw new RemoteSyncError(msg, 502);
       }
 
+      if (syncSignal.aborted) {
+        throw new RemoteSyncError('Remote sync cancelled.', 499);
+      }
+
       // Immediately persist the rotated refresh token so it is never lost
       const rotatedEncrypted = encryptSecret(
         refreshParsed.data.refreshToken,
@@ -1071,14 +1092,21 @@ export class UserRemoteSyncService {
           dryRun,
           sessionId: options?.sessionId ?? null,
           actorUsername: options?.actorUsername ?? null,
-          signal: options?.signal,
+          signal: syncSignal,
         });
       } catch (err) {
+        if (syncSignal.aborted) {
+          throw new RemoteSyncError('Remote sync cancelled.', 499);
+        }
         const msg = err instanceof Error ? err.message : 'Remote sync failed';
         if (!dryRun) {
           this.markTransientFailure(row, msg, trigger, options?.actorUsername ?? null);
         }
         throw err;
+      }
+
+      if (syncSignal.aborted) {
+        throw new RemoteSyncError('Remote sync cancelled.', 499);
       }
 
       if (!dryRun) {
@@ -1171,7 +1199,10 @@ export class UserRemoteSyncService {
         settings: this.getSettings(userId),
       };
     } finally {
-      this.inFlightUsers.delete(userId);
+      options?.signal?.removeEventListener('abort', onExternalAbort);
+      if (this.inFlightUsers.get(userId) === controller) {
+        this.inFlightUsers.delete(userId);
+      }
     }
   }
 

@@ -966,6 +966,7 @@ export interface InboxStagedItem {
   matchedSource: string | null;
   matchedMethod: MatchMethod | null;
   matchedAt: string | null;
+  audioTranscript?: string | null;
   suggestedLibraryId: string;
   suggestedFolderId: string;
   suggestionReason: string;

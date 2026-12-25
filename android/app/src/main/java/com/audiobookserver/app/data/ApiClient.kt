@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -371,20 +372,29 @@ class ApiClient(
             }.getOrNull()
         }
 
+    internal fun isSameOriginAsServer(url: String): Boolean {
+        val target = url.toHttpUrlOrNull() ?: return false
+        val expected = baseUrl()?.toHttpUrlOrNull() ?: return false
+        return target.scheme.equals(expected.scheme, ignoreCase = true) &&
+            target.host.equals(expected.host, ignoreCase = true) &&
+            target.port == expected.port
+    }
+
     fun fetchImageBytesBlocking(
         url: String,
         cookieHeader: String? = null,
         maxBytes: Int = 15 * 1024 * 1024,
     ): ByteArray? =
         runCatching {
+            val sameOrigin = isSameOriginAsServer(url)
             val builder = Request.Builder()
                 .url(url)
                 .get()
-            if (!cookieHeader.isNullOrBlank()) {
+            if (sameOrigin && !cookieHeader.isNullOrBlank()) {
                 builder.header("Cookie", cookieHeader)
             }
             val token = authTokenStore.accessToken
-            if (!token.isNullOrBlank()) {
+            if (sameOrigin && !token.isNullOrBlank()) {
                 builder.header("Authorization", "Bearer $token")
             }
             coverHttpClient.newCall(builder.build()).execute().use { res ->

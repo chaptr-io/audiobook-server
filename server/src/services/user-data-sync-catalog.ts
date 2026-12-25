@@ -47,15 +47,12 @@ import type {
   UserDataSyncMode,
 } from './user-data-sync-schemas';
 
-const SAFE_SYNC_APP_SETTING_KEYS = [
-  'allow_registration',
-  'disable_local_login',
-  'book_history_enabled',
-  'recycle_bin_retention_days',
-  'auto_match_settings',
-] as const;
-
-const INBOX_CONFIG_KEY = 'inbox_config';
+import {
+  INBOX_CONFIG_KEY,
+  SAFE_SYNC_APP_SETTING_KEYS,
+  selectPrimaryTracksForBook,
+  toGlobalBookChapters,
+} from './user-data-sync-catalog-export';
 
 function parseIsoMs(iso: string | null | undefined): number {
   if (!iso) return 0;
@@ -82,58 +79,6 @@ function normalizeChaptersFingerprint(
   return list
     .map((c) => `${c.title.trim()}|${c.startSec.toFixed(2)}|${c.endSec.toFixed(2)}`)
     .join('\n');
-}
-
-function selectPrimaryTracksForBook(
-  allBookTracks: Array<{
-    id: string;
-    versionId: string | null;
-    trackIndex: number;
-    durationSec: number;
-    missingAt: string | null;
-  }>,
-  primaryVersionId: string | null
-) {
-  const active = allBookTracks.filter((t) => !t.missingAt);
-  if (primaryVersionId) {
-    const versionTracks = active.filter((t) => t.versionId === primaryVersionId);
-    if (versionTracks.length > 0) {
-      return versionTracks.sort((a, b) => a.trackIndex - b.trackIndex);
-    }
-  }
-  return active.sort((a, b) => a.trackIndex - b.trackIndex);
-}
-
-function toGlobalBookChapters(
-  bookTracks: ReadonlyArray<{ id: string; durationSec: number }>,
-  bookChapters: ReadonlyArray<{
-    trackId: string;
-    chapterIndex: number;
-    title: string;
-    startSec: number;
-    endSec: number;
-  }>
-): Array<{ title: string; startSec: number; endSec: number }> {
-  const trackOffsets = new Map<string, number>();
-  let offset = 0;
-  for (const t of bookTracks) {
-    trackOffsets.set(t.id, offset);
-    offset += Math.max(0, t.durationSec);
-  }
-  const result: Array<{ title: string; startSec: number; endSec: number; chapterIndex: number }> =
-    [];
-  for (const ch of bookChapters) {
-    const base = trackOffsets.get(ch.trackId);
-    if (base === undefined) continue;
-    result.push({
-      title: ch.title,
-      startSec: Math.max(0, base + ch.startSec),
-      endSec: Math.max(0, base + ch.endSec),
-      chapterIndex: ch.chapterIndex,
-    });
-  }
-  result.sort((a, b) => a.startSec - b.startSec || a.chapterIndex - b.chapterIndex);
-  return result.map(({ title, startSec, endSec }) => ({ title, startSec, endSec }));
 }
 
 export {
@@ -1262,6 +1207,12 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             matchedSource: entry.matchedSource ?? null,
             matchedMethod: entry.matchedMethod ?? null,
             matchedAt: entry.matchedAt ?? null,
+            audioTranscript:
+              entry.audioTranscript !== undefined
+                ? entry.audioTranscript
+                : mode === 'overwrite'
+                  ? null
+                  : (target.audioTranscript ?? null),
             metadataUpdatedAt:
               entry.metadataUpdatedAt ?? entry.matchedAt ?? (mode === 'overwrite' ? nowIso : null),
             updatedAt: preservedUpdatedAt,

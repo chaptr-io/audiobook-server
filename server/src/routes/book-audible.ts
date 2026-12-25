@@ -5,10 +5,12 @@ import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, progress, tracks, userHardcoverBooks } from '../db/schema';
 import {
+  getAudioIdentifyResolvedConfig,
   getAutoMatchSettings,
   getBookHistoryEnabled,
   getGoogleBooksApiKey,
 } from '../lib/app-settings';
+import { AudioIdentifyError, identifyAudiobookFromAudio } from '../lib/audio-identify';
 import {
   type AudibleBookMatch,
   type AudibleSearchAttemptInfo,
@@ -55,6 +57,7 @@ import {
   serializeStringListJson,
 } from '../lib/metadata-utils';
 import { canAccessBook } from '../lib/permissions';
+import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { serializeBookSummary, toCoverHashToken } from '../lib/serializers';
 import {
   resolveSidecarMetadataPath,
@@ -1725,5 +1728,125 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     reviewsCache.set(cacheKey, { expiresAt: now + REVIEWS_CACHE_TTL_MS, data: result });
 
     return c.json({ ...result, availableProviders }, 200);
+  });
+
+  const AudioIdentifyResultSchema = z
+    .object({
+      provider: z.enum(['gemini', 'openai_compatible']),
+      model: z.string(),
+      title: z.string().nullable(),
+      subtitle: z.string().nullable(),
+      authors: z.array(z.string()),
+      narrators: z.array(z.string()),
+      series: z.string().nullable(),
+      seriesIndex: z.string().nullable(),
+      publisher: z.string().nullable(),
+      publishedYear: z.number().int().nullable(),
+      abridged: z.boolean().nullable(),
+      dramatized: z.boolean().nullable(),
+      transcript: z.string(),
+      elapsedMs: z.number().int().nonnegative(),
+    })
+    .openapi('BookAudioIdentifyResult');
+
+  const identifyBookAudioRoute = createRoute({
+    method: 'post',
+    path: '/{id}/identify-audio',
+    tags: ['Books'],
+    summary: 'Identify book metadata by analyzing intro/outro audio clips (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [requireAdmin] as const,
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+    },
+    responses: {
+      200: {
+        description: 'Extracted bibliographic metadata and transcript from audio intro/outro',
+        content: { 'application/json': { schema: AudioIdentifyResultSchema } },
+      },
+      400: {
+        description: 'Audio identification not enabled or invalid book audio',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Book not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      502: {
+        description: 'Audio identification provider failed',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(identifyBookAudioRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const audioSettings = getAudioIdentifyResolvedConfig(deps.db, deps.config);
+    if (!audioSettings.enabled || !audioSettings.configured) {
+      return c.json(
+        {
+          error:
+            'Audio intro identification is not enabled or configured. Configure it in Admin → Integrations.',
+        },
+        400
+      );
+    }
+
+    const book = deps.db
+      .select()
+      .from(books)
+      .where(and(eq(books.id, id), isNull(books.trashedAt)))
+      .get();
+    if (!book) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    const rootDir = getBookRootDir(deps.db, deps.config, book);
+    const bookTracks = deps.db
+      .select()
+      .from(tracks)
+      .where(eq(tracks.bookId, book.id))
+      .orderBy(asc(tracks.discNumber), asc(tracks.trackNumber), asc(tracks.relativePath))
+      .all();
+
+    const safePaths: string[] = [];
+    for (const tr of bookTracks) {
+      const resolved = resolvePathInsideRoot(rootDir, tr.relativePath);
+      if (resolved && existsSync(resolved) && isRealPathInsideAnyRoot([rootDir], resolved)) {
+        safePaths.push(resolved);
+      }
+    }
+
+    if (safePaths.length === 0) {
+      return c.json({ error: 'No readable audio tracks found for this book' }, 400);
+    }
+
+    try {
+      const result = await identifyAudiobookFromAudio({
+        trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
+        totalDurationSec: book.durationSec > 0 ? book.durationSec : null,
+        settings: audioSettings,
+        fetchFn: deps.fetchFn,
+        signal: c.req.raw.signal,
+      });
+      if (result.transcript.trim().length > 0) {
+        deps.db
+          .update(books)
+          .set({
+            audioTranscript: result.transcript.trim(),
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(books.id, book.id))
+          .run();
+        syncBookSidecars(deps, [book.id]);
+      }
+      return c.json(result, 200);
+    } catch (err) {
+      const msg =
+        err instanceof AudioIdentifyError
+          ? err.message
+          : safeClientError(err, 'Audio intro identification failed');
+      return c.json({ error: msg }, 502);
+    }
   });
 }

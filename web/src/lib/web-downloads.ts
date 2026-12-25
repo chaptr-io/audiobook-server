@@ -515,7 +515,31 @@ function isNetworkOrOfflineSyncError(status: number | null): boolean {
   return status === null || (typeof navigator !== 'undefined' && navigator.onLine === false);
 }
 
+const OFFLINE_SYNC_LOCK_NAME = 'audiobook-offline-sync';
+
 export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDeps): Promise<{
+  syncedProgress: Progress[];
+  remainingCount: number;
+}> {
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.locks &&
+    typeof navigator.locks.request === 'function'
+  ) {
+    return navigator.locks.request(OFFLINE_SYNC_LOCK_NAME, { ifAvailable: true }, async (lock) => {
+      if (!lock) {
+        return {
+          syncedProgress: [],
+          remainingCount: await deps.countPendingSyncItems(),
+        };
+      }
+      return flushWebOfflineSyncQueueUnlocked(deps);
+    });
+  }
+  return flushWebOfflineSyncQueueUnlocked(deps);
+}
+
+async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Promise<{
   syncedProgress: Progress[];
   remainingCount: number;
 }> {

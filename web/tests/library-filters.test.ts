@@ -181,4 +181,25 @@ describe('library-filters persistence', () => {
     });
     expect(loadPersistedLibraryFilters('lib-codec', false, storage)).toEqual({});
   });
+
+  it('persists and restores myRating library filter across navigation', () => {
+    const params = new URLSearchParams('myRating=5&filter=unread');
+    expect(extractLibraryFiltersFromSearchParams(params, false)).toEqual({
+      myRating: '5',
+      filter: 'unread',
+    });
+
+    const applied = applyLibraryFiltersToSearchParams(
+      new URLSearchParams('sort=title'),
+      { myRating: 'has_review' },
+      false
+    );
+    expect(applied.get('myRating')).toBe('has_review');
+
+    const storage = createMemoryStorage();
+    savePersistedLibraryFilters('lib-rating', { myRating: 'rated' }, storage);
+    expect(loadPersistedLibraryFilters('lib-rating', false, storage)).toEqual({
+      myRating: 'rated',
+    });
+  });
 });

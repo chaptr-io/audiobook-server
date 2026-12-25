@@ -274,7 +274,7 @@ internal fun MainActivity.jumpToNativeBookmark(detail: BookDetailDto?, bm: Bookm
     if (detail != null && !bm.trackId.isNullOrBlank()) {
         val trackIdx = detail.tracks.indexOfFirst { it.id == bm.trackId }
         if (trackIdx >= 0) {
-            jsBridge.jumpToBookmark(trackIdx, bm.positionSec, title, true)
+            jsBridge.jumpToBookmarkNative(trackIdx, bm.positionSec, title, true)
             return
         }
     }
@@ -292,9 +292,9 @@ internal fun MainActivity.jumpToNativeBookmark(detail: BookDetailDto?, bm: Bookm
             }
             remaining -= dur
         }
-        jsBridge.jumpToBookmark(resolvedIdx, resolvedPos, title, true)
+        jsBridge.jumpToBookmarkNative(resolvedIdx, resolvedPos, title, true)
         return
     }
-    jsBridge.seek(overallFallback)
+    jsBridge.seekNative(overallFallback)
 }
 

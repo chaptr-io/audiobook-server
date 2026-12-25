@@ -14,6 +14,7 @@ import {
   buildGoodreadsSeriesUrl,
   buildHardcoverBookUrl,
   buildHardcoverSeriesUrl,
+  buildMatchProviderLink,
   buildMissingBookExternalLinks,
   buildSeriesExternalLinks,
   buildSeriesSearchQuery,
@@ -677,5 +678,126 @@ describe('external-links', () => {
       }
     );
     expect(links).toEqual([]);
+  });
+});
+
+describe('buildMatchProviderLink', () => {
+  it('builds Audible links from ASIN and region', () => {
+    expect(
+      buildMatchProviderLink({
+        source: 'audible',
+        asin: 'B002V0QCYU',
+        region: 'uk',
+        sourceUrl: null,
+      })
+    ).toEqual({
+      href: 'https://www.audible.co.uk/pd/B002V0QCYU',
+      label: 'Audible',
+      title: 'Open on Audible (B002V0QCYU)',
+    });
+  });
+
+  it('prefers the provider sourceUrl for non-Audible providers even when an ASIN is present', () => {
+    expect(
+      buildMatchProviderLink({
+        source: 'hardcover',
+        asin: 'B002V0QCYU',
+        region: 'us',
+        sourceUrl: 'https://hardcover.app/books/nightblood',
+      })
+    ).toEqual({
+      href: 'https://hardcover.app/books/nightblood',
+      label: 'Hardcover',
+      title: 'Open on Hardcover',
+    });
+
+    expect(
+      buildMatchProviderLink({
+        source: 'itunes',
+        asin: '',
+        region: 'us',
+        sourceUrl: 'https://books.apple.com/us/audiobook/example/id12345',
+      })
+    ).toEqual({
+      href: 'https://books.apple.com/us/audiobook/example/id12345',
+      label: 'Apple Books',
+      title: 'Open on Apple Books',
+    });
+
+    expect(
+      buildMatchProviderLink({
+        source: 'open_library',
+        asin: '',
+        region: 'us',
+        sourceUrl: 'https://openlibrary.org/works/OL123W',
+      })
+    ).toEqual({
+      href: 'https://openlibrary.org/works/OL123W',
+      label: 'Open Library',
+      title: 'Open on Open Library',
+    });
+
+    expect(
+      buildMatchProviderLink({
+        source: 'google_books',
+        asin: '',
+        region: 'us',
+        sourceUrl: 'https://books.google.com/books?id=abc123',
+      })
+    ).toEqual({
+      href: 'https://books.google.com/books?id=abc123',
+      label: 'Google Books',
+      title: 'Open on Google Books',
+    });
+
+    expect(
+      buildMatchProviderLink({
+        source: 'librivox',
+        asin: '',
+        region: 'us',
+        sourceUrl: 'https://librivox.org/example-book',
+      })
+    ).toEqual({
+      href: 'https://librivox.org/example-book',
+      label: 'LibriVox',
+      title: 'Open on LibriVox',
+    });
+
+    expect(
+      buildMatchProviderLink({
+        source: 'internet_archive',
+        asin: '',
+        region: 'us',
+        sourceUrl: 'https://archive.org/details/example-id',
+      })
+    ).toEqual({
+      href: 'https://archive.org/details/example-id',
+      label: 'Internet Archive',
+      title: 'Open on Internet Archive',
+    });
+  });
+
+  it('rejects non-http(s) URLs and falls back to Audible if ASIN is present', () => {
+    expect(
+      buildMatchProviderLink({
+        source: 'hardcover',
+        asin: '',
+        region: 'us',
+        sourceUrl: 'javascript:alert(1)',
+      })
+    ).toBeNull();
+
+    expect(
+      buildMatchProviderLink({
+        source: 'hardcover',
+        asin: 'B002V0QCYU',
+        region: 'us',
+        sourceUrl: null,
+      })
+    ).toEqual({
+      href: 'https://www.audible.com/pd/B002V0QCYU',
+      label: 'Audible',
+      title: 'Open on Audible (B002V0QCYU)',
+    });
   });
 });

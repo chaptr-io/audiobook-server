@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.7',
+    date: '2026-12-24',
+    title: 'Offline Controls & Sync Reliability Fixes',
+    changes: [
+      'Fixed offline player controls being blocked after an offline cold start',
+      'Prevented slow background sync or metadata refresh from overwriting manual skips or newer local progress',
+      'Scoped image fetch Authorization headers strictly to the configured server origin',
+    ],
+  },
+  {
     version: '1.16.6',
     date: '2026-12-23',
     title: 'Clean up unused media service imports',

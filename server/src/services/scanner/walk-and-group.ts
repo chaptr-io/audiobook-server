@@ -95,6 +95,7 @@ const TRAILING_EXPLICIT_PART_REGEX = new RegExp(
 const TRAILING_DELIMITED_NUMBER_REGEX = /^(.+?)\s*[-–_.]+\s*(\d+)$/;
 const TRAILING_BRACKET_NUMBER_REGEX = /^(.+?)\s*(?:\((\d+)\)|\[(\d+)\])$/;
 const TRAILING_SPACE_NUMBER_REGEX = /^(.+?)\s+(\d+)$/;
+const TRAILING_COMPACT_NUMBER_REGEX = /^(.*[^\s\d])(\d+)$/;
 const TRAILING_BOOK_KEYWORD_REGEX = /(?:^|[\s\-–_,.:([])(?:book|bk\.?|vol\.?|volume|tome|#)\s*$/i;
 
 function normalizeMatchBase(value: string): string {
@@ -228,6 +229,50 @@ export function areSequentialBookPartFiles(filenames: string[]): boolean {
       nums.add(Number.parseInt(rawNum, 10));
     }
     if (allMatched && hasZeroPadded && bases.size === 1 && nums.size >= 2) {
+      return true;
+    }
+  }
+
+  // 6. Identical non-empty base + compact (no separator) zero-padded number
+  //    (e.g. "MISTBORN0301.m4b", "MISTBORN0302.m4b", "Dune01.m4b", "MISTBORN1001.m4b")
+  //    (Leaves non-zero-padded "Book1.m4b"/"Book2.m4b", "HarryPotter1.m4b"/"HarryPotter2.m4b" separate)
+  {
+    const bases = new Set<string>();
+    const nums = new Set<number>();
+    const rawNums: string[] = [];
+    let hasZeroPadded = false;
+    let allMatched = true;
+    for (const stem of stems) {
+      const m = stem.match(TRAILING_COMPACT_NUMBER_REGEX);
+      const rawBase = m?.[1];
+      const rawNum = m?.[2];
+      if (!rawBase || !rawNum || TRAILING_BOOK_KEYWORD_REGEX.test(rawBase)) {
+        allMatched = false;
+        break;
+      }
+      const base = normalizeMatchBase(rawBase);
+      if (!base) {
+        allMatched = false;
+        break;
+      }
+      if (/^0\d+$/.test(rawNum)) {
+        hasZeroPadded = true;
+      }
+      bases.add(base);
+      nums.add(Number.parseInt(rawNum, 10));
+      rawNums.push(rawNum);
+    }
+    const hasZeroPaddedFixedWidthTail =
+      rawNums.length >= 2 &&
+      rawNums.every((n) => n.length === rawNums[0]!.length && n.length >= 4) &&
+      new Set(rawNums.map((n) => n.slice(0, -2))).size === 1 &&
+      rawNums.some((n) => /^0\d$/.test(n.slice(-2)));
+    if (
+      allMatched &&
+      (hasZeroPadded || hasZeroPaddedFixedWidthTail) &&
+      bases.size === 1 &&
+      nums.size >= 2
+    ) {
       return true;
     }
   }

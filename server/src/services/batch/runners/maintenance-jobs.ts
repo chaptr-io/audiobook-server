@@ -6,6 +6,7 @@ import {
   BackupAlreadyRunningError,
   type CreateBackupOptions,
   createBackup,
+  isRestoreStagingInFlight,
   type StageRestoreOptions,
   stageRestoreFromArchive,
 } from '../../backup';
@@ -96,6 +97,9 @@ export function startBackupJob(
   host: BatchJobHost,
   options: Omit<CreateBackupOptions, 'signal' | 'onProgress'>
 ): BatchJobState {
+  if (isRestoreStagingInFlight()) {
+    throw new BackupAlreadyRunningError('A backup restore is already running');
+  }
   return host.launchJob(
     'backup',
     1,
@@ -261,6 +265,9 @@ export function startBackupRestoreJob(
     deleteArchiveOnFinish?: boolean;
   }
 ): BatchJobState {
+  if (isRestoreStagingInFlight()) {
+    throw new BackupAlreadyRunningError('A backup restore is already running');
+  }
   for (const activeJob of host.getActiveJobs()) {
     if (activeJob.kind === 'backup_restore') {
       throw new BackupAlreadyRunningError('A backup restore is already running');

@@ -7,6 +7,125 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.61.3',
+    date: '2026-12-24',
+    title: 'Inbox Preview 5s Seek Controls',
+    changes: [
+      'Added compact 5-second rewind and fast-forward buttons on each side of the Inbox audio preview Play/Pause button for quick scrubbing.',
+    ],
+  },
+  {
+    version: '1.61.2',
+    date: '2026-12-24',
+    title: 'Group Compact Multi-Part M4B Files',
+    changes: [
+      'Group multi-part .m4b audiobooks with compact zero-padded release codes (such as MISTBORN0301.m4b–MISTBORN0303.m4b) into a single book in Inbox and library scans instead of splitting each part into a separate book.',
+    ],
+  },
+  {
+    version: '1.61.1',
+    date: '2026-12-24',
+    title: 'Split Multi-Narrator Series in Inbox',
+    changes: [
+      'In Series → Narrator inbox grouping mode, books in the same series with different primary narrators (e.g., GraphicAudio vs. solo narrator editions) now split into separate series groups with narrator-scoped library and rename actions.',
+    ],
+  },
+  {
+    version: '1.61.0',
+    date: '2026-12-24',
+    title: 'Inbox Series → Narrator Grouping',
+    changes: [
+      'Added a toolbar toggle on the Inbox page to switch between Author / Series and Series → Narrator grouping, grouping standalone books by primary narrator with bulk selection, library assignment, and inline narrator rename.',
+    ],
+  },
+  {
+    version: '1.60.1',
+    date: '2026-12-24',
+    title: 'Clearer Scan Inbox Toast Progress',
+    changes: [
+      'Show live metadata provider, Audible region, enrichment, and audio-intro transcription status in the Scan Inbox toast during Quick Matching',
+    ],
+  },
+  {
+    version: '1.60.0',
+    date: '2026-12-24',
+    title: 'Audio Transcript Match Card',
+    changes: [
+      'Display detected audio transcript credits as a unified result card in Inbox and Library match modals with local/embedded cover art',
+      'Add local inbox cover preview endpoint for staged audio files',
+    ],
+  },
+  {
+    version: '1.59.1',
+    date: '2026-12-24',
+    title: 'Fix Inbox match modal scrolling',
+    changes: [
+      'Scroll the Match Book Metadata form and audio-identify panel together with results so matches stay visible on mobile.',
+    ],
+  },
+  {
+    version: '1.59.0',
+    date: '2026-12-24',
+    title: 'Audio Intro/Outro Book Identification',
+    changes: [
+      'Added Audio Intro/Outro Identification in Admin Integrations supporting both Gemini API and OpenAI-compatible / local Whisper servers',
+      'Added on-demand Identify from Audio actions in Inbox and Book Detail match panels plus an opt-in Inbox fallback toggle',
+    ],
+  },
+  {
+    version: '1.58.12',
+    date: '2026-12-24',
+    title: 'Compact Metadata Match Provider Link',
+    changes: [
+      'Moved the external provider link on metadata match result cards into the provider badge below the author so titles have more room on mobile and provider names are not duplicated.',
+    ],
+  },
+  {
+    version: '1.58.11',
+    date: '2026-12-24',
+    title: 'Fix Sequel False-Positive Auto-Match',
+    changes: [
+      'Prevented auto-match from matching differently titled sequels via synthesized series+book-number variants when the local book has no sequence number',
+      'Passed local audiobook duration to Hardcover edition selection so alternate narrator editions match more accurately',
+    ],
+  },
+  {
+    version: '1.58.10',
+    date: '2026-12-24',
+    title: 'Provider Links in Metadata Match Results',
+    changes: [
+      'Show external links for all metadata providers (Hardcover, Apple Books, Google Books, Open Library, LibriVox, Internet Archive, and Audible) in Inbox and Book Detail match results.',
+    ],
+  },
+  {
+    version: '1.58.9',
+    date: '2026-12-24',
+    title: 'Compact Mobile Inbox Delete Button',
+    changes: [
+      'Show an icon-only Delete button on mobile inbox cards while keeping the full label on larger screens',
+    ],
+  },
+  {
+    version: '1.58.8',
+    date: '2026-12-24',
+    title: 'Inbox Path Parser & Novella Matching',
+    changes: [
+      'Skip narrator subfolders (e.g. Author/Series/Narrator/Book) when inferring series from folder paths so narrators are no longer grouped as series',
+      'Soften Audible sequence-conflict scoring for decimal novella numbering (e.g. #2.3 vs #3.1) when title, author, narrator, and exact duration all match',
+    ],
+  },
+  {
+    version: '1.58.7',
+    date: '2026-12-24',
+    title: 'Security, Sync & Playback Reliability Fixes',
+    changes: [
+      'Isolated Audiobookshelf (/abs) and native refresh tokens by session audience',
+      'Fixed multi-track ABS progress updates, chapter filtering, and progress shelves',
+      'Added rollback on partial Recycle Bin file moves and backup restore locking',
+      'Prevented cross-book seek overwrites, duplicate offline bookmarks, and My Rating filter resets',
+    ],
+  },
+  {
     version: '1.58.6',
     date: '2026-12-24',
     title: 'Fix Merge / Convert Audio Request Error',

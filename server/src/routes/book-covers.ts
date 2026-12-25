@@ -479,80 +479,21 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       return c.json({ error: 'Cover image must be between 1 byte and 15 MB' }, 400);
     }
 
-    const tempPath = join(tmpdir(), `cover-upload-${book.id}-${Date.now()}${ext}`);
-    try {
-      writeFileSync(tempPath, imageBytes);
-
-      const historyEnabled = getBookHistoryEnabled(deps.db);
-      if (historyEnabled) {
-        archiveBookCover(deps.config.coversDir, book.id, book.coverPath, book.coverHash);
-      }
-
-      const coverFilename = `${book.id}.jpg`;
-      const cachedDestPath = join(deps.config.coversDir, coverFilename);
-      const ok = await extractAndResizeCover(tempPath, cachedDestPath);
-      if (!ok) {
-        return c.json({ error: 'Uploaded file is not a valid image' }, 400);
-      }
-
-      const bookRootDir = getBookRootDir(deps.db, deps.config, book);
-      const sidecarWritten =
-        writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !== null;
-
-      const cachedMeta = inspectImageFile(cachedDestPath);
-      const coverHash = toCoverHashToken(cachedMeta?.sha256);
-      const coverPalette = await extractCoverPaletteFromFile(cachedDestPath);
-      const coverPaletteJson = coverPalette ? serializeCoverPalette(coverPalette) : null;
-      if (historyEnabled) {
-        archiveBookCover(deps.config.coversDir, book.id, coverFilename, coverHash);
-      }
-      const updatedAt = new Date().toISOString();
-      invalidateCoverThumbnail(deps.config.coversDir, book.id);
-      void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(
-        () => {}
-      );
-      deps.db
-        .update(books)
-        .set({
-          coverPath: coverFilename,
-          coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
-          coverHash,
-          coverPaletteJson,
-          coverUpdatedAt: updatedAt,
-          updatedAt,
-        })
-        .where(eq(books.id, book.id))
-        .run();
-
-      const updatedCoverBook = deps.db.select().from(books).where(eq(books.id, book.id)).get();
-      if (updatedCoverBook) {
-        const coverAuth = c.get('auth');
-        recordBookDiff(deps.db, {
-          before: book,
-          after: updatedCoverBook,
-          action: 'cover_update',
-          source: 'manual',
-          summary: sidecarWritten
-            ? 'Uploaded cover image (saved to book folder)'
-            : 'Uploaded cover image',
-          actor: { userId: coverAuth.userId, username: coverAuth.username },
-          recordIfEmpty: true,
-        });
-      }
-
-      deps.events.emitLibraryUpdated('cover_updated', book.id);
-
-      return c.json(
-        {
-          coverUrl: buildBookCoverUrl(book.id, coverFilename, coverHash, updatedAt)!,
-          coverPalette,
-          sidecarWritten,
-        },
-        200
-      );
-    } finally {
-      rmSync(tempPath, { force: true });
+    const coverAuth = c.get('auth');
+    const saved = await saveAndActivateBookCover({
+      deps,
+      book,
+      imageBytes,
+      ext,
+      tempPrefix: 'cover-upload',
+      actor: { userId: coverAuth.userId, username: coverAuth.username },
+      summaryWithSidecar: 'Uploaded cover image (saved to book folder)',
+      summaryWithoutSidecar: 'Uploaded cover image',
+    });
+    if (!saved) {
+      return c.json({ error: 'Uploaded file is not a valid image' }, 400);
     }
+    return c.json(saved, 200);
   });
 
   router.use('/:id/cover/from-url', requireAdmin);
@@ -584,79 +525,108 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       );
     }
 
-    const tempPath = join(tmpdir(), `cover-url-${book.id}-${Date.now()}${ext}`);
-    try {
-      writeFileSync(tempPath, imageBytes);
-
-      const historyEnabled = getBookHistoryEnabled(deps.db);
-      if (historyEnabled) {
-        archiveBookCover(deps.config.coversDir, book.id, book.coverPath, book.coverHash);
-      }
-
-      const coverFilename = `${book.id}.jpg`;
-      const cachedDestPath = join(deps.config.coversDir, coverFilename);
-      const ok = await extractAndResizeCover(tempPath, cachedDestPath);
-      if (!ok) {
-        return c.json({ error: 'Downloaded file is not a valid image' }, 400);
-      }
-
-      const bookRootDir = getBookRootDir(deps.db, deps.config, book);
-      const sidecarWritten =
-        writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !== null;
-
-      const cachedMeta = inspectImageFile(cachedDestPath);
-      const coverHash = toCoverHashToken(cachedMeta?.sha256);
-      const coverPalette = await extractCoverPaletteFromFile(cachedDestPath);
-      const coverPaletteJson = coverPalette ? serializeCoverPalette(coverPalette) : null;
-      if (historyEnabled) {
-        archiveBookCover(deps.config.coversDir, book.id, coverFilename, coverHash);
-      }
-      const updatedAt = new Date().toISOString();
-      invalidateCoverThumbnail(deps.config.coversDir, book.id);
-      void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(
-        () => {}
-      );
-      deps.db
-        .update(books)
-        .set({
-          coverPath: coverFilename,
-          coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
-          coverHash,
-          coverPaletteJson,
-          coverUpdatedAt: updatedAt,
-          updatedAt,
-        })
-        .where(eq(books.id, book.id))
-        .run();
-
-      const updatedCoverBook = deps.db.select().from(books).where(eq(books.id, book.id)).get();
-      if (updatedCoverBook) {
-        const coverAuth = c.get('auth');
-        recordBookDiff(deps.db, {
-          before: book,
-          after: updatedCoverBook,
-          action: 'cover_update',
-          source: 'manual',
-          summary: sidecarWritten
-            ? 'Imported cover image from URL (saved to book folder)'
-            : 'Imported cover image from URL',
-          actor: { userId: coverAuth.userId, username: coverAuth.username },
-          recordIfEmpty: true,
-        });
-      }
-
-      deps.events.emitLibraryUpdated('cover_updated', book.id);
-
-      return c.json(
-        {
-          coverUrl: buildBookCoverUrl(book.id, coverFilename, coverHash, updatedAt)!,
-          coverPalette,
-          sidecarWritten,
-        },
-        200
-      );
-    } finally {
-      rmSync(tempPath, { force: true });
+    const coverAuth = c.get('auth');
+    const saved = await saveAndActivateBookCover({
+      deps,
+      book,
+      imageBytes,
+      ext,
+      tempPrefix: 'cover-url',
+      actor: { userId: coverAuth.userId, username: coverAuth.username },
+      summaryWithSidecar: 'Imported cover image from URL (saved to book folder)',
+      summaryWithoutSidecar: 'Imported cover image from URL',
+    });
+    if (!saved) {
+      return c.json({ error: 'Downloaded file is not a valid image' }, 400);
     }
+    return c.json(saved, 200);
   });
+}
+
+async function saveAndActivateBookCover(params: {
+  deps: AppDependencies;
+  book: typeof books.$inferSelect;
+  imageBytes: Uint8Array;
+  ext: '.jpg' | '.png' | '.webp';
+  tempPrefix: string;
+  actor: { userId: string; username: string };
+  summaryWithSidecar: string;
+  summaryWithoutSidecar: string;
+}) {
+  const {
+    deps,
+    book,
+    imageBytes,
+    ext,
+    tempPrefix,
+    actor,
+    summaryWithSidecar,
+    summaryWithoutSidecar,
+  } = params;
+  const tempPath = join(tmpdir(), `${tempPrefix}-${book.id}-${Date.now()}${ext}`);
+  try {
+    writeFileSync(tempPath, imageBytes);
+
+    const historyEnabled = getBookHistoryEnabled(deps.db);
+    if (historyEnabled) {
+      archiveBookCover(deps.config.coversDir, book.id, book.coverPath, book.coverHash);
+    }
+
+    const coverFilename = `${book.id}.jpg`;
+    const cachedDestPath = join(deps.config.coversDir, coverFilename);
+    const ok = await extractAndResizeCover(tempPath, cachedDestPath);
+    if (!ok) {
+      return null;
+    }
+
+    const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+    const sidecarWritten =
+      writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !== null;
+
+    const cachedMeta = inspectImageFile(cachedDestPath);
+    const coverHash = toCoverHashToken(cachedMeta?.sha256);
+    const coverPalette = await extractCoverPaletteFromFile(cachedDestPath);
+    const coverPaletteJson = coverPalette ? serializeCoverPalette(coverPalette) : null;
+    if (historyEnabled) {
+      archiveBookCover(deps.config.coversDir, book.id, coverFilename, coverHash);
+    }
+    const updatedAt = new Date().toISOString();
+    invalidateCoverThumbnail(deps.config.coversDir, book.id);
+    void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(() => {});
+    deps.db
+      .update(books)
+      .set({
+        coverPath: coverFilename,
+        coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
+        coverHash,
+        coverPaletteJson,
+        coverUpdatedAt: updatedAt,
+        updatedAt,
+      })
+      .where(eq(books.id, book.id))
+      .run();
+
+    const updatedCoverBook = deps.db.select().from(books).where(eq(books.id, book.id)).get();
+    if (updatedCoverBook) {
+      recordBookDiff(deps.db, {
+        before: book,
+        after: updatedCoverBook,
+        action: 'cover_update',
+        source: 'manual',
+        summary: sidecarWritten ? summaryWithSidecar : summaryWithoutSidecar,
+        actor,
+        recordIfEmpty: true,
+      });
+    }
+
+    deps.events.emitLibraryUpdated('cover_updated', book.id);
+
+    return {
+      coverUrl: buildBookCoverUrl(book.id, coverFilename, coverHash, updatedAt)!,
+      coverPalette,
+      sidecarWritten,
+    };
+  } finally {
+    rmSync(tempPath, { force: true });
+  }
 }

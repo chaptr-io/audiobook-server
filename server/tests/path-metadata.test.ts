@@ -521,4 +521,41 @@ describe('Shared Path & Filename Metadata Parser', () => {
     });
     expect(accented.seriesIndex).toBe('1');
   });
+
+  it('skips narrator subfolders when inferring series from deep folder paths', () => {
+    const evershoreFolder = resolvePathFallbackMetadata({
+      relativePath:
+        'Brandon Sanderson/Cytoverse/Skyward/Suzy Jackson/02.3 Evershore Skyward Flight Novella 3',
+      trackFilenames: ['Evershore Skyward Flight Novella 3.m4b'],
+      knownAuthors: ['Brandon Sanderson', 'Janci Patterson'],
+      knownNarrators: ['Suzy Jackson'],
+    });
+    expect(evershoreFolder.author).toBe('Brandon Sanderson');
+    expect(evershoreFolder.narrator).toBe('Suzy Jackson');
+    expect(evershoreFolder.series).toBe('Skyward');
+    expect(evershoreFolder.seriesIndex).toBe('2.3');
+    expect(evershoreFolder.title).toBe('Evershore Skyward Flight Novella 3');
+
+    const evershoreSingleFile = resolvePathFallbackMetadata({
+      relativePath: 'Brandon Sanderson/Cytoverse/Skyward/Suzy Jackson/02.3 Evershore.m4b',
+      trackFilenames: ['02.3 Evershore.m4b'],
+      isSingleFile: true,
+      knownAuthors: ['Brandon Sanderson'],
+      knownNarrators: ['Suzy Jackson'],
+    });
+    expect(evershoreSingleFile.series).toBe('Skyward');
+    expect(evershoreSingleFile.seriesIndex).toBe('2.3');
+    expect(evershoreSingleFile.narrator).toBe('Suzy Jackson');
+
+    // Author/Narrator/Book must NOT promote the author folder to series
+    const shallowAuthorNarrator = resolvePathFallbackMetadata({
+      relativePath: 'Brandon Sanderson/Suzy Jackson/Evershore',
+      trackFilenames: ['Evershore.m4b'],
+      knownAuthors: ['Brandon Sanderson'],
+      knownNarrators: ['Suzy Jackson'],
+    });
+    expect(shallowAuthorNarrator.author).toBe('Brandon Sanderson');
+    expect(shallowAuthorNarrator.narrator).toBe('Suzy Jackson');
+    expect(shallowAuthorNarrator.series).toBeNull();
+  });
 });

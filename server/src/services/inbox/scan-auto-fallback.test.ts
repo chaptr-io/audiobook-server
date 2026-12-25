@@ -684,4 +684,78 @@ describe('runAutoQuickMatchForStagedBook auto provider fallback', () => {
     expect(result.match?.asin).toBe('1648812066');
     expect(result.confidence).toBeGreaterThanOrEqual(85);
   });
+
+  test('emits live onStatus details for Audible region searches, Audnexus enrichment, and external fallbacks', async () => {
+    const audibleStatuses: string[] = [];
+    const audibleFetch: FetchLike = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('api.audible.com/1.0/catalog/products')) {
+        return makeJsonResponse({
+          products: [
+            {
+              asin: 'B003ZWFO7E',
+              title: 'The Way of Kings',
+              authors: [{ name: 'Brandon Sanderson' }],
+              narrators: [{ name: 'Michael Kramer' }, { name: 'Kate Reading' }],
+              release_date: '2010-08-31',
+              publisher_name: 'Macmillan Audio',
+              language: 'english',
+            },
+          ],
+        });
+      }
+      if (url.includes('api.audnex.us/books/B003ZWFO7E')) {
+        return makeJsonResponse({
+          asin: 'B003ZWFO7E',
+          title: 'The Way of Kings',
+          authors: [{ name: 'Brandon Sanderson' }],
+          narrators: [{ name: 'Michael Kramer' }, { name: 'Kate Reading' }],
+        });
+      }
+      return makeJsonResponse({}, 404);
+    };
+
+    await runAutoQuickMatchForStagedBook({
+      input: sampleInput,
+      region: 'us',
+      fetchFn: audibleFetch,
+      onStatus: (detail) => audibleStatuses.push(detail),
+    });
+
+    expect(audibleStatuses.some((s) => s.startsWith('Searching Audible (US)'))).toBe(true);
+    expect(audibleStatuses).toContain('Enriching via Audnexus');
+
+    const fallbackStatuses: string[] = [];
+    const fallbackFetch: FetchLike = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('api.audible.')) {
+        return makeJsonResponse({ products: [] });
+      }
+      if (url.includes('www.googleapis.com/books/v1/volumes')) {
+        return makeJsonResponse({
+          items: [
+            {
+              id: 'gb-wok-1',
+              volumeInfo: {
+                title: 'The Way of Kings',
+                authors: ['Brandon Sanderson'],
+                publishedDate: '2010-08-31',
+              },
+            },
+          ],
+        });
+      }
+      return makeJsonResponse({}, 404);
+    };
+
+    await runAutoQuickMatchForStagedBook({
+      input: sampleInput,
+      region: 'us',
+      fetchFn: fallbackFetch,
+      onStatus: (detail) => fallbackStatuses.push(detail),
+    });
+
+    expect(fallbackStatuses.some((s) => s.startsWith('Searching Audible (UK)'))).toBe(true);
+    expect(fallbackStatuses.some((s) => s.startsWith('Searching Google Books'))).toBe(true);
+  });
 });

@@ -29,6 +29,7 @@ import { RECYCLE_BIN_DIR_NAME, type RecycleMoveResult, SIDECAR_COVER_EXTS } from
 export interface MoveBooksToRecycleBinPreloaded {
   folderRootMap?: ReadonlyMap<string, string>;
   sortedOtherActiveBookPaths?: readonly string[];
+  skipEmitEvent?: boolean;
 }
 
 export function moveBooksToRecycleBin(
@@ -109,23 +110,28 @@ export function moveBooksToRecycleBin(
               : bookTracks.map((t) => t.relativePath),
           absBookPath,
         });
+      const movedPaths: Array<{ from: string; to: string }> = [];
+      const moveTracked = (src: string, dest: string) => {
+        movePath(src, dest);
+        movedPaths.push({ from: src, to: dest });
+      };
       try {
         if (isStandaloneFile) {
           const fileName = basename(book.relativePath);
           const destFileAbs = join(binBookAbsDir, fileName);
           if (existsSync(absBookPath)) {
-            movePath(absBookPath, destFileAbs);
+            moveTracked(absBookPath, destFileAbs);
             filesMoved = true;
             filesMovedCount++;
           }
           const sidecarMeta = resolveSidecarMetadataPath(rootDir, book.relativePath);
           if (sidecarMeta && existsSync(sidecarMeta)) {
-            movePath(sidecarMeta, join(binBookAbsDir, basename(sidecarMeta)));
+            moveTracked(sidecarMeta, join(binBookAbsDir, basename(sidecarMeta)));
           }
           for (const ext of SIDECAR_COVER_EXTS) {
             const sidecarCover = resolveSidecarCoverPath(rootDir, book.relativePath, ext);
             if (sidecarCover && existsSync(sidecarCover)) {
-              movePath(sidecarCover, join(binBookAbsDir, basename(sidecarCover)));
+              moveTracked(sidecarCover, join(binBookAbsDir, basename(sidecarCover)));
             }
           }
           newBookRelPath = posix.join(binBookRelDir, fileName);
@@ -169,7 +175,7 @@ export function moveBooksToRecycleBin(
                 existsSync(trackAbs) &&
                 statSync(trackAbs).isFile()
               ) {
-                movePath(trackAbs, destTrackAbs);
+                moveTracked(trackAbs, destTrackAbs);
                 movedAny = true;
               }
               trackPathUpdates.push({
@@ -189,7 +195,7 @@ export function moveBooksToRecycleBin(
             const folderName = basename(book.relativePath);
             const destFolderAbs = join(binBookAbsDir, folderName);
             if (existsSync(absBookPath)) {
-              movePath(absBookPath, destFolderAbs);
+              moveTracked(absBookPath, destFolderAbs);
               filesMoved = true;
               filesMovedCount++;
               cleanupEmptyParentDirs(dirname(absBookPath), rootDir);
@@ -210,6 +216,21 @@ export function moveBooksToRecycleBin(
         }
       } catch (err) {
         moveFailed = true;
+        if (filesMoved) {
+          filesMoved = false;
+          filesMovedCount = Math.max(0, filesMovedCount - 1);
+        }
+        for (let i = movedPaths.length - 1; i >= 0; i--) {
+          const moved = movedPaths[i]!;
+          try {
+            if (existsSync(moved.to) && !existsSync(moved.from)) {
+              movePath(moved.to, moved.from);
+            }
+          } catch {
+            // Best-effort rollback of already-moved files
+          }
+        }
+        cleanupEmptyParentDirs(binBookAbsDir, rootDir);
         warnings.push(
           `Failed to move files for "${book.title}" to Recycle Bin: ${err instanceof Error ? err.message : String(err)}`
         );
@@ -270,7 +291,9 @@ export function moveBooksToRecycleBin(
     trashedBookIds.push(book.id);
   }
 
-  deps.events.emitLibraryUpdated('prune');
+  if (!preloaded?.skipEmitEvent) {
+    deps.events.emitLibraryUpdated('prune');
+  }
 
   return {
     trashedCount: trashedBookIds.length,

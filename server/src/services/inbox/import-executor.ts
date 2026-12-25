@@ -451,6 +451,7 @@ export async function executeInboxImportItem(
         matchedSource: item.matchedSource,
         matchedMethod: item.matchedMethod,
         matchedAt: item.matchedAt,
+        audioTranscript: item.audioTranscript ?? null,
       });
       if (sidecarWritten) createdSidecars.push(sidecarPath);
     }

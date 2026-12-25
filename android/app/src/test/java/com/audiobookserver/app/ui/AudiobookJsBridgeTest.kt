@@ -385,4 +385,35 @@ class AudiobookJsBridgeTest {
         bridge.togglePlay()
         verify(exactly = 1) { controller.sendCustomCommand(any(), any()) }
     }
+
+    @Test
+    fun `native offline player controls succeed when WebView page URL is null while JS calls stay blocked`() {
+        val controller = mockk<MediaController>(relaxed = true)
+        val bridge = createBridge(
+            controller = controller,
+            currentPageUrlProvider = { null },
+            expectedServerUrlProvider = { "https://books.example.com" },
+        )
+
+        // JS interface calls remain fail-closed when lastWebUrl is null
+        bridge.togglePlay()
+        bridge.skip(15.0)
+        bridge.closePlayer()
+        verify(exactly = 0) { controller.sendCustomCommand(any(), any()) }
+
+        // Internal native Compose callbacks succeed on offline cold start
+        bridge.togglePlayNative()
+        bridge.skipNative(15.0)
+        bridge.closePlayerNative()
+        val actions = mutableListOf<SessionCommand>()
+        verify(exactly = 3) { controller.sendCustomCommand(capture(actions), any()) }
+        assertEquals(
+            listOf(
+                AudiobookMediaService.CMD_TOGGLE_PLAY,
+                AudiobookMediaService.CMD_SKIP,
+                AudiobookMediaService.CMD_CLOSE_PLAYER,
+            ),
+            actions.map { it.customAction }
+        )
+    }
 }

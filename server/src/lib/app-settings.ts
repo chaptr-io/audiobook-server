@@ -12,6 +12,8 @@ const INBOX_CONFIG_KEY = 'inbox_config';
 const BOOK_HISTORY_ENABLED_KEY = 'book_history_enabled';
 const GOOGLE_BOOKS_SETTINGS_KEY = 'google_books_settings';
 const GOOGLE_BOOKS_API_KEY_PURPOSE = 'google-books-api-key';
+const AUDIO_IDENTIFY_SETTINGS_KEY = 'audio_identify_settings';
+const AUDIO_IDENTIFY_API_KEY_PURPOSE = 'audio-identify-api-key';
 
 export const INBOX_ROUTING_RULE_FIELDS = [
   'title',
@@ -662,4 +664,212 @@ export function setAutoMatchSettings(
     .run();
 
   return next;
+}
+
+export type AudioIdentifyProvider = 'gemini' | 'openai_compatible';
+
+export interface AudioIdentifySettings {
+  enabled: boolean;
+  provider: AudioIdentifyProvider;
+  geminiModel: string;
+  openaiBaseUrl: string;
+  openaiModel: string;
+  introSeconds: number;
+  outroSeconds: number;
+  autoFallbackInInbox: boolean;
+  hasApiKey: boolean;
+  configured: boolean;
+}
+
+export interface AudioIdentifyResolvedConfig extends AudioIdentifySettings {
+  apiKey: string | null;
+}
+
+export interface AudioIdentifySettingsPatch {
+  enabled?: boolean;
+  provider?: AudioIdentifyProvider;
+  geminiModel?: string;
+  openaiBaseUrl?: string;
+  openaiModel?: string;
+  introSeconds?: number;
+  outroSeconds?: number;
+  autoFallbackInInbox?: boolean;
+  apiKey?: string;
+  clearApiKey?: boolean;
+}
+
+export const DEFAULT_AUDIO_IDENTIFY_SETTINGS: Omit<
+  AudioIdentifySettings,
+  'hasApiKey' | 'configured'
+> = {
+  enabled: false,
+  provider: 'gemini',
+  geminiModel: 'gemini-3.5-flash-lite',
+  openaiBaseUrl: 'https://api.openai.com/v1',
+  openaiModel: 'whisper-1',
+  introSeconds: 60,
+  outroSeconds: 45,
+  autoFallbackInInbox: false,
+};
+
+interface StoredAudioIdentifyRecord {
+  enabled?: boolean;
+  provider?: AudioIdentifyProvider;
+  geminiModel?: string;
+  openaiBaseUrl?: string;
+  openaiModel?: string;
+  introSeconds?: number;
+  outroSeconds?: number;
+  autoFallbackInInbox?: boolean;
+  apiKeyEncrypted?: string | null;
+}
+
+function readStoredAudioIdentifyRecord(db: AppDatabase): StoredAudioIdentifyRecord {
+  const row = db
+    .select({ valueJson: appSettings.valueJson })
+    .from(appSettings)
+    .where(eq(appSettings.key, AUDIO_IDENTIFY_SETTINGS_KEY))
+    .get();
+  if (!row) return {};
+  try {
+    const parsed = JSON.parse(row.valueJson) as StoredAudioIdentifyRecord;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function normalizeAudioIdentifyFields(
+  raw: StoredAudioIdentifyRecord,
+  apiKey: string | null
+): AudioIdentifyResolvedConfig {
+  const provider: AudioIdentifyProvider =
+    raw.provider === 'openai_compatible' ? 'openai_compatible' : 'gemini';
+  const geminiModel =
+    typeof raw.geminiModel === 'string' && raw.geminiModel.trim().length > 0
+      ? raw.geminiModel.trim().slice(0, 120)
+      : DEFAULT_AUDIO_IDENTIFY_SETTINGS.geminiModel;
+  const openaiBaseUrl =
+    typeof raw.openaiBaseUrl === 'string' && raw.openaiBaseUrl.trim().length > 0
+      ? raw.openaiBaseUrl.trim().slice(0, 300)
+      : DEFAULT_AUDIO_IDENTIFY_SETTINGS.openaiBaseUrl;
+  const openaiModel =
+    typeof raw.openaiModel === 'string' && raw.openaiModel.trim().length > 0
+      ? raw.openaiModel.trim().slice(0, 120)
+      : DEFAULT_AUDIO_IDENTIFY_SETTINGS.openaiModel;
+  const introSeconds =
+    typeof raw.introSeconds === 'number' && Number.isFinite(raw.introSeconds)
+      ? Math.max(15, Math.min(180, Math.round(raw.introSeconds)))
+      : DEFAULT_AUDIO_IDENTIFY_SETTINGS.introSeconds;
+  const outroSeconds =
+    typeof raw.outroSeconds === 'number' && Number.isFinite(raw.outroSeconds)
+      ? Math.max(0, Math.min(120, Math.round(raw.outroSeconds)))
+      : DEFAULT_AUDIO_IDENTIFY_SETTINGS.outroSeconds;
+  const enabled = Boolean(raw.enabled);
+  const autoFallbackInInbox = Boolean(raw.autoFallbackInInbox);
+  const hasApiKey = Boolean(apiKey);
+  const configured = provider === 'gemini' ? hasApiKey : openaiBaseUrl.length > 0;
+
+  return {
+    enabled,
+    provider,
+    geminiModel,
+    openaiBaseUrl,
+    openaiModel,
+    introSeconds,
+    outroSeconds,
+    autoFallbackInInbox,
+    hasApiKey,
+    configured,
+    apiKey,
+  };
+}
+
+export function getAudioIdentifyResolvedConfig(
+  db: AppDatabase,
+  config: AppConfig
+): AudioIdentifyResolvedConfig {
+  const stored = readStoredAudioIdentifyRecord(db);
+  let apiKey: string | null = null;
+  if (typeof stored.apiKeyEncrypted === 'string' && stored.apiKeyEncrypted.trim().length > 0) {
+    try {
+      apiKey = decryptSecret(
+        stored.apiKeyEncrypted.trim(),
+        config.JWT_SECRET,
+        AUDIO_IDENTIFY_API_KEY_PURPOSE
+      );
+    } catch (err) {
+      console.warn(
+        '[app-settings] Failed to decrypt stored Audio Identify API key:',
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  }
+  return normalizeAudioIdentifyFields(stored, apiKey);
+}
+
+export function getAudioIdentifySettings(
+  db: AppDatabase,
+  config: AppConfig
+): AudioIdentifySettings {
+  const { apiKey: _redacted, ...summary } = getAudioIdentifyResolvedConfig(db, config);
+  return summary;
+}
+
+export function setAudioIdentifySettings(
+  db: AppDatabase,
+  config: AppConfig,
+  patch: AudioIdentifySettingsPatch
+): AudioIdentifySettings {
+  const stored = readStoredAudioIdentifyRecord(db);
+  let nextEncrypted = stored.apiKeyEncrypted ?? null;
+
+  if (patch.clearApiKey) {
+    nextEncrypted = null;
+  } else if (patch.apiKey !== undefined) {
+    const trimmed = patch.apiKey.trim();
+    nextEncrypted =
+      trimmed.length > 0
+        ? encryptSecret(trimmed, config.JWT_SECRET, AUDIO_IDENTIFY_API_KEY_PURPOSE)
+        : null;
+  }
+
+  const merged: StoredAudioIdentifyRecord = {
+    enabled: patch.enabled ?? stored.enabled ?? DEFAULT_AUDIO_IDENTIFY_SETTINGS.enabled,
+    provider: patch.provider ?? stored.provider ?? DEFAULT_AUDIO_IDENTIFY_SETTINGS.provider,
+    geminiModel:
+      patch.geminiModel ?? stored.geminiModel ?? DEFAULT_AUDIO_IDENTIFY_SETTINGS.geminiModel,
+    openaiBaseUrl:
+      patch.openaiBaseUrl ?? stored.openaiBaseUrl ?? DEFAULT_AUDIO_IDENTIFY_SETTINGS.openaiBaseUrl,
+    openaiModel:
+      patch.openaiModel ?? stored.openaiModel ?? DEFAULT_AUDIO_IDENTIFY_SETTINGS.openaiModel,
+    introSeconds:
+      patch.introSeconds ?? stored.introSeconds ?? DEFAULT_AUDIO_IDENTIFY_SETTINGS.introSeconds,
+    outroSeconds:
+      patch.outroSeconds ?? stored.outroSeconds ?? DEFAULT_AUDIO_IDENTIFY_SETTINGS.outroSeconds,
+    autoFallbackInInbox:
+      patch.autoFallbackInInbox ??
+      stored.autoFallbackInInbox ??
+      DEFAULT_AUDIO_IDENTIFY_SETTINGS.autoFallbackInInbox,
+    apiKeyEncrypted: nextEncrypted,
+  };
+
+  const nowIso = new Date().toISOString();
+  const valueJson = JSON.stringify(merged);
+  db.insert(appSettings)
+    .values({
+      key: AUDIO_IDENTIFY_SETTINGS_KEY,
+      valueJson,
+      updatedAt: nowIso,
+    })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: {
+        valueJson,
+        updatedAt: nowIso,
+      },
+    })
+    .run();
+
+  return getAudioIdentifySettings(db, config);
 }

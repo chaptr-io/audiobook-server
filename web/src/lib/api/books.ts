@@ -1,5 +1,6 @@
 import type {
   ApplyAudibleMatchInput,
+  AudioIdentifyResult,
   AudibleBookMatch,
   AudibleRegion,
   AudibleSearchInfo,
@@ -406,5 +407,10 @@ export const booksApi = {
   deleteBookUserRating: (id: string) =>
     apiRequest<{ ok: true }>(`/api/books/${encodeURIComponent(id)}/user-rating`, {
       method: 'DELETE',
+    }),
+  identifyBookAudio: (id: string, signal?: AbortSignal) =>
+    apiRequest<AudioIdentifyResult>(`/api/books/${encodeURIComponent(id)}/identify-audio`, {
+      method: 'POST',
+      signal,
     }),
 };

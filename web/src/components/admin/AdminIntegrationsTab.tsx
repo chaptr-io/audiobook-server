@@ -2,6 +2,7 @@ import { Loader2, Star } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { AudioIdentifySettingsSection } from './AudioIdentifySettingsSection';
 import { AutoMatchSettingsSection } from './AutoMatchSettingsSection';
 import { GoogleBooksSettingsSection } from './GoogleBooksSettingsSection';
 
@@ -81,6 +82,8 @@ export function AdminIntegrationsTab() {
       />
 
       <GoogleBooksSettingsSection autoOpenKey={openGoogleBooksCount} />
+
+      <AudioIdentifySettingsSection />
     </div>
   );
 }

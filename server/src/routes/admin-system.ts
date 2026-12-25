@@ -7,16 +7,20 @@ import { resolveAndroidApkInfo } from '../lib/android-apk';
 import { compareSemver } from '../lib/android-client-version';
 import {
   getAllowRegistration,
+  getAudioIdentifyResolvedConfig,
+  getAudioIdentifySettings,
   getAutoMatchSettings,
   getBookHistoryEnabled,
   getDisableLocalLogin,
   getGoogleBooksSettingsSummary,
   setAllowRegistration,
+  setAudioIdentifySettings,
   setAutoMatchSettings,
   setBookHistoryEnabled,
   setDisableLocalLogin,
   setGoogleBooksApiKey,
 } from '../lib/app-settings';
+import { listGeminiModels, testAudioIdentifyConnection } from '../lib/audio-identify';
 import { METADATA_PROVIDERS } from '../lib/metadata-providers';
 import { naturalCompare } from '../lib/natural-sort';
 import { isRealPathInsideAnyRoot } from '../lib/path-safety';
@@ -615,6 +619,234 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     }
     const updated = setAutoMatchSettings(deps.db, body);
     return c.json(updated, 200);
+  });
+
+  const AudioIdentifyProviderSchema = z.enum(['gemini', 'openai_compatible']);
+
+  const AudioIdentifySettingsSchema = z
+    .object({
+      enabled: z.boolean(),
+      provider: AudioIdentifyProviderSchema,
+      geminiModel: z.string(),
+      openaiBaseUrl: z.string(),
+      openaiModel: z.string(),
+      introSeconds: z.number().int(),
+      outroSeconds: z.number().int(),
+      autoFallbackInInbox: z.boolean(),
+      hasApiKey: z.boolean(),
+      configured: z.boolean(),
+    })
+    .openapi('AudioIdentifySettings');
+
+  const getAudioIdentifySettingsRoute = createRoute({
+    method: 'get',
+    path: '/audio-identify-settings',
+    tags: ['Admin'],
+    summary: 'Get Audio Intro/Outro Identification settings (admin only)',
+    security: [{ BearerAuth: [] }],
+    responses: {
+      200: {
+        description: 'Audio identification settings (API key redacted)',
+        content: { 'application/json': { schema: AudioIdentifySettingsSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  const updateAudioIdentifySettingsRoute = createRoute({
+    method: 'put',
+    path: '/audio-identify-settings',
+    tags: ['Admin'],
+    summary: 'Update Audio Intro/Outro Identification settings (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              enabled: z.boolean().optional(),
+              provider: AudioIdentifyProviderSchema.optional(),
+              geminiModel: z.string().trim().min(1).max(120).optional(),
+              openaiBaseUrl: z.string().trim().max(300).optional(),
+              openaiModel: z.string().trim().min(1).max(120).optional(),
+              introSeconds: z.number().int().min(15).max(180).optional(),
+              outroSeconds: z.number().int().min(0).max(120).optional(),
+              autoFallbackInInbox: z.boolean().optional(),
+              apiKey: z.string().max(500).optional(),
+              clearApiKey: z.boolean().optional(),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Updated audio identification settings',
+        content: { 'application/json': { schema: AudioIdentifySettingsSchema } },
+      },
+      400: {
+        description: 'Invalid settings',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  const testAudioIdentifySettingsRoute = createRoute({
+    method: 'post',
+    path: '/audio-identify-settings/test',
+    tags: ['Admin'],
+    summary: 'Test connectivity for Audio Intro/Outro Identification backend (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z
+              .object({
+                provider: AudioIdentifyProviderSchema.optional(),
+                geminiModel: z.string().trim().max(120).optional(),
+                openaiBaseUrl: z.string().trim().max(300).optional(),
+                openaiModel: z.string().trim().max(120).optional(),
+                apiKey: z.string().max(500).optional(),
+              })
+              .optional(),
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Connection test result',
+        content: {
+          'application/json': {
+            schema: z.object({ ok: z.boolean(), message: z.string() }),
+          },
+        },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getAudioIdentifySettingsRoute, (c) => {
+    return c.json(getAudioIdentifySettings(deps.db, deps.config), 200);
+  });
+
+  router.openapi(updateAudioIdentifySettingsRoute, (c) => {
+    const body = c.req.valid('json');
+    if (body.openaiBaseUrl !== undefined && body.openaiBaseUrl.trim().length > 0) {
+      try {
+        const parsed = new URL(body.openaiBaseUrl.trim());
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return c.json({ error: 'Base URL must use http:// or https://' }, 400);
+        }
+      } catch {
+        return c.json({ error: 'Invalid OpenAI-compatible base URL' }, 400);
+      }
+    }
+    const updated = setAudioIdentifySettings(deps.db, deps.config, body);
+    return c.json(updated, 200);
+  });
+
+  router.openapi(testAudioIdentifySettingsRoute, async (c) => {
+    const body = c.req.valid('json') ?? {};
+    const current = getAudioIdentifyResolvedConfig(deps.db, deps.config);
+    const provider = body.provider ?? current.provider;
+    const apiKey = body.apiKey?.trim() ? body.apiKey.trim() : current.apiKey;
+    const result = await testAudioIdentifyConnection({
+      provider,
+      geminiModel: body.geminiModel?.trim() || current.geminiModel,
+      openaiBaseUrl: body.openaiBaseUrl?.trim() || current.openaiBaseUrl,
+      openaiModel: body.openaiModel?.trim() || current.openaiModel,
+      apiKey,
+      fetchFn: deps.fetchFn,
+      signal: c.req.raw.signal,
+    });
+    return c.json(result, 200);
+  });
+
+  const listAudioIdentifyGeminiModelsRoute = createRoute({
+    method: 'post',
+    path: '/audio-identify-settings/gemini-models',
+    tags: ['Admin'],
+    summary: 'List available Gemini models for Audio Intro Identification (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z
+              .object({
+                apiKey: z.string().max(500).optional(),
+              })
+              .optional(),
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Available Gemini models',
+        content: {
+          'application/json': {
+            schema: z.object({
+              models: z.array(z.object({ id: z.string(), displayName: z.string() })),
+            }),
+          },
+        },
+      },
+      400: {
+        description: 'API key missing',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      502: {
+        description: 'Failed to list models',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(listAudioIdentifyGeminiModelsRoute, async (c) => {
+    const body = c.req.valid('json') ?? {};
+    const current = getAudioIdentifyResolvedConfig(deps.db, deps.config);
+    const apiKey = body.apiKey?.trim() ? body.apiKey.trim() : current.apiKey;
+    if (!apiKey) {
+      return c.json({ error: 'Gemini API key is required to load models' }, 400);
+    }
+    try {
+      const models = await listGeminiModels({
+        apiKey,
+        fetchFn: deps.fetchFn,
+        signal: c.req.raw.signal,
+      });
+      return c.json({ models }, 200);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : 'Failed to load Gemini models' },
+        502
+      );
+    }
   });
 
   const AndroidClientVersionSummarySchema = z.object({

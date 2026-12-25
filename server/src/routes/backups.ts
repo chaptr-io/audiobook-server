@@ -27,6 +27,31 @@ const FilenameParamSchema = z.object({
   filename: z.string().min(1).max(200),
 });
 
+function getActiveRestoreConflict(deps: AppDependencies): string | null {
+  const activeJobs = deps.batchJobs.getActiveJobs();
+  if (activeJobs.some((j) => j.kind === 'backup' || j.kind === 'backup_restore')) {
+    return 'Another backup or restore job is currently running';
+  }
+  if (deps.scanner.isRunning()) {
+    return 'A library scan is currently running; wait for it to finish before restoring';
+  }
+  if (
+    activeJobs.some(
+      (j) =>
+        j.kind === 'organize' ||
+        j.kind === 'import' ||
+        j.kind === 'batch_delete' ||
+        j.kind === 'recycle_restore' ||
+        j.kind === 'recycle_delete' ||
+        j.kind === 'embed' ||
+        j.kind === 'convert'
+    )
+  ) {
+    return 'A mutating library job is currently running; wait for it to finish before restoring';
+  }
+  return null;
+}
+
 class BackupUploadError extends Error {
   constructor(
     message: string,
@@ -401,11 +426,9 @@ export function createBackupRoutes(deps: AppDependencies) {
       // default clearSessions = true
     }
 
-    const hasActiveBackupJob = deps.batchJobs
-      .getActiveJobs()
-      .some((j) => j.kind === 'backup' || j.kind === 'backup_restore');
-    if (hasActiveBackupJob) {
-      return c.json({ error: 'Another backup or restore job is currently running' }, 409 as never);
+    const activeConflict = getActiveRestoreConflict(deps);
+    if (activeConflict) {
+      return c.json({ error: activeConflict }, 409 as never);
     }
 
     try {
@@ -445,11 +468,9 @@ export function createBackupRoutes(deps: AppDependencies) {
   });
 
   app.openapi(restoreUploadRoute, async (c) => {
-    const hasActiveBackupJob = deps.batchJobs
-      .getActiveJobs()
-      .some((j) => j.kind === 'backup' || j.kind === 'backup_restore');
-    if (hasActiveBackupJob) {
-      return c.json({ error: 'Another backup or restore job is currently running' }, 409 as never);
+    const initialConflict = getActiveRestoreConflict(deps);
+    if (initialConflict) {
+      return c.json({ error: initialConflict }, 409 as never);
     }
 
     const auth = c.get('auth');
@@ -464,6 +485,10 @@ export function createBackupRoutes(deps: AppDependencies) {
     }
 
     try {
+      const postUploadConflict = getActiveRestoreConflict(deps);
+      if (postUploadConflict) {
+        return c.json({ error: postUploadConflict }, 409 as never);
+      }
       const result = await stageRestoreFromArchive(deps, uploaded.tmpUploadPath, {
         clearSessions: uploaded.clearSessions,
         actorUserId: auth.userId,
