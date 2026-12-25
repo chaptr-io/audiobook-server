@@ -15,15 +15,18 @@ const { cleanup, fireEvent, render, waitFor } = await import('@testing-library/r
 initialDom.cleanup();
 
 const EMPTY_TIMELINE: BookTimeline = {
+  tracks: [],
+  trackOffsets: [],
   chapters: [],
   totalDurationSec: 0,
-  source: 'none',
+  hasSelectableChapters: false,
+  chapterSource: 'none',
 };
 
 const SAMPLE_HISTORY_ENTRY: PlaybackPositionHistoryEntry = {
   id: 'hist-1',
   bookId: 'book-1',
-  trackIndex: 0,
+  trackId: 'track-1',
   positionSec: 120,
   chapterTitle: 'Chapter 1',
   reason: 'seek',

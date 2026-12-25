@@ -5,8 +5,11 @@ import { eq } from 'drizzle-orm';
 import { books } from '../src/db/schema';
 import {
   type AudibleBookMatch,
+  AudibleUpstreamError,
   enrichAudibleCandidate,
   type FetchLike,
+  fetchAudibleBookReviews,
+  fetchJsonWithTimeout,
   isAllowedAudibleCoverUrl,
   parseAudnexusAuthor,
   sanitizeAudibleHtml,
@@ -1153,5 +1156,395 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
     expect(direct.items[0]?.ratingCount).toBe(9999);
     expect(direct.items[0]?.narrators).toEqual(['Scott Brick']);
     expect(direct.items[0]?.description).toBe('<p>Arrakis awaits.</p>');
+  });
+});
+
+describe('fetchJsonWithTimeout Error & Boundary Handling', () => {
+  it('returns null on malformed JSON by default and throws AudibleUpstreamError when throwOnError is true', async () => {
+    const malformedFetch: FetchLike = async () =>
+      new Response('{not-valid-json', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const softResult = await fetchJsonWithTimeout<{ ok: boolean }>(
+      'https://api.audible.com/1.0/catalog/products',
+      2000,
+      malformedFetch
+    );
+    expect(softResult).toBeNull();
+
+    let caught: unknown = null;
+    try {
+      await fetchJsonWithTimeout<{ ok: boolean }>(
+        'https://api.audible.com/1.0/catalog/products',
+        2000,
+        malformedFetch,
+        undefined,
+        { throwOnError: true }
+      );
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(AudibleUpstreamError);
+    expect((caught as AudibleUpstreamError).isTransient).toBe(true);
+    expect((caught as AudibleUpstreamError).status).toBeNull();
+    expect((caught as AudibleUpstreamError).message).toContain('Audible request failed:');
+  });
+
+  it('enforces maxBytes cap (BodyTooLargeError) for both streaming and non-streaming responses', async () => {
+    const oversizedPayload = JSON.stringify({ data: 'a'.repeat(256) });
+
+    // 1. Streaming Response (res.body present -> readStreamWithLimit throws BodyTooLargeError)
+    const streamingFetch: FetchLike = async () =>
+      new Response(oversizedPayload, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const softStream = await fetchJsonWithTimeout(
+      'https://api.audible.com/1.0/catalog/products',
+      2000,
+      streamingFetch,
+      undefined,
+      { maxBytes: 32 }
+    );
+    expect(softStream).toBeNull();
+
+    let streamErr: unknown = null;
+    try {
+      await fetchJsonWithTimeout(
+        'https://api.audible.com/1.0/catalog/products',
+        2000,
+        streamingFetch,
+        undefined,
+        { throwOnError: true, maxBytes: 32 }
+      );
+    } catch (err) {
+      streamErr = err;
+    }
+    expect(streamErr).toBeInstanceOf(AudibleUpstreamError);
+    expect((streamErr as AudibleUpstreamError).isTransient).toBe(false);
+    expect((streamErr as AudibleUpstreamError).message).toBe(
+      'Audible response exceeded maximum allowed size'
+    );
+
+    // 2. Non-streaming Response fallback (res.body === null -> res.text().length check)
+    const nonStreamingFetch: FetchLike = async () =>
+      ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+        body: null,
+        text: async () => oversizedPayload,
+      }) as unknown as Response;
+
+    let textErr: unknown = null;
+    try {
+      await fetchJsonWithTimeout(
+        'https://api.audible.com/1.0/catalog/products',
+        2000,
+        nonStreamingFetch,
+        undefined,
+        { throwOnError: true, maxBytes: 32 }
+      );
+    } catch (err) {
+      textErr = err;
+    }
+    expect(textErr).toBeInstanceOf(AudibleUpstreamError);
+    expect((textErr as AudibleUpstreamError).isTransient).toBe(false);
+    expect((textErr as AudibleUpstreamError).message).toBe(
+      'Audible response exceeded maximum allowed size'
+    );
+  });
+
+  it('handles request timeouts cleanly in both soft and throwOnError modes', async () => {
+    const hangingFetch: FetchLike = (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => {
+          const err = new Error('The operation was aborted.');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        if (init?.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        init?.signal?.addEventListener('abort', onAbort, { once: true });
+      });
+
+    const softTimeout = await fetchJsonWithTimeout(
+      'https://api.audible.com/1.0/catalog/products',
+      25,
+      hangingFetch
+    );
+    expect(softTimeout).toBeNull();
+
+    let caught: unknown = null;
+    try {
+      await fetchJsonWithTimeout(
+        'https://api.audible.com/1.0/catalog/products',
+        25,
+        hangingFetch,
+        undefined,
+        { throwOnError: true }
+      );
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(AudibleUpstreamError);
+    expect((caught as AudibleUpstreamError).isTransient).toBe(true);
+    expect((caught as AudibleUpstreamError).message).toBe('Audible request timed out after 25ms');
+  });
+
+  it('returns null on HTTP 404, wraps 429/5xx in AudibleUpstreamError, and honors external AbortSignal', async () => {
+    const res404 = await fetchJsonWithTimeout(
+      'https://api.audible.com/1.0/catalog/products/B0MISSING0',
+      2000,
+      async () => new Response('Not Found', { status: 404 }),
+      undefined,
+      { throwOnError: true }
+    );
+    expect(res404).toBeNull();
+
+    let err429: unknown = null;
+    try {
+      await fetchJsonWithTimeout(
+        'https://api.audible.com/1.0/catalog/products',
+        2000,
+        async () =>
+          new Response('Too Many Requests', { status: 429, headers: { 'Retry-After': '5' } }),
+        undefined,
+        { throwOnError: true }
+      );
+    } catch (err) {
+      err429 = err;
+    }
+    expect(err429).toBeInstanceOf(AudibleUpstreamError);
+    expect((err429 as AudibleUpstreamError).status).toBe(429);
+    expect((err429 as AudibleUpstreamError).isRateLimited).toBe(true);
+    expect((err429 as AudibleUpstreamError).isTransient).toBe(true);
+    expect((err429 as AudibleUpstreamError).retryAfterMs).toBe(5000);
+
+    let err502: unknown = null;
+    try {
+      await fetchJsonWithTimeout(
+        'https://api.audible.com/1.0/catalog/products',
+        2000,
+        async () => new Response('Bad Gateway', { status: 502 }),
+        undefined,
+        { throwOnError: true }
+      );
+    } catch (err) {
+      err502 = err;
+    }
+    expect(err502).toBeInstanceOf(AudibleUpstreamError);
+    expect((err502 as AudibleUpstreamError).status).toBe(502);
+    expect((err502 as AudibleUpstreamError).isRateLimited).toBe(false);
+    expect((err502 as AudibleUpstreamError).isTransient).toBe(true);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      fetchJsonWithTimeout(
+        'https://api.audible.com/1.0/catalog/products',
+        2000,
+        async () => Response.json({ ok: true }),
+        aborted.signal
+      )
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('fetchAudibleBookReviews Pagination, Filtering, Sanitization & Resilience', () => {
+  it('supports star filter multi-page loop until exhaustion and respects the 5-extra-page cap', async () => {
+    const requestedPages: number[] = [];
+    const makeBatch = (pageIdx: number, count: number, fiveStarCount: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        id: `p${pageIdx}-r${idx}`,
+        title: `Review ${pageIdx}-${idx}`,
+        body: `Body ${pageIdx}-${idx}`,
+        author_name: `Listener ${idx}`,
+        ratings: { overall_rating: idx < fiveStarCount ? 5 : 3 },
+      }));
+
+    // Case 1: Exhausts after 3 pages (15, 15, 4) -> collects 3 + 4 + 2 = 9 five-star reviews
+    const exhaustFetch: FetchLike = async (input) => {
+      const url = String(input);
+      if (url.includes('/reviews?')) {
+        const pageParam = Number(new URL(url).searchParams.get('page') ?? '0');
+        requestedPages.push(pageParam);
+        if (pageParam === 0) return Response.json({ customer_reviews: makeBatch(0, 15, 3) });
+        if (pageParam === 1) return Response.json({ customer_reviews: makeBatch(1, 15, 4) });
+        return Response.json({ customer_reviews: makeBatch(2, 4, 2) });
+      }
+      return Response.json({
+        product: {
+          asin: 'B0REVSTAR1',
+          rating: {
+            overall_distribution: {
+              display_average_rating: 4.6,
+              num_ratings: 100,
+              num_one_star_ratings: 2,
+              num_two_star_ratings: 3,
+              num_three_star_ratings: 10,
+              num_four_star_ratings: 20,
+              num_five_star_ratings: 65,
+            },
+          },
+        },
+      });
+    };
+
+    const res1 = await fetchAudibleBookReviews('B0REVSTAR1', 'us', exhaustFetch, undefined, {
+      star: 5,
+    });
+    expect(requestedPages).toEqual([0, 1, 2]);
+    expect(res1.page).toBe(3);
+    expect(res1.hasMore).toBe(false);
+    expect(res1.reviews).toHaveLength(9);
+    expect(res1.reviews.every((r) => r.overallRating === 5)).toBe(true);
+    expect(res1.starCounts).toEqual({ 1: 2, 2: 3, 3: 10, 4: 20, 5: 65 });
+
+    // Case 2: Every page returns 15 reviews with only 1 matching -> stops at 1 + 5 = 6 pages
+    const cappedPages: number[] = [];
+    const cappedFetch: FetchLike = async (input) => {
+      const url = String(input);
+      if (url.includes('/reviews?')) {
+        const pageParam = Number(new URL(url).searchParams.get('page') ?? '0');
+        cappedPages.push(pageParam);
+        return Response.json({ customer_reviews: makeBatch(pageParam, 15, 1) });
+      }
+      return Response.json({ product: { asin: 'B0REVSTAR2' } });
+    };
+
+    const res2 = await fetchAudibleBookReviews('B0REVSTAR2', 'us', cappedFetch, undefined, {
+      star: 5,
+    });
+    expect(cappedPages).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(res2.page).toBe(6);
+    expect(res2.hasMore).toBe(true);
+    expect(res2.reviews).toHaveLength(6);
+  });
+
+  it('passes sort_by=MostRecent and skips the rating endpoint when page > 1', async () => {
+    const urls: string[] = [];
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input);
+      urls.push(url);
+      return Response.json({
+        customer_reviews: Array.from({ length: 15 }, (_, idx) => ({
+          id: `recent-${idx}`,
+          body: `Recent review ${idx}`,
+          author_name: 'Reader',
+          ratings: { overall_rating: 4 },
+        })),
+      });
+    };
+
+    const res = await fetchAudibleBookReviews('B0REVPAGE2', 'uk', fetchFn, undefined, {
+      page: 2,
+      sort: 'recent',
+    });
+
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('api.audible.co.uk/1.0/catalog/products/B0REVPAGE2/reviews?');
+    expect(urls[0]).toContain('page=1');
+    expect(urls[0]).toContain('sort_by=MostRecent');
+    expect(urls.some((u) => u.includes('response_groups=rating'))).toBe(false);
+    expect(res.sourceUrl).toBe('https://www.audible.co.uk/pd/B0REVPAGE2');
+    expect(res.page).toBe(2);
+    expect(res.hasMore).toBe(true);
+    expect(res.overallRating).toBeNull();
+    expect(res.performanceRating).toBeNull();
+    expect(res.storyRating).toBeNull();
+    expect(res.ratingCount).toBeNull();
+    expect(res.starCounts).toBeNull();
+    expect(res.reviews).toHaveLength(15);
+  });
+
+  it('falls back to product.customer_reviews, parses starCounts, and sanitizes XSS/HTML in review bodies', async () => {
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input);
+      if (url.includes('/reviews?')) {
+        // Simulate empty dedicated reviews endpoint so product.customer_reviews fallback is exercised
+        return Response.json({ customer_reviews: [] });
+      }
+      return Response.json({
+        product: {
+          asin: 'B0REVFALLB',
+          rating: {
+            overall_distribution: {
+              average_rating: '4.45',
+              num_ratings: '250',
+              num_one_star_ratings: '5',
+              num_two_star_ratings: 0,
+              num_three_star_ratings: '15',
+              num_four_star_ratings: 80,
+              num_five_star_ratings: 150,
+            },
+          },
+          customer_reviews: [
+            {
+              // Missing id & author_name should default cleanly; XSS markup stripped to plain text
+              title: 'Great listen',
+              body: '<img src=x onerror="alert(1)"><p>Fantastic <b>story</b> &amp; pacing!<br/>Visit <a href="javascript:alert(2)">here</a> &amp;lt;script&amp;gt;</p>',
+              ratings: { overall_rating: '5', performance_rating: 5, story_rating: '4.5' },
+              review_content_scores: { num_helpful_votes: '12' },
+            },
+            {
+              // Tag-only XSS review collapses to empty text and must be dropped
+              id: 'xss-only',
+              body: '<img src=x onerror=alert(1)><br/>',
+              author_name: 'Attacker',
+              ratings: { overall_rating: 1 },
+            },
+            {
+              // Whitespace-only body must be skipped
+              id: 'blank-body',
+              body: '   ',
+              author_name: 'Nobody',
+            },
+          ],
+        },
+      });
+    };
+
+    const res = await fetchAudibleBookReviews('B0REVFALLB', 'us', fetchFn);
+    expect(res.overallRating).toBe(4.45);
+    expect(res.ratingCount).toBe(250);
+    expect(res.starCounts).toEqual({ 1: 5, 2: 0, 3: 15, 4: 80, 5: 150 });
+    expect(res.reviews).toHaveLength(1);
+    expect(res.reviews[0]).toMatchObject({
+      id: 'B0REVFALLB-review-1-0',
+      title: 'Great listen',
+      authorName: 'Audible Listener',
+      overallRating: 5,
+      performanceRating: 5,
+      storyRating: 4.5,
+      helpfulCount: 12,
+    });
+    expect(res.reviews[0]?.body).toBe('Fantastic story & pacing!\nVisit here &lt;script&gt;');
+    expect(res.reviews[0]?.body).not.toContain('<img');
+    expect(res.reviews[0]?.body).not.toContain('onerror');
+    expect(res.reviews[0]?.body).not.toContain('javascript:');
+  });
+
+  it('resiliently degrades to empty reviews on upstream 429, 5xx, and malformed JSON responses', async () => {
+    for (const makeResponse of [
+      () => new Response('Rate limited', { status: 429, headers: { 'Retry-After': '30' } }),
+      () => new Response('Bad Gateway', { status: 502 }),
+      () => new Response('Service Unavailable', { status: 503 }),
+      () => new Response('<html>not json</html>', { status: 200 }),
+    ]) {
+      const res = await fetchAudibleBookReviews('B0REVFAIL1', 'us', async () => makeResponse());
+      expect(res.source).toBe('audible');
+      expect(res.region).toBe('us');
+      expect(res.overallRating).toBeNull();
+      expect(res.ratingCount).toBeNull();
+      expect(res.starCounts).toBeNull();
+      expect(res.hasMore).toBe(false);
+      expect(res.reviews).toEqual([]);
+    }
   });
 });

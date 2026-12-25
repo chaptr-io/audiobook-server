@@ -42,7 +42,7 @@ describe('syncNativeNavState & hideNativeNavState', () => {
     expect(syncNativeNavState(payload)).toBe(true);
     expect(syncNativeNavState({ ...payload })).toBe(true);
     expect(calls).toHaveLength(1);
-    expect(JSON.parse(calls[0])).toEqual(payload);
+    expect(JSON.parse(calls[0]!)).toEqual(payload);
 
     expect(syncNativeNavState({ ...payload, activeKey: 'library' })).toBe(true);
     expect(calls).toHaveLength(2);
@@ -55,7 +55,7 @@ describe('syncNativeNavState & hideNativeNavState', () => {
     expect(hideNativeNavState()).toBe(true);
     expect(hideNativeNavState()).toBe(true);
     expect(calls).toHaveLength(1);
-    expect(JSON.parse(calls[0])).toEqual({
+    expect(JSON.parse(calls[0]!)).toEqual({
       visible: false,
       activeKey: null,
       primary: [],

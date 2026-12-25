@@ -7,10 +7,9 @@ import {
   RefreshCw,
   Unlink,
 } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import type { BookHardcoverStatusResponse, HardcoverBookMapping } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { HardcoverMatchModal } from './HardcoverMatchModal';
@@ -134,25 +133,15 @@ export function HardcoverBookRow({
   const [unlinkModalOpen, setUnlinkModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
 
-  const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuPanelRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
 
-  const popoverStyle = usePopoverPosition({
+  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
     open: menuOpen,
-    anchorRef: menuContainerRef,
-    panelRef: menuPanelRef,
+    onOpenChange: setMenuOpen,
     align: 'right',
     side: 'bottom',
     offset: 6,
-  });
-
-  const closeMenu = useCallback(() => setMenuOpen(false), []);
-  usePopoverDismiss({
-    open: menuOpen,
-    containerRef: menuContainerRef,
-    onClose: closeMenu,
     returnFocusRef: menuTriggerRef,
   });
 
@@ -329,7 +318,7 @@ export function HardcoverBookRow({
                 />
               </a>
 
-              <div ref={menuContainerRef} className="relative shrink-0">
+              <div ref={refs.setReference} {...getReferenceProps()} className="relative shrink-0">
                 <button
                   ref={menuTriggerRef}
                   type="button"
@@ -356,11 +345,12 @@ export function HardcoverBookRow({
                 {menuOpen && (
                   <div
                     id={menuId}
-                    ref={menuPanelRef}
+                    ref={refs.setFloating}
                     role="menu"
                     aria-label="Hardcover actions"
-                    style={popoverStyle}
-                    className="animate-popover-in theme-popover-shadow absolute z-40 w-44 rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 backdrop-blur-xl"
+                    style={floatingStyles}
+                    {...getFloatingProps()}
+                    className="animate-popover-in theme-popover-shadow z-40 w-44 rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 backdrop-blur-xl"
                   >
                     <button
                       type="button"

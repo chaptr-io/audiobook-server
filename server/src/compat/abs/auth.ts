@@ -1,7 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, count, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
-import { getCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import {
   bookmarks,
@@ -380,8 +379,7 @@ export function registerAbsAuthRoutes(
       return c.json({ error: 'Too many refresh attempts. Please try again later.' }, 429);
     }
 
-    const rawRefresh =
-      c.req.header('x-refresh-token')?.trim() || getCookie(c, 'refresh_token') || '';
+    const rawRefresh = c.req.header('x-refresh-token')?.trim() || '';
     if (!rawRefresh) {
       return c.json({ error: 'Refresh token required' }, 401);
     }

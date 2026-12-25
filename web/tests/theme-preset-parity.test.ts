@@ -21,8 +21,7 @@ describe('Cross-platform visual theme preset parity', () => {
   });
 
   test('web VISUAL_THEME_IDS and Android VisualThemePresets.kt stay 1:1 in sync', () => {
-    // Skip gracefully if running in a web-only container without android/ mounted
-    if (!existsSync(ANDROID_PRESETS_PATH)) return;
+    expect(existsSync(ANDROID_PRESETS_PATH)).toBe(true);
 
     const ktSource = readFileSync(ANDROID_PRESETS_PATH, 'utf8');
     const androidIds = new Set<string>();
@@ -30,7 +29,7 @@ describe('Cross-platform visual theme preset parity', () => {
     let match = idRegex.exec(ktSource);
     while (match !== null) {
       const id = match[1];
-      if (id !== 'custom') {
+      if (id && id !== 'custom') {
         androidIds.add(id);
       }
       match = idRegex.exec(ktSource);

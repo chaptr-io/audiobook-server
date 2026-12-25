@@ -145,20 +145,112 @@ function createFakeIndexedDb(initialStores?: Record<string, Record<string, unkno
   };
 }
 
+function createFakeCaches(initialCaches?: Record<string, Map<string, Response>>) {
+  const store = new Map<string, Map<string, Response>>();
+  if (initialCaches) {
+    for (const [name, entries] of Object.entries(initialCaches)) {
+      store.set(name, new Map(entries));
+    }
+  }
+  const deletedCacheNames: string[] = [];
+  const addedAllUrls: Array<{ cacheName: string; urls: string[] }> = [];
+  const addedSingleUrls: Array<{ cacheName: string; url: string }> = [];
+  const deletedRequestPaths: Array<{ cacheName: string; path: string }> = [];
+
+  const getPathKey = (req: Request | string): string => {
+    if (typeof req === 'string') return req;
+    const u = new URL(req.url);
+    return `${u.pathname}${u.search}`;
+  };
+
+  const makeCacheHandle = (cacheName: string) => {
+    let entries = store.get(cacheName);
+    if (!entries) {
+      entries = new Map();
+      store.set(cacheName, entries);
+    }
+    return {
+      addAll: async (urls: string[]) => {
+        addedAllUrls.push({ cacheName, urls: [...urls] });
+        for (const u of urls) {
+          entries!.set(u, new Response(`/* precached ${u} */`, { status: 200 }));
+        }
+      },
+      add: async (url: string) => {
+        addedSingleUrls.push({ cacheName, url });
+        entries!.set(url, new Response(`/* asset ${url} */`, { status: 200 }));
+      },
+      keys: async () =>
+        Array.from(entries!.keys()).map((k) => new Request(`https://books.example.com${k}`)),
+      delete: async (req: Request | string) => {
+        const key = getPathKey(req);
+        deletedRequestPaths.push({ cacheName, path: key });
+        return entries!.delete(key);
+      },
+      match: async (req: Request | string) => {
+        const key = getPathKey(req);
+        const found = entries!.get(key);
+        return found ? found.clone() : undefined;
+      },
+      put: async (req: Request | string, res: Response) => {
+        const key = getPathKey(req);
+        entries!.set(key, res.clone());
+      },
+    };
+  };
+
+  const cachesMock = {
+    open: async (name: string) => makeCacheHandle(name),
+    keys: async () => Array.from(store.keys()),
+    delete: async (name: string) => {
+      deletedCacheNames.push(name);
+      return store.delete(name);
+    },
+    match: async (req: Request | string) => {
+      const key = getPathKey(req);
+      for (const entries of store.values()) {
+        const found = entries.get(key);
+        if (found) return found.clone();
+      }
+      return undefined;
+    },
+  };
+
+  return {
+    cachesMock,
+    store,
+    deletedCacheNames,
+    addedAllUrls,
+    addedSingleUrls,
+    deletedRequestPaths,
+  };
+}
+
 function loadServiceWorkerHarness(opts: {
   initialStores?: Record<string, Record<string, unknown>[]>;
+  initialCaches?: Record<string, Map<string, Response>>;
+  navigatorMock?: unknown;
   fetchHandler: (url: string, init?: RequestInit) => Promise<Response>;
 }) {
   const swSource = readFileSync(resolve(import.meta.dir, '../public/sw.js'), 'utf8');
   const idb = createFakeIndexedDb(opts.initialStores);
+  const fakeCaches = createFakeCaches(opts.initialCaches);
   const listeners = new Map<string, Array<(event: unknown) => void>>();
   const postedMessages: unknown[] = [];
+  let skipWaitingCalls = 0;
+  let claimCalls = 0;
 
   const selfMock = {
     location: { origin: 'https://books.example.com' },
-    skipWaiting: () => Promise.resolve(),
+    skipWaiting: () => {
+      skipWaitingCalls += 1;
+      return Promise.resolve();
+    },
     clients: {
-      claim: () => Promise.resolve(),
+      claim: () => {
+        claimCalls += 1;
+        return Promise.resolve();
+      },
       matchAll: async () => [
         {
           postMessage: (msg: unknown) => postedMessages.push(msg),
@@ -172,15 +264,70 @@ function loadServiceWorkerHarness(opts: {
     },
   };
 
-  const cachesMock = {
-    open: async () => ({ addAll: async () => {}, put: async () => {} }),
-    keys: async () => [],
-    delete: async () => true,
-    match: async () => undefined,
+  const normalizedFetch = (input: string | { url: string }, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.url;
+    return opts.fetchHandler(url, init);
   };
 
-  const runner = new Function('self', 'caches', 'indexedDB', 'fetch', swSource);
-  runner(selfMock, cachesMock, idb.indexedDB, opts.fetchHandler);
+  const runner = new Function('self', 'caches', 'indexedDB', 'fetch', 'navigator', swSource);
+  runner(selfMock, fakeCaches.cachesMock, idb.indexedDB, normalizedFetch, opts.navigatorMock ?? {});
+
+  async function triggerInstall() {
+    const handlers = listeners.get('install') ?? [];
+    expect(handlers.length).toBeGreaterThan(0);
+    const waits: Promise<unknown>[] = [];
+    for (const handler of handlers) {
+      handler({
+        waitUntil: (p: Promise<unknown>) => {
+          waits.push(p);
+        },
+      });
+    }
+    await Promise.all(waits);
+  }
+
+  async function triggerActivate() {
+    const handlers = listeners.get('activate') ?? [];
+    expect(handlers.length).toBeGreaterThan(0);
+    const waits: Promise<unknown>[] = [];
+    for (const handler of handlers) {
+      handler({
+        waitUntil: (p: Promise<unknown>) => {
+          waits.push(p);
+        },
+      });
+    }
+    await Promise.all(waits);
+  }
+
+  async function triggerFetch(
+    request: Request | { url: string; method: string; mode?: string }
+  ): Promise<{ intercepted: boolean; response: Response | null }> {
+    const handlers = listeners.get('fetch') ?? [];
+    expect(handlers.length).toBeGreaterThan(0);
+    let responsePromise: Promise<Response> | null = null;
+    const waits: Promise<unknown>[] = [];
+    for (const handler of handlers) {
+      handler({
+        request,
+        respondWith: (p: Promise<Response>) => {
+          responsePromise = p;
+        },
+        waitUntil: (p: Promise<unknown>) => {
+          waits.push(p);
+        },
+      });
+    }
+    const pending = responsePromise as Promise<Response> | null;
+    if (!pending) {
+      return { intercepted: false, response: null };
+    }
+    const response = await pending;
+    if (waits.length > 0) {
+      await Promise.all(waits);
+    }
+    return { intercepted: true, response };
+  }
 
   async function triggerOfflineSync() {
     const syncHandlers = listeners.get('sync') ?? [];
@@ -200,7 +347,13 @@ function loadServiceWorkerHarness(opts: {
 
   return {
     idb,
+    caches: fakeCaches,
     postedMessages,
+    getSkipWaitingCalls: () => skipWaitingCalls,
+    getClaimCalls: () => claimCalls,
+    triggerInstall,
+    triggerActivate,
+    triggerFetch,
     triggerOfflineSync,
   };
 }
@@ -590,5 +743,480 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
       { url: '/api/books/book-1/bookmarks/server-bm-77', method: 'DELETE' },
     ]);
     expect(harness.idb.stores.get('pendingBookmarks')?.rows.size).toBe(0);
+  });
+
+  test('install fetches precache-manifest.json, caches valid /assets/* entries, prunes stale assets, and calls skipWaiting', async () => {
+    const initialAppShell = new Map<string, Response>([
+      ['/index.html', new Response('<html></html>', { status: 200 })],
+      ['/assets/old-chunk-111.js', new Response('old', { status: 200 })],
+      ['/assets/keep-chunk-222.js', new Response('keep', { status: 200 })],
+    ]);
+
+    const harness = loadServiceWorkerHarness({
+      initialCaches: {
+        'audiobook-app-shell-v1': initialAppShell,
+      },
+      fetchHandler: async (url) => {
+        if (url === '/precache-manifest.json') {
+          return new Response(
+            JSON.stringify([
+              '/assets/keep-chunk-222.js',
+              '/assets/new-chunk-333.js',
+              '/ignored-outside-assets.js',
+              42,
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('', { status: 404 });
+      },
+    });
+
+    await harness.triggerInstall();
+
+    expect(harness.getSkipWaitingCalls()).toBe(1);
+    expect(harness.caches.addedAllUrls[0]?.urls).toContain('/index.html');
+    expect(harness.caches.addedAllUrls[0]?.urls).toContain('/theme-init.js');
+    expect(harness.caches.addedSingleUrls.map((a) => a.url)).toEqual([
+      '/assets/keep-chunk-222.js',
+      '/assets/new-chunk-333.js',
+    ]);
+    expect(harness.caches.deletedRequestPaths).toEqual([
+      { cacheName: 'audiobook-app-shell-v1', path: '/assets/old-chunk-111.js' },
+    ]);
+
+    const shellEntries = harness.caches.store.get('audiobook-app-shell-v1')!;
+    expect(shellEntries.has('/assets/old-chunk-111.js')).toBe(false);
+    expect(shellEntries.has('/assets/keep-chunk-222.js')).toBe(true);
+    expect(shellEntries.has('/assets/new-chunk-333.js')).toBe(true);
+    expect(shellEntries.has('/index.html')).toBe(true);
+  });
+
+  test('activate deletes obsolete caches while preserving APP_SHELL_CACHE, OFFLINE_AUDIO_CACHE, and COVER_THUMB_CACHE', async () => {
+    const harness = loadServiceWorkerHarness({
+      initialCaches: {
+        'audiobook-app-shell-v1': new Map(),
+        'audiobook-offline-audio-v1': new Map(),
+        'audiobook-cover-thumbs-v1': new Map(),
+        'audiobook-app-shell-v0': new Map(),
+        'stale-legacy-cache': new Map(),
+      },
+      fetchHandler: async () => new Response('', { status: 200 }),
+    });
+
+    await harness.triggerActivate();
+
+    expect(harness.getClaimCalls()).toBe(1);
+    expect(harness.caches.deletedCacheNames.sort()).toEqual([
+      'audiobook-app-shell-v0',
+      'stale-legacy-cache',
+    ]);
+    expect(harness.caches.store.has('audiobook-app-shell-v1')).toBe(true);
+    expect(harness.caches.store.has('audiobook-offline-audio-v1')).toBe(true);
+    expect(harness.caches.store.has('audiobook-cover-thumbs-v1')).toBe(true);
+  });
+
+  test('fetch bypasses /api/*, /health, /__offline_audio__/*, non-GET, and cross-origin requests', async () => {
+    let fetchCalls = 0;
+    const harness = loadServiceWorkerHarness({
+      fetchHandler: async () => {
+        fetchCalls += 1;
+        return new Response('ok', { status: 200 });
+      },
+    });
+
+    const bypassRequests = [
+      new Request('https://books.example.com/api/books', { method: 'GET' }),
+      new Request('https://books.example.com/api', { method: 'GET' }),
+      new Request('https://books.example.com/api/books/b1/cover?size=thumb', { method: 'GET' }), // missing ?v=
+      new Request('https://books.example.com/health', { method: 'GET' }),
+      new Request('https://books.example.com/__offline_audio__/b1/t1', { method: 'GET' }),
+      new Request('https://books.example.com/assets/app.js', { method: 'POST' }),
+      new Request('https://other-origin.example.com/assets/app.js', { method: 'GET' }),
+    ];
+
+    for (const req of bypassRequests) {
+      const res = await harness.triggerFetch(req);
+      expect(res.intercepted).toBe(false);
+    }
+    expect(fetchCalls).toBe(0);
+  });
+
+  test('fetch serves /assets/* Cache-First and returns 503 offline on uncached miss', async () => {
+    let networkCalls = 0;
+    let offline = false;
+    const harness = loadServiceWorkerHarness({
+      fetchHandler: async (url) => {
+        networkCalls += 1;
+        if (offline) throw new TypeError('Network offline');
+        return new Response(`bundle:${url}`, { status: 200 });
+      },
+    });
+
+    const assetReq = new Request('https://books.example.com/assets/main-abc123.js', {
+      method: 'GET',
+    });
+
+    // 1. Cache miss -> network fetch & populate APP_SHELL_CACHE
+    const first = await harness.triggerFetch(assetReq);
+    expect(first.intercepted).toBe(true);
+    expect(first.response!.status).toBe(200);
+    expect(await first.response!.text()).toBe(
+      'bundle:https://books.example.com/assets/main-abc123.js'
+    );
+    expect(networkCalls).toBe(1);
+
+    // 2. Cache hit -> served from cache without touching network
+    const second = await harness.triggerFetch(assetReq);
+    expect(second.intercepted).toBe(true);
+    expect(await second.response!.text()).toBe(
+      'bundle:https://books.example.com/assets/main-abc123.js'
+    );
+    expect(networkCalls).toBe(1);
+
+    // 3. Uncached asset while offline -> 503 Offline
+    offline = true;
+    const miss = await harness.triggerFetch(
+      new Request('https://books.example.com/assets/missing-xyz.js', { method: 'GET' })
+    );
+    expect(miss.intercepted).toBe(true);
+    expect(miss.response!.status).toBe(503);
+  });
+
+  test('fetch serves versioned cover thumbnails Cache-First and evicts oldest entries past 500 cap', async () => {
+    const initialCovers = new Map<string, Response>();
+    for (let i = 0; i < 500; i++) {
+      initialCovers.set(
+        `/api/books/book-${i}/cover?size=thumb&v=1`,
+        new Response(`img-${i}`, { status: 200, headers: { 'Content-Type': 'image/webp' } })
+      );
+    }
+
+    let networkCalls = 0;
+    const harness = loadServiceWorkerHarness({
+      initialCaches: {
+        'audiobook-cover-thumbs-v1': initialCovers,
+      },
+      fetchHandler: async (url) => {
+        networkCalls += 1;
+        return new Response(`fresh:${url}`, {
+          status: 200,
+          headers: { 'Content-Type': 'image/webp' },
+        });
+      },
+    });
+
+    // Cached hit returns immediately without calling fetch
+    const hit = await harness.triggerFetch(
+      new Request('https://books.example.com/api/books/book-10/cover?size=thumb&v=1', {
+        method: 'GET',
+      })
+    );
+    expect(hit.intercepted).toBe(true);
+    expect(await hit.response!.text()).toBe('img-10');
+    expect(networkCalls).toBe(0);
+
+    // Cache miss on 501st cover fetches, caches, and evicts oldest entry (book-0)
+    const miss = await harness.triggerFetch(
+      new Request('https://books.example.com/api/books/book-500/cover?size=small&v=2', {
+        method: 'GET',
+      })
+    );
+    expect(miss.intercepted).toBe(true);
+    expect(miss.response!.status).toBe(200);
+    expect(networkCalls).toBe(1);
+
+    // Let async cache.put(...).then(...) eviction settle
+    await new Promise((r) => setTimeout(r, 10));
+    const coverEntries = harness.caches.store.get('audiobook-cover-thumbs-v1')!;
+    expect(coverEntries.size).toBe(500);
+    expect(coverEntries.has('/api/books/book-0/cover?size=thumb&v=1')).toBe(false);
+    expect(coverEntries.has('/api/books/book-500/cover?size=small&v=2')).toBe(true);
+  });
+
+  test('fetch handles SPA navigation Network-First, updates /index.html cache, and falls back offline', async () => {
+    let offline = false;
+    const harness = loadServiceWorkerHarness({
+      initialCaches: {
+        'audiobook-app-shell-v1': new Map([
+          ['/index.html', new Response('<html>cached-old</html>', { status: 200 })],
+        ]),
+      },
+      fetchHandler: async () => {
+        if (offline) throw new TypeError('Offline');
+        return new Response('<html>fresh-shell</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      },
+    });
+
+    const navReq = {
+      url: 'https://books.example.com/library/lib-1/books',
+      method: 'GET',
+      mode: 'navigate',
+    };
+
+    // Online: returns fresh HTML and updates /index.html in APP_SHELL_CACHE
+    const onlineRes = await harness.triggerFetch(navReq);
+    expect(onlineRes.intercepted).toBe(true);
+    expect(await onlineRes.response!.text()).toBe('<html>fresh-shell</html>');
+
+    // Offline: serves the updated /index.html from cache
+    offline = true;
+    const offlineRes = await harness.triggerFetch(navReq);
+    expect(offlineRes.intercepted).toBe(true);
+    expect(offlineRes.response!.status).toBe(200);
+    expect(await offlineRes.response!.text()).toBe('<html>fresh-shell</html>');
+  });
+
+  test('swFetchWithAuthRefresh handles 401 by calling POST /api/auth/refresh and retrying the sync request', async () => {
+    const calls: Array<{ url: string; method?: string; body?: string; credentials?: string }> = [];
+    let putAttempts = 0;
+
+    const harness = loadServiceWorkerHarness({
+      initialStores: {
+        pendingProgress: [
+          {
+            bookId: 'book-auth',
+            trackId: 't1',
+            positionSec: 120,
+            isFinished: false,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      },
+      fetchHandler: async (url, init) => {
+        calls.push({
+          url,
+          method: init?.method,
+          body: init?.body ? String(init.body) : undefined,
+          credentials: init?.credentials,
+        });
+        if (url === '/api/books/book-auth/progress') {
+          putAttempts += 1;
+          if (putAttempts === 1) {
+            return new Response(JSON.stringify({ error: 'Token expired' }), { status: 401 });
+          }
+          return new Response(JSON.stringify({ applied: true, progress: { positionSec: 120 } }), {
+            status: 200,
+          });
+        }
+        if (url === '/api/auth/refresh') {
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response('', { status: 404 });
+      },
+    });
+
+    await harness.triggerOfflineSync();
+
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'PUT /api/books/book-auth/progress',
+      'POST /api/auth/refresh',
+      'PUT /api/books/book-auth/progress',
+    ]);
+    expect(calls[1]?.credentials).toBe('include');
+    expect(JSON.parse(calls[1]?.body ?? '{}')).toEqual({ setCookies: true });
+    expect(harness.idb.stores.get('pendingProgress')?.rows.size).toBe(0);
+    expect(harness.postedMessages).toEqual([{ type: 'OFFLINE_SYNC_COMPLETE' }]);
+
+    // When /api/auth/refresh itself fails (401), do NOT retry PUT and keep pending item queued
+    const failCalls: string[] = [];
+    const failHarness = loadServiceWorkerHarness({
+      initialStores: {
+        pendingProgress: [
+          {
+            bookId: 'book-auth-fail',
+            trackId: 't1',
+            positionSec: 120,
+            isFinished: false,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      },
+      fetchHandler: async (url, init) => {
+        failCalls.push(`${init?.method ?? 'GET'} ${url}`);
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+      },
+    });
+    await expect(failHarness.triggerOfflineSync()).rejects.toThrow('Transient error');
+    expect(failCalls).toEqual(['PUT /api/books/book-auth-fail/progress', 'POST /api/auth/refresh']);
+    expect(failHarness.idb.stores.get('pendingProgress')?.rows.has('book-auth-fail')).toBe(true);
+  });
+
+  test('BUG-6 regression: PUT /progress returning { applied: false, progress: <newer> } writes newer server progress back into IDB books store', async () => {
+    const newerServerProgress = {
+      bookId: 'book-bug6',
+      trackId: 't2',
+      positionSec: 950,
+      isFinished: false,
+      finishedAt: null,
+      clientUpdatedAt: '2026-01-01T00:10:00.000Z',
+      serverUpdatedAt: '2026-01-01T00:10:01.000Z',
+    };
+
+    const harness = loadServiceWorkerHarness({
+      initialStores: {
+        books: [
+          {
+            bookId: 'book-bug6',
+            detail: {
+              id: 'book-bug6',
+              title: 'Bug 6 Book',
+              progress: {
+                bookId: 'book-bug6',
+                trackId: 't1',
+                positionSec: 100,
+                isFinished: false,
+                finishedAt: null,
+                clientUpdatedAt: '2026-01-01T00:00:00.000Z',
+                serverUpdatedAt: '2026-01-01T00:00:00.000Z',
+              },
+              bookmarks: [],
+            },
+          },
+        ],
+        pendingProgress: [
+          {
+            bookId: 'book-bug6',
+            trackId: 't1',
+            positionSec: 180,
+            isFinished: false,
+            updatedAt: '2026-01-01T00:02:00.000Z',
+          },
+        ],
+      },
+      fetchHandler: async () =>
+        new Response(JSON.stringify({ applied: false, progress: newerServerProgress }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    });
+
+    await harness.triggerOfflineSync();
+
+    const storedBook = harness.idb.stores.get('books')?.rows.get('book-bug6') as
+      | { detail?: { progress?: Record<string, unknown> } }
+      | undefined;
+    expect(storedBook?.detail?.progress).toEqual(newerServerProgress);
+    expect(harness.idb.stores.get('pendingProgress')?.rows.has('book-bug6')).toBe(false);
+    expect(harness.postedMessages).toEqual([{ type: 'OFFLINE_SYNC_COMPLETE' }]);
+  });
+
+  test('remaps local-bm-* inside IDB books[bookId].detail.bookmarks and posts OFFLINE_SYNC_COMPLETE to window clients', async () => {
+    const serverBookmark = {
+      id: 'server-bm-500',
+      bookId: 'book-bm',
+      trackId: 't1',
+      positionSec: 240,
+      timeSec: 240,
+      title: 'Great quote',
+      createdAt: '2026-01-01T10:00:00.000Z',
+      updatedAt: '2026-01-01T10:05:00.000Z',
+    };
+
+    const harness = loadServiceWorkerHarness({
+      initialStores: {
+        books: [
+          {
+            bookId: 'book-bm',
+            detail: {
+              id: 'book-bm',
+              title: 'Bookmark Book',
+              bookmarks: [
+                {
+                  id: 'local-bm-500',
+                  bookId: 'book-bm',
+                  trackId: 't1',
+                  positionSec: 240,
+                  timeSec: 240,
+                  title: 'Great quote',
+                },
+                {
+                  id: 'existing-server-bm',
+                  bookId: 'book-bm',
+                  trackId: 't1',
+                  positionSec: 600,
+                  timeSec: 600,
+                  title: 'Keep untouched',
+                },
+              ],
+            },
+          },
+        ],
+        pendingBookmarks: [
+          {
+            id: 'op-bm-create',
+            bookId: 'book-bm',
+            op: 'create',
+            bookmarkId: 'local-bm-500',
+            timeSec: 240,
+            title: 'Great quote',
+            createdAt: '2026-01-01T10:00:00.000Z',
+          },
+        ],
+      },
+      fetchHandler: async () =>
+        new Response(JSON.stringify({ bookmark: serverBookmark }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    });
+
+    await harness.triggerOfflineSync();
+
+    const storedBook = harness.idb.stores.get('books')?.rows.get('book-bm') as
+      | { detail?: { bookmarks?: Array<{ id: string; title: string }> } }
+      | undefined;
+    expect(storedBook?.detail?.bookmarks?.map((b) => b.id)).toEqual([
+      'server-bm-500',
+      'existing-server-bm',
+    ]);
+    expect(harness.idb.stores.get('pendingBookmarks')?.rows.size).toBe(0);
+    expect(harness.postedMessages).toEqual([{ type: 'OFFLINE_SYNC_COMPLETE' }]);
+  });
+
+  test('coordinates concurrent offline sync flushes via navigator.locks mutual exclusion', async () => {
+    const lockNames: string[] = [];
+    let lockChain: Promise<unknown> = Promise.resolve();
+    const locksMock = {
+      request: (name: string, cb: () => Promise<unknown>) => {
+        lockNames.push(name);
+        const run = lockChain.then(() => cb());
+        lockChain = run.catch(() => {});
+        return run;
+      },
+    };
+
+    let putCalls = 0;
+    const harness = loadServiceWorkerHarness({
+      navigatorMock: { locks: locksMock },
+      initialStores: {
+        pendingProgress: [
+          {
+            bookId: 'book-lock',
+            trackId: 't1',
+            positionSec: 300,
+            isFinished: false,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      },
+      fetchHandler: async () => {
+        putCalls += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        return new Response(JSON.stringify({ applied: true, progress: { positionSec: 300 } }), {
+          status: 200,
+        });
+      },
+    });
+
+    // Fire two sync events concurrently: navigator.locks serializes them so the second sees an empty queue
+    await Promise.all([harness.triggerOfflineSync(), harness.triggerOfflineSync()]);
+
+    expect(lockNames).toEqual(['audiobook-offline-sync', 'audiobook-offline-sync']);
+    expect(putCalls).toBe(1);
+    expect(harness.idb.stores.get('pendingProgress')?.rows.size).toBe(0);
   });
 });

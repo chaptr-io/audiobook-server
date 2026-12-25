@@ -325,7 +325,7 @@ describe('groupReleaseEntriesBySeries', () => {
       source: 'audible',
       title,
       sequence: null,
-      sequenceSort: null,
+      sequenceSort: Number.POSITIVE_INFINITY,
       authorLabel: 'Author A',
       publishedYear: 2026,
       publishedDate,

@@ -15,13 +15,37 @@ const LIBRARIES: LibrarySummary[] = [
   {
     id: 'lib-1',
     name: 'Fantasy',
-    mediaType: 'audiobook',
-    folders: [{ id: 'folder-1', fullPath: '/audiobooks/fantasy' }],
-  } as LibrarySummary,
+    icon: 'library',
+    usePathFallback: false,
+    organization: {
+      seriesFolderTemplate: '{Author}/{Series}/{Sequence} - {Title}',
+      standaloneFolderTemplate: '{Author}/{Title}',
+      renameAudioFiles: false,
+      singleFileTemplate: '{Title}',
+      multiFileTemplate: '{TrackNumber} - {Title}',
+      bookNumberPadding: 'auto',
+      groupMultiAuthorSeries: false,
+      cleanEmptyFolders: false,
+    },
+    displayOrder: 0,
+    bookCount: 0,
+    isScanning: false,
+    folders: [
+      {
+        id: 'folder-1',
+        fullPath: '/audiobooks/fantasy',
+        clientPath: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
 ];
 
 const INBOX_CONFIG: InboxConfigResponse = {
   inboxPath: '/inbox',
+  exists: true,
   valid: true,
   error: null,
   defaultLibraryId: 'lib-1',
@@ -52,19 +76,29 @@ function makeStagedItem(id: string, title: string): InboxStagedItem {
     description: null,
     publisher: null,
     publishedYear: null,
+    publishedDate: null,
     language: null,
     isbn: null,
     asin: null,
+    explicit: false,
+    abridged: false,
     genres: [],
     tags: [],
     coverUrl: null,
     hasLocalCover: false,
     matchStatus: 'matched',
     matchConfidence: 95,
+    matchBreakdown: null,
     matchedSource: 'audible:us',
+    matchedMethod: 'quick',
+    matchedAt: null,
+    suggestedLibraryId: 'lib-1',
+    suggestedFolderId: 'folder-1',
     targetLibraryId: 'lib-1',
     targetFolderId: 'folder-1',
     targetRelativePath: `Brandon Sanderson/${title}`,
+    schemaTargetRelativePath: `Brandon Sanderson/${title}`,
+    manualTargetRelativePath: null,
     suggestionMatchType: 'default',
     suggestionReason: 'Default library',
     trackCount: 1,
@@ -82,7 +116,7 @@ function makeStagedItem(id: string, title: string): InboxStagedItem {
         sizeBytes: 1024 * 1024,
       },
     ],
-  } as InboxStagedItem;
+  };
 }
 
 function makeScanJob(
@@ -418,7 +452,9 @@ describe('InboxPage scan result clearing', () => {
     const bookB = makeStagedItem('item-b', 'Book Beta');
 
     let firstPreviewSignal: AbortSignal | null | undefined;
-    let resolveFirstPreview: ((res: Response) => void) | null = null;
+    const deferred: { resolveFirstPreview: ((res: Response) => void) | null } = {
+      resolveFirstPreview: null,
+    };
     let previewCallCount = 0;
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -438,7 +474,7 @@ describe('InboxPage scan result clearing', () => {
         if (previewCallCount === 1) {
           firstPreviewSignal = init?.signal;
           return await new Promise<Response>((resolve) => {
-            resolveFirstPreview = resolve;
+            deferred.resolveFirstPreview = resolve;
           });
         }
         return jsonResponse({ items: parsed.items });
@@ -477,7 +513,7 @@ describe('InboxPage scan result clearing', () => {
     expect(checkboxB.checked).toBe(false);
 
     // Even if the stale first response resolves later with B=true, it must not overwrite B=false
-    resolveFirstPreview?.(
+    deferred.resolveFirstPreview?.(
       jsonResponse({
         items: [
           { ...bookA, selected: false },

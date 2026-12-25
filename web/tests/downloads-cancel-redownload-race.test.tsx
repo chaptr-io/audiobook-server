@@ -21,7 +21,7 @@ describe('DownloadsContext rapid cancel -> re-download race', () => {
     spies.push(spyOn(offlineDbModule, 'countPendingSyncItems').mockResolvedValue(0));
     spies.push(
       spyOn(offlineDbModule, 'getStorageEstimate').mockResolvedValue({
-        usedBytes: 0,
+        usageBytes: 0,
         quotaBytes: 100_000_000,
         availableBytes: 100_000_000,
         unavailableReason: null,

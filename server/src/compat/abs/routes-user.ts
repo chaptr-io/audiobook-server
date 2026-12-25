@@ -434,6 +434,14 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
   router.patch('/api/me/item/:id/bookmark', async (c) => {
     const auth = c.get('auth');
     const bookId = c.req.param('id');
+    const book = deps.db
+      .select()
+      .from(books)
+      .where(and(eq(books.id, bookId), isNull(books.trashedAt)))
+      .get();
+    if (!book || !canAccessBook(auth, book)) {
+      return c.json({ error: 'Not found' }, 404);
+    }
     let body: { time?: unknown; title?: unknown };
     try {
       body = (await c.req.json()) as { time?: unknown; title?: unknown };
@@ -467,6 +475,14 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
   router.delete('/api/me/item/:id/bookmark/:time', (c) => {
     const auth = c.get('auth');
     const bookId = c.req.param('id');
+    const book = deps.db
+      .select()
+      .from(books)
+      .where(and(eq(books.id, bookId), isNull(books.trashedAt)))
+      .get();
+    if (!book || !canAccessBook(auth, book)) {
+      return c.json({ error: 'Not found' }, 404);
+    }
     const time = Number(c.req.param('time'));
     const existing = deps.db
       .select()

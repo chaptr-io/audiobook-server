@@ -1,8 +1,18 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { AppHeader, type AppHeaderProps } from '../src/components/layout/AppHeader';
 import { HeaderBackProvider } from '../src/context/HeaderBackContext';
+import type { User } from '../src/types/api';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
+
+const TEST_USER: User = {
+  id: 'user-1',
+  username: 'alice',
+  role: 'user',
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
 
 function createHeaderProps(): AppHeaderProps {
   return {
@@ -41,6 +51,7 @@ function createHeaderProps(): AppHeaderProps {
     onOpenChangelog: () => {},
     onOpenSettings: () => {},
     onOpenThemes: () => {},
+    onOpenNotes: () => {},
     onLogout: () => {},
   };
 }
@@ -104,5 +115,59 @@ describe('AppHeader home-to-back button behavior', () => {
     expect(html).not.toContain('data-header-brand-details="true"');
     expect(html).not.toContain('Advanced Audiobook Server');
     expect(html).not.toContain('Live sync connected');
+  });
+
+  it('does not render a standalone Themes button in the header bar', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <HeaderBackProvider>
+          <AppHeader {...createHeaderProps()} user={TEST_USER} />
+        </HeaderBackProvider>
+      </MemoryRouter>
+    );
+
+    expect(html).not.toContain('aria-label="Open Themes"');
+    expect(html).not.toContain('href="/themes"');
+  });
+});
+
+describe('AppHeader UserMenu Themes entry', () => {
+  let dom: DomTestEnvironment;
+
+  beforeEach(() => {
+    dom = setupDomEnvironment();
+  });
+
+  afterEach(() => {
+    cleanup();
+    dom.cleanup();
+  });
+
+  it('opens Themes from UserMenu and highlights active state on /themes', () => {
+    const onOpenThemes = mock(() => {});
+    const view = render(
+      <MemoryRouter>
+        <HeaderBackProvider>
+          <AppHeader
+            {...createHeaderProps()}
+            pathname="/themes"
+            user={TEST_USER}
+            onOpenThemes={onOpenThemes}
+          />
+        </HeaderBackProvider>
+      </MemoryRouter>
+    );
+
+    const trigger = view.getByRole('button', { name: 'Account menu (alice)' });
+    expect(trigger.className).toContain('border-amber-500/40');
+
+    fireEvent.click(trigger);
+
+    const themesItem = view.getByRole('menuitem', { name: 'Themes' });
+    expect(themesItem.className).toContain('text-amber-200');
+
+    fireEvent.click(themesItem);
+    expect(onOpenThemes).toHaveBeenCalledTimes(1);
+    expect(view.queryByRole('menu', { name: 'Account menu' })).toBeNull();
   });
 });

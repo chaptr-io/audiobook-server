@@ -14,6 +14,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { PageHeader } from '../components/ui/PageHeader';
+import {
+  arrayMove,
+  SortableDragHandle,
+  SortableListContext,
+  SortableRow,
+} from '../components/ui/SortableList';
 import { ToolbarDisplaySection } from '../components/ui/ToolbarDisplaySection';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
@@ -145,13 +151,18 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
 
   useAppRefresh(loadCollection, Boolean(collectionId));
 
-  const handleMove = async (index: number, delta: -1 | 1) => {
-    if (!collection) return;
-    const targetIdx = index + delta;
-    if (targetIdx < 0 || targetIdx >= collection.books.length) return;
-    const nextBooks = [...collection.books];
-    const [moved] = nextBooks.splice(index, 1);
-    nextBooks.splice(targetIdx, 0, moved!);
+  const handleReorder = async (fromIndex: number, toIndex: number) => {
+    if (!collection || !collection.canEdit) return;
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= collection.books.length ||
+      toIndex >= collection.books.length
+    ) {
+      return;
+    }
+    const nextBooks = arrayMove(collection.books, fromIndex, toIndex);
     setCollection({ ...collection, books: nextBooks, bookIds: nextBooks.map((b) => b.id) });
     try {
       await api.reorderCollectionBooks(
@@ -162,6 +173,10 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
       setError(err instanceof ApiError ? err.message : 'Failed to reorder collection');
       await loadCollection();
     }
+  };
+
+  const handleMove = (index: number, delta: -1 | 1) => {
+    void handleReorder(index, index + delta);
   };
 
   const handleConfirmRemoveBook = async () => {
@@ -437,113 +452,137 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
           )}
         </div>
       ) : (
-        <div
-          ref={listContainerRef}
-          className="overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/50"
+        <SortableListContext
+          items={collection.books.map((b) => b.id)}
+          disabled={!collection.canEdit || collection.books.length <= 1}
+          onReorder={(fromIndex, toIndex) => void handleReorder(fromIndex, toIndex)}
         >
-          {listVirtual.topPadding > 0 && (
-            <div aria-hidden="true" style={{ height: listVirtual.topPadding }} />
-          )}
-          {Array.from(
-            {
-              length: Math.max(0, listVirtual.endIndex - listVirtual.startIndex + 1),
-            },
-            (_, offset) => {
-              const idx = listVirtual.startIndex + offset;
-              const book = collection.books[idx];
-              if (!book) return null;
-              return (
-                <div
-                  key={book.id}
-                  className={`flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-stone-800/40 ${
-                    idx > 0 ? 'border-t border-stone-800/80' : ''
-                  }`}
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="w-5 shrink-0 text-center font-mono text-xs text-stone-500">
-                      {idx + 1}
-                    </span>
-                    <Link
-                      to={`/books/${book.id}`}
-                      className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-stone-950"
-                    >
-                      {book.coverUrl ? (
-                        <img
-                          src={book.coverUrl}
-                          alt={book.title}
-                          className="h-full w-full object-cover"
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-stone-600">
-                          <Folders className="h-5 w-5" />
-                        </div>
-                      )}
-                    </Link>
-                    <div className="min-w-0">
-                      <Link
-                        to={`/books/${book.id}`}
-                        className="block truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
+          <div
+            ref={listContainerRef}
+            className="overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/50"
+          >
+            {listVirtual.topPadding > 0 && (
+              <div aria-hidden="true" style={{ height: listVirtual.topPadding }} />
+            )}
+            {Array.from(
+              {
+                length: Math.max(0, listVirtual.endIndex - listVirtual.startIndex + 1),
+              },
+              (_, offset) => {
+                const idx = listVirtual.startIndex + offset;
+                const book = collection.books[idx];
+                if (!book) return null;
+                const canDrag = collection.canEdit && collection.books.length > 1;
+                return (
+                  <SortableRow key={book.id} id={book.id} disabled={!canDrag}>
+                    {(sortable) => (
+                      <div
+                        ref={sortable.setNodeRef}
+                        style={sortable.style}
+                        className={`flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-stone-800/40 ${
+                          idx > 0 ? 'border-t border-stone-800/80' : ''
+                        } ${
+                          sortable.isDragging
+                            ? 'bg-stone-900/95 opacity-90 shadow-lg ring-1 ring-amber-500/50'
+                            : ''
+                        }`}
                       >
-                        {book.title}
-                      </Link>
-                      <p className="truncate text-xs text-stone-400">
-                        {book.author ?? 'Unknown Author'}
-                        {book.durationSec > 0 ? ` • ${formatDuration(book.durationSec)}` : ''}
-                      </p>
-                    </div>
-                  </div>
+                        <div className="flex min-w-0 items-center gap-3">
+                          {canDrag && (
+                            <SortableDragHandle
+                              label={`Drag to reorder ${book.title}`}
+                              activatorRef={sortable.setActivatorNodeRef}
+                              handleProps={sortable.handleProps}
+                              className="-ml-1"
+                            />
+                          )}
+                          <span className="w-5 shrink-0 text-center font-mono text-xs text-stone-500">
+                            {idx + 1}
+                          </span>
+                          <Link
+                            to={`/books/${book.id}`}
+                            className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-stone-950"
+                          >
+                            {book.coverUrl ? (
+                              <img
+                                src={book.coverUrl}
+                                alt={book.title}
+                                className="h-full w-full object-cover"
+                                loading="lazy"
+                                decoding="async"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-stone-600">
+                                <Folders className="h-5 w-5" />
+                              </div>
+                            )}
+                          </Link>
+                          <div className="min-w-0">
+                            <Link
+                              to={`/books/${book.id}`}
+                              className="block truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
+                            >
+                              {book.title}
+                            </Link>
+                            <p className="truncate text-xs text-stone-400">
+                              {book.author ?? 'Unknown Author'}
+                              {book.durationSec > 0 ? ` • ${formatDuration(book.durationSec)}` : ''}
+                            </p>
+                          </div>
+                        </div>
 
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => onPlayBookId(book.id)}
-                      title="Play"
-                      className="rounded-lg p-1.5 text-amber-400 transition hover:bg-amber-500/15"
-                    >
-                      <Play className="h-4 w-4 fill-current" />
-                    </button>
-                    {collection.canEdit && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => void handleMove(idx, -1)}
-                          title="Move up"
-                          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === collection.books.length - 1}
-                          onClick={() => void handleMove(idx, 1)}
-                          title="Move down"
-                          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setBookToRemove(book)}
-                          title="Remove from collection"
-                          aria-label={`Remove ${book.title} from collection`}
-                          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-red-500/10 hover:text-red-300"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onPlayBookId(book.id)}
+                            title="Play"
+                            className="rounded-lg p-1.5 text-amber-400 transition hover:bg-amber-500/15"
+                          >
+                            <Play className="h-4 w-4 fill-current" />
+                          </button>
+                          {collection.canEdit && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => handleMove(idx, -1)}
+                                title="Move up"
+                                className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === collection.books.length - 1}
+                                onClick={() => handleMove(idx, 1)}
+                                title="Move down"
+                                className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setBookToRemove(book)}
+                                title="Remove from collection"
+                                aria-label={`Remove ${book.title} from collection`}
+                                className="rounded-lg p-1.5 text-stone-400 transition hover:bg-red-500/10 hover:text-red-300"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     )}
-                  </div>
-                </div>
-              );
-            }
-          )}
-          {listVirtual.bottomPadding > 0 && (
-            <div aria-hidden="true" style={{ height: listVirtual.bottomPadding }} />
-          )}
-        </div>
+                  </SortableRow>
+                );
+              }
+            )}
+            {listVirtual.bottomPadding > 0 && (
+              <div aria-hidden="true" style={{ height: listVirtual.bottomPadding }} />
+            )}
+          </div>
+        </SortableListContext>
       )}
 
       {bookToRemove && (

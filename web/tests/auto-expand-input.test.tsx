@@ -36,6 +36,7 @@ function findAutoExpandClassNames(
 
   for (const match of source.matchAll(tagStartRe)) {
     const tag = match[1];
+    if (!tag) continue;
     const startIdx = match.index ?? 0;
     const line = source.slice(0, startIdx).split('\n').length;
     let i = startIdx + match[0].length;

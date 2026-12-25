@@ -1,4 +1,5 @@
 import { type MutableRefObject, useEffect, useRef } from 'react';
+import type { PlaybackActivityPauseReason } from '../../lib/api/activity';
 import { refreshAuthCookieDetailed } from '../../lib/api/client';
 import { type BookTimeline, findActiveTimelineChapter } from '../../lib/chapters';
 import { findActiveChapter } from '../../lib/format';
@@ -43,7 +44,7 @@ export interface UseAudioElementEventsOptions {
   suppressNextPlayHistoryRef: MutableRefObject<boolean>;
   suppressNextPauseHistoryRef: MutableRefObject<boolean>;
   pendingPlayReasonRef: MutableRefObject<PlaybackPositionHistoryReason | null>;
-  pendingPauseReasonRef: MutableRefObject<PlaybackPositionHistoryReason | null>;
+  pendingPauseReasonRef: MutableRefObject<PlaybackActivityPauseReason | null>;
   isPreviewOnlyRef: MutableRefObject<boolean>;
   recordPositionHistoryRef: MutableRefObject<(reason: PlaybackPositionHistoryReason) => void>;
   sleepTimerExpiredJustNowRef: MutableRefObject<boolean>;
@@ -62,7 +63,7 @@ export interface UseAudioElementEventsOptions {
   resumeAudioContextIfCreated: () => void;
   emitPlaybackActivity: (
     event: 'play_started' | 'play_paused' | 'sleep_timer_warning',
-    extra?: { pauseReason?: string | null }
+    extra?: { pauseReason?: PlaybackActivityPauseReason | null }
   ) => void;
   armStallWatchdog: () => void;
   clearStallTimer: () => void;
@@ -296,7 +297,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
       pendingPauseReasonRef.current = null;
       pendingPlayReasonRef.current = null;
       const isSleepTimerPause = sleepTimerExpiredJustNowRef.current;
-      const pauseReason: PlaybackPositionHistoryReason = isSleepTimerPause
+      const pauseReason: PlaybackActivityPauseReason = isSleepTimerPause
         ? 'pause_sleep_timer'
         : (pendingPauseReason ?? 'pause');
       if (suppressNextPauseHistoryRef.current) {

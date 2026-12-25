@@ -25,7 +25,7 @@ describe('PlaybackSettingsSection smart rewind info', () => {
         smartRewindEnabled={true}
         smartRewindMaxSec={smartRewindMaxSec}
         headsetRewindToneEnabled={false}
-        headsetRewindTonePreset="soft_chime"
+        headsetRewindTonePreset="soft_ping"
         headsetRewindToneLoudness={null}
         onUpdatePreferences={() => {}}
       />

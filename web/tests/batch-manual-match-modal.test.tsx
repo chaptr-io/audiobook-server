@@ -7,17 +7,15 @@ import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setu
 
 function makeBook(overrides: Partial<BookSummary> & { id: string; title: string }): BookSummary {
   return {
-    id: overrides.id,
     libraryId: 'lib-1',
-    title: overrides.title,
     subtitle: null,
     author: 'Guiltythree',
-    authors: ['Guiltythree'],
+    authors: [{ id: 'author-1', name: 'Guiltythree' }],
     narrator: null,
     narrators: [],
     series: 'Shadow Slave',
-    seriesIndex: 1,
-    seriesList: [{ name: 'Shadow Slave', sequence: 1 }],
+    seriesIndex: '1',
+    seriesList: [{ id: 'series-1', name: 'Shadow Slave', sequence: '1' }],
     publisher: null,
     description: null,
     publishedYear: null,
@@ -30,14 +28,18 @@ function makeBook(overrides: Partial<BookSummary> & { id: string; title: string 
     explicit: false,
     abridged: false,
     durationSec: 3600,
-    trackCount: 1,
-    totalSizeBytes: 1024,
+    sizeBytes: 1024,
+    isSingleFile: true,
+    hasCover: false,
     coverUrl: null,
     isMatched: false,
     matchedSource: null,
     matchedMethod: null,
     matchedAt: null,
     isOrganized: false,
+    fileMetadataSynced: null,
+    fileMetadataDiffCount: null,
+    missingAt: null,
     loudness: null,
     rating: null,
     ratingCount: null,
@@ -45,7 +47,7 @@ function makeBook(overrides: Partial<BookSummary> & { id: string; title: string 
     updatedAt: '2026-10-01T00:00:00.000Z',
     progress: null,
     ...overrides,
-  } as BookSummary;
+  };
 }
 
 describe('BatchManualMatchModal', () => {

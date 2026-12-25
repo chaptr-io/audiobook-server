@@ -256,7 +256,12 @@ describe('Finding S13 multi-track player & offline cover regressions', () => {
     spies.push(spyOn(offlineDb, 'updateOfflineBookProgress').mockResolvedValue(undefined));
     spies.push(spyOn(offlineDb, 'savePendingProgress').mockResolvedValue(undefined));
     spies.push(spyOn(playerApi, 'getPreferences').mockRejectedValue(new Error('offline')));
-    spies.push(spyOn(playerApi, 'getProgressDelta').mockResolvedValue({ items: [] }));
+    spies.push(
+      spyOn(playerApi, 'getProgressDelta').mockResolvedValue({
+        serverTime: '2026-01-02T00:00:00Z',
+        items: [],
+      })
+    );
     spies.push(spyOn(playerApi, 'listPlaybackHistory').mockResolvedValue({ items: [] }));
     spies.push(
       spyOn(playerApi, 'putProgress').mockResolvedValue({
@@ -268,15 +273,17 @@ describe('Finding S13 multi-track player & offline cover regressions', () => {
     const recordedReasons: string[] = [];
     spies.push(
       spyOn(playerApi, 'recordPlaybackHistory').mockImplementation(async (_bookId, input) => {
-        recordedReasons.push(input.reason);
+        const reason = input.reason ?? 'seek';
+        recordedReasons.push(reason);
         return {
+          deduplicated: false,
           entry: {
             id: `h-${recordedReasons.length}`,
             bookId: book.id,
             trackId: input.trackId ?? null,
             positionSec: input.positionSec,
             chapterTitle: input.chapterTitle ?? null,
-            reason: input.reason,
+            reason,
             createdAt: input.createdAt ?? new Date().toISOString(),
           },
         };
@@ -344,7 +351,7 @@ describe('Finding S13 multi-track player & offline cover regressions', () => {
       downloadedAt: overrides?.downloadedAt ?? '2026-01-01T00:00:00.000Z',
       coverUpdatedAt: overrides?.coverUpdatedAt,
       coverBlob: overrides?.omitBlob
-        ? null
+        ? undefined
         : new Blob([overrides?.blobContent ?? 'img-v1'], { type: 'image/jpeg' }),
       detail: {
         coverUrl: overrides?.coverUrl ?? '/api/books/book-1/cover?v=1',

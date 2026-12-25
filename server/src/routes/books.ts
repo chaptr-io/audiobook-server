@@ -87,6 +87,7 @@ import {
   BookDetailSchema,
   BookSummarySchema,
   BookVersionIdSchema,
+  BookVersionSchema,
   DownloadCheckRequestSchema,
   DownloadCheckResponseSchema,
   ErrorSchema,
@@ -1723,7 +1724,12 @@ export function createBookRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: { params: z.object({ id: z.string().uuid() }) },
     responses: {
-      200: { description: 'Book versions' },
+      200: {
+        description: 'Book versions',
+        content: {
+          'application/json': { schema: z.object({ versions: z.array(BookVersionSchema) }) },
+        },
+      },
       404: {
         description: 'Book not found',
         content: { 'application/json': { schema: ErrorSchema } },
@@ -1770,7 +1776,10 @@ export function createBookRoutes(deps: AppDependencies) {
     middleware: [requireAdmin] as const,
     request: { params: versionParamsSchema },
     responses: {
-      200: { description: 'Version promoted' },
+      200: {
+        description: 'Version promoted',
+        content: { 'application/json': { schema: z.object({ version: BookVersionSchema }) } },
+      },
       400: {
         description: 'Promote failed',
         content: { 'application/json': { schema: ErrorSchema } },
@@ -1818,7 +1827,10 @@ export function createBookRoutes(deps: AppDependencies) {
     middleware: [requireAdmin] as const,
     request: { params: versionParamsSchema },
     responses: {
-      200: { description: 'Version moved to recycle bin' },
+      200: {
+        description: 'Version moved to recycle bin',
+        content: { 'application/json': { schema: z.object({ version: BookVersionSchema }) } },
+      },
       400: {
         description: 'Delete failed',
         content: { 'application/json': { schema: ErrorSchema } },
@@ -1866,7 +1878,10 @@ export function createBookRoutes(deps: AppDependencies) {
     middleware: [requireAdmin] as const,
     request: { params: versionParamsSchema },
     responses: {
-      200: { description: 'Version restored' },
+      200: {
+        description: 'Version restored',
+        content: { 'application/json': { schema: z.object({ version: BookVersionSchema }) } },
+      },
       400: {
         description: 'Restore failed',
         content: { 'application/json': { schema: ErrorSchema } },
@@ -1914,7 +1929,17 @@ export function createBookRoutes(deps: AppDependencies) {
     middleware: [requireAdmin] as const,
     request: { params: versionParamsSchema },
     responses: {
-      200: { description: 'Version purged' },
+      200: {
+        description: 'Version purged',
+        content: {
+          'application/json': {
+            schema: z.object({
+              deletedFiles: z.boolean(),
+              sizeBytes: z.number().int().nonnegative(),
+            }),
+          },
+        },
+      },
       400: {
         description: 'Purge failed',
         content: { 'application/json': { schema: ErrorSchema } },

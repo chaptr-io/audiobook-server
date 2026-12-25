@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { LibraryFilterPopover } from '../src/components/library/LibraryFilterPopover';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
@@ -193,7 +193,9 @@ describe('LibraryFilterPopover (unified View popover)', () => {
 
       fireEvent.click(getByRole('button', { name: 'Filter library' }));
       fireEvent.click(getByRole('button', { name: /Author/ }));
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
 
       const searchInput = getByPlaceholderText('Search authors…');
       expect(document.activeElement).not.toBe(searchInput);
@@ -366,7 +368,7 @@ describe('LibraryFilterPopover (unified View popover)', () => {
           { value: 'opus', label: 'Opus', count: 12 },
           { value: 'aac', label: 'AAC', count: 8 },
         ]}
-        issues={[{ value: 'no_cover', label: 'Missing cover', count: 1 }]}
+        issues={[{ value: 'missing_cover', label: 'Missing cover', count: 1 }]}
         selectedAuthor=""
         selectedGenre=""
         selectedTag=""
@@ -540,7 +542,9 @@ describe('LibraryFilterPopover (unified View popover)', () => {
       );
 
       fireEvent.click(getByRole('button', { name: 'Filter library' }));
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
 
       const searchInput = getByPlaceholderText('Search filters…');
       expect(document.activeElement).not.toBe(searchInput);

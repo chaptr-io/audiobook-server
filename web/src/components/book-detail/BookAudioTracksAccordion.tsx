@@ -10,7 +10,7 @@ import {
   MoreVertical,
   Play,
 } from 'lucide-react';
-import { type CSSProperties, type RefObject, useRef } from 'react';
+import { type CSSProperties, useRef } from 'react';
 import { formatBytes, formatClock } from '../../lib/format';
 import type { AudioTracksTreeRow } from '../../lib/library-files-tree';
 import { useWindowVirtualizer } from '../../lib/useWindowVirtualizer';
@@ -27,8 +27,10 @@ export interface BookAudioTracksAccordionProps {
   activeTrackId: string | null;
   canDownload: boolean;
   openMenuKey: string | null;
-  openMenuAnchorRef: RefObject<HTMLDivElement | null>;
-  openMenuPanelRef: RefObject<HTMLDivElement | null>;
+  setOpenMenuReference: (node: HTMLElement | null) => void;
+  setOpenMenuFloating: (node: HTMLElement | null) => void;
+  rowMenuReferenceProps: Record<string, unknown>;
+  rowMenuFloatingProps: Record<string, unknown>;
   rowMenuPopoverStyle: CSSProperties;
   onSetOpenMenuKey: (key: string | null) => void;
   onToggleTrackDir: (relativePath: string) => void;
@@ -44,8 +46,10 @@ export function BookAudioTracksAccordion({
   activeTrackId,
   canDownload,
   openMenuKey,
-  openMenuAnchorRef,
-  openMenuPanelRef,
+  setOpenMenuReference,
+  setOpenMenuFloating,
+  rowMenuReferenceProps,
+  rowMenuFloatingProps,
   rowMenuPopoverStyle,
   onSetOpenMenuKey,
   onToggleTrackDir,
@@ -221,7 +225,8 @@ export function BookAudioTracksAccordion({
                       <td className="px-2 py-2 text-right sm:px-3">
                         <div
                           className="relative inline-block"
-                          ref={menuOpen ? openMenuAnchorRef : null}
+                          ref={menuOpen ? setOpenMenuReference : undefined}
+                          {...(menuOpen ? rowMenuReferenceProps : {})}
                         >
                           <button
                             type="button"
@@ -236,10 +241,11 @@ export function BookAudioTracksAccordion({
                           </button>
                           {menuOpen && (
                             <div
-                              ref={openMenuPanelRef}
+                              ref={setOpenMenuFloating}
                               style={rowMenuPopoverStyle}
+                              {...rowMenuFloatingProps}
                               onClick={(e) => e.stopPropagation()}
-                              className="absolute z-30 w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left shadow-xl"
+                              className="z-30 w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left shadow-xl"
                             >
                               <button
                                 type="button"

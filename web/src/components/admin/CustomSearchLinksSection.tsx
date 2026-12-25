@@ -3,14 +3,13 @@ import {
   ArrowUp,
   Check,
   ExternalLink,
-  GripVertical,
   Pencil,
   Plus,
   RotateCcw,
   Trash2,
   X,
 } from 'lucide-react';
-import { type FormEvent, type PointerEvent, useId, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useId, useMemo, useState } from 'react';
 import {
   AUDIBLE_REGION_TLD,
   buildCustomSearchUrl,
@@ -32,6 +31,7 @@ import type { CustomSearchLink, SearchLinkLayoutItem } from '../../types/api';
 import { EXTERNAL_LINK_SITE_VISUALS } from '../library/external-link-visuals';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
+import { SortableDragHandle, SortableListContext, SortableRow } from '../ui/SortableList';
 
 const PLACEHOLDER_TOKENS = [
   { token: '{title}', hint: 'Book title' },
@@ -84,10 +84,6 @@ export function CustomSearchLinksSection({
   const [editLabel, setEditLabel] = useState('');
   const [editUrlTemplate, setEditUrlTemplate] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
-
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const listRef = useRef<HTMLUListElement | null>(null);
 
   const labelInputId = useId();
   const urlInputId = useId();
@@ -153,52 +149,6 @@ export function CustomSearchLinksSection({
 
   const handleResetDefaults = () => {
     onChange({ searchLinksLayout: null });
-  };
-
-  const handlePointerDown = (e: PointerEvent<HTMLButtonElement>, index: number) => {
-    e.preventDefault();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore if pointer capture is unavailable
-    }
-    setDragIndex(index);
-    setDragOverIndex(index);
-  };
-
-  const handlePointerMove = (e: PointerEvent<HTMLButtonElement>) => {
-    if (dragIndex === null || !listRef.current) return;
-    e.preventDefault();
-    const rowEls = Array.from(listRef.current.children) as HTMLElement[];
-    let targetIndex = dragIndex;
-    for (let i = 0; i < rowEls.length; i += 1) {
-      const rect = rowEls[i]!.getBoundingClientRect();
-      const midY = rect.top + rect.height / 2;
-      if (e.clientY < midY) {
-        targetIndex = i;
-        break;
-      }
-      targetIndex = i;
-    }
-    if (targetIndex !== dragOverIndex) {
-      setDragOverIndex(targetIndex);
-    }
-  };
-
-  const finishPointerDrag = (e: PointerEvent<HTMLButtonElement>) => {
-    if (dragIndex === null) return;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // Ignore
-    }
-    if (dragOverIndex !== null && dragIndex !== dragOverIndex) {
-      handleMoveTo(dragIndex, dragOverIndex);
-    }
-    setDragIndex(null);
-    setDragOverIndex(null);
   };
 
   const handleAdd = (e: FormEvent) => {
@@ -320,314 +270,326 @@ export function CustomSearchLinksSection({
           )}
         </div>
 
-        <ul ref={listRef} className="space-y-2.5">
-          {resolvedLayout.map((entry, index) => {
-            const isDragging = dragIndex === index;
-            const isDragOver = dragOverIndex === index && dragIndex !== index;
-            const rowStateClass = isDragging
-              ? 'border-amber-500/60 bg-stone-800/80 opacity-60'
-              : isDragOver
-                ? 'border-amber-400 bg-amber-500/10'
-                : entry.enabled
-                  ? 'border-stone-800 bg-stone-950/60'
-                  : 'border-stone-800/60 bg-stone-950/30 opacity-60';
+        <SortableListContext
+          items={resolvedLayout.map((entry) => entry.id)}
+          disabled={editingId !== null}
+          onReorder={handleMoveTo}
+        >
+          <ul className="space-y-2.5">
+            {resolvedLayout.map((entry, index) => {
+              if (isSearchLinkPresetId(entry.id)) {
+                const preset = PRESET_META_MAP.get(entry.id)!;
+                const visual = EXTERNAL_LINK_SITE_VISUALS[preset.id];
+                const Icon = visual.icon;
+                const displayHost =
+                  preset.id === 'audible'
+                    ? `audible.${regionTld}`
+                    : preset.id === 'amazon'
+                      ? `amazon.${regionTld}`
+                      : preset.host;
 
-            if (isSearchLinkPresetId(entry.id)) {
-              const preset = PRESET_META_MAP.get(entry.id)!;
-              const visual = EXTERNAL_LINK_SITE_VISUALS[preset.id];
-              const Icon = visual.icon;
-              const displayHost =
-                preset.id === 'audible'
-                  ? `audible.${regionTld}`
-                  : preset.id === 'amazon'
-                    ? `amazon.${regionTld}`
-                    : preset.host;
-
-              return (
-                <li
-                  key={entry.id}
-                  className={`flex flex-col gap-3 rounded-xl border p-3.5 transition sm:flex-row sm:items-center sm:justify-between ${rowStateClass}`}
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <button
-                      type="button"
-                      onPointerDown={(e) => handlePointerDown(e, index)}
-                      onPointerMove={handlePointerMove}
-                      onPointerUp={finishPointerDrag}
-                      onPointerCancel={finishPointerDrag}
-                      className="-ml-1 shrink-0 cursor-grab touch-none select-none rounded p-1 text-stone-500 transition hover:text-stone-300 active:cursor-grabbing"
-                      title="Drag to reorder"
-                      aria-label={`Drag to reorder ${preset.label}`}
-                    >
-                      <GripVertical className="h-4 w-4" aria-hidden="true" />
-                    </button>
-
-                    <span
-                      aria-hidden="true"
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ${visual.badgeClass}`}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </span>
-
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-medium text-stone-100">{preset.label}</span>
-                        <span className="rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 text-[10px] font-medium text-stone-400">
-                          Preset
-                        </span>
-                        <span className="rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 text-[10px] font-medium text-stone-400">
-                          {displayHost}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-stone-400">{preset.description}</p>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleMoveTo(index, index - 1)}
-                      disabled={index === 0}
-                      aria-label={`Move ${preset.label} up`}
-                      title="Move up"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-35"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleMoveTo(index, index + 1)}
-                      disabled={index === resolvedLayout.length - 1}
-                      aria-label={`Move ${preset.label} down`}
-                      title="Move down"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-35"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={entry.enabled}
-                      aria-label={
-                        entry.enabled ? `Disable ${preset.label}` : `Enable ${preset.label}`
-                      }
-                      onClick={() => handleToggleEnabled(entry.id)}
-                      className={`relative ml-1 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
-                        entry.enabled
-                          ? 'border-amber-500/60 bg-amber-500'
-                          : 'border-stone-700 bg-stone-800'
-                      }`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`inline-block h-4 w-4 rounded-full bg-stone-950 shadow transition-transform ${
-                          entry.enabled ? 'translate-x-5.5' : 'translate-x-1'
+                return (
+                  <SortableRow key={entry.id} id={entry.id} disabled={editingId !== null}>
+                    {(sortable) => (
+                      <li
+                        ref={sortable.setNodeRef}
+                        style={sortable.style}
+                        className={`flex flex-col gap-3 rounded-xl border p-3.5 transition sm:flex-row sm:items-center sm:justify-between ${
+                          sortable.isDragging
+                            ? 'border-amber-500/60 bg-stone-800/90 opacity-90 shadow-lg'
+                            : entry.enabled
+                              ? 'border-stone-800 bg-stone-950/60'
+                              : 'border-stone-800/60 bg-stone-950/30 opacity-60'
                         }`}
-                      />
-                    </button>
-                  </div>
-                </li>
-              );
-            }
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <SortableDragHandle
+                            label={`Drag to reorder ${preset.label}`}
+                            disabled={editingId !== null}
+                            activatorRef={sortable.setActivatorNodeRef}
+                            handleProps={sortable.handleProps}
+                            className="-ml-1"
+                          />
 
-            const customId = parseCustomSearchLinkLayoutId(entry.id);
-            const item = customId ? customLinkById.get(customId) : undefined;
-            if (!item) return null;
+                          <span
+                            aria-hidden="true"
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ${visual.badgeClass}`}
+                          >
+                            <Icon className="h-4 w-4" />
+                          </span>
 
-            const host = getCustomSearchHost(item.urlTemplate);
-            const isEditing = editingId === item.id;
-            const customVisual = EXTERNAL_LINK_SITE_VISUALS.custom;
-            const CustomIcon = customVisual.icon;
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-medium text-stone-100">
+                                {preset.label}
+                              </span>
+                              <span className="rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 text-[10px] font-medium text-stone-400">
+                                Preset
+                              </span>
+                              <span className="rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 text-[10px] font-medium text-stone-400">
+                                {displayHost}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-stone-400">{preset.description}</p>
+                          </div>
+                        </div>
 
-            if (isEditing) {
+                        <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleMoveTo(index, index - 1)}
+                            disabled={index === 0}
+                            aria-label={`Move ${preset.label} up`}
+                            title="Move up"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveTo(index, index + 1)}
+                            disabled={index === resolvedLayout.length - 1}
+                            aria-label={`Move ${preset.label} down`}
+                            title="Move down"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={entry.enabled}
+                            aria-label={
+                              entry.enabled ? `Disable ${preset.label}` : `Enable ${preset.label}`
+                            }
+                            onClick={() => handleToggleEnabled(entry.id)}
+                            className={`relative ml-1 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+                              entry.enabled
+                                ? 'border-amber-500/60 bg-amber-500'
+                                : 'border-stone-700 bg-stone-800'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`inline-block h-4 w-4 rounded-full bg-stone-950 shadow transition-transform ${
+                                entry.enabled ? 'translate-x-5.5' : 'translate-x-1'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      </li>
+                    )}
+                  </SortableRow>
+                );
+              }
+
+              const customId = parseCustomSearchLinkLayoutId(entry.id);
+              const item = customId ? customLinkById.get(customId) : undefined;
+              if (!item) return null;
+
+              const host = getCustomSearchHost(item.urlTemplate);
+              const isEditing = editingId === item.id;
+              const customVisual = EXTERNAL_LINK_SITE_VISUALS.custom;
+              const CustomIcon = customVisual.icon;
+
+              if (isEditing) {
+                return (
+                  <li
+                    key={entry.id}
+                    className="rounded-xl border border-amber-500/40 bg-stone-950/80 p-3.5"
+                  >
+                    <form onSubmit={handleSaveEdit} className="space-y-3">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={editLabelInputId}
+                            className="block text-[11px] font-medium text-stone-300"
+                          >
+                            Label
+                          </label>
+                          <ClearableInput
+                            id={editLabelInputId}
+                            type="text"
+                            value={editLabel}
+                            maxLength={40}
+                            clearSize="sm"
+                            onChange={(e) => {
+                              setEditLabel(e.target.value);
+                              if (editError) setEditError(null);
+                            }}
+                            onClear={() => {
+                              setEditLabel('');
+                              if (editError) setEditError(null);
+                            }}
+                            className="w-full rounded-lg border border-stone-700/80 bg-stone-900 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 outline-none focus:border-amber-500"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={editUrlInputId}
+                            className="block text-[11px] font-medium text-stone-300"
+                          >
+                            URL template
+                          </label>
+                          <ClearableInput
+                            id={editUrlInputId}
+                            type="url"
+                            value={editUrlTemplate}
+                            maxLength={500}
+                            clearSize="sm"
+                            onChange={(e) => {
+                              setEditUrlTemplate(e.target.value);
+                              if (editError) setEditError(null);
+                            }}
+                            onClear={() => {
+                              setEditUrlTemplate('');
+                              if (editError) setEditError(null);
+                            }}
+                            className="w-full rounded-lg border border-stone-700/80 bg-stone-900 px-3 py-2 font-mono text-xs text-stone-100 placeholder:text-stone-500 outline-none focus:border-amber-500"
+                          />
+                        </div>
+                      </div>
+                      {editError && <p className="text-xs text-red-400">{editError}</p>}
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={cancelEditing}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          Save
+                        </button>
+                      </div>
+                    </form>
+                  </li>
+                );
+              }
+
               return (
-                <li
-                  key={entry.id}
-                  className="rounded-xl border border-amber-500/40 bg-stone-950/80 p-3.5"
-                >
-                  <form onSubmit={handleSaveEdit} className="space-y-3">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="space-y-1">
-                        <label
-                          htmlFor={editLabelInputId}
-                          className="block text-[11px] font-medium text-stone-300"
-                        >
-                          Label
-                        </label>
-                        <ClearableInput
-                          id={editLabelInputId}
-                          type="text"
-                          value={editLabel}
-                          maxLength={40}
-                          clearSize="sm"
-                          onChange={(e) => {
-                            setEditLabel(e.target.value);
-                            if (editError) setEditError(null);
-                          }}
-                          onClear={() => {
-                            setEditLabel('');
-                            if (editError) setEditError(null);
-                          }}
-                          className="w-full rounded-lg border border-stone-700/80 bg-stone-900 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 outline-none focus:border-amber-500"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label
-                          htmlFor={editUrlInputId}
-                          className="block text-[11px] font-medium text-stone-300"
-                        >
-                          URL template
-                        </label>
-                        <ClearableInput
-                          id={editUrlInputId}
-                          type="url"
-                          value={editUrlTemplate}
-                          maxLength={500}
-                          clearSize="sm"
-                          onChange={(e) => {
-                            setEditUrlTemplate(e.target.value);
-                            if (editError) setEditError(null);
-                          }}
-                          onClear={() => {
-                            setEditUrlTemplate('');
-                            if (editError) setEditError(null);
-                          }}
-                          className="w-full rounded-lg border border-stone-700/80 bg-stone-900 px-3 py-2 font-mono text-xs text-stone-100 placeholder:text-stone-500 outline-none focus:border-amber-500"
-                        />
-                      </div>
-                    </div>
-                    {editError && <p className="text-xs text-red-400">{editError}</p>}
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={cancelEditing}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-                      >
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        Save
-                      </button>
-                    </div>
-                  </form>
-                </li>
-              );
-            }
-
-            return (
-              <li
-                key={entry.id}
-                className={`flex flex-col gap-3 rounded-xl border p-3.5 transition sm:flex-row sm:items-center sm:justify-between ${rowStateClass}`}
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <button
-                    type="button"
-                    onPointerDown={(e) => handlePointerDown(e, index)}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={finishPointerDrag}
-                    onPointerCancel={finishPointerDrag}
-                    className="-ml-1 shrink-0 cursor-grab touch-none select-none rounded p-1 text-stone-500 transition hover:text-stone-300 active:cursor-grabbing"
-                    title="Drag to reorder"
-                    aria-label={`Drag to reorder ${item.label}`}
-                  >
-                    <GripVertical className="h-4 w-4" aria-hidden="true" />
-                  </button>
-
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ${customVisual.badgeClass}`}
-                  >
-                    <CustomIcon className="h-4 w-4" />
-                  </span>
-
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-medium text-stone-100">{item.label}</span>
-                      {host && (
-                        <span className="rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 text-[10px] font-medium text-stone-400">
-                          {host}
-                        </span>
-                      )}
-                      {item.id === firstEnabledCustomId && links.length > 1 && (
-                        <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                          Primary
-                        </span>
-                      )}
-                    </div>
-                    <p className="break-all font-mono text-[11px] text-stone-400">
-                      {item.urlTemplate}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleMoveTo(index, index - 1)}
-                    disabled={index === 0}
-                    aria-label={`Move ${item.label} up`}
-                    title="Move up"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-35"
-                  >
-                    <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleMoveTo(index, index + 1)}
-                    disabled={index === resolvedLayout.length - 1}
-                    aria-label={`Move ${item.label} down`}
-                    title="Move down"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-35"
-                  >
-                    <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => startEditing(item)}
-                    aria-label={`Edit ${item.label}`}
-                    title="Edit"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
-                  >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRemove(item.id)}
-                    aria-label={`Remove ${item.label}`}
-                    title="Remove"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-300"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={entry.enabled}
-                    aria-label={entry.enabled ? `Disable ${item.label}` : `Enable ${item.label}`}
-                    onClick={() => handleToggleEnabled(entry.id)}
-                    className={`relative ml-1 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
-                      entry.enabled
-                        ? 'border-amber-500/60 bg-amber-500'
-                        : 'border-stone-700 bg-stone-800'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`inline-block h-4 w-4 rounded-full bg-stone-950 shadow transition-transform ${
-                        entry.enabled ? 'translate-x-5.5' : 'translate-x-1'
+                <SortableRow key={entry.id} id={entry.id} disabled={editingId !== null}>
+                  {(sortable) => (
+                    <li
+                      ref={sortable.setNodeRef}
+                      style={sortable.style}
+                      className={`flex flex-col gap-3 rounded-xl border p-3.5 transition sm:flex-row sm:items-center sm:justify-between ${
+                        sortable.isDragging
+                          ? 'border-amber-500/60 bg-stone-800/90 opacity-90 shadow-lg'
+                          : entry.enabled
+                            ? 'border-stone-800 bg-stone-950/60'
+                            : 'border-stone-800/60 bg-stone-950/30 opacity-60'
                       }`}
-                    />
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <SortableDragHandle
+                          label={`Drag to reorder ${item.label}`}
+                          disabled={editingId !== null}
+                          activatorRef={sortable.setActivatorNodeRef}
+                          handleProps={sortable.handleProps}
+                          className="-ml-1"
+                        />
+
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ${customVisual.badgeClass}`}
+                        >
+                          <CustomIcon className="h-4 w-4" />
+                        </span>
+
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-medium text-stone-100">{item.label}</span>
+                            {host && (
+                              <span className="rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 text-[10px] font-medium text-stone-400">
+                                {host}
+                              </span>
+                            )}
+                            {item.id === firstEnabledCustomId && links.length > 1 && (
+                              <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                                Primary
+                              </span>
+                            )}
+                          </div>
+                          <p className="break-all font-mono text-[11px] text-stone-400">
+                            {item.urlTemplate}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleMoveTo(index, index - 1)}
+                          disabled={index === 0}
+                          aria-label={`Move ${item.label} up`}
+                          title="Move up"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-35"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMoveTo(index, index + 1)}
+                          disabled={index === resolvedLayout.length - 1}
+                          aria-label={`Move ${item.label} down`}
+                          title="Move down"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-35"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => startEditing(item)}
+                          aria-label={`Edit ${item.label}`}
+                          title="Edit"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemove(item.id)}
+                          aria-label={`Remove ${item.label}`}
+                          title="Remove"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={entry.enabled}
+                          aria-label={
+                            entry.enabled ? `Disable ${item.label}` : `Enable ${item.label}`
+                          }
+                          onClick={() => handleToggleEnabled(entry.id)}
+                          className={`relative ml-1 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+                            entry.enabled
+                              ? 'border-amber-500/60 bg-amber-500'
+                              : 'border-stone-700 bg-stone-800'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`inline-block h-4 w-4 rounded-full bg-stone-950 shadow transition-transform ${
+                              entry.enabled ? 'translate-x-5.5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </li>
+                  )}
+                </SortableRow>
+              );
+            })}
+          </ul>
+        </SortableListContext>
       </SettingsPanel>
 
       {/* Add New Link Card */}

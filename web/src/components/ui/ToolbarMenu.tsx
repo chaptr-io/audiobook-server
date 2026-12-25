@@ -1,7 +1,6 @@
 import { ChevronDown, Loader2, Settings2 } from 'lucide-react';
-import { type ReactNode, useCallback, useId, useRef } from 'react';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { type ReactNode, useId, useRef } from 'react';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 
 export interface ToolbarMenuProps {
   open: boolean;
@@ -66,25 +65,15 @@ export function ToolbarMenu({
   panelClassName = 'w-72 max-w-[90vw]',
   children,
 }: ToolbarMenuProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
 
-  const popoverStyle = usePopoverPosition({
+  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
     open,
-    anchorRef: containerRef,
-    panelRef,
+    onOpenChange,
     align: 'right',
     side: 'bottom',
     offset: 8,
-  });
-
-  const handleClose = useCallback(() => onOpenChange(false), [onOpenChange]);
-  usePopoverDismiss({
-    open,
-    containerRef,
-    onClose: handleClose,
     returnFocusRef: triggerRef,
   });
 
@@ -93,7 +82,7 @@ export function ToolbarMenu({
   const resolvedMenuLabel = menuAriaLabel ?? title ?? label;
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={refs.setReference} {...getReferenceProps()} className="relative shrink-0">
       <button
         ref={triggerRef}
         type="button"
@@ -135,11 +124,12 @@ export function ToolbarMenu({
       {open && (
         <div
           id={menuId}
-          ref={panelRef}
+          ref={refs.setFloating}
           role="menu"
           aria-label={resolvedMenuLabel}
-          style={popoverStyle}
-          className={`animate-popover-in absolute z-40 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl ${panelClassName}`}
+          style={floatingStyles}
+          {...getFloatingProps()}
+          className={`animate-popover-in z-40 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl ${panelClassName}`}
         >
           {children}
         </div>

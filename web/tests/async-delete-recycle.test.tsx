@@ -72,7 +72,7 @@ describe('async BatchDeleteModal and RecycleBinSection (H16)', () => {
   });
 
   it('BatchDeleteModal starts an async server batch job via api.startBatchDelete', async () => {
-    const startedJob = makeBatchJob('delete', 'delete-job-1');
+    const startedJob = makeBatchJob('batch_delete', 'delete-job-1');
     const syncSpy = spyOn(api, 'batchDelete').mockImplementation(() => {
       throw new Error('sync batchDelete must not be called');
     });

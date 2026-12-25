@@ -557,13 +557,27 @@ class OfflineSyncStore(
                             inFlightCreateBookmarkOpId = op.id
                         }
                         val created = try {
-                            apiClient.createBookmark(
-                                bookId = op.bookId,
-                                trackId = op.trackId,
-                                positionSec = op.positionSec ?: 0.0,
-                                title = op.title,
-                                timeSec = op.timeSec,
-                            )
+                            try {
+                                apiClient.createBookmark(
+                                    bookId = op.bookId,
+                                    trackId = op.trackId,
+                                    positionSec = op.positionSec ?: 0.0,
+                                    title = op.title,
+                                    timeSec = op.timeSec,
+                                )
+                            } catch (e: ApiHttpException) {
+                                if (e.statusCode == 400 && op.trackId != null && op.timeSec != null) {
+                                    apiClient.createBookmark(
+                                        bookId = op.bookId,
+                                        trackId = null,
+                                        positionSec = op.positionSec ?: 0.0,
+                                        title = op.title,
+                                        timeSec = op.timeSec,
+                                    )
+                                } else {
+                                    throw e
+                                }
+                            }
                         } finally {
                             synchronized(fileLock) {
                                 if (inFlightCreateBookmarkOpId == op.id) {
@@ -598,7 +612,11 @@ class OfflineSyncStore(
                     "delete" -> {
                         val resolvedId = tempBookmarkIdMap[op.bookmarkId] ?: op.bookmarkId
                         if (resolvedId.startsWith("local-bm-")) {
-                            removePendingBookmarkOp(op.id, targetServerId)
+                            if (resolvedId !in activeLocalCreates) {
+                                // Only discard orphaned deletes whose create was permanently dropped;
+                                // if create transiently failed and is still pending, keep the delete queued.
+                                removePendingBookmarkOp(op.id, targetServerId)
+                            }
                         } else {
                             apiClient.deleteBookmark(op.bookId, resolvedId)
                             if (serverChanged()) {
@@ -618,6 +636,9 @@ class OfflineSyncStore(
                     return@withLock FlushOutcome(computePendingCount(targetServerId))
                 }
                 if (isPermanentHttpStatus(e.statusCode)) {
+                    if (op.op == "create") {
+                        activeLocalCreates.remove(op.bookmarkId)
+                    }
                     removePendingBookmarkOp(op.id, targetServerId)
                 }
             } catch (e: CancellationException) {

@@ -5,14 +5,13 @@ import {
   EyeOff,
   FolderHeart,
   Globe,
-  GripVertical,
   Pin,
   PinOff,
   RotateCcw,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { type PointerEvent, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   getDefaultHomeLayout,
   HOME_ALL_LIBRARIES_SECTION_IDS,
@@ -25,6 +24,7 @@ import {
 import type { CollectionSummary, HomeSectionItem } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Modal } from '../ui/Modal';
+import { SortableDragHandle, SortableListContext, SortableRow } from '../ui/SortableList';
 
 interface CustomizeHomeModalProps {
   isOpen: boolean;
@@ -57,11 +57,6 @@ export function CustomizeHomeModal({
   onSaveLayout,
 }: CustomizeHomeModalProps) {
   const [unpinTarget, setUnpinTarget] = useState<{ id: string; label: string } | null>(null);
-
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const items = useMemo(
     () => resolveHomeLayout(savedLayout, collections),
@@ -132,65 +127,6 @@ export function CustomizeHomeModal({
           item.id === DEFAULT_HOME_LAYOUT[idx]?.id && item.visible && !item.allLibraries
       ));
 
-  const handlePointerDown = (e: PointerEvent<HTMLButtonElement>, index: number) => {
-    e.preventDefault();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore if pointer capture is unavailable
-    }
-    setDragIndex(index);
-    setDragOverIndex(index);
-  };
-
-  const handlePointerMove = (e: PointerEvent<HTMLButtonElement>) => {
-    if (dragIndex === null || !listRef.current) return;
-    e.preventDefault();
-
-    // Auto-scroll modal body when dragging near top/bottom edge
-    const scroller = scrollContainerRef.current;
-    if (scroller) {
-      const scrollRect = scroller.getBoundingClientRect();
-      const edgeThreshold = 48;
-      if (e.clientY < scrollRect.top + edgeThreshold) {
-        scroller.scrollTop -= 12;
-      } else if (e.clientY > scrollRect.bottom - edgeThreshold) {
-        scroller.scrollTop += 12;
-      }
-    }
-
-    const rowEls = Array.from(listRef.current.children) as HTMLElement[];
-    let targetIndex = dragIndex;
-    for (let i = 0; i < rowEls.length; i += 1) {
-      const rect = rowEls[i]!.getBoundingClientRect();
-      const midY = rect.top + rect.height / 2;
-      if (e.clientY < midY) {
-        targetIndex = i;
-        break;
-      }
-      targetIndex = i;
-    }
-    if (targetIndex !== dragOverIndex) {
-      setDragOverIndex(targetIndex);
-    }
-  };
-
-  const finishPointerDrag = (e: PointerEvent<HTMLButtonElement>) => {
-    if (dragIndex === null) return;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // Ignore
-    }
-    if (dragOverIndex !== null && dragIndex !== dragOverIndex) {
-      handleMove(dragIndex, dragOverIndex);
-    }
-    setDragIndex(null);
-    setDragOverIndex(null);
-  };
-
   return (
     <>
       <Modal
@@ -226,10 +162,7 @@ export function CustomizeHomeModal({
         </div>
 
         {/* Body */}
-        <div
-          ref={scrollContainerRef}
-          className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4"
-        >
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
           {/* Active Sections List */}
           <div>
             <div className="mb-2 flex items-center justify-between">
@@ -238,129 +171,128 @@ export function CustomizeHomeModal({
               </h3>
               <span className="text-[11px] text-stone-500">Drag or use arrows to reorder</span>
             </div>
-            <div ref={listRef} className="space-y-1.5">
-              {items.map((item, index) => {
-                const colId = parseCollectionSectionId(item.id);
-                const collection = colId ? collectionMap.get(colId) : null;
-                const builtin = !colId ? BUILTIN_META_MAP.get(item.id as never) : null;
-                const label = collection ? collection.name : (builtin?.label ?? item.id);
-                const subtitle = collection
-                  ? `Pinned collection · ${collection.bookCount} ${collection.bookCount === 1 ? 'book' : 'books'}`
-                  : builtin?.description;
-                const isDragging = dragIndex === index;
-                const isDragOver = dragOverIndex === index && dragIndex !== index;
+            <SortableListContext items={items.map((item) => item.id)} onReorder={handleMove}>
+              <div className="space-y-1.5">
+                {items.map((item, index) => {
+                  const colId = parseCollectionSectionId(item.id);
+                  const collection = colId ? collectionMap.get(colId) : null;
+                  const builtin = !colId ? BUILTIN_META_MAP.get(item.id as never) : null;
+                  const label = collection ? collection.name : (builtin?.label ?? item.id);
+                  const subtitle = collection
+                    ? `Pinned collection · ${collection.bookCount} ${collection.bookCount === 1 ? 'book' : 'books'}`
+                    : builtin?.description;
 
-                return (
-                  <div
-                    key={item.id}
-                    className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 transition ${
-                      isDragging
-                        ? 'border-amber-500/60 bg-stone-800/80 opacity-60'
-                        : isDragOver
-                          ? 'border-amber-400 bg-amber-500/10'
-                          : item.visible
-                            ? 'border-stone-800 bg-stone-950/60'
-                            : 'border-stone-800/60 bg-stone-950/30 opacity-60'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onPointerDown={(e) => handlePointerDown(e, index)}
-                      onPointerMove={handlePointerMove}
-                      onPointerUp={finishPointerDrag}
-                      onPointerCancel={finishPointerDrag}
-                      className="cursor-grab touch-none select-none rounded p-1 -ml-1 text-stone-500 hover:text-stone-300 active:cursor-grabbing"
-                      title="Drag to reorder"
-                      aria-label={`Drag to reorder ${label}`}
-                    >
-                      <GripVertical className="h-4 w-4" />
-                    </button>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        {colId && <FolderHeart className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
-                        <p className="truncate text-sm font-medium text-stone-100">{label}</p>
-                      </div>
-                      {subtitle && (
-                        <p className="truncate text-[11px] text-stone-500">{subtitle}</p>
-                      )}
-                      {HOME_ALL_LIBRARIES_SECTION_IDS.has(item.id) && (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleAllLibraries(index)}
-                          aria-pressed={Boolean(item.allLibraries)}
-                          title={
-                            ALL_LIBRARIES_TOOLTIPS[item.id] ??
-                            'Show items from all libraries instead of only the current library'
-                          }
-                          className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
-                            item.allLibraries
-                              ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                              : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                  return (
+                    <SortableRow key={item.id} id={item.id}>
+                      {(sortable) => (
+                        <div
+                          ref={sortable.setNodeRef}
+                          style={sortable.style}
+                          className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 transition ${
+                            sortable.isDragging
+                              ? 'border-amber-500/60 bg-stone-800/90 opacity-90 shadow-lg'
+                              : item.visible
+                                ? 'border-stone-800 bg-stone-950/60'
+                                : 'border-stone-800/60 bg-stone-950/30 opacity-60'
                           }`}
                         >
-                          <Globe className="h-3 w-3 shrink-0" />
-                          <span>All libraries</span>
-                        </button>
-                      )}
-                    </div>
+                          <SortableDragHandle
+                            label={`Drag to reorder ${label}`}
+                            activatorRef={sortable.setActivatorNodeRef}
+                            handleProps={sortable.handleProps}
+                            className="-ml-1"
+                          />
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleMove(index, index - 1)}
-                        disabled={index === 0}
-                        className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30 disabled:hover:bg-transparent"
-                        aria-label={`Move ${label} up`}
-                        title="Move up"
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleMove(index, index + 1)}
-                        disabled={index === items.length - 1}
-                        className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30 disabled:hover:bg-transparent"
-                        aria-label={`Move ${label} down`}
-                        title="Move down"
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </button>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              {colId && (
+                                <FolderHeart className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                              )}
+                              <p className="truncate text-sm font-medium text-stone-100">{label}</p>
+                            </div>
+                            {subtitle && (
+                              <p className="truncate text-[11px] text-stone-500">{subtitle}</p>
+                            )}
+                            {HOME_ALL_LIBRARIES_SECTION_IDS.has(item.id) && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleAllLibraries(index)}
+                                aria-pressed={Boolean(item.allLibraries)}
+                                title={
+                                  ALL_LIBRARIES_TOOLTIPS[item.id] ??
+                                  'Show items from all libraries instead of only the current library'
+                                }
+                                className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
+                                  item.allLibraries
+                                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                                    : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                                }`}
+                              >
+                                <Globe className="h-3 w-3 shrink-0" />
+                                <span>All libraries</span>
+                              </button>
+                            )}
+                          </div>
 
-                      {colId ? (
-                        <button
-                          type="button"
-                          onClick={() => setUnpinTarget({ id: item.id, label })}
-                          className="rounded-lg p-1.5 text-amber-400 transition hover:bg-stone-800 hover:text-red-400"
-                          aria-label={`Unpin ${label}`}
-                          title="Unpin from Home"
-                        >
-                          <PinOff className="h-3.5 w-3.5" />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleVisible(index)}
-                          className={`rounded-lg p-1.5 transition hover:bg-stone-800 ${
-                            item.visible
-                              ? 'text-stone-300 hover:text-stone-100'
-                              : 'text-stone-500 hover:text-stone-300'
-                          }`}
-                          aria-label={item.visible ? `Hide ${label}` : `Show ${label}`}
-                          title={item.visible ? 'Hide section' : 'Show section'}
-                        >
-                          {item.visible ? (
-                            <Eye className="h-3.5 w-3.5" />
-                          ) : (
-                            <EyeOff className="h-3.5 w-3.5" />
-                          )}
-                        </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleMove(index, index - 1)}
+                              disabled={index === 0}
+                              className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30 disabled:hover:bg-transparent"
+                              aria-label={`Move ${label} up`}
+                              title="Move up"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMove(index, index + 1)}
+                              disabled={index === items.length - 1}
+                              className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30 disabled:hover:bg-transparent"
+                              aria-label={`Move ${label} down`}
+                              title="Move down"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+
+                            {colId ? (
+                              <button
+                                type="button"
+                                onClick={() => setUnpinTarget({ id: item.id, label })}
+                                className="rounded-lg p-1.5 text-amber-400 transition hover:bg-stone-800 hover:text-red-400"
+                                aria-label={`Unpin ${label}`}
+                                title="Unpin from Home"
+                              >
+                                <PinOff className="h-3.5 w-3.5" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleVisible(index)}
+                                className={`rounded-lg p-1.5 transition hover:bg-stone-800 ${
+                                  item.visible
+                                    ? 'text-stone-300 hover:text-stone-100'
+                                    : 'text-stone-500 hover:text-stone-300'
+                                }`}
+                                aria-label={item.visible ? `Hide ${label}` : `Show ${label}`}
+                                title={item.visible ? 'Hide section' : 'Show section'}
+                              >
+                                {item.visible ? (
+                                  <Eye className="h-3.5 w-3.5" />
+                                ) : (
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                    </SortableRow>
+                  );
+                })}
+              </div>
+            </SortableListContext>
           </div>
 
           {/* Pin a Collection */}

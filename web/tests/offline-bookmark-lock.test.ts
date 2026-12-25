@@ -31,7 +31,9 @@ describe('flushWebOfflineSyncQueueWithDeps Web Lock serialization', () => {
         deletePendingProgressIfUnchanged: async () => true,
         updateOfflineBookProgress: async () => {},
         listPendingSessions: async () => [],
-        upsertListeningSession: async () => {},
+        upsertListeningSession: async () => {
+          throw new Error('should not run');
+        },
         deletePendingSession: async () => {},
         listPendingBookmarkOps: async () => [
           {
@@ -41,7 +43,7 @@ describe('flushWebOfflineSyncQueueWithDeps Web Lock serialization', () => {
             op: 'create',
             timeSec: 42,
             title: 'Offline note',
-            updatedAt: '2026-01-01T00:00:00.000Z',
+            createdAt: '2026-01-01T00:00:00.000Z',
           },
         ],
         createBookmark: async () => {
@@ -55,6 +57,7 @@ describe('flushWebOfflineSyncQueueWithDeps Web Lock serialization', () => {
               timeSec: 42,
               title: 'Offline note',
               createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
             },
           };
         },
@@ -67,9 +70,10 @@ describe('flushWebOfflineSyncQueueWithDeps Web Lock serialization', () => {
             timeSec: 42,
             title: 'Offline note',
             createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
           },
         }),
-        deleteBookmark: async () => {},
+        deleteBookmark: async (_bookId, bookmarkId) => ({ deleted: true, id: bookmarkId }),
         deletePendingBookmarkOp: async () => {},
         remapPendingBookmarkOpIds: async () => {},
         countPendingSyncItems: async () => 1,
@@ -98,7 +102,9 @@ describe('flushWebOfflineSyncQueueWithDeps Web Lock serialization', () => {
       deletePendingProgressIfUnchanged: async () => true,
       updateOfflineBookProgress: async () => {},
       listPendingSessions: async () => [],
-      upsertListeningSession: async () => {},
+      upsertListeningSession: async () => {
+        throw new Error('not called');
+      },
       deletePendingSession: async () => {},
       listPendingBookmarkOps: async () => [
         {
@@ -120,12 +126,13 @@ describe('flushWebOfflineSyncQueueWithDeps Web Lock serialization', () => {
           timeSec: 42,
           title: 'Offline note',
           createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
         },
       }),
       updateBookmark: async () => {
         throw new Error('not called');
       },
-      deleteBookmark: async () => {},
+      deleteBookmark: async (_bookId, bookmarkId) => ({ deleted: true, id: bookmarkId }),
       deletePendingBookmarkOp: async () => {},
       remapPendingBookmarkOpIds: async () => {},
       remapOfflineBookBookmarkId: async (bookId, localId, serverBookmark) => {

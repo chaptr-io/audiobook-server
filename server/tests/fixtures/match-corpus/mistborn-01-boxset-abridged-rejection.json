@@ -1,0 +1,81 @@
+{
+  "name": "Mistborn Book 1 rejects omnibus box set, abridged edition, and dramatized split-part in favor of unabridged single book",
+  "region": "us",
+  "hasHardcoverToken": false,
+  "input": {
+    "title": "The Final Empire",
+    "authors": ["Brandon Sanderson"],
+    "narrators": ["Michael Kramer"],
+    "series": "Mistborn",
+    "seriesIndex": "1",
+    "durationSec": 88740,
+    "relativePath": "Brandon Sanderson/Mistborn/01 - The Final Empire",
+    "trackFilenames": ["The Final Empire (Unabridged).m4b"]
+  },
+  "exchanges": [
+    {
+      "provider": "audible",
+      "url": "https://api.audible.com/1.0/catalog/products?title=The+Final+Empire&author=Brandon+Sanderson",
+      "status": 200,
+      "body": {
+        "products": [
+          {
+            "asin": "B0MISTBOX3",
+            "title": "Mistborn Trilogy Boxed Set: The Final Empire, The Well of Ascension, The Hero of Ages",
+            "subtitle": "Mistborn, Books 1-3",
+            "authors": [{ "name": "Brandon Sanderson" }],
+            "narrators": [{ "name": "Michael Kramer" }],
+            "runtime_length_min": 4620,
+            "format_type": "unabridged",
+            "series": [{ "title": "Mistborn", "sequence": "1-3" }]
+          },
+          {
+            "asin": "B0MISTABR1",
+            "title": "The Final Empire (Abridged)",
+            "subtitle": "Mistborn, Book 1",
+            "authors": [{ "name": "Brandon Sanderson" }],
+            "narrators": [{ "name": "Michael Kramer" }],
+            "runtime_length_min": 540,
+            "format_type": "abridged",
+            "series": [{ "title": "Mistborn", "sequence": "1" }]
+          },
+          {
+            "asin": "B0MISTGA01",
+            "title": "The Final Empire (1 of 3) [Dramatized Adaptation]",
+            "subtitle": "Mistborn, Book 1",
+            "authors": [{ "name": "Brandon Sanderson" }],
+            "narrators": [{ "name": "Full Cast" }],
+            "publisher_name": "GraphicAudio",
+            "runtime_length_min": 480,
+            "format_type": "unabridged",
+            "series": [{ "title": "Mistborn", "sequence": "1" }]
+          },
+          {
+            "asin": "B002V0QCYU",
+            "title": "The Final Empire",
+            "subtitle": "Mistborn, Book 1",
+            "authors": [{ "name": "Brandon Sanderson" }],
+            "narrators": [{ "name": "Michael Kramer" }],
+            "runtime_length_min": 1479,
+            "format_type": "unabridged",
+            "series": [{ "title": "Mistborn", "sequence": "1" }]
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "matched": true,
+    "title": "The Final Empire",
+    "asin": "B002V0QCYU",
+    "source": "audible",
+    "seriesName": "Mistborn",
+    "seriesSequence": "1",
+    "minConfidence": 95,
+    "forbiddenTitles": [
+      "Mistborn Trilogy Boxed Set: The Final Empire, The Well of Ascension, The Hero of Ages",
+      "The Final Empire (Abridged)",
+      "The Final Empire (1 of 3) [Dramatized Adaptation]"
+    ]
+  }
+}

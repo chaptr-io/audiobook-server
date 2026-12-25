@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import {
   CARD_SIZE_STEPS,
   COMPACT_CARD_SIZE_THRESHOLD,

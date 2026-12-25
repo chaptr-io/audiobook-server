@@ -1,3 +1,10 @@
+import {
+  FloatingNode,
+  useInteractions,
+  useListNavigation,
+  useMergeRefs,
+  useTypeahead,
+} from '@floating-ui/react';
 import { Check, ChevronDown } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -9,8 +16,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -115,17 +121,13 @@ export function Select<T extends string = string>({
   const listboxId = `${triggerId}-listbox`;
 
   const [open, setOpen] = useState(false);
-  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const labelsRef = useRef<Array<string | null>>([]);
   const wasOpenRef = useRef(false);
-  const typeaheadRef = useRef<{ query: string; timer: number | null }>({
-    query: '',
-    timer: null,
-  });
 
   const flatOptions = useMemo(() => {
     const result: Array<SelectOption<T>> = [];
@@ -139,50 +141,21 @@ export function Select<T extends string = string>({
     return result;
   }, [options]);
 
+  labelsRef.current = flatOptions.map((opt) => (opt.disabled ? null : opt.label));
+
+  const disabledIndices = useMemo(() => {
+    const indices: number[] = [];
+    for (let i = 0; i < flatOptions.length; i++) {
+      if (flatOptions[i]?.disabled) indices.push(i);
+    }
+    return indices;
+  }, [flatOptions]);
+
   const selectedIndex = useMemo(
     () => flatOptions.findIndex((opt) => opt.value === value),
     [flatOptions, value]
   );
   const selectedOption = selectedIndex >= 0 ? flatOptions[selectedIndex] : undefined;
-
-  const closeMenu = useCallback(() => {
-    setOpen(false);
-    setHighlightedIndex(-1);
-  }, []);
-
-  usePopoverDismiss({
-    open,
-    containerRef,
-    onClose: closeMenu,
-    returnFocusRef: triggerRef,
-  });
-
-  const popoverStyle = usePopoverPosition({
-    open,
-    anchorRef: containerRef,
-    panelRef,
-    align,
-    side,
-    offset: 6,
-    topLayer: true,
-    matchAnchorWidth: true,
-    maxHeightCap: 320,
-    recomputeKey: flatOptions.length,
-  });
-
-  useEffect(() => {
-    if (disabled && open) {
-      closeMenu();
-    }
-  }, [disabled, open, closeMenu]);
-
-  useEffect(() => {
-    return () => {
-      if (typeaheadRef.current.timer !== null) {
-        window.clearTimeout(typeaheadRef.current.timer);
-      }
-    };
-  }, []);
 
   const findNextEnabledIndex = useCallback(
     (startIndex: number, step: 1 | -1): number => {
@@ -197,6 +170,11 @@ export function Select<T extends string = string>({
     [flatOptions]
   );
 
+  const closeMenu = useCallback(() => {
+    setOpen(false);
+    setActiveIndex(null);
+  }, []);
+
   const openMenu = useCallback(
     (initialIndex?: number) => {
       if (disabled || flatOptions.length === 0) return;
@@ -206,11 +184,72 @@ export function Select<T extends string = string>({
           : selectedIndex >= 0 && !flatOptions[selectedIndex]?.disabled
             ? selectedIndex
             : findNextEnabledIndex(0, 1);
-      setHighlightedIndex(targetIndex);
+      setActiveIndex(targetIndex >= 0 ? targetIndex : null);
       setOpen(true);
     },
     [disabled, flatOptions, selectedIndex, findNextEnabledIndex]
   );
+
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen) {
+        openMenu();
+      } else {
+        closeMenu();
+      }
+    },
+    [openMenu, closeMenu]
+  );
+
+  const { nodeId, context, refs, floatingStyles, dismissInteraction } = useFloatingPopover({
+    open,
+    onOpenChange: handleOpenChange,
+    align,
+    side,
+    offset: 6,
+    topLayer: true,
+    matchAnchorWidth: true,
+    maxHeightCap: 320,
+    recomputeKey: flatOptions.length,
+    returnFocusRef: triggerRef,
+  });
+
+  const listNavigation = useListNavigation(context, {
+    listRef: optionRefs,
+    activeIndex,
+    selectedIndex: selectedIndex >= 0 ? selectedIndex : null,
+    onNavigate: setActiveIndex,
+    disabledIndices,
+    loop: true,
+    virtual: true,
+    focusItemOnOpen: false,
+    focusItemOnHover: false,
+    scrollItemIntoView: false,
+    openOnArrowKeyDown: true,
+  });
+
+  const typeahead = useTypeahead(context, {
+    listRef: labelsRef,
+    activeIndex,
+    selectedIndex: selectedIndex >= 0 ? selectedIndex : null,
+    resetMs: 500,
+    onMatch: open ? setActiveIndex : undefined,
+  });
+
+  const { getReferenceProps, getFloatingProps } = useInteractions([
+    dismissInteraction,
+    listNavigation,
+    typeahead,
+  ]);
+
+  const mergedTriggerRef = useMergeRefs([refs.setReference, triggerRef]);
+  const mergedPanelRef = useMergeRefs([refs.setFloating, panelRef]);
+
+  useEffect(() => {
+    if (disabled && open) {
+      closeMenu();
+    }
+  }, [disabled, open, closeMenu]);
 
   // Scroll only the listbox panel (never the outer page) using transform-independent offsets:
   // - On open, center the selected option so it is clear of both top/bottom scroll-fade masks.
@@ -218,10 +257,10 @@ export function Select<T extends string = string>({
   useLayoutEffect(() => {
     const justOpened = open && !wasOpenRef.current;
     wasOpenRef.current = open;
-    if (!open || highlightedIndex < 0) return;
+    if (!open || activeIndex === null || activeIndex < 0) return;
 
     const panel = panelRef.current;
-    const el = optionRefs.current[highlightedIndex];
+    const el = optionRefs.current[activeIndex];
     if (!panel || !el) return;
 
     const elTop = getOffsetTopWithin(el, panel);
@@ -240,7 +279,7 @@ export function Select<T extends string = string>({
     } else if (elBottom > panel.scrollTop + viewHeight - SCROLL_FADE_MARGIN_PX) {
       panel.scrollTop = elBottom - viewHeight + SCROLL_FADE_MARGIN_PX;
     }
-  }, [open, highlightedIndex]);
+  }, [open, activeIndex]);
 
   const commitSelection = useCallback(
     (option: SelectOption<T>) => {
@@ -257,83 +296,25 @@ export function Select<T extends string = string>({
       if (disabled) return;
 
       if (!open) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          openMenu(
-            selectedIndex >= 0 ? findNextEnabledIndex(selectedIndex, 1) : findNextEnabledIndex(0, 1)
-          );
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          openMenu(
-            selectedIndex >= 0
-              ? findNextEnabledIndex(selectedIndex, -1)
-              : findNextEnabledIndex(flatOptions.length - 1, -1)
-          );
-        } else if (e.key === 'Enter' || e.key === ' ') {
+        if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           openMenu();
         }
         return;
       }
 
-      if (e.key === 'ArrowDown') {
+      if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        const next = findNextEnabledIndex(highlightedIndex < 0 ? 0 : highlightedIndex + 1, 1);
-        if (next >= 0) setHighlightedIndex(next);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        const prev = findNextEnabledIndex(
-          highlightedIndex < 0 ? flatOptions.length - 1 : highlightedIndex - 1,
-          -1
-        );
-        if (prev >= 0) setHighlightedIndex(prev);
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        const first = findNextEnabledIndex(0, 1);
-        if (first >= 0) setHighlightedIndex(first);
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        const last = findNextEnabledIndex(flatOptions.length - 1, -1);
-        if (last >= 0) setHighlightedIndex(last);
-      } else if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        const target = highlightedIndex >= 0 ? flatOptions[highlightedIndex] : undefined;
+        const target =
+          activeIndex !== null && activeIndex >= 0 ? flatOptions[activeIndex] : undefined;
         if (target && !target.disabled) {
           commitSelection(target);
         }
       } else if (e.key === 'Tab') {
         closeMenu();
-      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const nextQuery = (typeaheadRef.current.query + e.key).toLowerCase();
-        typeaheadRef.current.query = nextQuery;
-        if (typeaheadRef.current.timer !== null) {
-          window.clearTimeout(typeaheadRef.current.timer);
-        }
-        typeaheadRef.current.timer = window.setTimeout(() => {
-          typeaheadRef.current.query = '';
-          typeaheadRef.current.timer = null;
-        }, 500);
-
-        const matchIdx = flatOptions.findIndex(
-          (opt) => !opt.disabled && opt.label.toLowerCase().startsWith(nextQuery)
-        );
-        if (matchIdx >= 0) {
-          e.preventDefault();
-          setHighlightedIndex(matchIdx);
-        }
       }
     },
-    [
-      disabled,
-      open,
-      openMenu,
-      selectedIndex,
-      findNextEnabledIndex,
-      flatOptions,
-      highlightedIndex,
-      commitSelection,
-      closeMenu,
-    ]
+    [disabled, open, openMenu, activeIndex, flatOptions, commitSelection, closeMenu]
   );
 
   const displayLabel = selectedOption?.label ?? placeholder ?? String(value ?? '');
@@ -346,7 +327,7 @@ export function Select<T extends string = string>({
 
   const renderOptionButton = (opt: SelectOption<T>, idx: number) => {
     const isSelected = opt.value === value;
-    const isHighlighted = idx === highlightedIndex;
+    const isHighlighted = idx === activeIndex;
     return (
       <button
         key={opt.value}
@@ -360,7 +341,7 @@ export function Select<T extends string = string>({
         disabled={opt.disabled}
         title={opt.title ?? opt.label}
         onMouseEnter={() => {
-          if (!opt.disabled) setHighlightedIndex(idx);
+          if (!opt.disabled) setActiveIndex(idx);
         }}
         onClick={() => commitSelection(opt)}
         className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${optionTextSize} ${
@@ -378,69 +359,73 @@ export function Select<T extends string = string>({
   };
 
   return (
-    <div ref={containerRef} className={`relative ${className}`.trim()}>
-      <button
-        ref={triggerRef}
-        id={triggerId}
-        type="button"
-        disabled={disabled}
-        aria-label={ariaLabel}
-        aria-labelledby={ariaLabelledBy}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? listboxId : undefined}
-        title={selectedOption?.title ?? selectedOption?.label ?? placeholder}
-        onClick={() => (open ? closeMenu() : openMenu())}
-        onKeyDown={handleKeyDown}
-        className={`flex w-full min-w-0 items-center justify-between text-left outline-none transition disabled:cursor-not-allowed disabled:opacity-50 ${
-          SIZE_CLASSES[size]
-        } ${open ? variantStyles.open : variantStyles.closed} ${triggerClassName}`.trim()}
-      >
-        <span className={`min-w-0 flex-1 truncate ${isPlaceholder ? 'text-stone-400' : ''}`}>
-          {displayLabel}
-        </span>
-        <ChevronDown
-          aria-hidden="true"
-          className={`${CHEVRON_CLASSES[size]} shrink-0 text-stone-400 transition-transform ${
-            open ? 'rotate-180 text-amber-400' : ''
-          }`}
-        />
-      </button>
-
-      {open && (
-        <div
-          ref={panelRef}
-          id={listboxId}
-          popover="manual"
-          role="listbox"
+    <FloatingNode id={nodeId}>
+      <div className={`relative ${className}`.trim()}>
+        <button
+          ref={mergedTriggerRef}
+          id={triggerId}
+          type="button"
+          disabled={disabled}
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}
-          style={popoverStyle}
-          onKeyDown={handleKeyDown}
-          className={`animate-popover-in absolute z-40 m-0 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-xl ${panelClassName}`.trim()}
-        >
-          {options.map((item, groupOrItemIdx) => {
-            if (isOptionGroup(item)) {
-              if (item.options.length === 0) return null;
-              return (
-                <div
-                  key={`group-${item.label}`}
-                  role="group"
-                  aria-label={item.label}
-                  className={groupOrItemIdx > 0 ? 'mt-1 border-t border-stone-800/90 pt-1' : ''}
-                >
-                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                    {item.label}
-                  </div>
-                  {item.options.map((opt) => renderOptionButton(opt, renderOptionIndex++))}
-                </div>
-              );
-            }
-
-            return renderOptionButton(item, renderOptionIndex++);
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={open ? listboxId : undefined}
+          title={selectedOption?.title ?? selectedOption?.label ?? placeholder}
+          {...getReferenceProps({
+            onClick: () => (open ? closeMenu() : openMenu()),
+            onKeyDown: handleKeyDown,
           })}
-        </div>
-      )}
-    </div>
+          className={`flex w-full min-w-0 items-center justify-between text-left outline-none transition disabled:cursor-not-allowed disabled:opacity-50 ${
+            SIZE_CLASSES[size]
+          } ${open ? variantStyles.open : variantStyles.closed} ${triggerClassName}`.trim()}
+        >
+          <span className={`min-w-0 flex-1 truncate ${isPlaceholder ? 'text-stone-400' : ''}`}>
+            {displayLabel}
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={`${CHEVRON_CLASSES[size]} shrink-0 text-stone-400 transition-transform ${
+              open ? 'rotate-180 text-amber-400' : ''
+            }`}
+          />
+        </button>
+
+        {open && (
+          <div
+            ref={mergedPanelRef}
+            id={listboxId}
+            popover="manual"
+            role="listbox"
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
+            style={floatingStyles}
+            {...getFloatingProps({ onKeyDown: handleKeyDown })}
+            className={`animate-popover-in z-40 m-0 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-xl ${panelClassName}`.trim()}
+          >
+            {options.map((item, groupOrItemIdx) => {
+              if (isOptionGroup(item)) {
+                if (item.options.length === 0) return null;
+                return (
+                  <div
+                    key={`group-${item.label}`}
+                    role="group"
+                    aria-label={item.label}
+                    className={groupOrItemIdx > 0 ? 'mt-1 border-t border-stone-800/90 pt-1' : ''}
+                  >
+                    <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                      {item.label}
+                    </div>
+                    {item.options.map((opt) => renderOptionButton(opt, renderOptionIndex++))}
+                  </div>
+                );
+              }
+
+              return renderOptionButton(item, renderOptionIndex++);
+            })}
+          </div>
+        )}
+      </div>
+    </FloatingNode>
   );
 }

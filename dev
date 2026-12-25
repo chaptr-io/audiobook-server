@@ -56,7 +56,8 @@ Verification & Builds (uses fast `docker compose exec -T` when containers are up
                                  Smart check for changed stacks (or scoped flags) + version sync
   ci [--all] [--base <ref>] [--no-e2e]
                                  Pre-push local CI: check + Android release APK + prod Docker & E2E
-  test [api|web|android|all]     Run unit tests (default: all)
+  test [api|web|android|android-instrumented|all]
+                                 Run unit tests or Android instrumented smoke tests (default: all)
   e2e                            Run Playwright browser E2E smoke tests against prod image
   lint [api|web|android|all]     Run Oxlint/Oxfmt & Kotlin import lint (default: all)
   format [api|web|all]           Auto-format with Oxfmt (default: all)
@@ -100,13 +101,17 @@ cmd_test() {
       log_step "Running Android unit tests"
       run_in android ./gradlew testDebugUnitTest "$@"
       ;;
+    android-instrumented)
+      log_step "Running Android instrumented smoke tests (connectedDebugAndroidTest)"
+      run_in android ./gradlew connectedDebugAndroidTest "$@"
+      ;;
     all)
       cmd_test api
       cmd_test web
       cmd_test android
       ;;
     *)
-      log_err "Unknown test target: $target (expected: api|web|android|all)"
+      log_err "Unknown test target: $target (expected: api|web|android|android-instrumented|all)"
       exit 1
       ;;
   esac
@@ -131,8 +136,9 @@ cmd_e2e() {
 
   E2E_TMP_ROOT="$(mktemp -d)"
   local tmp_books="${E2E_TMP_ROOT}/audiobooks"
+  local tmp_inbox="${E2E_TMP_ROOT}/inbox"
   local tmp_data="${E2E_TMP_ROOT}/data"
-  mkdir -p "${tmp_books}/SmokeTest" "${tmp_data}"
+  mkdir -p "${tmp_books}/SmokeTest" "${tmp_inbox}/E2E Incoming Book" "${tmp_data}"
   local host_uid host_gid
   host_uid="$(id -u)"
   host_gid="$(id -g)"
@@ -150,17 +156,12 @@ cmd_e2e() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
-  log_step "Generating temporary .mp3 fixture"
+  log_step "Generating temporary .mp3 fixtures (library + inbox)"
   docker run --rm --user "${host_uid}:${host_gid}" \
     -v "${tmp_books}:/audiobooks" \
+    -v "${tmp_inbox}:/inbox" \
     audiobook-server:e2e \
-    ffmpeg -y -loglevel error \
-      -f lavfi -i anullsrc=r=44100:cl=mono -t 3 \
-      -c:a libmp3lame -b:a 64k \
-      -metadata title="Smoke Test Audiobook" \
-      -metadata artist="Brandon Tester" \
-      -metadata album="Smoke Test Audiobook" \
-      /audiobooks/SmokeTest/book.mp3
+    sh -c 'ffmpeg -y -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 3 -c:a libmp3lame -b:a 64k -metadata title="Smoke Test Audiobook" -metadata artist="Brandon Tester" -metadata album="Smoke Test Audiobook" /audiobooks/SmokeTest/book.mp3 && ffmpeg -y -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 2 -c:a libmp3lame -b:a 64k -metadata title="Chapter 1" -metadata artist="Inbox Author" -metadata album="Inbox E2E Book" -metadata track="1/1" "/inbox/E2E Incoming Book/01-chapter.mp3"'
 
   log_step "Starting isolated E2E server on http://127.0.0.1:13001"
   E2E_CID="$(docker run -d --rm --user "${host_uid}:${host_gid}" \
@@ -171,8 +172,10 @@ cmd_e2e() {
     --pids-limit 256 \
     -p 127.0.0.1:13001:3000 \
     -v "${tmp_books}:/audiobooks" \
+    -v "${tmp_inbox}:/inbox" \
     -v "${tmp_data}:/data" \
     -e HOME=/tmp \
+    -e INBOX_DIR=/inbox \
     -e JWT_SECRET=e2e-smoke-test-secret-0123456789abcdef \
     -e COOKIE_SECURE=false \
     -e CORS_ORIGINS=http://127.0.0.1:13001 \
@@ -754,9 +757,10 @@ cmd_ci() {
     )"
 
     if grep -qE '^server/' <<< "$changed"; then check_server=1; check_docker=1; fi
-    if grep -qE '^web/' <<< "$changed"; then check_web=1; check_docker=1; fi
-    if grep -qE '^android/' <<< "$changed"; then check_android=1; fi
-    if grep -qE '^(Dockerfile|docker-compose|e2e/|package\.json)' <<< "$changed"; then check_docker=1; fi
+    if grep -qE '^(web/|android/app/src/main/java/com/audiobookserver/app/ui/(AudiobookJsBridge|NativeBridgePayloads|VisualThemePresets)\.kt$|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$changed"; then check_web=1; fi
+    if grep -qE '^web/' <<< "$changed"; then check_docker=1; fi
+    if grep -qE '^(android/|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$changed"; then check_android=1; fi
+    if grep -qE '^(Dockerfile|\.dockerignore|docker-compose|e2e/|dev$)' <<< "$changed"; then check_docker=1; fi
   fi
 
   local check_args=()

@@ -30,8 +30,8 @@ import {
   isCustomOrganizationConfig,
   validateOrganizationConfigClient,
 } from '../lib/organizer-preview';
+import { useFloatingPopover } from '../lib/useFloatingPopover';
 import { useModalBackHandler } from '../lib/useModalBackHandler';
-import { usePopoverPosition } from '../lib/usePopoverPosition';
 import type {
   FilesystemBrowseResponse,
   LibraryIconName,
@@ -211,16 +211,6 @@ function LibraryFormContent({
   );
   const [newFolderInput, setNewFolderInput] = useState('');
   const [showIconPicker, setShowIconPicker] = useState(false);
-  const iconAnchorRef = useRef<HTMLDivElement | null>(null);
-  const iconPanelRef = useRef<HTMLDivElement | null>(null);
-  const iconPopoverStyle = usePopoverPosition({
-    open: showIconPicker,
-    anchorRef: iconAnchorRef,
-    panelRef: iconPanelRef,
-    align: 'right',
-    side: 'bottom',
-    offset: 6,
-  });
 
   // Interactive server folder browser state
   const [browsing, setBrowsing] = useState(false);
@@ -238,6 +228,18 @@ function LibraryFormContent({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const iconPopover = useFloatingPopover({
+    open: showIconPicker,
+    onOpenChange: setShowIconPicker,
+    align: 'right',
+    side: 'bottom',
+    offset: 6,
+    dismiss: {
+      escapeKey: !browsing && !saving,
+      outsidePress: !saving,
+    },
+  });
+
   useModalBackHandler(() => setBrowsing(false), {
     enabled: browsing,
     canClose: () => !saving,
@@ -250,18 +252,15 @@ function LibraryFormContent({
   }, [initialExpandOrganization]);
 
   useEffect(() => {
+    if (!browsing) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !saving) {
-        if (browsing) {
-          setBrowsing(false);
-        } else if (showIconPicker) {
-          setShowIconPicker(false);
-        }
+        setBrowsing(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [browsing, saving, showIconPicker]);
+  }, [browsing, saving]);
 
   const loadDirectory = async (path?: string) => {
     const seq = ++browseSeqRef.current;
@@ -544,7 +543,11 @@ function LibraryFormContent({
                   />
                 </div>
 
-                <div ref={iconAnchorRef} className="relative">
+                <div
+                  ref={iconPopover.refs.setReference}
+                  {...iconPopover.getReferenceProps()}
+                  className="relative"
+                >
                   <label className="mb-1.5 block text-xs font-medium text-stone-300">Icon</label>
                   <button
                     type="button"
@@ -557,9 +560,10 @@ function LibraryFormContent({
 
                   {showIconPicker && (
                     <div
-                      ref={iconPanelRef}
-                      style={iconPopoverStyle}
-                      className="theme-popover-shadow absolute z-20 w-64 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 p-2.5"
+                      ref={iconPopover.refs.setFloating}
+                      style={iconPopover.floatingStyles}
+                      {...iconPopover.getFloatingProps()}
+                      className="theme-popover-shadow z-20 w-64 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 p-2.5"
                     >
                       <p className="mb-2 text-[11px] font-medium text-stone-400">Select Icon</p>
                       <div className="grid grid-cols-6 gap-1">

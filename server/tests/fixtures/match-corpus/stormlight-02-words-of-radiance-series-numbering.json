@@ -1,0 +1,72 @@
+{
+  "name": "Stormlight Archive 02 disambiguates Words of Radiance (#2) over Book #1, Novella #2.5, and Book #3",
+  "region": "us",
+  "hasHardcoverToken": false,
+  "input": {
+    "title": "Stormlight Archive 02",
+    "authors": ["Brandon Sanderson"],
+    "narrators": ["Michael Kramer", "Kate Reading"],
+    "series": "The Stormlight Archive",
+    "seriesIndex": "2",
+    "durationSec": 173640,
+    "relativePath": "Brandon Sanderson/The Stormlight Archive/02 - Words of Radiance",
+    "trackFilenames": ["02 - Words of Radiance.m4b"]
+  },
+  "exchanges": [
+    {
+      "provider": "audible",
+      "url": "https://api.audible.com/1.0/catalog/products?title=Words+of+Radiance",
+      "status": 200,
+      "body": {
+        "products": [
+          {
+            "asin": "B003ZWFO7E",
+            "title": "The Way of Kings",
+            "subtitle": "The Stormlight Archive, Book 1",
+            "authors": [{ "name": "Brandon Sanderson" }],
+            "narrators": [{ "name": "Michael Kramer" }, { "name": "Kate Reading" }],
+            "runtime_length_min": 2729,
+            "series": [{ "title": "The Stormlight Archive", "sequence": "1" }]
+          },
+          {
+            "asin": "B0716F61N1",
+            "title": "Edgedancer",
+            "subtitle": "The Stormlight Archive, Book 2.5",
+            "authors": [{ "name": "Brandon Sanderson" }],
+            "narrators": [{ "name": "Kate Reading" }],
+            "runtime_length_min": 386,
+            "series": [{ "title": "The Stormlight Archive", "sequence": "2.5" }]
+          },
+          {
+            "asin": "B00HWF0MHW",
+            "title": "Words of Radiance",
+            "subtitle": "The Stormlight Archive, Book 2",
+            "authors": [{ "name": "Brandon Sanderson" }],
+            "narrators": [{ "name": "Michael Kramer" }, { "name": "Kate Reading" }],
+            "runtime_length_min": 2894,
+            "series": [{ "title": "The Stormlight Archive", "sequence": "2" }]
+          },
+          {
+            "asin": "B0718Z5K4C",
+            "title": "Oathbringer",
+            "subtitle": "The Stormlight Archive, Book 3",
+            "authors": [{ "name": "Brandon Sanderson" }],
+            "narrators": [{ "name": "Michael Kramer" }, { "name": "Kate Reading" }],
+            "runtime_length_min": 3305,
+            "series": [{ "title": "The Stormlight Archive", "sequence": "3" }]
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "matched": true,
+    "title": "Words of Radiance",
+    "asin": "B00HWF0MHW",
+    "source": "audible",
+    "seriesName": "The Stormlight Archive",
+    "seriesSequence": "2",
+    "minConfidence": 90,
+    "forbiddenTitles": ["The Way of Kings", "Edgedancer", "Oathbringer"]
+  }
+}

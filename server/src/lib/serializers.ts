@@ -1,4 +1,5 @@
 import type { Book, Progress } from '../db/schema';
+import { EqBandsSchema, EqPresetSchema } from '../routes/schemas/player-and-preferences';
 import type { BookRelationsDTO } from '../services/relations';
 import { parseCoverPaletteJson } from './cover-palette';
 import { evaluateBookFileMetadataStatus, type FileMetadataSyncStatus } from './file-metadata-sync';
@@ -44,7 +45,19 @@ export function buildBookCoverUrl(
   return token ? `${base}?v=${encodeURIComponent(token)}` : base;
 }
 
+function parseOptionalEqBands(raw: string | null | undefined): number[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    const result = EqBandsSchema.safeParse(parsed);
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
 export function serializeProgressRecord(p: Progress, trackOffsetSec = 0) {
+  const parsedPreset = p.eqPreset ? EqPresetSchema.safeParse(p.eqPreset) : null;
   return {
     bookId: p.bookId,
     trackId: p.trackId,
@@ -52,6 +65,12 @@ export function serializeProgressRecord(p: Progress, trackOffsetSec = 0) {
     overallPositionSec: Math.max(0, trackOffsetSec + p.positionSec),
     isFinished: p.isFinished,
     finishedAt: p.finishedAt,
+    playbackRate: p.playbackRate ?? null,
+    volumeBoostDb: p.volumeBoostDb ?? null,
+    autoNormalizeEnabled: p.autoNormalizeEnabled ?? null,
+    drcEnabled: p.drcEnabled ?? null,
+    eqPreset: parsedPreset?.success ? parsedPreset.data : null,
+    eqBands: parseOptionalEqBands(p.eqBands),
     clientUpdatedAt: p.clientUpdatedAt,
     serverUpdatedAt: p.serverUpdatedAt,
   };

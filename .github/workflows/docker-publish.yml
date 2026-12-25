@@ -224,6 +224,10 @@ jobs:
         if: steps.apk-cache.outputs.cache-hit != 'true'
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
+      - name: Android Kotlin import lint
+        if: steps.apk-cache.outputs.cache-hit != 'true'
+        run: python3 android/scripts/check-kotlin-lint.py
+
       - name: Test & build Android APK
         if: steps.apk-cache.outputs.cache-hit != 'true'
         working-directory: android

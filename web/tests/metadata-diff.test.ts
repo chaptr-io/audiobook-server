@@ -32,6 +32,9 @@ function makeSnapshot(overrides: Partial<MetadataSnapshot> = {}): MetadataSnapsh
 
 function makeCover(overrides: Partial<CoverImageInfo> = {}): CoverImageInfo {
   return {
+    exists: true,
+    format: 'jpeg',
+    filename: 'cover.jpg',
     url: '/api/books/1/cover',
     width: 1000,
     height: 1000,

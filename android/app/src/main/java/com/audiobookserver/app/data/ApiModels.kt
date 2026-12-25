@@ -27,11 +27,14 @@ data class RefreshRequest(
     val setCookies: Boolean = false,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class SsoExchangeRequest(
     val ticket: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val deviceName: String? = null,
     val setCookies: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val codeVerifier: String? = null,
 )
 

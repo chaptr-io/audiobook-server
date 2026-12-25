@@ -57,7 +57,6 @@ describe('external-links', () => {
   it('prefers the first normalized author and falls back to the first comma-separated author', () => {
     expect(
       getPrimaryAuthor({
-        title: 'The Talisman',
         author: 'Peter Straub, Stephen King',
         authors: [{ name: 'Stephen King' }, { name: 'Peter Straub' }],
       })
@@ -65,12 +64,11 @@ describe('external-links', () => {
 
     expect(
       getPrimaryAuthor({
-        title: 'Good Omens',
         author: 'Terry Pratchett, Neil Gaiman',
       })
     ).toBe('Terry Pratchett');
 
-    expect(getPrimaryAuthor({ title: 'Untitled', author: null })).toBeNull();
+    expect(getPrimaryAuthor({ author: null })).toBeNull();
   });
 
   it('builds a direct Audible URL and search URLs for Goodreads, StoryGraph, Hardcover, and Amazon when ASIN is present', () => {

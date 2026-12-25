@@ -76,7 +76,6 @@ describe('AudioEqControl', () => {
         eqBands={[0, 1, 2, 1, 0]}
         onSelectPreset={() => {}}
         onChangeBand={() => {}}
-        onReset={() => {}}
       />
     );
 

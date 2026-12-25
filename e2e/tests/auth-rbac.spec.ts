@@ -81,7 +81,7 @@ test.describe('Auth & RBAC E2E', () => {
     });
     expect(batchDeleteRes.status()).toBe(403);
 
-    // 4. Sign in as the non-admin user in the UI and verify Admin nav is hidden
+    // 4. Sign in as the non-admin user in the UI, verify Admin nav is hidden & /admin redirects away
     await page.goto('/');
     await page.getByRole('textbox', { name: 'Username' }).fill(regularUsername);
     await page.getByRole('textbox', { name: 'Password' }).fill('user-password-123');
@@ -91,5 +91,17 @@ test.describe('Auth & RBAC E2E', () => {
       .click();
     await expect(page.getByRole('link', { name: /library/i }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: /^admin$/i })).toHaveCount(0);
+
+    await page.goto('/admin');
+    await expect(page).not.toHaveURL(/\/admin/);
+
+    // 5. Sign out via API/UI and verify session is revoked and login screen returns
+    const logoutStatus = await page.evaluate(async () => {
+      const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+      return res.status;
+    });
+    expect(logoutStatus).toBe(200);
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Username' })).toBeVisible();
   });
 });

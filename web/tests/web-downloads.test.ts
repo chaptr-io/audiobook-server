@@ -110,7 +110,7 @@ describe('saveTrackAudioStream', () => {
 
       const ok = await saveTrackAudioStream('book-1', 'track-1', stream, 'audio/mp4', 4);
       expect(ok).toBe(true);
-      expect(openedCacheName).toBe('audiobook-offline-audio-v1');
+      expect(openedCacheName as string | null).toBe('audiobook-offline-audio-v1');
       expect(putCalls).toHaveLength(1);
       expect(putCalls[0]!.url).toBe('/__offline_audio__/book-1/track-1');
       expect(putCalls[0]!.res.headers.get('Content-Type')).toBe('audio/mp4');
@@ -164,7 +164,7 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
       },
       createBookmark: async () => ({ bookmark: { id: 'bm-1' } as never }),
       updateBookmark: async () => ({ bookmark: { id: 'bm-1' } as never }),
-      deleteBookmark: async () => {},
+      deleteBookmark: async (_bookId, bookmarkId) => ({ deleted: true, id: bookmarkId }),
       deletePendingBookmarkOp: async () => {},
       countPendingSyncItems: async () => 2,
     });
@@ -200,7 +200,7 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
 
     const makeDeps = () => ({
       listPendingProgress: async () => [],
-      putProgress: async () => ({ progress: {} as never }),
+      putProgress: async () => ({ applied: true, progress: {} as never }),
       deletePendingProgressIfUnchanged: async () => true,
       updateOfflineBookProgress: async () => {},
       listPendingSessions: async () => [],
@@ -216,7 +216,10 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
         updatedTargets.push({ id, title: body.title ?? '' });
         return { bookmark: { id } as never };
       },
-      deleteBookmark: async () => {},
+      deleteBookmark: async (_bookId: string, bookmarkId: string) => ({
+        deleted: true,
+        id: bookmarkId,
+      }),
       deletePendingBookmarkOp: async (id: string) => {
         const idx = queue.findIndex((q) => q.id === id);
         if (idx >= 0) queue.splice(idx, 1);
@@ -276,8 +279,8 @@ describe('deleteBookAudio (IndexedDB)', () => {
         queueMicrotask(() => tx.oncomplete?.());
         return tx;
       },
-      onclose: null,
-      onversionchange: null,
+      onclose: null as (() => void) | null,
+      onversionchange: null as (() => void) | null,
     };
     const origIdb = (globalThis as { indexedDB?: unknown }).indexedDB;
     const origWindow = (globalThis as { window?: unknown }).window;
@@ -301,6 +304,7 @@ describe('deleteBookAudio (IndexedDB)', () => {
       expect(deletedKeys).toEqual(['book-1:t1']);
       expect(getAllKeysCalled).toBe(false);
     } finally {
+      fakeDb.onclose?.();
       (globalThis as { indexedDB?: unknown }).indexedDB = origIdb;
       (globalThis as { window?: unknown }).window = origWindow;
     }

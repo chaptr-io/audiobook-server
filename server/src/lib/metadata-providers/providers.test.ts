@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  AudibleUpstreamError,
   fetchAudibleBookReviews,
   normalizeRating,
   parseAudibleProduct,
   parseAudnexusBook,
 } from '../audible';
-import { parseGoogleBooksVolume } from './google-books';
+import { parseGoogleBooksVolume, searchGoogleBooks } from './google-books';
 import {
   mapHardcoverBookToMatch,
   searchExternalMetadataProvider,
   upgradeGoogleBooksCoverUrl,
   upgradeItunesArtworkUrl,
 } from './index';
-import { parseOpenLibraryDoc } from './open-library';
+import { parseInternetArchiveDoc, searchInternetArchiveMetadata } from './internet-archive';
+import { searchItunesAudiobooks } from './itunes';
+import { parseLibriVoxBook, searchLibriVoxMetadata } from './librivox';
+import { parseOpenLibraryDoc, searchOpenLibrary } from './open-library';
 
 function mockJsonFetch(payload: unknown, status = 200) {
   let lastUrl = '';
@@ -588,5 +592,378 @@ describe('metadata-providers', () => {
       fetchFn: mockFetch,
     });
     expect(allFormats.map((m) => m.title)).toEqual(['Audio Release', 'Ebook Only Novella']);
+  });
+});
+
+describe('metadata-providers error & boundary handling', () => {
+  describe('itunes (Apple Books)', () => {
+    it('wraps 429, 502, and malformed JSON AudibleUpstreamErrors into Apple Books errors', async () => {
+      await expect(
+        searchItunesAudiobooks({
+          title: 'Dune',
+          fetchFn: async () => new Response('Too Many Requests', { status: 429 }),
+        })
+      ).rejects.toThrow('Apple Books search failed (HTTP 429)');
+
+      await expect(
+        searchItunesAudiobooks({
+          title: 'Dune',
+          fetchFn: async () => new Response('Bad Gateway', { status: 502 }),
+        })
+      ).rejects.toThrow('Apple Books search failed (HTTP 502)');
+
+      await expect(
+        searchItunesAudiobooks({
+          title: 'Dune',
+          fetchFn: async () => new Response('{not valid json', { status: 200 }),
+        })
+      ).rejects.toThrow(/Apple Books search failed: Audible request failed:/);
+    });
+
+    it('returns empty array on missing/non-array results or empty inputs', async () => {
+      expect(
+        await searchItunesAudiobooks({
+          title: 'Dune',
+          fetchFn: async () => Response.json({ resultCount: 0 }),
+        })
+      ).toEqual([]);
+
+      expect(
+        await searchItunesAudiobooks({
+          title: 'Dune',
+          fetchFn: async () => Response.json({ resultCount: 1, results: 'not-an-array' }),
+        })
+      ).toEqual([]);
+
+      let called = false;
+      expect(
+        await searchItunesAudiobooks({
+          title: '   ',
+          author: '',
+          fetchFn: async () => {
+            called = true;
+            return Response.json({});
+          },
+        })
+      ).toEqual([]);
+      expect(called).toBe(false);
+    });
+  });
+
+  describe('google-books', () => {
+    it('throws custom 429 guidance message and wraps 502 & malformed JSON errors', async () => {
+      await expect(
+        searchGoogleBooks({
+          title: 'Dune',
+          fetchFn: async () => new Response('Rate limit exceeded', { status: 429 }),
+        })
+      ).rejects.toThrow(
+        'Google Books rate-limited this request (HTTP 429). Try Open Library or Apple Books, or set GOOGLE_BOOKS_API_KEY in your environment.'
+      );
+
+      await expect(
+        searchGoogleBooks({
+          title: 'Dune',
+          fetchFn: async () => new Response('Bad Gateway', { status: 502 }),
+        })
+      ).rejects.toThrow('Google Books search failed (HTTP 502)');
+
+      await expect(
+        searchGoogleBooks({
+          title: 'Dune',
+          fetchFn: async () => new Response('<html>broken</html>', { status: 200 }),
+        })
+      ).rejects.toThrow(/Google Books search failed: Audible request failed:/);
+    });
+
+    it('returns empty array when items is missing or non-array', async () => {
+      expect(
+        await searchGoogleBooks({
+          title: 'Dune',
+          fetchFn: async () => Response.json({ totalItems: 0 }),
+        })
+      ).toEqual([]);
+
+      expect(
+        await searchGoogleBooks({
+          title: 'Dune',
+          fetchFn: async () => Response.json({ totalItems: 1, items: null }),
+        })
+      ).toEqual([]);
+    });
+
+    it('attaches GOOGLE_BOOKS_API_KEY from option or environment and prioritizes explicit option', async () => {
+      const prevEnvKey = process.env.GOOGLE_BOOKS_API_KEY;
+      try {
+        delete process.env.GOOGLE_BOOKS_API_KEY;
+        const urls: string[] = [];
+        const captureFetch = async (input: string | URL | Request) => {
+          urls.push(String(input));
+          return Response.json({ totalItems: 0, items: [] });
+        };
+
+        // 1. No env key, no option -> omits key parameter
+        await searchGoogleBooks({ title: 'Dune', fetchFn: captureFetch });
+        expect(new URL(urls[0]!).searchParams.get('key')).toBeNull();
+
+        // 2. Falls back to process.env.GOOGLE_BOOKS_API_KEY
+        process.env.GOOGLE_BOOKS_API_KEY = 'env-gb-key-123';
+        await searchGoogleBooks({ title: 'Dune', fetchFn: captureFetch });
+        expect(new URL(urls[1]!).searchParams.get('key')).toBe('env-gb-key-123');
+
+        // 3. Explicit option overrides process.env.GOOGLE_BOOKS_API_KEY
+        await searchGoogleBooks({
+          title: 'Dune',
+          googleBooksApiKey: 'opt-gb-key-456',
+          fetchFn: captureFetch,
+        });
+        expect(new URL(urls[2]!).searchParams.get('key')).toBe('opt-gb-key-456');
+      } finally {
+        if (prevEnvKey === undefined) {
+          delete process.env.GOOGLE_BOOKS_API_KEY;
+        } else {
+          process.env.GOOGLE_BOOKS_API_KEY = prevEnvKey;
+        }
+      }
+    });
+  });
+
+  describe('open-library', () => {
+    it('wraps 429, 503, and malformed JSON AudibleUpstreamErrors into Open Library errors', async () => {
+      await expect(
+        searchOpenLibrary({
+          title: 'Dune',
+          fetchFn: async () => new Response('Rate limited', { status: 429 }),
+        })
+      ).rejects.toThrow('Open Library search failed (HTTP 429)');
+
+      await expect(
+        searchOpenLibrary({
+          title: 'Dune',
+          fetchFn: async () => new Response('Service Unavailable', { status: 503 }),
+        })
+      ).rejects.toThrow('Open Library search failed (HTTP 503)');
+
+      await expect(
+        searchOpenLibrary({
+          title: 'Dune',
+          fetchFn: async () => new Response('not-json', { status: 200 }),
+        })
+      ).rejects.toThrow(/Open Library search failed: Audible request failed:/);
+    });
+
+    it('returns empty array on missing/non-array docs and builds ISBN query when isbn is provided', async () => {
+      expect(
+        await searchOpenLibrary({
+          title: 'Dune',
+          fetchFn: async () => Response.json({ numFound: 0 }),
+        })
+      ).toEqual([]);
+
+      expect(
+        await searchOpenLibrary({
+          title: 'Dune',
+          fetchFn: async () => Response.json({ numFound: 1, docs: { invalid: true } }),
+        })
+      ).toEqual([]);
+
+      let capturedUrl = '';
+      await searchOpenLibrary({
+        isbn: '978-0-441-17271-9',
+        title: 'Dune',
+        fetchFn: async (input) => {
+          capturedUrl = String(input);
+          return Response.json({ numFound: 0, docs: [] });
+        },
+      });
+      const parsedUrl = new URL(capturedUrl);
+      expect(parsedUrl.searchParams.get('isbn')).toBe('9780441172719');
+      expect(parsedUrl.searchParams.get('title')).toBeNull();
+    });
+  });
+
+  describe('librivox', () => {
+    it('surfaces AudibleUpstreamError on 429, 500, and malformed JSON', async () => {
+      for (const [status, checkRateLimit] of [
+        [429, true],
+        [500, false],
+      ] as const) {
+        let caught: unknown = null;
+        try {
+          await searchLibriVoxMetadata({
+            title: 'Dracula',
+            fetchFn: async () => new Response('error', { status }),
+          });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(AudibleUpstreamError);
+        expect((caught as AudibleUpstreamError).status).toBe(status);
+        expect((caught as AudibleUpstreamError).isRateLimited).toBe(checkRateLimit);
+        expect((caught as AudibleUpstreamError).isTransient).toBe(true);
+      }
+
+      let jsonErr: unknown = null;
+      try {
+        await searchLibriVoxMetadata({
+          title: 'Dracula',
+          fetchFn: async () => new Response('{broken', { status: 200 }),
+        });
+      } catch (err) {
+        jsonErr = err;
+      }
+      expect(jsonErr).toBeInstanceOf(AudibleUpstreamError);
+      expect((jsonErr as AudibleUpstreamError).isTransient).toBe(true);
+    });
+
+    it('handles object-map books payloads and author-only searches', async () => {
+      let capturedUrl = '';
+      const items = await searchLibriVoxMetadata({
+        author: 'Jane Austen',
+        limit: 2,
+        fetchFn: async (input) => {
+          capturedUrl = String(input);
+          return Response.json({
+            books: {
+              '0': {
+                id: '52',
+                title: 'Pride and Prejudice',
+                copyright_year: '1813',
+                totaltimesecs: '41230',
+                authors: [{ first_name: 'Jane', last_name: 'Austen' }],
+              },
+              '1': {
+                id: '101',
+                title: 'Emma',
+                copyright_year: '1815',
+                totaltimesecs: 52000,
+                authors: [{ first_name: 'Jane', last_name: 'Austen' }],
+              },
+              '2': {
+                id: '102',
+                title: 'Persuasion',
+                authors: [{ first_name: 'Jane', last_name: 'Austen' }],
+              },
+            },
+          });
+        },
+      });
+
+      const parsedUrl = new URL(capturedUrl);
+      expect(parsedUrl.searchParams.get('author')).toBe('Jane Austen');
+      expect(parsedUrl.searchParams.get('title')).toBeNull();
+      expect(items).toHaveLength(2);
+      expect(items.map((b) => b.externalId)).toEqual(['lv:52', 'lv:101']);
+      expect(items[0]?.durationSec).toBe(41230);
+      expect(items[0]?.publishedYear).toBe(1813);
+
+      // Missing title and author returns [] without fetching
+      let called = false;
+      expect(
+        await searchLibriVoxMetadata({
+          fetchFn: async () => {
+            called = true;
+            return Response.json({});
+          },
+        })
+      ).toEqual([]);
+      expect(called).toBe(false);
+
+      // Object without title is skipped by parser
+      expect(parseLibriVoxBook({ id: '999', title: '   ' }, 'us')).toBeNull();
+    });
+  });
+
+  describe('internet-archive', () => {
+    it('surfaces AudibleUpstreamError on 429, 502, and malformed JSON', async () => {
+      for (const [status, checkRateLimit] of [
+        [429, true],
+        [502, false],
+      ] as const) {
+        let caught: unknown = null;
+        try {
+          await searchInternetArchiveMetadata({
+            title: 'The Time Machine',
+            fetchFn: async () => new Response('error', { status }),
+          });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(AudibleUpstreamError);
+        expect((caught as AudibleUpstreamError).status).toBe(status);
+        expect((caught as AudibleUpstreamError).isRateLimited).toBe(checkRateLimit);
+        expect((caught as AudibleUpstreamError).isTransient).toBe(true);
+      }
+
+      let jsonErr: unknown = null;
+      try {
+        await searchInternetArchiveMetadata({
+          title: 'The Time Machine',
+          fetchFn: async () => new Response('not json at all', { status: 200 }),
+        });
+      } catch (err) {
+        jsonErr = err;
+      }
+      expect(jsonErr).toBeInstanceOf(AudibleUpstreamError);
+      expect((jsonErr as AudibleUpstreamError).isTransient).toBe(true);
+    });
+
+    it('handles array-valued title, description, publisher, language, and ISBN queries', async () => {
+      const parsed = parseInternetArchiveDoc(
+        {
+          identifier: 'timemachine_poly',
+          title: ['   ', 'The Time Machine', 'Alternate Title'],
+          creator: 'H. G. Wells',
+          description: ['', '<p>Classic <i>sci-fi</i> tale.</p>', 'Secondary summary'],
+          publisher: ['', 'Heinemann', 'Second Publisher'],
+          year: 1895,
+          subject: ['Science Fiction', 'Time Travel'],
+          language: ['  ', 'eng', 'fre'],
+        },
+        'us'
+      );
+
+      expect(parsed).not.toBeNull();
+      expect(parsed?.title).toBe('The Time Machine');
+      expect(parsed?.authors).toEqual(['H. G. Wells']);
+      expect(parsed?.description).toBe('Classic sci-fi tale.');
+      expect(parsed?.publisher).toBe('Heinemann');
+      expect(parsed?.language).toBe('English');
+      expect(parsed?.publishedYear).toBe(1895);
+      expect(parsed?.genres).toEqual(['Science Fiction', 'Time Travel']);
+
+      let capturedUrl = '';
+      const results = await searchInternetArchiveMetadata({
+        isbn: '9780441172719',
+        title: 'Dune',
+        fetchFn: async (input) => {
+          capturedUrl = String(input);
+          return Response.json({
+            response: {
+              numFound: 1,
+              docs: [
+                {
+                  identifier: 'dune_isbn_match',
+                  title: ['Dune'],
+                  creator: ['Frank Herbert'],
+                  description: ['<p>Desert planet Arrakis.</p>'],
+                  publisher: ['Chilton Books'],
+                  year: '1965',
+                },
+              ],
+            },
+          });
+        },
+      });
+
+      const parsedUrl = new URL(capturedUrl);
+      expect(parsedUrl.searchParams.get('q')).toBe(
+        'mediatype:(texts OR audio) AND "9780441172719"'
+      );
+      expect(results).toHaveLength(1);
+      expect(results[0]?.externalId).toBe('ia:dune_isbn_match');
+      expect(results[0]?.publisher).toBe('Chilton Books');
+      expect(results[0]?.description).toBe('Desert planet Arrakis.');
+    });
   });
 });

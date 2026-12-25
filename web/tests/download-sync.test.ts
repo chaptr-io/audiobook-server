@@ -57,22 +57,22 @@ describe('fetchServerBookWithTimeout', () => {
       resolveFetch = resolve;
     });
 
-    let lateBook: BookDetail | null = null;
+    const lateRef: { book: BookDetail | null } = { book: null };
     const result = await fetchServerBookWithTimeout({
       isOnline: true,
       timeoutMs: 15,
       fetchBook: () => fetchPromise,
       onLateSuccess: (book) => {
-        lateBook = book;
+        lateRef.book = book;
       },
     });
 
     expect(result).toBeNull();
-    expect(lateBook).toBeNull();
+    expect(lateRef.book).toBeNull();
 
     resolveFetch(fresh);
     await new Promise((r) => setTimeout(r, 10));
-    expect(lateBook).toBe(fresh);
+    expect(lateRef.book).toBe(fresh);
   });
 
   it('returns null without throwing when fetch rejects', async () => {
@@ -92,12 +92,19 @@ describe('resolvePlaybackBookDetail cross-version progress remapping', () => {
     id,
     bookId: 'b1',
     filename: `${id}.mp3`,
+    relativePath: `book/${id}.mp3`,
+    fullPath: `/books/book/${id}.mp3`,
     title: null,
     trackIndex,
+    discNumber: null,
+    trackNumber: trackIndex + 1,
     durationSec,
     sizeBytes: 1000,
     mimeType: 'audio/mpeg',
+    codec: 'mp3',
+    bitrate: 128000,
     streamUrl: `/api/books/b1/stream/${id}`,
+    downloadUrl: `/api/books/b1/download/${id}`,
   });
 
   it('remaps single-file server M4B progress onto locally downloaded multi-track MP3s', () => {

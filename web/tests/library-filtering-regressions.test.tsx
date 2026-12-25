@@ -131,7 +131,7 @@ describe('Library filtering regressions (Finding #14)', () => {
     expect(latestFiltering.selectedRating).toBe('');
     expect(latestFiltering.selectedMyRating).toBe('');
     expect(latestFiltering.hasSecondaryFilters).toBe(false);
-    expect(loadPersistedLibraryFilters('lib-1')).toEqual({});
+    expect(loadPersistedLibraryFilters('lib-1', true)).toEqual({});
   });
 
   it('handleClearSecondaryFilters and applyExclusiveManageFilters both clear rating and myRating', () => {

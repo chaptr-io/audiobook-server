@@ -34,7 +34,7 @@ const TRACK_STREAM_STALL_TIMEOUT_MS = 30_000;
 async function readChunkWithTimeout<T>(
   reader: ReadableStreamDefaultReader<T>,
   timeoutMs = TRACK_STREAM_STALL_TIMEOUT_MS
-): Promise<ReadableStreamReadResult<T>> {
+) {
   if (!timeoutMs || timeoutMs <= 0) {
     return reader.read();
   }

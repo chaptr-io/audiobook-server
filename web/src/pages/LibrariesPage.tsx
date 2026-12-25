@@ -8,7 +8,6 @@ import {
   Folder,
   FolderOpen,
   FolderSync,
-  GripVertical,
   Loader2,
   Monitor,
   MoreVertical,
@@ -19,13 +18,19 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Modal } from '../components/ui/Modal';
 import { Select } from '../components/ui/Select';
+import {
+  arrayMove,
+  SortableDragHandle,
+  SortableListContext,
+  SortableRow,
+} from '../components/ui/SortableList';
 import { ApiError, api } from '../lib/api';
 import { getEffectiveFolderMappings, PROTOCOL_SCHEME } from '../lib/client-paths';
 import { LibraryIcon } from '../lib/library-icons';
-import { usePopoverPosition } from '../lib/usePopoverPosition';
+import { useFloatingPopover } from '../lib/useFloatingPopover';
 import type { LibrarySummary } from '../types/api';
 
 interface LibrariesPageProps {
@@ -86,39 +91,20 @@ export function LibrariesPage({
   const [startingSidecarSync, setStartingSidecarSync] = useState(false);
   const [syncSidecarsError, setSyncSidecarsError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const menuPanelRef = useRef<HTMLDivElement | null>(null);
-  const menuPopoverStyle = usePopoverPosition({
+  const handleMenuOpenChange = useCallback((nextOpen: boolean) => {
+    if (!nextOpen) setOpenMenuId(null);
+  }, []);
+
+  const menuPopover = useFloatingPopover({
     open: openMenuId !== null,
-    anchorRef: menuRef,
-    panelRef: menuPanelRef,
+    onOpenChange: handleMenuOpenChange,
     align: 'right',
     side: 'bottom',
     offset: 4,
     recomputeKey: openMenuId,
   });
-
-  useEffect(() => {
-    if (!openMenuId) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setOpenMenuId(null);
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenuId(null);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleKey);
-    };
-  }, [openMenuId]);
 
   const commitReorder = async (nextOrder: LibrarySummary[]) => {
     setReordering(true);
@@ -134,34 +120,15 @@ export function LibrariesPage({
     }
   };
 
-  const handleDropOn = (targetId: string) => {
-    if (!draggedId || draggedId === targetId) {
-      setDraggedId(null);
-      setDragOverId(null);
-      return;
-    }
-    const fromIdx = libraries.findIndex((l) => l.id === draggedId);
-    const toIdx = libraries.findIndex((l) => l.id === targetId);
-    if (fromIdx === -1 || toIdx === -1) {
-      setDraggedId(null);
-      setDragOverId(null);
-      return;
-    }
-    const next = [...libraries];
-    const [moved] = next.splice(fromIdx, 1);
-    next.splice(toIdx, 0, moved!);
-    setDraggedId(null);
-    setDragOverId(null);
-    void commitReorder(next);
+  const handleReorder = (fromIdx: number, toIdx: number) => {
+    if (reordering || fromIdx === toIdx) return;
+    void commitReorder(arrayMove(libraries, fromIdx, toIdx));
   };
 
   const moveByOffset = (index: number, delta: -1 | 1) => {
     const targetIdx = index + delta;
     if (targetIdx < 0 || targetIdx >= libraries.length) return;
-    const next = [...libraries];
-    const [moved] = next.splice(index, 1);
-    next.splice(targetIdx, 0, moved!);
-    void commitReorder(next);
+    void commitReorder(arrayMove(libraries, index, targetIdx));
   };
 
   const handleConfirmDelete = async () => {
@@ -252,296 +219,301 @@ export function LibrariesPage({
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-stone-800/70 rounded-xl border border-stone-800/80 bg-stone-950/60">
-              {libraries.map((lib, index) => {
-                const isActive = lib.id === activeLibraryId;
-                const isScanning = lib.isScanning || scanningLibraryIds.has(lib.id);
-                const isCancelling = Boolean(cancellingLibraryIds?.has(lib.id));
-                const isMenuOpen = openMenuId === lib.id;
-                const isDragOver = dragOverId === lib.id && draggedId !== lib.id;
+            <SortableListContext
+              items={libraries.map((lib) => lib.id)}
+              disabled={reordering || libraries.length <= 1}
+              onReorder={handleReorder}
+            >
+              <div className="divide-y divide-stone-800/70 rounded-xl border border-stone-800/80 bg-stone-950/60">
+                {libraries.map((lib, index) => {
+                  const isActive = lib.id === activeLibraryId;
+                  const isScanning = lib.isScanning || scanningLibraryIds.has(lib.id);
+                  const isCancelling = Boolean(cancellingLibraryIds?.has(lib.id));
+                  const isMenuOpen = openMenuId === lib.id;
 
-                return (
-                  <div
-                    key={lib.id}
-                    draggable={!reordering}
-                    onDragStart={() => setDraggedId(lib.id)}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (dragOverId !== lib.id) setDragOverId(lib.id);
-                    }}
-                    onDragLeave={() => {
-                      if (dragOverId === lib.id) setDragOverId(null);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      handleDropOn(lib.id);
-                    }}
-                    onDragEnd={() => {
-                      setDraggedId(null);
-                      setDragOverId(null);
-                    }}
-                    className={`relative flex items-stretch justify-between transition ${
-                      isActive ? 'bg-stone-900/70' : 'hover:bg-stone-900/40'
-                    } ${isDragOver ? 'ring-2 ring-inset ring-amber-500/60' : ''} ${
-                      draggedId === lib.id ? 'opacity-50' : ''
-                    } ${index === 0 ? 'rounded-t-xl' : ''} ${
-                      index === libraries.length - 1 ? 'rounded-b-xl' : ''
-                    }`}
-                  >
-                    {/* Active library left accent bar (Audiobookshelf style) */}
-                    {isActive && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-y-0 left-0 w-1 rounded-l-sm bg-amber-400"
-                      />
-                    )}
-
-                    {/* Left: Icon + Name + Folders */}
-                    <button
-                      type="button"
-                      onClick={() => onSelectLibrary(lib.id)}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3.5 pl-4 pr-3 text-left"
-                      title={`Switch to ${lib.name}`}
+                  return (
+                    <SortableRow
+                      key={lib.id}
+                      id={lib.id}
+                      disabled={reordering || libraries.length <= 1}
                     >
-                      <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
-                          isActive
-                            ? 'border-amber-500/35 bg-amber-500/15 text-amber-400'
-                            : 'border-stone-800 bg-stone-900 text-stone-400'
-                        }`}
-                      >
-                        <LibraryIcon name={lib.icon} className="h-4.5 w-4.5" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-semibold text-stone-100">
-                            {lib.name}
-                          </span>
-                          <span className="shrink-0 rounded-full bg-stone-900 px-2 py-0.5 text-[11px] font-medium text-stone-400 ring-1 ring-stone-800">
-                            {lib.bookCount} {lib.bookCount === 1 ? 'book' : 'books'}
-                          </span>
-                          {!lib.usePathFallback && (
+                      {(sortable) => (
+                        <div
+                          ref={sortable.setNodeRef}
+                          style={sortable.style}
+                          className={`relative flex items-stretch justify-between transition ${
+                            isActive ? 'bg-stone-900/70' : 'hover:bg-stone-900/40'
+                          } ${sortable.isDragging ? 'bg-stone-900/90 opacity-85 shadow-lg ring-1 ring-amber-500/50' : ''} ${
+                            index === 0 ? 'rounded-t-xl' : ''
+                          } ${index === libraries.length - 1 ? 'rounded-b-xl' : ''}`}
+                        >
+                          {/* Active library left accent bar (Audiobookshelf style) */}
+                          {isActive && (
                             <span
-                              title="Folder path and filename metadata fallback is disabled for scans on this library"
-                              className="shrink-0 rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300 ring-1 ring-stone-700"
-                            >
-                              No path fallback
-                            </span>
+                              aria-hidden="true"
+                              className="absolute inset-y-0 left-0 w-1 rounded-l-sm bg-amber-400"
+                            />
                           )}
-                        </div>
-                        <p
-                          title={lib.folders.map((f) => f.fullPath).join(', ')}
-                          className="mt-0.5 truncate font-mono text-[11px] text-stone-500"
-                        >
-                          {lib.folders.map((f) => f.fullPath).join(' • ')}
-                        </p>
-                        {(() => {
-                          const mapped = lib.folders
-                            .map((f) => effectiveByFolderId.get(f.id))
-                            .filter((m): m is NonNullable<typeof m> =>
-                              Boolean(m?.effectiveClientPath)
-                            );
-                          if (mapped.length === 0) return null;
-                          const summary = mapped.map((m) => m.effectiveClientPath).join(' • ');
-                          return (
-                            <p
-                              title={`Client folder path: ${summary}`}
-                              className="mt-0.5 flex items-center gap-1 truncate font-mono text-[11px] text-amber-400/75"
-                            >
-                              <Monitor className="h-3 w-3 shrink-0" />
-                              <span className="truncate">{summary}</span>
-                            </p>
-                          );
-                        })()}
-                      </div>
-                    </button>
 
-                    {/* Right: Scan / Cancel buttons + 3-dots menu + Drag handle */}
-                    <div className="flex shrink-0 items-center gap-1.5 py-3.5 pr-4">
-                      {isScanning && onCancelScanLibrary ? (
-                        <button
-                          type="button"
-                          disabled={isCancelling}
-                          onClick={() => onCancelScanLibrary(lib)}
-                          title={isCancelling ? 'Stopping scan…' : `Cancel scan of "${lib.name}"`}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/25 disabled:opacity-60"
-                        >
-                          {isCancelling ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Square className="h-2.5 w-2.5 fill-current" />
-                          )}
-                          {isCancelling ? 'Stopping…' : 'Cancel Scan'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isScanning}
-                          onClick={() => onScanLibrary(lib)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:opacity-60"
-                        >
-                          {isScanning && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
-                          )}
-                          {isScanning ? 'Scanning' : 'Scan'}
-                        </button>
-                      )}
-
-                      {/* Three-dots action menu */}
-                      <div className="relative" ref={isMenuOpen ? menuRef : null}>
-                        <button
-                          type="button"
-                          onClick={() => setOpenMenuId(isMenuOpen ? null : lib.id)}
-                          aria-label={`Actions for ${lib.name}`}
-                          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
-                        >
-                          <MoreVertical className="h-4 w-4" />
-                        </button>
-
-                        {isMenuOpen && (
-                          <div
-                            ref={menuPanelRef}
-                            style={menuPopoverStyle}
-                            className="absolute z-30 w-48 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 py-1 theme-popover-shadow"
+                          {/* Left: Icon + Name + Folders */}
+                          <button
+                            type="button"
+                            onClick={() => onSelectLibrary(lib.id)}
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3.5 pl-4 pr-3 text-left"
+                            title={`Switch to ${lib.name}`}
                           >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onEditLibrary(lib);
-                              }}
-                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900"
+                            <div
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+                                isActive
+                                  ? 'border-amber-500/35 bg-amber-500/15 text-amber-400'
+                                  : 'border-stone-800 bg-stone-900 text-stone-400'
+                              }`}
                             >
-                              <Pencil className="h-3.5 w-3.5 text-stone-400" />
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isScanning}
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onScanLibrary(lib);
-                              }}
-                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
-                            >
-                              <RefreshCw className="h-3.5 w-3.5 text-stone-400" />
-                              Scan
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isScanning || lib.bookCount === 0}
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onImportLibraryFileMetadata(lib);
-                              }}
-                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
-                            >
-                              <ArrowDownToLine className="h-3.5 w-3.5 text-amber-400" />
-                              Import File Metadata
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isScanning || lib.bookCount === 0}
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setPendingCheckLibrary(lib);
-                              }}
-                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
-                            >
-                              <FileSearch className="h-3.5 w-3.5 text-amber-400" />
-                              Check File Metadata
-                            </button>
-                            {onSyncLibrarySidecars && (
+                              <LibraryIcon name={lib.icon} className="h-4.5 w-4.5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="truncate text-sm font-semibold text-stone-100">
+                                  {lib.name}
+                                </span>
+                                <span className="shrink-0 rounded-full bg-stone-900 px-2 py-0.5 text-[11px] font-medium text-stone-400 ring-1 ring-stone-800">
+                                  {lib.bookCount} {lib.bookCount === 1 ? 'book' : 'books'}
+                                </span>
+                                {!lib.usePathFallback && (
+                                  <span
+                                    title="Folder path and filename metadata fallback is disabled for scans on this library"
+                                    className="shrink-0 rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300 ring-1 ring-stone-700"
+                                  >
+                                    No path fallback
+                                  </span>
+                                )}
+                              </div>
+                              <p
+                                title={lib.folders.map((f) => f.fullPath).join(', ')}
+                                className="mt-0.5 truncate font-mono text-[11px] text-stone-500"
+                              >
+                                {lib.folders.map((f) => f.fullPath).join(' • ')}
+                              </p>
+                              {(() => {
+                                const mapped = lib.folders
+                                  .map((f) => effectiveByFolderId.get(f.id))
+                                  .filter((m): m is NonNullable<typeof m> =>
+                                    Boolean(m?.effectiveClientPath)
+                                  );
+                                if (mapped.length === 0) return null;
+                                const summary = mapped
+                                  .map((m) => m.effectiveClientPath)
+                                  .join(' • ');
+                                return (
+                                  <p
+                                    title={`Client folder path: ${summary}`}
+                                    className="mt-0.5 flex items-center gap-1 truncate font-mono text-[11px] text-amber-400/75"
+                                  >
+                                    <Monitor className="h-3 w-3 shrink-0" />
+                                    <span className="truncate">{summary}</span>
+                                  </p>
+                                );
+                              })()}
+                            </div>
+                          </button>
+
+                          {/* Right: Scan / Cancel buttons + 3-dots menu + Drag handle */}
+                          <div className="flex shrink-0 items-center gap-1.5 py-3.5 pr-4">
+                            {isScanning && onCancelScanLibrary ? (
                               <button
                                 type="button"
-                                disabled={isScanning || lib.bookCount === 0}
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setSyncSidecarsScope('matched_or_analyzed');
-                                  setSyncSidecarsSkipUpToDate(true);
-                                  setSyncSidecarsError(null);
-                                  setPendingSyncSidecarsLibrary(lib);
-                                }}
-                                className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
+                                disabled={isCancelling}
+                                onClick={() => onCancelScanLibrary(lib)}
+                                title={
+                                  isCancelling ? 'Stopping scan…' : `Cancel scan of "${lib.name}"`
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/25 disabled:opacity-60"
                               >
-                                <FileText className="h-3.5 w-3.5 text-amber-400" />
-                                Sync Sidecars
+                                {isCancelling ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Square className="h-2.5 w-2.5 fill-current" />
+                                )}
+                                {isCancelling ? 'Stopping…' : 'Cancel Scan'}
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={isScanning || lib.bookCount === 0}
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onOrganizeLibrary(lib);
-                              }}
-                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
-                            >
-                              <FolderSync className="h-3.5 w-3.5 text-amber-400" />
-                              Organize Files
-                            </button>
-
-                            {libraries.length > 1 && (
-                              <div className="my-1 border-t border-stone-800/80 pt-1 sm:hidden">
-                                <button
-                                  type="button"
-                                  disabled={index === 0 || reordering}
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    moveByOffset(index, -1);
-                                  }}
-                                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 disabled:opacity-40"
-                                >
-                                  <ArrowUp className="h-3.5 w-3.5 text-stone-400" />
-                                  Move Up
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={index === libraries.length - 1 || reordering}
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    moveByOffset(index, 1);
-                                  }}
-                                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 disabled:opacity-40"
-                                >
-                                  <ArrowDown className="h-3.5 w-3.5 text-stone-400" />
-                                  Move Down
-                                </button>
-                              </div>
-                            )}
-
-                            <div className="my-1 border-t border-stone-800/80 pt-1">
+                            ) : (
                               <button
                                 type="button"
                                 disabled={isScanning}
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setConfirmDelete(lib);
-                                }}
-                                className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-rose-400 transition hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+                                onClick={() => onScanLibrary(lib)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:opacity-60"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                Delete
+                                {isScanning && (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                                )}
+                                {isScanning ? 'Scanning' : 'Scan'}
                               </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                            )}
 
-                      {/* Drag handle */}
-                      {libraries.length > 1 && (
-                        <div
-                          title="Drag to reorder libraries"
-                          className="hidden cursor-grab items-center rounded-lg p-1 text-stone-600 transition hover:text-stone-300 active:cursor-grabbing sm:flex"
-                        >
-                          <GripVertical className="h-4 w-4" />
+                            {/* Three-dots action menu */}
+                            <div
+                              className="relative"
+                              ref={isMenuOpen ? menuPopover.refs.setReference : undefined}
+                              {...(isMenuOpen ? menuPopover.getReferenceProps() : {})}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setOpenMenuId(isMenuOpen ? null : lib.id)}
+                                aria-label={`Actions for ${lib.name}`}
+                                className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+                              >
+                                <MoreVertical className="h-4 w-4" />
+                              </button>
+
+                              {isMenuOpen && (
+                                <div
+                                  ref={menuPopover.refs.setFloating}
+                                  style={menuPopover.floatingStyles}
+                                  {...menuPopover.getFloatingProps()}
+                                  className="z-30 w-48 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 py-1 theme-popover-shadow"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      onEditLibrary(lib);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5 text-stone-400" />
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isScanning}
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      onScanLibrary(lib);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
+                                  >
+                                    <RefreshCw className="h-3.5 w-3.5 text-stone-400" />
+                                    Scan
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isScanning || lib.bookCount === 0}
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      onImportLibraryFileMetadata(lib);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
+                                  >
+                                    <ArrowDownToLine className="h-3.5 w-3.5 text-amber-400" />
+                                    Import File Metadata
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isScanning || lib.bookCount === 0}
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setPendingCheckLibrary(lib);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
+                                  >
+                                    <FileSearch className="h-3.5 w-3.5 text-amber-400" />
+                                    Check File Metadata
+                                  </button>
+                                  {onSyncLibrarySidecars && (
+                                    <button
+                                      type="button"
+                                      disabled={isScanning || lib.bookCount === 0}
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        setSyncSidecarsScope('matched_or_analyzed');
+                                        setSyncSidecarsSkipUpToDate(true);
+                                        setSyncSidecarsError(null);
+                                        setPendingSyncSidecarsLibrary(lib);
+                                      }}
+                                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
+                                    >
+                                      <FileText className="h-3.5 w-3.5 text-amber-400" />
+                                      Sync Sidecars
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={isScanning || lib.bookCount === 0}
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      onOrganizeLibrary(lib);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
+                                  >
+                                    <FolderSync className="h-3.5 w-3.5 text-amber-400" />
+                                    Organize Files
+                                  </button>
+
+                                  {libraries.length > 1 && (
+                                    <div className="my-1 border-t border-stone-800/80 pt-1 sm:hidden">
+                                      <button
+                                        type="button"
+                                        disabled={index === 0 || reordering}
+                                        onClick={() => {
+                                          setOpenMenuId(null);
+                                          moveByOffset(index, -1);
+                                        }}
+                                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 disabled:opacity-40"
+                                      >
+                                        <ArrowUp className="h-3.5 w-3.5 text-stone-400" />
+                                        Move Up
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={index === libraries.length - 1 || reordering}
+                                        onClick={() => {
+                                          setOpenMenuId(null);
+                                          moveByOffset(index, 1);
+                                        }}
+                                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 disabled:opacity-40"
+                                      >
+                                        <ArrowDown className="h-3.5 w-3.5 text-stone-400" />
+                                        Move Down
+                                      </button>
+                                    </div>
+                                  )}
+
+                                  <div className="my-1 border-t border-stone-800/80 pt-1">
+                                    <button
+                                      type="button"
+                                      disabled={isScanning}
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        setConfirmDelete(lib);
+                                      }}
+                                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-rose-400 transition hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                      Delete
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Drag handle */}
+                            {libraries.length > 1 && (
+                              <SortableDragHandle
+                                label={`Drag to reorder ${lib.name}`}
+                                disabled={reordering}
+                                activatorRef={sortable.setActivatorNodeRef}
+                                handleProps={sortable.handleProps}
+                                className="rounded-lg p-1 text-stone-600"
+                              />
+                            )}
+                          </div>
                         </div>
                       )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                    </SortableRow>
+                  );
+                })}
+              </div>
+            </SortableListContext>
           )}
 
           <p className="mt-3 text-[11px] leading-relaxed text-stone-500">

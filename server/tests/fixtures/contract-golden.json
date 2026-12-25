@@ -1,0 +1,1309 @@
+{
+  "authTokensResponse": {
+    "accessToken": "eyJhbGciOiJIUzI1NiJ9.contract-access-token.sig",
+    "refreshToken": "contract-refresh-token-value",
+    "expiresIn": 900,
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "user": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "username": "contractadmin",
+      "email": null,
+      "hasPassword": true,
+      "role": "admin",
+      "isActive": true,
+      "permissions": {
+        "canAccessAllLibraries": true,
+        "canDownload": true,
+        "canAccessExplicit": true,
+        "allowedLibraryIds": []
+      },
+      "createdAt": "2026-01-01T00:00:00.000Z"
+    }
+  },
+  "booksPageResponse": {
+    "total": 2,
+    "limit": 20,
+    "offset": 0,
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "libraryId": "00000000-0000-4000-8000-000000000004",
+        "title": "The First Book",
+        "subtitle": null,
+        "author": "Brandon Contract",
+        "narrator": "Kate Narrator",
+        "series": "Storm Series",
+        "seriesIndex": "1",
+        "authors": [
+          {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "name": "Brandon Contract"
+          }
+        ],
+        "narrators": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "name": "Kate Narrator"
+          }
+        ],
+        "seriesList": [
+          {
+            "id": "00000000-0000-4000-8000-000000000007",
+            "name": "Storm Series",
+            "sequence": "1"
+          }
+        ],
+        "publisher": null,
+        "description": null,
+        "hasDescription": false,
+        "publishedYear": null,
+        "publishedDate": null,
+        "genres": [],
+        "tags": [],
+        "language": null,
+        "asin": null,
+        "isbn": null,
+        "explicit": false,
+        "abridged": false,
+        "durationSec": 4,
+        "sizeBytes": 12345,
+        "chapterCount": 0,
+        "audioCodec": "mp3",
+        "isSingleFile": false,
+        "isOrganized": false,
+        "organizedAt": null,
+        "fileMetadataSynced": false,
+        "fileMetadataDiffCount": 2,
+        "hasCover": false,
+        "coverUrl": null,
+        "coverPalette": null,
+        "isMatched": false,
+        "matchedSource": null,
+        "matchedMethod": null,
+        "matchedAt": null,
+        "audioTranscript": null,
+        "rating": null,
+        "ratingCount": null,
+        "ratingSource": null,
+        "missingAt": null,
+        "loudness": {
+          "integratedLufs": -18.4,
+          "truePeakDb": -1.2,
+          "lra": 5.5,
+          "analyzedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "progress": {
+          "bookId": "00000000-0000-4000-8000-000000000003",
+          "trackId": "00000000-0000-4000-8000-000000000008",
+          "positionSec": 1.25,
+          "overallPositionSec": 1.25,
+          "isFinished": false,
+          "finishedAt": null,
+          "playbackRate": 1.5,
+          "volumeBoostDb": 6,
+          "autoNormalizeEnabled": true,
+          "drcEnabled": false,
+          "eqPreset": "vocal_clarity",
+          "eqBands": [0, 1.5, 2.5, 1.5, 0],
+          "clientUpdatedAt": "2026-01-01T00:00:00.000Z",
+          "serverUpdatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "userRating": 4.5,
+        "userReview": "Great narration",
+        "userRatingUpdatedAt": "2026-01-01T00:00:00.000Z",
+        "hardcover": {
+          "enabled": false,
+          "minProgressPercent": 5,
+          "mapping": null
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000009",
+        "libraryId": "00000000-0000-4000-8000-000000000004",
+        "title": "The Second Book",
+        "subtitle": null,
+        "author": "Brandon Contract",
+        "narrator": "Kate Narrator",
+        "series": "Storm Series",
+        "seriesIndex": "2",
+        "authors": [
+          {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "name": "Brandon Contract"
+          }
+        ],
+        "narrators": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "name": "Kate Narrator"
+          }
+        ],
+        "seriesList": [
+          {
+            "id": "00000000-0000-4000-8000-000000000007",
+            "name": "Storm Series",
+            "sequence": "2"
+          }
+        ],
+        "publisher": null,
+        "description": null,
+        "hasDescription": false,
+        "publishedYear": null,
+        "publishedDate": null,
+        "genres": [],
+        "tags": [],
+        "language": null,
+        "asin": null,
+        "isbn": null,
+        "explicit": false,
+        "abridged": false,
+        "durationSec": 2,
+        "sizeBytes": 12345,
+        "chapterCount": 0,
+        "audioCodec": "mp3",
+        "isSingleFile": true,
+        "isOrganized": false,
+        "organizedAt": null,
+        "fileMetadataSynced": false,
+        "fileMetadataDiffCount": 2,
+        "hasCover": false,
+        "coverUrl": null,
+        "coverPalette": null,
+        "isMatched": false,
+        "matchedSource": null,
+        "matchedMethod": null,
+        "matchedAt": null,
+        "audioTranscript": null,
+        "rating": null,
+        "ratingCount": null,
+        "ratingSource": null,
+        "missingAt": null,
+        "loudness": null,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "progress": null,
+        "userRating": null,
+        "userReview": null,
+        "userRatingUpdatedAt": null,
+        "hardcover": {
+          "enabled": false,
+          "minProgressPercent": 5,
+          "mapping": null
+        }
+      }
+    ]
+  },
+  "bookDetail": {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "libraryId": "00000000-0000-4000-8000-000000000004",
+    "title": "The First Book",
+    "subtitle": null,
+    "author": "Brandon Contract",
+    "narrator": "Kate Narrator",
+    "series": "Storm Series",
+    "seriesIndex": "1",
+    "authors": [
+      {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "name": "Brandon Contract"
+      }
+    ],
+    "narrators": [
+      {
+        "id": "00000000-0000-4000-8000-000000000006",
+        "name": "Kate Narrator"
+      }
+    ],
+    "seriesList": [
+      {
+        "id": "00000000-0000-4000-8000-000000000007",
+        "name": "Storm Series",
+        "sequence": "1"
+      }
+    ],
+    "publisher": null,
+    "description": null,
+    "hasDescription": false,
+    "publishedYear": null,
+    "publishedDate": null,
+    "genres": [],
+    "tags": [],
+    "language": null,
+    "asin": null,
+    "isbn": null,
+    "explicit": false,
+    "abridged": false,
+    "durationSec": 4,
+    "sizeBytes": 12345,
+    "chapterCount": 0,
+    "audioCodec": "mp3",
+    "isSingleFile": false,
+    "isOrganized": false,
+    "organizedAt": null,
+    "fileMetadataSynced": false,
+    "fileMetadataDiffCount": 2,
+    "hasCover": false,
+    "coverUrl": null,
+    "coverPalette": null,
+    "isMatched": false,
+    "matchedSource": null,
+    "matchedMethod": null,
+    "matchedAt": null,
+    "audioTranscript": null,
+    "rating": null,
+    "ratingCount": null,
+    "ratingSource": null,
+    "missingAt": null,
+    "loudness": {
+      "integratedLufs": -18.4,
+      "truePeakDb": -1.2,
+      "lra": 5.5,
+      "analyzedAt": "2026-01-01T00:00:00.000Z"
+    },
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "progress": {
+      "bookId": "00000000-0000-4000-8000-000000000003",
+      "trackId": "00000000-0000-4000-8000-000000000008",
+      "positionSec": 1.25,
+      "overallPositionSec": 1.25,
+      "isFinished": false,
+      "finishedAt": null,
+      "playbackRate": 1.5,
+      "volumeBoostDb": 6,
+      "autoNormalizeEnabled": true,
+      "drcEnabled": false,
+      "eqPreset": "vocal_clarity",
+      "eqBands": [0, 1.5, 2.5, 1.5, 0],
+      "clientUpdatedAt": "2026-01-01T00:00:00.000Z",
+      "serverUpdatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    "userRating": 4.5,
+    "userReview": "Great narration",
+    "userRatingUpdatedAt": "2026-01-01T00:00:00.000Z",
+    "activeVersionId": "00000000-0000-4000-8000-000000000010",
+    "versions": [
+      {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "bookId": "00000000-0000-4000-8000-000000000003",
+        "label": "Original (MP3)",
+        "format": "mp3",
+        "codec": "mp3",
+        "bitrate": 64000,
+        "mono": false,
+        "isPrimary": true,
+        "storageSubdir": null,
+        "trackCount": 2,
+        "totalSizeBytes": 12345,
+        "durationSec": 4,
+        "sourceVersionId": null,
+        "createdFrom": "scan",
+        "trashedAt": null,
+        "trashedRecycleDir": null,
+        "trashedByUserId": null,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "expiresAt": null
+      }
+    ],
+    "folderId": "00000000-0000-4000-8000-000000000011",
+    "folderFullPath": "/tmp/audiobook-contract/audiobooks",
+    "relativePath": "Brandon Contract/Storm Series/The First Book",
+    "fullPath": "/tmp/audiobook-contract/audiobooks/Brandon Contract/Storm Series/The First Book",
+    "pathKind": "folder",
+    "hardcover": {
+      "enabled": false,
+      "syncReviews": false,
+      "minProgressPercent": 5,
+      "mapping": null
+    },
+    "tracks": [
+      {
+        "id": "00000000-0000-4000-8000-000000000008",
+        "bookId": "00000000-0000-4000-8000-000000000003",
+        "filename": "01-part1.mp3",
+        "relativePath": "Brandon Contract/Storm Series/The First Book/01-part1.mp3",
+        "fullPath": "/tmp/audiobook-contract/audiobooks/Brandon Contract/Storm Series/The First Book/01-part1.mp3",
+        "title": "Part 1",
+        "trackIndex": 0,
+        "discNumber": null,
+        "trackNumber": 1,
+        "durationSec": 2,
+        "sizeBytes": 12345,
+        "mimeType": "audio/mpeg",
+        "codec": "mp3",
+        "bitrate": 64000,
+        "sampleRate": 44100,
+        "channels": 1,
+        "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+        "streamUrl": "/api/tracks/00000000-0000-4000-8000-000000000008/stream",
+        "downloadUrl": "/api/tracks/00000000-0000-4000-8000-000000000008/download"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000012",
+        "bookId": "00000000-0000-4000-8000-000000000003",
+        "filename": "02-part2.mp3",
+        "relativePath": "Brandon Contract/Storm Series/The First Book/02-part2.mp3",
+        "fullPath": "/tmp/audiobook-contract/audiobooks/Brandon Contract/Storm Series/The First Book/02-part2.mp3",
+        "title": "Part 2",
+        "trackIndex": 1,
+        "discNumber": null,
+        "trackNumber": 2,
+        "durationSec": 2,
+        "sizeBytes": 12345,
+        "mimeType": "audio/mpeg",
+        "codec": "mp3",
+        "bitrate": 64000,
+        "sampleRate": 44100,
+        "channels": 1,
+        "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+        "streamUrl": "/api/tracks/00000000-0000-4000-8000-000000000012/stream",
+        "downloadUrl": "/api/tracks/00000000-0000-4000-8000-000000000012/download"
+      }
+    ],
+    "chapters": [],
+    "bookmarks": [
+      {
+        "id": "00000000-0000-4000-8000-000000000013",
+        "bookId": "00000000-0000-4000-8000-000000000003",
+        "trackId": "00000000-0000-4000-8000-000000000008",
+        "positionSec": 1.1,
+        "timeSec": 1.1,
+        "title": "Key Quote",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+    ]
+  },
+  "bookVersionsResponse": {
+    "versions": [
+      {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "bookId": "00000000-0000-4000-8000-000000000003",
+        "label": "Original (MP3)",
+        "format": "mp3",
+        "codec": "mp3",
+        "bitrate": 64000,
+        "mono": false,
+        "isPrimary": true,
+        "storageSubdir": null,
+        "trackCount": 2,
+        "totalSizeBytes": 12345,
+        "durationSec": 4,
+        "sourceVersionId": null,
+        "createdFrom": "scan",
+        "trashedAt": null,
+        "trashedRecycleDir": null,
+        "trashedByUserId": null,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "expiresAt": null
+      }
+    ]
+  },
+  "upsertProgressResponse": {
+    "applied": true,
+    "progress": {
+      "bookId": "00000000-0000-4000-8000-000000000003",
+      "trackId": "00000000-0000-4000-8000-000000000008",
+      "positionSec": 1.25,
+      "overallPositionSec": 1.25,
+      "isFinished": false,
+      "finishedAt": null,
+      "playbackRate": 1.5,
+      "volumeBoostDb": 6,
+      "autoNormalizeEnabled": true,
+      "drcEnabled": false,
+      "eqPreset": "vocal_clarity",
+      "eqBands": [0, 1.5, 2.5, 1.5, 0],
+      "clientUpdatedAt": "2026-01-01T00:00:00.000Z",
+      "serverUpdatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  },
+  "progressListResponse": {
+    "serverTime": "2026-01-01T00:00:00.000Z",
+    "items": [
+      {
+        "bookId": "00000000-0000-4000-8000-000000000003",
+        "trackId": "00000000-0000-4000-8000-000000000008",
+        "positionSec": 1.25,
+        "overallPositionSec": 1.25,
+        "isFinished": false,
+        "finishedAt": null,
+        "playbackRate": 1.5,
+        "volumeBoostDb": 6,
+        "autoNormalizeEnabled": true,
+        "drcEnabled": false,
+        "eqPreset": "vocal_clarity",
+        "eqBands": [0, 1.5, 2.5, 1.5, 0],
+        "clientUpdatedAt": "2026-01-01T00:00:00.000Z",
+        "serverUpdatedAt": "2026-01-01T00:00:00.000Z"
+      }
+    ]
+  },
+  "bookmarkResponse": {
+    "bookmark": {
+      "id": "00000000-0000-4000-8000-000000000013",
+      "bookId": "00000000-0000-4000-8000-000000000003",
+      "trackId": "00000000-0000-4000-8000-000000000008",
+      "positionSec": 1.1,
+      "timeSec": 1.1,
+      "title": "Key Quote",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  },
+  "bookmarksListResponse": {
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000013",
+        "bookId": "00000000-0000-4000-8000-000000000003",
+        "trackId": "00000000-0000-4000-8000-000000000008",
+        "positionSec": 1.1,
+        "timeSec": 1.1,
+        "title": "Key Quote",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+    ]
+  },
+  "createPlaybackHistoryResponse": {
+    "entry": {
+      "id": "00000000-0000-4000-8000-000000000014",
+      "bookId": "00000000-0000-4000-8000-000000000003",
+      "trackId": "00000000-0000-4000-8000-000000000008",
+      "positionSec": 1.25,
+      "chapterTitle": "Part 1",
+      "reason": "pause_keyboard",
+      "createdAt": "2026-01-01T00:00:00.000Z"
+    },
+    "deduplicated": false
+  },
+  "playbackHistoryListResponse": {
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000014",
+        "bookId": "00000000-0000-4000-8000-000000000003",
+        "trackId": "00000000-0000-4000-8000-000000000008",
+        "positionSec": 1.25,
+        "chapterTitle": "Part 1",
+        "reason": "pause_keyboard",
+        "createdAt": "2026-01-01T00:00:00.000Z"
+      }
+    ]
+  },
+  "playbackActivityEventResponse": {
+    "recorded": true
+  },
+  "playerPreferences": {
+    "useChapterTrack": true,
+    "showChapterSkipButtons": false,
+    "rewindSec": 15,
+    "forwardSec": 15,
+    "longRewindSec": 300,
+    "longForwardSec": 300,
+    "smartRewindEnabled": false,
+    "smartRewindMaxSec": 30,
+    "autoPlayNextInSeries": true,
+    "autoPlayNextIncludeDecimals": true,
+    "shakeToResetSleepTimer": false,
+    "shakeToResetIntensity": 50,
+    "shakeToResetWindowSec": 0,
+    "sleepTimerResetToneEnabled": true,
+    "sleepTimerResetTonePreset": "soft_chime",
+    "sleepTimerResetToneLoudness": null,
+    "sleepTimerResetToneDuckPercent": 0,
+    "sleepTimerWarningToneEnabled": false,
+    "sleepTimerWarningLeadSec": 30,
+    "sleepTimerWarningTonePreset": "soft_chime",
+    "sleepTimerWarningToneLoudness": null,
+    "sleepTimerWarningToneDuckPercent": 0,
+    "sleepTimerFadeOutEnabled": false,
+    "sleepTimerFadeOutSec": 30,
+    "headsetRewindToneEnabled": false,
+    "headsetRewindTonePreset": "soft_ping",
+    "headsetRewindToneLoudness": null,
+    "headsetRewindToneDuckPercent": 0,
+    "pageTransitionMs": 0,
+    "theme": "warm-stone",
+    "customThemes": [],
+    "favoriteThemes": [],
+    "themeStyle": {
+      "borders": "subtle",
+      "borderStrength": 50,
+      "borderOverrides": {},
+      "shadows": "subtle",
+      "shadowStrength": 45,
+      "shadowTint": "default",
+      "shadowOverrides": {},
+      "radius": "default",
+      "ambientGlow": 100,
+      "pageAmbientBackdrop": true,
+      "pageAmbientIntensity": 100,
+      "pageAmbientSize": 100,
+      "pageAmbientPosition": 0,
+      "chromeStyle": "glass",
+      "headerChromeStyle": "glass",
+      "playerChromeStyle": "glass",
+      "bottomChromeStyle": "glass",
+      "classicTopHeaderBackdrop": "translucent",
+      "classicTopHeaderBorder": true,
+      "classicStickyHeaderBackdrop": "translucent",
+      "classicStickyHeaderBorder": true,
+      "classicStickyHeaderShadow": true,
+      "classicPlayerBackdrop": "translucent",
+      "playerShadow": true,
+      "classicBottomBackdrop": "translucent",
+      "navMenuBorder": true,
+      "headerGlassOpacity": 18,
+      "headerGlassBlur": 16,
+      "headerGlassBorder": 26,
+      "headerGlassSheen": 100,
+      "headerGlassSaturation": 180,
+      "headerGlassFrost": 0,
+      "headerGlassNoise": 0,
+      "headerGlassBrightness": 100,
+      "headerGlassContrast": 100,
+      "headerGlassPill": true,
+      "bottomGlassOpacity": 18,
+      "bottomGlassBlur": 16,
+      "bottomGlassBorder": 26,
+      "bottomGlassSheen": 100,
+      "bottomGlassSaturation": 180,
+      "bottomGlassFrost": 0,
+      "bottomGlassNoise": 0,
+      "bottomGlassBrightness": 100,
+      "bottomGlassContrast": 100,
+      "playerGlassOpacity": 18,
+      "playerGlassBlur": 16,
+      "playerGlassBorder": 26,
+      "playerGlassSheen": 100,
+      "playerGlassSaturation": 180,
+      "playerGlassFrost": 0,
+      "playerGlassNoise": 0,
+      "playerGlassBrightness": 100,
+      "playerGlassContrast": 100,
+      "floatingMobileChrome": false,
+      "floatingMobileChromeShape": "pill",
+      "floatingMobileChromeCompact": false,
+      "surfaceEffect": "auto",
+      "surfaceEffectStrength": 100,
+      "chameleonMode": "off",
+      "circadianEnabled": false,
+      "circadianDayTheme": "matcha",
+      "circadianNightTheme": "espresso",
+      "circadianDayStartHour": 7,
+      "circadianNightStartHour": 19
+    },
+    "androidTheme": null,
+    "androidThemeStyle": null,
+    "eqPreset": "vocal_clarity",
+    "eqBands": [0, 1.5, 2, 1.5, 0],
+    "defaultPlaybackRate": 1.25,
+    "defaultVolumeBoostDb": 3,
+    "autoNormalizeEnabled": true,
+    "drcEnabled": false,
+    "customSearchLinks": [],
+    "searchLinksLayout": null,
+    "searchAllLibraries": false,
+    "dailyGoalMinutes": 30,
+    "annualBooksGoal": 0,
+    "homeLayout": null,
+    "updatedAt": "2026-01-01T00:00:00.000Z"
+  },
+  "librariesResponse": {
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "name": "Audiobooks",
+        "icon": "headphones",
+        "usePathFallback": true,
+        "organization": {
+          "seriesFolderTemplate": "{author}/{series}/[{series} {book_number}][ - {distinct_title}]",
+          "standaloneFolderTemplate": "{author}/{title}",
+          "renameAudioFiles": true,
+          "singleFileTemplate": "{parent_folder}",
+          "multiFileTemplate": "{parent_folder} - Part {track_number}",
+          "bookNumberPadding": "auto",
+          "groupMultiAuthorSeries": true,
+          "cleanEmptyFolders": true
+        },
+        "displayOrder": 0,
+        "bookCount": 2,
+        "isScanning": false,
+        "folders": [
+          {
+            "id": "00000000-0000-4000-8000-000000000011",
+            "fullPath": "/tmp/audiobook-contract/audiobooks",
+            "clientPath": null,
+            "createdAt": "2026-01-01T00:00:00.000Z"
+          }
+        ],
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+    ]
+  },
+  "seriesListResponse": {
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000007",
+        "name": "Storm Series",
+        "description": null,
+        "fallbackDescription": null,
+        "fallbackDescriptionBookTitle": null,
+        "audibleMissingCount": null,
+        "audibleCheckedAt": null,
+        "audibleCheckedRegion": null,
+        "audibleMissingBooks": null,
+        "ignoreMissingReleased": false,
+        "tracked": false,
+        "trackedLibraryId": null,
+        "trackedAuthorHint": null,
+        "hasSplitFolders": false,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "bookCount": 2,
+        "completedCount": 0,
+        "totalDurationSec": 6.11265306122449,
+        "books": [
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "title": "The First Book",
+            "coverUrl": null,
+            "sequence": "1",
+            "durationSec": 4,
+            "isFinished": false
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "title": "The Second Book",
+            "coverUrl": null,
+            "sequence": "2",
+            "durationSec": 2,
+            "isFinished": false
+          }
+        ]
+      }
+    ]
+  },
+  "seriesDetail": {
+    "id": "00000000-0000-4000-8000-000000000007",
+    "name": "Storm Series",
+    "description": null,
+    "fallbackDescription": null,
+    "fallbackDescriptionBookTitle": null,
+    "audibleMissingCount": null,
+    "audibleCheckedAt": null,
+    "audibleCheckedRegion": null,
+    "audibleMissingBooks": null,
+    "ignoreMissingReleased": false,
+    "tracked": false,
+    "trackedLibraryId": null,
+    "trackedAuthorHint": null,
+    "bookCount": 2,
+    "completedCount": 0,
+    "totalDurationSec": 6.11265306122449,
+    "commonFolder": {
+      "folderId": "00000000-0000-4000-8000-000000000011",
+      "folderFullPath": "/tmp/audiobook-contract/audiobooks",
+      "relativePath": "Brandon Contract/Storm Series",
+      "fullPath": "/tmp/audiobook-contract/audiobooks/Brandon Contract/Storm Series",
+      "bookCount": 2,
+      "bookIds": ["00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000009"]
+    },
+    "distinctFolders": [
+      {
+        "folderId": "00000000-0000-4000-8000-000000000011",
+        "folderFullPath": "/tmp/audiobook-contract/audiobooks",
+        "relativePath": "Brandon Contract/Storm Series",
+        "fullPath": "/tmp/audiobook-contract/audiobooks/Brandon Contract/Storm Series",
+        "bookCount": 2,
+        "bookIds": ["00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000009"]
+      }
+    ],
+    "books": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "libraryId": "00000000-0000-4000-8000-000000000004",
+        "title": "The First Book",
+        "subtitle": null,
+        "author": "Brandon Contract",
+        "narrator": "Kate Narrator",
+        "series": "Storm Series",
+        "seriesIndex": "1",
+        "authors": [
+          {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "name": "Brandon Contract"
+          }
+        ],
+        "narrators": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "name": "Kate Narrator"
+          }
+        ],
+        "seriesList": [
+          {
+            "id": "00000000-0000-4000-8000-000000000007",
+            "name": "Storm Series",
+            "sequence": "1"
+          }
+        ],
+        "publisher": null,
+        "description": null,
+        "hasDescription": false,
+        "publishedYear": null,
+        "publishedDate": null,
+        "genres": [],
+        "tags": [],
+        "language": null,
+        "asin": null,
+        "isbn": null,
+        "explicit": false,
+        "abridged": false,
+        "durationSec": 4,
+        "sizeBytes": 12345,
+        "chapterCount": 0,
+        "audioCodec": "mp3",
+        "isSingleFile": false,
+        "isOrganized": false,
+        "organizedAt": null,
+        "fileMetadataSynced": false,
+        "fileMetadataDiffCount": 2,
+        "hasCover": false,
+        "coverUrl": null,
+        "coverPalette": null,
+        "isMatched": false,
+        "matchedSource": null,
+        "matchedMethod": null,
+        "matchedAt": null,
+        "audioTranscript": null,
+        "rating": null,
+        "ratingCount": null,
+        "ratingSource": null,
+        "missingAt": null,
+        "loudness": {
+          "integratedLufs": -18.4,
+          "truePeakDb": -1.2,
+          "lra": 5.5,
+          "analyzedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "progress": {
+          "bookId": "00000000-0000-4000-8000-000000000003",
+          "trackId": "00000000-0000-4000-8000-000000000008",
+          "positionSec": 1.25,
+          "overallPositionSec": 1.25,
+          "isFinished": false,
+          "finishedAt": null,
+          "playbackRate": 1.5,
+          "volumeBoostDb": 6,
+          "autoNormalizeEnabled": true,
+          "drcEnabled": false,
+          "eqPreset": "vocal_clarity",
+          "eqBands": [0, 1.5, 2.5, 1.5, 0],
+          "clientUpdatedAt": "2026-01-01T00:00:00.000Z",
+          "serverUpdatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "userRating": null,
+        "userReview": null,
+        "userRatingUpdatedAt": null,
+        "sequence": "1"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000009",
+        "libraryId": "00000000-0000-4000-8000-000000000004",
+        "title": "The Second Book",
+        "subtitle": null,
+        "author": "Brandon Contract",
+        "narrator": "Kate Narrator",
+        "series": "Storm Series",
+        "seriesIndex": "2",
+        "authors": [
+          {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "name": "Brandon Contract"
+          }
+        ],
+        "narrators": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "name": "Kate Narrator"
+          }
+        ],
+        "seriesList": [
+          {
+            "id": "00000000-0000-4000-8000-000000000007",
+            "name": "Storm Series",
+            "sequence": "2"
+          }
+        ],
+        "publisher": null,
+        "description": null,
+        "hasDescription": false,
+        "publishedYear": null,
+        "publishedDate": null,
+        "genres": [],
+        "tags": [],
+        "language": null,
+        "asin": null,
+        "isbn": null,
+        "explicit": false,
+        "abridged": false,
+        "durationSec": 2,
+        "sizeBytes": 12345,
+        "chapterCount": 0,
+        "audioCodec": "mp3",
+        "isSingleFile": true,
+        "isOrganized": false,
+        "organizedAt": null,
+        "fileMetadataSynced": false,
+        "fileMetadataDiffCount": 2,
+        "hasCover": false,
+        "coverUrl": null,
+        "coverPalette": null,
+        "isMatched": false,
+        "matchedSource": null,
+        "matchedMethod": null,
+        "matchedAt": null,
+        "audioTranscript": null,
+        "rating": null,
+        "ratingCount": null,
+        "ratingSource": null,
+        "missingAt": null,
+        "loudness": null,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "progress": null,
+        "userRating": null,
+        "userReview": null,
+        "userRatingUpdatedAt": null,
+        "sequence": "2"
+      }
+    ],
+    "trackedBooks": []
+  },
+  "authorsListResponse": {
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "name": "Brandon Contract",
+        "bio": null,
+        "hasBio": false,
+        "imageUrl": null,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "bookCount": 2,
+        "completedCount": 0,
+        "totalDurationSec": 6.11265306122449,
+        "audibleMissingBooks": null,
+        "previewBooks": [
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "title": "The First Book",
+            "coverUrl": null,
+            "sequence": "1",
+            "durationSec": 4,
+            "isFinished": false
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "title": "The Second Book",
+            "coverUrl": null,
+            "sequence": "2",
+            "durationSec": 2,
+            "isFinished": false
+          }
+        ]
+      }
+    ]
+  },
+  "authorDetail": {
+    "id": "00000000-0000-4000-8000-000000000005",
+    "name": "Brandon Contract",
+    "bio": null,
+    "imageUrl": null,
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "bookCount": 2,
+    "completedCount": 0,
+    "totalDurationSec": 6.11265306122449,
+    "audibleMissingCount": null,
+    "audibleCheckedAt": null,
+    "audibleCheckedRegion": null,
+    "audibleMissingBooks": null,
+    "books": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "libraryId": "00000000-0000-4000-8000-000000000004",
+        "title": "The First Book",
+        "subtitle": null,
+        "author": "Brandon Contract",
+        "narrator": "Kate Narrator",
+        "series": "Storm Series",
+        "seriesIndex": "1",
+        "authors": [
+          {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "name": "Brandon Contract"
+          }
+        ],
+        "narrators": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "name": "Kate Narrator"
+          }
+        ],
+        "seriesList": [
+          {
+            "id": "00000000-0000-4000-8000-000000000007",
+            "name": "Storm Series",
+            "sequence": "1"
+          }
+        ],
+        "publisher": null,
+        "description": null,
+        "hasDescription": false,
+        "publishedYear": null,
+        "publishedDate": null,
+        "genres": [],
+        "tags": [],
+        "language": null,
+        "asin": null,
+        "isbn": null,
+        "explicit": false,
+        "abridged": false,
+        "durationSec": 4,
+        "sizeBytes": 12345,
+        "chapterCount": 0,
+        "audioCodec": "mp3",
+        "isSingleFile": false,
+        "isOrganized": null,
+        "organizedAt": null,
+        "fileMetadataSynced": false,
+        "fileMetadataDiffCount": 2,
+        "hasCover": false,
+        "coverUrl": null,
+        "coverPalette": null,
+        "isMatched": false,
+        "matchedSource": null,
+        "matchedMethod": null,
+        "matchedAt": null,
+        "audioTranscript": null,
+        "rating": null,
+        "ratingCount": null,
+        "ratingSource": null,
+        "missingAt": null,
+        "loudness": {
+          "integratedLufs": -18.4,
+          "truePeakDb": -1.2,
+          "lra": 5.5,
+          "analyzedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "progress": {
+          "bookId": "00000000-0000-4000-8000-000000000003",
+          "trackId": "00000000-0000-4000-8000-000000000008",
+          "positionSec": 1.25,
+          "overallPositionSec": 1.25,
+          "isFinished": false,
+          "finishedAt": null,
+          "playbackRate": 1.5,
+          "volumeBoostDb": 6,
+          "autoNormalizeEnabled": true,
+          "drcEnabled": false,
+          "eqPreset": "vocal_clarity",
+          "eqBands": [0, 1.5, 2.5, 1.5, 0],
+          "clientUpdatedAt": "2026-01-01T00:00:00.000Z",
+          "serverUpdatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "userRating": null,
+        "userReview": null,
+        "userRatingUpdatedAt": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000009",
+        "libraryId": "00000000-0000-4000-8000-000000000004",
+        "title": "The Second Book",
+        "subtitle": null,
+        "author": "Brandon Contract",
+        "narrator": "Kate Narrator",
+        "series": "Storm Series",
+        "seriesIndex": "2",
+        "authors": [
+          {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "name": "Brandon Contract"
+          }
+        ],
+        "narrators": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "name": "Kate Narrator"
+          }
+        ],
+        "seriesList": [
+          {
+            "id": "00000000-0000-4000-8000-000000000007",
+            "name": "Storm Series",
+            "sequence": "2"
+          }
+        ],
+        "publisher": null,
+        "description": null,
+        "hasDescription": false,
+        "publishedYear": null,
+        "publishedDate": null,
+        "genres": [],
+        "tags": [],
+        "language": null,
+        "asin": null,
+        "isbn": null,
+        "explicit": false,
+        "abridged": false,
+        "durationSec": 2,
+        "sizeBytes": 12345,
+        "chapterCount": 0,
+        "audioCodec": "mp3",
+        "isSingleFile": true,
+        "isOrganized": null,
+        "organizedAt": null,
+        "fileMetadataSynced": false,
+        "fileMetadataDiffCount": 2,
+        "hasCover": false,
+        "coverUrl": null,
+        "coverPalette": null,
+        "isMatched": false,
+        "matchedSource": null,
+        "matchedMethod": null,
+        "matchedAt": null,
+        "audioTranscript": null,
+        "rating": null,
+        "ratingCount": null,
+        "ratingSource": null,
+        "missingAt": null,
+        "loudness": null,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "progress": null,
+        "userRating": null,
+        "userReview": null,
+        "userRatingUpdatedAt": null
+      }
+    ],
+    "series": [
+      {
+        "id": "00000000-0000-4000-8000-000000000007",
+        "name": "Storm Series",
+        "bookCount": 2,
+        "completedCount": 0,
+        "totalDurationSec": 6.11265306122449,
+        "books": [
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "libraryId": "00000000-0000-4000-8000-000000000004",
+            "title": "The First Book",
+            "subtitle": null,
+            "author": "Brandon Contract",
+            "narrator": "Kate Narrator",
+            "series": "Storm Series",
+            "seriesIndex": "1",
+            "authors": [
+              {
+                "id": "00000000-0000-4000-8000-000000000005",
+                "name": "Brandon Contract"
+              }
+            ],
+            "narrators": [
+              {
+                "id": "00000000-0000-4000-8000-000000000006",
+                "name": "Kate Narrator"
+              }
+            ],
+            "seriesList": [
+              {
+                "id": "00000000-0000-4000-8000-000000000007",
+                "name": "Storm Series",
+                "sequence": "1"
+              }
+            ],
+            "publisher": null,
+            "description": null,
+            "hasDescription": false,
+            "publishedYear": null,
+            "publishedDate": null,
+            "genres": [],
+            "tags": [],
+            "language": null,
+            "asin": null,
+            "isbn": null,
+            "explicit": false,
+            "abridged": false,
+            "durationSec": 4,
+            "sizeBytes": 12345,
+            "chapterCount": 0,
+            "audioCodec": "mp3",
+            "isSingleFile": false,
+            "isOrganized": null,
+            "organizedAt": null,
+            "fileMetadataSynced": false,
+            "fileMetadataDiffCount": 2,
+            "hasCover": false,
+            "coverUrl": null,
+            "coverPalette": null,
+            "isMatched": false,
+            "matchedSource": null,
+            "matchedMethod": null,
+            "matchedAt": null,
+            "audioTranscript": null,
+            "rating": null,
+            "ratingCount": null,
+            "ratingSource": null,
+            "missingAt": null,
+            "loudness": {
+              "integratedLufs": -18.4,
+              "truePeakDb": -1.2,
+              "lra": 5.5,
+              "analyzedAt": "2026-01-01T00:00:00.000Z"
+            },
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z",
+            "progress": {
+              "bookId": "00000000-0000-4000-8000-000000000003",
+              "trackId": "00000000-0000-4000-8000-000000000008",
+              "positionSec": 1.25,
+              "overallPositionSec": 1.25,
+              "isFinished": false,
+              "finishedAt": null,
+              "playbackRate": 1.5,
+              "volumeBoostDb": 6,
+              "autoNormalizeEnabled": true,
+              "drcEnabled": false,
+              "eqPreset": "vocal_clarity",
+              "eqBands": [0, 1.5, 2.5, 1.5, 0],
+              "clientUpdatedAt": "2026-01-01T00:00:00.000Z",
+              "serverUpdatedAt": "2026-01-01T00:00:00.000Z"
+            },
+            "userRating": null,
+            "userReview": null,
+            "userRatingUpdatedAt": null,
+            "sequence": "1"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "libraryId": "00000000-0000-4000-8000-000000000004",
+            "title": "The Second Book",
+            "subtitle": null,
+            "author": "Brandon Contract",
+            "narrator": "Kate Narrator",
+            "series": "Storm Series",
+            "seriesIndex": "2",
+            "authors": [
+              {
+                "id": "00000000-0000-4000-8000-000000000005",
+                "name": "Brandon Contract"
+              }
+            ],
+            "narrators": [
+              {
+                "id": "00000000-0000-4000-8000-000000000006",
+                "name": "Kate Narrator"
+              }
+            ],
+            "seriesList": [
+              {
+                "id": "00000000-0000-4000-8000-000000000007",
+                "name": "Storm Series",
+                "sequence": "2"
+              }
+            ],
+            "publisher": null,
+            "description": null,
+            "hasDescription": false,
+            "publishedYear": null,
+            "publishedDate": null,
+            "genres": [],
+            "tags": [],
+            "language": null,
+            "asin": null,
+            "isbn": null,
+            "explicit": false,
+            "abridged": false,
+            "durationSec": 2,
+            "sizeBytes": 12345,
+            "chapterCount": 0,
+            "audioCodec": "mp3",
+            "isSingleFile": true,
+            "isOrganized": null,
+            "organizedAt": null,
+            "fileMetadataSynced": false,
+            "fileMetadataDiffCount": 2,
+            "hasCover": false,
+            "coverUrl": null,
+            "coverPalette": null,
+            "isMatched": false,
+            "matchedSource": null,
+            "matchedMethod": null,
+            "matchedAt": null,
+            "audioTranscript": null,
+            "rating": null,
+            "ratingCount": null,
+            "ratingSource": null,
+            "missingAt": null,
+            "loudness": null,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z",
+            "progress": null,
+            "userRating": null,
+            "userReview": null,
+            "userRatingUpdatedAt": null,
+            "sequence": "2"
+          }
+        ]
+      }
+    ]
+  },
+  "nextInSeriesResponse": {
+    "book": {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "title": "The Second Book",
+      "author": "Brandon Contract",
+      "series": "Storm Series",
+      "seriesIndex": "2",
+      "coverUrl": null,
+      "durationSec": 2,
+      "isFinished": false
+    }
+  },
+  "downloadCheckResponse": {
+    "items": {
+      "00000000-0000-4000-8000-000000000003": {
+        "status": "ok",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "coverUrl": null,
+        "title": "The First Book",
+        "author": "Brandon Contract",
+        "durationSec": 4,
+        "tracks": [
+          {
+            "id": "00000000-0000-4000-8000-000000000008",
+            "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+            "sizeBytes": 12345,
+            "durationSec": 2
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000012",
+            "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+            "sizeBytes": 12345,
+            "durationSec": 2
+          }
+        ]
+      }
+    }
+  }
+}

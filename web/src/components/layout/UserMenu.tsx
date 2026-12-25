@@ -5,6 +5,7 @@ import {
   ChevronRight,
   History,
   LogOut,
+  Palette,
   RefreshCw,
   Server,
   Settings,
@@ -16,8 +17,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { runSpeculativePreload } from '../../lib/chunk-recovery';
-import { loadAdminPage, loadNotesPage, loadSettingsPage } from '../../lib/route-preload';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import {
+  loadAdminPage,
+  loadNotesPage,
+  loadSettingsPage,
+  loadThemesPage,
+} from '../../lib/route-preload';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import type { User } from '../../types/api';
 
 export interface SwitchableAccount {
@@ -32,6 +38,7 @@ export interface UserMenuProps {
   liveConnected: boolean;
   isAdminActive: boolean;
   isSettingsActive?: boolean;
+  isThemesActive?: boolean;
   isNotesActive?: boolean;
   isChangelogActive?: boolean;
   isScanning?: boolean;
@@ -42,6 +49,7 @@ export interface UserMenuProps {
   onOpenAdmin: () => void;
   onOpenScan?: () => void;
   onOpenSettings: () => void;
+  onOpenThemes: () => void;
   onOpenNotes: () => void;
   onOpenChangelog?: () => void;
   onChangeServer?: () => void;
@@ -56,6 +64,7 @@ export function UserMenu({
   liveConnected,
   isAdminActive,
   isSettingsActive = false,
+  isThemesActive = false,
   isNotesActive = false,
   isChangelogActive = false,
   isScanning = false,
@@ -66,6 +75,7 @@ export function UserMenu({
   onOpenAdmin,
   onOpenScan,
   onOpenSettings,
+  onOpenThemes,
   onOpenNotes,
   onOpenChangelog,
   onChangeServer,
@@ -75,24 +85,23 @@ export function UserMenu({
 }: UserMenuProps) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<'main' | 'accounts'>('main');
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
 
-  const popoverStyle = usePopoverPosition({
+  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
     open,
-    anchorRef: containerRef,
-    panelRef,
+    onOpenChange: setOpen,
     align: 'right',
     side: 'bottom',
     offset: 6,
     recomputeKey: view,
+    dismiss: { escapeKey: false },
   });
 
   useEffect(() => {
     if (!open || hasAppUpdate) return;
     void runSpeculativePreload(loadSettingsPage);
+    void runSpeculativePreload(loadThemesPage);
     void runSpeculativePreload(loadNotesPage);
     if (isAdmin) {
       void runSpeculativePreload(loadAdminPage);
@@ -105,28 +114,22 @@ export function UserMenu({
       return;
     }
 
-    const handlePointerDown = (e: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         if (view === 'accounts') {
           setView('main');
         } else {
           setOpen(false);
-          triggerRef.current?.focus();
+          triggerRef.current?.focus({ preventScroll: true });
         }
       }
     };
 
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
     return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [open, view]);
 
@@ -140,7 +143,7 @@ export function UserMenu({
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={refs.setReference} {...getReferenceProps()} className="relative">
       <button
         ref={triggerRef}
         type="button"
@@ -151,7 +154,7 @@ export function UserMenu({
         title={`${user.username} — Account & settings`}
         onClick={() => setOpen((v) => !v)}
         className={`relative inline-flex h-9 items-center gap-1.5 rounded-xl border px-2 text-xs font-medium transition lg:gap-2 lg:px-2.5 ${
-          open || isAdminActive || isSettingsActive || isNotesActive
+          open || isAdminActive || isSettingsActive || isThemesActive || isNotesActive
             ? 'border-amber-500/40 bg-amber-500/10 text-stone-100'
             : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800'
         }`}
@@ -182,12 +185,13 @@ export function UserMenu({
 
       {open && (
         <div
-          ref={panelRef}
+          ref={refs.setFloating}
           id={menuId}
           role="menu"
           aria-label="Account menu"
-          style={popoverStyle}
-          className="animate-popover-in absolute z-40 flex w-60 flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 theme-popover-shadow backdrop-blur-xl"
+          style={floatingStyles}
+          {...getFloatingProps()}
+          className="animate-popover-in z-40 flex w-60 flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 theme-popover-shadow backdrop-blur-xl"
         >
           {view === 'main' ? (
             <>
@@ -235,6 +239,26 @@ export function UserMenu({
                     }`}
                   />
                   <span>Settings</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runAction(onOpenThemes)}
+                  className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
+                    isThemesActive
+                      ? 'bg-amber-500/12 font-semibold text-amber-200'
+                      : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
+                  }`}
+                >
+                  {isThemesActive && (
+                    <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
+                  )}
+                  <Palette
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      isThemesActive ? 'text-amber-400' : 'text-stone-400'
+                    }`}
+                  />
+                  <span>Themes</span>
                 </button>
                 <button
                   type="button"

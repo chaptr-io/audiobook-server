@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type { LibraryDisplayEntry } from '../src/lib/library-grouping';
+import type { LibraryDisplayEntry } from '../src/lib/library-display';
 import { getSelectedGroupedSeriesIds } from '../src/pages/LibraryPage';
 import type { BookSummary } from '../src/types/api';
 
@@ -11,10 +11,10 @@ function makeBook(id: string, title: string): BookSummary {
     author: 'Author',
     narrator: null,
     series: null,
-    seriesSequence: null,
+    seriesIndex: null,
     seriesList: [],
-    authorsList: [],
-    narratorsList: [],
+    authors: [],
+    narrators: [],
     description: null,
     publishedYear: null,
     publishedDate: null,
@@ -22,26 +22,31 @@ function makeBook(id: string, title: string): BookSummary {
     publisher: null,
     isbn: null,
     asin: null,
+    explicit: false,
+    abridged: false,
     rating: null,
     ratingCount: null,
     ratingSource: null,
     durationSec: 3600,
     sizeBytes: 1000,
-    trackCount: 1,
+    isSingleFile: true,
     hasCover: false,
-    coverPath: null,
-    coverUpdatedAt: null,
+    coverUrl: null,
     libraryId: 'lib-1',
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     progress: null,
     genres: [],
     tags: [],
+    isMatched: false,
+    matchedSource: null,
+    matchedMethod: null,
     matchedAt: null,
-    matchSource: null,
+    missingAt: null,
     isOrganized: null,
-    fileMetadataStatus: null,
-  } as unknown as BookSummary;
+    fileMetadataSynced: null,
+    fileMetadataDiffCount: null,
+  };
 }
 
 function makeSeriesEntry(
@@ -56,7 +61,12 @@ function makeSeriesEntry(
     name,
     author: 'Author',
     books,
-    coverBooks: books,
+    coverBooks: books.map((book) => ({
+      id: book.id,
+      title: book.title,
+      coverUrl: book.coverUrl,
+      author: book.author,
+    })),
     completedCount: 0,
     totalDurationSec: 3600 * books.length,
     totalSizeBytes: 1000 * books.length,

@@ -244,9 +244,7 @@ describe('audio-converter helpers', () => {
         '64k',
         inputPath,
       ]);
-      if (gen.exitCode !== 0) {
-        return; // ffmpeg unavailable in environment
-      }
+      expect(gen.exitCode).toBe(0);
 
       const metaPath = join(dir, 'ffmetadata.txt');
       writeFileSync(
@@ -328,9 +326,8 @@ describe('audio-converter helpers', () => {
 
       const r1 = makeClip(monoPath, 1);
       const r2 = makeClip(stereoPath, 2);
-      if (r1.exitCode !== 0 || r2.exitCode !== 0) {
-        return; // ffmpeg unavailable in environment
-      }
+      expect(r1.exitCode).toBe(0);
+      expect(r2.exitCode).toBe(0);
 
       const monoProbe = await probeAudioFile(monoPath);
       expect(monoProbe.channels).toBe(1);
@@ -375,9 +372,7 @@ describe('audio-converter helpers', () => {
           'mp4',
           join(bookDir, name),
         ]);
-        if (res.exitCode !== 0) {
-          return; // ffmpeg unavailable in environment
-        }
+        expect(res.exitCode).toBe(0);
       }
 
       const now = new Date().toISOString();
@@ -546,9 +541,7 @@ describe('audio-converter helpers', () => {
           'mp4',
           join(bookDir, name),
         ]);
-        if (res.exitCode !== 0) {
-          return; // ffmpeg unavailable in environment
-        }
+        expect(res.exitCode).toBe(0);
       }
 
       const now = new Date().toISOString();
@@ -686,9 +679,7 @@ describe('audio-converter helpers', () => {
           'mp4',
           join(bookDir, name),
         ]);
-        if (res.exitCode !== 0) {
-          return; // ffmpeg unavailable in environment
-        }
+        expect(res.exitCode).toBe(0);
       }
 
       const now = new Date().toISOString();

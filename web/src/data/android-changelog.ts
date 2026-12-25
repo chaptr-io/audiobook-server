@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.13',
+    date: '2026-12-25',
+    title: 'Offline sync, download resume & cookie cleanup fixes',
+    changes: [
+      'Fixed WebView logout and server-switch cookie cleanup to clear the real ab_saved_accounts cookie on /api/auth.',
+      'Added stale-track retry fallback and delete-resurrection guards for offline bookmark sync, plus ETag If-Range validation on resumable track downloads.',
+      'Prevented null codeVerifier serialization on legacy Android SSO exchanges.',
+    ],
+  },
+  {
     version: '1.16.12',
     date: '2026-12-25',
     title: 'Sync Integrity, Multi-Account Isolation & Cover Concurrency Fixes',

@@ -90,7 +90,16 @@ function TransportHarness({
     trackIndexRef: { current: 0 },
     currentTimeRef: { current: 42 },
     duration: 600,
-    timelineRef: { current: { chapters: [], totalDurationSec: 600, trackOffsets: [0] } },
+    timelineRef: {
+      current: {
+        tracks: book.tracks,
+        chapters: [],
+        totalDurationSec: 600,
+        trackOffsets: [0],
+        hasSelectableChapters: false,
+        chapterSource: 'none',
+      },
+    },
     prefsRef: {
       current: {
         smartRewindEnabled: false,
@@ -148,13 +157,13 @@ describe('usePlaybackTransport togglePlay', () => {
 
   it('starts local audio.play() immediately without blocking on remote reconciliation and guards rapid double-taps', async () => {
     const ensureSpy = spyOn(apiClientModule, 'ensureFreshSession').mockImplementation(
-      () => new Promise<void>(() => {})
+      () => new Promise<boolean>(() => {})
     );
     spies.push(ensureSpy);
 
     let resolvePlay!: () => void;
     let playCalls = 0;
-    const fakeAudio = {
+    const fakeAudioState = {
       paused: true,
       readyState: 4,
       error: null,
@@ -164,15 +173,16 @@ describe('usePlaybackTransport togglePlay', () => {
         playCalls += 1;
         return new Promise<void>((resolve) => {
           resolvePlay = () => {
-            fakeAudio.paused = false;
+            fakeAudioState.paused = false;
             resolve();
           };
         });
       }),
       pause: mock(() => {
-        fakeAudio.paused = true;
+        fakeAudioState.paused = true;
       }),
-    } as unknown as HTMLAudioElement;
+    };
+    const fakeAudio = fakeAudioState as unknown as HTMLAudioElement;
 
     let transport: ReturnType<typeof usePlaybackTransport> | null = null;
     const book = createFakeBook();
@@ -206,7 +216,7 @@ describe('usePlaybackTransport togglePlay', () => {
 
   it('debounces rapid seek() progress syncs and flushes immediately on pause', async () => {
     const syncCalls: Array<{ overridePosition?: number }> = [];
-    const fakeAudio = {
+    const fakeAudioState = {
       paused: false,
       readyState: 4,
       error: null,
@@ -214,9 +224,10 @@ describe('usePlaybackTransport togglePlay', () => {
       duration: 600,
       play: mock(() => Promise.resolve()),
       pause: mock(() => {
-        fakeAudio.paused = true;
+        fakeAudioState.paused = true;
       }),
-    } as unknown as HTMLAudioElement;
+    };
+    const fakeAudio = fakeAudioState as unknown as HTMLAudioElement;
 
     let transport: ReturnType<typeof usePlaybackTransport> | null = null;
     const book = createFakeBook();
@@ -267,12 +278,12 @@ describe('usePlaybackTransport togglePlay', () => {
       },
     };
 
-    spies.push(spyOn(apiClientModule, 'ensureFreshSession').mockResolvedValue(undefined));
+    spies.push(spyOn(apiClientModule, 'ensureFreshSession').mockResolvedValue(true));
     spies.push(spyOn(booksApi, 'getBook').mockResolvedValue(serverBook));
 
     const loadTrackCalls: Array<{ trackIndex: number; startSec: number; autoplay: boolean }> = [];
     let resolvePlay!: () => void;
-    const fakeAudio = {
+    const fakeAudioState = {
       paused: true,
       readyState: 4,
       error: null,
@@ -282,15 +293,16 @@ describe('usePlaybackTransport togglePlay', () => {
         () =>
           new Promise<void>((resolve) => {
             resolvePlay = () => {
-              fakeAudio.paused = false;
+              fakeAudioState.paused = false;
               resolve();
             };
           })
       ),
       pause: mock(() => {
-        fakeAudio.paused = true;
+        fakeAudioState.paused = true;
       }),
-    } as unknown as HTMLAudioElement;
+    };
+    const fakeAudio = fakeAudioState as unknown as HTMLAudioElement;
 
     let transport: ReturnType<typeof usePlaybackTransport> | null = null;
     renderToStaticMarkup(

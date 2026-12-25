@@ -86,7 +86,7 @@ class WebViewCookieSyncer : CookieSyncer {
                 )
                 cm.setCookie(
                     url,
-                    "audiobook_saved_accounts=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax$secureAttr",
+                    "ab_saved_accounts=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Lax$secureAttr",
                 )
             }
             cm.flush()
@@ -682,16 +682,32 @@ class ApiClient(
         val url = "$base/api/tracks/$trackId/download"
         destFile.parentFile?.mkdirs()
         val partFile = File(destFile.parentFile, "${destFile.name}.part")
+        val etagFile = File(destFile.parentFile, "${destFile.name}.part.etag")
 
         var existingBytes = if (partFile.exists()) partFile.length() else 0L
+        var existingEtag = if (existingBytes > 0L && etagFile.exists()) {
+            runCatching { etagFile.readText().trim().takeIf { it.isNotEmpty() } }.getOrNull()
+        } else {
+            null
+        }
 
-        fun buildCall(token: String, rangeStart: Long): Pair<okhttp3.Call, okhttp3.Response> {
+        fun clearPartFiles() {
+            partFile.delete()
+            etagFile.delete()
+            existingBytes = 0L
+            existingEtag = null
+        }
+
+        fun buildCall(token: String, rangeStart: Long, ifRangeEtag: String?): Pair<okhttp3.Call, okhttp3.Response> {
             val builder = Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
                 .get()
             if (rangeStart > 0L) {
                 builder.header("Range", "bytes=$rangeStart-")
+                if (!ifRangeEtag.isNullOrBlank()) {
+                    builder.header("If-Range", ifRangeEtag)
+                }
             }
             val call = downloadHttpClient.newCall(builder.build())
             val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
@@ -711,7 +727,7 @@ class ApiClient(
         }
 
         var token = authTokenStore.accessToken ?: throw AuthExpiredException("Not authenticated")
-        var activeCallAndRes = buildCall(token, existingBytes)
+        var activeCallAndRes = buildCall(token, existingBytes, existingEtag)
         if (activeCallAndRes.second.code == 401) {
             activeCallAndRes.second.close()
             when (refreshTokensDetailed(force = false, failedAccessToken = token)) {
@@ -720,14 +736,13 @@ class ApiClient(
                 TokenRefreshResult.TRANSIENT_ERROR -> throw IOException("Temporary token refresh failure")
             }
             token = authTokenStore.accessToken ?: throw AuthExpiredException("Authentication expired")
-            activeCallAndRes = buildCall(token, existingBytes)
+            activeCallAndRes = buildCall(token, existingBytes, existingEtag)
         }
 
         if (activeCallAndRes.second.code == 416) {
             activeCallAndRes.second.close()
-            partFile.delete()
-            existingBytes = 0L
-            activeCallAndRes = buildCall(token, 0L)
+            clearPartFiles()
+            activeCallAndRes = buildCall(token, 0L, null)
         }
 
         // Verify Content-Range total size on partial resume; if the server file changed, restart clean.
@@ -741,9 +756,8 @@ class ApiClient(
                     (expectedSizeBytes <= 0L || rangeTotal == expectedSizeBytes)
             if (!rangeMatches) {
                 activeCallAndRes.second.close()
-                partFile.delete()
-                existingBytes = 0L
-                activeCallAndRes = buildCall(token, 0L)
+                clearPartFiles()
+                activeCallAndRes = buildCall(token, 0L, null)
             }
         }
 
@@ -759,9 +773,16 @@ class ApiClient(
                     throw ApiHttpException(res.code, "Download failed with HTTP ${res.code}")
                 }
                 val isAppend = res.code == 206 && existingBytes > 0L
-                if (!isAppend && partFile.exists()) {
-                    partFile.delete()
-                    existingBytes = 0L
+                if (!isAppend && (partFile.exists() || etagFile.exists())) {
+                    clearPartFiles()
+                }
+                val responseEtag = res.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+                if (responseEtag != null) {
+                    try {
+                        etagFile.writeText(responseEtag)
+                    } catch (_: Throwable) {
+                        // Best-effort ETag sidecar persistence
+                    }
                 }
 
                 val body = res.body
@@ -800,6 +821,7 @@ class ApiClient(
                     partFile.copyTo(destFile, overwrite = true)
                     partFile.delete()
                 }
+                etagFile.delete()
                 written
             }
         } finally {

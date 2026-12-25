@@ -209,7 +209,8 @@ describe('Admin Integrations Tab Auto-Save', () => {
   describe('GoogleBooksSettingsSection', () => {
     it('omits the Save button, auto-saves API key on blur, and supports Clear', async () => {
       const putPayloads: unknown[] = [];
-      let serverState = { hasApiKey: false, configured: false, source: 'none' as const };
+      let serverState: { hasApiKey: boolean; configured: boolean; source: 'none' | 'db' | 'env' } =
+        { hasApiKey: false, configured: false, source: 'none' };
 
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);

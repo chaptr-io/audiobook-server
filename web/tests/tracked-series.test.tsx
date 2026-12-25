@@ -103,7 +103,7 @@ function renderHeader(detail: SeriesDetail, libraryId = 'lib-1'): string {
         onToggleShowUnmonitored={() => {}}
         activeFilter="all"
         onFilterChange={() => {}}
-        filterCounts={{ all: 0, owned: 0, missing: 0, upcoming: 0 }}
+        filterCounts={{ all: 0, missing: 0, upcoming: 0 }}
         audibleRegion="us"
         onAudibleRegionChange={() => {}}
         customSearchLinks={[]}

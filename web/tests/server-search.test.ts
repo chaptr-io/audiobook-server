@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { mapServerSearchToGlobalResults } from '../src/lib/useServerSearch';
 import type { BookSummary, ServerSearchResponse } from '../src/types/api';
 
@@ -26,20 +26,23 @@ function makeBook(id: string, title: string, libraryId = 'lib-1'): BookSummary {
     isbn: null,
     explicit: false,
     abridged: false,
+    hasCover: false,
     coverUrl: null,
     durationSec: 3600,
-    trackCount: 1,
+    sizeBytes: 1000,
     chapterCount: 1,
+    isSingleFile: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     missingAt: null,
     progress: null,
     isMatched: true,
     matchedSource: 'audible',
-    matchedMethod: 'auto',
+    matchedMethod: 'quick',
     matchedAt: null,
     isOrganized: null,
-    fileMetadataSync: null,
+    fileMetadataSynced: null,
+    fileMetadataDiffCount: null,
     loudness: null,
   };
 }

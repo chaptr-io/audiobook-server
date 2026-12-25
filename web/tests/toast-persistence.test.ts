@@ -265,8 +265,11 @@ describe('toast-persistence', () => {
   it('trims oversized scan changedBooks and compacts on QuotaExceededError', () => {
     const manyChanges: ScanChangedBook[] = Array.from({ length: 80 }, (_, idx) => ({
       bookId: `book-${idx}`,
+      libraryId: 'lib-1',
       title: `Book ${idx}`,
+      author: null,
       action: 'added',
+      reasons: ['new'],
     }));
     const state = extractPersistedToastState({
       batchJobs: [makeBatchJob({ jobId: 'job-big' })],

@@ -33,7 +33,7 @@ class BookAudioOverrideStoreTest {
         val store = BookAudioOverrideStore({ prefs }, { json })
 
         store.update("book-1") {
-            it.copy(playbackRate = 4.5f, volumeBoostDb = 20, eqPreset = "voice")
+            it.copy(playbackRate = 4.5f, volumeBoostDb = 20, eqPreset = "vocal_clarity")
         }
         assertEquals(4.5f, store.get("book-1").playbackRate)
 
@@ -42,13 +42,13 @@ class BookAudioOverrideStoreTest {
         every { defaults.defaultVolumeBoostDb } returns 0
         every { defaults.defaultAutoNormalizeEnabled } returns true
         every { defaults.defaultDrcEnabled } returns false
-        every { defaults.defaultEqPreset } returns "flat"
+        every { defaults.defaultEqPreset } returns "off"
         every { defaults.defaultEqBandsJson } returns "[0,0,0,0,0]"
 
         val resolved = store.resolve("book-1", defaults)
         assertEquals(3.0f, resolved.playbackRate, 0.0001f)
         assertEquals(12, resolved.volumeBoostDb)
-        assertEquals("voice", resolved.eqPreset)
+        assertEquals("vocal_clarity", resolved.eqPreset)
         assertEquals(true, resolved.autoNormalizeEnabled)
 
         // Clearing all fields removes the override entry

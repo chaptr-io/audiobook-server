@@ -118,7 +118,7 @@ describe('BookCard libraryLabel badge', () => {
     const finishedBook = makeBook({
       progress: {
         bookId: 'book-1',
-        trackIndex: 0,
+        trackId: 'track-1',
         positionSec: 162000,
         isFinished: true,
         finishedAt: '2026-02-01T00:00:00.000Z',

@@ -16,7 +16,7 @@ const STAGED_ITEM = {
 const CANDIDATE: AudibleBookMatch = {
   asin: 'B002V0QCYU',
   region: 'us',
-  source: 'audible:us',
+  source: 'audible',
   title: 'Mistborn: The Final Empire',
   subtitle: 'Book 1',
   authors: ['Brandon Sanderson'],
@@ -25,6 +25,7 @@ const CANDIDATE: AudibleBookMatch = {
   description: 'A heist story in a world of ash.',
   publisher: 'Macmillan Audio',
   publishedYear: 2008,
+  publishedDate: null,
   language: 'English',
   isbn: null,
   durationSec: 88200,
@@ -33,7 +34,7 @@ const CANDIDATE: AudibleBookMatch = {
   tags: ['Epic Fantasy'],
   abridged: false,
   explicit: false,
-} as AudibleBookMatch;
+};
 
 describe('InboxManualMatchModal', () => {
   let dom: DomTestEnvironment;
@@ -54,8 +55,13 @@ describe('InboxManualMatchModal', () => {
     let asin = '';
     let region: 'us' | 'uk' = 'us';
     let searchCount = 0;
-    let applied: AudibleBookMatch | null = null;
-    let previewedCover: { src: string; title: string; subtitle?: string | null } | null = null;
+    const captured: {
+      applied: AudibleBookMatch | null;
+      previewedCover: { src: string; title: string; subtitle?: string | null } | null;
+    } = {
+      applied: null,
+      previewedCover: null,
+    };
 
     const { getByLabelText, getByRole, getByText, rerender } = render(
       <InboxManualMatchModal
@@ -89,10 +95,10 @@ describe('InboxManualMatchModal', () => {
           searchCount += 1;
         }}
         onApplyMatch={(c) => {
-          applied = c;
+          captured.applied = c;
         }}
         onPreviewCover={(cover) => {
-          previewedCover = cover;
+          captured.previewedCover = cover;
         }}
         onClose={() => {}}
       />
@@ -128,9 +134,9 @@ describe('InboxManualMatchModal', () => {
         matchConfidences={{
           [CANDIDATE.asin]: {
             score: 96,
-            tier: 'high',
             breakdown: 'Title + author + duration match',
-            durationLabel: 'Exact',
+            durationLabel: 'exact match',
+            sequenceStatus: 'match',
           },
         }}
         onProviderChange={() => {}}
@@ -139,10 +145,10 @@ describe('InboxManualMatchModal', () => {
         onAsinChange={() => {}}
         onSearch={() => {}}
         onApplyMatch={(c) => {
-          applied = c;
+          captured.applied = c;
         }}
         onPreviewCover={(cover) => {
-          previewedCover = cover;
+          captured.previewedCover = cover;
         }}
         onClose={() => {}}
       />
@@ -153,16 +159,16 @@ describe('InboxManualMatchModal', () => {
     expect(getByText('Mistborn #1')).toBeTruthy();
 
     fireEvent.click(getByLabelText('View larger cover for Mistborn: The Final Empire'));
-    expect(previewedCover?.src).toBe(CANDIDATE.coverUrl);
+    expect(captured.previewedCover?.src ?? null).toBe(CANDIDATE.coverUrl);
 
     // Clicking Select stages the match without auto-committing
     fireEvent.click(getByRole('button', { name: 'Select' }));
-    expect(applied).toBeNull();
+    expect(captured.applied).toBeNull();
     expect(getByRole('button', { name: 'Selected' })).toBeTruthy();
 
     // Clicking Save commits the selected match
     fireEvent.click(getByRole('button', { name: 'Save' }));
-    expect(applied?.asin).toBe('B002V0QCYU');
+    expect(captured.applied?.asin).toBe('B002V0QCYU');
   });
 
   it('fills top metadata fields, scrolls to top on Select, and saves edited values on Save', () => {

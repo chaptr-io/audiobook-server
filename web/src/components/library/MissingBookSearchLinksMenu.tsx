@@ -1,13 +1,6 @@
+import { useInteractions, useListNavigation, useMergeRefs } from '@floating-ui/react';
 import { ExternalLink, Search, SlidersHorizontal } from 'lucide-react';
-import {
-  type KeyboardEvent as ReactKeyboardEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useOptionalPlayerPreferences } from '../../context/PlayerContext';
 import {
@@ -17,8 +10,7 @@ import {
   readStoredSearchLinksLayout,
 } from '../../lib/external-links';
 import type { MissingSeriesBookItem } from '../../lib/series-missing';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import type { AudibleRegion, SearchLinkLayoutItem } from '../../types/api';
 import { EXTERNAL_LINK_SITE_VISUALS } from './external-link-visuals';
 
@@ -45,10 +37,9 @@ export function MissingBookSearchLinksMenu({
 }: MissingBookSearchLinksMenuProps) {
   const playerState = useOptionalPlayerPreferences();
   const [menuOpen, setMenuOpen] = useState(false);
-  const focusFirstOnOpenRef = useRef(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<Array<HTMLElement | null>>([]);
   const menuId = useId();
 
   const effectiveLayout =
@@ -68,89 +59,71 @@ export function MissingBookSearchLinksMenu({
     [item, audibleRegion, seriesName, effectiveLayout]
   );
 
+  const menuOpenRef = useRef(menuOpen);
+  menuOpenRef.current = menuOpen;
+
   const setOpenState = useCallback(
     (next: boolean | ((prev: boolean) => boolean)) => {
-      setMenuOpen((prev) => {
-        const resolved = typeof next === 'function' ? next(prev) : next;
-        if (resolved !== prev) onOpenChange?.(resolved);
-        return resolved;
-      });
+      const prev = menuOpenRef.current;
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      menuOpenRef.current = resolved;
+      setMenuOpen(resolved);
+      if (!resolved) setActiveIndex(null);
+      if (resolved !== prev) onOpenChange?.(resolved);
     },
     [onOpenChange]
   );
 
-  const popoverStyle = usePopoverPosition({
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setOpenState(nextOpen);
+    },
+    [setOpenState]
+  );
+
+  const { refs, context, floatingStyles, dismissInteraction } = useFloatingPopover({
     open: menuOpen,
-    anchorRef: containerRef,
-    panelRef,
+    onOpenChange: handleOpenChange,
     align,
     side: 'bottom',
     offset: 6,
     recomputeKey: links.length,
     topLayer: true,
-  });
-
-  usePopoverDismiss({
-    open: menuOpen,
-    containerRef,
-    onClose: () => setOpenState(false),
     returnFocusRef: triggerRef,
   });
 
-  useEffect(() => {
-    if (!menuOpen || !focusFirstOnOpenRef.current) return;
-    focusFirstOnOpenRef.current = false;
-    const first = panelRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
-    first?.focus({ preventScroll: true });
-  }, [menuOpen]);
+  const listNavigation = useListNavigation(context, {
+    listRef: itemRefs,
+    activeIndex,
+    onNavigate: setActiveIndex,
+    loop: true,
+    focusItemOnOpen: 'auto',
+    focusItemOnHover: false,
+    scrollItemIntoView: false,
+    openOnArrowKeyDown: true,
+  });
 
-  const handleTriggerKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (menuOpen) {
-        const first = panelRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
-        first?.focus({ preventScroll: true });
-      } else {
-        focusFirstOnOpenRef.current = true;
-        setOpenState(true);
-      }
-    }
-  };
+  const { getReferenceProps, getFloatingProps, getItemProps } = useInteractions([
+    dismissInteraction,
+    listNavigation,
+  ]);
 
-  const handleMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-    const items = Array.from(
-      panelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []
-    );
-    if (items.length === 0) return;
-    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
-    let nextIndex = 0;
-    if (e.key === 'Home') {
-      nextIndex = 0;
-    } else if (e.key === 'End') {
-      nextIndex = items.length - 1;
-    } else if (e.key === 'ArrowDown') {
-      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
-    } else {
-      nextIndex =
-        currentIndex < 0 ? items.length - 1 : (currentIndex - 1 + items.length) % items.length;
-    }
-    e.preventDefault();
-    items[nextIndex]?.focus({ preventScroll: true });
-  };
+  const mergedTriggerRef = useMergeRefs([refs.setReference, triggerRef]);
+  const customizeItemIndex = links.length;
 
   return (
-    <div ref={containerRef} className={className}>
+    <div className={className}>
       <button
-        ref={triggerRef}
+        ref={mergedTriggerRef}
         type="button"
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         aria-controls={menuOpen ? menuId : undefined}
         aria-label={`Search links for ${ariaTargetLabel}`}
         title="Search links"
-        onClick={() => setOpenState((prev) => !prev)}
-        onKeyDown={handleTriggerKeyDown}
+        {...getReferenceProps({
+          onClick: () => setOpenState((prev) => !prev),
+        })}
         className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
           menuOpen
             ? 'border-amber-500/60 bg-stone-950/95 text-amber-300'
@@ -162,17 +135,17 @@ export function MissingBookSearchLinksMenu({
       {menuOpen && (
         <div
           id={menuId}
-          ref={panelRef}
+          ref={refs.setFloating}
           popover="manual"
           role="menu"
           aria-label={`Search links for ${ariaTargetLabel}`}
-          style={popoverStyle}
-          onKeyDown={handleMenuKeyDown}
-          className="animate-popover-in absolute z-40 m-0 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
+          style={floatingStyles}
+          {...getFloatingProps()}
+          className="animate-popover-in z-40 m-0 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
         >
           <div className="py-1">
             {links.length > 0 ? (
-              links.map((link) => {
+              links.map((link, idx) => {
                 const siteKey: ExternalLinkSiteId =
                   link.siteId ??
                   (link.id in EXTERNAL_LINK_SITE_VISUALS
@@ -187,12 +160,18 @@ export function MissingBookSearchLinksMenu({
                 return (
                   <a
                     key={link.id}
+                    ref={(el) => {
+                      itemRefs.current[idx] = el;
+                    }}
                     role="menuitem"
+                    tabIndex={activeIndex === idx ? 0 : -1}
                     href={link.href}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={linkAriaLabel}
-                    onClick={() => setOpenState(false)}
+                    {...getItemProps({
+                      onClick: () => setOpenState(false),
+                    })}
                     className="group/item flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
                   >
                     <span
@@ -217,9 +196,15 @@ export function MissingBookSearchLinksMenu({
           </div>
           <div className="border-t border-stone-800/90 bg-stone-950/40 p-1.5">
             <Link
+              ref={(el) => {
+                itemRefs.current[customizeItemIndex] = el;
+              }}
               role="menuitem"
+              tabIndex={activeIndex === customizeItemIndex ? 0 : -1}
               to="/settings?tab=search-links"
-              onClick={() => setOpenState(false)}
+              {...getItemProps({
+                onClick: () => setOpenState(false),
+              })}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800/90 hover:text-amber-200 focus:bg-stone-800/90 focus:text-amber-200 focus:outline-none"
             >
               <SlidersHorizontal

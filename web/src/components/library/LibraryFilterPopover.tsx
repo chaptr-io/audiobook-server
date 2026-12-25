@@ -41,10 +41,11 @@ import {
   LIBRARY_ORGANIZATION_LABELS,
   type LibraryOrganizationFilter,
 } from '../../lib/organization-status';
+import { useMergeRefs } from '@floating-ui/react';
 import { formatAudioCodecLabel } from '../../lib/series-metadata';
 import type { SortDirection } from '../../lib/sort';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import { useLockWindowScrollOnKeyboard } from '../../lib/useLockWindowScrollOnKeyboard';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import type { BrowseDisplayConfig } from '../ui/BrowseViewMenu';
 import { ClearableInput } from '../ui/ClearableInput';
 import type { SortDropdownOption } from '../ui/SortDropdown';
@@ -254,7 +255,6 @@ export function LibraryFilterPopover({
   const [query, setQuery] = useState('');
   const [filterQuery, setFilterQuery] = useState('');
   const hasViewControls = Boolean(display || sort);
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const filterSearchInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -678,15 +678,16 @@ export function LibraryFilterPopover({
 
   const activeCount = activeFilters.length;
   const singleActiveFilter = activeCount === 1 ? activeFilters[0]! : null;
-  const popoverStyle = usePopoverPosition({
+  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
     open,
-    anchorRef: containerRef,
-    panelRef,
+    onOpenChange: setOpen,
     align: 'right',
     side: 'bottom',
     offset: 6,
     recomputeKey: `${activeCategory ?? 'root'}:${activeCount}:${query.length}:${filterQuery.length}`,
+    dismiss: { escapeKey: false },
   });
+  const mergedPanelRef = useMergeRefs([refs.setFloating, panelRef]);
 
   const isFilterMenuOpen =
     open &&
@@ -704,17 +705,14 @@ export function LibraryFilterPopover({
   // behind the popover whenever a filter search input opens the virtual keyboard.
   useLockWindowScrollOnKeyboard(open && (isSearchableCategory || isFilterMenuOpen), panelRef);
 
-  // Close on outside pointer down or Escape
+  // Multi-level Escape drill-down: clear filter search -> step up category -> close popover
   useEffect(() => {
     if (!open) return;
 
-    const handlePointerDown = (e: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         if (isFilterMenuOpen && filterQuery.length > 0) {
           setFilterQuery('');
           return;
@@ -733,11 +731,9 @@ export function LibraryFilterPopover({
       }
     };
 
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
     return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [activeCategory, filterQuery, hasViewControls, isFilterMenuOpen, open]);
 
@@ -1101,7 +1097,7 @@ export function LibraryFilterPopover({
   };
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={refs.setReference} {...getReferenceProps()} className="relative shrink-0">
       {/* Audiobookshelf-style filter trigger: shows active filter + inline clear button */}
       <div
         className={`inline-flex h-9 items-center overflow-hidden rounded-xl border text-xs font-medium transition ${
@@ -1203,9 +1199,10 @@ export function LibraryFilterPopover({
 
       {open && (
         <div
-          ref={panelRef}
-          style={popoverStyle}
-          className="absolute z-40 flex w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl sm:w-80"
+          ref={mergedPanelRef}
+          style={floatingStyles}
+          {...getFloatingProps()}
+          className="z-40 flex w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl sm:w-80"
         >
           {activeCategory === null ? (
             hasViewControls ? (

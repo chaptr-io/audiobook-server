@@ -279,23 +279,27 @@ export function createBookmarkRoutes(deps: AppDependencies) {
     let resolvedPositionSec = 0;
     let resolvedTimeSec = 0;
 
-    if (body.trackId) {
-      const targetTrack = allBookTracks.find((t) => t.id === body.trackId);
-      if (!targetTrack) {
-        return c.json({ error: 'trackId does not belong to this book' }, 400);
-      }
+    const matchedTrack = body.trackId
+      ? (allBookTracks.find((t) => t.id === body.trackId) ?? null)
+      : null;
+
+    if (body.trackId && !matchedTrack && (body.timeSec === undefined || body.timeSec === null)) {
+      return c.json({ error: 'trackId does not belong to this book' }, 400);
+    }
+
+    if (matchedTrack) {
       // Scope duration accumulation strictly to sibling tracks of the same version
-      const versionTracks = allBookTracks.filter((t) => t.versionId === targetTrack.versionId);
-      const trackIdx = versionTracks.findIndex((t) => t.id === body.trackId);
+      const versionTracks = allBookTracks.filter((t) => t.versionId === matchedTrack.versionId);
+      const trackIdx = versionTracks.findIndex((t) => t.id === matchedTrack.id);
       const rawPos = Math.max(0, body.positionSec ?? 0);
       resolvedPositionSec = round2(
-        targetTrack.durationSec > 0 ? Math.min(rawPos, targetTrack.durationSec) : rawPos
+        matchedTrack.durationSec > 0 ? Math.min(rawPos, matchedTrack.durationSec) : rawPos
       );
       let priorDuration = 0;
       for (let i = 0; i < trackIdx; i++) {
         priorDuration += Math.max(0, versionTracks[i]!.durationSec);
       }
-      resolvedTrackId = targetTrack.id;
+      resolvedTrackId = matchedTrack.id;
       resolvedTimeSec = round2(priorDuration + resolvedPositionSec);
     } else if (body.timeSec !== undefined && body.timeSec !== null) {
       const userProgress = deps.db

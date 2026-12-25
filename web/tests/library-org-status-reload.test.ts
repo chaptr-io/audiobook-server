@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { preserveBookOrgStatus } from '../src/hooks/useLibraryWorkspaceData';
 import type { BookSummary } from '../src/types/api';
 
@@ -37,7 +37,7 @@ describe('preserveBookOrgStatus', () => {
     const result = preserveBookOrgStatus(prev, next);
 
     expect(result).toBe(next);
-    expect(result[0].isOrganized).toBe(true);
+    expect(result[0]?.isOrganized).toBe(true);
   });
 
   it('returns next untouched when prev has no known organization statuses', () => {

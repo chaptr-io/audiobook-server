@@ -16,8 +16,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import type { BookSummary } from '../../types/api';
 import { ToolbarMenuSection } from '../ui/ToolbarMenu';
 
@@ -86,9 +85,7 @@ export function BookManageMenu({
   disabled = false,
 }: BookManageMenuProps) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
 
   const isCancellableQuickMatch = Boolean(
@@ -99,27 +96,20 @@ export function BookManageMenu({
     onEmbedMetadata || onAnalyzeLoudness || onRefreshRating || onOrganize || hasClientAction
   );
 
-  const popoverStyle = usePopoverPosition({
+  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
     open,
-    anchorRef: containerRef,
-    panelRef,
+    onOpenChange: setOpen,
     align,
     side: 'bottom',
     offset: 6,
     recomputeKey: `${book.id}:${editing}:${matchingAudible}:${isQuickMatching}:${isEmbedding}:${isAnalyzingLoudness}`,
+    returnFocusRef: triggerRef,
   });
 
   // Close popover when switching to a different book
   useEffect(() => {
     setOpen(false);
   }, [book.id]);
-
-  usePopoverDismiss({
-    open,
-    containerRef,
-    onClose: () => setOpen(false),
-    returnFocusRef: triggerRef,
-  });
 
   const isHighlighted =
     open || editing || matchingAudible || isQuickMatching || isEmbedding || isAnalyzingLoudness;
@@ -155,7 +145,7 @@ export function BookManageMenu({
         </button>
       )}
 
-      <div ref={containerRef} className="relative shrink-0">
+      <div ref={refs.setReference} {...getReferenceProps()} className="relative shrink-0">
         <button
           ref={triggerRef}
           type="button"
@@ -214,11 +204,12 @@ export function BookManageMenu({
         {open && (
           <div
             id={menuId}
-            ref={panelRef}
+            ref={refs.setFloating}
             role="menu"
             aria-label={`Manage ${book.title}`}
-            style={popoverStyle}
-            className="absolute z-40 w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
+            style={floatingStyles}
+            {...getFloatingProps()}
+            className="z-40 w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
           >
             <ToolbarMenuSection label="Metadata & Matching" first />
             <button

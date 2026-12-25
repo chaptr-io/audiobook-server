@@ -107,7 +107,7 @@ class PlayerPreferencesStoreTest {
             headsetRewindTonePreset = "soft_ping",
             headsetRewindToneLoudness = 70,
             headsetRewindToneDuckPercent = 40,
-            eqPreset = "voice",
+            eqPreset = "vocal_clarity",
             eqBands = listOf(1.5f, -0.5f, 2.0f, 1.0f, 0.0f),
             defaultPlaybackRate = 1.35f,
             defaultVolumeBoostDb = 6,

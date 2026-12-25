@@ -1,4 +1,5 @@
 import { type MutableRefObject, useEffect, useRef } from 'react';
+import type { PlaybackActivityPauseReason } from '../../lib/api/activity';
 import type { TimelineChapter } from '../../lib/chapters';
 import { buildCoverUrl } from '../../lib/cover-url';
 import type { BookDetail, Chapter, PlaybackPositionHistoryReason, Track } from '../../types/api';
@@ -16,7 +17,7 @@ interface UseMediaSessionAndHotkeysParams {
   skip: (deltaSec: number) => void;
   togglePlay: () => Promise<void>;
   pendingPlayReasonRef: MutableRefObject<PlaybackPositionHistoryReason | null>;
-  pendingPauseReasonRef: MutableRefObject<PlaybackPositionHistoryReason | null>;
+  pendingPauseReasonRef: MutableRefObject<PlaybackActivityPauseReason | null>;
 }
 
 export function useMediaSessionAndHotkeys({

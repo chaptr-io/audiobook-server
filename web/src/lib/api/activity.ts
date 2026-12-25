@@ -1,4 +1,4 @@
-import { apiRequest } from './client';
+import { ApiError, apiRequest } from './client';
 
 export type ActivityCategory =
   | 'scan'
@@ -70,6 +70,15 @@ export type PlaybackActivityEventType =
   | 'sleep_timer_shake_reset'
   | 'sleep_timer_warning';
 
+export type PlaybackActivityPauseReason =
+  | 'pause'
+  | 'pause_noisy'
+  | 'pause_audio_focus'
+  | 'pause_media_button'
+  | 'pause_sleep_timer'
+  | 'pause_remote'
+  | 'pause_keyboard';
+
 export interface PlaybackEventPayload {
   event: PlaybackActivityEventType;
   bookId: string;
@@ -80,9 +89,15 @@ export interface PlaybackEventPayload {
   chapterTitle?: string | null;
   sleepTimerLabel?: string | null;
   remainingSecBeforeReset?: number | null;
-  pauseReason?: string | null;
+  pauseReason?: PlaybackActivityPauseReason | null;
   device?: 'web' | 'android';
   occurredAt?: string;
+}
+
+const PERMANENT_PLAYBACK_EVENT_STATUSES = new Set([400, 404, 410, 422]);
+
+function isPermanentPlaybackEventError(err: unknown): boolean {
+  return err instanceof ApiError && PERMANENT_PLAYBACK_EVENT_STATUSES.has(err.status);
 }
 
 const PENDING_PLAYBACK_EVENTS_KEY = 'ab_pending_playback_events';
@@ -141,7 +156,11 @@ export async function flushPendingPlaybackEvents(): Promise<void> {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(item),
         });
-      } catch {
+      } catch (err) {
+        if (isPermanentPlaybackEventError(err)) {
+          // Drop malformed or unrecoverable client-side events so they do not poison the queue
+          continue;
+        }
         remaining.push(...pending.slice(i));
         break;
       }
@@ -217,7 +236,8 @@ export const activityApi = {
       .then(() => {
         void flushPendingPlaybackEvents();
       })
-      .catch(() => {
+      .catch((err) => {
+        if (isPermanentPlaybackEventError(err)) return;
         enqueuePendingPlaybackEvent(stamped);
       });
   },

@@ -27,8 +27,11 @@ describe('Select', () => {
     dom = setupDomEnvironment();
   });
 
-  afterEach(() => {
-    cleanup();
+  afterEach(async () => {
+    await act(async () => {
+      cleanup();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     dom.cleanup();
   });
 

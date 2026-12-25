@@ -25,7 +25,7 @@ function makePlanItem(overrides: Partial<OrganizeBookPlanItem> = {}): OrganizeBo
     currentRelativePath: 'Ryk Brown/01 Escalation v2',
     targetRelativePath: 'Ryk Brown/Frontiers Saga/01 - Escalation (v2)',
     schemaTargetRelativePath: 'Ryk Brown/Frontiers Saga/01 - Escalation (v2)',
-    currentPathKind: 'directory',
+    currentPathKind: 'folder',
     folderChanged: true,
     trackRenameCount: 0,
     isMatched: true,

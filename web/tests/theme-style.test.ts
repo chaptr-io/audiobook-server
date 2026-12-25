@@ -481,9 +481,10 @@ describe('theme surface & elevation style helpers', () => {
       getThemeStyleSummaryParts({
         ...DEFAULT_THEME_STYLE,
         chromeStyle: 'glass',
-        classicHeaderTransparent: true,
-        classicPlayerTransparent: true,
-        classicBottomTransparent: true,
+        classicTopHeaderBackdrop: 'hidden',
+        classicStickyHeaderBackdrop: 'hidden',
+        classicPlayerBackdrop: 'solid',
+        classicBottomBackdrop: 'hidden',
         headerGlassOpacity: 40,
       })
     ).toEqual(['Custom glass']);

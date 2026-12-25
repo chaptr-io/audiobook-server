@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { act, cleanup, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { PlaybackSource } from '../src/context/player/types';
 import { useBookLifecycle } from '../src/context/player/useBookLifecycle';
 import { useNativeAndroidSync } from '../src/context/player/useNativeAndroidSync';
 import { booksApi } from '../src/lib/api/books';
 import { NATIVE_STATE_EVENT, type NativePlayerStateSnapshot } from '../src/lib/native-bridge';
 import type { TimeUpdateGate } from '../src/lib/player-time-gate';
-import type { BookDetail, PlaybackSource } from '../src/types/api';
+import type { BookDetail } from '../src/types/api';
 import { setupDomEnvironment } from './helpers/dom-setup';
 
 function makeBook(id: string, title: string, trackId = `track-${id}`): BookDetail {
@@ -326,6 +327,7 @@ function makeNativeSnapshot(
   return {
     bookId: 'book-lib',
     trackIndex: 0,
+    trackId: 'track-book-lib',
     currentTime: 12,
     duration: 19,
     isPlaying: false,
@@ -334,6 +336,8 @@ function makeNativeSnapshot(
     volumeBoostDb: 0,
     sleepTimerKind: 'off',
     sleepRemainingSec: null,
+    rewindSec: 15,
+    forwardSec: 30,
     progress: null,
     ...overrides,
   };

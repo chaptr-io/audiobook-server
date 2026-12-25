@@ -173,7 +173,7 @@ describe('createRoutePreloader', () => {
     expect(counts.inbox).toBe(0);
 
     cancel();
-    expect(cancelledId).toBe(42);
+    expect(cancelledId as number | null).toBe(42);
   });
 
   it('falls back to setTimeout when requestIdleCallback is unavailable', () => {
@@ -199,7 +199,7 @@ describe('createRoutePreloader', () => {
     expect(capturedDelay).toBe(200);
     expect(counts.library).toBe(0);
     cancel();
-    expect(clearedId).toBe(7);
+    expect(clearedId as number | null).toBe(7);
 
     // Invoking cb directly confirms it triggers primary preloads
     capturedCb!();
@@ -209,7 +209,6 @@ describe('createRoutePreloader', () => {
   it('swallows loader rejections during speculative preload', async () => {
     const targets: RoutePreloadTargets = {
       library: () => Promise.reject(new Error('offline')),
-      series: async () => {},
       authors: async () => {},
       browseViews: async () => {},
       bookDetail: async () => {},

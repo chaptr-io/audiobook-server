@@ -1,8 +1,8 @@
+import { useInteractions, useListNavigation, useMergeRefs } from '@floating-ui/react';
 import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useRef, useState } from 'react';
 import type { SortDirection } from '../../lib/sort';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 
 export interface SortDropdownOption<T extends string> {
   value: T;
@@ -35,22 +35,50 @@ export function SortDropdown<T extends string>({
   buttonClassName = 'min-w-[175px]',
 }: SortDropdownProps<T>) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const popoverStyle = usePopoverPosition({
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const selectedIndex = options.findIndex((opt) => opt.value === value);
+  const activeOption = selectedIndex >= 0 ? options[selectedIndex] : options[0];
+
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setOpen(nextOpen);
+      setActiveIndex(nextOpen ? (selectedIndex >= 0 ? selectedIndex : 0) : null);
+    },
+    [selectedIndex]
+  );
+
+  const { refs, context, floatingStyles, dismissInteraction } = useFloatingPopover({
     open,
-    anchorRef: containerRef,
-    panelRef,
+    onOpenChange: handleOpenChange,
     align: 'right',
     side: 'bottom',
     offset: 6,
     topLayer: true,
+    returnFocusRef: triggerRef,
   });
 
-  const activeOption = options.find((opt) => opt.value === value) ?? options[0];
+  const listNavigation = useListNavigation(context, {
+    listRef: optionRefs,
+    activeIndex,
+    selectedIndex: selectedIndex >= 0 ? selectedIndex : null,
+    onNavigate: setActiveIndex,
+    loop: true,
+    virtual: true,
+    focusItemOnOpen: false,
+    focusItemOnHover: false,
+    scrollItemIntoView: false,
+    openOnArrowKeyDown: true,
+  });
 
-  const closeMenu = useCallback(() => setOpen(false), []);
-  usePopoverDismiss({ open, containerRef, onClose: closeMenu });
+  const { getReferenceProps, getFloatingProps } = useInteractions([
+    dismissInteraction,
+    listNavigation,
+  ]);
+
+  const mergedTriggerRef = useMergeRefs([refs.setReference, triggerRef]);
 
   const handleSelect = (option: SortDropdownOption<T>) => {
     if (option.value === value) {
@@ -59,16 +87,33 @@ export function SortDropdown<T extends string>({
       onChange(option.value, option.defaultDirection);
     }
     setOpen(false);
+    setActiveIndex(null);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (!open) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const target = activeIndex !== null ? options[activeIndex] : undefined;
+      if (target) handleSelect(target);
+    } else if (e.key === 'Tab') {
+      setOpen(false);
+      setActiveIndex(null);
+    }
   };
 
   return (
-    <div ref={containerRef} className={`relative ${className}`.trim()}>
+    <div className={`relative ${className}`.trim()}>
       <button
+        ref={mergedTriggerRef}
         type="button"
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        {...getReferenceProps({
+          onClick: () => handleOpenChange(!open),
+          onKeyDown: handleKeyDown,
+        })}
         className={`inline-flex h-9 items-center justify-between gap-1 rounded-xl border px-2.5 text-xs font-medium transition sm:gap-2 sm:px-3 ${buttonClassName} ${
           open
             ? 'border-amber-500/60 bg-stone-900 text-stone-100 ring-2 ring-amber-500/15'
@@ -92,21 +137,27 @@ export function SortDropdown<T extends string>({
 
       {open && (
         <div
-          ref={panelRef}
+          ref={refs.setFloating}
           popover="manual"
           role="listbox"
           aria-label={ariaLabel}
-          style={popoverStyle}
-          className="animate-popover-in absolute z-40 m-0 w-52 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-xl"
+          style={floatingStyles}
+          {...getFloatingProps({ onKeyDown: handleKeyDown })}
+          className="animate-popover-in z-40 m-0 w-52 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-xl"
         >
-          {options.map((opt) => {
+          {options.map((opt, idx) => {
             const isSelected = opt.value === value;
+            const isHighlighted = idx === activeIndex;
             return (
               <button
                 key={opt.value}
+                ref={(el) => {
+                  optionRefs.current[idx] = el;
+                }}
                 type="button"
                 role="option"
                 aria-selected={isSelected}
+                onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => handleSelect(opt)}
                 title={
                   isSelected
@@ -116,7 +167,9 @@ export function SortDropdown<T extends string>({
                 className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
                   isSelected
                     ? 'bg-amber-500/12 font-medium text-amber-300'
-                    : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                    : isHighlighted
+                      ? 'bg-stone-800 text-stone-100'
+                      : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
                 }`}
               >
                 <span className="truncate">{opt.label}</span>

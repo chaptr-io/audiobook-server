@@ -1,7 +1,16 @@
 import { Database } from 'bun:sqlite';
-import { afterEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
+import { activityLog } from '../src/db/schema';
 import { streamBodyToFile } from '../src/routes/backups';
 import {
   applyPendingRestoreIfPresent,
@@ -16,6 +25,8 @@ import {
   stageRestoreFromArchive,
   validateBackupArchiveEntries,
 } from '../src/services/backup';
+import { PENDING_RESTORE_DIR_NAME } from '../src/services/backup/types';
+import type { BatchJobState, EmbedJobState } from '../src/services/events';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
 async function registerAndLogin(
@@ -764,6 +775,386 @@ describe('Admin Backups & Restore API', () => {
 
     await expect(validateBackupArchiveEntries(archivePath)).rejects.toThrow(
       /Unexpected file in backup archive/i
+    );
+  });
+
+  test('validateAndPrepareStagedDatabase rejects corrupt, incomplete, incompatible, foreign, and FK-violating databases', async () => {
+    const ctx = makeCtx();
+    await registerAndLogin(ctx.app, 'admin', 'password123');
+    const packSqliteArchive = async (
+      name: string,
+      buildDb: (dbPath: string) => void
+    ): Promise<string> => {
+      const stageDir = join(ctx.config.backupsDir, `.stage-${name}`);
+      rmSync(stageDir, { recursive: true, force: true });
+      mkdirSync(stageDir, { recursive: true });
+      const dbPath = join(stageDir, 'audiobooks.sqlite');
+      buildDb(dbPath);
+      const archivePath = join(ctx.config.backupsDir, `${name}.tar.gz`);
+      const proc = Bun.spawn(['tar', '-czf', archivePath, '-C', stageDir, 'audiobooks.sqlite']);
+      expect(await proc.exited).toBe(0);
+      rmSync(stageDir, { recursive: true, force: true });
+      return archivePath;
+    };
+
+    const cloneLiveDb = (destPath: string) => {
+      const escaped = destPath.replace(/'/g, "''");
+      ctx.deps.sqlite.exec(`VACUUM INTO '${escaped}';`);
+    };
+
+    // 1. Corrupt (non-SQLite) database file
+    const corruptArchive = await packSqliteArchive('corrupt-db', (dbPath) => {
+      writeFileSync(dbPath, Buffer.from('not-a-valid-sqlite-database-file-at-all'));
+    });
+    await expect(
+      stageRestoreFromArchive(ctx.deps, corruptArchive, { deferRestart: true })
+    ).rejects.toThrow(/not a database|integrity|corrupt|SQLite/i);
+
+    // 2. Missing required schema tables
+    const missingTablesArchive = await packSqliteArchive('missing-tables', (dbPath) => {
+      const db = new Database(dbPath);
+      try {
+        db.exec('CREATE TABLE users (id TEXT PRIMARY KEY);');
+      } finally {
+        db.close();
+      }
+    });
+    await expect(
+      stageRestoreFromArchive(ctx.deps, missingTablesArchive, { deferRestart: true })
+    ).rejects.toThrow(/missing required table "libraries"/i);
+
+    // 3. Missing __drizzle_migrations table
+    const missingMigrationsArchive = await packSqliteArchive('missing-migrations', (dbPath) => {
+      const db = new Database(dbPath);
+      try {
+        db.exec(
+          'CREATE TABLE users (id TEXT); CREATE TABLE libraries (id TEXT); CREATE TABLE books (id TEXT); CREATE TABLE tracks (id TEXT);'
+        );
+      } finally {
+        db.close();
+      }
+    });
+    await expect(
+      stageRestoreFromArchive(ctx.deps, missingMigrationsArchive, { deferRestart: true })
+    ).rejects.toThrow(/missing __drizzle_migrations table/i);
+
+    // 4. Empty __drizzle_migrations table
+    const emptyMigrationsArchive = await packSqliteArchive('empty-migrations', (dbPath) => {
+      const db = new Database(dbPath);
+      try {
+        db.exec(
+          'CREATE TABLE users (id TEXT); CREATE TABLE libraries (id TEXT); CREATE TABLE books (id TEXT); CREATE TABLE tracks (id TEXT);'
+        );
+        db.exec(
+          'CREATE TABLE "__drizzle_migrations" (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, created_at NUMERIC);'
+        );
+      } finally {
+        db.close();
+      }
+    });
+    await expect(
+      stageRestoreFromArchive(ctx.deps, emptyMigrationsArchive, { deferRestart: true })
+    ).rejects.toThrow(/empty __drizzle_migrations history/i);
+
+    // 5. Newer-server migration downgrade block (created_at > maxJournalWhen with unknown hash)
+    const newerServerArchive = await packSqliteArchive('newer-server', (dbPath) => {
+      cloneLiveDb(dbPath);
+      const db = new Database(dbPath);
+      try {
+        db.exec(
+          `INSERT INTO "__drizzle_migrations" (hash, created_at) VALUES ('unknown-future-migration-hash', 9999999999999);`
+        );
+      } finally {
+        db.close();
+      }
+    });
+    await expect(
+      stageRestoreFromArchive(ctx.deps, newerServerArchive, { deferRestart: true })
+    ).rejects.toThrow(/newer server version with unsupported migrations/i);
+
+    // 6. Foreign-app DB rejection (unknown hash with created_at <= maxJournalWhen, no known hashes)
+    const foreignAppArchive = await packSqliteArchive('foreign-app', (dbPath) => {
+      const db = new Database(dbPath);
+      try {
+        db.exec(
+          'CREATE TABLE users (id TEXT); CREATE TABLE libraries (id TEXT); CREATE TABLE books (id TEXT); CREATE TABLE tracks (id TEXT);'
+        );
+        db.exec(
+          'CREATE TABLE "__drizzle_migrations" (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, created_at NUMERIC);'
+        );
+        db.exec(
+          `INSERT INTO "__drizzle_migrations" (hash, created_at) VALUES ('completely-foreign-app-hash', 1);`
+        );
+      } finally {
+        db.close();
+      }
+    });
+    await expect(
+      stageRestoreFromArchive(ctx.deps, foreignAppArchive, { deferRestart: true })
+    ).rejects.toThrow(/migration history does not match this application/i);
+
+    // 7. Pre-existing FK violation rejection
+    const fkViolationArchive = await packSqliteArchive('fk-violation', (dbPath) => {
+      cloneLiveDb(dbPath);
+      const db = new Database(dbPath);
+      try {
+        db.exec('PRAGMA foreign_keys = OFF;');
+        db.exec(`
+          INSERT INTO tracks (
+            id, book_id, relative_path, filename, track_index, duration_sec,
+            size_bytes, mtime_ms, fingerprint, mime_type, created_at, updated_at
+          ) VALUES (
+            'orphan-track', 'nonexistent-book-id', 'Author/Book/01.mp3', '01.mp3',
+            0, 60, 1024, 1, 'fp-orphan-track', 'audio/mpeg', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+          );
+        `);
+      } finally {
+        db.close();
+      }
+    });
+    await expect(
+      stageRestoreFromArchive(ctx.deps, fkViolationArchive, { deferRestart: true })
+    ).rejects.toThrow(/foreign key integrity check/i);
+
+    // Failed validations must never create .pending-restore or safety backups, and must log failures
+    expect(existsSync(join(ctx.config.backupsDir, PENDING_RESTORE_DIR_NAME))).toBe(false);
+    const remainingFiles = readdirSync(ctx.config.backupsDir);
+    expect(remainingFiles.some((f) => f.includes('-pre-restore'))).toBe(false);
+    expect(remainingFiles.some((f) => f.startsWith('.restore-stage'))).toBe(false);
+
+    const failedRestoreLogs = ctx.deps.db
+      .select()
+      .from(activityLog)
+      .all()
+      .filter((row) => row.action === 'backup.restore' && row.status === 'failed');
+    expect(failedRestoreLogs.length).toBe(7);
+  });
+
+  test('applyPendingRestoreIfPresent quarantines failed restores, cleans up .restore-tmp files, and leaves live DB untouched', async () => {
+    const ctx = makeCtx();
+    await registerAndLogin(ctx.app, 'live_admin', 'password123');
+    writeFileSync(join(ctx.config.coversDir, 'live-cover.jpg'), Buffer.from('live-cover-bytes'));
+
+    // Build a .pending-restore where DB and top-level cover stage cleanly into *.restore-tmp,
+    // then covers/authors (a regular file instead of directory) collides with mkdirSync(stagedAuthorsDir),
+    // throwing EEXIST reliably (even as root) so both *.restore-tmp cleanup and quarantine run.
+    const pendingDir = join(ctx.config.backupsDir, PENDING_RESTORE_DIR_NAME);
+    const pendingCoversDir = join(pendingDir, 'covers');
+    mkdirSync(pendingCoversDir, { recursive: true });
+    writeFileSync(join(pendingDir, 'audiobooks.sqlite'), Buffer.from('staged-db-placeholder'));
+    writeFileSync(join(pendingCoversDir, 'staged-cover.jpg'), Buffer.from('staged-cover-bytes'));
+    writeFileSync(join(pendingCoversDir, 'authors'), Buffer.from('regular-file-not-directory'));
+
+    const applied = applyPendingRestoreIfPresent(ctx.config);
+    expect(applied).toBe(false);
+
+    // .pending-restore must be quarantined to .pending-restore-failed-*
+    expect(existsSync(pendingDir)).toBe(false);
+    const entries = readdirSync(ctx.config.backupsDir);
+    const quarantined = entries.find((e) => e.startsWith(`${PENDING_RESTORE_DIR_NAME}-failed-`));
+    expect(quarantined).toBeDefined();
+    expect(existsSync(join(ctx.config.backupsDir, quarantined!, 'audiobooks.sqlite'))).toBe(true);
+
+    // Partial staging files must be cleaned up
+    expect(existsSync(`${ctx.config.databasePath}.restore-tmp`)).toBe(false);
+    expect(existsSync(`${ctx.config.coversDir}.restore-tmp`)).toBe(false);
+
+    // Live DB and live covers remain completely intact
+    const liveUsers = ctx.deps.sqlite.query('SELECT username FROM users').all() as Array<{
+      username: string;
+    }>;
+    expect(liveUsers.map((u) => u.username)).toEqual(['live_admin']);
+    expect(readFileSync(join(ctx.config.coversDir, 'live-cover.jpg'), 'utf8')).toBe(
+      'live-cover-bytes'
+    );
+  });
+
+  test('returns 409 conflict when restoring while a library scan, batch job, or embed job is active', async () => {
+    const ctx = makeCtx();
+    const admin = await registerAndLogin(ctx.app, 'admin', 'password123');
+    const { backup } = await createBackup(ctx.deps, { trigger: 'manual', includeCovers: false });
+    const archiveBytes = readFileSync(join(ctx.config.backupsDir, backup.filename));
+    const authHeaders = { Authorization: `Bearer ${admin.accessToken}` };
+
+    // 1. Active library scan blocks POST /api/admin/backups/:filename/restore with 409
+    const scanSpy = spyOn(ctx.deps.scanner, 'isRunning').mockReturnValue(true);
+    try {
+      const res = await ctx.app.request(
+        `/api/admin/backups/${encodeURIComponent(backup.filename)}/restore`,
+        {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clearSessions: true }),
+        }
+      );
+      expect(res.status).toBe(409);
+      const body = (await res.json()) as { error: string };
+      expect(body.error).toMatch(/scan/i);
+    } finally {
+      scanSpy.mockRestore();
+    }
+
+    // 2. Active mutating batch job blocks POST /api/admin/backups/restore-upload with 409
+    const fakeOrganizeJob: BatchJobState = {
+      jobId: 'active-organize-job-1',
+      kind: 'organize',
+      status: 'running',
+      totalBooks: 5,
+      completedBooks: 1,
+      succeededCount: 1,
+      skippedCount: 0,
+      failedCount: 0,
+      currentBookId: 'b1',
+      currentBookTitle: 'Book 1',
+      percent: 20,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      results: [],
+      error: null,
+    };
+    const batchSpy = spyOn(ctx.deps.batchJobs, 'getActiveJobs').mockReturnValue([fakeOrganizeJob]);
+    try {
+      const res = await ctx.app.request('/api/admin/backups/restore-upload', {
+        method: 'POST',
+        headers: {
+          ...authHeaders,
+          'Content-Type': 'application/gzip',
+          'X-Backup-Filename': backup.filename,
+        },
+        body: archiveBytes,
+      });
+      expect(res.status).toBe(409);
+      const body = (await res.json()) as { error: string };
+      expect(body.error).toMatch(/mutating library job/i);
+    } finally {
+      batchSpy.mockRestore();
+    }
+
+    // 3. Active embed job blocks POST /api/admin/backups/restore-upload/start with 409
+    const fakeEmbedJob: EmbedJobState = {
+      jobId: 'active-embed-job-1',
+      bookId: 'b1',
+      bookTitle: 'Book 1',
+      batchJobId: null,
+      status: 'running',
+      stage: 'remuxing',
+      currentTrack: 1,
+      totalTracks: 1,
+      trackFilename: '01.m4b',
+      percent: 50,
+      transferBytesPerSec: null,
+      transferredBytes: null,
+      totalBytes: null,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      error: null,
+    };
+    const embedSpy = spyOn(ctx.deps.embedder, 'getActiveJobs').mockReturnValue([fakeEmbedJob]);
+    try {
+      const res = await ctx.app.request('/api/admin/backups/restore-upload/start', {
+        method: 'POST',
+        headers: {
+          ...authHeaders,
+          'Content-Type': 'application/gzip',
+          'X-Backup-Filename': backup.filename,
+        },
+        body: archiveBytes,
+      });
+      expect(res.status).toBe(409);
+      const body = (await res.json()) as { error: string };
+      expect(body.error).toMatch(/embed job/i);
+    } finally {
+      embedSpy.mockRestore();
+    }
+  });
+
+  test('supports raw streaming application/gzip restore upload with X-Backup-Filename and X-Clear-Sessions', async () => {
+    // Source server with 1 user + active session + cover
+    const srcCtx = makeCtx();
+    await registerAndLogin(srcCtx.app, 'stream_dev_admin', 'password123');
+    writeFileSync(join(srcCtx.config.coversDir, 'stream-cover.jpg'), Buffer.from('stream-cover'));
+    const { backup: srcBackup } = await createBackup(srcCtx.deps, {
+      trigger: 'manual',
+      includeCovers: true,
+    });
+    const archiveBytes = readFileSync(join(srcCtx.config.backupsDir, srcBackup.filename));
+
+    // Target server
+    const dstCtx = makeCtx();
+    let restartRequested = false;
+    dstCtx.deps.onRequestRestart = () => {
+      restartRequested = true;
+    };
+    const dstAdmin = await registerAndLogin(dstCtx.app, 'stream_prod_admin', 'password123');
+
+    // Invalid filename extension on raw streaming upload -> 400
+    const badExtRes = await dstCtx.app.request('/api/admin/backups/restore-upload', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${dstAdmin.accessToken}`,
+        'Content-Type': 'application/gzip',
+        'X-Backup-Filename': 'not-a-backup.zip',
+      },
+      body: archiveBytes,
+    });
+    expect(badExtRes.status).toBe(400);
+
+    // Empty body on raw streaming upload -> 400
+    const emptyBodyRes = await dstCtx.app.request('/api/admin/backups/restore-upload', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${dstAdmin.accessToken}`,
+        'Content-Type': 'application/gzip',
+        'X-Backup-Filename': 'empty.tar.gz',
+      },
+      body: new Uint8Array(0),
+    });
+    expect(emptyBodyRes.status).toBe(400);
+
+    // Happy-path raw streaming application/gzip upload with X-Clear-Sessions: false
+    const restoreRes = await dstCtx.app.request('/api/admin/backups/restore-upload', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${dstAdmin.accessToken}`,
+        'Content-Type': 'application/gzip',
+        'X-Backup-Filename': encodeURIComponent('my dev backup.tar.gz'),
+        'X-Clear-Sessions': 'false',
+      },
+      body: archiveBytes,
+    });
+    expect(restoreRes.status).toBe(200);
+    const restoreBody = (await restoreRes.json()) as {
+      safetyBackupFilename: string;
+      clearSessions: boolean;
+      coverCount: number;
+      restarting: boolean;
+    };
+    expect(restoreBody.clearSessions).toBe(false);
+    expect(restoreBody.coverCount).toBe(1);
+    expect(restoreBody.restarting).toBe(true);
+    expect(restartRequested).toBe(true);
+    expect(existsSync(join(dstCtx.config.backupsDir, restoreBody.safetyBackupFilename))).toBe(true);
+
+    // Apply pending restore and verify DB has stream_dev_admin AND preserved session (clearSessions=false)
+    dstCtx.deps.sqlite.close();
+    expect(applyPendingRestoreIfPresent(dstCtx.config)).toBe(true);
+
+    const restoredDb = new Database(dstCtx.config.databasePath);
+    try {
+      const usernames = (
+        restoredDb.query('SELECT username FROM users').all() as Array<{ username: string }>
+      ).map((r) => r.username);
+      expect(usernames).toEqual(['stream_dev_admin']);
+
+      const sessionCount = (
+        restoredDb.query('SELECT COUNT(*) AS cnt FROM sessions').get() as { cnt: number }
+      ).cnt;
+      expect(sessionCount).toBe(1);
+    } finally {
+      restoredDb.close();
+    }
+    expect(readFileSync(join(dstCtx.config.coversDir, 'stream-cover.jpg'), 'utf8')).toBe(
+      'stream-cover'
     );
   });
 });

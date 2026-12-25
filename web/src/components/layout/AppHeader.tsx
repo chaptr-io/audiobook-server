@@ -1,4 +1,4 @@
-import { ArrowLeft, Headphones, Palette, Search, X } from 'lucide-react';
+import { ArrowLeft, Headphones, Search, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useHeaderBackState } from '../../context/HeaderBackContext';
@@ -57,6 +57,7 @@ export interface AppHeaderProps {
   onOpenAdmin: () => void;
   onOpenChangelog: () => void;
   onOpenSettings: () => void;
+  onOpenThemes: () => void;
   onOpenNotes: () => void;
   onChangeServer?: () => void;
   onLogout: () => void;
@@ -104,6 +105,7 @@ export function AppHeader({
   onOpenAdmin,
   onOpenChangelog,
   onOpenSettings,
+  onOpenThemes,
   onOpenNotes,
   onChangeServer,
   onLogout,
@@ -276,18 +278,6 @@ export function AppHeader({
               )}
             </Link>
           )}
-          <Link
-            to="/themes"
-            title="Themes"
-            aria-label="Open Themes"
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
-              pathname === '/themes'
-                ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                : 'border-stone-800 bg-stone-900/90 text-stone-300 hover:border-amber-500/40 hover:text-amber-300 sm:text-stone-400'
-            }`}
-          >
-            <Palette className="h-4 w-4 shrink-0" />
-          </Link>
           {tasksSlot}
 
           {user && (
@@ -301,6 +291,7 @@ export function AppHeader({
                 pathname.startsWith('/settings/libraries')
               }
               isSettingsActive={pathname === '/settings'}
+              isThemesActive={pathname === '/themes'}
               isNotesActive={pathname === '/notes'}
               isChangelogActive={pathname === '/changelog'}
               isScanning={quickScanning || scanningLibraryIds.size > 0}
@@ -312,6 +303,7 @@ export function AppHeader({
               onOpenScan={onQuickScan}
               onOpenChangelog={onOpenChangelog}
               onOpenSettings={onOpenSettings}
+              onOpenThemes={onOpenThemes}
               onOpenNotes={onOpenNotes}
               onChangeServer={onChangeServer}
               onLogout={onLogout}

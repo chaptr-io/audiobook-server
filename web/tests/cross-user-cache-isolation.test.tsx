@@ -66,7 +66,7 @@ describe('clearCrossUserOfflineCaches (Finding S12)', () => {
     const unmonitoredSpy = spyOn(browseApi, 'getUnmonitoredMissingBooks').mockImplementation(
       async () => {
         callCount += 1;
-        return { keys: callCount === 1 ? ['user-a-key'] : ['user-b-key'] };
+        return { items: [], keys: callCount === 1 ? ['user-a-key'] : ['user-b-key'] };
       }
     );
     spies.push(unmonitoredSpy);

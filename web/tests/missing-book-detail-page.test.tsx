@@ -102,7 +102,30 @@ describe('MissingBookDetailPage', () => {
                       <MissingBookDetailPage
                         mode="audible"
                         activeLibraryId="lib-1"
-                        libraries={[{ id: 'lib-1', name: 'scifi', folders: [], bookCount: 1 }]}
+                        libraries={[
+                          {
+                            id: 'lib-1',
+                            name: 'scifi',
+                            icon: 'library',
+                            usePathFallback: false,
+                            organization: {
+                              seriesFolderTemplate: '{Author}/{Series}/{Sequence} - {Title}',
+                              standaloneFolderTemplate: '{Author}/{Title}',
+                              renameAudioFiles: false,
+                              singleFileTemplate: '{Title}',
+                              multiFileTemplate: '{TrackNumber} - {Title}',
+                              bookNumberPadding: 'auto',
+                              groupMultiAuthorSeries: false,
+                              cleanEmptyFolders: false,
+                            },
+                            displayOrder: 0,
+                            bookCount: 1,
+                            isScanning: false,
+                            folders: [],
+                            createdAt: '2026-01-01T00:00:00.000Z',
+                            updatedAt: '2026-01-01T00:00:00.000Z',
+                          },
+                        ]}
                       />
                     }
                   />

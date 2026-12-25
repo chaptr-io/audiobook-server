@@ -108,10 +108,10 @@ describe('PageAmbientProvider data-page-scrolled', () => {
       const id = nextRafId++;
       rafQueue.set(id, cb);
       return id;
-    }) as typeof window.requestAnimationFrame;
+    }) as unknown as typeof dom.window.requestAnimationFrame;
     dom.window.cancelAnimationFrame = ((id: number) => {
       rafQueue.delete(id);
-    }) as typeof window.cancelAnimationFrame;
+    }) as unknown as typeof dom.window.cancelAnimationFrame;
 
     const flushRaf = () => {
       const entries = Array.from(rafQueue.entries());
@@ -210,12 +210,9 @@ describe('Sidebar desktop ambient continuity', () => {
                 books: 10,
                 series: 2,
                 authors: 3,
-                narrators: 4,
-                collections: 1,
                 downloads: 0,
                 inbox: 0,
                 issues: 0,
-                recycleBin: 0,
               }}
               onToggleCollapse={() => {}}
             />
@@ -243,12 +240,9 @@ describe('Sidebar desktop ambient continuity', () => {
                 books: 10,
                 series: 2,
                 authors: 3,
-                narrators: 4,
-                collections: 1,
                 downloads: 0,
                 inbox: 0,
                 issues: 0,
-                recycleBin: 0,
               }}
               onToggleCollapse={() => {}}
             />

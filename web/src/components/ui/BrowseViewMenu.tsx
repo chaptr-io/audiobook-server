@@ -1,8 +1,7 @@
 import { ArrowDown, ArrowUp, Check, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
-import { useCallback, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { SortDirection } from '../../lib/sort';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import type { SortDropdownOption } from './SortDropdown';
 import { ToolbarDisplaySection } from './ToolbarDisplaySection';
 
@@ -59,27 +58,17 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
   menuAriaLabel,
 }: BrowseViewMenuProps<TSort, TFilter>) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
 
-  const closeMenu = useCallback(() => setOpen(false), []);
-  usePopoverDismiss({
+  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
     open,
-    containerRef,
-    onClose: closeMenu,
-    returnFocusRef: triggerRef,
-  });
-
-  const popoverStyle = usePopoverPosition({
-    open,
-    anchorRef: containerRef,
-    panelRef,
+    onOpenChange: setOpen,
     align: 'right',
     side: 'bottom',
     offset: 8,
     topLayer: true,
+    returnFocusRef: triggerRef,
   });
 
   const activeFilterOption =
@@ -102,7 +91,7 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
   };
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={refs.setReference} {...getReferenceProps()} className="relative shrink-0">
       <div
         className={`inline-flex h-9 items-center overflow-hidden rounded-xl border text-xs font-medium transition ${
           open
@@ -167,12 +156,13 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
       {open && (
         <div
           id={menuId}
-          ref={panelRef}
+          ref={refs.setFloating}
           popover="manual"
           role="dialog"
           aria-label={menuAriaLabel ?? ariaLabel}
-          style={popoverStyle}
-          className="animate-popover-in absolute z-40 m-0 w-64 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
+          style={floatingStyles}
+          {...getFloatingProps()}
+          className="animate-popover-in z-40 m-0 w-64 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
         >
           <ToolbarDisplaySection
             viewMode={display.viewMode}

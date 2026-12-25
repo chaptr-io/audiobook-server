@@ -9,7 +9,13 @@ import { PlayerProvider } from '../src/context/PlayerContext';
 import { api } from '../src/lib/api';
 import { buildReleaseWindowEntries, saveReleaseViewSettings } from '../src/lib/release-window';
 import { mergeSeriesBooksWithMissing } from '../src/lib/series-missing';
-import type { BookDetail, BookSummary, SeriesDetail } from '../src/types/api';
+import type {
+  BookDetail,
+  BookSummary,
+  MetadataSnapshot,
+  MetadataSourcesResponse,
+  SeriesDetail,
+} from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 let activeDom: DomTestEnvironment | null = null;
@@ -187,7 +193,7 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
           audibleUrl: 'https://www.audible.co.jp/pd/B0JP1',
         },
       ],
-      { name: 'UK Series', authors: [{ id: 'a1', name: 'Author' }] },
+      { name: 'UK Series', authors: [{ name: 'Author' }] },
       'us',
       []
     );
@@ -240,10 +246,11 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
             publishedRange: null,
             totalSizeBytes: 0,
             audioCodecSummary: {
-              dominant: null,
-              buckets: [],
-              isMixed: false,
-              unknownCount: 0,
+              hasCodecData: false,
+              allOpus: false,
+              uniformCodec: null,
+              groups: [],
+              nonOpusBooks: [],
             },
           }}
           downloadSummary={null}
@@ -299,7 +306,7 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
 
   it('RecentUpcomingReleasesView targets only monitorable series missing items when unmonitoring grouped cards', () => {
     activeDom = setupDomEnvironment();
-    saveReleaseViewSettings({ groupBySeries: true, activeTab: 'recent' });
+    saveReleaseViewSettings({ groupBySeries: true, activeTab: 'recent', sourceFilter: 'all' });
     const unmonitorCalls: string[] = [];
     const todayIso = new Date().toISOString().slice(0, 10);
     render(
@@ -364,9 +371,11 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
           customSearchLinks={[]}
           libraryId="lib-1"
           pastDays={30}
+          onPastDaysChange={() => {}}
           futureDays={90}
-          sourceFilter="all"
-          onSourceFilterChange={() => {}}
+          onFutureDaysChange={() => {}}
+          libraryScope="current"
+          onLibraryScopeChange={() => {}}
           showUnmonitoredMissing={false}
           onToggleShowUnmonitored={() => {}}
           unmonitoredKeys={new Set()}
@@ -376,6 +385,7 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
           isAdmin
           viewMode="grid"
           cardSizePx={180}
+          isCompactCard={false}
           togglingKey={null}
           onToggleUnmonitor={(item) => unmonitorCalls.push(item.title)}
         />
@@ -389,13 +399,60 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
 
   it('MetadataInspectorAccordion passes AbortSignal and discards stale book response when bookId changes', async () => {
     activeDom = setupDomEnvironment();
+    const emptySnapshot: MetadataSnapshot = {
+      title: null,
+      subtitle: null,
+      authors: [],
+      narrators: [],
+      series: [],
+      publisher: null,
+      publishedYear: null,
+      publishedDate: null,
+      genres: [],
+      tags: [],
+      language: null,
+      asin: null,
+      isbn: null,
+      explicit: null,
+      abridged: null,
+      description: null,
+      hasCover: null,
+    };
+    const emptySources: MetadataSourcesResponse = {
+      database: emptySnapshot,
+      databaseCover: null,
+      sidecar: {
+        exists: false,
+        relativePath: null,
+        fullPath: null,
+        metadata: null,
+        cover: null,
+        rawJson: null,
+        error: null,
+      },
+      file: {
+        trackId: null,
+        filename: null,
+        relativePath: null,
+        fullPath: null,
+        exists: false,
+        metadata: null,
+        cover: null,
+        rawTags: {},
+        codec: null,
+        bitrate: null,
+        durationSec: null,
+        chapterCount: 0,
+        error: null,
+      },
+    };
     let passedSignal: AbortSignal | undefined;
-    let resolveFirst!: (val: unknown) => void;
+    let resolveFirst!: (val: MetadataSourcesResponse) => void;
     const spy = spyOn(api, 'refreshMetadataSources').mockImplementation((_id, _trackId, signal) => {
       passedSignal = signal;
-      return new Promise((resolve) => {
+      return new Promise<MetadataSourcesResponse>((resolve) => {
         resolveFirst = resolve;
-      }) as ReturnType<typeof api.refreshMetadataSources>;
+      });
     });
 
     try {
@@ -409,7 +466,7 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
       rerender(<MetadataInspectorAccordion bookId="book-2" tracks={[]} refreshTrigger={0} />);
       expect(passedSignal?.aborted).toBe(true);
       await act(async () => {
-        resolveFirst({});
+        resolveFirst(emptySources);
       });
     } finally {
       spy.mockRestore();
@@ -561,7 +618,11 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
           customSearchLinks={[]}
           libraryId="lib-1"
           pastDays={30}
+          onPastDaysChange={() => {}}
           futureDays={90}
+          onFutureDaysChange={() => {}}
+          libraryScope="current"
+          onLibraryScopeChange={() => {}}
           showUnmonitoredMissing={false}
           onToggleShowUnmonitored={() => {}}
           unmonitoredKeys={new Set()}
@@ -571,6 +632,7 @@ describe('Wave 6 metadata, release window & UI regressions', () => {
           isAdmin
           viewMode="grid"
           cardSizePx={180}
+          isCompactCard={false}
           togglingKey={null}
           onToggleUnmonitor={() => {}}
           libraryNamesById={{ 'lib-1': 'Main' }}

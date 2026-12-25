@@ -1,8 +1,9 @@
+import { useMergeRefs } from '@floating-ui/react';
 import { AlertCircle, ListChecks, Loader2 } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { type ReactNode, useCallback, useId, useRef } from 'react';
 import type { ToastTraySummary } from '../../lib/toast-stack';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import { useSwipeUpToDismiss } from '../../lib/useSwipeUpToDismiss';
 
 export interface HeaderTasksButtonProps {
@@ -24,7 +25,6 @@ export function HeaderTasksButton({
   onClose,
   children,
 }: HeaderTasksButtonProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -34,40 +34,23 @@ export function HeaderTasksButton({
   useModalBackHandler(onClose, { enabled: open });
   useSwipeUpToDismiss({ enabled: open, panelRef, anchorRef: triggerRef, onDismiss: onClose });
 
-  const popoverStyle = usePopoverPosition({
-    open,
-    anchorRef: containerRef,
-    panelRef,
-    align: 'right',
-    side: 'bottom',
-    offset: 6,
-    maxHeightCap: TASKS_POPOVER_MAX_HEIGHT_PX,
-    recomputeKey: `${summary.totalCount}:${summary.badgeCount}:${summary.runningCount}:${summary.queuedCount}:${summary.pausedCount}:${summary.errorCount}`,
-  });
+  const handleOpenChange = useCallback((nextOpen: boolean) => {
+    if (!nextOpen) onCloseRef.current();
+  }, []);
 
-  useEffect(() => {
-    if (!open) return;
+  const { refs, floatingStyles, isPositioned, getReferenceProps, getFloatingProps } =
+    useFloatingPopover({
+      open,
+      onOpenChange: handleOpenChange,
+      align: 'right',
+      side: 'bottom',
+      offset: 6,
+      maxHeightCap: TASKS_POPOVER_MAX_HEIGHT_PX,
+      recomputeKey: `${summary.totalCount}:${summary.badgeCount}:${summary.runningCount}:${summary.queuedCount}:${summary.pausedCount}:${summary.errorCount}`,
+      returnFocusRef: triggerRef,
+    });
 
-    const handlePointerDown = (e: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        onCloseRef.current();
-      }
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current();
-        triggerRef.current?.focus();
-      }
-    };
-
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open]);
+  const mergedPanelRef = useMergeRefs([refs.setFloating, panelRef]);
 
   const isRunning = summary.runningCount > 0 || summary.queuedCount > 0;
   const hasErrors = summary.errorCount > 0;
@@ -120,7 +103,7 @@ export function HeaderTasksButton({
       : RING_CIRCUMFERENCE;
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={refs.setReference} {...getReferenceProps()} className="relative">
       <button
         ref={triggerRef}
         type="button"
@@ -206,11 +189,12 @@ export function HeaderTasksButton({
       {open && (
         <div
           id={panelId}
-          ref={panelRef}
+          ref={mergedPanelRef}
           role="region"
           aria-label="Background tasks"
-          style={popoverStyle}
-          className={`${popoverStyle.visibility === 'hidden' ? '' : 'animate-popover-in '}absolute z-40 flex w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden overscroll-contain rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-md`}
+          style={floatingStyles}
+          {...getFloatingProps()}
+          className={`${isPositioned ? 'animate-popover-in ' : ''}z-40 flex w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden overscroll-contain rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-md`}
         >
           {children}
           <div

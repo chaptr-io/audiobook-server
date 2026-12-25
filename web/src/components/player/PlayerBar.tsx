@@ -47,7 +47,7 @@ import { createMemoizedLoader } from '../../lib/route-preload';
 import { useElementHeightVar } from '../../lib/useElementHeightVar';
 import { useLongPress } from '../../lib/useLongPress';
 import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import { BookCover } from '../library/BookCover';
 import { Modal } from '../ui/Modal';
 import { AudioBoostEqPanel } from './controls/AudioBoostEqPanel';
@@ -210,49 +210,36 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   const [activeModal, setActiveModal] = useState<ActivePlayerModal>(null);
   const [bookmarksBusy, setBookmarksBusy] = useState(false);
 
-  const speedContainerRef = useRef<HTMLDivElement | null>(null);
-  const speedPanelRef = useRef<HTMLDivElement | null>(null);
-  const audioContainerRef = useRef<HTMLDivElement | null>(null);
-  const audioPanelRef = useRef<HTMLDivElement | null>(null);
-  const sleepContainerRef = useRef<HTMLDivElement | null>(null);
-  const sleepPanelRef = useRef<HTMLDivElement | null>(null);
-  const downloadContainerRef = useRef<HTMLDivElement | null>(null);
-  const downloadPanelRef = useRef<HTMLDivElement | null>(null);
-
-  const speedPopoverStyle = usePopoverPosition({
+  const speedPopover = useFloatingPopover({
     open: showSpeedMenu,
-    anchorRef: speedContainerRef,
-    panelRef: speedPanelRef,
+    onOpenChange: setShowSpeedMenu,
     align: 'right',
     side: 'top',
     offset: 8,
     topLayer: true,
   });
 
-  const audioPopoverStyle = usePopoverPosition({
+  const audioPopover = useFloatingPopover({
     open: showAudioMenu,
-    anchorRef: audioContainerRef,
-    panelRef: audioPanelRef,
+    onOpenChange: setShowAudioMenu,
     align: 'right',
     side: 'top',
     offset: 8,
     topLayer: true,
   });
 
-  const sleepPopoverStyle = usePopoverPosition({
+  const sleepPopover = useFloatingPopover({
     open: showSleepMenu,
-    anchorRef: sleepContainerRef,
-    panelRef: sleepPanelRef,
+    onOpenChange: setShowSleepMenu,
     align: 'right',
     side: 'top',
     offset: 8,
     topLayer: true,
   });
 
-  const downloadPopoverStyle = usePopoverPosition({
+  const downloadPopover = useFloatingPopover({
     open: showDownloadMenu,
-    anchorRef: downloadContainerRef,
-    panelRef: downloadPanelRef,
+    onOpenChange: setShowDownloadMenu,
     align: 'left',
     side: 'top',
     offset: 8,
@@ -262,55 +249,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   useEffect(() => {
     setShowDownloadMenu(false);
   }, [player.book?.id]);
-
-  useEffect(() => {
-    if (!showSpeedMenu && !showAudioMenu && !showSleepMenu && !showDownloadMenu) return;
-    const handlePointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        showSpeedMenu &&
-        speedContainerRef.current &&
-        !speedContainerRef.current.contains(target)
-      ) {
-        setShowSpeedMenu(false);
-      }
-      if (
-        showAudioMenu &&
-        audioContainerRef.current &&
-        !audioContainerRef.current.contains(target)
-      ) {
-        setShowAudioMenu(false);
-      }
-      if (
-        showSleepMenu &&
-        sleepContainerRef.current &&
-        !sleepContainerRef.current.contains(target)
-      ) {
-        setShowSleepMenu(false);
-      }
-      if (
-        showDownloadMenu &&
-        downloadContainerRef.current &&
-        !downloadContainerRef.current.contains(target)
-      ) {
-        setShowDownloadMenu(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowSpeedMenu(false);
-        setShowAudioMenu(false);
-        setShowSleepMenu(false);
-        setShowDownloadMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [showSpeedMenu, showAudioMenu, showSleepMenu, showDownloadMenu]);
 
   const book = player.book;
   const currentTrack = player.currentTrack;
@@ -613,9 +551,11 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                           setShowSleepMenu(false);
                         }}
                         onClose={() => setShowDownloadMenu(false)}
-                        containerRef={downloadContainerRef}
-                        panelRef={downloadPanelRef}
-                        popoverStyle={downloadPopoverStyle}
+                        setReference={downloadPopover.refs.setReference}
+                        setFloating={downloadPopover.refs.setFloating}
+                        referenceProps={downloadPopover.getReferenceProps()}
+                        floatingProps={downloadPopover.getFloatingProps()}
+                        popoverStyle={downloadPopover.floatingStyles}
                       />
                     )}
                   </div>
@@ -626,7 +566,11 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
               <div className="col-span-2 flex items-center justify-end gap-1.5 sm:gap-2 md:col-span-1 md:col-start-3 md:row-start-1">
                 <div data-ambient-chrome="true" className="contents">
                   {/* Playback speed (0.025 increments) */}
-                  <div ref={speedContainerRef} className="relative">
+                  <div
+                    ref={speedPopover.refs.setReference}
+                    {...speedPopover.getReferenceProps()}
+                    className="relative"
+                  >
                     <button
                       type="button"
                       onClick={() => {
@@ -646,9 +590,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     </button>
                     {showSpeedMenu && (
                       <div
-                        ref={speedPanelRef}
+                        ref={speedPopover.refs.setFloating}
                         popover="manual"
-                        style={speedPopoverStyle}
+                        style={speedPopover.floatingStyles}
+                        {...speedPopover.getFloatingProps()}
                         className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"
                       >
                         <SpeedControlPanel
@@ -664,7 +609,11 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   </div>
 
                   {/* Audio Boost & Vocal EQ */}
-                  <div ref={audioContainerRef} className="relative">
+                  <div
+                    ref={audioPopover.refs.setReference}
+                    {...audioPopover.getReferenceProps()}
+                    className="relative"
+                  >
                     <button
                       type="button"
                       onClick={() => {
@@ -694,9 +643,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     </button>
                     {showAudioMenu && (
                       <div
-                        ref={audioPanelRef}
+                        ref={audioPopover.refs.setFloating}
                         popover="manual"
-                        style={audioPopoverStyle}
+                        style={audioPopover.floatingStyles}
+                        {...audioPopover.getFloatingProps()}
                         className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"
                       >
                         <AudioBoostEqPanel
@@ -728,7 +678,11 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   </div>
 
                   {/* Sleep timer */}
-                  <div ref={sleepContainerRef} className="relative">
+                  <div
+                    ref={sleepPopover.refs.setReference}
+                    {...sleepPopover.getReferenceProps()}
+                    className="relative"
+                  >
                     <button
                       type="button"
                       onClick={() => {
@@ -761,9 +715,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     </button>
                     {showSleepMenu && (
                       <div
-                        ref={sleepPanelRef}
+                        ref={sleepPopover.refs.setFloating}
                         popover="manual"
-                        style={sleepPopoverStyle}
+                        style={sleepPopover.floatingStyles}
+                        {...sleepPopover.getFloatingProps()}
                         className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 text-stone-100 theme-popover-shadow backdrop-blur-xl"
                       >
                         <SleepTimerPanel

@@ -423,6 +423,8 @@ describe('MissingBookEntry display sorting and alpha keys', () => {
     expect(publishedOption?.label).toBe('Publish Date');
 
     const baseGroup: CollapsedSeriesGroup = {
+      kind: 'series',
+      key: 'series:s1',
       seriesId: 's1',
       name: 'Saga',
       author: 'Author',
@@ -430,8 +432,8 @@ describe('MissingBookEntry display sorting and alpha keys', () => {
       completedCount: 0,
       totalDurationSec: 0,
       totalSizeBytes: 0,
-      minCreatedAt: null,
-      maxCreatedAt: null,
+      minCreatedAt: '2024-01-01T00:00:00.000Z',
+      maxCreatedAt: '2026-01-01T00:00:00.000Z',
       minPublishedKey: '2024-03-15',
       maxPublishedKey: '2026-00-00',
       maxLastPlayedKey: null,

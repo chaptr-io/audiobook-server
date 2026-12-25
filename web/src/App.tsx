@@ -1,3 +1,4 @@
+import { FloatingTree } from '@floating-ui/react';
 import { CloudOff, X } from 'lucide-react';
 import {
   createContext,
@@ -1149,6 +1150,7 @@ function LibraryWorkspace() {
               onOpenAdmin={() => navigate('/admin')}
               onOpenChangelog={() => navigate('/changelog')}
               onOpenSettings={() => navigate('/settings')}
+              onOpenThemes={() => navigate('/themes')}
               onOpenNotes={() => navigate('/notes')}
               onChangeServer={isNativeAndroid() ? openNativeServerSettings : undefined}
               onLogout={() => setShowSignOutConfirm(true)}
@@ -1713,9 +1715,11 @@ function RootRouter() {
 export default function App() {
   return (
     <AuthProvider>
-      <NativePullToRefresh />
-      <RootRouter />
-      <ScrollToTop />
+      <FloatingTree>
+        <NativePullToRefresh />
+        <RootRouter />
+        <ScrollToTop />
+      </FloatingTree>
     </AuthProvider>
   );
 }

@@ -1,5 +1,5 @@
 import { AlertCircle, Download, HardDrive, Loader2, Radio, Trash2, X } from 'lucide-react';
-import { type CSSProperties, type RefObject, useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import { useDownloadProgress, useDownloads } from '../../../context/DownloadsContext';
 import { formatByteProgress, formatBytes } from '../../../lib/format';
 import { useModalBackHandler } from '../../../lib/useModalBackHandler';
@@ -19,8 +19,10 @@ export interface DesktopPlayerDownloadChipProps extends BasePlayerDownloadChipPr
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
-  containerRef: RefObject<HTMLDivElement | null>;
-  panelRef: RefObject<HTMLDivElement | null>;
+  setReference: (node: HTMLElement | null) => void;
+  setFloating: (node: HTMLElement | null) => void;
+  referenceProps: Record<string, unknown>;
+  floatingProps: Record<string, unknown>;
   popoverStyle: CSSProperties;
 }
 
@@ -231,7 +233,7 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
   }`;
 
   return (
-    <div ref={props.containerRef} className="relative shrink-0">
+    <div ref={props.setReference} {...props.referenceProps} className="relative shrink-0">
       {!canInteract ? (
         <span title={chipTitle} className={chipClass}>
           {playbackSource === 'local' ? (
@@ -264,9 +266,10 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
 
       {props.open && (
         <div
-          ref={props.panelRef}
+          ref={props.setFloating}
           popover="manual"
           style={props.popoverStyle}
+          {...props.floatingProps}
           className="animate-popover-in fixed z-40 m-0 w-64 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"
         >
           {isDownloading ? (

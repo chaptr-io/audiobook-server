@@ -1,29 +1,64 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { getSeriesProgressSummary } from '../src/lib/library-display';
-import type { BookSummary } from '../src/types/api';
+import type { BookSummary, Progress } from '../src/types/api';
 
 function makeBook(id: string, overrides: Partial<BookSummary> = {}): BookSummary {
   return {
     id,
+    libraryId: 'lib-1',
     title: `Book ${id}`,
+    subtitle: null,
     author: 'Author',
     authors: [],
     narrator: null,
     narrators: [],
     series: 'Test Series',
-    seriesSequence: id,
+    seriesIndex: id,
     seriesList: [{ id: 's1', name: 'Test Series', sequence: id }],
+    publisher: null,
+    description: null,
+    publishedYear: null,
+    publishedDate: null,
+    language: null,
+    asin: null,
+    isbn: null,
+    explicit: false,
+    abridged: false,
     durationSec: 1000,
     sizeBytes: 1000,
-    trackCount: 1,
+    isSingleFile: true,
+    isOrganized: null,
+    fileMetadataSynced: null,
+    fileMetadataDiffCount: null,
     hasCover: true,
+    coverUrl: null,
+    isMatched: false,
+    matchedSource: null,
+    matchedMethod: null,
+    matchedAt: null,
+    missingAt: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     genres: [],
     tags: [],
     progress: null,
     ...overrides,
-  } as BookSummary;
+  };
+}
+
+function makeProgress(bookId: string, overrides: Partial<Progress> = {}): Progress {
+  const updatedAt = overrides.serverUpdatedAt ?? '2026-01-02T00:00:00.000Z';
+  return {
+    bookId,
+    trackId: `t${bookId}`,
+    positionSec: 0,
+    overallPositionSec: 0,
+    isFinished: false,
+    finishedAt: overrides.isFinished ? updatedAt : null,
+    clientUpdatedAt: updatedAt,
+    serverUpdatedAt: updatedAt,
+    ...overrides,
+  };
 }
 
 describe('getSeriesProgressSummary', () => {
@@ -43,14 +78,13 @@ describe('getSeriesProgressSummary', () => {
     const summary = getSeriesProgressSummary([
       makeBook('1', {
         durationSec: 1000,
-        progress: {
+        progress: makeProgress('1', {
           trackId: 't1',
-          trackIndex: 0,
           positionSec: 500,
           overallPositionSec: 500,
           isFinished: false,
           serverUpdatedAt: '2026-01-02T00:00:00.000Z',
-        },
+        }),
       }),
       makeBook('2'),
     ]);
@@ -65,25 +99,23 @@ describe('getSeriesProgressSummary', () => {
   it('caps weighted progress at 99% when not all books are finished', () => {
     const summary = getSeriesProgressSummary([
       makeBook('1', {
-        progress: {
+        progress: makeProgress('1', {
           trackId: 't1',
-          trackIndex: 0,
           positionSec: 1000,
           overallPositionSec: 1000,
           isFinished: true,
           serverUpdatedAt: '2026-01-02T00:00:00.000Z',
-        },
+        }),
       }),
       makeBook('2', {
         durationSec: 1000,
-        progress: {
+        progress: makeProgress('2', {
           trackId: 't2',
-          trackIndex: 0,
           positionSec: 999,
           overallPositionSec: 999,
           isFinished: false,
           serverUpdatedAt: '2026-01-03T00:00:00.000Z',
-        },
+        }),
       }),
     ]);
     expect(summary.completedCount).toBe(1);
@@ -95,24 +127,22 @@ describe('getSeriesProgressSummary', () => {
   it('returns 100% and isComplete=true when all books are finished', () => {
     const summary = getSeriesProgressSummary([
       makeBook('1', {
-        progress: {
+        progress: makeProgress('1', {
           trackId: 't1',
-          trackIndex: 0,
           positionSec: 1000,
           overallPositionSec: 1000,
           isFinished: true,
           serverUpdatedAt: '2026-01-02T00:00:00.000Z',
-        },
+        }),
       }),
       makeBook('2', {
-        progress: {
+        progress: makeProgress('2', {
           trackId: 't2',
-          trackIndex: 0,
           positionSec: 1000,
           overallPositionSec: 1000,
           isFinished: true,
           serverUpdatedAt: '2026-01-03T00:00:00.000Z',
-        },
+        }),
       }),
     ]);
     expect(summary.isComplete).toBe(true);
@@ -124,25 +154,23 @@ describe('getSeriesProgressSummary', () => {
     const summary = getSeriesProgressSummary([
       makeBook('1', {
         durationSec: 1000,
-        progress: {
+        progress: makeProgress('1', {
           trackId: 't1',
-          trackIndex: 0,
           positionSec: 200,
           overallPositionSec: 200,
           isFinished: false,
           serverUpdatedAt: '2026-01-02T00:00:00.000Z',
-        },
+        }),
       }),
       makeBook('2', {
         durationSec: 1000,
-        progress: {
+        progress: makeProgress('2', {
           trackId: 't2',
-          trackIndex: 0,
           positionSec: 450,
           overallPositionSec: 450,
           isFinished: false,
           serverUpdatedAt: '2026-01-05T00:00:00.000Z',
-        },
+        }),
       }),
     ]);
     expect(summary.activeProgressLabel).toBe('Book 2 · 45%');

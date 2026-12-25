@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { VisualThemeDefinition } from '../../lib/themes';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import { DARK_VISUAL_THEME_SECTIONS, LIGHT_VISUAL_THEME_SECTIONS } from './visual-theme-tabs';
 
 interface PresetSwatchPickerProps {
@@ -10,30 +11,19 @@ interface PresetSwatchPickerProps {
 
 export function PresetSwatchPicker({ id, onSelectPreset }: PresetSwatchPickerProps) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open]);
+  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
+    open,
+    onOpenChange: setOpen,
+    align: 'left',
+    side: 'bottom',
+    offset: 4,
+    topLayer: true,
+    matchAnchorWidth: true,
+    maxHeightCap: 256,
+    returnFocusRef: triggerRef,
+  });
 
   const handleChoose = (preset: VisualThemeDefinition) => {
     onSelectPreset(preset.id);
@@ -83,8 +73,9 @@ export function PresetSwatchPicker({ id, onSelectPreset }: PresetSwatchPickerPro
   );
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={refs.setReference} {...getReferenceProps()} className="relative">
       <button
+        ref={triggerRef}
         id={id}
         type="button"
         aria-haspopup="listbox"
@@ -100,9 +91,13 @@ export function PresetSwatchPicker({ id, onSelectPreset }: PresetSwatchPickerPro
 
       {open && (
         <div
+          ref={refs.setFloating}
+          popover="manual"
           role="listbox"
           aria-label="Start from preset"
-          className="absolute left-0 right-0 z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-stone-700 bg-stone-900 shadow-xl"
+          style={floatingStyles}
+          {...getFloatingProps()}
+          className="animate-popover-in z-40 m-0 overflow-y-auto rounded-xl border border-stone-700 bg-stone-900 theme-popover-shadow"
         >
           {DARK_VISUAL_THEME_SECTIONS.map((section, idx) => (
             <div key={`dark-${section.id}`}>

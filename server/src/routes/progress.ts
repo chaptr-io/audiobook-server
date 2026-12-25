@@ -6,7 +6,7 @@ import {
   computeProgressTrackOffsets,
   computeSingleProgressTrackOffset,
 } from '../lib/progress-offset';
-import { serializeProgressRecord } from '../lib/serializers';
+import { serializeProgressRecord as serializeProgress } from '../lib/serializers';
 import { createAuthMiddleware } from '../middleware/auth';
 import { recordActivity } from '../services/activity-log';
 import { mapOverallPositionToVersion, resolveBookVersion } from '../services/book-versions';
@@ -20,31 +20,6 @@ import {
 } from './schemas';
 
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000; // 5 minutes
-
-function parseOptionalEqBands(raw: string | null | undefined): number[] | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    const result = EqBandsSchema.safeParse(parsed);
-    return result.success ? result.data : null;
-  } catch {
-    return null;
-  }
-}
-
-function serializeProgress(p: Progress, trackOffsetSec = 0) {
-  const base = serializeProgressRecord(p, trackOffsetSec);
-  const parsedPreset = p.eqPreset ? EqPresetSchema.safeParse(p.eqPreset) : null;
-  return {
-    ...base,
-    playbackRate: p.playbackRate ?? null,
-    volumeBoostDb: p.volumeBoostDb ?? null,
-    autoNormalizeEnabled: p.autoNormalizeEnabled ?? null,
-    drcEnabled: p.drcEnabled ?? null,
-    eqPreset: parsedPreset?.success ? parsedPreset.data : null,
-    eqBands: parseOptionalEqBands(p.eqBands),
-  };
-}
 
 const UpsertProgressBodySchema = z
   .object({

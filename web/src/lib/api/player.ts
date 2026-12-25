@@ -1,8 +1,6 @@
 import type {
   Bookmark,
-  CustomSearchLink,
   EqPreset,
-  HomeSectionItem,
   LibraryStatsResponse,
   ListeningSessionItem,
   ListeningSessionsListResponse,
@@ -11,7 +9,6 @@ import type {
   PlaybackPositionHistoryReason,
   PlayerPreferences,
   Progress,
-  SearchLinkLayoutItem,
   ServerYearInReview,
   StatsInsightsResponse,
   StatsRange,
@@ -118,35 +115,27 @@ export const playerApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content }),
     }),
-  updatePreferences: (payload: {
-    useChapterTrack?: boolean;
-    showChapterSkipButtons?: boolean;
-    rewindSec?: number;
-    forwardSec?: number;
-    longRewindSec?: number;
-    longForwardSec?: number;
-    smartRewindEnabled?: boolean;
-    smartRewindMaxSec?: number;
-    autoPlayNextInSeries?: boolean;
-    autoPlayNextIncludeDecimals?: boolean;
-    shakeToResetSleepTimer?: boolean;
-    shakeToResetIntensity?: number;
-    pageTransitionMs?: number;
-    theme?: string;
-    customThemes?: unknown[];
-    favoriteThemes?: string[];
-    themeStyle?: Record<string, unknown>;
-    androidTheme?: string | null;
-    androidThemeStyle?: Record<string, unknown> | null;
-    eqPreset?: EqPreset;
-    eqBands?: number[];
-    customSearchLinks?: CustomSearchLink[];
-    searchLinksLayout?: SearchLinkLayoutItem[] | null;
-    searchAllLibraries?: boolean;
-    dailyGoalMinutes?: number;
-    annualBooksGoal?: number;
-    homeLayout?: HomeSectionItem[] | null;
-  }) =>
+  updatePreferences: (
+    payload: Partial<
+      Omit<
+        PlayerPreferences,
+        | 'updatedAt'
+        | 'theme'
+        | 'androidTheme'
+        | 'customThemes'
+        | 'favoriteThemes'
+        | 'themeStyle'
+        | 'androidThemeStyle'
+      >
+    > & {
+      theme?: string;
+      customThemes?: unknown[];
+      favoriteThemes?: string[];
+      themeStyle?: Record<string, unknown> | PlayerPreferences['themeStyle'];
+      androidTheme?: string | null;
+      androidThemeStyle?: Record<string, unknown> | PlayerPreferences['androidThemeStyle'];
+    }
+  ) =>
     apiRequest<PlayerPreferences>('/api/preferences', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

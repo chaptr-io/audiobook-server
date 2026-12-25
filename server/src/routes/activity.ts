@@ -91,6 +91,7 @@ const PlaybackEventBodySchema = z.object({
       'pause_media_button',
       'pause_sleep_timer',
       'pause_remote',
+      'pause_keyboard',
     ])
     .nullable()
     .optional(),
@@ -105,6 +106,7 @@ const PAUSE_REASON_LABELS: Record<string, string> = {
   pause_media_button: 'Media button / headset',
   pause_sleep_timer: 'Sleep timer',
   pause_remote: 'Remote',
+  pause_keyboard: 'Keyboard shortcut',
 };
 
 function formatPlaybackTimestamp(sec: number | undefined): string {

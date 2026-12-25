@@ -744,4 +744,87 @@ class OfflineSyncStoreTest {
         assertEquals(0, secondOutcome.remaining)
         coVerify(exactly = 1) { api.deleteBookmark("book-1", "srv-bm-99") }
     }
+
+    @Test
+    fun `stale trackId 400 on bookmark create retries with null trackId and timeSec instead of deleting bookmark`() = runTest {
+        val queueFile = tempFolder.newFile("offline_sync_stale_bm_track.json")
+        val syncStore = OfflineSyncStore(queueFile)
+
+        syncStore.recordBookmarkOp(
+            PendingBookmarkOp(
+                id = "op-create-stale",
+                bookId = "book-1",
+                op = "create",
+                bookmarkId = "local-bm-stale",
+                trackId = "old-converted-track-id",
+                positionSec = 12.0,
+                timeSec = 125.0,
+                title = "Saved Offline",
+                createdAt = "2026-12-25T00:00:00Z",
+            )
+        )
+
+        val api = mockk<ApiClient>()
+        coEvery {
+            api.createBookmark("book-1", "old-converted-track-id", 12.0, "Saved Offline", 125.0)
+        } throws ApiHttpException(400, "trackId does not belong to this book")
+        coEvery {
+            api.createBookmark("book-1", null, 12.0, "Saved Offline", 125.0)
+        } returns BookmarkDto(
+            id = "srv-bm-recovered",
+            bookId = "book-1",
+            trackId = "new-m4b-track-id",
+            positionSec = 125.0,
+            timeSec = 125.0,
+            title = "Saved Offline",
+            createdAt = "2026-12-25T00:00:00Z",
+            updatedAt = "2026-12-25T00:00:00Z",
+        )
+        coEvery { api.getBookmarks("book-1") } returns emptyList()
+
+        val outcome = syncStore.flushAllDetailed(api)
+        assertEquals(0, outcome.remaining)
+        coVerify(exactly = 1) {
+            api.createBookmark("book-1", null, 12.0, "Saved Offline", 125.0)
+        }
+    }
+
+    @Test
+    fun `delete for local-bm is preserved when create transiently fails so bookmark does not resurrect`() = runTest {
+        val queueFile = tempFolder.newFile("offline_sync_transient_create_del.json")
+        queueFile.writeText(
+            """{"pendingProgress":{},"pendingSessions":[],"pendingBookmarks":[{"id":"op-create-tr","bookId":"book-1","op":"create","bookmarkId":"local-bm-tr","positionSec":30.0,"timeSec":30.0,"title":"Do Not Resurrect","createdAt":"2026-12-25T00:00:00Z"},{"id":"op-delete-tr","bookId":"book-1","op":"delete","bookmarkId":"local-bm-tr","createdAt":"2026-12-25T00:00:02Z"}]}"""
+        )
+        val syncStore = OfflineSyncStore(queueFile)
+
+        val api = mockk<ApiClient>()
+        var attempts = 0
+        coEvery { api.createBookmark(any(), any(), any(), any(), any()) } coAnswers {
+            attempts++
+            if (attempts == 1) {
+                throw ApiHttpException(503, "Service Unavailable")
+            }
+            BookmarkDto(
+                id = "srv-bm-tr",
+                bookId = "book-1",
+                trackId = null,
+                positionSec = 30.0,
+                timeSec = 30.0,
+                title = "Do Not Resurrect",
+                createdAt = "2026-12-25T00:00:00Z",
+                updatedAt = "2026-12-25T00:00:00Z",
+            )
+        }
+        coEvery { api.deleteBookmark("book-1", "srv-bm-tr") } returns Unit
+        coEvery { api.getBookmarks("book-1") } returns emptyList()
+
+        // First flush: create fails transiently (503) -> delete MUST remain queued (not discarded)
+        val first = syncStore.flushAllDetailed(api)
+        assertEquals(2, first.remaining)
+
+        // Second flush: create succeeds and immediately runs the preserved delete against server ID
+        val second = syncStore.flushAllDetailed(api)
+        assertEquals(0, second.remaining)
+        coVerify(exactly = 1) { api.deleteBookmark("book-1", "srv-bm-tr") }
+    }
 }

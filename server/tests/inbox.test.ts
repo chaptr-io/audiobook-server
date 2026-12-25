@@ -3,8 +3,21 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { books, scanRuns, tracks } from '../src/db/schema';
-import { type InboxStagedItem, invalidateInboxListingCache } from '../src/services/inbox';
-import { createM4bWithChaptersAndCover, createMp3Fixture } from './helpers/fixtures';
+import {
+  executeInboxImportItem,
+  type InboxStagedItem,
+  InboxValidationError,
+  invalidateInboxListingCache,
+  loadPersistedInboxScanCache,
+  previewInboxItems,
+  scanInbox,
+  splitInboxFolderItem,
+} from '../src/services/inbox';
+import {
+  createCoverImage,
+  createM4bWithChaptersAndCover,
+  createMp3Fixture,
+} from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
 describe('Audiobook Inbox Importer', () => {
@@ -1738,5 +1751,420 @@ describe('Audiobook Inbox Importer', () => {
       }),
     });
     expect(outsideTrackRes.status).toBe(400);
+  });
+
+  it('rolls back moved tracks, restores rewritten CUE snapshots, preserves deferred inbox deletions, and honors AbortSignal on executeInboxImportItem failure', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const jsonHeaders = { ...headers, 'Content-Type': 'application/json' };
+
+    const libsRes = await ctx.app.request('/api/libraries', { headers });
+    const libsBody = (await libsRes.json()) as {
+      items: Array<{ id: string; folders: Array<{ id: string }> }>;
+    };
+    const defaultLibId = libsBody.items[0]!.id;
+    const defaultFolderId = libsBody.items[0]!.folders[0]!.id;
+
+    const inboxDir = join(ctx.rootDir, 'inbox');
+    const srcBookDir = join(inboxDir, 'RollbackFolder');
+    mkdirSync(srcBookDir, { recursive: true });
+
+    const track1Abs = join(srcBookDir, 'orig-01.mp3');
+    const track2Abs = join(srcBookDir, 'orig-02.mp3');
+    await createMp3Fixture(track1Abs, {
+      durationSec: 1.0,
+      frequency: 440,
+      title: 'Part 1',
+      album: 'Rollback Novel',
+      artist: 'Rollback Author',
+    });
+    await createMp3Fixture(track2Abs, {
+      durationSec: 1.0,
+      frequency: 520,
+      title: 'Part 2',
+      album: 'Rollback Novel',
+      artist: 'Rollback Author',
+    });
+    const track1Bytes = readFileSync(track1Abs);
+    const track2Bytes = readFileSync(track2Abs);
+
+    const origCue =
+      'TITLE "Rollback Novel"\nFILE "orig-01.mp3" MP3\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n';
+    const cueAbs = join(srcBookDir, 'Rollback Novel.cue');
+    const origMetaAbs = join(srcBookDir, 'metadata.json');
+    const origCoverAbs = join(srcBookDir, 'cover.jpg');
+    writeFileSync(cueAbs, origCue, 'utf8');
+    writeFileSync(origMetaAbs, JSON.stringify({ title: 'Original Inbox Sidecar' }), 'utf8');
+    await createCoverImage(origCoverAbs, 'navy');
+    const origCoverBytes = readFileSync(origCoverAbs);
+
+    // Remote cover bytes served by mocked fetchFn so cover.jpg enters deferredDeleteCoverPaths
+    const remoteCoverPath = join(ctx.rootDir, 'remote-cover.jpg');
+    await createCoverImage(remoteCoverPath, 'gold');
+    const remoteCoverBytes = readFileSync(remoteCoverPath);
+    const mockFetch = (async () =>
+      new Response(new Uint8Array(remoteCoverBytes), {
+        status: 200,
+        headers: { 'Content-Type': 'image/jpeg' },
+      })) as unknown as typeof fetch;
+
+    await ctx.app.request('/api/inbox/config', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        inboxPath: inboxDir,
+        defaultLibraryId: defaultLibId,
+        autoQuickMatch: false,
+      }),
+    });
+
+    const scanRes = await ctx.app.request('/api/inbox/scan', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ autoQuickMatch: false }),
+    });
+    expect(scanRes.status).toBe(200);
+    const scanBody = (await scanRes.json()) as { items: InboxStagedItem[] };
+    const staged = scanBody.items[0]!;
+    expect(staged.tracks).toHaveLength(2);
+
+    // Ensure tracks rename so CUE rewriting + snapshot restoration are exercised
+    const stagedWithCoverAndRenames: InboxStagedItem = {
+      ...staged,
+      targetLibraryId: defaultLibId,
+      targetFolderId: defaultFolderId,
+      targetRelativePath: 'Rollback Author/Rollback Novel',
+      coverUrl: 'https://m.media-amazon.com/images/I/test-cover.jpg',
+      matchedSource: 'audible:us',
+      tracks: [
+        { ...staged.tracks[0]!, targetFilename: 'Renamed 01.mp3' },
+        { ...staged.tracks[1]!, targetFilename: 'Renamed 02.mp3' },
+      ],
+    };
+
+    // 1. Pre-aborted AbortSignal throws AbortError immediately without moving any files
+    const abortedController = new AbortController();
+    abortedController.abort();
+    await expect(
+      executeInboxImportItem(
+        { config: ctx.deps.config, db: ctx.deps.db, fetchFn: mockFetch },
+        {
+          inboxPath: inboxDir,
+          item: stagedWithCoverAndRenames,
+          writeSidecar: true,
+          signal: abortedController.signal,
+        }
+      )
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(existsSync(track1Abs)).toBe(true);
+    expect(existsSync(track2Abs)).toBe(true);
+
+    // 2. Failure in onAfterMove triggers full rollback:
+    //    - moved tracks & CUE return to inbox
+    //    - rewritten CUE content is restored from snapshot
+    //    - newly created target sidecar metadata.json & remote cover are removed
+    //    - deferred deletions (inbox metadata.json & inbox cover.jpg) are preserved untouched
+    await expect(
+      executeInboxImportItem(
+        { config: ctx.deps.config, db: ctx.deps.db, fetchFn: mockFetch },
+        {
+          inboxPath: inboxDir,
+          item: stagedWithCoverAndRenames,
+          writeSidecar: true,
+          onAfterMove: async () => {
+            throw new Error('Simulated post-move DB indexing failure');
+          },
+        }
+      )
+    ).rejects.toThrow('Simulated post-move DB indexing failure');
+
+    expect(existsSync(track1Abs)).toBe(true);
+    expect(existsSync(track2Abs)).toBe(true);
+    expect(readFileSync(track1Abs).equals(track1Bytes)).toBe(true);
+    expect(readFileSync(track2Abs).equals(track2Bytes)).toBe(true);
+
+    // CUE file moved back to inbox AND restored to original un-rewritten FILE reference
+    expect(existsSync(cueAbs)).toBe(true);
+    expect(readFileSync(cueAbs, 'utf8')).toBe(origCue);
+
+    // Deferred inbox deletions were preserved because onAfterMove threw before deletion ran
+    expect(existsSync(origMetaAbs)).toBe(true);
+    expect(JSON.parse(readFileSync(origMetaAbs, 'utf8'))).toEqual({
+      title: 'Original Inbox Sidecar',
+    });
+    expect(existsSync(origCoverAbs)).toBe(true);
+    expect(readFileSync(origCoverAbs).equals(origCoverBytes)).toBe(true);
+
+    // Target directory and newly written sidecars were cleaned up
+    expect(existsSync(join(ctx.audiobooksDir, 'Rollback Author', 'Rollback Novel'))).toBe(false);
+  });
+
+  it('expands inbox/split.ts: autoQuickMatch with mocked fetchFn, scan-cache replacement, <2 tracks 400, missing track 404, and split-to-import E2E', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const jsonHeaders = { ...headers, 'Content-Type': 'application/json' };
+
+    const inboxDir = join(ctx.rootDir, 'inbox');
+    const bundleDir = join(inboxDir, 'Split Author', 'Duology Bundle');
+    mkdirSync(bundleDir, { recursive: true });
+    await createMp3Fixture(join(bundleDir, '01 - Dawn Star.mp3'), {
+      durationSec: 1.5,
+      title: 'Dawn Star',
+      artist: 'Split Author',
+      album: 'Dawn Star',
+    });
+    await createMp3Fixture(join(bundleDir, '02 - Dusk Moon.mp3'), {
+      durationSec: 1.5,
+      title: 'Dusk Moon',
+      artist: 'Split Author',
+      album: 'Dusk Moon',
+    });
+
+    ctx.deps.fetchFn = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('audible')) {
+        const isDusk = url.toLowerCase().includes('dusk');
+        const product = isDusk
+          ? {
+              asin: 'B0SPLIT002',
+              title: 'Dusk Moon',
+              authors: [{ name: 'Split Author' }],
+              narrators: [{ name: 'Voice Actor' }],
+              series: [{ title: 'Celestial Duology', sequence: '2' }],
+              product_images: { '500': 'https://m.media-amazon.com/images/I/dusk.jpg' },
+            }
+          : {
+              asin: 'B0SPLIT001',
+              title: 'Dawn Star',
+              authors: [{ name: 'Split Author' }],
+              narrators: [{ name: 'Voice Actor' }],
+              series: [{ title: 'Celestial Duology', sequence: '1' }],
+              product_images: { '500': 'https://m.media-amazon.com/images/I/dawn.jpg' },
+            };
+        return new Response(JSON.stringify({ products: [product] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ products: [], items: [], docs: [], results: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await ctx.app.request('/api/inbox/config', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ inboxPath: inboxDir, autoQuickMatch: false }),
+    });
+
+    // Seed persisted scan cache with the collapsed folder first
+    const initialScanRes = await ctx.app.request('/api/inbox/scan', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ autoQuickMatch: false }),
+    });
+    expect(initialScanRes.status).toBe(200);
+    const cacheBefore = loadPersistedInboxScanCache(ctx.deps.db);
+    expect(cacheBefore?.items).toHaveLength(1);
+    expect(cacheBefore?.items[0]!.sourceRelativePath).toBe('Split Author/Duology Bundle');
+    expect(cacheBefore?.fingerprints['Split Author/Duology Bundle']).toBeTruthy();
+
+    // < 2 tracks returns 400 (HTTP schema validation & service deduplication check)
+    const oneTrackRes = await ctx.app.request('/api/inbox/split', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        sourceRelativePath: 'Split Author/Duology Bundle',
+        trackRelativePaths: ['Split Author/Duology Bundle/01 - Dawn Star.mp3'],
+      }),
+    });
+    expect(oneTrackRes.status).toBe(400);
+
+    await expect(
+      splitInboxFolderItem(
+        { config: ctx.deps.config, db: ctx.deps.db, fetchFn: ctx.deps.fetchFn },
+        {
+          sourceRelativePath: 'Split Author/Duology Bundle',
+          trackRelativePaths: [
+            'Split Author/Duology Bundle/01 - Dawn Star.mp3',
+            'Split Author/Duology Bundle/01 - Dawn Star.mp3',
+          ],
+          autoQuickMatch: false,
+        }
+      )
+    ).rejects.toBeInstanceOf(InboxValidationError);
+
+    // Missing track returns 404
+    const missingTrackRes = await ctx.app.request('/api/inbox/split', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        sourceRelativePath: 'Split Author/Duology Bundle',
+        trackRelativePaths: [
+          'Split Author/Duology Bundle/01 - Dawn Star.mp3',
+          'Split Author/Duology Bundle/99 - Missing.mp3',
+        ],
+        autoQuickMatch: false,
+      }),
+    });
+    expect(missingTrackRes.status).toBe(404);
+
+    // Split with autoQuickMatch: true using mocked fetchFn
+    const splitRes = await ctx.app.request('/api/inbox/split', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        sourceRelativePath: 'Split Author/Duology Bundle',
+        trackRelativePaths: [
+          'Split Author/Duology Bundle/01 - Dawn Star.mp3',
+          'Split Author/Duology Bundle/02 - Dusk Moon.mp3',
+        ],
+        autoQuickMatch: true,
+      }),
+    });
+    expect(splitRes.status).toBe(200);
+    const splitBody = (await splitRes.json()) as { items: InboxStagedItem[] };
+    expect(splitBody.items).toHaveLength(2);
+    expect(splitBody.items.every((it) => it.sourceKind === 'file')).toBe(true);
+    expect(splitBody.items.map((it) => it.asin)).toEqual(['B0SPLIT001', 'B0SPLIT002']);
+    expect(splitBody.items.every((it) => it.matchedMethod === 'quick')).toBe(true);
+    expect(splitBody.items.every((it) => it.matchStatus === 'matched')).toBe(true);
+    expect(splitBody.items.map((it) => it.seriesIndex)).toEqual(['1', '2']);
+
+    // Persisted scan cache replaced collapsed folder item with the 2 file items & dropped old fingerprint
+    const cacheAfter = loadPersistedInboxScanCache(ctx.deps.db);
+    expect(cacheAfter?.items).toHaveLength(2);
+    expect(cacheAfter?.items.every((it) => it.sourceKind === 'file')).toBe(true);
+    expect(cacheAfter?.fingerprints['Split Author/Duology Bundle']).toBeUndefined();
+
+    // End-to-end import of the split sourceKind: 'file' items into the library
+    const importRes = await ctx.app.request('/api/inbox/import', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        items: splitBody.items.map((it) => ({ ...it, coverUrl: null, selected: true })),
+        writeSidecar: true,
+      }),
+    });
+    expect(importRes.status).toBe(202);
+    const importJob = (await importRes.json()) as { jobId: string };
+    const importDone = await ctx.deps.batchJobs.waitForJob(importJob.jobId);
+    expect(importDone?.status).toBe('completed');
+    expect(importDone?.succeededCount).toBe(2);
+
+    const libraryBooks = (await (await ctx.app.request('/api/books', { headers })).json()) as {
+      items: Array<{ title: string; series: string | null; asin: string | null }>;
+    };
+    expect(libraryBooks.items.map((b) => b.title).sort((a, b) => a.localeCompare(b))).toEqual([
+      'Dawn Star',
+      'Dusk Moon',
+    ]);
+    expect(libraryBooks.items.map((b) => b.asin ?? '').sort((a, b) => a.localeCompare(b))).toEqual([
+      'B0SPLIT001',
+      'B0SPLIT002',
+    ]);
+    expect(existsSync(bundleDir)).toBe(false);
+  });
+
+  it('detects folderAnomaly during scanInbox and preserves folderAnomaly through previewInboxItems', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const jsonHeaders = { ...headers, 'Content-Type': 'application/json' };
+
+    const inboxDir = join(ctx.rootDir, 'inbox');
+    const anomalyDir = join(inboxDir, 'Long Author', 'Collapsed Trilogy');
+    mkdirSync(anomalyDir, { recursive: true });
+
+    // Build a fast 60s silent AAC chunk and stream-copy concat x95 (~95 min > 90 min M4B threshold)
+    const segPath = join(ctx.rootDir, 'silent-60s.m4a');
+    const segProc = Bun.spawnSync([
+      'ffmpeg',
+      '-y',
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=8000:cl=mono',
+      '-t',
+      '60',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '8k',
+      segPath,
+    ]);
+    expect(segProc.exitCode).toBe(0);
+
+    const concatListPath = join(ctx.rootDir, 'long-concat.txt');
+    writeFileSync(
+      concatListPath,
+      `${Array.from({ length: 95 }, () => `file '${segPath}'`).join('\n')}\n`,
+      'utf8'
+    );
+
+    const makeLongM4b = (outPath: string, title: string) => {
+      const proc = Bun.spawnSync([
+        'ffmpeg',
+        '-y',
+        '-v',
+        'error',
+        '-f',
+        'concat',
+        '-safe',
+        '0',
+        '-i',
+        concatListPath,
+        '-c:a',
+        'copy',
+        '-metadata',
+        `title=${title}`,
+        '-metadata',
+        'artist=Long Author',
+        '-f',
+        'ipod',
+        outPath,
+      ]);
+      expect(proc.exitCode).toBe(0);
+    };
+
+    makeLongM4b(join(anomalyDir, 'First Long Novel.m4b'), 'First Long Novel');
+    makeLongM4b(join(anomalyDir, 'Second Long Novel.m4b'), 'Second Long Novel');
+    // Generic folder cover causes groupFilesIntoBooks to collapse the two M4Bs into a single folder
+    await createCoverImage(join(anomalyDir, 'cover.jpg'), 'blue');
+
+    await ctx.app.request('/api/inbox/config', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ inboxPath: inboxDir, autoQuickMatch: false }),
+    });
+
+    const scanned = await scanInbox(
+      { config: ctx.deps.config, db: ctx.deps.db },
+      { autoQuickMatch: false }
+    );
+    expect(scanned.items).toHaveLength(1);
+    const flagged = scanned.items[0]!;
+    expect(flagged.folderAnomaly).not.toBeNull();
+    expect(flagged.folderAnomaly?.kind).toBe('multiple_books');
+    expect(flagged.folderAnomaly?.trackCount).toBe(2);
+
+    // Direct previewInboxItems preserves folderAnomaly
+    const rePreviewed = previewInboxItems({ config: ctx.deps.config, db: ctx.deps.db }, [flagged]);
+    expect(rePreviewed[0]!.folderAnomaly).toEqual(flagged.folderAnomaly);
+
+    // HTTP POST /api/inbox/preview also preserves folderAnomaly
+    const httpPreviewRes = await ctx.app.request('/api/inbox/preview', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ items: [flagged] }),
+    });
+    expect(httpPreviewRes.status).toBe(200);
+    const httpPreview = (await httpPreviewRes.json()) as { items: InboxStagedItem[] };
+    expect(httpPreview.items[0]!.folderAnomaly).toEqual(flagged.folderAnomaly);
   });
 });

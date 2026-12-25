@@ -76,6 +76,8 @@ services:
       VITE_API_PROXY_TARGET: ${VITE_API_PROXY_TARGET:-http://api:3000}
     volumes:
       - ./web:/app/web
+      - ./android:/app/android:ro
+      - ./server/tests/fixtures:/app/server/tests/fixtures:ro
       - web_node_modules:/app/web/node_modules
     depends_on:
       - api
@@ -91,6 +93,7 @@ services:
       ANDROID_USER_HOME: /home/android/.android
     volumes:
       - ./android:/app/android
+      - ./server/tests/fixtures:/app/server/tests/fixtures:ro
       - android_gradle_cache:/gradle-cache
       - android_user_home:/home/android/.android
     working_dir: /app/android

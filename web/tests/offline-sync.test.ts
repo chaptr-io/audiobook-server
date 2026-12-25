@@ -604,7 +604,7 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
           isFinished: false,
           playbackRate: 1.5,
           volumeBoostDb: 6,
-          eqPreset: 'voice_clarity',
+          eqPreset: 'vocal_clarity',
           eqBands: [0, 1, 2, 1, 0],
           updatedAt: '2026-12-01T00:00:00.000Z',
         },
@@ -615,6 +615,7 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
           throw new ApiError(400, 'Stale track');
         }
         return {
+          applied: true,
           progress: {
             bookId: 'book-eq',
             trackId: null,
@@ -623,7 +624,7 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
             finishedAt: null,
             playbackRate: 1.5,
             volumeBoostDb: 6,
-            eqPreset: 'voice_clarity',
+            eqPreset: 'vocal_clarity',
             eqBands: [0, 1, 2, 1, 0],
             clientUpdatedAt: '2026-12-01T00:00:00.000Z',
             serverUpdatedAt: '2026-12-01T00:00:01.000Z',
@@ -640,6 +641,10 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
         session: {
           id: 'noop',
           bookId: 'book-eq',
+          libraryId: null,
+          bookTitle: 'Book EQ',
+          bookAuthor: null,
+          coverUrl: null,
           startedAt: '',
           endedAt: '',
           timeListeningSec: 0,
@@ -655,11 +660,11 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
     expect(sentPayloads).toHaveLength(2);
     expect(sentPayloads[0]?.playbackRate).toBe(1.5);
     expect(sentPayloads[0]?.volumeBoostDb).toBe(6);
-    expect(sentPayloads[0]?.eqPreset).toBe('voice_clarity');
+    expect(sentPayloads[0]?.eqPreset).toBe('vocal_clarity');
     expect(sentPayloads[0]?.eqBands).toEqual([0, 1, 2, 1, 0]);
     expect(sentPayloads[1]?.trackId).toBeNull();
     expect(sentPayloads[1]?.playbackRate).toBe(1.5);
-    expect(sentPayloads[1]?.eqPreset).toBe('voice_clarity');
+    expect(sentPayloads[1]?.eqPreset).toBe('vocal_clarity');
     expect(updatedOfflineCalls).toBe(0);
   });
 });

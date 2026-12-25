@@ -77,30 +77,36 @@ describe('player preferences & helpers', () => {
 
   test('pickMostRecentProgress picks the entry with the latest serverUpdatedAt timestamp', () => {
     expect(pickMostRecentProgress([])).toBeNull();
-    const items = [
+    const items: Progress[] = [
       {
-        id: '1',
+        bookId: '1',
         isFinished: false,
+        finishedAt: null,
         positionSec: 10,
         trackId: 't1',
+        clientUpdatedAt: '2026-01-01T10:00:00Z',
         serverUpdatedAt: '2026-01-01T10:00:00Z',
       },
       {
-        id: '2',
+        bookId: '2',
         isFinished: false,
+        finishedAt: null,
         positionSec: 20,
         trackId: 't1',
+        clientUpdatedAt: '2026-01-02T10:00:00Z',
         serverUpdatedAt: '2026-01-02T10:00:00Z',
       },
       {
-        id: '3',
+        bookId: '3',
         isFinished: false,
+        finishedAt: null,
         positionSec: 30,
         trackId: 't1',
+        clientUpdatedAt: '2026-01-01T12:00:00Z',
         serverUpdatedAt: '2026-01-01T12:00:00Z',
       },
-    ] as Progress[];
-    expect(pickMostRecentProgress(items)?.id).toBe('2');
+    ];
+    expect(pickMostRecentProgress(items)?.bookId).toBe('2');
   });
 
   test('sortBookmarksChronologically sorts by createdAt ascending', () => {

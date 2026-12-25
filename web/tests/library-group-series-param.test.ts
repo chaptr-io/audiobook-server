@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { libraryPaths, parseGroupSeriesParam } from '../src/lib/library-routes';
 
 describe('groupSeries URL parameter handling', () => {

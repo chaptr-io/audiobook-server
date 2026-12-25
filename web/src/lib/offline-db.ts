@@ -413,6 +413,15 @@ export async function registerOfflineBackgroundSync(): Promise<void> {
   }
 }
 
+export function isUpdatedAtOlderOrEqual(a: string, b: string): boolean {
+  const aMs = Date.parse(a);
+  const bMs = Date.parse(b);
+  if (Number.isFinite(aMs) && Number.isFinite(bMs)) {
+    return aMs <= bMs;
+  }
+  return a <= b;
+}
+
 export async function savePendingProgress(entry: PendingProgressRecord): Promise<void> {
   try {
     const db = await openDb();
@@ -421,7 +430,7 @@ export async function savePendingProgress(entry: PendingProgressRecord): Promise
     const existing = (await idbRequest(store.get(entry.bookId))) as
       | PendingProgressRecord
       | undefined;
-    if (!existing || entry.updatedAt >= existing.updatedAt) {
+    if (!existing || isUpdatedAtOlderOrEqual(existing.updatedAt, entry.updatedAt)) {
       store.put(entry);
     }
     await idbTxDone(tx);
@@ -466,7 +475,7 @@ export async function deletePendingProgressIfUnchanged(
     const store = tx.objectStore(STORE_PENDING_PROGRESS);
     const current = (await idbRequest(store.get(bookId))) as PendingProgressRecord | undefined;
     let deleted = false;
-    if (current && current.updatedAt <= expectedUpdatedAt) {
+    if (current && isUpdatedAtOlderOrEqual(current.updatedAt, expectedUpdatedAt)) {
       store.delete(bookId);
       deleted = true;
     } else if (!current) {

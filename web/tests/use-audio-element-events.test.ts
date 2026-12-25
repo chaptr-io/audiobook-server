@@ -3,6 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { createElement, useRef } from 'react';
 import { DEFAULT_PREFS } from '../src/context/player/preferences';
 import { useAudioElementEvents } from '../src/context/player/useAudioElementEvents';
+import type { PlaybackActivityPauseReason } from '../src/lib/api/activity';
 import type { BookTimeline } from '../src/lib/chapters';
 import { createBufferingDelayController } from '../src/lib/player-buffering';
 import type { SleepTimerMode, TimeUpdateGate } from '../src/lib/player-time-gate';
@@ -67,7 +68,7 @@ function makeBook(trackCount: number): BookDetail {
     narrator: null,
     narrators: [],
     series: null,
-    seriesSequence: null,
+    seriesIndex: null,
     seriesList: [],
     description: null,
     publisher: null,
@@ -82,27 +83,40 @@ function makeBook(trackCount: number): BookDetail {
     ratingCount: null,
     userRating: null,
     userReview: null,
-    isExplicit: false,
-    isAbridged: false,
+    explicit: false,
+    abridged: false,
     durationSec: trackCount * 600,
     sizeBytes: 1000,
-    trackCount,
     chapterCount: 0,
     audioCodec: 'aac',
+    isSingleFile: trackCount === 1,
     hasCover: false,
     coverUrl: null,
     isMatched: false,
+    matchedSource: null,
+    matchedMethod: null,
+    matchedAt: null,
     isOrganized: null,
     fileMetadataSynced: null,
+    fileMetadataDiffCount: null,
+    missingAt: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     progress: null,
+    folderId: 'folder-1',
+    folderFullPath: '/books',
+    relativePath: 'Test Book',
+    fullPath: '/books/Test Book',
+    pathKind: 'folder',
     tracks: Array.from({ length: trackCount }, (_, idx) => ({
       id: `track-${idx + 1}`,
       bookId: 'book-1',
+      filename: `track-${idx + 1}.m4b`,
       relativePath: `track-${idx + 1}.m4b`,
       fullPath: `/books/track-${idx + 1}.m4b`,
       trackIndex: idx,
+      discNumber: null,
+      trackNumber: idx + 1,
       title: `Track ${idx + 1}`,
       durationSec: 600,
       sizeBytes: 1000,
@@ -112,6 +126,7 @@ function makeBook(trackCount: number): BookDetail {
       sampleRate: 44100,
       channels: 2,
       streamUrl: `/api/books/book-1/tracks/track-${idx + 1}/stream`,
+      downloadUrl: `/api/books/book-1/tracks/track-${idx + 1}/download`,
     })),
     chapters: [],
     bookmarks: [],
@@ -164,7 +179,7 @@ function Harness({
   const suppressNextPlayHistoryRef = useRef(false);
   const suppressNextPauseHistoryRef = useRef(false);
   const pendingPlayReasonRef = useRef<PlaybackPositionHistoryReason | null>(null);
-  const pendingPauseReasonRef = useRef<PlaybackPositionHistoryReason | null>(null);
+  const pendingPauseReasonRef = useRef<PlaybackActivityPauseReason | null>(null);
   const isPreviewOnlyRef = useRef(false);
   const recordPositionHistoryRef = useRef<(reason: PlaybackPositionHistoryReason) => void>(
     () => {}

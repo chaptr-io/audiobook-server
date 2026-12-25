@@ -1506,6 +1506,10 @@ export function createInboxRoutes(deps: AppDependencies) {
     if (!cleanedRel || cleanedRel.includes('\0')) {
       return c.json({ error: 'Invalid audio file path' }, 400);
     }
+    const firstSegment = cleanedRel.split(/[\\/]/)[0];
+    if (firstSegment === '.recycle-bin') {
+      return c.json({ error: 'Invalid audio file path' }, 400);
+    }
 
     const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel);
     if (!fullPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], fullPath)) {

@@ -9,7 +9,7 @@ import {
   MoreVertical,
   Trash2,
 } from 'lucide-react';
-import type { CSSProperties, RefObject } from 'react';
+import type { CSSProperties } from 'react';
 import { LibraryFileTypeIcon } from '../../lib/file-type-icon';
 import { formatBytes } from '../../lib/format';
 import type { LibraryFilesTreeRow } from '../../lib/library-files-tree';
@@ -27,8 +27,10 @@ export interface BookLibraryFilesAccordionProps {
   isAdmin: boolean;
   deletingFilePath: string | null;
   openMenuKey: string | null;
-  openMenuAnchorRef: RefObject<HTMLDivElement | null>;
-  openMenuPanelRef: RefObject<HTMLDivElement | null>;
+  setOpenMenuReference: (node: HTMLElement | null) => void;
+  setOpenMenuFloating: (node: HTMLElement | null) => void;
+  rowMenuReferenceProps: Record<string, unknown>;
+  rowMenuFloatingProps: Record<string, unknown>;
   rowMenuPopoverStyle: CSSProperties;
   onSetOpenMenuKey: (key: string | null) => void;
   onRetryLoadFiles: () => void;
@@ -49,8 +51,10 @@ export function BookLibraryFilesAccordion({
   isAdmin,
   deletingFilePath,
   openMenuKey,
-  openMenuAnchorRef,
-  openMenuPanelRef,
+  setOpenMenuReference,
+  setOpenMenuFloating,
+  rowMenuReferenceProps,
+  rowMenuFloatingProps,
   rowMenuPopoverStyle,
   onSetOpenMenuKey,
   onRetryLoadFiles,
@@ -316,7 +320,8 @@ export function BookLibraryFilesAccordion({
                         {(canDownload || isAdmin) && (
                           <div
                             className="relative inline-block"
-                            ref={menuOpen ? openMenuAnchorRef : null}
+                            ref={menuOpen ? setOpenMenuReference : undefined}
+                            {...(menuOpen ? rowMenuReferenceProps : {})}
                           >
                             <button
                               type="button"
@@ -336,10 +341,11 @@ export function BookLibraryFilesAccordion({
                             </button>
                             {menuOpen && (
                               <div
-                                ref={openMenuPanelRef}
+                                ref={setOpenMenuFloating}
                                 style={rowMenuPopoverStyle}
+                                {...rowMenuFloatingProps}
                                 onClick={(e) => e.stopPropagation()}
-                                className="absolute z-30 w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left shadow-xl"
+                                className="z-30 w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left shadow-xl"
                               >
                                 {canDownload && (
                                   <a

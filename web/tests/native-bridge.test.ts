@@ -1,16 +1,37 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, mock, test } from 'bun:test';
 import {
   canNativeOpenImageExternally,
   canToggleNativeAndroidPlayer,
+  clearNativeAuth,
+  consumePendingNativeExpandPlayer,
+  consumePendingNativeReloadDiagnostic,
+  ensureNativeCallbacksRegistered,
+  getNativeOfflineBookDetail,
   getUseNativeAndroidPlayer,
   hasNativeBottomChrome,
+  NATIVE_AUTH_EXPIRED_EVENT,
+  NATIVE_DOWNLOAD_PROGRESS_EVENT,
+  NATIVE_DOWNLOADS_EVENT,
+  NATIVE_EXPAND_PLAYER_EVENT,
+  NATIVE_NAVIGATE_EVENT,
   NATIVE_PLAYER_PREF_EVENT,
+  NATIVE_RELOAD_DIAGNOSTIC_EVENT,
+  NATIVE_STATE_EVENT,
+  type NativeDownloadProgressUpdate,
+  type NativeDownloadsSnapshot,
+  type NativeExpandPlayerRequest,
+  type NativePlayerStateSnapshot,
+  type NativeReloadDiagnosticPayload,
   nativeDismissBooksWithoutSync,
   nativeOpenImageExternally,
+  nativePlayTonePreview,
+  nativeRefreshAuthDetailed,
   setUseNativeAndroidPlayer,
   supportsNativeBottomChrome,
   syncNativeAudioLeveling,
+  syncNativeAuthTokens,
 } from '../src/lib/native-bridge';
+import type { User } from '../src/types/api';
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -275,5 +296,432 @@ describe('syncNativeAudioLeveling', () => {
     expect(Number.isNaN(calls[0]?.lufs)).toBe(true);
     expect(Number.isNaN(calls[0]?.truePeak)).toBe(true);
     expect(calls[1]).toEqual({ autoNorm: true, lufs: -22.5, truePeak: -1.2 });
+  });
+});
+
+describe('ensureNativeCallbacksRegistered and window.__onAudiobookNative* hooks', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const originalNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+  function setOnlineStatus(onLine: boolean) {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      writable: true,
+      value: { onLine },
+    });
+  }
+
+  afterEach(() => {
+    // Drain any buffered pending requests between tests
+    consumePendingNativeExpandPlayer();
+    consumePendingNativeReloadDiagnostic();
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+    if (originalNavigatorDesc) {
+      Object.defineProperty(globalThis, 'navigator', originalNavigatorDesc);
+    } else {
+      delete (globalThis as { navigator?: unknown }).navigator;
+    }
+  });
+
+  function installCallbackWindow(bridge?: Record<string, unknown>) {
+    const dispatched: Array<CustomEvent<unknown>> = [];
+    const mockWin: Record<string, unknown> = {
+      AudiobookNative: bridge,
+      dispatchEvent: (ev: Event) => {
+        dispatched.push(ev as CustomEvent<unknown>);
+        return true;
+      },
+    };
+    (globalThis as { window?: unknown }).window = mockWin;
+    ensureNativeCallbacksRegistered();
+    return {
+      win: mockWin as unknown as Window,
+      dispatched,
+    };
+  }
+
+  test('wires all 8 window.__onAudiobookNative* callbacks to CustomEvents and buffers', () => {
+    const { win, dispatched } = installCallbackWindow({ isAndroid: () => true });
+
+    expect(typeof win.__onAudiobookNativeState).toBe('function');
+    expect(typeof win.__onAudiobookNativeRefreshResult).toBe('function');
+    expect(typeof win.__onAudiobookNativeAuthExpired).toBe('function');
+    expect(typeof win.__onAudiobookNativeDownloads).toBe('function');
+    expect(typeof win.__onAudiobookNativeDownloadProgress).toBe('function');
+    expect(typeof win.__onAudiobookNativeExpandPlayer).toBe('function');
+    expect(typeof win.__onAudiobookNativeNavigate).toBe('function');
+    expect(typeof win.__onAudiobookNativeReloadDiagnostic).toBe('function');
+
+    // 1. State
+    const stateSnap: NativePlayerStateSnapshot = {
+      bookId: 'book-1',
+      trackIndex: 0,
+      trackId: 'track-1',
+      currentTime: 42,
+      duration: 600,
+      isPlaying: true,
+      isBuffering: false,
+      playbackRate: 1.25,
+      sleepTimerKind: 'off',
+      sleepRemainingSec: null,
+      rewindSec: 15,
+      forwardSec: 15,
+    };
+    win.__onAudiobookNativeState!(stateSnap);
+
+    // 2. Auth expired
+    win.__onAudiobookNativeAuthExpired!();
+
+    // 3. Downloads snapshot
+    const downloadsSnap: NativeDownloadsSnapshot = {
+      items: [],
+      totalBytes: 0,
+      availableBytes: 1024,
+      pendingSyncCount: 1,
+    };
+    win.__onAudiobookNativeDownloads!(downloadsSnap);
+
+    // 4. Download progress (valid + ignored invalid)
+    const progUpdate: NativeDownloadProgressUpdate = {
+      bookId: 'book-1',
+      bytesDownloaded: 500,
+      totalBytes: 1000,
+    };
+    win.__onAudiobookNativeDownloadProgress!(progUpdate);
+    win.__onAudiobookNativeDownloadProgress!(null as unknown as NativeDownloadProgressUpdate);
+
+    // 5. Expand player (buffers + dispatches)
+    win.__onAudiobookNativeExpandPlayer!({ bookId: 'book-42' });
+    expect(consumePendingNativeExpandPlayer()).toEqual({ bookId: 'book-42' });
+    expect(consumePendingNativeExpandPlayer()).toBeNull();
+    win.__onAudiobookNativeExpandPlayer!({ bookId: '   ' });
+    expect(consumePendingNativeExpandPlayer()).toEqual({ bookId: null });
+
+    // 6. Navigate (dispatches non-blank, ignores blank)
+    win.__onAudiobookNativeNavigate!('/books/book-42');
+    win.__onAudiobookNativeNavigate!('   ');
+
+    // 7. Reload diagnostic (normalizes, buffers, dispatches; ignores blank cause)
+    win.__onAudiobookNativeReloadDiagnostic!({
+      cause: '  Renderer crashed  ',
+      detail: '  OOM  ',
+      source: '',
+      timestampMs: 123456,
+    });
+    win.__onAudiobookNativeReloadDiagnostic!({ cause: '   ' });
+    const bufferedDiag = consumePendingNativeReloadDiagnostic();
+    expect(bufferedDiag).toEqual({
+      cause: 'Renderer crashed',
+      detail: 'OOM',
+      source: 'android',
+      timestampMs: 123456,
+    });
+    expect(consumePendingNativeReloadDiagnostic()).toBeNull();
+
+    const byType = new Map<string, Array<CustomEvent<unknown>>>();
+    for (const ev of dispatched) {
+      const list = byType.get(ev.type) ?? [];
+      list.push(ev);
+      byType.set(ev.type, list);
+    }
+
+    expect(byType.get(NATIVE_STATE_EVENT)?.[0]?.detail).toEqual(stateSnap);
+    expect(byType.get(NATIVE_AUTH_EXPIRED_EVENT)).toHaveLength(1);
+    expect(byType.get(NATIVE_DOWNLOADS_EVENT)?.[0]?.detail).toEqual(downloadsSnap);
+    expect(byType.get(NATIVE_DOWNLOAD_PROGRESS_EVENT)).toHaveLength(1);
+    expect(byType.get(NATIVE_DOWNLOAD_PROGRESS_EVENT)?.[0]?.detail).toEqual(progUpdate);
+    expect(byType.get(NATIVE_EXPAND_PLAYER_EVENT)?.map((e) => e.detail)).toEqual([
+      { bookId: 'book-42' } satisfies NativeExpandPlayerRequest,
+      { bookId: null } satisfies NativeExpandPlayerRequest,
+    ]);
+    expect(byType.get(NATIVE_NAVIGATE_EVENT)?.map((e) => e.detail)).toEqual(['/books/book-42']);
+    expect(byType.get(NATIVE_RELOAD_DIAGNOSTIC_EVENT)).toHaveLength(1);
+    expect(
+      byType.get(NATIVE_RELOAD_DIAGNOSTIC_EVENT)?.[0]?.detail as NativeReloadDiagnosticPayload
+    ).toEqual({
+      cause: 'Renderer crashed',
+      detail: 'OOM',
+      source: 'android',
+      timestampMs: 123456,
+    });
+  });
+
+  test('nativeRefreshAuthDetailed handles 3-arg status, legacy 2-arg fallback, timeout, thrown bridge, and absent bridge', async () => {
+    // Absent bridge -> transient_error immediately
+    installCallbackWindow(undefined);
+    expect(await nativeRefreshAuthDetailed(50)).toBe('transient_error');
+
+    // 3-arg modern callback: ok, unauthorized, transient_error
+    let capturedRequestId = '';
+    const refreshAuth = mock((requestId: string) => {
+      capturedRequestId = requestId;
+    });
+    const { win } = installCallbackWindow({ isAndroid: () => true, refreshAuth });
+
+    const pOk = nativeRefreshAuthDetailed(500);
+    win.__onAudiobookNativeRefreshResult!(capturedRequestId, true, 'ok');
+    expect(await pOk).toBe('ok');
+
+    const pUnauth = nativeRefreshAuthDetailed(500);
+    win.__onAudiobookNativeRefreshResult!(capturedRequestId, false, 'unauthorized');
+    expect(await pUnauth).toBe('unauthorized');
+
+    const pTransient = nativeRefreshAuthDetailed(500);
+    win.__onAudiobookNativeRefreshResult!(capturedRequestId, false, 'transient_error');
+    expect(await pTransient).toBe('transient_error');
+
+    // Legacy 2-arg callback (without 3rd status arg):
+    // ok === true -> 'ok'
+    const pLegacyOk = nativeRefreshAuthDetailed(500);
+    win.__onAudiobookNativeRefreshResult!(capturedRequestId, true);
+    expect(await pLegacyOk).toBe('ok');
+
+    // ok === false while online -> 'unauthorized'
+    setOnlineStatus(true);
+    const pLegacyUnauth = nativeRefreshAuthDetailed(500);
+    win.__onAudiobookNativeRefreshResult!(capturedRequestId, false);
+    expect(await pLegacyUnauth).toBe('unauthorized');
+
+    // ok === false while offline -> 'transient_error'
+    setOnlineStatus(false);
+    const pLegacyOffline = nativeRefreshAuthDetailed(500);
+    win.__onAudiobookNativeRefreshResult!(capturedRequestId, false);
+    expect(await pLegacyOffline).toBe('transient_error');
+
+    // Timeout resolves transient_error and ignores any late callback
+    const pTimeout = nativeRefreshAuthDetailed(20);
+    const timedOutId = capturedRequestId;
+    expect(await pTimeout).toBe('transient_error');
+    expect(() => win.__onAudiobookNativeRefreshResult!(timedOutId, true, 'ok')).not.toThrow();
+
+    // Synchronous throw from bridge.refreshAuth resolves transient_error
+    installCallbackWindow({
+      isAndroid: () => true,
+      refreshAuth: () => {
+        throw new Error('bridge disconnected');
+      },
+    });
+    expect(await nativeRefreshAuthDetailed(500)).toBe('transient_error');
+  });
+});
+
+describe('untagged native bridge compat fallbacks & auth sync helpers', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+
+  afterEach(() => {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  });
+
+  test('nativePlayTonePreview uses playTonePreviewWithDucking when present and falls back to 3-arg playTonePreview', () => {
+    const playTonePreview = mock();
+    const playTonePreviewWithDucking = mock();
+
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+        playTonePreview,
+        playTonePreviewWithDucking,
+      },
+    };
+    expect(nativePlayTonePreview('sleep_timer_warning', 'soft_chime', 80, 35)).toBe(true);
+    expect(playTonePreviewWithDucking).toHaveBeenCalledWith(
+      'sleep_timer_warning',
+      'soft_chime',
+      80,
+      35
+    );
+    expect(playTonePreview).not.toHaveBeenCalled();
+
+    // Older APK without playTonePreviewWithDucking -> falls back to 3-arg playTonePreview
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+        playTonePreview,
+      },
+    };
+    expect(nativePlayTonePreview('sleep_timer_reset', 'warm_bell', 65, 50)).toBe(true);
+    expect(playTonePreview).toHaveBeenCalledWith('sleep_timer_reset', 'warm_bell', 65);
+
+    // Neither method available -> returns false
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+      },
+    };
+    expect(nativePlayTonePreview('sleep_timer_reset', 'warm_bell', 65, 50)).toBe(false);
+  });
+
+  test('getNativeOfflineBookDetail prefers getDownloadedBookJson and falls back to getDownloadsJson snapshot', () => {
+    const snapshot: NativeDownloadsSnapshot = {
+      items: [
+        {
+          bookId: 'book-snap',
+          title: 'Offline Snapshot Book',
+          author: 'Snapshot Author',
+          coverUrl: '/api/books/book-snap/cover',
+          durationSec: 1800,
+          status: 'downloaded',
+          bytesDownloaded: 50000,
+          totalBytes: 50000,
+          error: null,
+          downloadedAt: '2026-01-01T00:00:00Z',
+          progress: null,
+          libraryId: 'lib-1',
+          series: 'Snapshot Series',
+          seriesIndex: '3',
+          tracks: [
+            {
+              id: 'tr-1',
+              filename: '01.mp3',
+              durationSec: 900,
+              sizeBytes: 25000,
+              codec: 'mp3',
+            },
+            {
+              id: 'tr-2',
+              filename: '02.mp3',
+              durationSec: 900,
+              sizeBytes: 25000,
+              codec: 'mp3',
+            },
+          ],
+        },
+        {
+          bookId: 'book-in-progress',
+          title: 'Still Downloading',
+          author: null,
+          coverUrl: null,
+          durationSec: 600,
+          status: 'downloading',
+          bytesDownloaded: 100,
+          totalBytes: 1000,
+          error: null,
+          downloadedAt: null,
+          progress: null,
+        },
+      ],
+      totalBytes: 50000,
+      availableBytes: 1000000,
+      pendingSyncCount: 0,
+    };
+
+    // 1. Modern APK with getDownloadedBookJson returns rich BookDetail directly
+    const getDownloadsJson = mock(() => JSON.stringify(snapshot));
+    const getDownloadedBookJson = mock((bookId: string) =>
+      bookId === 'book-snap'
+        ? JSON.stringify({
+            id: 'book-snap',
+            title: 'Full Cached Detail',
+            author: 'Rich Author',
+            durationSec: 1800,
+            tracks: [{ id: 'tr-full', filename: 'full.m4b', durationSec: 1800, sizeBytes: 50000 }],
+            chapters: [
+              { id: 'ch-1', trackId: 'tr-full', title: 'Intro', startSec: 0, endSec: 600 },
+            ],
+          })
+        : ''
+    );
+
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+        getDownloadedBookJson,
+        getDownloadsJson,
+      },
+    };
+    const fullDetail = getNativeOfflineBookDetail('book-snap');
+    expect(fullDetail?.title).toBe('Full Cached Detail');
+    expect(fullDetail?.chapters).toHaveLength(1);
+    expect(fullDetail?.tracks[0]?.id).toBe('tr-full');
+    expect(getDownloadsJson).not.toHaveBeenCalled();
+
+    // 2. Older APK without getDownloadedBookJson falls back to getDownloadsJson snapshot
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+        getDownloadsJson,
+      },
+    };
+    const fallbackDetail = getNativeOfflineBookDetail('book-snap');
+    expect(fallbackDetail).not.toBeNull();
+    expect(fallbackDetail!.id).toBe('book-snap');
+    expect(fallbackDetail!.title).toBe('Offline Snapshot Book');
+    expect(fallbackDetail!.author).toBe('Snapshot Author');
+    expect(fallbackDetail!.series).toBe('Snapshot Series');
+    expect(fallbackDetail!.seriesIndex).toBe('3');
+    expect(fallbackDetail!.tracks).toHaveLength(2);
+    expect(fallbackDetail!.tracks[0]?.id).toBe('tr-1');
+    expect(fallbackDetail!.tracks[1]?.trackIndex).toBe(1);
+    expect(fallbackDetail!.isSingleFile).toBe(false);
+
+    // Non-downloaded items are not returned as offline details
+    expect(getNativeOfflineBookDetail('book-in-progress')).toBeNull();
+
+    // 3. Corrupt JSON from getDownloadedBookJson also falls back cleanly to getDownloadsJson
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+        getDownloadedBookJson: () => '{broken json',
+        getDownloadsJson,
+      },
+    };
+    expect(getNativeOfflineBookDetail('book-snap')?.title).toBe('Offline Snapshot Book');
+  });
+
+  test('syncNativeAuthTokens and clearNativeAuth forward payloads cleanly and no-op without bridge', () => {
+    const setAuthTokens = mock();
+    const clearAuth = mock();
+    const user: User = {
+      id: 'u-1',
+      username: 'alice',
+      role: 'admin',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+
+    // Absent bridge: no-op without throwing
+    (globalThis as { window?: unknown }).window = {};
+    expect(() =>
+      syncNativeAuthTokens({
+        accessToken: 'acc',
+        refreshToken: 'ref',
+        sessionId: 'sess-1',
+        user,
+      })
+    ).not.toThrow();
+    expect(() => clearNativeAuth()).not.toThrow();
+
+    // Present bridge: forwards serialized AuthPayload & clearAuth
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+        setAuthTokens,
+        clearAuth,
+      },
+    };
+    syncNativeAuthTokens({
+      accessToken: 'acc-123',
+      refreshToken: 'ref-456',
+      sessionId: 'sess-789',
+      user,
+    });
+    expect(setAuthTokens).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(setAuthTokens.mock.calls[0]![0] as string)).toEqual({
+      accessToken: 'acc-123',
+      refreshToken: 'ref-456',
+      sessionId: 'sess-789',
+      username: 'alice',
+      role: 'admin',
+    });
+
+    clearNativeAuth();
+    expect(clearAuth).toHaveBeenCalledTimes(1);
   });
 });

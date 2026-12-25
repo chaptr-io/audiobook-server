@@ -5,7 +5,7 @@ import { SeriesMetadataHeader } from '../src/components/library/SeriesMetadataHe
 import { RatingBadge } from '../src/components/shared/RatingBadge';
 import { summarizeSeriesBookStatus } from '../src/lib/series-metadata';
 import type { MissingSeriesBookItem } from '../src/lib/series-missing';
-import type { BookSummary, LibrarySummary, SeriesDetail } from '../src/types/api';
+import type { LibrarySummary, SeriesDetail } from '../src/types/api';
 
 const testLibrary: LibrarySummary = {
   id: 'lib-1',
@@ -30,7 +30,9 @@ const testLibrary: LibrarySummary = {
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
-function makeBook(overrides: Partial<BookSummary> = {}): BookSummary {
+type SeriesBook = SeriesDetail['books'][number];
+
+function makeBook(overrides: Partial<SeriesBook> = {}): SeriesBook {
   return {
     id: 'book-1',
     libraryId: 'lib-1',
@@ -40,7 +42,10 @@ function makeBook(overrides: Partial<BookSummary> = {}): BookSummary {
     authors: [],
     narrator: null,
     narrators: [],
-    series: [],
+    series: 'Dungeon Crawler Carl',
+    seriesIndex: null,
+    seriesList: [],
+    sequence: null,
     description: null,
     publishedYear: 2026,
     publishedDate: '2026-01-01',
@@ -48,13 +53,23 @@ function makeBook(overrides: Partial<BookSummary> = {}): BookSummary {
     language: 'en',
     isbn: null,
     asin: null,
+    explicit: false,
+    abridged: false,
     genres: [],
     tags: [],
     durationSec: 3600,
     sizeBytes: 1000,
-    trackCount: 1,
+    isSingleFile: true,
+    isOrganized: null,
+    fileMetadataSynced: null,
+    fileMetadataDiffCount: null,
     hasCover: false,
-    coverUpdatedAt: null,
+    coverUrl: null,
+    isMatched: false,
+    matchedSource: null,
+    matchedMethod: null,
+    matchedAt: null,
+    missingAt: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     progress: null,
@@ -62,7 +77,7 @@ function makeBook(overrides: Partial<BookSummary> = {}): BookSummary {
     ratingCount: null,
     ratingSource: null,
     ...overrides,
-  } as BookSummary;
+  };
 }
 
 function makeMissingItem(overrides: Partial<MissingSeriesBookItem> = {}): MissingSeriesBookItem {
@@ -88,7 +103,7 @@ function makeMissingItem(overrides: Partial<MissingSeriesBookItem> = {}): Missin
   };
 }
 
-function renderHeader(books: BookSummary[], missingBooks: MissingSeriesBookItem[] = []): string {
+function renderHeader(books: SeriesBook[], missingBooks: MissingSeriesBookItem[] = []): string {
   const detail: SeriesDetail = {
     id: 'series-1',
     name: 'Dungeon Crawler Carl',
@@ -134,7 +149,6 @@ function renderHeader(books: BookSummary[], missingBooks: MissingSeriesBookItem[
         onFilterChange={() => {}}
         filterCounts={{
           all: books.length + missingBooks.length,
-          owned: books.length,
           missing: missingBooks.length,
           upcoming: 0,
         }}

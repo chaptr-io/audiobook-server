@@ -150,6 +150,31 @@ export const CoverAmbientPaletteSchema = z
   })
   .openapi('CoverAmbientPalette');
 
+export const BookVersionSchema = z
+  .object({
+    id: BookVersionIdSchema,
+    bookId: z.string().uuid(),
+    label: z.string(),
+    format: z.string(),
+    codec: z.string().nullable(),
+    bitrate: z.number().int().nullable(),
+    mono: z.boolean(),
+    isPrimary: z.boolean(),
+    storageSubdir: z.string().nullable(),
+    trackCount: z.number().int().nonnegative(),
+    totalSizeBytes: z.number().int().nonnegative(),
+    durationSec: z.number().nonnegative(),
+    sourceVersionId: BookVersionIdSchema.nullable(),
+    createdFrom: z.enum(['scan', 'convert', 'restore']),
+    trashedAt: z.string().datetime().nullable(),
+    trashedRecycleDir: z.string().nullable(),
+    trashedByUserId: z.string().nullable(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+    expiresAt: z.string().datetime().nullable().optional(),
+  })
+  .openapi('BookVersion');
+
 export const BookSummarySchema = z
   .object({
     id: z.string().uuid(),
@@ -195,6 +220,9 @@ export const BookSummarySchema = z
     rating: z.number().min(0).max(5).nullable(),
     ratingCount: z.number().int().nonnegative().nullable(),
     ratingSource: z.string().nullable(),
+    userRating: z.number().min(0.5).max(5).nullable().optional(),
+    userReview: z.string().nullable().optional(),
+    userRatingUpdatedAt: z.string().datetime().nullable().optional(),
     missingAt: z.string().datetime().nullable(),
     loudness: BookLoudnessSchema.nullable(),
     createdAt: z.string().datetime(),
@@ -203,6 +231,7 @@ export const BookSummarySchema = z
     hardcover: z
       .object({
         enabled: z.boolean(),
+        syncReviews: z.boolean().optional(),
         minProgressPercent: z.number().optional(),
         mapping: BookHardcoverMappingSchema.nullable(),
       })
@@ -211,6 +240,8 @@ export const BookSummarySchema = z
   .openapi('BookSummary');
 
 export const BookDetailSchema = BookSummarySchema.extend({
+  activeVersionId: BookVersionIdSchema.nullable().optional(),
+  versions: z.array(BookVersionSchema).optional(),
   folderId: z.string().uuid().nullable(),
   folderFullPath: z.string(),
   relativePath: z.string(),

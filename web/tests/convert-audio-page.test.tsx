@@ -171,12 +171,12 @@ describe('ConvertAudioPage inline A/B preview', () => {
         capturedHeaders.convert = headers.get('content-type');
         return new Response(
           JSON.stringify({
-            id: 'job-convert-1',
+            jobId: 'job-convert-1',
             kind: 'convert',
             status: 'running',
-            total: 2,
-            completed: 0,
-            failed: 0,
+            totalBooks: 2,
+            completedBooks: 0,
+            failedCount: 0,
             results: [],
           }),
           {
@@ -200,7 +200,7 @@ describe('ConvertAudioPage inline A/B preview', () => {
             <ConvertAudioPage
               books={books}
               onStarted={(job) => {
-                startedJobId = job.id;
+                startedJobId = job.jobId;
               }}
             />
           </PlayerProvider>

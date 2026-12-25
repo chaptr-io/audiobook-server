@@ -10,8 +10,29 @@ import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setu
 const makeLibrary = (id: string, name: string, bookCount: number): LibrarySummary => ({
   id,
   name,
-  rootPath: `/audiobooks/${id}`,
+  icon: 'library',
+  usePathFallback: true,
+  organization: {
+    seriesFolderTemplate: '',
+    standaloneFolderTemplate: '',
+    renameAudioFiles: false,
+    singleFileTemplate: '',
+    multiFileTemplate: '',
+    bookNumberPadding: 'auto',
+    groupMultiAuthorSeries: false,
+    cleanEmptyFolders: false,
+  },
+  displayOrder: 0,
   bookCount,
+  isScanning: false,
+  folders: [
+    {
+      id: `folder-${id}`,
+      fullPath: `/audiobooks/${id}`,
+      clientPath: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  ],
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
 });

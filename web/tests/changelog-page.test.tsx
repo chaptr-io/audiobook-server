@@ -278,7 +278,13 @@ describe('ChangelogPage virtualized infinite scroll', () => {
           webVersion="0.0.1"
           latestWebVersion={latestWeb}
           installedVersion={latestAndroid}
-          androidApk={{ available: true, version: latestAndroid, sizeBytes: 1024, updatedAt: null }}
+          androidApk={{
+            available: true,
+            filename: 'audiobook-server.apk',
+            version: latestAndroid,
+            sizeBytes: 1024,
+            updatedAt: null,
+          }}
         />
       </MemoryRouter>
     );
@@ -305,7 +311,13 @@ describe('ChangelogPage virtualized infinite scroll', () => {
         <ChangelogPage
           webVersion="0.0.1"
           installedVersion={latestAndroid}
-          androidApk={{ available: true, version: latestAndroid, sizeBytes: 1024, updatedAt: null }}
+          androidApk={{
+            available: true,
+            filename: 'audiobook-server.apk',
+            version: latestAndroid,
+            sizeBytes: 1024,
+            updatedAt: null,
+          }}
         />
       </MemoryRouter>
     );
@@ -322,7 +334,13 @@ describe('ChangelogPage virtualized infinite scroll', () => {
           webVersion="0.0.1"
           latestWebVersion={latestWeb}
           installedVersion="0.0.1"
-          androidApk={{ available: true, version: latestAndroid, sizeBytes: 1024, updatedAt: null }}
+          androidApk={{
+            available: true,
+            filename: 'audiobook-server.apk',
+            version: latestAndroid,
+            sizeBytes: 1024,
+            updatedAt: null,
+          }}
         />
       </MemoryRouter>
     );

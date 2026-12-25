@@ -57,7 +57,8 @@ function makeBookDetail(overrides: Partial<BookDetail> = {}): BookDetail {
       positionSec: 10,
       isFinished: false,
       finishedAt: null,
-      updatedAt: '2026-01-01T00:00:00.000Z',
+      clientUpdatedAt: '2026-01-01T00:00:00.000Z',
+      serverUpdatedAt: '2026-01-01T00:00:00.000Z',
     },
     folderId: 'f1',
     folderFullPath: '/books',
@@ -86,12 +87,15 @@ afterEach(async () => {
 
 describe('BookUserReviewSection', () => {
   it('preserves an unsaved review draft when saving a star rating', async () => {
-    booksApi.saveBookUserRating = mock(async (_bookId, body) => ({
-      bookId: 'book-1',
-      rating: body.rating ?? null,
-      review: null,
-      updatedAt: '2026-01-02T00:00:00.000Z',
-    }));
+    booksApi.saveBookUserRating = mock(
+      async (_bookId: string, body: { rating?: number | null; review?: string | null }) => ({
+        bookId: 'book-1',
+        rating: body.rating ?? null,
+        review: null,
+        createdAt: '2026-01-02T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      })
+    );
 
     function Harness() {
       const [rating, setRating] = useState<number | null>(null);
@@ -186,7 +190,8 @@ describe('CoverImageSearchModal', () => {
             positionSec: 42,
             isFinished: false,
             finishedAt: null,
-            updatedAt: '2026-01-01T00:00:32.000Z',
+            clientUpdatedAt: '2026-01-01T00:00:32.000Z',
+            serverUpdatedAt: '2026-01-01T00:00:32.000Z',
           },
         })}
         onClose={mock(() => {})}

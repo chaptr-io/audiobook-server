@@ -1,16 +1,22 @@
 package com.audiobookserver.app.ui
 
+import android.webkit.ValueCallback
+import android.webkit.WebView
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import com.audiobookserver.app.data.ApiClient
 import com.audiobookserver.app.data.AuthTokenStore
 import com.audiobookserver.app.data.BookDownloadManager
+import com.audiobookserver.app.data.DownloadProgressUpdateDto
 import com.audiobookserver.app.data.DownloadStore
+import com.audiobookserver.app.data.DownloadsSnapshotDto
+import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.OfflineSyncStore
 import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.TokenRefreshResult
 import com.audiobookserver.app.media.AudiobookMediaService
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -44,6 +50,8 @@ class AudiobookJsBridgeTest {
     }
 
     private fun createBridge(
+        webViewProvider: () -> WebView? = { null },
+        activeServerIdProvider: () -> String = { "server-1" },
         authTokenStore: AuthTokenStore = mockk(relaxed = true),
         apiClient: ApiClient = mockk(relaxed = true),
         downloadManager: BookDownloadManager = mockk(relaxed = true),
@@ -61,7 +69,7 @@ class AudiobookJsBridgeTest {
     ): AudiobookJsBridge {
         return AudiobookJsBridge(
             scope = CoroutineScope(SupervisorJob() + testDispatcher),
-            webViewProvider = { null },
+            webViewProvider = webViewProvider,
             controllerProvider = { controller },
             authTokenStoreProvider = { authTokenStore },
             apiClientProvider = { apiClient },
@@ -71,7 +79,7 @@ class AudiobookJsBridgeTest {
             onOpenServerSettings = onOpenServerSettings,
             onRequestStateSync = {},
             onConsumePendingExpandPlayer = { null },
-            activeServerIdProvider = { "server-1" },
+            activeServerIdProvider = activeServerIdProvider,
             onStartSsoLogin = onStartSsoLogin,
             onCrossUserSignIn = onCrossUserSignIn,
             onAuthCleared = onAuthCleared,
@@ -80,6 +88,19 @@ class AudiobookJsBridgeTest {
             currentPageUrlProvider = currentPageUrlProvider,
             expectedServerUrlProvider = expectedServerUrlProvider,
         )
+    }
+
+    private fun createMockWebView(capturedJs: MutableList<String>, callbackResult: String? = "true"): WebView {
+        val wv = mockk<WebView>(relaxed = true)
+        every { wv.post(any()) } answers {
+            firstArg<Runnable>().run()
+            true
+        }
+        every { wv.evaluateJavascript(any(), any()) } answers {
+            capturedJs.add(firstArg<String>())
+            secondArg<ValueCallback<String>?>()?.onReceiveValue(callbackResult)
+        }
+        return wv
     }
 
     @Test
@@ -328,8 +349,8 @@ class AudiobookJsBridgeTest {
         bridge.setDrcEnabled(true)
         verify(exactly = 1) { serverConfigStore.drcEnabled = true }
 
-        bridge.setAudioEq("voice", "[0,1,2,1,0]")
-        verify(exactly = 1) { serverConfigStore.eqPreset = "voice" }
+        bridge.setAudioEq("vocal_clarity", "[0,1,2,1,0]")
+        verify(exactly = 1) { serverConfigStore.eqPreset = "vocal_clarity" }
 
         val actions = mutableListOf<SessionCommand>()
         verify(exactly = 4) { controller.sendCustomCommand(capture(actions), any()) }
@@ -372,13 +393,16 @@ class AudiobookJsBridgeTest {
     @Test
     fun `origin-guarded download, settings, SSO, and refreshAuth methods enforce origin check`() {
         val apiClient = mockk<ApiClient>(relaxed = true)
-        coEvery { apiClient.refreshTokensDetailed(force = true) } returns TokenRefreshResult.OK
+        coEvery { apiClient.refreshTokensDetailed(force = false) } returns TokenRefreshResult.OK
         val downloadManager = mockk<BookDownloadManager>(relaxed = true)
+        val capturedJs = mutableListOf<String>()
+        val wv = createMockWebView(capturedJs)
         var settingsOpened = 0
         var ssoSlug: String? = null
         var currentUrl: String? = "https://untrusted.example/page"
 
         val bridge = createBridge(
+            webViewProvider = { wv },
             apiClient = apiClient,
             downloadManager = downloadManager,
             onOpenServerSettings = { settingsOpened++ },
@@ -393,6 +417,8 @@ class AudiobookJsBridgeTest {
         bridge.startSsoLogin("authentik")
         bridge.refreshAuth("req-1")
         verify(exactly = 0) { downloadManager.deleteDownload(any()) }
+        coVerify(exactly = 0) { apiClient.refreshTokensDetailed(any(), any()) }
+        assertTrue(capturedJs.isEmpty())
         assertEquals(0, settingsOpened)
         assertEquals(null, ssoSlug)
 
@@ -403,8 +429,74 @@ class AudiobookJsBridgeTest {
         bridge.startSsoLogin("authentik")
         bridge.refreshAuth("req-2")
         verify(exactly = 1) { downloadManager.deleteDownload("book-1") }
+        coVerify(exactly = 1) { apiClient.refreshTokensDetailed(force = false) }
+        assertEquals(1, capturedJs.size)
+        assertTrue(capturedJs[0].contains("__onAudiobookNativeRefreshResult(\"req-2\", true, \"ok\")"))
         assertEquals(1, settingsOpened)
         assertEquals("authentik", ssoSlug)
+    }
+
+    @Test
+    fun `refreshAuth delivers unauthorized and transient_error callbacks and drops stale server-switch results`() {
+        val capturedJs = mutableListOf<String>()
+        val wv = createMockWebView(capturedJs)
+        val apiClient = mockk<ApiClient>(relaxed = true)
+        var activeServer = "server-1"
+        val bridge = createBridge(
+            webViewProvider = { wv },
+            activeServerIdProvider = { activeServer },
+            apiClient = apiClient,
+        )
+
+        coEvery { apiClient.refreshTokensDetailed(force = false) } returns TokenRefreshResult.UNAUTHORIZED
+        bridge.refreshAuth("req-unauth")
+        assertTrue(capturedJs.any { it.contains("__onAudiobookNativeRefreshResult(\"req-unauth\", false, \"unauthorized\")") })
+        assertTrue(capturedJs.any { it.contains("__onAudiobookNativeAuthExpired") })
+
+        capturedJs.clear()
+        coEvery { apiClient.refreshTokensDetailed(force = false) } returns TokenRefreshResult.TRANSIENT_ERROR
+        bridge.refreshAuth("req-transient")
+        assertEquals(1, capturedJs.size)
+        assertTrue(capturedJs[0].contains("__onAudiobookNativeRefreshResult(\"req-transient\", false, \"transient_error\")"))
+
+        // Server switches while refresh is in flight -> callback must be suppressed
+        capturedJs.clear()
+        coEvery { apiClient.refreshTokensDetailed(force = false) } answers {
+            activeServer = "server-2"
+            TokenRefreshResult.UNAUTHORIZED
+        }
+        bridge.refreshAuth("req-stale")
+        assertTrue("Stale server-switch refresh callback must be dropped", capturedJs.isEmpty())
+    }
+
+    @Test
+    fun `pushState, pushDownloads, pushDownloadProgress fallback, pushOpenExpandedPlayer, pushNavigate, and pushReloadDiagnostic evaluate expected JS`() {
+        val capturedJs = mutableListOf<String>()
+        val wv = createMockWebView(capturedJs, callbackResult = "false")
+        var fallbackCalls = 0
+        val bridge = createBridge(webViewProvider = { wv })
+
+        bridge.pushState(NativePlayerStateSnapshot(bookId = "book-1", isPlaying = true))
+        bridge.pushDownloads(DownloadsSnapshotDto(items = emptyList(), totalBytes = 0, availableBytes = 1024, pendingSyncCount = 0))
+        bridge.pushDownloadProgress(
+            DownloadProgressUpdateDto(
+                bookId = "book-1",
+                bytesDownloaded = 50,
+                totalBytes = 100,
+            ),
+            onUnsupportedFallback = { fallbackCalls++ },
+        )
+        bridge.pushOpenExpandedPlayer("book-1")
+        bridge.pushNavigate("/library")
+        bridge.pushReloadDiagnostic(ReloadDiagnosticDto(cause = "test", detail = "d", source = "android", timestampMs = 1L))
+
+        assertEquals(1, fallbackCalls)
+        assertTrue(capturedJs.any { it.contains("__onAudiobookNativeState(") })
+        assertTrue(capturedJs.any { it.contains("__onAudiobookNativeDownloads(") })
+        assertTrue(capturedJs.any { it.contains("__onAudiobookNativeDownloadProgress(") })
+        assertTrue(capturedJs.any { it.contains("__onAudiobookNativeExpandPlayer(") })
+        assertTrue(capturedJs.any { it.contains("__onAudiobookNativeNavigate(\"/library\")") })
+        assertTrue(capturedJs.any { it.contains("__onAudiobookNativeReloadDiagnostic(") })
     }
 
     @Test

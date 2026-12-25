@@ -540,9 +540,12 @@ describe('filterInboxStagedItems', () => {
       targetLibraryId: 'lib-1',
       tracks: [
         {
-          index: 0,
           filename: 'mistborn-01-part1.m4b',
           sourceRelativePath: 'sanderson/mistborn-01-part1.m4b',
+          targetFilename: 'mistborn-01-part1.m4b',
+          title: null,
+          discNumber: null,
+          trackNumber: 1,
           durationSec: 3600,
           sizeBytes: 1024,
         },

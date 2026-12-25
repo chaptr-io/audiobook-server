@@ -102,7 +102,7 @@ describe('useBookmarks', () => {
 
     const createCalls: Array<{
       bookId: string;
-      payload: { trackId?: string | null; positionSec?: number; timeSec: number; title?: string };
+      payload: { trackId?: string | null; positionSec?: number; timeSec?: number; title?: string };
     }> = [];
     spies.push(
       spyOn(playerApi, 'createBookmark').mockImplementation(async (bookId, payload) => {
@@ -113,7 +113,7 @@ describe('useBookmarks', () => {
             bookId,
             trackId: payload.trackId ?? null,
             positionSec: payload.positionSec ?? 0,
-            timeSec: payload.timeSec,
+            timeSec: payload.timeSec ?? payload.positionSec ?? 0,
             title: payload.title ?? 'Bookmark',
             createdAt: '2026-01-02T00:00:00.000Z',
             updatedAt: '2026-01-02T00:00:00.000Z',
@@ -197,7 +197,10 @@ describe('useBookmarks', () => {
       }) as never;
 
     spies.push(spyOn(playerApi, 'createBookmark').mockRejectedValue(new Error('offline')));
-    const deleteSpy = spyOn(playerApi, 'deleteBookmark').mockResolvedValue({ ok: true });
+    const deleteSpy = spyOn(playerApi, 'deleteBookmark').mockResolvedValue({
+      deleted: true,
+      id: 'server-bm-99',
+    });
     spies.push(deleteSpy);
 
     let pendingSyncEvents = 0;

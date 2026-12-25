@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { createRef } from 'react';
 import { ServerLogViewer } from '../src/components/admin/ServerLogViewer';
 import { BookAudioTracksAccordion } from '../src/components/book-detail/BookAudioTracksAccordion';
 import { BookChaptersAccordion } from '../src/components/book-detail/BookChaptersAccordion';
@@ -153,8 +152,10 @@ describe('Virtualized large lists regression tests', () => {
         activeTrackId={null}
         canDownload
         openMenuKey={null}
-        openMenuAnchorRef={createRef()}
-        openMenuPanelRef={createRef()}
+        setOpenMenuReference={() => {}}
+        setOpenMenuFloating={() => {}}
+        rowMenuReferenceProps={{}}
+        rowMenuFloatingProps={{}}
         rowMenuPopoverStyle={{}}
         onSetOpenMenuKey={() => {}}
         onToggleTrackDir={() => {}}

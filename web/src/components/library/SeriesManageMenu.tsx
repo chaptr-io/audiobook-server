@@ -19,8 +19,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import { ToolbarDisplaySection } from '../ui/ToolbarDisplaySection';
 import { ToolbarMenuSection } from '../ui/ToolbarMenu';
 import {
@@ -119,34 +118,25 @@ export function SeriesManageMenu({
   iconOnlyOnMobile = true,
 }: SeriesManageMenuProps) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
 
   const hasFolderSection = Boolean(commonFolder || distinctFolders.length > 0);
 
-  const popoverStyle = usePopoverPosition({
+  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
     open,
-    anchorRef: containerRef,
-    panelRef,
+    onOpenChange: setOpen,
     align: 'right',
     side: 'bottom',
     offset: 6,
     recomputeKey: `${seriesId}:${editing}:${isQuickMatching}`,
+    returnFocusRef: triggerRef,
   });
 
   // Close popover when switching to a different series
   useEffect(() => {
     setOpen(false);
   }, [seriesId]);
-
-  usePopoverDismiss({
-    open,
-    containerRef,
-    onClose: () => setOpen(false),
-    returnFocusRef: triggerRef,
-  });
 
   const isDownloading = Boolean(downloadSummary?.isDownloading);
   const showDownloadItem =
@@ -177,7 +167,7 @@ export function SeriesManageMenu({
         </button>
       )}
 
-      <div ref={containerRef} className="relative shrink-0">
+      <div ref={refs.setReference} {...getReferenceProps()} className="relative shrink-0">
         <button
           ref={triggerRef}
           type="button"
@@ -225,11 +215,12 @@ export function SeriesManageMenu({
         {open && (
           <div
             id={menuId}
-            ref={panelRef}
+            ref={refs.setFloating}
             role="menu"
             aria-label={`Manage ${seriesName}`}
-            style={popoverStyle}
-            className="absolute z-40 w-72 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
+            style={floatingStyles}
+            {...getFloatingProps()}
+            className="z-40 w-72 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
           >
             <ToolbarDisplaySection
               viewMode={viewMode}

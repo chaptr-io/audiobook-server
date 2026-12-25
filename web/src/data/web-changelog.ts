@@ -7,6 +7,49 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.66.0',
+    date: '2026-12-25',
+    title: 'Migrate popovers, selects, and menus to Floating UI',
+    changes: [
+      'Replaced custom popover positioning and dismiss hooks with @floating-ui/react across all menus, selects, player controls, and page popovers while preserving app-chrome safe-area padding, scroll-fade masks, and top-layer modal stacking.',
+      'Added keyboard arrow-key navigation to sort dropdowns and missing-book search menus, added collision-aware positioning to the theme preset picker, and fixed outside-click dismissal on the library icon picker.',
+    ],
+  },
+  {
+    version: '1.65.3',
+    date: '2026-12-25',
+    title: 'Move Themes into User Menu',
+    changes: [
+      'Moved the Themes button out of the top header bar and into the user menu under Settings.',
+    ],
+  },
+  {
+    version: '1.65.2',
+    date: '2026-12-25',
+    title: 'Cross-stack offline sync, playback & contract hardening',
+    changes: [
+      'Fixed Spacebar keyboard pause events failing validation and stalling the web playback-event queue, and ensured permanent 4xx errors never block queued events.',
+      'Updated Service Worker background sync to write server-reconciled progress back to IndexedDB and aligned offline timestamp comparisons to chronological instants.',
+      'Unified per-book audio override serialization across book list/detail/progress endpoints, added stale-track bookmark timeSec fallback, and hardened Inbox stream and ABS bookmark/refresh boundaries.',
+    ],
+  },
+  {
+    version: '1.65.1',
+    date: '2026-12-25',
+    title: 'Smooth Drag-and-Drop Performance',
+    changes: [
+      'Switched sortable row transforms to GPU-composited vertical translate3d, disabled CSS transition lag on actively dragged items, and stabilized SortableContext item arrays.',
+    ],
+  },
+  {
+    version: '1.65.0',
+    date: '2026-12-25',
+    title: 'Touch-Friendly Drag-and-Drop Reordering',
+    changes: [
+      'Added @dnd-kit drag-and-drop reordering for collections, libraries, Home page sections, and custom search links across desktop, mobile touch, and keyboard.',
+    ],
+  },
+  {
     version: '1.64.0',
     date: '2026-12-25',
     title: 'Unified Virtualized Scrolling',

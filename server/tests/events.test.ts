@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { join } from 'node:path';
 import { OpenAPIHono } from '@hono/zod-openapi';
+import { eq } from 'drizzle-orm';
+import { sessions } from '../src/db/schema';
 import type { AndroidApkInfo } from '../src/lib/android-apk';
 import { createEventRoutes } from '../src/routes/events';
 import {
   type BatchJobState,
   type EmbedJobState,
   MAX_LIVE_BATCH_RESULTS,
+  type PlayerPreferencesPayload,
 } from '../src/services/events';
 import { createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
@@ -631,6 +634,333 @@ describe('Server-Sent Events (GET /api/events)', () => {
     } finally {
       abortCtrl.abort();
       await reader.cancel().catch(() => {});
+    }
+  });
+
+  it('enforces MAX_SSE_CONNECTIONS_PER_USER (20 concurrent streams -> 21st returns 429) and frees slots on close', async () => {
+    ctx = createTestContext();
+    const alice = await registerUser(ctx.app, 'alice', 'StrongPass123!');
+    const bob = await registerUser(ctx.app, 'bob', 'StrongPass123!');
+
+    const openStreams: Array<{
+      abort: AbortController;
+      reader: ReadableStreamDefaultReader<Uint8Array>;
+    }> = [];
+
+    try {
+      for (let i = 0; i < 20; i++) {
+        const abort = new AbortController();
+        const res = await ctx.app.request('/api/events', {
+          headers: { Authorization: `Bearer ${alice.body.accessToken}` },
+          signal: abort.signal,
+        });
+        expect(res.status).toBe(200);
+        const reader = res.body!.getReader();
+        openStreams.push({ abort, reader });
+        const connectedChunk = await readSseChunk(reader);
+        expect(connectedChunk).toContain('event: connected');
+      }
+
+      // 21st concurrent connection for Alice must be rejected with 429
+      const rejectedRes = await ctx.app.request('/api/events', {
+        headers: { Authorization: `Bearer ${alice.body.accessToken}` },
+      });
+      expect(rejectedRes.status).toBe(429);
+      const rejectedBody = (await rejectedRes.json()) as { error: string };
+      expect(rejectedBody.error).toMatch(/too many concurrent event streams/i);
+
+      // Cap is per-user: Bob can still connect cleanly
+      const bobAbort = new AbortController();
+      const bobRes = await ctx.app.request('/api/events', {
+        headers: { Authorization: `Bearer ${bob.body.accessToken}` },
+        signal: bobAbort.signal,
+      });
+      expect(bobRes.status).toBe(200);
+      const bobReader = bobRes.body!.getReader();
+      openStreams.push({ abort: bobAbort, reader: bobReader });
+      expect(await readSseChunk(bobReader)).toContain('event: connected');
+
+      // Closing one of Alice's streams releases a slot so Alice can reconnect
+      const freed = openStreams.shift()!;
+      freed.abort.abort();
+      await freed.reader.cancel().catch(() => {});
+      await new Promise((r) => setTimeout(r, 25));
+
+      const retryAbort = new AbortController();
+      const retryRes = await ctx.app.request('/api/events', {
+        headers: { Authorization: `Bearer ${alice.body.accessToken}` },
+        signal: retryAbort.signal,
+      });
+      expect(retryRes.status).toBe(200);
+      const retryReader = retryRes.body!.getReader();
+      openStreams.push({ abort: retryAbort, reader: retryReader });
+      expect(await readSseChunk(retryReader)).toContain('event: connected');
+    } finally {
+      for (const s of openStreams) {
+        s.abort.abort();
+        await s.reader.cancel().catch(() => {});
+      }
+    }
+  });
+
+  it('closes idle SSE streams on heartbeat when sessions.expiresAt <= now or revokedAt is set directly in DB', async () => {
+    ctx = createTestContext();
+    const userA = await registerUser(ctx.app, 'expired_user', 'StrongPass123!');
+    const userB = await registerUser(ctx.app, 'revoked_user', 'StrongPass123!');
+
+    const fastEventsApp = new OpenAPIHono();
+    fastEventsApp.route('/api', createEventRoutes(ctx.deps, { heartbeatMs: 30 }));
+
+    const waitForStreamEof = async (
+      reader: ReadableStreamDefaultReader<Uint8Array>,
+      timeoutMs = 1500
+    ): Promise<boolean> => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const remaining = Math.max(1, deadline - Date.now());
+        const res = await Promise.race([
+          reader.read(),
+          new Promise<{ done: false; value: undefined }>((resolve) =>
+            setTimeout(() => resolve({ done: false, value: undefined }), remaining)
+          ),
+        ]);
+        if (res.done) return true;
+        if (res.value === undefined) return false;
+      }
+      return false;
+    };
+
+    const abortA = new AbortController();
+    const abortB = new AbortController();
+    const [resA, resB] = await Promise.all([
+      fastEventsApp.request('/api/events', {
+        headers: { Authorization: `Bearer ${userA.body.accessToken}` },
+        signal: abortA.signal,
+      }),
+      fastEventsApp.request('/api/events', {
+        headers: { Authorization: `Bearer ${userB.body.accessToken}` },
+        signal: abortB.signal,
+      }),
+    ]);
+    expect(resA.status).toBe(200);
+    expect(resB.status).toBe(200);
+    const readerA = resA.body!.getReader();
+    const readerB = resB.body!.getReader();
+
+    try {
+      // Ensure both streams are live and emitting heartbeats
+      await collectSseEventsUntil(readerA, (evs) => evs.some((e) => e.event === 'ping'), 1500);
+      await collectSseEventsUntil(readerB, (evs) => evs.some((e) => e.event === 'connected'), 1500);
+
+      // Mutate DB directly without emitting session_revoked:
+      // Case 1: expiresAt <= now
+      ctx.deps.db
+        .update(sessions)
+        .set({ expiresAt: '2000-01-01T00:00:00.000Z' })
+        .where(eq(sessions.id, userA.body.sessionId))
+        .run();
+
+      // Case 2: revokedAt set directly
+      ctx.deps.db
+        .update(sessions)
+        .set({ revokedAt: new Date().toISOString() })
+        .where(eq(sessions.id, userB.body.sessionId))
+        .run();
+
+      const [closedA, closedB] = await Promise.all([
+        waitForStreamEof(readerA, 1500),
+        waitForStreamEof(readerB, 1500),
+      ]);
+      expect(closedA).toBe(true);
+      expect(closedB).toBe(true);
+    } finally {
+      abortA.abort();
+      abortB.abort();
+      await readerA.cancel().catch(() => {});
+      await readerB.cancel().catch(() => {});
+    }
+  });
+
+  it('closes the target user SSE stream after emitting user_updated with isActive: false while keeping other streams open', async () => {
+    ctx = createTestContext();
+    const alice = await registerUser(ctx.app, 'alice', 'StrongPass123!');
+    const bob = await registerUser(ctx.app, 'bob', 'StrongPass123!');
+
+    const aliceAbort = new AbortController();
+    const bobAbort = new AbortController();
+    const [aliceRes, bobRes] = await Promise.all([
+      ctx.app.request('/api/events', {
+        headers: { Authorization: `Bearer ${alice.body.accessToken}` },
+        signal: aliceAbort.signal,
+      }),
+      ctx.app.request('/api/events', {
+        headers: { Authorization: `Bearer ${bob.body.accessToken}` },
+        signal: bobAbort.signal,
+      }),
+    ]);
+
+    const aliceReader = aliceRes.body!.getReader();
+    const bobReader = bobRes.body!.getReader();
+
+    try {
+      await collectSseEventsUntil(aliceReader, (evs) => evs.some((e) => e.event === 'connected'));
+      await collectSseEventsUntil(bobReader, (evs) => evs.some((e) => e.event === 'connected'));
+
+      // Active user_updated delivers event without closing Alice's stream
+      ctx.deps.events.emitUserUpdated(alice.body.user.id, true);
+      const aliceActiveEvs = await collectSseEventsUntil(aliceReader, (evs) =>
+        evs.some((e) => e.event === 'user_updated')
+      );
+      expect(aliceActiveEvs.find((e) => e.event === 'user_updated')?.data).toEqual({
+        isActive: true,
+      });
+
+      // Deactivating Bob emits user_updated(isActive: false) then closes Bob's stream
+      ctx.deps.events.emitUserUpdated(bob.body.user.id, false);
+      const bobEvents = await collectSseEventsUntil(bobReader, (evs) =>
+        evs.some((e) => e.event === 'user_updated')
+      );
+      expect(bobEvents.find((e) => e.event === 'user_updated')?.data).toEqual({
+        isActive: false,
+      });
+
+      const bobNext = await Promise.race([
+        bobReader.read(),
+        new Promise<{ done: boolean; value: undefined }>((resolve) =>
+          setTimeout(() => resolve({ done: false, value: undefined }), 1500)
+        ),
+      ]);
+      expect(bobNext.done).toBe(true);
+
+      // Alice's stream must remain open and receive subsequent broadcasts
+      ctx.deps.events.emitLibraryUpdated('book_updated');
+      const aliceAfter = await collectSseEventsUntil(aliceReader, (evs) =>
+        evs.some((e) => e.event === 'library_updated')
+      );
+      expect(aliceAfter.some((e) => e.event === 'library_updated')).toBe(true);
+      expect(
+        aliceAfter.some(
+          (e) => e.event === 'user_updated' && (e.data as { isActive: boolean }).isActive === false
+        )
+      ).toBe(false);
+    } finally {
+      aliceAbort.abort();
+      bobAbort.abort();
+      await aliceReader.cancel().catch(() => {});
+      await bobReader.cancel().catch(() => {});
+    }
+  });
+
+  it('delivers bookmarks_updated, preferences_updated, batch_jobs_dismissed, activity_logged, and scheduled_task_updated with proper scoping', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'alice', 'StrongPass123!');
+    const regular = await registerUser(ctx.app, 'bob', 'StrongPass123!');
+
+    const adminAbort = new AbortController();
+    const userAbort = new AbortController();
+    const [adminRes, userRes] = await Promise.all([
+      ctx.app.request('/api/events', {
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+        signal: adminAbort.signal,
+      }),
+      ctx.app.request('/api/events', {
+        headers: { Authorization: `Bearer ${regular.body.accessToken}` },
+        signal: userAbort.signal,
+      }),
+    ]);
+
+    const adminReader = adminRes.body!.getReader();
+    const userReader = userRes.body!.getReader();
+
+    try {
+      await collectSseEventsUntil(adminReader, (evs) => evs.some((e) => e.event === 'connected'));
+      await collectSseEventsUntil(userReader, (evs) => evs.some((e) => e.event === 'connected'));
+
+      const prefsPayload: PlayerPreferencesPayload = {
+        useChapterTrack: true,
+        showChapterSkipButtons: true,
+        rewindSec: 15,
+        forwardSec: 30,
+        smartRewindEnabled: true,
+        smartRewindMaxSec: 10,
+        shakeToResetSleepTimer: false,
+        shakeToResetIntensity: 5,
+        pageTransitionMs: 200,
+        theme: 'warm-stone',
+        updatedAt: '2026-03-10T12:00:00.000Z',
+      };
+
+      // User-scoped events targeted at Bob (regular user)
+      ctx.deps.events.emitBookmarksUpdated(regular.body.user.id, 'bob-sess-1', 'book-bm-1');
+      ctx.deps.events.emitPreferencesUpdated(regular.body.user.id, 'bob-sess-1', prefsPayload);
+      ctx.deps.events.emitBatchJobsDismissed(regular.body.user.id, 'bob-sess-1', [
+        'job-a',
+        'job-b',
+      ]);
+
+      // Admin-only events
+      ctx.deps.events.emitActivityLogged();
+      ctx.deps.events.emitScheduledTaskUpdated('nightly-backup');
+
+      // Broadcast sentinel so both readers drain everything emitted above
+      ctx.deps.events.emitLibraryUpdated('entity_updated');
+
+      const [adminEvents, userEvents] = await Promise.all([
+        collectSseEventsUntil(adminReader, (evs) =>
+          evs.some(
+            (e) =>
+              e.event === 'library_updated' &&
+              (e.data as { reason?: string }).reason === 'entity_updated'
+          )
+        ),
+        collectSseEventsUntil(userReader, (evs) =>
+          evs.some(
+            (e) =>
+              e.event === 'library_updated' &&
+              (e.data as { reason?: string }).reason === 'entity_updated'
+          )
+        ),
+      ]);
+
+      // Regular user receives their own bookmarks, preferences, and batch_jobs_dismissed
+      expect(userEvents.find((e) => e.event === 'bookmarks_updated')?.data).toEqual({
+        originSessionId: 'bob-sess-1',
+        bookId: 'book-bm-1',
+      });
+      expect(userEvents.find((e) => e.event === 'preferences_updated')?.data).toEqual({
+        originSessionId: 'bob-sess-1',
+        preferences: prefsPayload,
+      });
+      expect(userEvents.find((e) => e.event === 'batch_jobs_dismissed')?.data).toEqual({
+        originSessionId: 'bob-sess-1',
+        jobIds: ['job-a', 'job-b'],
+      });
+
+      // Regular user must NOT receive admin-only activity_logged or scheduled_task_updated
+      expect(userEvents.some((e) => e.event === 'activity_logged')).toBe(false);
+      expect(userEvents.some((e) => e.event === 'scheduled_task_updated')).toBe(false);
+
+      // Admin receives activity_logged and scheduled_task_updated
+      const activityEv = adminEvents.find((e) => e.event === 'activity_logged');
+      expect(activityEv).toBeDefined();
+      expect(typeof (activityEv?.data as { timestamp?: string } | undefined)?.timestamp).toBe(
+        'string'
+      );
+
+      const taskEv = adminEvents.find((e) => e.event === 'scheduled_task_updated');
+      expect(taskEv).toBeDefined();
+      expect((taskEv?.data as { taskId?: string } | undefined)?.taskId).toBe('nightly-backup');
+      expect(typeof (taskEv?.data as { timestamp?: string } | undefined)?.timestamp).toBe('string');
+
+      // Admin must NOT receive Bob's user-scoped events
+      expect(adminEvents.some((e) => e.event === 'bookmarks_updated')).toBe(false);
+      expect(adminEvents.some((e) => e.event === 'preferences_updated')).toBe(false);
+      expect(adminEvents.some((e) => e.event === 'batch_jobs_dismissed')).toBe(false);
+    } finally {
+      adminAbort.abort();
+      userAbort.abort();
+      await adminReader.cancel().catch(() => {});
+      await userReader.cancel().catch(() => {});
     }
   });
 });

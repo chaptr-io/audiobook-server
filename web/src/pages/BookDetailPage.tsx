@@ -64,7 +64,7 @@ import { libraryPaths } from '../lib/library-routes';
 import { getOfflineBook } from '../lib/offline-db';
 import { canUserDownload } from '../lib/permissions';
 import { getBookOverallPositionSec, isBookInProgress } from '../lib/progress';
-import { usePopoverPosition } from '../lib/usePopoverPosition';
+import { useFloatingPopover } from '../lib/useFloatingPopover';
 import type {
   AudibleRegion,
   BatchJob,
@@ -521,32 +521,18 @@ export function BookDetailPage({
     return map;
   }, [detailTimeline]);
 
-  // Close open row action menu on outside click or Escape
-  const openMenuAnchorRef = useRef<HTMLDivElement | null>(null);
-  const openMenuPanelRef = useRef<HTMLDivElement | null>(null);
-  const rowMenuPopoverStyle = usePopoverPosition({
+  const handleRowMenuOpenChange = useCallback((nextOpen: boolean) => {
+    if (!nextOpen) setOpenMenuKey(null);
+  }, []);
+
+  const rowMenuPopover = useFloatingPopover({
     open: openMenuKey !== null,
-    anchorRef: openMenuAnchorRef,
-    panelRef: openMenuPanelRef,
+    onOpenChange: handleRowMenuOpenChange,
     align: 'right',
     side: 'bottom',
     offset: 4,
     recomputeKey: openMenuKey,
   });
-
-  useEffect(() => {
-    if (!openMenuKey) return;
-    const handleClick = () => setOpenMenuKey(null);
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenuKey(null);
-    };
-    window.addEventListener('click', handleClick);
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      window.removeEventListener('click', handleClick);
-      window.removeEventListener('keydown', handleKey);
-    };
-  }, [openMenuKey]);
 
   const isCurrentBook = player.book?.id === displayBook?.id;
   const isFinished = displayBook?.progress?.isFinished ?? false;
@@ -1452,9 +1438,11 @@ export function BookDetailPage({
           activeTrackId={player.currentTrack?.id ?? null}
           canDownload={canDownload}
           openMenuKey={openMenuKey}
-          openMenuAnchorRef={openMenuAnchorRef}
-          openMenuPanelRef={openMenuPanelRef}
-          rowMenuPopoverStyle={rowMenuPopoverStyle}
+          setOpenMenuReference={rowMenuPopover.refs.setReference}
+          setOpenMenuFloating={rowMenuPopover.refs.setFloating}
+          rowMenuReferenceProps={rowMenuPopover.getReferenceProps()}
+          rowMenuFloatingProps={rowMenuPopover.getFloatingProps()}
+          rowMenuPopoverStyle={rowMenuPopover.floatingStyles}
           onSetOpenMenuKey={setOpenMenuKey}
           onToggleTrackDir={toggleTrackDir}
           onPlayTrackFromStart={(trackId, idx) => {
@@ -1483,9 +1471,11 @@ export function BookDetailPage({
           isAdmin={isAdmin}
           deletingFilePath={deletingFilePath}
           openMenuKey={openMenuKey}
-          openMenuAnchorRef={openMenuAnchorRef}
-          openMenuPanelRef={openMenuPanelRef}
-          rowMenuPopoverStyle={rowMenuPopoverStyle}
+          setOpenMenuReference={rowMenuPopover.refs.setReference}
+          setOpenMenuFloating={rowMenuPopover.refs.setFloating}
+          rowMenuReferenceProps={rowMenuPopover.getReferenceProps()}
+          rowMenuFloatingProps={rowMenuPopover.getFloatingProps()}
+          rowMenuPopoverStyle={rowMenuPopover.floatingStyles}
           onSetOpenMenuKey={setOpenMenuKey}
           onRetryLoadFiles={() => void loadBookFiles(displayBook.id)}
           onToggleLibraryDir={toggleLibraryDir}

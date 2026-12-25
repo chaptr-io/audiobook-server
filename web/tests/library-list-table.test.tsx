@@ -54,17 +54,22 @@ function makeBook(overrides: Partial<BookSummary> = {}): BookSummary {
 
 function makeSeriesGroup(books: BookSummary[]): CollapsedSeriesGroup {
   return {
+    kind: 'series',
     key: 'series:series-1',
     seriesId: 'series-1',
     name: 'A Thousand Li',
     author: 'Tao Wong',
     books,
+    completedCount: 0,
     totalDurationSec: books.reduce((sum, book) => sum + book.durationSec, 0),
     totalSizeBytes: books.reduce((sum, book) => sum + book.sizeBytes, 0),
-    latestCreatedAt: '2026-01-01T00:00:00.000Z',
-    latestPlayedAt: null,
+    minCreatedAt: '2026-01-01T00:00:00.000Z',
+    maxCreatedAt: '2026-01-01T00:00:00.000Z',
     minPublishedKey: '2019-03-01',
     maxPublishedKey: '2025-01-01',
+    maxLastPlayedKey: null,
+    avgRating: null,
+    totalRatingCount: 0,
   };
 }
 

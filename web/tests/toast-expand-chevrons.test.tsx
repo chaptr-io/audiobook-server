@@ -65,6 +65,7 @@ describe('Toast card expand chevron orientation', () => {
           isExpanded={false}
           isCancelling={false}
           onToggleExpand={() => {}}
+          onDismiss={() => {}}
         />
       </MemoryRouter>
     );
@@ -83,6 +84,7 @@ describe('Toast card expand chevron orientation', () => {
           isExpanded={true}
           isCancelling={false}
           onToggleExpand={() => {}}
+          onDismiss={() => {}}
         />
       </MemoryRouter>
     );
@@ -103,6 +105,8 @@ describe('Toast card expand chevron orientation', () => {
       booksMissing: 0,
       tracksScanned: 4,
       tracksSkipped: 0,
+      tracksMoved: 0,
+      currentBookTitle: null,
       percent: 40,
       startedAt: '2026-12-22T12:00:00.000Z',
       finishedAt: null,
@@ -206,7 +210,12 @@ describe('Toast card expand chevron orientation', () => {
       jobId: 'embed-1',
       bookId: 'book-1',
       bookTitle: 'Dune',
+      batchJobId: null,
       status: 'running',
+      stage: 'remuxing',
+      currentTrack: 1,
+      totalTracks: 2,
+      trackFilename: '01.m4b',
       percent: 50,
       startedAt: '2026-12-22T12:00:00.000Z',
       finishedAt: null,
@@ -254,8 +263,9 @@ describe('Toast card expand chevron orientation', () => {
       status: 'downloading',
       bytesDownloaded: 5_000_000,
       totalBytes: 10_000_000,
-      percent: 50,
       error: null,
+      downloadedAt: null,
+      progress: null,
     };
     const summary: DownloadToastSummary = {
       items: [item],

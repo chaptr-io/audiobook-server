@@ -337,6 +337,31 @@ async function flushOfflineQueueInSwUnlocked() {
     });
   };
 
+  const updateOfflineBookProgressInSw = async (bookId, progress) => {
+    if (!bookId || !progress || !db.objectStoreNames.contains('books')) return;
+    try {
+      const tx = db.transaction('books', 'readwrite');
+      const store = tx.objectStore('books');
+      const existing = await idbReq(store.get(bookId));
+      if (existing && existing.detail) {
+        store.put({
+          ...existing,
+          detail: {
+            ...existing.detail,
+            progress,
+          },
+        });
+      }
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
+      });
+    } catch {
+      // Best-effort offline cache update
+    }
+  };
+
   const deletePendingProgressIfUnchanged = async (bookId, expectedUpdatedAt) => {
     if (!db.objectStoreNames.contains('pendingProgress')) return;
     const tx = db.transaction('pendingProgress', 'readwrite');
@@ -382,6 +407,14 @@ async function flushOfflineQueueInSwUnlocked() {
           body: buildProgressSyncBody(entry),
         });
         if (res.ok) {
+          try {
+            const payload = await res.json();
+            if (payload && payload.progress) {
+              await updateOfflineBookProgressInSw(entry.bookId, payload.progress);
+            }
+          } catch {
+            // Response body may be empty in minimal mocks or 204 responses
+          }
           await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
         } else if (res.status === 400 && entry.trackId !== null) {
           const retryRes = await swFetchWithAuthRefresh(progressUrl, {
@@ -389,7 +422,17 @@ async function flushOfflineQueueInSwUnlocked() {
             headers: { 'Content-Type': 'application/json' },
             body: buildProgressSyncBody(entry, null),
           });
-          if (retryRes.ok || PERMANENT_SYNC_STATUSES.has(retryRes.status)) {
+          if (retryRes.ok) {
+            try {
+              const payload = await retryRes.json();
+              if (payload && payload.progress) {
+                await updateOfflineBookProgressInSw(entry.bookId, payload.progress);
+              }
+            } catch {
+              // ignore non-JSON body
+            }
+            await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+          } else if (PERMANENT_SYNC_STATUSES.has(retryRes.status)) {
             await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
           } else {
             hadTransientFailure = true;

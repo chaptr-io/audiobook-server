@@ -19,7 +19,7 @@ describe('BookExternalLinksMenu', () => {
   it('renders its dropdown menu in the top layer so ancestor opacity cannot make it transparent', () => {
     const showPopoverSpy = mock(() => {});
     const hidePopoverSpy = mock(() => {});
-    const proto = HTMLElement.prototype as HTMLElement & {
+    const proto = HTMLElement.prototype as Omit<HTMLElement, 'showPopover' | 'hidePopover'> & {
       showPopover?: () => void;
       hidePopover?: () => void;
     };

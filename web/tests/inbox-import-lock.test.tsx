@@ -12,23 +12,52 @@ import type {
 } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
+function makeLibrarySummary(
+  id: string,
+  name: string,
+  folderId: string,
+  fullPath: string,
+  displayOrder: number
+): LibrarySummary {
+  return {
+    id,
+    name,
+    icon: 'library',
+    usePathFallback: false,
+    organization: {
+      seriesFolderTemplate: '{Author}/{Series}/{Sequence} - {Title}',
+      standaloneFolderTemplate: '{Author}/{Title}',
+      renameAudioFiles: false,
+      singleFileTemplate: '{Title}',
+      multiFileTemplate: '{TrackNumber} - {Title}',
+      bookNumberPadding: 'auto',
+      groupMultiAuthorSeries: false,
+      cleanEmptyFolders: false,
+    },
+    displayOrder,
+    bookCount: 0,
+    isScanning: false,
+    folders: [
+      {
+        id: folderId,
+        fullPath,
+        clientPath: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
 const LIBRARIES: LibrarySummary[] = [
-  {
-    id: 'lib-1',
-    name: 'Fantasy',
-    mediaType: 'audiobook',
-    folders: [{ id: 'folder-1', fullPath: '/audiobooks/fantasy' }],
-  } as LibrarySummary,
-  {
-    id: 'lib-2',
-    name: 'Sci-Fi',
-    mediaType: 'audiobook',
-    folders: [{ id: 'folder-2', fullPath: '/audiobooks/scifi' }],
-  } as LibrarySummary,
+  makeLibrarySummary('lib-1', 'Fantasy', 'folder-1', '/audiobooks/fantasy', 0),
+  makeLibrarySummary('lib-2', 'Sci-Fi', 'folder-2', '/audiobooks/scifi', 1),
 ];
 
 const INBOX_CONFIG: InboxConfigResponse = {
   inboxPath: '/inbox',
+  exists: true,
   valid: true,
   error: null,
   defaultLibraryId: 'lib-1',

@@ -16,13 +16,46 @@ afterEach(() => {
   dom.cleanup();
 });
 
+function makeLibrarySummary(
+  id: string,
+  name: string,
+  folderId: string,
+  fullPath: string,
+  displayOrder = 0
+): LibrarySummary {
+  return {
+    id,
+    name,
+    icon: 'library',
+    usePathFallback: false,
+    organization: {
+      seriesFolderTemplate: '{Author}/{Series}/{Sequence} - {Title}',
+      standaloneFolderTemplate: '{Author}/{Title}',
+      renameAudioFiles: false,
+      singleFileTemplate: '{Title}',
+      multiFileTemplate: '{TrackNumber} - {Title}',
+      bookNumberPadding: 'auto',
+      groupMultiAuthorSeries: false,
+      cleanEmptyFolders: false,
+    },
+    displayOrder,
+    bookCount: 0,
+    isScanning: false,
+    folders: [
+      {
+        id: folderId,
+        fullPath,
+        clientPath: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
 const LIBRARIES: LibrarySummary[] = [
-  {
-    id: 'lib-fantasy',
-    name: 'fantasy',
-    mediaType: 'audiobook',
-    folders: [{ id: 'folder-1', fullPath: '/audiobooks/fantasy' }],
-  } as LibrarySummary,
+  makeLibrarySummary('lib-fantasy', 'fantasy', 'folder-1', '/audiobooks/fantasy', 0),
 ];
 
 const LIBRARY_BY_ID = new Map(LIBRARIES.map((lib) => [lib.id, lib]));
@@ -562,18 +595,8 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
 
   it('hides inline library selector when managed by series group and allows per-book override in Edit metadata', () => {
     const multiLibraries: LibrarySummary[] = [
-      {
-        id: 'lib-fantasy',
-        name: 'fantasy',
-        mediaType: 'audiobook',
-        folders: [{ id: 'folder-1', fullPath: '/audiobooks/fantasy' }],
-      } as LibrarySummary,
-      {
-        id: 'lib-scifi',
-        name: 'scifi',
-        mediaType: 'audiobook',
-        folders: [{ id: 'folder-2', fullPath: '/audiobooks/scifi' }],
-      } as LibrarySummary,
+      makeLibrarySummary('lib-fantasy', 'fantasy', 'folder-1', '/audiobooks/fantasy', 0),
+      makeLibrarySummary('lib-scifi', 'scifi', 'folder-2', '/audiobooks/scifi', 1),
     ];
     const multiLibMap = new Map(multiLibraries.map((lib) => [lib.id, lib]));
 
@@ -813,6 +836,9 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
 
     const [previewGroup, matchBtn, linksChild, deleteBtn] = children;
     expect(linksChild).toBe(linksSlot);
+    if (!previewGroup || !matchBtn || !deleteBtn) {
+      throw new Error('Expected action row to render preview, match, links, and delete controls');
+    }
 
     // Simulate mobile row width (340px)
     Object.defineProperty(actionRow, 'clientWidth', { configurable: true, value: 340 });

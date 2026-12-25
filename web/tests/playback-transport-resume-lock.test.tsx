@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { createRef } from 'react';
+import { DEFAULT_PREFS } from '../src/context/player/preferences';
 import { usePlaybackTransport } from '../src/context/player/usePlaybackTransport';
-import type { BookDetail, PlayerPreferences, Progress } from '../src/types/api';
+import type { BookDetail, Progress } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 function makeBook(): BookDetail {
@@ -137,7 +138,17 @@ describe('usePlaybackTransport resumeInFlightRef deadlock regression', () => {
         isPreviewOnlyRef: { current: true },
         trackIndexRef: { current: 0 },
         currentTimeRef: { current: 10 },
-        durationRef: { current: 300 },
+        duration: 300,
+        timelineRef: {
+          current: {
+            tracks: book.tracks,
+            trackOffsets: [0, 300],
+            totalDurationSec: 600,
+            chapters: [],
+            hasSelectableChapters: false,
+            chapterSource: 'none',
+          },
+        },
         pendingSeekRef: { current: null },
         hasUnsyncedLocalChangeRef: { current: false },
         lastLocalProgressMsRef: { current: 0 },
@@ -147,15 +158,25 @@ describe('usePlaybackTransport resumeInFlightRef deadlock regression', () => {
         activeObjectUrlRef: { current: null },
         lastChapterIdRef: { current: null },
         prefsRef: {
-          current: { smartRewindEnabled: false, smartRewindMaxSec: 15 } as PlayerPreferences,
+          current: { ...DEFAULT_PREFS, smartRewindEnabled: false, smartRewindMaxSec: 15 },
         },
         timeGateRef: { current: { clearPendingTime: () => {} } as never },
         recordPositionHistoryRef: { current: () => {} },
-        bookmarkActionsRef: { current: null },
+        bookmarkActionsRef: {
+          current: {
+            getCurrentOverallPos: () => 10,
+            selectTrack: async () => {},
+            syncProgressNow: async () => {},
+          },
+        },
         setIsPlaying: () => {},
         setIsBuffering: () => {},
         setPlaybackError: () => {},
         setCurrentTime: () => {},
+        setCurrentTrackIndex: () => {},
+        setDuration: () => {},
+        loadOfflineDb: async () => ({}) as never,
+        getCurrentOverallPos: () => 10,
         unlockAudioForGesture: () => {},
         cancelStreamRecovery: () => {},
         syncProgressNow: async () => {},

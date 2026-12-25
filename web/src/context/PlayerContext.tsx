@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { activityApi } from '../lib/api/activity';
+import { activityApi, type PlaybackActivityPauseReason } from '../lib/api/activity';
 import { booksApi } from '../lib/api/books';
 import { ensureFreshSession } from '../lib/api/client';
 import { playerApi } from '../lib/api/player';
@@ -252,7 +252,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const suppressNextPlayHistoryRef = useRef(false);
   const suppressNextPauseHistoryRef = useRef(false);
   const pendingPlayReasonRef = useRef<PlaybackPositionHistoryReason | null>(null);
-  const pendingPauseReasonRef = useRef<PlaybackPositionHistoryReason | null>(null);
+  const pendingPauseReasonRef = useRef<PlaybackActivityPauseReason | null>(null);
   const sleepWarningFiredKeyRef = useRef<string | null>(null);
   const onServerPrefsHydratedRef = useRef<(normalized: StoredPlayerPreferences) => void>(() => {});
   const {
@@ -492,7 +492,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       extra?: {
         sleepTimerLabel?: string | null;
         remainingSecBeforeReset?: number | null;
-        pauseReason?: string | null;
+        pauseReason?: PlaybackActivityPauseReason | null;
       }
     ) => void;
   }>({
@@ -1202,7 +1202,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       extra?: {
         sleepTimerLabel?: string | null;
         remainingSecBeforeReset?: number | null;
-        pauseReason?: string | null;
+        pauseReason?: PlaybackActivityPauseReason | null;
       }
     ) => {
       if (isNativeAndroid()) return;

@@ -28,8 +28,9 @@ function makeItem(
     status: 'downloading',
     bytesDownloaded: 5_000_000,
     totalBytes: 10_000_000,
-    percent: 50,
     error: null,
+    downloadedAt: null,
+    progress: null,
     ...overrides,
   };
 }
@@ -101,7 +102,6 @@ describe('DownloadQueueToastCard', () => {
       status: 'saving',
       bytesDownloaded: 10_000_000,
       totalBytes: 10_000_000,
-      percent: 99,
     });
     const { container } = render(
       <MemoryRouter>
@@ -129,7 +129,6 @@ describe('DownloadQueueToastCard', () => {
       status: 'downloaded',
       bytesDownloaded: 8_000_000,
       totalBytes: 8_000_000,
-      percent: 100,
     });
 
     const { container } = render(
@@ -167,7 +166,6 @@ describe('DownloadQueueToastCard', () => {
         status: 'downloaded',
         bytesDownloaded: 10_000,
         totalBytes: 10_000,
-        percent: 100,
       }),
       makeItem({
         bookId: 'b-fail',
@@ -175,7 +173,6 @@ describe('DownloadQueueToastCard', () => {
         status: 'failed',
         bytesDownloaded: 2_000,
         totalBytes: 10_000,
-        percent: 20,
         error: 'Network timeout',
       }),
       makeItem({
@@ -184,7 +181,6 @@ describe('DownloadQueueToastCard', () => {
         status: 'downloading',
         bytesDownloaded: 4_000,
         totalBytes: 10_000,
-        percent: 40,
       }),
     ];
 
@@ -236,7 +232,6 @@ describe('DownloadQueueToastCard', () => {
         status: 'failed',
         bytesDownloaded: 2_000_000,
         totalBytes: 10_000_000,
-        percent: 20,
         error: 'Network timeout while reading chunk 4',
       }),
       makeItem({
@@ -245,7 +240,6 @@ describe('DownloadQueueToastCard', () => {
         status: 'downloading',
         bytesDownloaded: 4_000_000,
         totalBytes: 10_000_000,
-        percent: 40,
       }),
     ];
 

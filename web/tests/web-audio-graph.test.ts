@@ -48,10 +48,12 @@ function createMockNodes() {
 
 function traceChain(start: MockAudioNode): string[] {
   const path: string[] = [start.name];
-  let curr: MockAudioNode | undefined = start;
-  while (curr && curr.targets.length > 0) {
+  let curr: MockAudioNode = start;
+  while (curr.targets.length > 0) {
     expect(curr.targets.length).toBe(1);
-    curr = curr.targets[0];
+    const next: MockAudioNode | undefined = curr.targets[0];
+    if (!next) break;
+    curr = next;
     path.push(curr.name);
   }
   return path;

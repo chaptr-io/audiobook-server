@@ -120,9 +120,7 @@ describe('convertBookAudio and promoteVersionToPrimary for folder-based single-f
       'mp4',
       sourceAudioAbs,
     ]);
-    if (gen.exitCode !== 0) {
-      return; // ffmpeg unavailable in environment
-    }
+    expect(gen.exitCode).toBe(0);
 
     const now = new Date().toISOString();
     conn.db

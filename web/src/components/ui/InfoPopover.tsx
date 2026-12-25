@@ -1,7 +1,6 @@
 import { Info, X } from 'lucide-react';
 import { type ReactNode, useCallback, useId, useRef, useState } from 'react';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 
 export interface InfoPopoverProps {
   /** Accessible label and tooltip for the info icon trigger button. */
@@ -26,34 +25,28 @@ export function InfoPopover({
   buttonClassName = '',
 }: InfoPopoverProps) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLSpanElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const panelId = useId();
   const titleId = useId();
 
   const close = useCallback(() => setOpen(false), []);
 
-  const popoverStyle = usePopoverPosition({
+  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
     open,
-    anchorRef: containerRef,
-    panelRef,
+    onOpenChange: setOpen,
     align,
     side,
     offset: 6,
     topLayer: true,
-  });
-
-  usePopoverDismiss({
-    open,
-    containerRef,
-    extraRefs: [panelRef],
-    onClose: close,
     returnFocusRef: triggerRef,
   });
 
   return (
-    <span ref={containerRef} className={`relative inline-flex items-center ${className}`.trim()}>
+    <span
+      ref={refs.setReference}
+      {...getReferenceProps()}
+      className={`relative inline-flex items-center ${className}`.trim()}
+    >
       <button
         ref={triggerRef}
         type="button"
@@ -72,12 +65,14 @@ export function InfoPopover({
 
       {open && (
         <div
-          ref={panelRef}
+          ref={refs.setFloating}
           id={panelId}
+          popover="manual"
           role="dialog"
           aria-labelledby={titleId}
-          style={popoverStyle}
-          className="theme-popover-shadow z-50 w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-stone-800 bg-stone-900 p-3 text-left font-normal normal-case tracking-normal text-stone-300"
+          style={floatingStyles}
+          {...getFloatingProps()}
+          className="theme-popover-shadow z-50 m-0 w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-stone-800 bg-stone-900 p-3 text-left font-normal normal-case tracking-normal text-stone-300"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">

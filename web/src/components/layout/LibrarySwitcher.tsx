@@ -1,8 +1,7 @@
 import { Check, ChevronDown, Loader2, Plus, Settings2 } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { LibraryIcon } from '../../lib/library-icons';
-import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import type { LibrarySummary } from '../../types/api';
 
 interface LibrarySwitcherProps {
@@ -25,27 +24,24 @@ export function LibrarySwitcher({
   onAddLibrary,
 }: LibrarySwitcherProps) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const popoverStyle = usePopoverPosition({
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
     open,
-    anchorRef: containerRef,
-    panelRef,
+    onOpenChange: setOpen,
     align: 'left',
     side: 'bottom',
     offset: 6,
+    returnFocusRef: triggerRef,
   });
-
-  const closeMenu = useCallback(() => setOpen(false), []);
-  usePopoverDismiss({ open, containerRef, onClose: closeMenu });
 
   if (libraries.length === 0 && !isAdmin) {
     return null;
   }
 
   return (
-    <div ref={containerRef} className="relative min-w-0 max-w-full">
+    <div ref={refs.setReference} {...getReferenceProps()} className="relative min-w-0 max-w-full">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox"
@@ -70,10 +66,11 @@ export function LibrarySwitcher({
 
       {open && (
         <div
-          ref={panelRef}
+          ref={refs.setFloating}
           role="listbox"
-          style={popoverStyle}
-          className="ambient-glass-popover animate-popover-in absolute z-40 flex w-60 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-2xl border border-stone-800 bg-stone-950/98 py-1 theme-popover-shadow backdrop-blur-xl"
+          style={floatingStyles}
+          {...getFloatingProps()}
+          className="ambient-glass-popover animate-popover-in z-40 flex w-60 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-2xl border border-stone-800 bg-stone-950/98 py-1 theme-popover-shadow backdrop-blur-xl"
         >
           {libraries.length === 0 ? (
             <div className="px-3 py-2 text-xs text-stone-500">No libraries configured yet.</div>

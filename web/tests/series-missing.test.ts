@@ -129,7 +129,7 @@ function makeMissingGridItem(key: string, isUpcoming: boolean): SeriesGridItem {
       publishedDate: null,
       publishedYear: null,
       durationSec: null,
-      audibleUrl: null,
+      audibleUrl: `https://www.audible.com/search?keywords=${encodeURIComponent(key)}`,
       audibleTld: 'com',
       customSearchLinks: [],
       source: 'audible',

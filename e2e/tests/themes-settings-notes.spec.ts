@@ -15,18 +15,44 @@ async function signInAsE2eAdmin(page: Page) {
 }
 
 test.describe('Themes, Settings & Notes E2E', () => {
-  test('renders /themes, /settings, and /notes and persists theme selection across reload', async ({
+  test('renders /themes, /settings, and /notes and actually persists theme selection across reload', async ({
     page,
   }) => {
     await signInAsE2eAdmin(page);
 
-    // 1. Themes page renders and persists theme changes
+    // 1. Themes page: expand Color Theme, click a DIFFERENT theme radio, verify data-theme updates AND persists across reload
     await page.goto('/themes');
     await expect(page.getByRole('heading', { name: /themes/i }).first()).toBeVisible();
     const initialTheme = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
     expect(initialTheme.length).toBeGreaterThan(0);
 
-    // 2. Settings page renders
+    await page.getByRole('button', { name: /^color theme/i }).click();
+
+    const uncheckedThemeRadio = page
+      .getByRole('radiogroup', { name: /visual themes/i })
+      .first()
+      .locator('[role="radio"][aria-checked="false"]')
+      .first();
+    await expect(uncheckedThemeRadio).toBeVisible();
+
+    const patchPromise = page.waitForResponse(
+      (res) => res.url().includes('/api/preferences') && res.request().method() === 'PATCH'
+    );
+    await uncheckedThemeRadio.click();
+    const patchRes = await patchPromise;
+    expect(patchRes.ok()).toBe(true);
+
+    const nextTheme = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
+    expect(nextTheme.length).toBeGreaterThan(0);
+    expect(nextTheme).not.toBe(initialTheme);
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /themes/i }).first()).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? ''))
+      .toBe(nextTheme);
+
+    // 2. Settings page renders and loads persisted server preferences
     await page.goto('/settings');
     await expect(page.getByRole('heading', { name: /settings/i }).first()).toBeVisible();
 

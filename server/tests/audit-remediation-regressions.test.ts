@@ -337,7 +337,7 @@ describe('Audit remediation regressions (server Waves 1 & 2)', () => {
   });
 
   it('ABS maps multi-track chapters with cumulative offsets, emits progress events, and shares login lockout (Finding #13 & S1)', async () => {
-    ctx = createTestContext();
+    ctx = createTestContext({ TRUST_PROXY: 'true' });
     const admin = await registerUser(ctx.app, 'admin');
     const headers = {
       Authorization: `Bearer ${admin.body.accessToken}`,
@@ -440,6 +440,90 @@ describe('Audit remediation regressions (server Waves 1 & 2)', () => {
     const progRow = ctx.deps.db.select().from(progress).where(eq(progress.bookId, bookId)).get()!;
     expect(progRow.playbackRate).toBeNull();
     expect(progRow.creditDuration).toBe(true);
+
+    // Shared per-account lockout across /api/auth/login and /abs/login (Finding S1).
+    // Rotate X-Forwarded-For across failed attempts so per-IP rate limiting is never tripped
+    // and we verify the shared username lockout tracker in both directions.
+    await registerUser(ctx.app, 'lock_from_native', 'password1234');
+    await registerUser(ctx.app, 'lock_from_abs', 'password1234');
+
+    // Direction 1: 20 failed logins on /api/auth/login lock out /abs/login with 429 + Retry-After
+    for (let i = 0; i < 20; i += 1) {
+      const failRes = await ctx.app.request('/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': `198.51.100.${i + 1}`,
+        },
+        body: JSON.stringify({
+          username: 'lock_from_native',
+          password: 'wrong-password-123',
+          setCookies: false,
+        }),
+      });
+      expect(failRes.status).toBe(401);
+    }
+
+    const lockedOnAbs = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '203.0.113.10',
+      },
+      body: JSON.stringify({ username: 'lock_from_native', password: 'password1234' }),
+    });
+    expect(lockedOnAbs.status).toBe(429);
+    expect(Number(lockedOnAbs.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    const lockedOnAbsBody = (await lockedOnAbs.json()) as { error: string };
+    expect(lockedOnAbsBody.error).toContain('Too many failed login attempts for this account');
+
+    // Direction 2: 20 failed logins on /abs/login lock out /api/auth/login with 429 + Retry-After
+    for (let i = 0; i < 20; i += 1) {
+      const failRes = await ctx.app.request('/abs/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': `198.51.101.${i + 1}`,
+        },
+        body: JSON.stringify({
+          username: 'lock_from_abs',
+          password: 'wrong-password-123',
+        }),
+      });
+      expect(failRes.status).toBe(401);
+    }
+
+    const lockedOnNative = await ctx.app.request('/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '203.0.113.20',
+      },
+      body: JSON.stringify({
+        username: 'lock_from_abs',
+        password: 'password1234',
+        setCookies: false,
+      }),
+    });
+    expect(lockedOnNative.status).toBe(429);
+    expect(Number(lockedOnNative.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    const lockedOnNativeBody = (await lockedOnNative.json()) as { error: string };
+    expect(lockedOnNativeBody.error).toContain('Too many failed login attempts for this account');
+
+    // Control: an unlocked account from the same fresh IP still logs in cleanly (confirms account-level lockout)
+    const controlLogin = await ctx.app.request('/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '203.0.113.20',
+      },
+      body: JSON.stringify({
+        username: 'admin',
+        password: 'password1234',
+        setCookies: false,
+      }),
+    });
+    expect(controlLogin.status).toBe(200);
   });
 
   it('mergeAuthorGroup preserves shared live author image and reconciles missing books (Finding S2)', async () => {

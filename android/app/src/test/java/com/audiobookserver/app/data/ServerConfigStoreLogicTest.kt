@@ -182,7 +182,7 @@ class ServerConfigStoreLogicTest {
             defaultVolumeBoostDb = 6,
             autoNormalizeEnabled = true,
             drcEnabled = true,
-            eqPreset = "voice_boost",
+            eqPreset = "vocal_clarity",
             eqBands = listOf(0f, 2f, 3f, 2f, 0f),
         )
         val obj = json.parseToJsonElement(json.encodeToString(dto.toUpdateRequest())).jsonObject
@@ -191,7 +191,7 @@ class ServerConfigStoreLogicTest {
         assertEquals("6", obj["defaultVolumeBoostDb"].toString())
         assertEquals("true", obj["autoNormalizeEnabled"].toString())
         assertEquals("true", obj["drcEnabled"].toString())
-        assertEquals("\"voice_boost\"", obj["eqPreset"].toString())
+        assertEquals("\"vocal_clarity\"", obj["eqPreset"].toString())
         assertEquals("[0.0,2.0,3.0,2.0,0.0]", obj["eqBands"].toString())
     }
 }

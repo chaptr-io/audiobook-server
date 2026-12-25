@@ -145,7 +145,7 @@ describe('HeaderTasksButton', () => {
     expect(container.querySelector('span[aria-hidden="true"].rounded-full')).toBeNull();
   });
 
-  it('caps popover maxHeight at 560px on tall viewports and clamps above the player bar on smaller ones', () => {
+  it('caps popover maxHeight at 560px on tall viewports and clamps above the player bar on smaller ones', async () => {
     const origInnerHeight = window.innerHeight;
     const origRaf = window.requestAnimationFrame;
     const origCancelRaf = window.cancelAnimationFrame;
@@ -198,17 +198,19 @@ describe('HeaderTasksButton', () => {
       Object.defineProperty(panel, 'offsetHeight', { configurable: true, value: 1000 });
       Object.defineProperty(panel, 'offsetWidth', { configurable: true, value: 384 });
 
-      act(() => {
+      await act(async () => {
         window.dispatchEvent(new window.Event('resize'));
         flushRaf();
+        await new Promise((resolve) => setTimeout(resolve, 0));
       });
       expect(panel.style.maxHeight).toBe('560px');
 
       document.documentElement.style.setProperty('--app-player-height', '92px');
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: 460 });
-      act(() => {
+      await act(async () => {
         window.dispatchEvent(new window.Event('resize'));
         flushRaf();
+        await new Promise((resolve) => setTimeout(resolve, 0));
       });
       // 460 - 92 - 48 - 6 - 8 = 306px
       expect(panel.style.maxHeight).toBe('306px');

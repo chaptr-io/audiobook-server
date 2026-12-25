@@ -89,9 +89,9 @@ jobs:
           fi
 
           echo "server=$(grep -qE '^server/' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "web=$(grep -qE '^web/' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "android=$(grep -qE '^android/' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "e2e=$(grep -qE '^(server/|web/|e2e/|Dockerfile$|\.dockerignore$|dev$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "web=$(grep -qE '^(web/|android/app/src/main/java/com/audiobookserver/app/ui/(AudiobookJsBridge|NativeBridgePayloads|VisualThemePresets)\.kt$|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "android=$(grep -qE '^(android/|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "e2e=$(grep -qE '^(server/|web/|e2e/|Dockerfile$|\.dockerignore$|docker-compose\.yml$|dev$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   version-sync:
     name: Version & Changelog Sync
@@ -196,9 +196,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
       - name: Android Kotlin import lint
         run: python3 android/scripts/check-kotlin-lint.py
-      - name: Android unit tests & debug APK check
+      - name: Android unit tests, androidTest compile & debug/release APK check
         working-directory: android
-        run: ./gradlew testDebugUnitTest assembleDebug -PskipVersionBump --stacktrace
+        run: ./gradlew testDebugUnitTest compileDebugAndroidTestKotlin assembleDebug assembleRelease -PskipVersionBump --stacktrace
 
   e2e:
     name: E2E (Playwright Smoke)

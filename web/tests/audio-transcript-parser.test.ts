@@ -30,7 +30,8 @@ describe('parseSavedAudioTranscript', () => {
         publishedYear: null,
         dramatized: null,
         abridged: null,
-        provider: 'whisper',
+        provider: 'openai_compatible',
+        model: 'whisper-1',
         elapsedMs: 0,
       })
     ).toBe(false);

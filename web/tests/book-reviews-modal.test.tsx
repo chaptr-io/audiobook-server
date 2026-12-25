@@ -52,7 +52,9 @@ afterEach(async () => {
 
 describe('BookReviewsModal', () => {
   it('fetches reviews only once on initial open and uses stable full height without resize flash', async () => {
-    const getBookReviews = mock(async () => makeReviewsResponse());
+    const getBookReviews = mock(async (..._args: Parameters<typeof api.getBookReviews>) =>
+      makeReviewsResponse()
+    );
     api.getBookReviews = getBookReviews;
 
     render(
@@ -98,7 +100,9 @@ describe('BookReviewsModal', () => {
   });
 
   it('keeps filter controls mounted while refetching sort changes and switches providers cleanly', async () => {
-    let resolveNext: ((value: BookReviewsResponse) => void) | null = null;
+    const resolveNextRef: { current: ((value: BookReviewsResponse) => void) | null } = {
+      current: null,
+    };
     const getBookReviews = mock((_bookId: string, opts?: { provider?: string; sort?: string }) => {
       if (opts?.provider === 'hardcover') {
         return Promise.resolve(
@@ -123,7 +127,7 @@ describe('BookReviewsModal', () => {
       }
       if (opts?.sort === 'recent') {
         return new Promise<BookReviewsResponse>((resolve) => {
-          resolveNext = resolve;
+          resolveNextRef.current = resolve;
         });
       }
       return Promise.resolve(makeReviewsResponse());
@@ -153,7 +157,7 @@ describe('BookReviewsModal', () => {
     expect(within(dialog).getByPlaceholderText('Search loaded reviews…')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Most Helpful' })).toBeTruthy();
 
-    resolveNext?.(makeReviewsResponse());
+    resolveNextRef.current?.(makeReviewsResponse());
     await waitFor(() => {
       expect(within(dialog).getByText('Worth the wait')).toBeTruthy();
     });
