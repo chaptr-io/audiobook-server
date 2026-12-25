@@ -12,22 +12,9 @@ val versionProps = Properties().apply {
         versionPropsFile.inputStream().use { load(it) }
     }
 }
-val currentVersionCode = versionProps.getProperty("versionCode")?.toIntOrNull() ?: 0
+val currentVersionCode = versionProps.getProperty("versionCode")?.toIntOrNull() ?: 1
 val resolvedVersionName = versionProps.getProperty("versionName")?.trim()?.takeIf { it.isNotEmpty() } ?: "1.0.0"
-val requestedTasks = gradle.startParameter.taskNames
-val shouldBumpVersion = !project.hasProperty("skipVersionBump") &&
-    requestedTasks.any { task ->
-        val name = task.substringAfterLast(':')
-        name == "assemble" || name.startsWith("assemble") || name.startsWith("bundle")
-    }
-val resolvedVersionCode = if (shouldBumpVersion) currentVersionCode + 1 else maxOf(currentVersionCode, 1)
-if (shouldBumpVersion) {
-    versionProps.setProperty("versionName", resolvedVersionName)
-    versionProps.setProperty("versionCode", resolvedVersionCode.toString())
-    versionPropsFile.outputStream().use {
-        versionProps.store(it, "Managed by Gradle (versionCode) and ./dev bump-android (versionName)")
-    }
-}
+val resolvedVersionCode = maxOf(currentVersionCode, 1)
 
 android {
     namespace = "com.audiobookserver.app"
@@ -90,14 +77,30 @@ android {
         }
     }
 
+    val allowDebugSigningForRelease = project.hasProperty("allowDebugSigningForRelease")
+    val requestedTasks = gradle.startParameter.taskNames
+    val buildingReleaseBundleOrApk = requestedTasks.any { task ->
+        val name = task.substringAfterLast(':')
+        name == "assembleRelease" || name == "bundleRelease" || name == "assemble" || name == "bundle"
+    }
+    if (buildingReleaseBundleOrApk && !hasReleaseSigning && !allowDebugSigningForRelease) {
+        throw GradleException(
+            "Release signing credentials (ANDROID_RELEASE_KEYSTORE_PATH, ANDROID_RELEASE_KEYSTORE_PASSWORD, " +
+                "ANDROID_RELEASE_KEY_ALIAS, ANDROID_RELEASE_KEY_PASSWORD) are required for release builds. " +
+                "Pass -PallowDebugSigningForRelease to opt into debug signing for local verification."
+        )
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
-            } else {
+            } else if (allowDebugSigningForRelease) {
                 signingConfigs.getByName("debug")
+            } else {
+                null
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

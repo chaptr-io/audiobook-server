@@ -49,6 +49,7 @@ class AudiobookJsBridge(
     private val onAddAccountForCurrentServer: () -> Unit = {},
     private val onRemoveServerProfile: (String) -> Unit = {},
     private val onStartSsoLogin: (String) -> Unit = {},
+    private val onDownloadAndInstallApk: () -> Unit = {},
     private val onAuthTokensSaved: () -> Unit = {},
     private val onCrossUserSignIn: (String) -> Unit = {},
     private val onAuthCleared: () -> Unit = {},
@@ -86,6 +87,14 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun isAndroid(): Boolean = true
+
+    @JavascriptInterface
+    fun downloadAndInstallApk() {
+        if (!requireTrustedOrigin("downloadAndInstallApk")) return
+        scope.launch(Dispatchers.Main) {
+            onDownloadAndInstallApk()
+        }
+    }
 
     @JavascriptInterface
     fun setVisualTheme(themeId: String) {

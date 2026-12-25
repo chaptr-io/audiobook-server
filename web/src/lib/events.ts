@@ -35,6 +35,8 @@ export interface SubscribeServerEventsOptions {
   hiddenCloseGraceMs?: number;
   ensureFreshSession?: (maxAgeMs?: number) => Promise<'ok' | 'unauthorized' | 'transient_error'>;
   eventSourceFactory?: (url: string, init: EventSourceInit) => EventSource;
+  /** Optional random source in [0, 1) for deterministic jitter tests; defaults to Math.random. */
+  random?: () => number;
 }
 
 export interface ProgressPushEvent {
@@ -70,6 +72,11 @@ export interface BatchJobsDismissedPushEvent {
   jobIds: string[];
 }
 
+export interface ServerReconnectInfo {
+  /** True when the server kept the same bootId and the drop lasted < 30s (e.g. reverse-proxy idle timeout). */
+  briefSameBoot: boolean;
+}
+
 export interface ServerEventHandlers {
   onProgress?: (event: ProgressPushEvent) => void;
   onBookmarksUpdated?: (event: BookmarksUpdatedPushEvent) => void;
@@ -83,7 +90,7 @@ export interface ServerEventHandlers {
   onBatchJobsDismissed?: (event: BatchJobsDismissedPushEvent) => void;
   onAndroidApkUpdated?: (info: AndroidApkInfo) => void;
   onUserUpdated?: (payload: { isActive: boolean }) => void;
-  onReconnect?: () => void;
+  onReconnect?: (info?: ServerReconnectInfo) => void;
   onConnectionChange?: (connected: boolean) => void;
 }
 
@@ -105,6 +112,7 @@ export function subscribeServerEvents(
   const ensureFresh = options?.ensureFreshSession ?? ensureFreshSessionDetailed;
   const createEventSource =
     options?.eventSourceFactory ?? ((url, init) => new EventSource(url, init));
+  const random = options?.random ?? Math.random;
 
   let disposed = false;
   let source: EventSource | null = null;
@@ -114,9 +122,17 @@ export function subscribeServerEvents(
   let connectSeq = 0;
   let connectedThisAttempt = false;
   let forceRefreshNextConnect = false;
+  let lastTransientRefreshAt = 0;
+  let lastBootId: string | null = null;
+  let lastDisconnectedAtMs: number | null = null;
   let backoffMs = initialBackoffMs;
   let hasConnectedOnce = false;
   let hadFailedAttempt = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const BRIEF_RECONNECT_WINDOW_MS = 30_000;
+  const TRANSIENT_REFRESH_COOLDOWN_MS = 30_000;
+
+  const withJitter = (baseMs: number): number =>
+    Math.max(1, Math.round(baseMs * (0.5 + random() * 0.5)));
 
   const clearReconnect = () => {
     if (reconnectTimer !== null) {
@@ -142,6 +158,9 @@ export function subscribeServerEvents(
   const closeSource = () => {
     clearReconnect();
     clearWatchdog();
+    if (connectedThisAttempt) {
+      lastDisconnectedAtMs = Date.now();
+    }
     connectedThisAttempt = false;
     if (source) {
       source.close();
@@ -155,7 +174,7 @@ export function subscribeServerEvents(
     if (disposed || document.visibilityState !== 'visible') return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     clearReconnect();
-    const waitMs = backoffMs;
+    const waitMs = withJitter(backoffMs);
     backoffMs = Math.min(maxBackoffMs, backoffMs * 2);
     reconnectTimer = window.setTimeout(() => {
       void connect(true);
@@ -175,7 +194,14 @@ export function subscribeServerEvents(
       closeSource();
       if (wasOpen) {
         backoffMs = initialBackoffMs;
-        void connect(true);
+        // Spread reconnects across tabs/devices with jitter instead of 0ms thundering herd
+        clearReconnect();
+        reconnectTimer = window.setTimeout(
+          () => {
+            void connect(true);
+          },
+          withJitter(Math.min(initialBackoffMs, 1500))
+        );
       } else {
         scheduleReconnect();
       }
@@ -194,13 +220,18 @@ export function subscribeServerEvents(
     const seq = ++connectSeq;
     closeSource();
 
-    // Refresh HttpOnly access cookie if near expiry (or sooner after a failed pre-connect attempt)
-    const maxAgeMs = forceRefreshNextConnect ? STALE_COOKIE_REFRESH_MAX_AGE_MS : undefined;
+    // Refresh HttpOnly access cookie if near expiry, backing off after transient 5xx/network
+    // failures so reconnect retries don't exhaust /api/auth/refresh's IP rate limit.
+    const canForceRefresh =
+      forceRefreshNextConnect &&
+      Date.now() - lastTransientRefreshAt >= TRANSIENT_REFRESH_COOLDOWN_MS;
+    const maxAgeMs = canForceRefresh ? STALE_COOKIE_REFRESH_MAX_AGE_MS : undefined;
     forceRefreshNextConnect = false;
     const sessionStatus = await ensureFresh(maxAgeMs);
     if (disposed || seq !== connectSeq || document.visibilityState !== 'visible') return;
     if (sessionStatus === 'unauthorized') return;
     if (sessionStatus === 'transient_error') {
+      lastTransientRefreshAt = Date.now();
       scheduleReconnect();
       return;
     }
@@ -210,8 +241,32 @@ export function subscribeServerEvents(
     connectedThisAttempt = false;
     armWatchdog(es, connectTimeoutMs);
 
-    es.addEventListener('connected', () => {
+    es.addEventListener('connected', (ev) => {
       if (!markAlive(es)) return;
+      let nextBootId: string | null = null;
+      try {
+        const raw = (ev as MessageEvent<string>).data;
+        if (typeof raw === 'string' && raw) {
+          const parsed = JSON.parse(raw) as { bootId?: unknown };
+          if (typeof parsed.bootId === 'string' && parsed.bootId) {
+            nextBootId = parsed.bootId;
+          }
+        }
+      } catch {
+        // ignore older/unparsed payloads
+      }
+      const briefSameBoot = Boolean(
+        hasConnectedOnce &&
+        nextBootId &&
+        lastBootId &&
+        nextBootId === lastBootId &&
+        lastDisconnectedAtMs !== null &&
+        Date.now() - lastDisconnectedAtMs < BRIEF_RECONNECT_WINDOW_MS
+      );
+      if (nextBootId) {
+        lastBootId = nextBootId;
+      }
+      lastDisconnectedAtMs = null;
       connectedThisAttempt = true;
       forceRefreshNextConnect = false;
       const wasReconnect = (hasConnectedOnce && isResumeOrRetry) || hadFailedAttempt;
@@ -220,8 +275,10 @@ export function subscribeServerEvents(
       hadFailedAttempt = false;
       handlers.onConnectionChange?.(true);
       if (wasReconnect) {
-        handlers.onReconnect?.();
-        window.dispatchEvent(new CustomEvent(SERVER_RECONNECTED_EVENT));
+        handlers.onReconnect?.({ briefSameBoot });
+        window.dispatchEvent(
+          new CustomEvent(SERVER_RECONNECTED_EVENT, { detail: { briefSameBoot } })
+        );
       }
     });
 

@@ -392,6 +392,9 @@ class MainActivity : ComponentActivity() {
             onStartSsoLogin = { slug ->
                 launchSsoCustomTab(slug)
             },
+            onDownloadAndInstallApk = {
+                apkUpdateController.downloadAndInstallApk(app.apiClient)
+            },
             onAuthTokensSaved = {
                 returnToServerIdOnBack = null
             },
@@ -1872,7 +1875,30 @@ class MainActivity : ComponentActivity() {
         shellRevalidateJob?.cancel()
         shellRevalidateJob = lifecycleScope.launch(Dispatchers.IO) {
             val cookie = runCatching { CookieManager.getInstance().getCookie(targetUrl) }.getOrNull()
-            val freshHtml = app.apiClient.fetchHtmlDocument(targetUrl, cookie)
+            val freshHtml = when (val fetchRes = app.apiClient.fetchHtmlDocumentDetailed(targetUrl, cookie)) {
+                is com.audiobookserver.app.data.HtmlFetchResult.Ok -> fetchRes.bytes
+                is com.audiobookserver.app.data.HtmlFetchResult.Redirect -> {
+                    val upgraded = fetchRes.upgradedServerUrl
+                    if (upgraded != null && upgraded != serverUrl) {
+                        val activeId = app.serverConfigStore.activeServerId
+                        if (activeId != null) {
+                            app.serverConfigStore.updateServerUrl(activeId, upgraded)
+                        }
+                        mainHandler.post {
+                            if (!isFinishing && !isDestroyed && savedServerUrl == serverUrl) {
+                                savedServerUrl = upgraded
+                                pendingRestoreUrl = upgraded
+                                bypassShellCacheOnce = true
+                                reloadTrigger++
+                                syncUiState()
+                            }
+                        }
+                    }
+                    // Do not treat an HTTP redirect as server-unreachable / offline
+                    return@launch
+                }
+                com.audiobookserver.app.data.HtmlFetchResult.Unreachable -> null
+            }
             if (freshHtml == null) {
                 if (reloadIfChanged) {
                     val hasDownloads = app.downloadStore.listDownloadedBooks().isNotEmpty()

@@ -537,21 +537,31 @@ export function createApp(deps: AppDependencies) {
         const candidate = resolvePathInsideRoot(webDistDir, relPath, { strict: true });
         if (candidate) {
           try {
-            if ((await stat(candidate)).isFile()) {
+            const st = await stat(candidate);
+            if (st.isFile()) {
               const file = Bun.file(candidate);
               const headers: Record<string, string> = {
                 'Content-Type': file.type || 'application/octet-stream',
               };
+              const weakEtag = `W/"${st.size.toString(16)}-${Math.trunc(st.mtimeMs).toString(16)}"`;
               if (reqPath === '/sw.js') {
                 headers['Cache-Control'] = 'no-cache';
-              } else if (reqPath === '/changelog.json') {
+                headers['ETag'] = weakEtag;
+              } else if (reqPath === '/changelog.json' || reqPath === '/precache-manifest.json') {
                 headers['Content-Type'] = 'application/json; charset=utf-8';
                 headers['Cache-Control'] = 'no-store';
               } else if (reqPath === '/manifest.webmanifest') {
                 headers['Content-Type'] = 'application/manifest+json';
                 headers['Cache-Control'] = 'no-cache';
+                headers['ETag'] = weakEtag;
               } else if (reqPath.startsWith('/assets/')) {
                 headers['Cache-Control'] = 'public, max-age=31536000, immutable';
+              } else {
+                headers['Cache-Control'] = 'no-cache';
+                headers['ETag'] = weakEtag;
+              }
+              if (headers['ETag'] && c.req.header('if-none-match') === headers['ETag']) {
+                return new Response(null, { status: 304, headers });
               }
               return new Response(file, { status: 200, headers });
             }
@@ -570,12 +580,24 @@ export function createApp(deps: AppDependencies) {
         });
       }
 
+      let indexEtag: string | undefined;
+      try {
+        const indexStat = await stat(webIndexPath);
+        indexEtag = `W/"${indexStat.size.toString(16)}-${Math.trunc(indexStat.mtimeMs).toString(16)}"`;
+      } catch {
+        // best-effort ETag
+      }
+      const indexHeaders: Record<string, string> = {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        ...(indexEtag ? { ETag: indexEtag } : {}),
+      };
+      if (indexEtag && c.req.header('if-none-match') === indexEtag) {
+        return new Response(null, { status: 304, headers: indexHeaders });
+      }
       return new Response(Bun.file(webIndexPath), {
         status: 200,
-        headers: {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'no-cache',
-        },
+        headers: indexHeaders,
       });
     });
   }

@@ -23,6 +23,7 @@ class AuthenticatedDataSourceFactory(
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(0, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .retryOnConnectionFailure(true)
         .addInterceptor { chain ->
             val original = chain.request()

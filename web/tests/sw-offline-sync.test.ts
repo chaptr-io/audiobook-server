@@ -530,20 +530,44 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
       delete: async () => true,
     };
 
+    let offline = false;
     const runner = new Function('self', 'caches', 'indexedDB', 'fetch', swSource);
-    runner(selfMock, cachesMock, createFakeIndexedDb().indexedDB, async () => {
-      throw new TypeError('Offline');
-    });
+    runner(
+      selfMock,
+      cachesMock,
+      createFakeIndexedDb().indexedDB,
+      async (input: Request | string) => {
+        if (offline) throw new TypeError('Offline');
+        const url = typeof input === 'string' ? input : input.url;
+        const pathname = new URL(url, 'https://books.example.com').pathname;
+        if (pathname === '/theme-init.js') {
+          precachedUrls.push('/theme-init.js');
+          return new Response('/* cached /theme-init.js */', {
+            status: 200,
+            headers: { 'Content-Type': 'text/javascript; charset=utf-8' },
+          });
+        }
+        if (pathname === '/' || pathname === '/index.html') {
+          return new Response('<html></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          });
+        }
+        return new Response('', { status: 404 });
+      }
+    );
 
-    // Trigger install -> verify /theme-init.js is precached
+    // Trigger install while online -> verify /theme-init.js is precached via fetch + cache.put
     let installWait: Promise<unknown> | null = null;
     for (const fn of listeners.get('install') ?? []) {
       fn({ waitUntil: (p: Promise<unknown>) => (installWait = p) });
     }
     await installWait;
     expect(precachedUrls).toContain('/theme-init.js');
+    expect(cachedMap.has('/theme-init.js')).toBe(true);
 
     // Trigger fetch for /theme-init.js while offline -> served from cache
+    offline = true;
     let responsePromise: Promise<Response> | null = null;
     const req = new Request('https://books.example.com/theme-init.js', { method: 'GET' });
     for (const fn of listeners.get('fetch') ?? []) {
@@ -604,7 +628,10 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     const runner = new Function('self', 'caches', 'indexedDB', 'fetch', swSource);
     runner(selfMock, cachesMock, createFakeIndexedDb().indexedDB, async () => {
       if (offline) throw new TypeError('Offline');
-      return new Response(JSON.stringify({ name: 'Advanced Audiobook Server' }), { status: 200 });
+      return new Response(JSON.stringify({ name: 'Advanced Audiobook Server' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/manifest+json' },
+      });
     });
 
     const fetchManifest = async () => {
@@ -746,18 +773,29 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
   });
 
   test('install fetches precache-manifest.json, caches valid /assets/* entries, prunes stale assets, and calls skipWaiting', async () => {
+    const activeShellCache = 'audiobook-app-shell-__APP_SHELL_REVISION__';
     const initialAppShell = new Map<string, Response>([
-      ['/index.html', new Response('<html></html>', { status: 200 })],
-      ['/assets/old-chunk-111.js', new Response('old', { status: 200 })],
-      ['/assets/keep-chunk-222.js', new Response('keep', { status: 200 })],
+      [
+        '/index.html',
+        new Response('<html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+      ],
+      [
+        '/assets/old-chunk-111.js',
+        new Response('old', { status: 200, headers: { 'Content-Type': 'text/javascript' } }),
+      ],
+      [
+        '/assets/keep-chunk-222.js',
+        new Response('keep', { status: 200, headers: { 'Content-Type': 'text/javascript' } }),
+      ],
     ]);
 
     const harness = loadServiceWorkerHarness({
       initialCaches: {
-        'audiobook-app-shell-v1': initialAppShell,
+        [activeShellCache]: initialAppShell,
       },
       fetchHandler: async (url) => {
-        if (url === '/precache-manifest.json') {
+        const pathname = new URL(url, 'https://books.example.com').pathname;
+        if (pathname === '/precache-manifest.json') {
           return new Response(
             JSON.stringify([
               '/assets/keep-chunk-222.js',
@@ -768,6 +806,24 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
             { status: 200, headers: { 'Content-Type': 'application/json' } }
           );
         }
+        if (pathname === '/' || pathname === '/index.html') {
+          return new Response('<html></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html' },
+          });
+        }
+        if (pathname === '/theme-init.js' || pathname.startsWith('/assets/')) {
+          return new Response(`/* ${pathname} */`, {
+            status: 200,
+            headers: { 'Content-Type': 'text/javascript' },
+          });
+        }
+        if (pathname === '/manifest.webmanifest') {
+          return new Response('{}', {
+            status: 200,
+            headers: { 'Content-Type': 'application/manifest+json' },
+          });
+        }
         return new Response('', { status: 404 });
       },
     });
@@ -775,29 +831,26 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     await harness.triggerInstall();
 
     expect(harness.getSkipWaitingCalls()).toBe(1);
-    expect(harness.caches.addedAllUrls[0]?.urls).toContain('/index.html');
-    expect(harness.caches.addedAllUrls[0]?.urls).toContain('/theme-init.js');
-    expect(harness.caches.addedSingleUrls.map((a) => a.url)).toEqual([
-      '/assets/keep-chunk-222.js',
-      '/assets/new-chunk-333.js',
-    ]);
     expect(harness.caches.deletedRequestPaths).toEqual([
-      { cacheName: 'audiobook-app-shell-v1', path: '/assets/old-chunk-111.js' },
+      { cacheName: activeShellCache, path: '/assets/old-chunk-111.js' },
     ]);
 
-    const shellEntries = harness.caches.store.get('audiobook-app-shell-v1')!;
+    const shellEntries = harness.caches.store.get(activeShellCache)!;
     expect(shellEntries.has('/assets/old-chunk-111.js')).toBe(false);
     expect(shellEntries.has('/assets/keep-chunk-222.js')).toBe(true);
     expect(shellEntries.has('/assets/new-chunk-333.js')).toBe(true);
     expect(shellEntries.has('/index.html')).toBe(true);
+    expect(shellEntries.has('/theme-init.js')).toBe(true);
   });
 
   test('activate deletes obsolete caches while preserving APP_SHELL_CACHE, OFFLINE_AUDIO_CACHE, and COVER_THUMB_CACHE', async () => {
+    const activeShellCache = 'audiobook-app-shell-__APP_SHELL_REVISION__';
     const harness = loadServiceWorkerHarness({
       initialCaches: {
-        'audiobook-app-shell-v1': new Map(),
+        [activeShellCache]: new Map(),
         'audiobook-offline-audio-v1': new Map(),
         'audiobook-cover-thumbs-v1': new Map(),
+        'audiobook-app-shell-v1': new Map(),
         'audiobook-app-shell-v0': new Map(),
         'stale-legacy-cache': new Map(),
       },
@@ -809,9 +862,10 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(harness.getClaimCalls()).toBe(1);
     expect(harness.caches.deletedCacheNames.sort()).toEqual([
       'audiobook-app-shell-v0',
+      'audiobook-app-shell-v1',
       'stale-legacy-cache',
     ]);
-    expect(harness.caches.store.has('audiobook-app-shell-v1')).toBe(true);
+    expect(harness.caches.store.has(activeShellCache)).toBe(true);
     expect(harness.caches.store.has('audiobook-offline-audio-v1')).toBe(true);
     expect(harness.caches.store.has('audiobook-cover-thumbs-v1')).toBe(true);
   });
@@ -849,7 +903,10 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
       fetchHandler: async (url) => {
         networkCalls += 1;
         if (offline) throw new TypeError('Network offline');
-        return new Response(`bundle:${url}`, { status: 200 });
+        return new Response(`bundle:${url}`, {
+          status: 200,
+          headers: { 'Content-Type': 'text/javascript; charset=utf-8' },
+        });
       },
     });
 

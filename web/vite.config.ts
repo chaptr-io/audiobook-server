@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -191,9 +194,15 @@ const PRECACHE_ALLOWED_FONT_PATTERNS = [/inter-latin(-ext)?-wght-normal-.*\.woff
  * navigation chunks (plus their transitive Rollup imports/CSS), and Latin Inter fonts.
  */
 function emitPrecacheManifest(): Plugin {
+  let manifestRevision = 'v1';
+  let resolvedOutDir = 'dist';
+
   return {
     name: 'emit-precache-manifest',
     apply: 'build',
+    configResolved(config) {
+      resolvedOutDir = resolve(config.root, config.build.outDir);
+    },
     generateBundle(_options, bundle) {
       const included = new Set<string>();
       const visitedChunks = new Set<string>();
@@ -240,11 +249,26 @@ function emitPrecacheManifest(): Plugin {
       const assets = Array.from(included)
         .map((file) => `/${file}`)
         .sort();
+      const manifestSource = JSON.stringify(assets);
+      manifestRevision = createHash('sha256').update(manifestSource).digest('hex').slice(0, 12);
       this.emitFile({
         type: 'asset',
         fileName: 'precache-manifest.json',
-        source: JSON.stringify(assets),
+        source: manifestSource,
       });
+    },
+    closeBundle() {
+      // Stamp dist/sw.js with the manifest SHA-256 revision so every frontend release produces
+      // a byte-distinct sw.js, triggering browser SW install, fresh offline precaching, and
+      // activation cleanup of previous app-shell caches.
+      const swDistPath = resolve(resolvedOutDir, 'sw.js');
+      if (existsSync(swDistPath)) {
+        const raw = readFileSync(swDistPath, 'utf8');
+        const stamped = raw.replaceAll('__APP_SHELL_REVISION__', manifestRevision);
+        if (stamped !== raw) {
+          writeFileSync(swDistPath, stamped, 'utf8');
+        }
+      }
     },
   };
 }

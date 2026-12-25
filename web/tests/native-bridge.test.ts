@@ -480,11 +480,12 @@ describe('ensureNativeCallbacksRegistered and window.__onAudiobookNative* hooks'
     win.__onAudiobookNativeRefreshResult!(capturedRequestId, true);
     expect(await pLegacyOk).toBe('ok');
 
-    // ok === false while online -> 'unauthorized'
+    // ok === false while online -> 'transient_error' (legacy APKs returned boolean false for
+    // 5xx/proxy/network failures too, so avoid false sign-outs on flaky mobile networks)
     setOnlineStatus(true);
-    const pLegacyUnauth = nativeRefreshAuthDetailed(500);
+    const pLegacyOnline = nativeRefreshAuthDetailed(500);
     win.__onAudiobookNativeRefreshResult!(capturedRequestId, false);
-    expect(await pLegacyUnauth).toBe('unauthorized');
+    expect(await pLegacyOnline).toBe('transient_error');
 
     // ok === false while offline -> 'transient_error'
     setOnlineStatus(false);

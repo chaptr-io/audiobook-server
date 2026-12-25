@@ -89,6 +89,7 @@ export interface AudiobookNativeBridge {
   addAccountForCurrentServer?: () => void;
   removeServerProfile?: (profileId: string) => void;
   startSsoLogin?: (slug: string) => void;
+  downloadAndInstallApk?: () => void;
   setAuthTokens(json: string): void;
   clearAuth(): void;
   refreshAuth(requestId: string): void;
@@ -440,6 +441,21 @@ export function removeNativeServerProfile(profileId: string): void {
   getNativeBridge()?.removeServerProfile?.(profileId);
 }
 
+/**
+ * Triggers native OkHttp-backed APK download + install on Android (supports Bearer auth,
+ * automatic 401 refresh, user/private CA certificates, and Activity-recreation recovery).
+ * Returns false on Web or older Android APKs so callers fall back to `<a download>`.
+ */
+export function triggerNativeApkDownloadAndInstall(): boolean {
+  const bridge = getNativeBridge();
+  // COMPAT(android < 1.16.14): Older APKs lack downloadAndInstallApk(); fall back to <a download>.
+  if (!bridge || typeof bridge.downloadAndInstallApk !== 'function') {
+    return false;
+  }
+  bridge.downloadAndInstallApk();
+  return true;
+}
+
 export function ensureNativeCallbacksRegistered(): void {
   if (typeof window === 'undefined') return;
 
@@ -462,10 +478,10 @@ export function ensureNativeCallbacksRegistered(): void {
         } else if (ok) {
           normalized = 'ok';
         } else {
-          normalized =
-            typeof navigator !== 'undefined' && navigator.onLine === false
-              ? 'transient_error'
-              : 'unauthorized';
+          // COMPAT(android < 1.16.14): Legacy 2-arg (requestId, false) callbacks cannot
+          // distinguish 401 from proxy 502/503/504; default to transient_error so server restarts
+          // never wipe offline state (explicit __onAudiobookNativeAuthExpired handles revocation).
+          normalized = 'transient_error';
         }
         resolve(normalized);
       }

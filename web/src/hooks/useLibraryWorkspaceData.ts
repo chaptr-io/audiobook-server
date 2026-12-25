@@ -778,12 +778,18 @@ export function useLibraryWorkspaceData({
 
     const unsubscribe = subscribeServerEvents({
       onConnectionChange: setLiveConnected,
-      onReconnect: () => {
-        clearDetailCache();
+      onReconnect: (info) => {
+        // Lightweight catch-up always runs (delta progress + active jobs)
         void sseCallbacksRef.current.pullProgressDelta();
         bridgeRef.current.refreshRunningEmbedJobs();
         bridgeRef.current.syncServerBatchJobs();
         bridgeRef.current.refreshRunningScans();
+        if (info?.briefSameBoot) {
+          // Reverse-proxy idle timeout (< 30s) against the same server boot: avoid wiping
+          // caches and triggering a 10+ request full-catalog reload storm every 60-100s.
+          return;
+        }
+        clearDetailCache();
         if (bridgeRef.current.hasScanningLibraries()) {
           void sseCallbacksRef.current.loadLibraries();
         }

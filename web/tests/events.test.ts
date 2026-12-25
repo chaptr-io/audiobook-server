@@ -406,6 +406,7 @@ describe('subscribeServerEvents watchdog & recovery', () => {
         connectTimeoutMs: 5000,
         heartbeatTimeoutMs: 5000,
         ensureFreshSession: async () => 'ok',
+        random: () => 1,
         eventSourceFactory: (url, init) => new FakeEventSource(url, init) as unknown as EventSource,
       }
     );

@@ -170,6 +170,27 @@ class ServerConfigStore(context: Context) {
         }
     }
 
+    fun updateServerUrl(serverId: String, newRawUrl: String): SavedServer? {
+        val normalized = normalizeUrl(newRawUrl)
+        if (normalized.isBlank()) return null
+        synchronized(registryLock) {
+            val currentServers = readSavedServersLocked()
+            val index = currentServers.indexOfFirst { it.id == serverId }
+            if (index < 0) return null
+            val existing = currentServers[index]
+            if (existing.url == normalized) return existing
+            val updated = existing.copy(url = normalized)
+            val nextServers = currentServers.toMutableList().apply { set(index, updated) }
+            val activeId = readActiveServerIdLocked(nextServers)
+            cachedServers = nextServers
+            prefs.edit()
+                .putString(KEY_SAVED_SERVERS, json.encodeToString(nextServers))
+                .apply()
+            publishRegistryFlows(nextServers, activeId)
+            return updated
+        }
+    }
+
     fun renameServer(serverId: String, label: String): Boolean {
         synchronized(registryLock) {
             val currentServers = readSavedServersLocked()

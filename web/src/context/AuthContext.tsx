@@ -200,7 +200,8 @@ export async function resolveRefreshUserSession(
         } catch (retryErr) {
           if (
             retryErr instanceof ApiError &&
-            (retryErr.status === 401 || retryErr.status === 403) &&
+            (retryErr.status === 401 ||
+              (retryErr.status === 403 && retryErr.code === 'account_disabled')) &&
             !retryErr.authRefreshTransient
           ) {
             return { status: 'unauthorized' };
@@ -212,7 +213,7 @@ export async function resolveRefreshUserSession(
         ? { status: 'unauthorized' }
         : { status: 'transient_error' };
     }
-    if (err instanceof ApiError && err.status === 403) {
+    if (err instanceof ApiError && err.status === 403 && err.code === 'account_disabled') {
       return { status: 'unauthorized' };
     }
     return { status: 'transient_error' };

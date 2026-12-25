@@ -4,15 +4,17 @@ import { updateSavedWebAccountTokens } from '../web-accounts';
 
 export class ApiError extends Error {
   public readonly authRefreshTransient: boolean;
+  public readonly code: string | undefined;
 
   constructor(
     public readonly status: number,
     message: string,
-    options?: { authRefreshTransient?: boolean }
+    options?: { authRefreshTransient?: boolean; code?: string }
   ) {
     super(message);
     this.name = 'ApiError';
     this.authRefreshTransient = options?.authRefreshTransient ?? false;
+    this.code = options?.code;
   }
 }
 
@@ -98,8 +100,23 @@ export async function refreshAuthCookieDetailed(): Promise<AuthRefreshResult> {
         }
         return 'ok';
       }
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401) {
         return 'unauthorized';
+      }
+      if (res.status === 403) {
+        // Only treat 403 as permanent auth expiry when our API explicitly reports a disabled account;
+        // HTML WAF/proxy/CSRF 403s must stay transient so offline tokens & downloads are never wiped.
+        const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+        if (ct.includes('application/json')) {
+          const errData = (await res.json().catch(() => null)) as {
+            code?: unknown;
+            error?: unknown;
+          } | null;
+          if (errData?.code === 'account_disabled') {
+            return 'unauthorized';
+          }
+        }
+        return 'transient_error';
       }
       return 'transient_error';
     } catch {
@@ -133,14 +150,23 @@ export async function ensureFreshSession(maxAgeMs = 8 * 60 * 1000): Promise<bool
   return (await ensureFreshSessionDetailed(maxAgeMs)) === 'ok';
 }
 
-export async function parseErrorMessage(res: Response): Promise<string> {
+async function parseErrorResponse(res: Response): Promise<{ message: string; code?: string }> {
   try {
-    const data = (await res.json()) as { error?: string };
-    if (data?.error) return data.error;
+    const data = (await res.json()) as { error?: string; code?: string };
+    if (data?.error) {
+      return {
+        message: data.error,
+        ...(typeof data.code === 'string' ? { code: data.code } : {}),
+      };
+    }
   } catch {
     // ignore non-JSON error
   }
-  return res.statusText || `Request failed (${res.status})`;
+  return { message: res.statusText || `Request failed (${res.status})` };
+}
+
+export async function parseErrorMessage(res: Response): Promise<string> {
+  return (await parseErrorResponse(res)).message;
 }
 
 const GET_RETRY_DELAYS_MS = [300, 800];
@@ -250,19 +276,25 @@ async function executeApiRequest<T>(
         if (retryRes.status === 204) return undefined as T;
         return (await retryRes.json()) as T;
       }
-      throw new ApiError(retryRes.status, await parseErrorMessage(retryRes));
+      const parsedRetryErr = await parseErrorResponse(retryRes);
+      throw new ApiError(retryRes.status, parsedRetryErr.message, {
+        code: parsedRetryErr.code,
+      });
     }
     if (refreshResult === 'unauthorized') {
       onAuthExpiredCallback?.();
     } else if (refreshResult === 'transient_error') {
-      throw new ApiError(res.status, await parseErrorMessage(res), {
+      const parsedErr = await parseErrorResponse(res);
+      throw new ApiError(res.status, parsedErr.message, {
         authRefreshTransient: true,
+        code: parsedErr.code,
       });
     }
   }
 
   if (!res.ok) {
-    throw new ApiError(res.status, await parseErrorMessage(res));
+    const parsedErr = await parseErrorResponse(res);
+    throw new ApiError(res.status, parsedErr.message, { code: parsedErr.code });
   }
 
   if (res.status === 204) {

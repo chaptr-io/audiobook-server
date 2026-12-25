@@ -1,4 +1,6 @@
-const APP_SHELL_CACHE = 'audiobook-app-shell-v1';
+const APP_SHELL_REVISION = '__APP_SHELL_REVISION__';
+const APP_SHELL_CACHE_PREFIX = 'audiobook-app-shell-';
+const APP_SHELL_CACHE = `${APP_SHELL_CACHE_PREFIX}${APP_SHELL_REVISION}`;
 const OFFLINE_AUDIO_CACHE = 'audiobook-offline-audio-v1';
 const COVER_THUMB_CACHE = 'audiobook-cover-thumbs-v1';
 const MAX_COVER_THUMB_ENTRIES = 500;
@@ -12,34 +14,87 @@ const PRECACHE_URLS = [
   '/apple-touch-icon.png',
 ];
 
+function isSafeCacheableAssetResponse(pathname, response) {
+  if (!response || !response.ok || response.redirected) return false;
+  if (response.type && response.type !== 'basic' && response.type !== 'default') return false;
+  const ct = (response.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/html')) return false;
+  if (pathname.endsWith('.js') || pathname.endsWith('.mjs')) {
+    return ct.includes('javascript');
+  }
+  if (pathname.endsWith('.css')) {
+    return ct.includes('text/css');
+  }
+  if (pathname.endsWith('.woff2') || pathname.endsWith('.woff')) {
+    return ct.includes('font/') || ct.includes('octet-stream') || ct === '';
+  }
+  if (pathname.endsWith('.webmanifest')) {
+    return ct.includes('manifest') || ct.includes('json');
+  }
+  if (
+    pathname.endsWith('.svg') ||
+    pathname.endsWith('.png') ||
+    pathname.endsWith('.ico') ||
+    pathname.endsWith('.webp') ||
+    pathname.endsWith('.jpg') ||
+    pathname.endsWith('.jpeg')
+  ) {
+    return ct.startsWith('image/');
+  }
+  return true;
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(APP_SHELL_CACHE)
       .then(async (cache) => {
-        await cache.addAll(PRECACHE_URLS).catch(() => {});
+        await Promise.allSettled(
+          PRECACHE_URLS.map(async (url) => {
+            const res = await fetch(url, { cache: 'no-cache' });
+            if (url === '/' || url === '/index.html') {
+              const ct = (res.headers.get('content-type') || '').toLowerCase();
+              if (res.ok && !res.redirected && ct.includes('text/html')) {
+                await cache.put(url, res);
+              }
+            } else if (isSafeCacheableAssetResponse(url, res)) {
+              await cache.put(url, res);
+            }
+          })
+        );
         try {
           const res = await fetch('/precache-manifest.json', { cache: 'no-store' });
-          if (res.ok) {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && !res.redirected && ct.includes('json')) {
             const assets = await res.json();
             if (Array.isArray(assets) && assets.length > 0) {
               const validAssets = assets.filter(
                 (p) => typeof p === 'string' && p.startsWith('/assets/')
               );
-              const validSet = new Set(validAssets);
-              // Precache in small batches to avoid saturating mobile/HTTP1.1 connections
+              // Precache into the new versioned cache in small batches without mutating
+              // any previous app-shell cache still used by open tabs.
               const PRECACHE_CONCURRENCY = 6;
               for (let i = 0; i < validAssets.length; i += PRECACHE_CONCURRENCY) {
                 const batch = validAssets.slice(i, i + PRECACHE_CONCURRENCY);
-                await Promise.allSettled(batch.map((p) => cache.add(p)));
+                await Promise.allSettled(
+                  batch.map(async (p) => {
+                    const assetRes = await fetch(p);
+                    if (isSafeCacheableAssetResponse(p, assetRes)) {
+                      await cache.put(p, assetRes);
+                    }
+                  })
+                );
               }
-              // Prune stale hashed /assets/* entries from previous deploys
+              // Prune stale /assets/* entries if this revision's cache already existed
+              // (e.g. dev mode or same-revision reinstall); older versioned caches are
+              // removed during activate so open tabs are never broken mid-navigation.
+              const validAssetSet = new Set(validAssets);
               const existingKeys = await cache.keys();
               await Promise.allSettled(
                 existingKeys
                   .filter((req) => {
                     const p = new URL(req.url).pathname;
-                    return p.startsWith('/assets/') && !validSet.has(p);
+                    return p.startsWith('/assets/') && !validAssetSet.has(p);
                   })
                   .map((req) => cache.delete(req))
               );
@@ -94,7 +149,8 @@ self.addEventListener('fetch', (event) => {
         if (cached) return cached;
         try {
           const response = await fetch(request);
-          if (response.ok) {
+          const ct = (response.headers.get('content-type') || '').toLowerCase();
+          if (response.ok && !response.redirected && ct.startsWith('image/')) {
             const clone = response.clone();
             void cache.put(request, clone).then(async () => {
               const keys = await cache.keys();
@@ -113,21 +169,29 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept other API calls or health checks
+  // Never intercept other API calls, ABS routes, or health checks
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname === '/api' ||
+    url.pathname.startsWith('/abs/') ||
+    url.pathname === '/abs' ||
     url.pathname === '/health' ||
     url.pathname.startsWith('/__offline_audio__/')
   ) {
     return;
   }
 
-  // SPA navigation requests: network-first with cached index.html fallback
+  // SPA navigation requests: network-first with cached index.html fallback on offline OR proxy 5xx
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
-        .then((response) => {
+        .then(async (response) => {
+          if (response.status >= 500) {
+            const cache = await caches.open(APP_SHELL_CACHE);
+            const fallback = (await cache.match('/index.html')) || (await cache.match('/'));
+            if (fallback) return fallback;
+            return response;
+          }
           const contentType = (response.headers.get('content-type') || '').toLowerCase();
           if (response.ok && !response.redirected && contentType.includes('text/html')) {
             const clone = response.clone();
@@ -149,7 +213,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Immutable hashed Vite assets: cache-first
+  // Immutable hashed Vite assets: cache-first (with strict MIME & non-redirect guard)
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.open(APP_SHELL_CACHE).then(async (cache) => {
@@ -157,7 +221,7 @@ self.addEventListener('fetch', (event) => {
         if (cached) return cached;
         try {
           const response = await fetch(request);
-          if (response.ok) {
+          if (isSafeCacheableAssetResponse(url.pathname, response)) {
             void cache.put(request, response.clone());
           }
           return response;
@@ -175,7 +239,7 @@ self.addEventListener('fetch', (event) => {
       caches.open(APP_SHELL_CACHE).then(async (cache) => {
         try {
           const response = await fetch(request);
-          if (response.ok) {
+          if (isSafeCacheableAssetResponse(url.pathname, response)) {
             void cache.put(request, response.clone());
           }
           return response;
@@ -202,7 +266,7 @@ self.addEventListener('fetch', (event) => {
         const cached = await cache.match(request);
         const networkPromise = fetch(request)
           .then((response) => {
-            if (response.ok) {
+            if (isSafeCacheableAssetResponse(url.pathname, response)) {
               void cache.put(request, response.clone());
             }
             return response;

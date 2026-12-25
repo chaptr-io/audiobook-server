@@ -32,9 +32,25 @@ if (
   !import.meta.env.DEV
 ) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => {
-      // Ignore SW registration failures (e.g. insecure LAN HTTP)
-    });
+    void navigator.serviceWorker
+      .register('/sw.js')
+      .then((registration) => {
+        let lastUpdateCheckAt = Date.now();
+        const SW_UPDATE_THROTTLE_MS = 60_000;
+        const maybeCheckUpdate = () => {
+          if (document.visibilityState !== 'visible') return;
+          if (navigator.onLine === false) return;
+          const now = Date.now();
+          if (now - lastUpdateCheckAt < SW_UPDATE_THROTTLE_MS) return;
+          lastUpdateCheckAt = now;
+          void registration.update().catch(() => {});
+        };
+        window.addEventListener('online', maybeCheckUpdate);
+        document.addEventListener('visibilitychange', maybeCheckUpdate);
+      })
+      .catch(() => {
+        // Ignore SW registration failures (e.g. insecure LAN HTTP)
+      });
   });
 }
 

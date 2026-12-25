@@ -450,6 +450,14 @@ export function BackupsTab({
           server or another environment. An automatic pre-restore safety backup is created first,
           and the server restarts cleanly to apply the restore.
         </p>
+        <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-200/90">
+          <strong>Moving to a new host?</strong> UI backups intentionally exclude{' '}
+          <code className="text-amber-100">/data/.jwt-secret</code>. Copy your original{' '}
+          <code className="text-amber-100">.jwt-secret</code> file (or set the same{' '}
+          <code className="text-amber-100">JWT_SECRET</code> env var) to keep encrypted SSO,
+          Hardcover, remote-sync, and API keys intact — otherwise re-enter those secrets after
+          restoring.
+        </p>
 
         <div>
           <label htmlFor="backup-upload-file" className="sr-only">

@@ -1,8 +1,10 @@
 package com.audiobookserver.app.ui
 
 import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
@@ -10,7 +12,9 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.audiobookserver.app.BuildConfig
+import com.audiobookserver.app.data.ApiClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -19,13 +23,70 @@ internal class ApkUpdateController(
     private val activity: ComponentActivity,
     private val unknownSourcesPermissionLauncher: ActivityResultLauncher<Intent>,
 ) {
+    private val prefs by lazy {
+        activity.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
     var pendingInstallApkPath: String? = null
     var pendingInstallApkUri: String? = null
     var awaitingUnknownSourcesResult: Boolean = false
     var restoredPendingInstallAfterRestart: Boolean = false
+    private var activeDownloadJob: Job? = null
+
+    init {
+        val persistedPath = runCatching { prefs.getString(KEY_PENDING_APK_PATH, null) }.getOrNull()
+        if (!persistedPath.isNullOrBlank() && File(persistedPath).let { it.exists() && it.length() > 0L }) {
+            pendingInstallApkPath = persistedPath
+            restoredPendingInstallAfterRestart = true
+        }
+    }
+
+    private fun persistPendingPath(path: String?) {
+        runCatching {
+            prefs.edit().apply {
+                if (path.isNullOrBlank()) remove(KEY_PENDING_APK_PATH)
+                else putString(KEY_PENDING_APK_PATH, path)
+            }.apply()
+        }
+    }
 
     private fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {
         Toast.makeText(activity, message, duration)?.show()
+    }
+
+    /**
+     * Downloads the latest APK via OkHttp (`ApiClient`), honoring Bearer auth, automatic
+     * 401 refresh, and user-installed CA certificates, then persists the target path across
+     * Activity recreation and launches the signature-verified package installer.
+     */
+    fun downloadAndInstallApk(apiClient: ApiClient, filename: String = "audiobook-server-update.apk") {
+        if (activeDownloadJob?.isActive == true) {
+            showToast("APK update download already in progress...")
+            return
+        }
+        val apkDir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        if (apkDir == null) {
+            showToast("Storage unavailable for APK download")
+            return
+        }
+        val safeName = filename.substringAfterLast('/').ifBlank { "audiobook-server-update.apk" }
+        showToast("Downloading update...")
+        activeDownloadJob = activity.lifecycleScope.launch {
+            val targetFile = withContext(Dispatchers.IO) {
+                pruneStaleApkFiles(apkDir)
+                File(apkDir, safeName)
+            }
+            val result = apiClient.downloadApkToFile(targetFile)
+            result.onSuccess { downloaded ->
+                persistPendingPath(downloaded.absolutePath)
+                requestApkInstall(downloaded, null)
+            }.onFailure { err ->
+                showToast(
+                    err.message?.takeIf { it.isNotBlank() } ?: "Failed to download APK update",
+                    Toast.LENGTH_LONG,
+                )
+            }
+        }
     }
 
     fun handleApkDownloadComplete(downloadId: Long, localFile: File?, filename: String): Boolean {
@@ -55,6 +116,7 @@ internal class ApkUpdateController(
                     ?.takeIf { it.exists() && it.length() > 0L }
                 val validFile = localFile?.takeIf { it.exists() && it.length() > 0L } ?: fromLocalUri
                 if (validFile != null) {
+                    persistPendingPath(validFile.absolutePath)
                     requestApkInstall(validFile, null)
                 } else {
                     showToast("Downloaded $filename, but could not locate APK file")
@@ -82,12 +144,14 @@ internal class ApkUpdateController(
         pendingInstallApkPath = null
         pendingInstallApkUri = null
         restoredPendingInstallAfterRestart = false
+        persistPendingPath(null)
     }
 
     fun restorePendingInstall(path: String?, uri: String?) {
-        pendingInstallApkPath = path
+        val effectivePath = path ?: runCatching { prefs.getString(KEY_PENDING_APK_PATH, null) }.getOrNull()
+        pendingInstallApkPath = effectivePath
         pendingInstallApkUri = uri
-        restoredPendingInstallAfterRestart = path != null || uri != null
+        restoredPendingInstallAfterRestart = effectivePath != null || uri != null
     }
 
     fun onUnknownSourcesPermissionResult() {
@@ -103,7 +167,15 @@ internal class ApkUpdateController(
 
     fun onResume() {
         if (awaitingUnknownSourcesResult) return
-        if (pendingInstallApkPath == null && pendingInstallApkUri == null) return
+        if (pendingInstallApkPath == null && pendingInstallApkUri == null) {
+            val persistedPath = runCatching { prefs.getString(KEY_PENDING_APK_PATH, null) }.getOrNull()
+            if (!persistedPath.isNullOrBlank() && File(persistedPath).let { it.exists() && it.length() > 0L }) {
+                pendingInstallApkPath = persistedPath
+                restoredPendingInstallAfterRestart = true
+            } else {
+                return
+            }
+        }
         if (restoredPendingInstallAfterRestart) {
             restoredPendingInstallAfterRestart = false
             val (apkFile, fallbackUri) = consumePendingApkTarget()
@@ -123,17 +195,20 @@ internal class ApkUpdateController(
         )
         when (action) {
             ApkInstallAction.LAUNCH_INSTALLER -> {
+                clearPendingApkInstall()
                 launchApkInstaller(apkFile, fallbackUri)
             }
 
             ApkInstallAction.DEFER_UNTIL_RESUME -> {
                 pendingInstallApkPath = apkFile?.absolutePath
                 pendingInstallApkUri = fallbackUri?.toString()
+                persistPendingPath(apkFile?.absolutePath)
             }
 
             ApkInstallAction.REQUEST_UNKNOWN_SOURCES_PERMISSION -> {
                 pendingInstallApkPath = apkFile?.absolutePath
                 pendingInstallApkUri = fallbackUri?.toString()
+                persistPendingPath(apkFile?.absolutePath)
                 awaitingUnknownSourcesResult = true
                 showToast("Allow installing unknown apps to update", Toast.LENGTH_LONG)
                 runCatching {
@@ -190,5 +265,10 @@ internal class ApkUpdateController(
         }.onFailure {
             showToast("Unable to launch package installer")
         }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "apk_update_prefs"
+        private const val KEY_PENDING_APK_PATH = "pending_apk_path"
     }
 }

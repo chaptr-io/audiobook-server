@@ -11,6 +11,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -41,6 +43,38 @@ enum class TokenRefreshResult {
     OK,
     UNAUTHORIZED,
     TRANSIENT_ERROR,
+}
+
+sealed class HtmlFetchResult {
+    data class Ok(val bytes: ByteArray) : HtmlFetchResult()
+    data class Redirect(val location: String, val upgradedServerUrl: String? = null) : HtmlFetchResult()
+    data object Unreachable : HtmlFetchResult()
+}
+
+internal fun resolveSameHostHttpsUpgrade(currentUrl: String, redirectLocation: String?): String? {
+    if (redirectLocation.isNullOrBlank()) return null
+    val initial = currentUrl.toHttpUrlOrNull() ?: return null
+    val resolved = initial.resolve(redirectLocation) ?: return null
+    if (
+        initial.scheme.equals("http", ignoreCase = true) &&
+        initial.port == 80 &&
+        resolved.scheme.equals("https", ignoreCase = true) &&
+        resolved.port == 443 &&
+        resolved.host.equals(initial.host, ignoreCase = true)
+    ) {
+        return "https://${initial.host}"
+    }
+    return null
+}
+
+internal fun isAccountDisabledErrorBody(contentType: String?, body: String?): Boolean {
+    if (contentType.isNullOrBlank() || !contentType.lowercase().contains("application/json")) {
+        return false
+    }
+    if (body.isNullOrBlank()) return false
+    return runCatching {
+        AppJson.instance.parseToJsonElement(body).jsonObject["code"]?.jsonPrimitive?.content == "account_disabled"
+    }.getOrDefault(false)
 }
 
 class WebViewCookieSyncer : CookieSyncer {
@@ -103,6 +137,7 @@ class ApiClient(
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .addInterceptor { chain ->
             val original = chain.request()
             val builder = original.newBuilder()
@@ -169,21 +204,32 @@ class ApiClient(
                 .get()
                 .build()
             var effectiveUrl = normalized
+            var upgradedProbeUrl: String? = null
             httpClient.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) {
+                if (res.isRedirect) {
+                    val upgradedOrigin = resolveSameHostHttpsUpgrade(
+                        "$normalized/health",
+                        res.header("Location"),
+                    )
+                    if (upgradedOrigin != null) {
+                        upgradedProbeUrl = upgradedOrigin
+                    } else {
+                        throw IOException("Server returned HTTP ${res.code}")
+                    }
+                } else if (!res.isSuccessful) {
                     throw IOException("Server returned HTTP ${res.code}")
                 }
-                val finalUrl = res.request.url
-                val initialUrl = normalized.toHttpUrlOrNull()
-                if (
-                    initialUrl != null &&
-                    initialUrl.scheme.equals("http", ignoreCase = true) &&
-                    initialUrl.port == 80 &&
-                    finalUrl.scheme.equals("https", ignoreCase = true) &&
-                    finalUrl.port == 443 &&
-                    finalUrl.host.equals(initialUrl.host, ignoreCase = true)
-                ) {
-                    effectiveUrl = "https://${normalized.substring("http://".length)}"
+            }
+            if (upgradedProbeUrl != null) {
+                val httpsReq = Request.Builder()
+                    .url("$upgradedProbeUrl/health")
+                    .get()
+                    .build()
+                httpClient.newCall(httpsReq).execute().use { httpsRes ->
+                    if (!httpsRes.isSuccessful) {
+                        throw IOException("Server returned HTTP ${httpsRes.code}")
+                    }
+                    effectiveUrl = upgradedProbeUrl
                 }
             }
             effectiveUrl
@@ -227,7 +273,19 @@ class ApiClient(
             val result: Pair<TokenRefreshResult, AuthTokensResponse?> = try {
                 httpClient.newCall(req).execute().use { res ->
                     when {
-                        res.code == 401 || res.code == 403 -> TokenRefreshResult.UNAUTHORIZED to null
+                        res.code == 401 -> TokenRefreshResult.UNAUTHORIZED to null
+                        res.code == 403 -> {
+                            // Only treat 403 as permanent auth expiry when our API explicitly reports
+                            // code="account_disabled"; proxy/WAF/CSRF 403 must stay transient so
+                            // offline tokens and downloads are preserved.
+                            val bodyStr = runCatching { res.body.string() }.getOrNull()
+                            val contentType = res.header("Content-Type") ?: res.body.contentType()?.toString()
+                            if (isAccountDisabledErrorBody(contentType, bodyStr)) {
+                                TokenRefreshResult.UNAUTHORIZED to null
+                            } else {
+                                TokenRefreshResult.TRANSIENT_ERROR to null
+                            }
+                        }
                         !res.isSuccessful -> TokenRefreshResult.TRANSIENT_ERROR to null
                         else -> {
                             val body = res.body.string()
@@ -405,32 +463,120 @@ class ApiClient(
         }
     }
 
+    suspend fun fetchHtmlDocumentDetailed(
+        url: String,
+        cookieHeader: String? = null,
+    ): HtmlFetchResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val sameOrigin = isSameOriginAsServer(url)
+            val builder = Request.Builder()
+                .url(url)
+                .header("Accept", "text/html,application/xhtml+xml")
+                .header("Cache-Control", "no-cache")
+                .get()
+            if (sameOrigin && !cookieHeader.isNullOrBlank()) {
+                builder.header("Cookie", cookieHeader)
+            }
+            htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
+                if (res.isRedirect) {
+                    val location = res.header("Location").orEmpty()
+                    val upgraded = resolveSameHostHttpsUpgrade(url, location)
+                    return@use HtmlFetchResult.Redirect(location = location, upgradedServerUrl = upgraded)
+                }
+                if (!res.isSuccessful) return@use HtmlFetchResult.Unreachable
+                val ct = res.header("Content-Type")?.lowercase().orEmpty()
+                if (!ct.contains("text/html")) return@use HtmlFetchResult.Unreachable
+                val bytes = res.body.bytes()
+                if (bytes.isEmpty()) return@use HtmlFetchResult.Unreachable
+                val head = String(bytes, 0, minOf(bytes.size, 512), Charsets.UTF_8).lowercase()
+                if (!head.contains("<!doctype html") && !head.contains("<html")) {
+                    return@use HtmlFetchResult.Unreachable
+                }
+                HtmlFetchResult.Ok(bytes)
+            }
+        }.getOrDefault(HtmlFetchResult.Unreachable)
+    }
+
     suspend fun fetchHtmlDocument(url: String, cookieHeader: String? = null): ByteArray? =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val sameOrigin = isSameOriginAsServer(url)
-                val builder = Request.Builder()
-                    .url(url)
-                    .header("Accept", "text/html,application/xhtml+xml")
-                    .header("Cache-Control", "no-cache")
-                    .get()
-                if (sameOrigin && !cookieHeader.isNullOrBlank()) {
-                    builder.header("Cookie", cookieHeader)
+        (fetchHtmlDocumentDetailed(url, cookieHeader) as? HtmlFetchResult.Ok)?.bytes
+
+    /**
+     * Downloads the latest Android APK from `/api/mobile/android/apk` using OkHttp so it honors
+     * Bearer auth, automatic 401 refresh, and `network_security_config.xml` user/private CAs.
+     */
+    suspend fun downloadApkToFile(
+        targetFile: File,
+        onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = baseUrl() ?: throw IOException("Server URL not configured")
+            val apkUrl = "$base/api/mobile/android/apk"
+            targetFile.parentFile?.mkdirs()
+            val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+
+            suspend fun executeAttempt(accessToken: String?): Int {
+                val reqBuilder = Request.Builder().url(apkUrl).get()
+                if (!accessToken.isNullOrBlank()) {
+                    reqBuilder.header("Authorization", "Bearer $accessToken")
                 }
-                htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
-                    if (!res.isSuccessful) return@use null
-                    val ct = res.header("Content-Type")?.lowercase().orEmpty()
-                    if (!ct.contains("text/html")) return@use null
-                    val bytes = res.body.bytes()
-                    if (bytes.isEmpty()) return@use null
-                    val head = String(bytes, 0, minOf(bytes.size, 512), Charsets.UTF_8).lowercase()
-                    if (!head.contains("<!doctype html") && !head.contains("<html")) {
-                        return@use null
+                downloadHttpClient.newCall(reqBuilder.build()).execute().use { res ->
+                    if (res.code == 401) return 401
+                    if (!res.isSuccessful) {
+                        throw ApiHttpException(res.code, "APK download failed (HTTP ${res.code})")
                     }
-                    bytes
+                    val body = res.body
+                    val total = body.contentLength()
+                    var readTotal = 0L
+                    tmpFile.delete()
+                    FileOutputStream(tmpFile).use { out ->
+                        body.byteStream().use { input ->
+                            val buf = ByteArray(32 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                readTotal += n
+                                onProgress?.invoke(readTotal, total)
+                            }
+                        }
+                        out.fd.sync()
+                    }
+                    if (readTotal <= 0L) {
+                        tmpFile.delete()
+                        throw IOException("Downloaded APK file is empty")
+                    }
+                    return res.code
                 }
-            }.getOrNull()
+            }
+
+            try {
+                val initialToken = authTokenStore.accessToken
+                var code = executeAttempt(initialToken)
+                if (code == 401) {
+                    when (refreshTokensDetailed(force = false, failedAccessToken = initialToken)) {
+                        TokenRefreshResult.OK -> {
+                            code = executeAttempt(authTokenStore.accessToken)
+                            if (code == 401) {
+                                throw AuthExpiredException("Authentication expired")
+                            }
+                        }
+                        TokenRefreshResult.UNAUTHORIZED -> throw AuthExpiredException("Authentication expired")
+                        TokenRefreshResult.TRANSIENT_ERROR -> throw IOException("Temporary token refresh failure")
+                    }
+                }
+                if (targetFile.exists()) targetFile.delete()
+                if (!tmpFile.renameTo(targetFile)) {
+                    tmpFile.copyTo(targetFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                targetFile
+            } catch (e: Throwable) {
+                tmpFile.delete()
+                throw e
+            }
         }
+    }
 
     suspend fun fetchAssetBytes(url: String, cookieHeader: String? = null): ByteArray? =
         withContext(Dispatchers.IO) {

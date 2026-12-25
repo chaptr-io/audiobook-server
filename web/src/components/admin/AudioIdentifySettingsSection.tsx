@@ -383,9 +383,11 @@ export function AudioIdentifySettingsSection() {
 
           {uiProviderChoice === 'local_whisper' && (
             <p className="rounded-lg border border-stone-800 bg-stone-950/60 px-3 py-2 text-[11px] text-stone-400">
-              Preconfigured for the built-in Docker Whisper service at{' '}
+              Preconfigured for the optional Docker Whisper service at{' '}
               <code className="text-amber-300">{LOCAL_WHISPER_BASE_URL}</code> (no API key needed).
-              Start it anytime with <code className="text-stone-200">./dev up --whisper</code>.
+              Start it with{' '}
+              <code className="text-stone-200">docker compose --profile whisper up -d</code> (or{' '}
+              <code className="text-stone-200">./dev up --whisper</code> in dev).
             </p>
           )}
 

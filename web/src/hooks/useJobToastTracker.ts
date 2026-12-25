@@ -419,7 +419,9 @@ export function useJobToastTracker({
                 };
               }
             } catch {
-              // ignore per-library fetch failure and fall back to completed
+              // Transient fetch error (e.g. proxy 502/503) — leave scan status unchanged rather
+              // than fabricating a false 100% completed state.
+              return null;
             }
             return {
               runId: scan.runId,
@@ -428,7 +430,12 @@ export function useJobToastTracker({
           })
         );
 
-        const patchByRunId = new Map(updates.map((u) => [u.runId, u.patch]));
+        const validUpdates = updates.filter(
+          (u): u is { runId: string; patch: Partial<ScanProgress> } => u !== null
+        );
+        if (validUpdates.length === 0) return;
+
+        const patchByRunId = new Map(validUpdates.map((u) => [u.runId, u.patch]));
         setScanProgressList((prev) =>
           prev.map((s) => {
             const patch = patchByRunId.get(s.runId);
@@ -444,7 +451,7 @@ export function useJobToastTracker({
           return next.size === prev.size ? prev : next;
         });
 
-        if (updates.some((u) => u.patch.phase === 'completed')) {
+        if (validUpdates.some((u) => u.patch.phase === 'completed')) {
           clearDetailCache();
           void loadLibrariesRef.current();
           void loadAllRef.current();
@@ -1184,11 +1191,12 @@ export function useJobToastTracker({
     if (!isAdmin || !runningEmbedBookIdsKey) return;
     const id = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      if (liveConnectedRef.current && Date.now() - lastEmbedProgressSseAtRef.current < 1500) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (liveConnectedRef.current && Date.now() - lastEmbedProgressSseAtRef.current < 12_000) {
         return;
       }
       refreshRunningEmbedJobs();
-    }, 1500);
+    }, 3000);
     return () => window.clearInterval(id);
   }, [isAdmin, liveConnectedRef, refreshRunningEmbedJobs, runningEmbedBookIdsKey]);
 
@@ -1210,11 +1218,12 @@ export function useJobToastTracker({
     if (!runningServerBatchJobIdsKey) return;
     const id = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      if (liveConnectedRef.current && Date.now() - lastBatchProgressSseAtRef.current < 1500) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (liveConnectedRef.current && Date.now() - lastBatchProgressSseAtRef.current < 12_000) {
         return;
       }
       refreshRunningBatchJobs();
-    }, 1500);
+    }, 3000);
     return () => window.clearInterval(id);
   }, [liveConnectedRef, refreshRunningBatchJobs, runningServerBatchJobIdsKey]);
 
@@ -1232,11 +1241,12 @@ export function useJobToastTracker({
     if (!isAdmin || !runningScanRunIdsKey) return;
     const id = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      if (liveConnectedRef.current && Date.now() - lastScanProgressSseAtRef.current < 2500) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (liveConnectedRef.current && Date.now() - lastScanProgressSseAtRef.current < 12_000) {
         return;
       }
       refreshRunningScans();
-    }, 2500);
+    }, 4000);
     return () => window.clearInterval(id);
   }, [isAdmin, liveConnectedRef, refreshRunningScans, runningScanRunIdsKey]);
 

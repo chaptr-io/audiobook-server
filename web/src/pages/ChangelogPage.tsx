@@ -6,6 +6,7 @@ import { ClearableInput } from '../components/ui/ClearableInput';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { compareAppVersions } from '../lib/app-version';
 import { formatBytes } from '../lib/format';
+import { triggerNativeApkDownloadAndInstall } from '../lib/native-bridge';
 import {
   useInfiniteScrollTrigger,
   useVariableWindowVirtualizer,
@@ -616,6 +617,11 @@ export function ChangelogPage({
           <a
             href="/api/mobile/android/apk"
             download={apkDownloadName}
+            onClick={(e) => {
+              if (triggerNativeApkDownloadAndInstall()) {
+                e.preventDefault();
+              }
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
           >
             <Download className="h-3.5 w-3.5" />

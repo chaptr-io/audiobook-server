@@ -83,10 +83,24 @@ internal class MainActivityConnectionController(
                 }
             }
             if (result.isSuccess) {
+                val effectiveUrl = result.getOrNull()?.takeIf { it.isNotBlank() } ?: url
+                if (effectiveUrl != url) {
+                    val activeId = activity.app.serverConfigStore.activeServerId
+                    if (activeId != null) {
+                        activity.app.serverConfigStore.updateServerUrl(activeId, effectiveUrl)
+                    }
+                    activity.savedServerUrl = effectiveUrl
+                }
                 activity.offlineReconnectError = null
                 activity.webErrorMessage = null
                 activity.showOfflineLibrary = false
-                activity.pendingRestoreUrl = activity.lastWebUrl?.takeIf { it.startsWith(url) } ?: url
+                val previousWebUrl = activity.lastWebUrl
+                activity.pendingRestoreUrl = when {
+                    previousWebUrl != null && previousWebUrl.startsWith(effectiveUrl) -> previousWebUrl
+                    previousWebUrl != null && previousWebUrl.startsWith(url) ->
+                        effectiveUrl + previousWebUrl.removePrefix(url)
+                    else -> effectiveUrl
+                }
                 activity.recordPendingReloadDiagnostic(
                     cause = "Reconnect WebView reload",
                     detail = if (userInitiated) "Manual retry succeeded" else "Server became reachable again",

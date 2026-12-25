@@ -72,6 +72,10 @@ internal fun MainActivity.createConfiguredWebView(
                         mimeType = mimeType,
                     )
                     val apkDownload = isApkDownload(url, contentDisposition, mimeType)
+                    if (apkDownload) {
+                        apkUpdateController.downloadAndInstallApk(app.apiClient, filename)
+                        return@runCatching true
+                    }
                     var targetApkFile: File? = null
                     val request = DownloadManager.Request(uri).apply {
                         val cookie = CookieManager.getInstance().getCookie(url)
