@@ -165,6 +165,7 @@ export async function searchHardcoverMetadata(
       for (const hit of sourceBooks) {
         if (seen.has(hit.id)) continue;
         seen.add(hit.id);
+        if (opts.hardcoverAudioOnly && !hit.editions.some(isAudioEdition)) continue;
         const mapped = mapHardcoverBookToMatch(hit, region, editionOpts);
         if (mapped) matches.push(mapped);
         if (matches.length >= limit) break;
@@ -181,6 +182,7 @@ export async function searchHardcoverMetadata(
 
   const matches: AudibleBookMatch[] = [];
   for (const book of books) {
+    if (opts.hardcoverAudioOnly && !book.editions.some(isAudioEdition)) continue;
     const mapped = mapHardcoverBookToMatch(book, region, editionOpts);
     if (mapped) matches.push(mapped);
     if (matches.length >= limit) break;

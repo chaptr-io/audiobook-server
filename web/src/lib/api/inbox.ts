@@ -58,6 +58,21 @@ export const inboxApi = {
       body: JSON.stringify({ items }),
       signal: options?.signal,
     }),
+  splitInboxItem: (
+    params: {
+      sourceRelativePath: string;
+      trackRelativePaths: string[];
+      region?: AudibleRegion;
+      autoQuickMatch?: boolean;
+    },
+    options?: { signal?: AbortSignal }
+  ) =>
+    apiRequest<{ items: InboxStagedItem[] }>('/api/inbox/split', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal: options?.signal,
+    }),
   searchInboxAudible: (
     params: {
       title?: string;

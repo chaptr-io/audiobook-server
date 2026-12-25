@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { type BunSQLiteDatabase, drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { ensureBooksFts } from './fts';
@@ -12,6 +13,63 @@ export interface DatabaseConnection {
   sqlite: Database;
   db: AppDatabase;
   close: () => void;
+}
+
+const FK_CHECK_VERIFIED_COUNT_KEY = 'fk_check_verified_migration_count';
+
+/**
+ * Rewrites legacy future-dated `__drizzle_migrations.created_at` rows (from hand-written
+ * migrations 0087..0098 that previously carried +1 day timestamps into 2027) so their
+ * `created_at` matches the corrected monotonic `when` in `meta/_journal.json` by SHA-256 hash.
+ * Without this, Drizzle's `ORDER BY created_at DESC LIMIT 1` would silently skip newer migrations
+ * stamped with `Date.now()`.
+ */
+function normalizeAppliedMigrationTimestamps(sqlite: Database, migrationsFolder: string): void {
+  const journalPath = join(migrationsFolder, 'meta', '_journal.json');
+  if (!existsSync(journalPath)) return;
+
+  const hasMigTable = sqlite
+    .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'")
+    .get() as { name?: string } | null;
+  if (!hasMigTable?.name) return;
+
+  let journal: { entries?: Array<{ tag?: string; when?: number }> };
+  try {
+    journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
+      entries?: Array<{ tag?: string; when?: number }>;
+    };
+  } catch {
+    return;
+  }
+  if (!Array.isArray(journal.entries) || journal.entries.length === 0) return;
+
+  const whenByHash = new Map<string, number>();
+  for (const entry of journal.entries) {
+    if (typeof entry.tag !== 'string' || typeof entry.when !== 'number') continue;
+    const sqlPath = join(migrationsFolder, `${entry.tag}.sql`);
+    if (!existsSync(sqlPath)) continue;
+    try {
+      const hash = createHash('sha256').update(readFileSync(sqlPath, 'utf8')).digest('hex');
+      whenByHash.set(hash, entry.when);
+    } catch {
+      // ignore unreadable entry
+    }
+  }
+  if (whenByHash.size === 0) return;
+
+  const rows = sqlite
+    .query('SELECT rowid, hash, created_at FROM "__drizzle_migrations"')
+    .all() as Array<{ rowid: number; hash: string; created_at: number | string }>;
+
+  const updateStmt = sqlite.query(
+    'UPDATE "__drizzle_migrations" SET created_at = ? WHERE rowid = ?'
+  );
+  for (const row of rows) {
+    const expectedWhen = whenByHash.get(row.hash);
+    if (expectedWhen !== undefined && Number(row.created_at) > expectedWhen) {
+      updateStmt.run(expectedWhen, row.rowid);
+    }
+  }
 }
 
 export function createDatabase(databasePath: string): DatabaseConnection {
@@ -73,7 +131,25 @@ export function runMigrations(
     }
   };
 
+  const readLastVerifiedFkCount = (): number | null => {
+    if (!sqlite) return null;
+    try {
+      const row = sqlite
+        .query('SELECT value_json FROM app_settings WHERE key = ?')
+        .get(FK_CHECK_VERIFIED_COUNT_KEY) as { value_json?: string } | null;
+      if (!row?.value_json) return null;
+      const parsed = JSON.parse(row.value_json);
+      return typeof parsed === 'number' ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+
   const beforeMigrationCount = readAppliedMigrationCount();
+
+  if (sqlite) {
+    normalizeAppliedMigrationTimestamps(sqlite, migrationsFolder);
+  }
 
   if (sqlite && fkPreviouslyOn) {
     // SQLite ignores PRAGMA foreign_keys = OFF inside a transaction, and Drizzle wraps each migration
@@ -92,25 +168,31 @@ export function runMigrations(
 
   if (sqlite) {
     const afterMigrationCount = readAppliedMigrationCount();
-    if (afterMigrationCount !== beforeMigrationCount) {
+    const lastVerifiedFkCount = readLastVerifiedFkCount();
+    if (
+      afterMigrationCount !== beforeMigrationCount ||
+      lastVerifiedFkCount !== afterMigrationCount
+    ) {
       const violations = sqlite.query('PRAGMA foreign_key_check;').all();
       if (violations.length > 0) {
         throw new Error(
           `Database foreign key integrity check failed after migrations (${violations.length} violation(s))`
         );
       }
+      try {
+        sqlite
+          .query(
+            'INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at'
+          )
+          .run(
+            FK_CHECK_VERIFIED_COUNT_KEY,
+            JSON.stringify(afterMigrationCount),
+            new Date().toISOString()
+          );
+      } catch {
+        // Ignore on pre-0016 synthetic test DBs that don't yet have app_settings
+      }
     }
-    sqlite.exec(`
-      CREATE INDEX IF NOT EXISTS idx_books_library_missing_trashed ON books (library_id, missing_at, trashed_at);
-      CREATE INDEX IF NOT EXISTS idx_books_library_created ON books (library_id, created_at);
-      CREATE INDEX IF NOT EXISTS idx_progress_book_id ON progress (book_id);
-      CREATE INDEX IF NOT EXISTS idx_progress_user_updated ON progress (user_id, server_updated_at);
-      CREATE INDEX IF NOT EXISTS idx_listening_sessions_book_id ON listening_sessions (book_id);
-      CREATE INDEX IF NOT EXISTS idx_listening_sessions_device_session_id ON listening_sessions (device_session_id);
-      CREATE INDEX IF NOT EXISTS idx_listening_sessions_user_started ON listening_sessions (user_id, started_at);
-      CREATE INDEX IF NOT EXISTS idx_scan_runs_started_at ON scan_runs (started_at);
-      CREATE INDEX IF NOT EXISTS idx_scan_runs_library_started_at ON scan_runs (library_id, started_at);
-    `);
     ensureBooksFts(sqlite);
     sqlite.exec('PRAGMA optimize;');
   }

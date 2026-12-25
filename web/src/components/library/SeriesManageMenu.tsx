@@ -382,10 +382,10 @@ export function SeriesManageMenu({
                 disabled={checkingAudible || !isOnline}
                 title={
                   !isOnline
-                    ? 'Reconnect to check Audible for missing books and ratings'
+                    ? 'Reconnect to check providers for missing books and ratings'
                     : audibleChecked
-                      ? 'Re-check Audible (and Hardcover when connected) for missing books, upcoming releases, and latest ratings'
-                      : 'Check Audible (and Hardcover when connected) for missing books, upcoming releases, and latest ratings'
+                      ? 'Recheck Audible (and Hardcover audiobooks) for missing books, upcoming releases, and latest ratings'
+                      : 'Check Audible (and Hardcover audiobooks) for missing books, upcoming releases, and latest ratings'
                 }
                 onClick={() => {
                   setOpen(false);
@@ -406,15 +406,15 @@ export function SeriesManageMenu({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
                     {checkingAudible
-                      ? 'Checking Audible…'
+                      ? 'Checking Providers…'
                       : audibleChecked
-                        ? 'Recheck Audible'
-                        : 'Check Audible'}
+                        ? 'Recheck Providers'
+                        : 'Check Providers'}
                   </span>
                   <span className="block truncate text-[11px] text-stone-400">
                     {!isOnline
-                      ? 'Reconnect to check Audible'
-                      : 'Find missing books, releases & ratings on Audible'}
+                      ? 'Reconnect to check providers'
+                      : 'Find missing books, releases & ratings'}
                   </span>
                 </span>
               </button>

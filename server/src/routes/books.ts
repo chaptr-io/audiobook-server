@@ -49,7 +49,7 @@ import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import { buildBookCoverUrl, serializeBookSummary, serializeProgress } from '../lib/serializers';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import { findNextConsecutiveSeriesBook } from '../lib/series-next';
-import { resolveSidecarMetadataPath, writeSidecarMetadata } from '../lib/sidecar';
+import { queryInChunks } from '../lib/sql-chunks';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { generateConvertPreview, getConvertSourceInfo } from '../services/audio-converter';
 import { recordBookDiff } from '../services/book-history';
@@ -519,10 +519,18 @@ export function createBookRoutes(deps: AppDependencies) {
     if (!includeMissing) {
       conditions.push(isNull(books.missingAt));
     }
+    let largeAllowedIdSet: Set<string> | null = null;
     if (allowedBookIds !== null) {
-      conditions.push(inArray(books.id, Array.from(allowedBookIds)));
+      const allowedSet = allowedBookIds as Set<string>;
+      const allowedArr = Array.from(allowedSet);
+      if (allowedArr.length <= 400) {
+        conditions.push(inArray(books.id, allowedArr));
+      } else {
+        largeAllowedIdSet = allowedSet;
+      }
     }
     let ftsRankMap: Map<string, number> | null = null;
+    let largeFtsIdSet: Set<string> | null = null;
     if (query.search) {
       const ftsIds = searchBookIdsFts(deps.sqlite, query.search, {
         libraryId: query.libraryId,
@@ -533,7 +541,13 @@ export function createBookRoutes(deps: AppDependencies) {
           return c.json({ total: 0, limit: query.limit, offset: query.offset, items: [] }, 200);
         }
         ftsRankMap = new Map(ftsIds.map((id, idx) => [id, idx]));
-        conditions.push(inArray(books.id, ftsIds));
+        if (ftsIds.length <= 400) {
+          conditions.push(inArray(books.id, ftsIds));
+        } else {
+          // Avoid exceeding SQLite's bind variable limit (SQLITE_MAX_VARIABLE_NUMBER)
+          // on large libraries with common search terms.
+          largeFtsIdSet = new Set(ftsIds);
+        }
       } else {
         const pattern = `%${query.search}%`;
         conditions.push(
@@ -588,7 +602,10 @@ export function createBookRoutes(deps: AppDependencies) {
     let orgStatusMap: Map<string, boolean> | null = null;
     let preloadedRelMap: ReturnType<typeof loadBookRelationsMap> | null = null;
 
-    if (canPaginateInSql) {
+    const effectiveCanPaginateInSql =
+      canPaginateInSql && largeFtsIdSet === null && largeAllowedIdSet === null;
+
+    if (effectiveCanPaginateInSql) {
       if (useSqlInProgressJoin) {
         const joinedWhere = whereClause
           ? and(whereClause, inProgressCondition)
@@ -633,12 +650,39 @@ export function createBookRoutes(deps: AppDependencies) {
           .all();
       }
     } else {
-      let allMatched = deps.db
-        .select(listBookColumns)
-        .from(books)
-        .where(whereClause)
-        .orderBy(orderBy, asc(books.title))
-        .all();
+      let allMatched: Array<typeof books.$inferSelect>;
+      if (largeFtsIdSet !== null) {
+        const allowedFilter = largeAllowedIdSet;
+        const idsToFetch = allowedFilter
+          ? Array.from(largeFtsIdSet).filter((id) => allowedFilter.has(id))
+          : Array.from(largeFtsIdSet);
+        allMatched = queryInChunks(idsToFetch, (chunk) =>
+          deps.db
+            .select(listBookColumns)
+            .from(books)
+            .where(
+              whereClause ? and(whereClause, inArray(books.id, chunk)) : inArray(books.id, chunk)
+            )
+            .all()
+        );
+      } else if (largeAllowedIdSet !== null) {
+        allMatched = queryInChunks(Array.from(largeAllowedIdSet), (chunk) =>
+          deps.db
+            .select(listBookColumns)
+            .from(books)
+            .where(
+              whereClause ? and(whereClause, inArray(books.id, chunk)) : inArray(books.id, chunk)
+            )
+            .all()
+        );
+      } else {
+        allMatched = deps.db
+          .select(listBookColumns)
+          .from(books)
+          .where(whereClause)
+          .orderBy(orderBy, asc(books.title))
+          .all();
+      }
 
       if (query.inProgress === 'true' && !query.sort && inProgressRankMap) {
         allMatched.sort(
@@ -1501,36 +1545,7 @@ export function createBookRoutes(deps: AppDependencies) {
 
     let sidecarWritten = false;
     if (body.writeSidecar) {
-      const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
-      const sidecarPath = resolveSidecarMetadataPath(bookRootDir, existing.relativePath);
-      if (sidecarPath) {
-        sidecarWritten = writeSidecarMetadata(sidecarPath, {
-          title: updatedBook.title,
-          subtitle: updatedBook.subtitle,
-          author: updatedBook.author,
-          narrator: updatedBook.narrator,
-          series: updatedBook.series,
-          seriesIndex: updatedBook.seriesIndex,
-          seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
-            name: s.name,
-            sequence: s.sequence,
-          })),
-          publisher: updatedBook.publisher,
-          description: updatedBook.description,
-          publishedYear: updatedBook.publishedYear,
-          publishedDate: updatedBook.publishedDate,
-          genres: parseStringListJson(updatedBook.genresJson),
-          tags: parseStringListJson(updatedBook.tagsJson),
-          language: updatedBook.language,
-          asin: updatedBook.asin,
-          isbn: updatedBook.isbn,
-          explicit: updatedBook.explicit,
-          abridged: updatedBook.abridged,
-          matchedSource: updatedBook.matchedSource,
-          matchedMethod: updatedBook.matchedMethod,
-          matchedAt: updatedBook.matchedAt,
-        });
-      }
+      sidecarWritten = syncBookSidecars(deps, [id]) > 0;
     }
 
     const userProgress = deps.db
@@ -1733,34 +1748,17 @@ export function createBookRoutes(deps: AppDependencies) {
     versionId: BookVersionIdSchema,
   });
 
-  const activeVersionMutationsByBook = new Set<string>();
-  const VERSION_CONFLICTING_BATCH_TYPES = new Set([
-    'organize',
-    'move_library',
-    'convert',
-    'embed',
-    'backup_restore',
-    'batch_delete',
-    'recycle_restore',
-    'recycle_delete',
-  ]);
-  const checkVersionMutationConflict = (bookId: string): string | null => {
-    if (activeVersionMutationsByBook.has(bookId)) {
-      return 'Another version operation is already in progress for this book';
-    }
-    if (deps.scanner.isRunning()) {
-      return 'Cannot modify audio versions while a library scan is running';
-    }
-    if (deps.embedder.getActiveJobs().some((job) => job.bookId === bookId)) {
-      return 'Cannot modify audio versions while metadata embedding is running for this book';
-    }
-    const conflictingJob = deps.batchJobs
-      .getActiveJobs()
-      .find((job) => VERSION_CONFLICTING_BATCH_TYPES.has(job.kind));
-    if (conflictingJob) {
-      return `Cannot modify audio versions while a "${conflictingJob.kind}" job is running`;
-    }
-    return null;
+  const acquireVersionMutationLock = (bookId: string, kind: string) => {
+    const bookRow = deps.db
+      .select({ libraryId: books.libraryId })
+      .from(books)
+      .where(eq(books.id, bookId))
+      .get();
+    return deps.batchJobs.tryAcquireSyncMutation({
+      kind,
+      bookId,
+      libraryId: bookRow?.libraryId ?? null,
+    });
   };
 
   const promoteVersionRoute = createRoute({
@@ -1787,9 +1785,8 @@ export function createBookRoutes(deps: AppDependencies) {
   router.openapi(promoteVersionRoute, async (c) => {
     const auth = c.get('auth');
     const { id, versionId } = c.req.valid('param');
-    const conflict = checkVersionMutationConflict(id);
-    if (conflict) return c.json({ error: conflict }, 409);
-    activeVersionMutationsByBook.add(id);
+    const lock = acquireVersionMutationLock(id, 'version_promote');
+    if (!lock.ok) return c.json({ error: lock.reason }, 409);
     try {
       const version = await promoteVersionToPrimary(deps.db, id, versionId, {
         userId: auth.userId,
@@ -1808,7 +1805,7 @@ export function createBookRoutes(deps: AppDependencies) {
         400
       );
     } finally {
-      activeVersionMutationsByBook.delete(id);
+      lock.release();
     }
   });
 
@@ -1836,9 +1833,8 @@ export function createBookRoutes(deps: AppDependencies) {
   router.openapi(deleteVersionRoute, async (c) => {
     const auth = c.get('auth');
     const { id, versionId } = c.req.valid('param');
-    const conflict = checkVersionMutationConflict(id);
-    if (conflict) return c.json({ error: conflict }, 409);
-    activeVersionMutationsByBook.add(id);
+    const lock = acquireVersionMutationLock(id, 'version_delete');
+    if (!lock.ok) return c.json({ error: lock.reason }, 409);
     try {
       const version = await trashBookVersion(deps.db, id, versionId, {
         userId: auth.userId,
@@ -1857,7 +1853,7 @@ export function createBookRoutes(deps: AppDependencies) {
         400
       );
     } finally {
-      activeVersionMutationsByBook.delete(id);
+      lock.release();
     }
   });
 
@@ -1885,9 +1881,8 @@ export function createBookRoutes(deps: AppDependencies) {
   router.openapi(restoreVersionRoute, async (c) => {
     const auth = c.get('auth');
     const { id, versionId } = c.req.valid('param');
-    const conflict = checkVersionMutationConflict(id);
-    if (conflict) return c.json({ error: conflict }, 409);
-    activeVersionMutationsByBook.add(id);
+    const lock = acquireVersionMutationLock(id, 'version_restore');
+    if (!lock.ok) return c.json({ error: lock.reason }, 409);
     try {
       const version = await restoreBookVersion(deps.db, id, versionId, {
         userId: auth.userId,
@@ -1906,7 +1901,7 @@ export function createBookRoutes(deps: AppDependencies) {
         400
       );
     } finally {
-      activeVersionMutationsByBook.delete(id);
+      lock.release();
     }
   });
 
@@ -1938,9 +1933,8 @@ export function createBookRoutes(deps: AppDependencies) {
   router.openapi(purgeVersionRoute, (c) => {
     const auth = c.get('auth');
     const { id, versionId } = c.req.valid('param');
-    const conflict = checkVersionMutationConflict(id);
-    if (conflict) return c.json({ error: conflict }, 409);
-    activeVersionMutationsByBook.add(id);
+    const lock = acquireVersionMutationLock(id, 'version_purge');
+    if (!lock.ok) return c.json({ error: lock.reason }, 409);
     try {
       const result = purgeBookVersion(
         deps.db,
@@ -1968,7 +1962,7 @@ export function createBookRoutes(deps: AppDependencies) {
         400
       );
     } finally {
-      activeVersionMutationsByBook.delete(id);
+      lock.release();
     }
   });
 

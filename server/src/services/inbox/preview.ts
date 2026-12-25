@@ -626,6 +626,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       conflictReason,
       warnings,
       duplicate,
+      folderAnomaly: item.folderAnomaly ?? null,
       tracks: tracksOut,
     });
   }

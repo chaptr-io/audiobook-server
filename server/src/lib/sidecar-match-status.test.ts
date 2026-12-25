@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Book } from '../db/schema';
 import { resolveBookMetadata } from '../services/scanner/metadata-resolver';
 import type { BookGroup } from '../services/scanner/walk-and-group';
 import { formatMatchSourceLabel, isBookMatched } from './match-status';
-import { readSidecarMetadata, writeSidecarLoudness, writeSidecarMetadata } from './sidecar';
+import {
+  readSidecarMetadata,
+  writeSidecarChapters,
+  writeSidecarLoudness,
+  writeSidecarMetadata,
+} from './sidecar';
 
 describe('sidecar match status & formatting', () => {
   const tempDirs: string[] = [];
@@ -389,5 +394,201 @@ describe('sidecar match status & formatting', () => {
     expect(preserved.finalLoudnessTp).toBe(-1.5);
     expect(preserved.finalLoudnessLra).toBe(5.4);
     expect(preserved.finalLoudnessAnalyzedAt).toBe('2026-06-01T00:00:00.000Z');
+  });
+
+  test('round-trips comma-containing authors/narrators, spaced series sequence, rating, audioTranscript, and explicit clears', () => {
+    const dir = makeTempDir();
+    const sidecarPath = join(dir, 'metadata.json');
+
+    const ok = writeSidecarMetadata(sidecarPath, {
+      title: 'Dune',
+      subtitle: 'Special Edition',
+      author: 'Herbert, Frank, Anderson, Kevin J.',
+      authors: ['Herbert, Frank', 'Anderson, Kevin J.'],
+      narrator: 'Brick, Scott',
+      narrators: ['Brick, Scott'],
+      series: 'Dune Chronicles',
+      seriesIndex: 'Book 1.5',
+      seriesList: [
+        { name: 'Dune Chronicles', sequence: 'Book 1.5' },
+        { name: 'Classic Sci-Fi', sequence: null },
+      ],
+      publisher: 'Macmillan Audio',
+      description: 'Desc',
+      publishedYear: 1965,
+      publishedDate: '1965-08-01',
+      genres: ['Sci-Fi'],
+      tags: ['Classic'],
+      language: 'English',
+      asin: 'B000R34YKC',
+      isbn: '9780441172719',
+      explicit: false,
+      abridged: false,
+      audioTranscript: 'In the beginning...',
+      rating: {
+        rating: 4.8,
+        ratingCount: 12345,
+        ratingSource: 'audible',
+        ratingCheckedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+    expect(ok).toBe(true);
+
+    const parsed = readSidecarMetadata(sidecarPath);
+    expect(parsed?.authors).toEqual(['Herbert, Frank', 'Anderson, Kevin J.']);
+    expect(parsed?.narrators).toEqual(['Brick, Scott']);
+    expect(parsed?.seriesList).toEqual([
+      { name: 'Dune Chronicles', sequence: 'Book 1.5' },
+      { name: 'Classic Sci-Fi', sequence: null },
+    ]);
+    expect(parsed?.audioTranscript).toBe('In the beginning...');
+    expect(parsed?.rating).toEqual({
+      rating: 4.8,
+      ratingCount: 12345,
+      ratingSource: 'audible',
+      ratingCheckedAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    // Explicitly clearing fields writes null/[] and survives readSidecarMetadata + resolveBookMetadata
+    writeSidecarMetadata(sidecarPath, {
+      title: 'Dune',
+      subtitle: null,
+      author: null,
+      authors: [],
+      narrator: null,
+      narrators: [],
+      series: null,
+      seriesIndex: null,
+      seriesList: [],
+      publisher: null,
+      description: null,
+      publishedYear: null,
+      publishedDate: null,
+      genres: [],
+      tags: [],
+      language: null,
+      asin: null,
+      isbn: null,
+      explicit: false,
+      abridged: false,
+      audioTranscript: null,
+      rating: null,
+    });
+    writeSidecarChapters(sidecarPath, []);
+
+    const cleared = readSidecarMetadata(sidecarPath);
+    expect(cleared?.subtitle).toBeNull();
+    expect(cleared?.authors).toEqual([]);
+    expect(cleared?.narrators).toEqual([]);
+    expect(cleared?.seriesList).toEqual([]);
+    expect(cleared?.description).toBeNull();
+    expect(cleared?.asin).toBeNull();
+    expect(cleared?.audioTranscript).toBeNull();
+    expect(cleared?.chapters).toEqual([]);
+
+    const group: BookGroup = {
+      folderId: 'folder-1',
+      folderFullPath: '/audiobooks',
+      bookRelPath: 'Herbert/Dune',
+      isSingleFile: false,
+      files: [],
+      coverSearchDirs: [],
+      imagesByDir: new Map(),
+      cueFilesByDir: new Map(),
+    };
+    const resolved = resolveBookMetadata({
+      group,
+      probes: [
+        {
+          filePath: '/audiobooks/Herbert/Dune/book.m4b',
+          relativePath: 'Herbert/Dune/book.m4b',
+          sizeBytes: 1000,
+          mtimeMs: 1,
+          durationSec: 1000,
+          bitrate: 64000,
+          codec: 'aac',
+          chapters: [],
+          hasEmbeddedCover: false,
+          title: 'Dune',
+          subtitle: 'Embedded Subtitle',
+          author: 'Embedded Author',
+          narrator: 'Embedded Narrator',
+          series: 'Embedded Series',
+          seriesIndex: '1',
+          description: 'Embedded Description',
+          asin: 'B000EMBED',
+        } as unknown as Parameters<typeof resolveBookMetadata>[0]['probes'][number],
+      ],
+      sidecar: cleared,
+      targetBook: null,
+      existingRel: undefined,
+      isNewBook: true,
+      usePathFallback: true,
+    });
+    expect(resolved.finalSubtitle).toBeNull();
+    expect(resolved.finalAuthor).toBeNull();
+    expect(resolved.finalNarrator).toBeNull();
+    expect(resolved.finalSeries).toBeNull();
+    expect(resolved.finalDescription).toBeNull();
+    expect(resolved.finalAsin).toBeNull();
+    expect(resolved.finalAudioTranscript).toBeNull();
+  });
+
+  test('quarantines corrupt sidecar JSON before overwriting and rejects missing parent directory by default', () => {
+    const dir = makeTempDir();
+    const sidecarPath = join(dir, 'metadata.json');
+    writeFileSync(sidecarPath, '{ invalid json !!!', 'utf8');
+
+    expect(readSidecarMetadata(sidecarPath)).toBeNull();
+
+    const ok = writeSidecarMetadata(sidecarPath, {
+      title: 'Recovered Book',
+      subtitle: null,
+      author: 'Author',
+      narrator: null,
+      series: null,
+      seriesIndex: null,
+      publisher: null,
+      description: null,
+      publishedYear: null,
+      publishedDate: null,
+      genres: [],
+      tags: [],
+      language: null,
+      asin: null,
+      isbn: null,
+      explicit: false,
+      abridged: false,
+    });
+    expect(ok).toBe(true);
+
+    const files = readdirSync(dir);
+    expect(files.some((f) => f.startsWith('metadata.json.corrupt-'))).toBe(true);
+    expect(readSidecarMetadata(sidecarPath)?.title).toBe('Recovered Book');
+
+    // Missing parent dir fails safely without creating phantom directories
+    const missingDirPath = join(dir, 'nonexistent-mount', 'Book', 'metadata.json');
+    expect(
+      writeSidecarMetadata(missingDirPath, {
+        title: 'Phantom',
+        subtitle: null,
+        author: null,
+        narrator: null,
+        series: null,
+        seriesIndex: null,
+        publisher: null,
+        description: null,
+        publishedYear: null,
+        publishedDate: null,
+        genres: [],
+        tags: [],
+        language: null,
+        asin: null,
+        isbn: null,
+        explicit: false,
+        abridged: false,
+      })
+    ).toBe(false);
+    expect(existsSync(join(dir, 'nonexistent-mount'))).toBe(false);
   });
 });

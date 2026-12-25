@@ -61,13 +61,8 @@ function purgeBookRowsAndFiles(
     }
   }
 
-  const purgeableBooks = targetBooks.filter((b) => !failedBookIds.has(b.id));
-  const targetIds = purgeableBooks.map((b) => b.id);
-  if (targetIds.length === 0) {
-    return { deletedCount: 0, filesDeletedCount, deletedBookIds: [], warnings };
-  }
-
-  for (const parentBook of purgeableBooks) {
+  for (const parentBook of targetBooks) {
+    if (failedBookIds.has(parentBook.id)) continue;
     const rootDir = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, parentBook));
     const verCleanup = deleteBookVersionDirsOnDisk(
       deps.db,
@@ -76,7 +71,16 @@ function purgeBookRowsAndFiles(
       parentBook.title
     );
     filesDeletedCount += verCleanup.deletedCount;
-    warnings.push(...verCleanup.warnings);
+    if (verCleanup.warnings.length > 0) {
+      failedBookIds.add(parentBook.id);
+      warnings.push(...verCleanup.warnings);
+    }
+  }
+
+  const purgeableBooks = targetBooks.filter((b) => !failedBookIds.has(b.id));
+  const targetIds = purgeableBooks.map((b) => b.id);
+  if (targetIds.length === 0) {
+    return { deletedCount: 0, filesDeletedCount, deletedBookIds: [], warnings };
   }
 
   const tx = deps.sqlite.transaction(() => {

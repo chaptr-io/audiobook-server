@@ -182,13 +182,32 @@ export async function validateBackupArchiveEntries(
       if (typeChar !== '-') throw new Error('manifest.json must be a regular file');
       continue;
     }
-    if (normalized === 'covers' || normalized === 'covers/authors') {
+    if (
+      normalized === 'covers' ||
+      normalized === 'covers/authors' ||
+      normalized === 'covers/history'
+    ) {
       continue;
     }
     if (normalized.startsWith('covers/authors/')) {
       const relAuthorCover = posix.relative('covers/authors', normalized);
       if (!relAuthorCover || relAuthorCover.includes('/') || relAuthorCover.startsWith('.')) {
         throw new Error(`Unexpected nested author cover path in backup archive: ${rawPath}`);
+      }
+      continue;
+    }
+    if (normalized.startsWith('covers/history/')) {
+      const relHistory = posix.relative('covers/history', normalized);
+      const historyParts = relHistory.split('/').filter(Boolean);
+      if (
+        historyParts.length < 1 ||
+        historyParts.length > 2 ||
+        historyParts.some((p) => p.startsWith('.'))
+      ) {
+        throw new Error(`Unexpected nested cover history path in backup archive: ${rawPath}`);
+      }
+      if (historyParts.length === 1 && typeChar !== 'd') {
+        throw new Error(`Unexpected file directly under covers/history: ${rawPath}`);
       }
       continue;
     }

@@ -34,6 +34,7 @@ import {
 } from '../lib/permissions';
 import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import { buildBookCoverUrl, serializeBookSummary } from '../lib/serializers';
+import { queryInChunks } from '../lib/sql-chunks';
 import { createAuthMiddleware } from '../middleware/auth';
 import { compareSeriesSequence, loadBookRelationsMap } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
@@ -352,12 +353,14 @@ export function createSearchRoutes(deps: AppDependencies) {
     if (ftsIds !== null) {
       if (ftsIds.length > 0) {
         ftsRankMap = new Map(ftsIds.map((id, idx) => [id, idx]));
-        const matchedIds = deps.db
-          .select({ id: books.id })
-          .from(books)
-          .where(and(...bookConditions, inArray(books.id, ftsIds)))
-          .all()
-          .map((r) => r.id);
+        const matchedIds = queryInChunks(ftsIds, (chunk) =>
+          deps.db
+            .select({ id: books.id })
+            .from(books)
+            .where(and(...bookConditions, inArray(books.id, chunk)))
+            .all()
+            .map((r) => r.id)
+        );
         matchedIds.sort(
           (a, b) =>
             (ftsRankMap!.get(a) ?? Number.MAX_SAFE_INTEGER) -
@@ -366,11 +369,9 @@ export function createSearchRoutes(deps: AppDependencies) {
         totalBooks = matchedIds.length;
         const slicedIds = matchedIds.slice(0, bookLimit);
         if (slicedIds.length > 0) {
-          const rows = deps.db
-            .select(searchBookColumns)
-            .from(books)
-            .where(inArray(books.id, slicedIds))
-            .all();
+          const rows = queryInChunks(slicedIds, (chunk) =>
+            deps.db.select(searchBookColumns).from(books).where(inArray(books.id, chunk)).all()
+          );
           const rowById = new Map(rows.map((r) => [r.id, r]));
           pagedBooks = slicedIds
             .map((id) => rowById.get(id))

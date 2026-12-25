@@ -448,7 +448,7 @@ export async function rescanSingleBook(
   const totalDurationSec = trackPayloads.reduce((sum, t) => sum + t.durationSec, 0);
   const anyProbed = preparedTracks.some((p) => p.probe !== null);
 
-  const { chaptersToWriteByTrackId, chaptersChangedFromCue } =
+  const { chaptersToWriteByTrackId, chaptersChangedFromCue, chaptersChangedFromSidecar } =
     await resolveEffectiveChaptersForBook({
       db: ctx.db,
       group,
@@ -580,6 +580,10 @@ export async function rescanSingleBook(
     finalMatchedMethod,
     finalMatchedAt,
     finalAudioTranscript,
+    finalRating,
+    finalRatingCount,
+    finalRatingSource,
+    finalRatingCheckedAt,
     finalLoudnessI,
     finalLoudnessTp,
     finalLoudnessLra,
@@ -627,10 +631,16 @@ export async function rescanSingleBook(
         matchedMethod: finalMatchedMethod,
         matchedAt: finalMatchedAt,
         audioTranscript: finalAudioTranscript,
+        rating: finalRating,
+        ratingCount: finalRatingCount,
+        ratingSource: finalRatingSource,
+        ratingCheckedAt: finalRatingCheckedAt,
         loudnessI: finalLoudnessI,
         loudnessTp: finalLoudnessTp,
         loudnessLra: finalLoudnessLra,
         loudnessAnalyzedAt: finalLoudnessAnalyzedAt,
+        ...(sidecar ? { metadataUpdatedAt: nowIso } : {}),
+        ...(chaptersChangedFromSidecar ? { chaptersUpdatedAt: nowIso } : {}),
         missingAt: null,
         updatedAt: nowIso,
       })
@@ -723,7 +733,9 @@ export async function rescanSingleBook(
     if (coverRefreshed) {
       rescanReasons.push('Cover refreshed');
     }
-    if (chaptersChangedFromCue) {
+    if (chaptersChangedFromSidecar) {
+      rescanReasons.push('Chapters updated from metadata.json');
+    } else if (chaptersChangedFromCue) {
       rescanReasons.push('Chapters updated from .cue');
     }
     if (rescanReasons.length > 0) {
@@ -740,7 +752,8 @@ export async function rescanSingleBook(
       action: book.missingAt ? 'scan_restore' : 'scan_update',
       source: 'scanner',
       extraChanges,
-      recordIfEmpty: anyProbed || coverRefreshed || chaptersChangedFromCue,
+      recordIfEmpty:
+        anyProbed || coverRefreshed || chaptersChangedFromCue || chaptersChangedFromSidecar,
     });
   }
 
@@ -748,7 +761,11 @@ export async function rescanSingleBook(
   return {
     ok: true,
     status:
-      anyProbed || coverRefreshed || sidecar !== null || chaptersChangedFromCue
+      anyProbed ||
+      coverRefreshed ||
+      sidecar !== null ||
+      chaptersChangedFromCue ||
+      chaptersChangedFromSidecar
         ? 'updated'
         : 'unchanged',
     tracksScanned,

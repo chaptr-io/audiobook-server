@@ -496,7 +496,33 @@ function startBatchMergeEntityJob(
     },
     undefined,
     null,
-    firstTargetId ? { bookId: firstTargetId, bookTitle: firstTargetName } : undefined
+    firstTargetId ? { bookId: firstTargetId, bookTitle: firstTargetName } : undefined,
+    {
+      conflictingKinds: [
+        'merge_authors',
+        'merge_narrators',
+        'organize',
+        'move_library',
+        'batch_delete',
+        'convert',
+        'rescan',
+        'embed',
+        'quick_match',
+        'import_file_metadata',
+        'sync_sidecars',
+        'refresh_ratings',
+        'match_authors',
+        'check_series_audible',
+        'check_authors_audible',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+        'backup',
+        'backup_restore',
+      ],
+      requiresNoAnyScan: true,
+      requiresNoAnyOrganize: true,
+    }
   );
 }
 

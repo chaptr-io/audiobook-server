@@ -58,6 +58,7 @@ import { BatchDeleteModal } from '../batch/BatchDeleteModal';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
 import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
 import { Modal } from '../ui/Modal';
+import { CheckSeriesProvidersModal } from './CheckSeriesProvidersModal';
 import { SeriesBooksSection } from './SeriesBooksSection';
 import { SeriesCard } from './SeriesCard';
 import { SeriesDownloadModal } from './SeriesDownloadModal';
@@ -167,7 +168,7 @@ export function SeriesGridView({
               type="button"
               disabled={checkingSelected}
               onClick={() => void handleCheckSelectedAudible()}
-              title="Check selected series on Audible for missing books, upcoming releases, and ratings"
+              title="Check selected series on Audible (and Hardcover audiobooks) for missing books, upcoming releases, and ratings"
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
             >
               {checkingSelected ? (
@@ -175,7 +176,7 @@ export function SeriesGridView({
               ) : (
                 <Search className="h-3.5 w-3.5" />
               )}
-              <span>{checkingSelected ? 'Checking Audible…' : 'Check Audible'}</span>
+              <span>{checkingSelected ? 'Checking Providers…' : 'Check Providers'}</span>
             </button>
             <button
               type="button"
@@ -380,6 +381,7 @@ export function SeriesDetailView({
     [updatePreferences]
   );
   const [checkingAudible, setCheckingAudible] = useState(false);
+  const [showCheckProvidersModal, setShowCheckProvidersModal] = useState(false);
   const [audibleCheckError, setAudibleCheckError] = useState<string | null>(null);
   const [togglingIgnoreMissing, setTogglingIgnoreMissing] = useState(false);
   const [showUnmonitored, setShowUnmonitored] = useState(false);
@@ -457,15 +459,17 @@ export function SeriesDetailView({
       });
     } catch (err) {
       setAudibleCheckError(
-        err instanceof ApiError ? err.message : 'Failed to check Audible for missing books'
+        err instanceof ApiError ? err.message : 'Failed to check providers for missing books'
       );
     } finally {
       setCheckingAudible(false);
+      setShowCheckProvidersModal(false);
     }
   }, [seriesId, audibleRegion, libraryId, downloads.isOnline, checkingAudible]);
 
   useEffect(() => {
     setShowDownloadModal(false);
+    setShowCheckProvidersModal(false);
   }, [seriesId]);
 
   const downloadSummary = useMemo(
@@ -825,7 +829,7 @@ export function SeriesDetailView({
         checkingAudible={checkingAudible}
         audibleCheckError={audibleCheckError}
         onDismissAudibleCheckError={() => setAudibleCheckError(null)}
-        onCheckAudible={() => void handleCheckAudibleMissing()}
+        onCheckAudible={() => setShowCheckProvidersModal(true)}
         togglingIgnoreMissing={togglingIgnoreMissing}
         onToggleIgnoreMissing={() => void handleToggleIgnoreMissing()}
         selectionBatchActions={selectionBatchActions}
@@ -1009,6 +1013,18 @@ export function SeriesDetailView({
           </div>
         </Modal>
       )}
+
+      <CheckSeriesProvidersModal
+        open={showCheckProvidersModal}
+        seriesName={detail.name}
+        bookCount={detail.books.length}
+        tracked={Boolean(detail.tracked)}
+        audibleRegion={audibleRegion}
+        audibleCheckedAt={detail.audibleCheckedAt}
+        submitting={checkingAudible}
+        onClose={() => setShowCheckProvidersModal(false)}
+        onConfirm={() => void handleCheckAudibleMissing()}
+      />
     </div>
   );
 }

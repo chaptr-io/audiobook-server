@@ -1,4 +1,4 @@
-import { CalendarClock, Globe, Library, Loader2, Search, X } from 'lucide-react';
+import { CalendarClock, Globe, Info, Library, Loader2, Search, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import type { ScheduledTask } from '../../types/api';
@@ -84,9 +84,10 @@ export function CheckAudibleScopeModal({
 
   const canCheckCurrent = Boolean(libraryId);
   const subjectLabel = subject === 'series' ? 'series' : 'authors';
+  const modalTitle = subject === 'series' ? 'Check Providers' : 'Check Audible';
   const description =
     subject === 'series'
-      ? 'Choose which libraries to check on Audible for missing books, upcoming releases, and ratings.'
+      ? 'Choose which libraries to check for missing books, upcoming releases, and ratings.'
       : 'Choose which libraries to check on Audible for missing author books.';
 
   return (
@@ -106,7 +107,7 @@ export function CheckAudibleScopeModal({
           </span>
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold text-stone-100">
-              Check Audible
+              {modalTitle}
             </h2>
             <p className="mt-0.5 text-xs text-stone-400">{description}</p>
           </div>
@@ -193,6 +194,27 @@ export function CheckAudibleScopeModal({
           </span>
         </label>
 
+        {subject === 'series' && (
+          <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3.5 py-2.5 text-xs text-stone-400">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-stone-300">
+              <Info className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              <span>What this check does</span>
+            </div>
+            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-stone-400 marker:text-stone-600">
+              <li>
+                Queries <strong className="font-medium text-stone-200">Audible</strong> for each
+                series to find missing released books, upcoming pre-orders, and updated ratings on
+                owned books.
+              </li>
+              <li>
+                Also queries <strong className="font-medium text-stone-200">Hardcover</strong>{' '}
+                (audiobook editions only) when a Hardcover API token is connected in Settings.
+              </li>
+              <li>Runs in the background without modifying audio files, tags, or match status.</li>
+            </ul>
+          </div>
+        )}
+
         {schedules.length > 0 && (
           <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3.5 py-2.5">
             <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-stone-400">
@@ -261,7 +283,7 @@ export function CheckAudibleScopeModal({
               Starting…
             </>
           ) : (
-            'Check Audible'
+            modalTitle
           )}
         </button>
       </div>

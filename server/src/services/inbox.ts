@@ -24,6 +24,7 @@ export {
   type InboxDeleteResult,
   type InboxDeps,
   type InboxDuplicateWarning,
+  type InboxFolderAnomaly,
   type InboxImportItemProgressUpdate,
   type InboxLibrarySuggestion,
   type InboxPathValidation,
@@ -37,4 +38,5 @@ export {
   InboxValidationError,
   type SuggestTargetLibraryMetadata,
 } from './inbox/types';
+export { splitInboxFolderItem } from './inbox/split';
 export { resolveInboxUploadTarget, saveInboxUploadStream } from './inbox/upload';

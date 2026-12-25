@@ -966,6 +966,35 @@ export function InboxPage({
     [updateItemsAndPreview]
   );
 
+  const [splittingItemId, setSplittingItemId] = useState<string | null>(null);
+  const handleSplitItem = useCallback(
+    async (item: InboxStagedItem) => {
+      if (isInboxLocked || splittingItemId) return;
+      setSplittingItemId(item.id);
+      setScanError(null);
+      try {
+        const res = await inboxApi.splitInboxItem({
+          sourceRelativePath: item.sourceRelativePath,
+          trackRelativePaths: item.tracks.map((t) => t.sourceRelativePath),
+          region: regionInput,
+          autoQuickMatch: autoQuickMatchInput,
+        });
+        if (res.items.length > 0) {
+          updateItemsAndPreview((prev) => {
+            const idx = prev.findIndex((it) => it.id === item.id);
+            if (idx === -1) return prev;
+            return [...prev.slice(0, idx), ...res.items, ...prev.slice(idx + 1)];
+          }, 0);
+        }
+      } catch (err) {
+        setScanError(err instanceof ApiError ? err.message : 'Failed to split inbox folder');
+      } finally {
+        setSplittingItemId(null);
+      }
+    },
+    [autoQuickMatchInput, isInboxLocked, regionInput, splittingItemId, updateItemsAndPreview]
+  );
+
   const selectedItems = useMemo(() => pagedItems.filter((it) => it.selected), [pagedItems]);
   const selectedReadyItems = useMemo(
     () => selectedItems.filter((it) => it.status === 'ready'),
@@ -1670,7 +1699,9 @@ export function InboxPage({
             disableDelete: isScanning || isInboxLocked,
             locked: isInboxLocked,
             highlightedItemId,
+            splittingItemId,
             onJumpToItem: handleJumpToItem,
+            onSplitItem: (it) => void handleSplitItem(it),
             onUpdateItemAndPreview: updateItemAndPreview,
             onUpdateItemsAndPreview: updateItemsAndPreview,
             onToggleTracksExpanded: toggleTracksExpanded,

@@ -189,7 +189,7 @@ export function isBatchJobStatusRetryable(
  */
 export function filterIdsForRetry(
   originalIds: readonly string[],
-  previousJob: Pick<BatchJobState, 'status' | 'results'>
+  previousJob: Pick<BatchJobState, 'status' | 'results'> & { failedCount?: number }
 ): string[] {
   const uniqueOriginal = Array.from(new Set(originalIds));
   if (uniqueOriginal.length === 0) return [];
@@ -200,7 +200,14 @@ export function filterIdsForRetry(
         .filter((r: BatchJobItemResult) => r.status === 'failed')
         .map((r: BatchJobItemResult) => r.bookId)
     );
-    return uniqueOriginal.filter((id) => failedIds.has(id));
+    const filtered = uniqueOriginal.filter((id) => failedIds.has(id));
+    if (filtered.length > 0) return filtered;
+    // If results were truncated past MAX_PERSISTED_JOB_RESULTS and all failed items
+    // fell off the tail, uniqueOriginal was already pruned of succeeded/skipped IDs.
+    if ((previousJob.failedCount ?? 0) > 0 && previousJob.results.length > 0) {
+      return uniqueOriginal;
+    }
+    return [];
   }
 
   const succeededIds = new Set(

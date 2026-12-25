@@ -18,9 +18,11 @@ const DB_CATEGORY_META: ReadonlyArray<{
   {
     id: 'catalog',
     label: 'Library & Catalog',
-    description: 'Books, tracks, chapters, libraries, authors, narrators, series',
+    description:
+      'Books, versions, tracks, chapters, libraries, authors, narrators, series, FTS index',
     tables: [
       'books',
+      'book_versions',
       'tracks',
       'chapters',
       'libraries',
@@ -32,24 +34,39 @@ const DB_CATEGORY_META: ReadonlyArray<{
       'series',
       'book_series',
       'unmonitored_missing_books',
+      'tracked_books',
+      'books_fts',
+      'books_fts_data',
+      'books_fts_idx',
+      'books_fts_docsize',
+      'books_fts_config',
     ],
   },
   {
     id: 'listening',
     label: 'Progress, Stats & Bookmarks',
-    description: 'Playback progress, listening sessions, position history, bookmarks, notes',
+    description: 'Playback progress, ratings, collections, Hardcover, sessions, bookmarks, notes',
     tables: [
       'progress',
       'listening_sessions',
       'playback_position_history',
       'bookmarks',
+      'user_book_ratings',
       'user_notes',
+      'collections',
+      'collection_books',
+      'user_hardcover_books',
+      'archived_book_progress',
+      'archived_book_bookmarks',
+      'archived_user_book_ratings',
+      'archived_book_collections',
+      'archived_user_hardcover_books',
     ],
   },
   {
     id: 'history',
     label: 'Logs & History',
-    description: 'Scan runs, activity log, book/path history, inbox & task history',
+    description: 'Scan runs, activity log, batch jobs, book/path history, inbox & task history',
     tables: [
       'scan_runs',
       'scan_run_items',
@@ -58,17 +75,23 @@ const DB_CATEGORY_META: ReadonlyArray<{
       'inbox_history',
       'activity_log',
       'scheduled_task_runs',
+      'batch_jobs',
+      'user_dismissed_batch_jobs',
     ],
   },
   {
     id: 'users_settings',
     label: 'Users, Settings & Schedules',
-    description: 'User accounts, sessions, preferences, schedules, app settings',
+    description: 'User accounts, SSO, sessions, preferences, sync, schedules, app settings',
     tables: [
       'users',
+      'sso_providers',
+      'user_identities',
       'sessions',
       'user_preferences',
       'user_libraries',
+      'user_hardcover_settings',
+      'user_remote_sync_settings',
       'app_settings',
       'scheduled_tasks',
       'recycled_inbox_items',
@@ -211,7 +234,27 @@ export function getLiveBackupBreakdown(
     }
   }
 
-  const covers = scanRegularDirFiles(config.coversDir);
+  const topCovers = scanRegularDirFiles(config.coversDir);
+  const authorCovers = scanRegularDirFiles(join(config.coversDir, 'authors'));
+  let historyCount = 0;
+  let historySizeBytes = 0;
+  const historyDir = join(config.coversDir, 'history');
+  if (existsSync(historyDir)) {
+    try {
+      for (const entry of readdirSync(historyDir, { withFileTypes: true })) {
+        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+        const sub = scanRegularDirFiles(join(historyDir, entry.name));
+        historyCount += sub.count;
+        historySizeBytes += sub.sizeBytes;
+      }
+    } catch {
+      // ignore unreadable history dir
+    }
+  }
+  const covers = {
+    count: topCovers.count + authorCovers.count + historyCount,
+    sizeBytes: topCovers.sizeBytes + authorCovers.sizeBytes + historySizeBytes,
+  };
   const thumbs = scanRegularDirFiles(config.coverThumbsDir);
 
   return {

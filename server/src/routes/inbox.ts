@@ -43,6 +43,7 @@ import {
   previewInboxItems,
   saveInboxUploadStream,
   scanInbox,
+  splitInboxFolderItem,
   validateInboxPath,
 } from '../services/inbox';
 import {
@@ -133,6 +134,14 @@ const InboxTrackInfoSchema = z
   })
   .openapi('InboxTrackInfo');
 
+const InboxFolderAnomalySchema = z
+  .object({
+    kind: z.enum(['duplicate_encodes', 'multiple_books']),
+    message: z.string(),
+    trackCount: z.number().int().min(2),
+  })
+  .openapi('InboxFolderAnomaly');
+
 const InboxDuplicateWarningSchema = z
   .object({
     bookId: z.string().uuid(),
@@ -193,6 +202,7 @@ const InboxStagedItemSchema = z
     conflictReason: z.string().nullable(),
     warnings: z.array(z.string()),
     duplicate: InboxDuplicateWarningSchema.nullable(),
+    folderAnomaly: InboxFolderAnomalySchema.nullable().optional(),
     tracks: z.array(InboxTrackInfoSchema),
   })
   .openapi('InboxStagedItem');
@@ -240,6 +250,7 @@ const InboxPreviewItemInputSchema = z
     targetLibraryId: z.string().uuid(),
     targetFolderId: z.string().nullable().optional(),
     manualTargetRelativePath: z.string().nullable().optional(),
+    folderAnomaly: InboxFolderAnomalySchema.nullable().optional(),
     tracks: z.array(
       z.object({
         filename: z.string(),
@@ -283,6 +294,15 @@ const InboxPreviewResponseSchema = z
     items: z.array(InboxStagedItemSchema),
   })
   .openapi('InboxPreviewResponse');
+
+const InboxSplitRequestSchema = z
+  .object({
+    sourceRelativePath: z.string().min(1),
+    trackRelativePaths: z.array(z.string().min(1)).min(2).max(50),
+    region: AudibleRegionSchema.optional(),
+    autoQuickMatch: z.boolean().optional(),
+  })
+  .openapi('InboxSplitRequest');
 
 const InboxImportRequestSchema = z
   .object({
@@ -520,6 +540,40 @@ const previewInboxRoute = createRoute({
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: {
       description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const splitInboxRoute = createRoute({
+  method: 'post',
+  path: '/split',
+  tags: ['Inbox'],
+  summary:
+    'Split a multi-file staged inbox folder into individual staged file items without modifying disk (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: InboxSplitRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Individual staged inbox items created from the split folder',
+      content: { 'application/json': { schema: InboxPreviewResponseSchema } },
+    },
+    400: {
+      description: 'Invalid split request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Source audio file not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -897,6 +951,34 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
   });
 
+  router.openapi(splitInboxRoute, async (c) => {
+    const body = c.req.valid('json');
+    const auth = c.get('auth');
+    const hardcoverToken = auth?.userId
+      ? (getUserHardcoverToken(deps.db, deps.config, auth.userId) ?? undefined)
+      : undefined;
+    try {
+      const items = await splitInboxFolderItem(
+        { config: deps.config, db: deps.db, fetchFn: deps.fetchFn },
+        {
+          sourceRelativePath: body.sourceRelativePath,
+          trackRelativePaths: body.trackRelativePaths,
+          region: body.region,
+          autoQuickMatch: body.autoQuickMatch,
+          hardcoverToken,
+          protectedDirs: protectedInboxDirs,
+          signal: c.req.raw.signal,
+        }
+      );
+      return c.json({ items }, 200);
+    } catch (err) {
+      if (err instanceof InboxValidationError) {
+        return c.json({ error: err.message }, err.statusCode === 404 ? 404 : 400);
+      }
+      throw err;
+    }
+  });
+
   router.openapi(audibleSearchInboxRoute, async (c) => {
     const {
       title,
@@ -1176,23 +1258,19 @@ export function createInboxRoutes(deps: AppDependencies) {
   });
 
   router.openapi(uploadInboxFileRoute, async (c) => {
-    for (const activeJob of deps.batchJobs.getActiveJobs()) {
-      if (activeJob.kind === 'import' || activeJob.kind === 'inbox_delete') {
-        return c.json(
-          { error: 'Cannot upload to inbox while an inbox import or delete job is running' },
-          409
-        );
-      }
-    }
-
-    const { relativePath } = c.req.valid('query');
-    const cfg = getInboxConfig(deps.db, deps.config);
-    const val = validateInboxPath(deps.db, cfg.inboxPath, protectedInboxDirs);
-    if (!val.valid || !val.normalizedPath) {
-      return c.json({ error: val.error ?? 'Inbox folder is not configured or invalid' }, 400);
+    const lock = deps.batchJobs.tryAcquireSyncMutation({ kind: 'inbox_upload', inbox: true });
+    if (!lock.ok) {
+      return c.json({ error: lock.reason }, 409);
     }
 
     try {
+      const { relativePath } = c.req.valid('query');
+      const cfg = getInboxConfig(deps.db, deps.config);
+      const val = validateInboxPath(deps.db, cfg.inboxPath, protectedInboxDirs);
+      if (!val.valid || !val.normalizedPath) {
+        return c.json({ error: val.error ?? 'Inbox folder is not configured or invalid' }, 400);
+      }
+
       const auth = c.get('auth');
       const result = await saveInboxUploadStream(val.normalizedPath, relativePath, c.req.raw.body);
       recordInboxHistory(deps.db, {
@@ -1209,6 +1287,8 @@ export function createInboxRoutes(deps: AppDependencies) {
         return c.json({ error: err.message }, 400);
       }
       throw err;
+    } finally {
+      lock.release();
     }
   });
 

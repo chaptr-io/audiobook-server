@@ -1659,4 +1659,84 @@ describe('Audiobook Inbox Importer', () => {
     );
     expect(traversalRes.status).toBe(400);
   });
+
+  it('splits a multi-file inbox folder via POST /api/inbox/split and rejects invalid paths', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const jsonHeaders = { ...headers, 'Content-Type': 'application/json' };
+
+    const inboxDir = join(ctx.rootDir, 'inbox');
+    const bundleDir = join(inboxDir, 'Author Name', 'Series Pack');
+    mkdirSync(bundleDir, { recursive: true });
+    await createMp3Fixture(join(bundleDir, 'Book 01 - First Quest.mp3'), {
+      title: 'First Quest',
+      artist: 'Author Name',
+      album: 'First Quest',
+    });
+    await createMp3Fixture(join(bundleDir, 'Book 02 - Second Quest.mp3'), {
+      title: 'Second Quest',
+      artist: 'Author Name',
+      album: 'Second Quest',
+    });
+
+    await ctx.app.request('/api/inbox/config', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ inboxPath: inboxDir, autoQuickMatch: false }),
+    });
+
+    const splitRes = await ctx.app.request('/api/inbox/split', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        sourceRelativePath: 'Author Name/Series Pack',
+        trackRelativePaths: [
+          'Author Name/Series Pack/Book 01 - First Quest.mp3',
+          'Author Name/Series Pack/Book 02 - Second Quest.mp3',
+        ],
+        autoQuickMatch: false,
+      }),
+    });
+    expect(splitRes.status).toBe(200);
+    const splitBody = (await splitRes.json()) as {
+      items: Array<{
+        sourceKind: string;
+        sourceRelativePath: string;
+        title: string;
+        trackCount: number;
+        folderAnomaly: unknown;
+      }>;
+    };
+    expect(splitBody.items).toHaveLength(2);
+    expect(splitBody.items.every((it) => it.sourceKind === 'file')).toBe(true);
+    expect(splitBody.items.every((it) => it.trackCount === 1)).toBe(true);
+    expect(splitBody.items.every((it) => it.folderAnomaly === null)).toBe(true);
+    expect(splitBody.items.map((it) => it.title)).toEqual(['First Quest', 'Second Quest']);
+
+    // Rejects path traversal
+    const traversalRes = await ctx.app.request('/api/inbox/split', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        sourceRelativePath: '../outside',
+        trackRelativePaths: ['../outside/a.mp3', '../outside/b.mp3'],
+      }),
+    });
+    expect(traversalRes.status).toBe(400);
+
+    // Rejects track outside the stated folder
+    const outsideTrackRes = await ctx.app.request('/api/inbox/split', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        sourceRelativePath: 'Author Name/Series Pack',
+        trackRelativePaths: [
+          'Author Name/Series Pack/Book 01 - First Quest.mp3',
+          'OtherFolder/Other.mp3',
+        ],
+      }),
+    });
+    expect(outsideTrackRes.status).toBe(400);
+  });
 });

@@ -6,13 +6,18 @@ import { eq } from 'drizzle-orm';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import {
   archivedBookBookmarks,
+  archivedBookCollections,
   archivedBookProgress,
+  archivedUserHardcoverBooks,
   bookmarks,
   books,
+  collectionBooks,
+  collections,
   libraries,
   libraryFolders,
   progress,
   tracks,
+  userHardcoverBooks,
   users,
 } from '../db/schema';
 import { deleteLibraryFolderWithCleanup, deleteLibraryWithCleanup } from './libraries';
@@ -248,7 +253,13 @@ describe('progress-archive', () => {
       ]
     );
 
-    expect(restored).toEqual({ restoredProgress: 1, restoredBookmarks: 1, restoredRatings: 0 });
+    expect(restored).toEqual({
+      restoredProgress: 1,
+      restoredBookmarks: 1,
+      restoredRatings: 0,
+      restoredCollections: 0,
+      restoredHardcoverBooks: 0,
+    });
 
     const liveProgress = conn.db
       .select()
@@ -407,7 +418,145 @@ describe('progress-archive', () => {
       [{ id: 'book-2-t0', trackIndex: 0 }]
     );
 
-    expect(restored).toEqual({ restoredProgress: 0, restoredBookmarks: 0, restoredRatings: 0 });
+    expect(restored).toEqual({
+      restoredProgress: 0,
+      restoredBookmarks: 0,
+      restoredRatings: 0,
+      restoredCollections: 0,
+      restoredHardcoverBooks: 0,
+    });
     expect(conn.db.select().from(archivedBookProgress).all()).toHaveLength(1);
+  });
+
+  test('M5: remaps overallPositionSec on MP3 -> M4B replacement and restores collections & Hardcover mappings', () => {
+    seedBookWithTracks({
+      id: 'book-mp3',
+      title: 'Dune',
+      author: 'Frank Herbert',
+      asin: 'B000R34YKC',
+      relativePath: 'Herbert/Dune-MP3',
+      durationSec: 7200,
+      trackIds: ['mp3-t0', 'mp3-t1'],
+    });
+    // Track 0 = 3600s, Track 1 = 3600s; user is at 500s into Track 1 -> overall 4100s
+    conn.db
+      .insert(progress)
+      .values({
+        userId: 'user-1',
+        bookId: 'book-mp3',
+        trackId: 'mp3-t1',
+        positionSec: 500,
+        isFinished: false,
+        clientUpdatedAt: now,
+        serverUpdatedAt: now,
+      })
+      .run();
+
+    // Collection membership
+    conn.db
+      .insert(collections)
+      .values({
+        id: 'col-favorites',
+        userId: 'user-1',
+        name: 'Favorites',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    conn.db
+      .insert(collectionBooks)
+      .values({
+        collectionId: 'col-favorites',
+        bookId: 'book-mp3',
+        sortOrder: 3,
+        addedAt: now,
+      })
+      .run();
+
+    // Hardcover book mapping
+    conn.db
+      .insert(userHardcoverBooks)
+      .values({
+        id: 'uhb-1',
+        userId: 'user-1',
+        bookId: 'book-mp3',
+        hardcoverBookId: 4242,
+        hardcoverEditionId: 9001,
+        hardcoverUserBookId: 777,
+        matchMethod: 'asin',
+        lastSyncedPositionSec: 4100,
+        lastSyncedFinished: false,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const archived = archiveBooksUserData(conn.db, ['book-mp3']);
+    expect(archived.archivedProgress).toBe(1);
+    expect(archived.archivedCollections).toBe(1);
+    expect(archived.archivedHardcoverBooks).toBe(1);
+    expect(conn.db.select().from(archivedBookProgress).get()?.overallPositionSec).toBe(4100);
+    expect(conn.db.select().from(archivedBookCollections).all()).toHaveLength(1);
+    expect(conn.db.select().from(archivedUserHardcoverBooks).all()).toHaveLength(1);
+
+    conn.db.delete(books).where(eq(books.id, 'book-mp3')).run();
+
+    // Re-scan as single-file M4B (1 track of 7200s)
+    seedBookWithTracks({
+      id: 'book-m4b',
+      title: 'Dune',
+      author: 'Frank Herbert',
+      asin: 'B000R34YKC',
+      relativePath: 'Herbert/Dune-M4B',
+      durationSec: 7200,
+      trackIds: ['m4b-t0'],
+    });
+
+    const restored = restoreArchivedUserDataForBook(
+      conn.db,
+      {
+        id: 'book-m4b',
+        asin: 'B000R34YKC',
+        isbn: null,
+        title: 'Dune',
+        author: 'Frank Herbert',
+        relativePath: 'Herbert/Dune-M4B',
+        durationSec: 7200,
+      },
+      [{ id: 'm4b-t0', trackIndex: 0, durationSec: 7200 }]
+    );
+
+    expect(restored.restoredProgress).toBe(1);
+    expect(restored.restoredCollections).toBe(1);
+    expect(restored.restoredHardcoverBooks).toBe(1);
+
+    const restoredProg = conn.db
+      .select()
+      .from(progress)
+      .where(eq(progress.bookId, 'book-m4b'))
+      .get();
+    expect(restoredProg?.trackId).toBe('m4b-t0');
+    expect(restoredProg?.positionSec).toBe(4100);
+
+    const restoredCol = conn.db
+      .select()
+      .from(collectionBooks)
+      .where(eq(collectionBooks.bookId, 'book-m4b'))
+      .get();
+    expect(restoredCol?.collectionId).toBe('col-favorites');
+    expect(restoredCol?.sortOrder).toBe(3);
+
+    const restoredHc = conn.db
+      .select()
+      .from(userHardcoverBooks)
+      .where(eq(userHardcoverBooks.bookId, 'book-m4b'))
+      .get();
+    expect(restoredHc?.hardcoverBookId).toBe(4242);
+    expect(restoredHc?.hardcoverEditionId).toBe(9001);
+    expect(restoredHc?.matchMethod).toBe('asin');
+
+    // Archived rows consumed after restore
+    expect(conn.db.select().from(archivedBookCollections).all()).toHaveLength(0);
+    expect(conn.db.select().from(archivedUserHardcoverBooks).all()).toHaveLength(0);
   });
 });

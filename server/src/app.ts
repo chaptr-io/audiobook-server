@@ -253,6 +253,17 @@ export function createApp(deps: AppDependencies) {
   });
 
   const bodyLimitMiddleware = createBodyLimitMiddleware();
+  const shutdownGuardMiddleware: Parameters<typeof app.use>[1] = async (c, next) => {
+    if (
+      deps.isShuttingDown?.() &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.req.method.toUpperCase())
+    ) {
+      return c.json({ error: 'Server is shutting down; please retry shortly.' }, 503);
+    }
+    return next();
+  };
+  app.use('/api/*', shutdownGuardMiddleware);
+  app.use('/abs/*', shutdownGuardMiddleware);
   app.use('/api/*', createCsrfMiddleware(deps.config));
   app.use('/api/*', bodyLimitMiddleware);
   app.use('/abs/*', bodyLimitMiddleware);

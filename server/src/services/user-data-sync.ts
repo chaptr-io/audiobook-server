@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import {
   authors,
   bookmarks,
@@ -18,7 +18,7 @@ import {
 } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import { canAccessBook, loadUserAllowedLibraryIds } from '../lib/permissions';
-import { queryInChunks } from '../lib/sql-chunks';
+import { chunkArray, queryInChunks } from '../lib/sql-chunks';
 import {
   buildPreferencesRow,
   HOME_ALL_LIBRARIES_SECTION_IDS,
@@ -27,6 +27,9 @@ import {
 } from '../routes/preferences';
 import type { AppDependencies, AuthContext } from '../types';
 import { recordActivity } from './activity-log';
+import { loadBookSidecarChapters, syncBookSidecars } from '../routes/browse/shared';
+import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
+import { getBookRootDir } from './libraries';
 import { mapOverallPositionToVersion, resolveBookVersion } from './book-versions';
 
 function computeTrackStartOffsetsByTrackId(
@@ -437,7 +440,7 @@ export function matchPortableBooks(
 export async function exportUserData(
   deps: AppDependencies,
   userId: string,
-  options?: { categories?: UserDataSyncCategory[] }
+  options?: { categories?: UserDataSyncCategory[]; since?: string }
 ): Promise<UserDataExportV1> {
   const userRow = deps.db
     .select({ username: users.username })
@@ -761,19 +764,35 @@ export async function exportUserData(
         .all()
     );
 
+    const activeTrashedVersionIds = new Set(
+      queryInChunks(bookIdList, (chunk) =>
+        deps.db
+          .select({ id: bookVersions.id })
+          .from(bookVersions)
+          .where(and(inArray(bookVersions.bookId, chunk), isNotNull(bookVersions.trashedAt)))
+          .all()
+      ).map((v) => v.id)
+    );
+
     const trackRows = queryInChunks(bookIdList, (chunk) =>
       deps.db
         .select({
           id: tracks.id,
           bookId: tracks.bookId,
+          versionId: tracks.versionId,
           fingerprint: tracks.fingerprint,
           relativePath: tracks.relativePath,
           filename: tracks.filename,
           trackIndex: tracks.trackIndex,
+          missingAt: tracks.missingAt,
         })
         .from(tracks)
         .where(inArray(tracks.bookId, chunk))
         .all()
+    ).filter(
+      (t) =>
+        (!t.missingAt && (!t.versionId || !activeTrashedVersionIds.has(t.versionId))) ||
+        referencedTrackIds.has(t.id)
     );
 
     const tracksByBook = new Map<string, typeof trackRows>();
@@ -808,6 +827,83 @@ export async function exportUserData(
         trackFingerprints: Array.from(fpSet).sort(),
         ...(Object.keys(refTracks).length > 0 ? { tracks: refTracks } : {}),
       };
+    }
+  }
+
+  // Additive delta export filter (`?since=<ISO>`): filters timestamped arrays to items
+  // modified at or after `since` and prunes unreferenced entries from `exported.books`.
+  if (options?.since) {
+    const sinceMs = Date.parse(options.since);
+    if (Number.isFinite(sinceMs)) {
+      const isAfterSince = (iso: string | null | undefined) => {
+        if (!iso) return false;
+        const ms = Date.parse(iso);
+        return Number.isFinite(ms) && ms >= sinceMs;
+      };
+      if (exported.progress) {
+        exported.progress = exported.progress.filter(
+          (p) => isAfterSince(p.serverUpdatedAt) || isAfterSince(p.clientUpdatedAt)
+        );
+      }
+      if (exported.bookmarks) {
+        exported.bookmarks = exported.bookmarks.filter(
+          (b) => isAfterSince(b.updatedAt) || isAfterSince(b.createdAt)
+        );
+      }
+      if (exported.playbackHistory) {
+        exported.playbackHistory = exported.playbackHistory.filter((h) =>
+          isAfterSince(h.createdAt)
+        );
+      }
+      if (exported.listeningSessions) {
+        exported.listeningSessions = exported.listeningSessions.filter(
+          (s) => isAfterSince(s.updatedAt) || isAfterSince(s.endedAt)
+        );
+      }
+      if (exported.userRatings) {
+        exported.userRatings = exported.userRatings.filter((r) => isAfterSince(r.updatedAt));
+      }
+      if (exported.bookMetadata) {
+        exported.bookMetadata = exported.bookMetadata.filter(
+          (m) => isAfterSince(m.metadataUpdatedAt) || isAfterSince(m.updatedAt)
+        );
+      }
+      if (exported.chapters) {
+        exported.chapters = exported.chapters.filter((ch) => isAfterSince(ch.chaptersUpdatedAt));
+      }
+      if (exported.loudness) {
+        exported.loudness = exported.loudness.filter((l) => isAfterSince(l.loudnessAnalyzedAt));
+      }
+      if (exported.bookCovers) {
+        exported.bookCovers = exported.bookCovers.filter(
+          (c) =>
+            isAfterSince(c.coverUpdatedAt) ||
+            (typeof c.coverMtimeMs === 'number' && c.coverMtimeMs >= sinceMs)
+        );
+      }
+
+      // Trim `exported.books` to keys still referenced by remaining items
+      const retainedKeys = new Set<string>();
+      for (const p of exported.progress ?? []) retainedKeys.add(p.bookKey);
+      for (const b of exported.bookmarks ?? []) retainedKeys.add(b.bookKey);
+      for (const h of exported.playbackHistory ?? []) retainedKeys.add(h.bookKey);
+      for (const s of exported.listeningSessions ?? []) {
+        if (s.bookKey) retainedKeys.add(s.bookKey);
+      }
+      for (const r of exported.userRatings ?? []) retainedKeys.add(r.bookKey);
+      for (const c of exported.collections ?? []) {
+        for (const item of c.books) retainedKeys.add(item.bookKey);
+      }
+      for (const m of exported.bookMetadata ?? []) retainedKeys.add(m.bookKey);
+      for (const ch of exported.chapters ?? []) retainedKeys.add(ch.bookKey);
+      for (const l of exported.loudness ?? []) retainedKeys.add(l.bookKey);
+      for (const cov of exported.bookCovers ?? []) retainedKeys.add(cov.bookKey);
+      for (const hc of exported.hardcoverMappings?.books ?? []) retainedKeys.add(hc.bookKey);
+      for (const key of Object.keys(exported.books)) {
+        if (!retainedKeys.has(key)) {
+          delete exported.books[key];
+        }
+      }
     }
   }
 
@@ -847,6 +943,7 @@ export interface ImportUserDataOptions {
   categories?: UserDataSyncCategory[];
   dryRun?: boolean;
   skipActivityLog?: boolean;
+  expectAssetTransfers?: boolean;
   auth?: AuthContext;
   sessionId?: string | null;
   actorUsername?: string | null;
@@ -1042,9 +1139,14 @@ export async function importUserData(
       .from(collections)
       .where(eq(collections.userId, userId))
       .all();
+    const visibleCols = deps.db
+      .select({ id: collections.id })
+      .from(collections)
+      .where(or(eq(collections.userId, userId), eq(collections.isShared, true)))
+      .all();
     const existingColById = new Map(existingCols.map((c) => [c.id, c]));
     const existingColByName = new Map(existingCols.map((c) => [c.name.trim().toLowerCase(), c]));
-    const validTargetCollectionIds = new Set(existingCols.map((c) => c.id));
+    const validTargetCollectionIds = new Set(visibleCols.map((c) => c.id));
 
     if (categorySet.has('collections') && snapshot.collections) {
       const existingColIds = existingCols.map((c) => c.id);
@@ -1084,7 +1186,10 @@ export async function importUserData(
         const seenMatchedIds = new Set<string>();
         for (const cb of srcCol.books) {
           const matchedBook = bookMap.get(cb.bookKey);
-          if (!matchedBook) continue;
+          if (!matchedBook) {
+            stats.collections.unmatched++;
+            continue;
+          }
           if (seenMatchedIds.has(matchedBook.bookId)) continue;
           seenMatchedIds.add(matchedBook.bookId);
           matchedBooksForCol.push({
@@ -1181,19 +1286,43 @@ export async function importUserData(
               }
             }
           } else {
-            // Merge: update collection metadata if newer, and add missing matched books
+            // Merge: update collection metadata & sort order if newer, and add missing matched books
             const toAdd = matchedBooksForCol.filter((mb) => !existingSet.has(mb.bookId));
             const nextName = srcCol.name.trim();
             const nextDesc = srcCol.description ?? null;
             const nextShared = isAdmin ? Boolean(srcCol.isShared) : Boolean(existing.isShared);
+            const srcColMs = parseIsoMs(srcCol.updatedAt);
+            const dstColMs = parseIsoMs(existing.updatedAt);
             const metaDiffers =
               existing.name !== nextName ||
               (existing.description ?? null) !== nextDesc ||
               Boolean(existing.isShared) !== nextShared;
-            const shouldUpdateMeta =
-              metaDiffers && parseIsoMs(srcCol.updatedAt) > parseIsoMs(existing.updatedAt);
+            const shouldUpdateMeta = metaDiffers && srcColMs > dstColMs;
 
-            if (toAdd.length > 0 || shouldUpdateMeta) {
+            // Detect book reorder when source collection is newer
+            const existingOrderRows =
+              srcColMs > dstColMs
+                ? deps.db
+                    .select({
+                      bookId: collectionBooks.bookId,
+                      sortOrder: collectionBooks.sortOrder,
+                    })
+                    .from(collectionBooks)
+                    .where(eq(collectionBooks.collectionId, existing.id))
+                    .all()
+                : [];
+            const existingOrderByBook = new Map(
+              existingOrderRows.map((r) => [r.bookId, r.sortOrder])
+            );
+            const reorderUpdates =
+              srcColMs > dstColMs
+                ? matchedBooksForCol.filter((mb) => {
+                    const curOrder = existingOrderByBook.get(mb.bookId);
+                    return curOrder !== undefined && curOrder !== mb.sortOrder;
+                  })
+                : [];
+
+            if (toAdd.length > 0 || shouldUpdateMeta || reorderUpdates.length > 0) {
               stats.collections.updated++;
               pushChange({
                 category: 'collections',
@@ -1202,7 +1331,9 @@ export async function importUserData(
                 detail:
                   toAdd.length > 0
                     ? `+${toAdd.length} book${toAdd.length === 1 ? '' : 's'}`
-                    : 'Updated collection details',
+                    : reorderUpdates.length > 0
+                      ? 'Reordered collection books'
+                      : 'Updated collection details',
               });
               if (!dryRun) {
                 if (shouldUpdateMeta) {
@@ -1215,6 +1346,24 @@ export async function importUserData(
                       updatedAt: srcCol.updatedAt,
                     })
                     .where(eq(collections.id, existing.id))
+                    .run();
+                } else if (reorderUpdates.length > 0) {
+                  deps.db
+                    .update(collections)
+                    .set({ updatedAt: srcCol.updatedAt })
+                    .where(eq(collections.id, existing.id))
+                    .run();
+                }
+                for (const ru of reorderUpdates) {
+                  deps.db
+                    .update(collectionBooks)
+                    .set({ sortOrder: ru.sortOrder })
+                    .where(
+                      and(
+                        eq(collectionBooks.collectionId, existing.id),
+                        eq(collectionBooks.bookId, ru.bookId)
+                      )
+                    )
                     .run();
                 }
                 let nextOrder = (maxSortOrderByCol.get(existing.id) ?? -1) + 1;
@@ -1232,11 +1381,6 @@ export async function importUserData(
                   existingSet.add(mb.bookId);
                 }
                 maxSortOrderByCol.set(existing.id, nextOrder - 1);
-                deps.db
-                  .update(collections)
-                  .set({ updatedAt: nowIso })
-                  .where(eq(collections.id, existing.id))
-                  .run();
               }
             } else {
               stats.collections.skipped++;
@@ -1260,7 +1404,8 @@ export async function importUserData(
 
       if (shouldApply) {
         const { updatedAt: _ignoredUpdatedAt, ...prefPatchRaw } = snapshot.preferences;
-        const prefPatch: UpdatePreferencesBody = { ...prefPatchRaw };
+        // Forward-compatible theme/preset strings are safely normalized by buildPreferencesRow
+        const prefPatch: UpdatePreferencesBody = { ...(prefPatchRaw as UpdatePreferencesBody) };
 
         // Remap collection:<id> entries in homeLayout
         if (Array.isArray(prefPatch.homeLayout)) {
@@ -1424,16 +1569,26 @@ export async function importUserData(
         { trackIndex: number; title: string | null; trackCount: number }
       >();
       for (const bookTracks of tracksByProgressBook.values()) {
-        bookTracks.sort((a, b) => a.trackIndex - b.trackIndex);
-        let offsetSec = 0;
+        // Group tracks by versionId so multi-version books do not sum durations across versions
+        const byVersion = new Map<string, typeof bookTracks>();
         for (const t of bookTracks) {
-          trackStartOffsetById.set(t.id, offsetSec);
-          trackMetaById.set(t.id, {
-            trackIndex: t.trackIndex,
-            title: t.title,
-            trackCount: bookTracks.length,
-          });
-          offsetSec += Math.max(0, t.durationSec);
+          const vKey = t.versionId ?? '__default__';
+          const list = byVersion.get(vKey);
+          if (list) list.push(t);
+          else byVersion.set(vKey, [t]);
+        }
+        for (const verTracks of byVersion.values()) {
+          verTracks.sort((a, b) => a.trackIndex - b.trackIndex);
+          let offsetSec = 0;
+          for (const t of verTracks) {
+            trackStartOffsetById.set(t.id, offsetSec);
+            trackMetaById.set(t.id, {
+              trackIndex: t.trackIndex,
+              title: t.title,
+              trackCount: verTracks.length,
+            });
+            offsetSec += Math.max(0, t.durationSec);
+          }
         }
       }
 
@@ -1652,8 +1807,10 @@ export async function importUserData(
             const updatedProgressRow = {
               ...existing,
               trackId: targetTrackId,
+              // Preserve target's chosen preferredVersionId when source sent null (e.g. single-version peer)
+              // or referenced a version not present on target.
               preferredVersionId:
-                entry.preferredVersion !== undefined
+                entry.preferredVersion && targetPreferredVersionId
                   ? targetPreferredVersionId
                   : existing.preferredVersionId,
               positionSec: targetPositionSec,
@@ -1845,6 +2002,15 @@ export async function importUserData(
         existingBookmarks.map((b) => [bookmarkDedupeKey(b.bookId, b.timeSec, b.title), b])
       );
 
+      const userPreferredVersionByBook = new Map(
+        deps.db
+          .select({ bookId: progress.bookId, preferredVersionId: progress.preferredVersionId })
+          .from(progress)
+          .where(eq(progress.userId, userId))
+          .all()
+          .map((p) => [p.bookId, p.preferredVersionId ?? null])
+      );
+
       for (const entry of snapshot.bookmarks) {
         const matched = bookMap.get(entry.bookKey);
         if (!matched) {
@@ -1854,7 +2020,7 @@ export async function importUserData(
         const rawTargetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
         const resolvedBm = resolveCrossEditionPosition(
           matched.bookId,
-          null,
+          userPreferredVersionByBook.get(matched.bookId) ?? null,
           rawTargetTrackId,
           entry.positionSec,
           entry.timeSec
@@ -1928,6 +2094,37 @@ export async function importUserData(
 
     // 6. Playback Position History
     if (categorySet.has('playbackHistory') && snapshot.playbackHistory) {
+      const MAX_HISTORY_ENTRIES_PER_BOOK = 50;
+      const userPreferredVersionByBook = new Map(
+        deps.db
+          .select({ bookId: progress.bookId, preferredVersionId: progress.preferredVersionId })
+          .from(progress)
+          .where(eq(progress.userId, userId))
+          .all()
+          .map((p) => [p.bookId, p.preferredVersionId ?? null])
+      );
+
+      if (mode === 'overwrite' && !dryRun) {
+        const matchedHistoryBookIds = Array.from(
+          new Set(
+            snapshot.playbackHistory
+              .map((e) => bookMap.get(e.bookKey)?.bookId)
+              .filter((id): id is string => Boolean(id))
+          )
+        );
+        for (const chunk of chunkArray(matchedHistoryBookIds)) {
+          deps.db
+            .delete(playbackPositionHistory)
+            .where(
+              and(
+                eq(playbackPositionHistory.userId, userId),
+                inArray(playbackPositionHistory.bookId, chunk)
+              )
+            )
+            .run();
+        }
+      }
+
       const existingHistory = deps.db
         .select()
         .from(playbackPositionHistory)
@@ -1946,6 +2143,8 @@ export async function importUserData(
       const existingKeys = new Set(
         existingHistory.map((h) => historyDedupeKey(h.bookId, h.createdAt, h.positionSec))
       );
+      const touchedHistoryBookIds = new Set<string>();
+      const historyAddedCountByBook = new Map<string, number>();
 
       for (const entry of snapshot.playbackHistory) {
         const matched = bookMap.get(entry.bookKey);
@@ -1953,24 +2152,33 @@ export async function importUserData(
           stats.playbackHistory.unmatched++;
           continue;
         }
-        const key = historyDedupeKey(matched.bookId, entry.createdAt, entry.positionSec);
-        if ((entry.id && existingIds.has(entry.id)) || existingKeys.has(key)) {
-          stats.playbackHistory.skipped++;
-          continue;
-        }
-
         const rawTargetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
         const resolvedHist = resolveCrossEditionPosition(
           matched.bookId,
-          null,
+          userPreferredVersionByBook.get(matched.bookId) ?? null,
           rawTargetTrackId,
           entry.positionSec,
           entry.overallPositionSec
         );
+        // Hash post-remap positionSec so cross-edition syncs deduplicate accurately
+        const key = historyDedupeKey(matched.bookId, entry.createdAt, resolvedHist.positionSec);
+        if (
+          mode === 'merge' &&
+          ((entry.id && existingIds.has(entry.id)) || existingKeys.has(key))
+        ) {
+          stats.playbackHistory.skipped++;
+          continue;
+        }
+
         stats.playbackHistory.created++;
+        historyAddedCountByBook.set(
+          matched.bookId,
+          (historyAddedCountByBook.get(matched.bookId) ?? 0) + 1
+        );
         const newId = entry.id && !globalHistoryIds.has(entry.id) ? entry.id : generateId();
         globalHistoryIds.add(newId);
         existingKeys.add(key);
+        touchedHistoryBookIds.add(matched.bookId);
 
         if (!dryRun) {
           deps.db
@@ -1987,6 +2195,41 @@ export async function importUserData(
             })
             .onConflictDoNothing()
             .run();
+        }
+      }
+
+      for (const [bId, addedCount] of historyAddedCountByBook.entries()) {
+        pushChange({
+          category: 'playbackHistory',
+          action: 'created',
+          label: targetBookTitleById.get(bId) ?? 'Book',
+          bookId: bId,
+          detail: `+${addedCount} position${addedCount === 1 ? '' : 's'}`,
+        });
+      }
+
+      if (!dryRun) {
+        for (const bId of touchedHistoryBookIds) {
+          const allForBook = deps.db
+            .select({ id: playbackPositionHistory.id })
+            .from(playbackPositionHistory)
+            .where(
+              and(
+                eq(playbackPositionHistory.userId, userId),
+                eq(playbackPositionHistory.bookId, bId)
+              )
+            )
+            .orderBy(desc(playbackPositionHistory.createdAt))
+            .all();
+          if (allForBook.length > MAX_HISTORY_ENTRIES_PER_BOOK) {
+            const toPrune = allForBook.slice(MAX_HISTORY_ENTRIES_PER_BOOK).map((r) => r.id);
+            for (const chunk of chunkArray(toPrune)) {
+              deps.db
+                .delete(playbackPositionHistory)
+                .where(inArray(playbackPositionHistory.id, chunk))
+                .run();
+            }
+          }
         }
       }
     }
@@ -2057,10 +2300,6 @@ export async function importUserData(
         .where(eq(userBookRatings.userId, userId))
         .all();
       const existingByBookId = new Map(existingRows.map((r) => [r.bookId, r]));
-
-      if (mode === 'overwrite' && !dryRun) {
-        deps.db.delete(userBookRatings).where(eq(userBookRatings.userId, userId)).run();
-      }
 
       for (const entry of snapshot.userRatings) {
         const matched = bookMap.get(entry.bookKey);
@@ -2197,6 +2436,12 @@ export async function importUserData(
         )
       : undefined;
 
+  const sidecarSyncTargets = {
+    metadataBookIds: new Set<string>(),
+    chapterBookIds: new Set<string>(),
+    loudnessBookIds: new Set<string>(),
+  };
+
   const executeExtended = () => {
     const extendedNowIso = new Date().toISOString();
     importExtendedCategories({
@@ -2216,6 +2461,8 @@ export async function importUserData(
       neededAuthorImages,
       preinspectedBookCovers,
       preinspectedAuthorImages,
+      expectAssetTransfers: Boolean(options.expectAssetTransfers),
+      sidecarSyncTargets,
     });
   };
 
@@ -2228,12 +2475,48 @@ export async function importUserData(
       executeExtended();
     })();
 
+    // Sync on-disk metadata.json sidecars after commit so subsequent scans/rescans never revert
+    // synced book metadata, ratings, loudness, or chapters.
+    const allSidecarIds = new Set<string>([
+      ...sidecarSyncTargets.metadataBookIds,
+      ...sidecarSyncTargets.loudnessBookIds,
+    ]);
+    if (allSidecarIds.size > 0) {
+      syncBookSidecars(deps, Array.from(allSidecarIds), {
+        includeLoudness: sidecarSyncTargets.loudnessBookIds.size > 0,
+      });
+    }
+    if (sidecarSyncTargets.chapterBookIds.size > 0) {
+      const chapIds = Array.from(sidecarSyncTargets.chapterBookIds);
+      const chapBooks = queryInChunks(chapIds, (chunk) =>
+        deps.db.select().from(books).where(inArray(books.id, chunk)).all()
+      );
+      for (const cb of chapBooks) {
+        if (cb.missingAt !== null || cb.trashedAt !== null) continue;
+        const rootDir = getBookRootDir(deps.db, deps.config, cb);
+        const sidecarPath = resolveSidecarMetadataPath(rootDir, cb.relativePath);
+        if (sidecarPath) {
+          const bookChaps = loadBookSidecarChapters(deps.db, cb.id);
+          writeSidecarChapters(sidecarPath, bookChaps);
+        }
+      }
+    }
+
     if (updatedPreferencesPayload) {
       deps.events.emitPreferencesUpdated(
         userId,
         options.sessionId ?? '',
         updatedPreferencesPayload
       );
+    }
+    if (
+      stats.bookMetadata.updated > 0 ||
+      stats.chapters.created + stats.chapters.updated > 0 ||
+      stats.ratings.created + stats.ratings.updated > 0 ||
+      stats.loudness.created + stats.loudness.updated > 0 ||
+      stats.authorSeriesProfiles.created + stats.authorSeriesProfiles.updated > 0
+    ) {
+      deps.events.emitLibraryUpdated('book_updated');
     }
 
     if (!options.skipActivityLog) {

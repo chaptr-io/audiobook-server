@@ -1494,7 +1494,6 @@ export class HardcoverSyncService {
                 : {}),
               lastSyncedAt: nowIso,
               lastError: null,
-              updatedAt: nowIso,
             })
             .where(
               and(
@@ -1508,7 +1507,6 @@ export class HardcoverSyncService {
             .set({
               lastSyncedAt: nowIso,
               lastError: null,
-              updatedAt: nowIso,
             })
             .where(eq(userHardcoverSettings.userId, userId))
             .run();
@@ -1526,11 +1524,10 @@ export class HardcoverSyncService {
         const isAuthError = err instanceof HardcoverApiError && err.isAuthError;
         const msg =
           err instanceof HardcoverApiError ? err.message : 'Hardcover sync failed unexpectedly';
-        const nowIso = new Date().toISOString();
         this.db.transaction((tx) => {
           if (mapping && !isAuthError) {
             tx.update(userHardcoverBooks)
-              .set({ lastError: msg, updatedAt: nowIso })
+              .set({ lastError: msg })
               .where(
                 and(
                   eq(userHardcoverBooks.id, mapping.id),
@@ -1540,7 +1537,7 @@ export class HardcoverSyncService {
               .run();
           }
           tx.update(userHardcoverSettings)
-            .set({ lastError: msg, updatedAt: nowIso })
+            .set({ lastError: msg })
             .where(eq(userHardcoverSettings.userId, userId))
             .run();
         });

@@ -73,9 +73,11 @@ export function renderInboxStagedItemCard(
       disableDelete={shared.disableDelete}
       locked={shared.locked}
       isHighlighted={shared.highlightedItemId === item.id}
+      isSplitting={shared.splittingItemId === item.id}
       libraryManagedByGroup={options?.libraryManagedByGroup}
       hideSuggestionBadge={options?.hideSuggestionBadge}
       onJumpToItem={shared.onJumpToItem}
+      onSplitItem={shared.onSplitItem}
       onUpdateItemAndPreview={shared.onUpdateItemAndPreview}
       onUpdateItemsAndPreview={shared.onUpdateItemsAndPreview}
       onToggleTracksExpanded={shared.onToggleTracksExpanded}

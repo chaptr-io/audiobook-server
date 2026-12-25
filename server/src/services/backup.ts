@@ -11,6 +11,7 @@ export { createBackup } from './backup/create';
 export {
   applyPendingRestoreIfPresent,
   isRestoreStagingInFlight,
+  onRestoreStagingEnded,
   stageRestoreFromArchive,
 } from './backup/restore';
 export { estimateTarStreamBytes, resolveBackupFilePath } from './backup/tar';

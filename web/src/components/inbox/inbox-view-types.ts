@@ -26,7 +26,9 @@ export interface InboxItemSharedProps {
   disableDelete: boolean;
   locked: boolean;
   highlightedItemId: string | null;
+  splittingItemId?: string | null;
   onJumpToItem: (itemId: string) => void;
+  onSplitItem?: (item: InboxStagedItem) => void;
   onUpdateItemAndPreview: (
     itemId: string,
     updater: (item: InboxStagedItem) => InboxStagedItem,

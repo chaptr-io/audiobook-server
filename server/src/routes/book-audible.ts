@@ -64,11 +64,7 @@ import {
 import { canAccessBook } from '../lib/permissions';
 import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { serializeBookSummary, toCoverHashToken } from '../lib/serializers';
-import {
-  resolveSidecarMetadataPath,
-  writeSidecarCover,
-  writeSidecarMetadata,
-} from '../lib/sidecar';
+import { resolveSidecarMetadataPath, writeSidecarCover } from '../lib/sidecar';
 import { safeClientError } from '../lib/error-response';
 import { requireAdmin } from '../middleware/auth';
 import { recordBookDiff } from '../services/book-history';
@@ -531,32 +527,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
       const sidecarPath = resolveSidecarMetadataPath(bookRootDir, existing.relativePath);
       if (sidecarPath && existsSync(sidecarPath)) {
-        sidecarWritten = writeSidecarMetadata(sidecarPath, {
-          title: updatedBook.title,
-          subtitle: updatedBook.subtitle,
-          author: updatedBook.author,
-          narrator: updatedBook.narrator,
-          series: updatedBook.series,
-          seriesIndex: updatedBook.seriesIndex,
-          seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
-            name: s.name,
-            sequence: s.sequence,
-          })),
-          publisher: updatedBook.publisher,
-          description: updatedBook.description,
-          publishedYear: updatedBook.publishedYear,
-          publishedDate: updatedBook.publishedDate,
-          genres: parseStringListJson(updatedBook.genresJson),
-          tags: parseStringListJson(updatedBook.tagsJson),
-          language: updatedBook.language,
-          asin: updatedBook.asin,
-          isbn: updatedBook.isbn,
-          explicit: updatedBook.explicit,
-          abridged: updatedBook.abridged,
-          matchedSource: null,
-          matchedMethod: null,
-          matchedAt: null,
-        });
+        sidecarWritten = syncBookSidecars(deps, [id]) > 0;
       }
     }
 
@@ -624,36 +595,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
     let sidecarWritten = false;
     if (writeSidecar === 'true') {
-      const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
-      const sidecarPath = resolveSidecarMetadataPath(bookRootDir, existing.relativePath);
-      if (sidecarPath) {
-        sidecarWritten = writeSidecarMetadata(sidecarPath, {
-          title: updatedBook.title,
-          subtitle: updatedBook.subtitle,
-          author: updatedBook.author,
-          narrator: updatedBook.narrator,
-          series: updatedBook.series,
-          seriesIndex: updatedBook.seriesIndex,
-          seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
-            name: s.name,
-            sequence: s.sequence,
-          })),
-          publisher: updatedBook.publisher,
-          description: updatedBook.description,
-          publishedYear: updatedBook.publishedYear,
-          publishedDate: updatedBook.publishedDate,
-          genres: parseStringListJson(updatedBook.genresJson),
-          tags: parseStringListJson(updatedBook.tagsJson),
-          language: updatedBook.language,
-          asin: updatedBook.asin,
-          isbn: updatedBook.isbn,
-          explicit: updatedBook.explicit,
-          abridged: updatedBook.abridged,
-          matchedSource: 'manual',
-          matchedMethod: 'manual',
-          matchedAt: nowIso,
-        });
-      }
+      sidecarWritten = syncBookSidecars(deps, [id]) > 0;
     }
 
     const userProgress = deps.db
@@ -1543,36 +1485,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
     let sidecarWritten = false;
     if (body.writeSidecar) {
-      const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
-      const sidecarPath = resolveSidecarMetadataPath(bookRootDir, existing.relativePath);
-      if (sidecarPath) {
-        sidecarWritten = writeSidecarMetadata(sidecarPath, {
-          title: updatedBook.title,
-          subtitle: updatedBook.subtitle,
-          author: updatedBook.author,
-          narrator: updatedBook.narrator,
-          series: updatedBook.series,
-          seriesIndex: updatedBook.seriesIndex,
-          seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
-            name: s.name,
-            sequence: s.sequence,
-          })),
-          publisher: updatedBook.publisher,
-          description: updatedBook.description,
-          publishedYear: updatedBook.publishedYear,
-          publishedDate: updatedBook.publishedDate,
-          genres: parseStringListJson(updatedBook.genresJson),
-          tags: parseStringListJson(updatedBook.tagsJson),
-          language: updatedBook.language,
-          asin: updatedBook.asin,
-          isbn: updatedBook.isbn,
-          explicit: updatedBook.explicit,
-          abridged: updatedBook.abridged,
-          matchedSource: updatedBook.matchedSource,
-          matchedMethod: updatedBook.matchedMethod,
-          matchedAt: updatedBook.matchedAt,
-        });
-      }
+      sidecarWritten = syncBookSidecars(deps, [id]) > 0;
     }
 
     let embedJob = null;

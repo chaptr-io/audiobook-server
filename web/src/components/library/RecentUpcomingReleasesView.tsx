@@ -1073,7 +1073,7 @@ export function RecentUpcomingReleasesView({
               futureDays === 'all'
                 ? 'No upcoming releases found.'
                 : `No upcoming releases found in the next ${futureDays} days.`
-            }${isAdmin ? ' Use Manage → Check Audible to scan series for upcoming releases.' : ''}`}
+            }${isAdmin ? ' Use Manage → Check Providers to scan series for upcoming releases.' : ''}`}
             showLibrary={libraryScope === 'all'}
             groupBySeries={groupBySeries}
             viewMode={viewMode}

@@ -2,12 +2,15 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   appSettings,
   archivedBookBookmarks,
+  archivedBookCollections,
   archivedBookProgress,
   archivedUserBookRatings,
+  archivedUserHardcoverBooks,
   authors,
   books,
   bookVersions,
   chapters,
+  collections,
   libraries,
   series,
   trackedBooks,
@@ -25,6 +28,7 @@ import {
   type SyncAssetFileInfo,
 } from './user-data-sync-assets';
 import type {
+  PortableAudioIdentifySettings,
   PortableAuthorMissing,
   PortableAuthorProfile,
   PortableBookChapters,
@@ -33,6 +37,7 @@ import type {
   PortableBookMetadata,
   PortableBookRating,
   PortableInboxSettings,
+  PortableLibraryConfig,
   PortableSeriesMissing,
   PortableSeriesProfile,
   UserDataExportV1,
@@ -48,6 +53,7 @@ export const SAFE_SYNC_APP_SETTING_KEYS = [
 ] as const;
 
 export const INBOX_CONFIG_KEY = 'inbox_config';
+export const AUDIO_IDENTIFY_SETTINGS_KEY = 'audio_identify_settings';
 
 function parseStringArrayJson(raw: string | null | undefined): string[] {
   if (!raw) return [];
@@ -157,6 +163,25 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
       .where(eq(archivedUserBookRatings.userId, userId))
       .orderBy(asc(archivedUserBookRatings.archivedAt))
       .all();
+    const archColRows = deps.db
+      .select()
+      .from(archivedBookCollections)
+      .where(eq(archivedBookCollections.userId, userId))
+      .orderBy(asc(archivedBookCollections.archivedAt))
+      .all();
+    const colNameById = new Map(
+      deps.db
+        .select({ id: collections.id, name: collections.name })
+        .from(collections)
+        .all()
+        .map((c) => [c.id, c.name])
+    );
+    const archHcRows = deps.db
+      .select()
+      .from(archivedUserHardcoverBooks)
+      .where(eq(archivedUserHardcoverBooks.userId, userId))
+      .orderBy(asc(archivedUserHardcoverBooks.archivedAt))
+      .all();
 
     exported.archivedUserData = {
       progress: progRows.map((r) => ({
@@ -168,6 +193,7 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         durationSec: r.durationSec,
         trackIndex: r.trackIndex ?? null,
         positionSec: r.positionSec,
+        overallPositionSec: r.overallPositionSec ?? null,
         isFinished: Boolean(r.isFinished),
         finishedAt: r.finishedAt ?? null,
         creditDuration: Boolean(r.creditDuration),
@@ -209,6 +235,49 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         durationSec: r.durationSec,
         rating: r.rating ?? null,
         review: r.review ?? null,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        archivedAt: r.archivedAt,
+      })),
+      bookCollections: archColRows
+        .map((r) => {
+          const collectionName = colNameById.get(r.collectionId);
+          if (!collectionName) return null;
+          return {
+            collectionName,
+            asin: r.asin ?? null,
+            isbn: r.isbn ?? null,
+            normalizedTitle: r.normalizedTitle,
+            normalizedAuthor: r.normalizedAuthor ?? null,
+            relativePath: r.relativePath,
+            durationSec: r.durationSec,
+            sortOrder: r.sortOrder,
+            addedAt: r.addedAt,
+            archivedAt: r.archivedAt,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null),
+      hardcoverBooks: archHcRows.map((r) => ({
+        asin: r.asin ?? null,
+        isbn: r.isbn ?? null,
+        normalizedTitle: r.normalizedTitle,
+        normalizedAuthor: r.normalizedAuthor ?? null,
+        relativePath: r.relativePath,
+        durationSec: r.durationSec,
+        hardcoverBookId: r.hardcoverBookId,
+        hardcoverEditionId: r.hardcoverEditionId ?? null,
+        hardcoverSlug: r.hardcoverSlug ?? null,
+        hardcoverTitle: r.hardcoverTitle ?? null,
+        hardcoverUserBookId: r.hardcoverUserBookId ?? null,
+        hardcoverReadId: r.hardcoverReadId ?? null,
+        matchMethod: r.matchMethod,
+        editionAudioSeconds: r.editionAudioSeconds ?? null,
+        editionPages: r.editionPages ?? null,
+        lastSyncedPositionSec: r.lastSyncedPositionSec ?? null,
+        lastSyncedFinished: Boolean(r.lastSyncedFinished),
+        lastSyncedRating: r.lastSyncedRating ?? null,
+        lastSyncedReview: r.lastSyncedReview ?? null,
+        lastSyncedAt: r.lastSyncedAt ?? null,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
         archivedAt: r.archivedAt,
@@ -288,23 +357,23 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
 
     const exportedSeries: PortableSeriesMissing[] = [];
     for (const s of seriesRows) {
-      if (s.audibleCheckedAt || s.ignoreMissingReleased || s.tracked) {
-        exportedSeries.push({
-          name: s.name,
-          nameLower: s.nameLower,
-          audibleMissingCount: s.audibleMissingCount ?? null,
-          audibleMissingJson: s.audibleMissingJson ?? null,
-          audibleCheckedAt: s.audibleCheckedAt ?? null,
-          audibleCheckedRegion: s.audibleCheckedRegion ?? null,
-          ignoreMissingReleased: Boolean(s.ignoreMissingReleased),
-          tracked: Boolean(s.tracked),
-          trackedLibraryName: s.trackedLibraryId
-            ? (libraryNameById.get(s.trackedLibraryId) ?? null)
-            : null,
-          trackedAuthorHint: s.trackedAuthorHint ?? null,
-          updatedAt: s.updatedAt,
-        });
-      }
+      // Export all series rows so toggling `tracked` or `ignoreMissingReleased` back to false
+      // propagates across peers via `updatedAt` even when `audibleCheckedAt` is null.
+      exportedSeries.push({
+        name: s.name,
+        nameLower: s.nameLower,
+        audibleMissingCount: s.audibleMissingCount ?? null,
+        audibleMissingJson: s.audibleMissingJson ?? null,
+        audibleCheckedAt: s.audibleCheckedAt ?? null,
+        audibleCheckedRegion: s.audibleCheckedRegion ?? null,
+        ignoreMissingReleased: Boolean(s.ignoreMissingReleased),
+        tracked: Boolean(s.tracked),
+        trackedLibraryName: s.trackedLibraryId
+          ? (libraryNameById.get(s.trackedLibraryId) ?? null)
+          : null,
+        trackedAuthorHint: s.trackedAuthorHint ?? null,
+        updatedAt: s.updatedAt,
+      });
     }
 
     const exportedAuthors: PortableAuthorMissing[] = [];
@@ -388,7 +457,11 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
     categorySet.has('bookCovers');
 
   const activeBooks = needsActiveBooks
-    ? deps.db.select().from(books).where(isNull(books.trashedAt)).all()
+    ? deps.db
+        .select()
+        .from(books)
+        .where(and(isNull(books.trashedAt), isNull(books.missingAt)))
+        .all()
     : [];
 
   // 4. Audible Ratings
@@ -590,29 +663,27 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
           ? (preinspectedAuthorImages.get(a.id) ?? null)
           : inspectLocalAuthorImage(deps.config.coversDir, a.imagePath, a.imageHash)
         : null;
-      if (a.bio || imgInfo) {
-        exportedAuthors.push({
-          sourceAuthorId: a.id,
-          name: a.name,
-          nameLower: a.nameLower,
-          bio: a.bio ?? null,
-          imageHash: imgInfo?.hash ?? null,
-          imageMtimeMs: imgInfo?.mtimeMs ?? null,
-          updatedAt: a.updatedAt,
-        });
-      }
+      // Include all authors (even when bio is null) so cleared bios propagate via updatedAt
+      exportedAuthors.push({
+        sourceAuthorId: a.id,
+        name: a.name,
+        nameLower: a.nameLower,
+        bio: a.bio ?? null,
+        imageHash: imgInfo?.hash ?? null,
+        imageMtimeMs: imgInfo?.mtimeMs ?? null,
+        updatedAt: a.updatedAt,
+      });
     }
 
     const exportedSeries: PortableSeriesProfile[] = [];
     for (const s of seriesRows) {
-      if (s.description) {
-        exportedSeries.push({
-          name: s.name,
-          nameLower: s.nameLower,
-          description: s.description,
-          updatedAt: s.updatedAt,
-        });
-      }
+      // Include all series (even when description is null) so cleared descriptions propagate via updatedAt
+      exportedSeries.push({
+        name: s.name,
+        nameLower: s.nameLower,
+        description: s.description ?? null,
+        updatedAt: s.updatedAt,
+      });
     }
 
     exported.authorSeriesProfiles = {
@@ -629,11 +700,18 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
     const settingRows = deps.db
       .select()
       .from(appSettings)
-      .where(inArray(appSettings.key, [...SAFE_SYNC_APP_SETTING_KEYS, INBOX_CONFIG_KEY]))
+      .where(
+        inArray(appSettings.key, [
+          ...SAFE_SYNC_APP_SETTING_KEYS,
+          INBOX_CONFIG_KEY,
+          AUDIO_IDENTIFY_SETTINGS_KEY,
+        ])
+      )
       .all();
 
     const safeSettingsMap: Record<string, { valueJson: string; updatedAt: string }> = {};
     let inboxSettings: PortableInboxSettings | null = null;
+    let audioIdentifySettings: PortableAudioIdentifySettings | null = null;
 
     for (const row of settingRows) {
       if (row.key === INBOX_CONFIG_KEY) {
@@ -671,6 +749,38 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         } catch {
           // ignore malformed inbox_config
         }
+      } else if (row.key === AUDIO_IDENTIFY_SETTINGS_KEY) {
+        // Export ONLY non-secret audio identify fields; never export apiKeyEncrypted or enabled
+        try {
+          const parsed = JSON.parse(row.valueJson) as Record<string, unknown>;
+          audioIdentifySettings = {
+            provider: parsed.provider === 'openai_compatible' ? 'openai_compatible' : 'gemini',
+            geminiModel:
+              typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim()
+                ? parsed.geminiModel.trim().slice(0, 120)
+                : 'gemini-3.5-flash-lite',
+            openaiBaseUrl:
+              typeof parsed.openaiBaseUrl === 'string' && parsed.openaiBaseUrl.trim()
+                ? parsed.openaiBaseUrl.trim().slice(0, 300)
+                : 'https://api.openai.com/v1',
+            openaiModel:
+              typeof parsed.openaiModel === 'string' && parsed.openaiModel.trim()
+                ? parsed.openaiModel.trim().slice(0, 120)
+                : 'whisper-1',
+            introSeconds:
+              typeof parsed.introSeconds === 'number' && Number.isFinite(parsed.introSeconds)
+                ? Math.max(10, Math.min(300, Math.round(parsed.introSeconds)))
+                : 60,
+            outroSeconds:
+              typeof parsed.outroSeconds === 'number' && Number.isFinite(parsed.outroSeconds)
+                ? Math.max(10, Math.min(300, Math.round(parsed.outroSeconds)))
+                : 45,
+            autoFallbackInInbox: Boolean(parsed.autoFallbackInInbox),
+            updatedAt: row.updatedAt,
+          };
+        } catch {
+          // ignore malformed audio_identify_settings
+        }
       } else {
         safeSettingsMap[row.key] = {
           valueJson: row.valueJson,
@@ -687,10 +797,21 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         updatedAt: l.updatedAt,
       }));
 
+    const libraryConfigs: PortableLibraryConfig[] = allLibs.map((l) => ({
+      libraryName: l.name,
+      icon: l.icon,
+      usePathFallback: Boolean(l.usePathFallback),
+      displayOrder: l.displayOrder,
+      organizationConfigJson: l.organizationConfigJson ?? null,
+      updatedAt: l.updatedAt,
+    }));
+
     exported.serverConfig = {
       appSettings: safeSettingsMap,
       inboxSettings,
+      audioIdentifySettings,
       libraryOrganizerConfigs,
+      libraryConfigs,
     };
   }
 }

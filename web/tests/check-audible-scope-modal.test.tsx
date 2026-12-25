@@ -51,14 +51,16 @@ describe('CheckAudibleScopeModal', () => {
       />
     );
 
-    expect(html).toContain('Check Audible');
+    expect(html).toContain('Check Providers');
+    expect(html).toContain('What this check does');
+    expect(html).toContain('Hardcover');
     expect(html).toContain('All libraries');
     expect(html).toContain('Current library only');
     expect(html).toContain('Only check series in &quot;Sci-Fi&quot;.');
     expect(html).not.toMatch(/<input[^>]*checked=""[^>]*value="all"/);
     expect(html).not.toMatch(/<input[^>]*checked=""[^>]*value="current"/);
     expect(html).not.toMatch(/<input[^>]*disabled=""[^>]*value="current"/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Check Audible<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Check Providers<\/button>/);
   });
 
   it('disables the current library option when libraryId is null', () => {
@@ -74,6 +76,7 @@ describe('CheckAudibleScopeModal', () => {
     );
 
     expect(html).toContain('missing author books');
+    expect(html).not.toContain('What this check does');
     expect(html).not.toMatch(/<input[^>]*checked=""[^>]*value="all"/);
     expect(html).toMatch(/<input[^>]*disabled=""[^>]*value="current"/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Check Audible<\/button>/);

@@ -607,85 +607,92 @@
     {
       "idx": 87,
       "version": "6",
-      "when": 1798263200000,
+      "when": 1798176860000,
       "tag": "0087_book_cover_palette",
       "breakpoints": true
     },
     {
       "idx": 88,
       "version": "6",
-      "when": 1798349600000,
+      "when": 1798176920000,
       "tag": "0088_drop_app_icon",
       "breakpoints": true
     },
     {
       "idx": 89,
       "version": "6",
-      "when": 1798436000000,
+      "when": 1798176980000,
       "tag": "0089_tracked_series",
       "breakpoints": true
     },
     {
       "idx": 90,
       "version": "6",
-      "when": 1798522400000,
+      "when": 1798177040000,
       "tag": "0090_tracked_books",
       "breakpoints": true
     },
     {
       "idx": 91,
       "version": "6",
-      "when": 1798608800000,
+      "when": 1798177100000,
       "tag": "0091_search_links_layout",
       "breakpoints": true
     },
     {
       "idx": 92,
       "version": "6",
-      "when": 1798695200000,
+      "when": 1798177160000,
       "tag": "0092_phase2_perf_indexes_and_author_hash",
       "breakpoints": true
     },
     {
       "idx": 93,
       "version": "6",
-      "when": 1798781600000,
+      "when": 1798177220000,
       "tag": "0093_book_sync_aspect_timestamps",
       "breakpoints": true
     },
     {
       "idx": 94,
       "version": "6",
-      "when": 1798868000000,
+      "when": 1798177280000,
       "tag": "0094_auto_play_next_in_series",
       "breakpoints": true
     },
     {
       "idx": 95,
       "version": "6",
-      "when": 1798954400000,
+      "when": 1798177340000,
       "tag": "0095_user_book_ratings",
       "breakpoints": true
     },
     {
       "idx": 96,
       "version": "6",
-      "when": 1799040800000,
+      "when": 1798177400000,
       "tag": "0096_hardcover_review_sync",
       "breakpoints": true
     },
     {
       "idx": 97,
       "version": "6",
-      "when": 1799127200000,
+      "when": 1798177460000,
       "tag": "0097_session_audience",
       "breakpoints": true
     },
     {
       "idx": 98,
       "version": "6",
-      "when": 1799213600000,
+      "when": 1798177520000,
       "tag": "0098_book_audio_transcript",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "6",
+      "when": 1798221000000,
+      "tag": "0099_data_integrity_hardening",
       "breakpoints": true
     }
   ]

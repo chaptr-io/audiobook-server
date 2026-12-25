@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { and, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { createApp } from './app';
+import { syncBookSidecars } from './routes/browse/shared';
 import { createConfig } from './config';
 import { createDatabase, runMigrations } from './db';
 import { books } from './db/schema';
@@ -24,6 +25,10 @@ import { backfillBookRelations, dedupeTypographicEntities } from './services/rel
 import { LibraryScanner } from './services/scanner';
 import { TaskScheduler } from './services/scheduler';
 import { installConsoleLogCapture } from './services/server-logs';
+import {
+  sweepLibraryAndInboxTemps,
+  sweepStartupOsAndBackupTemps,
+} from './services/startup-temp-sweep';
 import { UserRemoteSyncService } from './services/user-remote-sync';
 import type { AppDependencies } from './types';
 
@@ -36,6 +41,14 @@ mkdirSync(config.backupsDir, { recursive: true });
 
 applyPendingRestoreIfPresent(config);
 
+const processStartedAtMs = Date.now();
+const startupSweep = sweepStartupOsAndBackupTemps(config, { cutoffMs: processStartedAtMs });
+if (startupSweep.removedOsTemp > 0 || startupSweep.removedBackupTemp > 0) {
+  console.log(
+    `[startup-sweep] Removed ${startupSweep.removedOsTemp} OS temp artifact(s) and ${startupSweep.removedBackupTemp} backup staging artifact(s).`
+  );
+}
+
 const conn = createDatabase(config.databasePath);
 runMigrations(conn.db);
 ensureDefaultLibrary(conn.db, conn.sqlite, config.AUDIOBOOKS_DIR);
@@ -45,6 +58,9 @@ if (deduped.mergedSeries > 0 || deduped.mergedAuthors > 0 || deduped.mergedNarra
   console.log(
     `[startup] Merged typographic duplicates: ${deduped.mergedSeries} series, ${deduped.mergedAuthors} authors, ${deduped.mergedNarrators} narrators`
   );
+  if (deduped.affectedBookIds.length > 0) {
+    syncBookSidecars({ db: conn.db, config }, deduped.affectedBookIds);
+  }
 }
 
 const events = new EventBus();
@@ -166,6 +182,19 @@ if (config.ENABLE_API_DOCS) {
 
 const thumbWarmTimer = setTimeout(() => {
   try {
+    const libTempSweep = sweepLibraryAndInboxTemps(
+      { config, db: conn.db },
+      { cutoffMs: processStartedAtMs }
+    );
+    if (libTempSweep.removedLibraryTemp > 0) {
+      console.log(
+        `[startup-sweep] Removed ${libTempSweep.removedLibraryTemp} orphaned temp file(s) from library/inbox directories.`
+      );
+    }
+  } catch (err) {
+    console.warn('[startup-sweep] Library/inbox temp sweep failed:', err);
+  }
+  try {
     const rows = conn.db
       .select({ id: books.id, coverPath: books.coverPath })
       .from(books)
@@ -228,22 +257,27 @@ const shutdown = async (signal: string) => {
   deps.hardcoverSync?.shutdown();
   apkWatcher?.stop();
 
-  // Cancel any in-flight scans, embeds, and batch jobs (bounded to 5s)
+  // Immediately stop accepting new HTTP connections while draining in-flight requests
+  const serverStopPromise = Promise.resolve()
+    .then(() => server.stop())
+    .catch(() => {});
+
+  // Cancel any in-flight scans, embeds, and batch jobs (allow up to 15s for file rollbacks)
   try {
     const cancelTasks: Array<Promise<unknown>> = [];
     for (const activeScan of scanner.getActiveScanProgress()) {
-      cancelTasks.push(scanner.cancelScan({ runId: activeScan.runId }, 4000));
+      cancelTasks.push(scanner.cancelScan({ runId: activeScan.runId }, 12_000));
     }
     for (const job of embedder.getActiveJobs()) {
-      cancelTasks.push(embedder.cancelEmbed(job.bookId, 4000));
+      cancelTasks.push(embedder.cancelEmbed(job.bookId, 12_000));
     }
     for (const job of deps.batchJobs.getActiveJobs()) {
-      cancelTasks.push(deps.batchJobs.cancelJob(job.jobId, 4000));
+      cancelTasks.push(deps.batchJobs.cancelJob(job.jobId, 12_000));
     }
     if (cancelTasks.length > 0) {
       await Promise.race([
         Promise.allSettled(cancelTasks),
-        new Promise((resolve) => setTimeout(resolve, 5000)),
+        new Promise((resolve) => setTimeout(resolve, 15_000)),
       ]);
     }
   } catch {
@@ -257,7 +291,7 @@ const shutdown = async (signal: string) => {
   events.emitShutdown();
 
   try {
-    await Promise.race([server.stop(), new Promise((resolve) => setTimeout(resolve, 5000))]);
+    await Promise.race([serverStopPromise, new Promise((resolve) => setTimeout(resolve, 5000))]);
   } catch {
     // ignore stop errors during shutdown
   }

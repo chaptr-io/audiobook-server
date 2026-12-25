@@ -10,12 +10,17 @@ import {
   type Book,
   bookmarks,
   books,
+  collectionBooks,
   type Library,
   libraryFolders,
+  listeningSessions,
+  playbackPositionHistory,
   progress,
   scanRunItems,
   type Track,
   tracks,
+  userBookRatings,
+  userHardcoverBooks,
 } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
@@ -926,7 +931,7 @@ export async function runScanSingleLibrary(
       const resolvedPreloadedSidecar = await sidecarPromise;
 
       setBookStage('chapters');
-      const { chaptersToWriteByTrackId, chaptersChangedFromCue } =
+      const { chaptersToWriteByTrackId, chaptersChangedFromCue, chaptersChangedFromSidecar } =
         await resolveEffectiveChaptersForBook({
           db: deps.db,
           group,
@@ -1112,6 +1117,10 @@ export async function runScanSingleLibrary(
         finalMatchedMethod,
         finalMatchedAt,
         finalAudioTranscript,
+        finalRating,
+        finalRatingCount,
+        finalRatingSource,
+        finalRatingCheckedAt,
         finalLoudnessI,
         finalLoudnessTp,
         finalLoudnessLra,
@@ -1175,6 +1184,16 @@ export async function runScanSingleLibrary(
         ) {
           changedMetadataFields.push('match status');
         }
+        if (finalAudioTranscript !== targetBook.audioTranscript) {
+          changedMetadataFields.push('audio transcript');
+        }
+        if (
+          finalRating !== targetBook.rating ||
+          finalRatingCount !== targetBook.ratingCount ||
+          finalRatingSource !== targetBook.ratingSource
+        ) {
+          changedMetadataFields.push('rating');
+        }
         if (
           finalLoudnessI !== targetBook.loudnessI ||
           finalLoudnessTp !== targetBook.loudnessTp ||
@@ -1204,7 +1223,8 @@ export async function runScanSingleLibrary(
         metadataChanged ||
         anyTrackMoved ||
         wasRestored ||
-        chaptersChangedFromCue;
+        chaptersChangedFromCue ||
+        chaptersChangedFromSidecar;
 
       const updateReasons: string[] = [];
       let metadataReason: string | null = null;
@@ -1246,7 +1266,9 @@ export async function runScanSingleLibrary(
         if (coverRefreshed) {
           updateReasons.push('Cover refreshed');
         }
-        if (chaptersChangedFromCue) {
+        if (chaptersChangedFromSidecar) {
+          updateReasons.push('Chapters updated from metadata.json');
+        } else if (chaptersChangedFromCue) {
           updateReasons.push('Chapters updated from .cue');
         }
       }
@@ -1334,10 +1356,16 @@ export async function runScanSingleLibrary(
               matchedMethod: finalMatchedMethod,
               matchedAt: finalMatchedAt,
               audioTranscript: finalAudioTranscript,
+              rating: finalRating,
+              ratingCount: finalRatingCount,
+              ratingSource: finalRatingSource,
+              ratingCheckedAt: finalRatingCheckedAt,
               loudnessI: finalLoudnessI,
               loudnessTp: finalLoudnessTp,
               loudnessLra: finalLoudnessLra,
               loudnessAnalyzedAt: finalLoudnessAnalyzedAt,
+              metadataUpdatedAt: sidecar ? bookNowIso : null,
+              chaptersUpdatedAt: sidecar?.chapters !== undefined ? bookNowIso : null,
               missingAt: null,
               createdAt: bookNowIso,
               updatedAt: bookNowIso,
@@ -1379,10 +1407,16 @@ export async function runScanSingleLibrary(
               matchedMethod: finalMatchedMethod,
               matchedAt: finalMatchedAt,
               audioTranscript: finalAudioTranscript,
+              rating: finalRating,
+              ratingCount: finalRatingCount,
+              ratingSource: finalRatingSource,
+              ratingCheckedAt: finalRatingCheckedAt,
               loudnessI: finalLoudnessI,
               loudnessTp: finalLoudnessTp,
               loudnessLra: finalLoudnessLra,
               loudnessAnalyzedAt: finalLoudnessAnalyzedAt,
+              ...(sidecar && metadataChanged ? { metadataUpdatedAt: bookNowIso } : {}),
+              ...(chaptersChangedFromSidecar ? { chaptersUpdatedAt: bookNowIso } : {}),
               missingAt: null,
               updatedAt: anyChanged ? bookNowIso : targetBook!.updatedAt,
             })
@@ -1453,7 +1487,9 @@ export async function runScanSingleLibrary(
           );
         }
 
-        // Clean up empty standalone book records whose tracks were absorbed into this folder book
+        // Clean up empty standalone book records whose tracks were absorbed into this folder book.
+        // Migrate all user data (bookmarks, ratings, playback history, Hardcover links, collections,
+        // listening sessions) onto the surviving folder book before deleting the absorbed row.
         for (const absorbed of mergedStandaloneCandidates) {
           const remainingTrack = deps.db
             .select({ id: tracks.id })
@@ -1466,6 +1502,90 @@ export async function runScanSingleLibrary(
               .set({ bookId })
               .where(eq(bookmarks.bookId, absorbed.id))
               .run();
+
+            deps.db
+              .update(playbackPositionHistory)
+              .set({ bookId })
+              .where(eq(playbackPositionHistory.bookId, absorbed.id))
+              .run();
+
+            deps.db
+              .update(listeningSessions)
+              .set({ bookId })
+              .where(eq(listeningSessions.bookId, absorbed.id))
+              .run();
+
+            // Migrate user_book_ratings (keep newer row on per-user conflict)
+            const absorbedRatings = deps.db
+              .select()
+              .from(userBookRatings)
+              .where(eq(userBookRatings.bookId, absorbed.id))
+              .all();
+            for (const ar of absorbedRatings) {
+              const existingRating = deps.db
+                .select()
+                .from(userBookRatings)
+                .where(
+                  and(eq(userBookRatings.userId, ar.userId), eq(userBookRatings.bookId, bookId))
+                )
+                .get();
+              if (!existingRating) {
+                deps.db
+                  .insert(userBookRatings)
+                  .values({ ...ar, bookId })
+                  .onConflictDoNothing()
+                  .run();
+              } else if (ar.updatedAt > existingRating.updatedAt) {
+                deps.db
+                  .update(userBookRatings)
+                  .set({ rating: ar.rating, review: ar.review, updatedAt: ar.updatedAt })
+                  .where(
+                    and(eq(userBookRatings.userId, ar.userId), eq(userBookRatings.bookId, bookId))
+                  )
+                  .run();
+              }
+            }
+
+            // Migrate collection_books (avoid PK conflict on (collection_id, book_id))
+            const absorbedColls = deps.db
+              .select()
+              .from(collectionBooks)
+              .where(eq(collectionBooks.bookId, absorbed.id))
+              .all();
+            for (const ac of absorbedColls) {
+              deps.db
+                .insert(collectionBooks)
+                .values({ ...ac, bookId })
+                .onConflictDoNothing()
+                .run();
+            }
+
+            // Migrate user_hardcover_books (avoid unique conflict on (user_id, book_id))
+            const absorbedHc = deps.db
+              .select()
+              .from(userHardcoverBooks)
+              .where(eq(userHardcoverBooks.bookId, absorbed.id))
+              .all();
+            for (const ahc of absorbedHc) {
+              const existingHc = deps.db
+                .select({ id: userHardcoverBooks.id })
+                .from(userHardcoverBooks)
+                .where(
+                  and(
+                    eq(userHardcoverBooks.userId, ahc.userId),
+                    eq(userHardcoverBooks.bookId, bookId)
+                  )
+                )
+                .get();
+              if (!existingHc) {
+                deps.db
+                  .update(userHardcoverBooks)
+                  .set({ bookId })
+                  .where(eq(userHardcoverBooks.id, ahc.id))
+                  .run();
+              }
+            }
+
             deps.db.delete(books).where(eq(books.id, absorbed.id)).run();
             absorbedBookIds.add(absorbed.id);
           }

@@ -3,6 +3,7 @@ import {
   closeSync,
   createWriteStream,
   existsSync,
+  fsyncSync,
   linkSync,
   mkdirSync,
   openSync,
@@ -250,15 +251,23 @@ export async function saveInboxUploadStream(
   const ws = createWriteStream(tmpPath);
   let sizeBytes = 0;
 
+  let streamErr: unknown = null;
   const streamError = new Promise<never>((_, reject) => {
-    ws.once('error', reject);
+    ws.once('error', (err) => {
+      streamErr = err;
+      reject(err);
+    });
   });
+  // Prevent unhandledRejection if ws emits an error before Promise.race awaits streamError
+  streamError.catch(() => {});
 
   try {
     const reader = body.getReader();
     while (true) {
+      if (streamErr) throw streamErr;
       const { done, value } = await reader.read();
       if (done) break;
+      if (streamErr) throw streamErr;
       if (value && value.byteLength > 0) {
         sizeBytes += value.byteLength;
         if (!ws.write(value)) {
@@ -274,6 +283,18 @@ export async function saveInboxUploadStream(
 
     if (sizeBytes === 0) {
       throw new InboxValidationError('Uploaded file is empty (0 bytes)', 400);
+    }
+
+    // Flush uploaded temp file to storage before linking/renaming into place
+    try {
+      const fd = openSync(tmpPath, 'r');
+      try {
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    } catch {
+      // Best-effort fsync (some virtual/network filesystems reject fsync on read-only fd)
     }
 
     if (existsSync(targetAbsPath) || hasCaseInsensitiveSibling(parentDir, filename)) {

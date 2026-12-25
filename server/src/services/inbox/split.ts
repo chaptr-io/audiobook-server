@@ -1,0 +1,407 @@
+import { existsSync, statSync } from 'node:fs';
+import { basename, dirname, extname, resolve } from 'node:path';
+import { getAutoMatchSettings, getGoogleBooksApiKey, getInboxConfig } from '../../lib/app-settings';
+import { type AudibleRegion, createAudibleRateLimitGate } from '../../lib/audible';
+import type { QuickMatchBookInput } from '../../lib/audible-match';
+import { createConcurrencyLimiter } from '../../lib/concurrency';
+import { generateId } from '../../lib/crypto';
+import { createAbortError, isAbortError, probeAudioFile } from '../../lib/ffprobe';
+import type { MatchMethod } from '../../lib/match-status';
+import { filterTranslatorAuthors, normalizeAuthorNames } from '../../lib/metadata-utils';
+import {
+  isRealPathInsideAnyRoot,
+  isStrictlyInsideRoot,
+  normalizeRelPosix,
+} from '../../lib/path-safety';
+import {
+  readSidecarMetadataAsync,
+  resolveSidecarCoverPath,
+  resolveSidecarMetadataPath,
+  SIDECAR_COVER_EXTENSIONS,
+} from '../../lib/sidecar';
+import type { BookGroup } from '../scanner';
+import { previewInboxItems } from './preview';
+import { buildLibraryLookupContext, suggestTargetLibrary } from './routing';
+import {
+  buildInitialGroupMetadata,
+  loadPersistedInboxScanCache,
+  resolveAutoMatchCoverUrl,
+  runAutoQuickMatchForStagedBook,
+  savePersistedInboxScanCache,
+  validateInboxPath,
+} from './scan';
+import {
+  AUDIO_EXTENSIONS,
+  type InboxDeps,
+  type InboxPreviewInput,
+  type InboxStagedItem,
+  InboxValidationError,
+} from './types';
+
+function hasStandaloneTrackCover(
+  inboxPath: string,
+  trackRelPath: string,
+  hasEmbeddedCover: boolean
+): boolean {
+  if (hasEmbeddedCover) return true;
+  for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
+    const sidecarCover = resolveSidecarCoverPath(inboxPath, trackRelPath, imgExt);
+    if (sidecarCover && existsSync(sidecarCover)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Splits a multi-file staged Inbox folder item into individual `sourceKind: 'file'`
+ * staged items without mutating any files on disk. Each track is probed as its own
+ * standalone audiobook, optionally Quick Matched, routed, and previewed.
+ */
+export async function splitInboxFolderItem(
+  deps: InboxDeps,
+  options: {
+    sourceRelativePath: string;
+    trackRelativePaths: string[];
+    region?: AudibleRegion;
+    autoQuickMatch?: boolean;
+    hardcoverToken?: string;
+    protectedDirs?: string[];
+    signal?: AbortSignal;
+  }
+): Promise<InboxStagedItem[]> {
+  const { config, db } = deps;
+  const fetchFn = deps.fetchFn ?? fetch;
+  const inboxConfig = getInboxConfig(db, config);
+  const validation = validateInboxPath(db, inboxConfig.inboxPath, options.protectedDirs);
+  if (!validation.valid || !validation.normalizedPath) {
+    throw new InboxValidationError(validation.error ?? 'Inbox path is not configured', 400);
+  }
+
+  const inboxPath = validation.normalizedPath;
+  const inboxRoot = resolve(inboxPath);
+  const cleanFolderRel = normalizeRelPosix(options.sourceRelativePath);
+  if (!cleanFolderRel || cleanFolderRel.split('/')[0]?.toLowerCase() === '.recycle-bin') {
+    throw new InboxValidationError('Invalid inbox folder path', 400);
+  }
+  const folderAbs = resolve(inboxRoot, cleanFolderRel);
+  if (
+    !isStrictlyInsideRoot(inboxRoot, folderAbs) ||
+    !isRealPathInsideAnyRoot([inboxRoot], folderAbs)
+  ) {
+    throw new InboxValidationError('Source folder resolves outside inbox root', 400);
+  }
+
+  const uniqueTrackRels = Array.from(
+    new Set(options.trackRelativePaths.map((p) => normalizeRelPosix(p)).filter(Boolean))
+  );
+  if (uniqueTrackRels.length < 2) {
+    throw new InboxValidationError('At least 2 tracks are required to split a folder', 400);
+  }
+
+  const validatedTracks: Array<{
+    folderId: string;
+    folderFullPath: string;
+    relPath: string;
+    absPath: string;
+    filename: string;
+    ext: string;
+    dirRelPath: string;
+    sizeBytes: number;
+    mtimeMs: number;
+  }> = [];
+
+  for (const trackRel of uniqueTrackRels) {
+    if (trackRel !== cleanFolderRel && !trackRel.startsWith(`${cleanFolderRel}/`)) {
+      throw new InboxValidationError(
+        `Track "${trackRel}" is outside folder "${cleanFolderRel}"`,
+        400
+      );
+    }
+    const trackAbs = resolve(inboxRoot, trackRel);
+    if (
+      !isStrictlyInsideRoot(inboxRoot, trackAbs) ||
+      !isRealPathInsideAnyRoot([inboxRoot], trackAbs) ||
+      !existsSync(trackAbs)
+    ) {
+      throw new InboxValidationError(`Source audio file not found: ${trackRel}`, 404);
+    }
+    const st = statSync(trackAbs);
+    if (!st.isFile()) {
+      throw new InboxValidationError(`Source path is not a file: ${trackRel}`, 400);
+    }
+    const filename = basename(trackAbs);
+    const ext = extname(filename).toLowerCase();
+    if (!AUDIO_EXTENSIONS.has(ext)) {
+      throw new InboxValidationError(`Unsupported audio file extension: ${filename}`, 400);
+    }
+    const dirRel = normalizeRelPosix(dirname(trackRel));
+    validatedTracks.push({
+      folderId: 'inbox',
+      folderFullPath: inboxPath,
+      relPath: trackRel,
+      absPath: trackAbs,
+      filename,
+      ext,
+      dirRelPath: dirRel === '.' ? '' : dirRel,
+      sizeBytes: st.size,
+      mtimeMs: st.mtimeMs,
+    });
+  }
+
+  const region = options.region ?? inboxConfig.audibleRegion;
+  const autoQuickMatch = options.autoQuickMatch ?? inboxConfig.autoQuickMatch;
+  const excludeTranslators = inboxConfig.excludeTranslators;
+  const googleBooksApiKey = getGoogleBooksApiKey(db, config).apiKey ?? undefined;
+  const autoMatchSettings = {
+    ...getAutoMatchSettings(db),
+    dramatizedInSeries: false,
+  };
+  const lookupCtx = buildLibraryLookupContext(db);
+  const probeLimiter = createConcurrencyLimiter(config.SCAN_CONCURRENCY);
+  const audibleLimiter = createConcurrencyLimiter(4);
+  const audibleRateLimitGate = createAudibleRateLimitGate();
+
+  const splitInputs: InboxPreviewInput[] = await Promise.all(
+    validatedTracks.map(async (file) => {
+      if (options.signal?.aborted) {
+        throw createAbortError('Inbox split cancelled');
+      }
+
+      const probe = await probeLimiter.run(
+        () => probeAudioFile(file.absPath, options.signal).catch(() => null),
+        options.signal
+      );
+
+      const singleGroup: BookGroup = {
+        folderId: 'inbox',
+        folderFullPath: inboxPath,
+        bookRelPath: file.relPath,
+        isSingleFile: true,
+        files: [file],
+        coverSearchDirs: [],
+        imagesByDir: new Map(),
+      };
+
+      const sidecarPath = resolveSidecarMetadataPath(inboxPath, file.relPath);
+      const sidecar = sidecarPath ? await readSidecarMetadataAsync(sidecarPath) : null;
+      const localMeta = buildInitialGroupMetadata(singleGroup, probe ? [probe] : [], sidecar);
+
+      const totalDurationSec = probe?.durationSec ?? 0;
+      const hasLocalCover = hasStandaloneTrackCover(
+        inboxPath,
+        file.relPath,
+        Boolean(probe?.hasEmbeddedCover)
+      );
+
+      let title = localMeta.title;
+      let subtitle = localMeta.subtitle;
+      let authors = excludeTranslators
+        ? filterTranslatorAuthors(localMeta.authors)
+        : localMeta.authors;
+      let narrators = localMeta.narrators;
+      let series = localMeta.series;
+      let seriesIndex = localMeta.seriesIndex;
+      let publishedYear = localMeta.publishedYear;
+      let publishedDate = localMeta.publishedDate;
+      let publisher = localMeta.publisher;
+      let description = localMeta.description;
+      let genres = localMeta.genres;
+      let tags = localMeta.tags;
+      let language = localMeta.language;
+      let asin = localMeta.asin;
+      let isbn = localMeta.isbn;
+      let explicit = localMeta.explicit;
+      let abridged = localMeta.abridged;
+      let coverUrl: string | null = null;
+      let matchStatus: InboxStagedItem['matchStatus'] = 'unmatched';
+      let matchConfidence: number | null = null;
+      let matchBreakdown: string | null = null;
+      let matchedSource: string | null = localMeta.matchedSource;
+      let matchedMethod: MatchMethod | null = localMeta.matchedMethod;
+      let matchedAt: string | null = localMeta.matchedAt;
+      const audioTranscript: string | null = localMeta.audioTranscript;
+
+      if (autoQuickMatch) {
+        const quickInput: QuickMatchBookInput = {
+          title: localMeta.title,
+          subtitle: localMeta.subtitle,
+          author: localMeta.authors.join(', ') || null,
+          authors: localMeta.authors,
+          narrator: localMeta.narrators.join(', ') || null,
+          narrators: localMeta.narrators,
+          language: localMeta.language,
+          series: localMeta.series,
+          seriesIndex: localMeta.seriesIndex,
+          seriesList: localMeta.series
+            ? [{ name: localMeta.series, sequence: localMeta.seriesIndex }]
+            : [],
+          publishedYear: localMeta.publishedYear,
+          durationSec: totalDurationSec > 0 ? totalDurationSec : null,
+          asin: localMeta.asin,
+          relativePath: file.relPath,
+          primaryTrackFilename: file.filename,
+          trackFilenames: [file.filename],
+        };
+
+        try {
+          const quickRes = await audibleLimiter.run(
+            () =>
+              runAutoQuickMatchForStagedBook({
+                input: quickInput,
+                region,
+                fetchFn,
+                signal: options.signal,
+                isbn: localMeta.isbn,
+                googleBooksApiKey,
+                hardcoverToken: options.hardcoverToken,
+                autoMatchSettings,
+                audibleRateLimitGate,
+              }),
+            options.signal
+          );
+
+          if (quickRes.match) {
+            const m = quickRes.match;
+            matchConfidence = quickRes.confidence;
+            matchBreakdown = quickRes.breakdown;
+            title = m.title || title;
+            subtitle = m.subtitle ?? subtitle;
+            if (m.authors.length > 0) {
+              const normalizedMatchAuthors = normalizeAuthorNames(m.authors);
+              authors = excludeTranslators
+                ? filterTranslatorAuthors(normalizedMatchAuthors)
+                : normalizedMatchAuthors;
+            }
+            if (m.narrators.length > 0) narrators = m.narrators;
+            if (m.seriesList.length > 0) {
+              series = m.seriesList[0]!.name;
+              seriesIndex = m.seriesList[0]!.sequence;
+            }
+            publishedYear = m.publishedYear ?? publishedYear;
+            publishedDate = m.publishedDate ?? publishedDate;
+            publisher = m.publisher ?? publisher;
+            description = m.description ?? description;
+            if (m.genres.length > 0) genres = m.genres;
+            if (m.tags.length > 0) tags = m.tags;
+            language = m.language ?? language;
+            asin = m.asin || asin;
+            isbn = m.isbn ?? isbn;
+            explicit = m.explicit;
+            abridged = m.abridged;
+            coverUrl = resolveAutoMatchCoverUrl(m, hasLocalCover);
+            matchedSource =
+              m.source === 'audible' || m.source === 'audnexus' ? `audible:${m.region}` : m.source;
+            matchedMethod = 'quick';
+            matchedAt = new Date().toISOString();
+            matchStatus =
+              (quickRes.confidence ?? 0) >= autoMatchSettings.confidentMatchThreshold
+                ? 'matched'
+                : 'low_confidence';
+          }
+        } catch (err) {
+          if (isAbortError(err) || options.signal?.aborted) throw err;
+          // Non-fatal: keep local metadata if Quick Match fails
+        }
+      }
+
+      const suggestion = suggestTargetLibrary(
+        lookupCtx,
+        inboxConfig.defaultLibraryId,
+        inboxConfig.routingRules,
+        {
+          sourcePathForSubfolder: file.relPath,
+          title,
+          subtitle,
+          series,
+          authors,
+          narrators,
+          publisher,
+          genres,
+          tags,
+        }
+      );
+
+      return {
+        id: generateId(),
+        sourceRelativePath: file.relPath,
+        sourceKind: 'file',
+        selected: false,
+        title,
+        subtitle,
+        authors,
+        narrators,
+        series,
+        seriesIndex,
+        publishedYear,
+        publishedDate,
+        publisher,
+        description,
+        genres,
+        tags,
+        language,
+        asin,
+        isbn,
+        explicit,
+        abridged,
+        durationSec: totalDurationSec,
+        sizeBytes: file.sizeBytes,
+        hasLocalCover,
+        coverUrl,
+        matchStatus,
+        matchConfidence,
+        matchBreakdown,
+        matchedSource,
+        matchedMethod,
+        matchedAt,
+        audioTranscript,
+        suggestedLibraryId: suggestion.libraryId,
+        suggestedFolderId: suggestion.folderId,
+        suggestionReason: suggestion.reason,
+        suggestionMatchType: suggestion.matchType,
+        targetLibraryId: suggestion.libraryId,
+        targetFolderId: suggestion.folderId,
+        manualTargetRelativePath: null,
+        folderAnomaly: null,
+        tracks: [
+          {
+            filename: file.filename,
+            sourceRelativePath: file.relPath,
+            title: probe?.title ?? basename(file.filename, file.ext),
+            discNumber: probe?.discNumber ?? null,
+            trackNumber: probe?.trackNumber ?? null,
+            durationSec: totalDurationSec,
+            sizeBytes: file.sizeBytes,
+          },
+        ],
+      };
+    })
+  );
+
+  const previewed = previewInboxItems(deps, splitInputs);
+
+  // Update persisted scan cache if the collapsed folder item was present so page reloads
+  // preserve the split items cleanly.
+  const cached = loadPersistedInboxScanCache(db);
+  if (cached && cached.inboxPath === inboxPath) {
+    const idx = cached.items.findIndex(
+      (it) => normalizeRelPosix(it.sourceRelativePath) === cleanFolderRel
+    );
+    if (idx !== -1) {
+      const nextItems = [
+        ...cached.items.slice(0, idx),
+        ...previewed,
+        ...cached.items.slice(idx + 1),
+      ];
+      const nextFingerprints = { ...cached.fingerprints };
+      delete nextFingerprints[cleanFolderRel];
+      savePersistedInboxScanCache(db, {
+        ...cached,
+        items: nextItems,
+        fingerprints: nextFingerprints,
+      });
+    }
+  }
+
+  return previewed;
+}

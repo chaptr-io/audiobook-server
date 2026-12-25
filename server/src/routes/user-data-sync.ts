@@ -34,8 +34,11 @@ import {
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
 
+const MAX_IMPORT_DECOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MiB cap against gzip bombs
+
 const ExportQuerySchema = z.object({
   categories: z.string().optional(),
+  since: z.string().datetime({ offset: true }).optional(),
   download: z
     .enum(['true', 'false', '1', '0'])
     .optional()
@@ -47,6 +50,7 @@ const ImportBodySchema = z.object({
   mode: UserDataSyncModeSchema.default('merge'),
   categories: z.array(UserDataSyncCategorySchema).min(1).optional(),
   dryRun: z.boolean().optional().default(false),
+  expectAssetTransfers: z.boolean().optional().default(false),
 });
 
 const RemoteSyncBodySchema = z.object({
@@ -381,6 +385,70 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
 
   router.use('*', requireAuth, requireAdmin);
 
+  // Transparently decompress additive `Content-Encoding: gzip` bodies on POST /import
+  // with a strict decompressed size limit to guard against gzip bombs.
+  router.use('/import', async (c, next) => {
+    const contentEncoding = (c.req.header('content-encoding') ?? '').toLowerCase();
+    if (c.req.method === 'POST' && contentEncoding.includes('gzip')) {
+      let compressed: Uint8Array;
+      try {
+        // Read directly from c.req.raw so Hono's c.req.bodyCache isn't populated with compressed bytes
+        compressed = new Uint8Array(await c.req.raw.arrayBuffer());
+      } catch {
+        return c.json({ error: 'Failed to read compressed import payload' }, 400);
+      }
+      let decompressed: Uint8Array;
+      try {
+        // Use streaming DecompressionStream with hard byte cap so gzip bombs abort early
+        const stream = new Response(Buffer.from(compressed)).body!.pipeThrough(
+          new DecompressionStream('gzip')
+        );
+        const reader = stream.getReader();
+        const chunks: Uint8Array[] = [];
+        let totalBytes = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            totalBytes += value.byteLength;
+            if (totalBytes > MAX_IMPORT_DECOMPRESSED_BYTES) {
+              await reader.cancel().catch(() => {});
+              return c.json(
+                { error: 'Decompressed import payload exceeds maximum allowed size (50 MiB)' },
+                413
+              );
+            }
+            chunks.push(value);
+          }
+        }
+        decompressed = new Uint8Array(totalBytes);
+        let offset = 0;
+        for (const chunk of chunks) {
+          decompressed.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+      } catch {
+        return c.json({ error: 'Invalid gzip-encoded import payload' }, 400);
+      }
+      const nextHeaders = new Headers(c.req.raw.headers);
+      nextHeaders.delete('content-encoding');
+      nextHeaders.set('content-length', String(decompressed.byteLength));
+      if (!nextHeaders.has('content-type')) {
+        nextHeaders.set('content-type', 'application/json');
+      }
+      const rebuilt = new Request(c.req.raw.url, {
+        method: c.req.raw.method,
+        headers: nextHeaders,
+        body: Buffer.from(decompressed),
+      });
+      c.req.raw = rebuilt;
+      delete (c.req.bodyCache as Record<string, unknown>).arrayBuffer;
+      delete (c.req.bodyCache as Record<string, unknown>).text;
+      delete (c.req.bodyCache as Record<string, unknown>).json;
+    }
+    return next();
+  });
+
   router.openapi(exportRoute, async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
@@ -388,7 +456,11 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     if (invalid.length > 0) {
       return c.json({ error: `Unknown export categories: ${invalid.join(', ')}` }, 400);
     }
-    const snapshot = await exportUserData(deps, auth.userId, { categories });
+    const snapshot = await exportUserData(deps, auth.userId, {
+      categories,
+      since: query.since,
+    });
+    c.header('X-Sync-Gzip-Import', '1');
 
     if (query.download) {
       const safeUser = auth.username.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 40) || 'user';
@@ -410,6 +482,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
       mode: body.mode,
       categories: body.categories,
       dryRun: body.dryRun,
+      expectAssetTransfers: body.expectAssetTransfers,
       auth,
       sessionId: auth.sessionId,
       actorUsername: auth.username,
@@ -743,14 +816,18 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     if (!asset) {
       return c.json({ error: 'Book cover not found' }, 404);
     }
+    const headers: Record<string, string> = {
+      'Content-Type': asset.mime,
+      'X-Asset-Hash': asset.hash,
+      'X-Asset-Mtime-Ms': String(asset.mtimeMs),
+      'Cache-Control': 'no-store',
+    };
+    if (asset.coverUpdatedAt) {
+      headers['X-Asset-Cover-Updated-At'] = asset.coverUpdatedAt;
+    }
     return new Response(new Uint8Array(asset.bytes), {
       status: 200,
-      headers: {
-        'Content-Type': asset.mime,
-        'X-Asset-Hash': asset.hash,
-        'X-Asset-Mtime-Ms': String(asset.mtimeMs),
-        'Cache-Control': 'no-store',
-      },
+      headers,
     });
   });
 
@@ -758,14 +835,22 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     const { bookId } = c.req.valid('param');
     const rawMtime = c.req.header('x-asset-mtime-ms') ?? c.req.query('mtimeMs');
     const mtimeMs = rawMtime ? Number(rawMtime) : null;
+    const rawCoverUpdatedAt = c.req.header('x-asset-cover-updated-at');
+    const coverUpdatedAt =
+      rawCoverUpdatedAt === undefined
+        ? undefined
+        : rawCoverUpdatedAt === '' || rawCoverUpdatedAt === 'null'
+          ? null
+          : rawCoverUpdatedAt;
     const mime = c.req.header('content-type') ?? null;
     const buf = new Uint8Array(await c.req.arrayBuffer());
     if (buf.byteLength === 0 || buf.byteLength > SYNC_MAX_IMAGE_BYTES) {
       return c.json({ error: 'Invalid image payload size' }, 400);
     }
-    const written = writeSyncBookCoverBytes(deps, bookId, buf, {
+    const written = await writeSyncBookCoverBytes(deps, bookId, buf, {
       mtimeMs: Number.isFinite(mtimeMs) ? mtimeMs : null,
       mime,
+      coverUpdatedAt,
     });
     if (!written) {
       return c.json({ error: 'Book not found or invalid cover image' }, 404);

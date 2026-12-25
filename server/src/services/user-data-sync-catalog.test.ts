@@ -806,7 +806,13 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
         body: init?.body,
       });
       if (url.pathname === '/api/user-data/export' && res.ok) {
-        const json = (await res.json()) as Record<string, unknown>;
+        const rawBytes = new Uint8Array(await res.arrayBuffer());
+        const decodedBytes = (res.headers.get('content-encoding') ?? '')
+          .toLowerCase()
+          .includes('gzip')
+          ? Bun.gunzipSync(rawBytes)
+          : rawBytes;
+        const json = JSON.parse(new TextDecoder().decode(decodedBytes)) as Record<string, unknown>;
         delete json.supportedCategories;
         return new Response(JSON.stringify(json), {
           status: 200,

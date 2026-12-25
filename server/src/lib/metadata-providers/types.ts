@@ -23,6 +23,8 @@ export interface ProviderSearchOptions {
   signal?: AbortSignal;
   googleBooksApiKey?: string;
   hardcoverToken?: string;
+  /** When true, Hardcover searches only return books that have at least one audiobook edition. */
+  hardcoverAudioOnly?: boolean;
 }
 
 export function getMatchKey(match: Pick<AudibleBookMatch, 'asin' | 'externalId'>): string {

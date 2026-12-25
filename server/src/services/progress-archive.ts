@@ -1,18 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import {
   type ArchivedBookBookmark,
   type ArchivedBookProgress,
   archivedBookBookmarks,
+  archivedBookCollections,
   archivedBookProgress,
   archivedUserBookRatings,
+  archivedUserHardcoverBooks,
   bookmarks,
   books,
+  bookVersions,
+  collectionBooks,
+  collections,
   progress,
   tracks,
   userBookRatings,
+  userHardcoverBooks,
 } from '../db/schema';
+import { chunkArray } from '../lib/sql-chunks';
 
 const SQLITE_CHUNK_SIZE = 400;
 
@@ -29,6 +36,7 @@ export interface ArchiveBookIdentity {
 export interface RestoreTrackRef {
   id: string;
   trackIndex: number;
+  durationSec?: number;
 }
 
 export function normalizeIdentityText(value: string | null | undefined): string | null {
@@ -49,28 +57,72 @@ export function durationsMatch(a: number, b: number): boolean {
   return Math.abs(a - b) <= tolerance;
 }
 
-import { chunkArray } from '../lib/sql-chunks';
+function mapOverallToTracks(
+  orderedTracks: ReadonlyArray<{ id: string; trackIndex: number; durationSec: number }>,
+  overallSec: number
+): { trackId: string | null; positionSec: number } {
+  if (orderedTracks.length === 0) {
+    return { trackId: null, positionSec: Math.max(0, overallSec) };
+  }
+  const clamped = Math.max(0, overallSec);
+  let elapsed = 0;
+  for (let i = 0; i < orderedTracks.length; i++) {
+    const t = orderedTracks[i]!;
+    const dur = Math.max(0, t.durationSec);
+    if (i === orderedTracks.length - 1 || (dur > 0 && clamped < elapsed + dur)) {
+      const localPos = Math.max(0, clamped - elapsed);
+      return {
+        trackId: t.id,
+        positionSec: dur > 0 ? Math.min(dur, localPos) : localPos,
+      };
+    }
+    elapsed += dur;
+  }
+  const last = orderedTracks[orderedTracks.length - 1]!;
+  return { trackId: last.id, positionSec: Math.max(0, last.durationSec) };
+}
 
 /**
- * Snapshots all per-user progress and bookmarks for the given book IDs into
- * `archived_book_progress` and `archived_book_bookmarks`.
+ * Snapshots all per-user progress, bookmarks, ratings, collection memberships,
+ * and Hardcover mappings for the given book IDs into `archived_*` tables.
  * Call this inside the same SQLite transaction immediately before deleting
  * libraries, library folders, or books.
  */
 export function archiveBooksUserData(
   db: AppDatabase,
   bookIds: string[]
-): { archivedProgress: number; archivedBookmarks: number; archivedRatings: number } {
+): {
+  archivedProgress: number;
+  archivedBookmarks: number;
+  archivedRatings: number;
+  archivedCollections: number;
+  archivedHardcoverBooks: number;
+} {
   const uniqueBookIds = [...new Set(bookIds.filter((id) => id.length > 0))];
   if (uniqueBookIds.length === 0) {
-    return { archivedProgress: 0, archivedBookmarks: 0, archivedRatings: 0 };
+    return {
+      archivedProgress: 0,
+      archivedBookmarks: 0,
+      archivedRatings: 0,
+      archivedCollections: 0,
+      archivedHardcoverBooks: 0,
+    };
   }
 
   const bookById = new Map<string, ArchiveBookIdentity>();
   const progressRows: Array<typeof progress.$inferSelect> = [];
   const bookmarkRows: Array<typeof bookmarks.$inferSelect> = [];
   const ratingRows: Array<typeof userBookRatings.$inferSelect> = [];
+  const collectionRows: Array<{
+    userId: string;
+    collectionId: string;
+    bookId: string;
+    sortOrder: number;
+    addedAt: string;
+  }> = [];
+  const hardcoverRows: Array<typeof userHardcoverBooks.$inferSelect> = [];
   const trackIndexById = new Map<string, number>();
+  const trackStartOffsetById = new Map<string, number>();
 
   for (const chunk of chunkArray(uniqueBookIds, SQLITE_CHUNK_SIZE)) {
     const bookRows = db
@@ -99,39 +151,90 @@ export function archiveBooksUserData(
       });
     }
 
-    const pRows = db.select().from(progress).where(inArray(progress.bookId, chunk)).all();
-    progressRows.push(...pRows);
-
-    const bRows = db.select().from(bookmarks).where(inArray(bookmarks.bookId, chunk)).all();
-    bookmarkRows.push(...bRows);
-
-    const rRows = db
-      .select()
-      .from(userBookRatings)
-      .where(inArray(userBookRatings.bookId, chunk))
-      .all();
-    ratingRows.push(...rRows);
+    progressRows.push(...db.select().from(progress).where(inArray(progress.bookId, chunk)).all());
+    bookmarkRows.push(...db.select().from(bookmarks).where(inArray(bookmarks.bookId, chunk)).all());
+    ratingRows.push(
+      ...db.select().from(userBookRatings).where(inArray(userBookRatings.bookId, chunk)).all()
+    );
+    collectionRows.push(
+      ...db
+        .select({
+          userId: collections.userId,
+          collectionId: collectionBooks.collectionId,
+          bookId: collectionBooks.bookId,
+          sortOrder: collectionBooks.sortOrder,
+          addedAt: collectionBooks.addedAt,
+        })
+        .from(collectionBooks)
+        .innerJoin(collections, eq(collectionBooks.collectionId, collections.id))
+        .where(inArray(collectionBooks.bookId, chunk))
+        .all()
+    );
+    hardcoverRows.push(
+      ...db.select().from(userHardcoverBooks).where(inArray(userHardcoverBooks.bookId, chunk)).all()
+    );
   }
 
-  if (progressRows.length === 0 && bookmarkRows.length === 0 && ratingRows.length === 0) {
-    return { archivedProgress: 0, archivedBookmarks: 0, archivedRatings: 0 };
+  if (
+    progressRows.length === 0 &&
+    bookmarkRows.length === 0 &&
+    ratingRows.length === 0 &&
+    collectionRows.length === 0 &&
+    hardcoverRows.length === 0
+  ) {
+    return {
+      archivedProgress: 0,
+      archivedBookmarks: 0,
+      archivedRatings: 0,
+      archivedCollections: 0,
+      archivedHardcoverBooks: 0,
+    };
   }
 
-  const neededTrackIds = [
-    ...new Set([
-      ...progressRows.map((p) => p.trackId).filter((id): id is string => Boolean(id)),
-      ...bookmarkRows.map((b) => b.trackId).filter((id): id is string => Boolean(id)),
-    ]),
+  // Load tracks for books with progress or bookmarks so we can record both trackIndex
+  // AND cumulative overallPositionSec (for MP3 <-> M4B cross-format restore).
+  const booksNeedingTrackOffsets = [
+    ...new Set([...progressRows.map((p) => p.bookId), ...bookmarkRows.map((b) => b.bookId)]),
   ];
-
-  for (const chunk of chunkArray(neededTrackIds, SQLITE_CHUNK_SIZE)) {
-    const tRows = db
-      .select({ id: tracks.id, trackIndex: tracks.trackIndex })
-      .from(tracks)
-      .where(inArray(tracks.id, chunk))
-      .all();
-    for (const t of tRows) {
+  if (booksNeedingTrackOffsets.length > 0) {
+    const allBookTracks: Array<{
+      id: string;
+      bookId: string;
+      versionId: string | null;
+      trackIndex: number;
+      durationSec: number;
+    }> = [];
+    for (const chunk of chunkArray(booksNeedingTrackOffsets, SQLITE_CHUNK_SIZE)) {
+      allBookTracks.push(
+        ...db
+          .select({
+            id: tracks.id,
+            bookId: tracks.bookId,
+            versionId: tracks.versionId,
+            trackIndex: tracks.trackIndex,
+            durationSec: tracks.durationSec,
+          })
+          .from(tracks)
+          .where(inArray(tracks.bookId, chunk))
+          .orderBy(asc(tracks.trackIndex))
+          .all()
+      );
+    }
+    const grouped = new Map<string, typeof allBookTracks>();
+    for (const t of allBookTracks) {
       trackIndexById.set(t.id, t.trackIndex);
+      const groupKey = `${t.bookId}::${t.versionId ?? 'default'}`;
+      const list = grouped.get(groupKey);
+      if (list) list.push(t);
+      else grouped.set(groupKey, [t]);
+    }
+    for (const list of grouped.values()) {
+      list.sort((a, b) => a.trackIndex - b.trackIndex);
+      let offset = 0;
+      for (const t of list) {
+        trackStartOffsetById.set(t.id, offset);
+        offset += Math.max(0, t.durationSec);
+      }
     }
   }
 
@@ -139,6 +242,8 @@ export function archiveBooksUserData(
   let archivedProgress = 0;
   let archivedBookmarks = 0;
   let archivedRatings = 0;
+  let archivedCollections = 0;
+  let archivedHardcoverBooks = 0;
 
   for (const p of progressRows) {
     const book = bookById.get(p.bookId);
@@ -147,6 +252,9 @@ export function archiveBooksUserData(
     const normalizedAuthor = normalizeIdentityText(book.author);
     const asin = normalizeIdentifier(book.asin);
     const isbn = normalizeIdentifier(book.isbn);
+    const overallPositionSec = p.trackId
+      ? (trackStartOffsetById.get(p.trackId) ?? 0) + Math.max(0, p.positionSec)
+      : Math.max(0, p.positionSec);
 
     db.insert(archivedBookProgress)
       .values({
@@ -160,6 +268,7 @@ export function archiveBooksUserData(
         durationSec: book.durationSec,
         trackIndex: p.trackId ? (trackIndexById.get(p.trackId) ?? null) : null,
         positionSec: p.positionSec,
+        overallPositionSec,
         isFinished: p.isFinished,
         finishedAt: p.finishedAt,
         creditDuration: p.creditDuration,
@@ -235,7 +344,80 @@ export function archiveBooksUserData(
     archivedRatings++;
   }
 
-  return { archivedProgress, archivedBookmarks, archivedRatings };
+  for (const c of collectionRows) {
+    const book = bookById.get(c.bookId);
+    if (!book) continue;
+    const normalizedTitle = normalizeIdentityText(book.title) ?? book.relativePath.toLowerCase();
+    const normalizedAuthor = normalizeIdentityText(book.author);
+    const asin = normalizeIdentifier(book.asin);
+    const isbn = normalizeIdentifier(book.isbn);
+
+    db.insert(archivedBookCollections)
+      .values({
+        id: randomUUID(),
+        userId: c.userId,
+        collectionId: c.collectionId,
+        sortOrder: c.sortOrder,
+        addedAt: c.addedAt,
+        asin,
+        isbn,
+        normalizedTitle,
+        normalizedAuthor,
+        relativePath: book.relativePath,
+        durationSec: book.durationSec,
+        archivedAt: nowIso,
+      })
+      .run();
+    archivedCollections++;
+  }
+
+  for (const hc of hardcoverRows) {
+    const book = bookById.get(hc.bookId);
+    if (!book) continue;
+    const normalizedTitle = normalizeIdentityText(book.title) ?? book.relativePath.toLowerCase();
+    const normalizedAuthor = normalizeIdentityText(book.author);
+    const asin = normalizeIdentifier(book.asin);
+    const isbn = normalizeIdentifier(book.isbn);
+
+    db.insert(archivedUserHardcoverBooks)
+      .values({
+        id: randomUUID(),
+        userId: hc.userId,
+        asin,
+        isbn,
+        normalizedTitle,
+        normalizedAuthor,
+        relativePath: book.relativePath,
+        durationSec: book.durationSec,
+        hardcoverBookId: hc.hardcoverBookId,
+        hardcoverEditionId: hc.hardcoverEditionId,
+        hardcoverSlug: hc.hardcoverSlug,
+        hardcoverTitle: hc.hardcoverTitle,
+        hardcoverUserBookId: hc.hardcoverUserBookId,
+        hardcoverReadId: hc.hardcoverReadId,
+        matchMethod: hc.matchMethod,
+        editionAudioSeconds: hc.editionAudioSeconds,
+        editionPages: hc.editionPages,
+        lastSyncedPositionSec: hc.lastSyncedPositionSec,
+        lastSyncedFinished: hc.lastSyncedFinished,
+        lastSyncedRating: hc.lastSyncedRating,
+        lastSyncedReview: hc.lastSyncedReview,
+        lastSyncedAt: hc.lastSyncedAt,
+        createdAt: hc.createdAt,
+        updatedAt: hc.updatedAt,
+        archivedAt: nowIso,
+      })
+      .run();
+    archivedHardcoverBooks++;
+  }
+
+  return {
+    archivedProgress,
+    archivedBookmarks,
+    archivedRatings,
+    archivedCollections,
+    archivedHardcoverBooks,
+  };
 }
 
 function getMatchTier(
@@ -282,7 +464,9 @@ function buildMatchCondition(
   table:
     | typeof archivedBookProgress
     | typeof archivedBookBookmarks
-    | typeof archivedUserBookRatings,
+    | typeof archivedUserBookRatings
+    | typeof archivedBookCollections
+    | typeof archivedUserHardcoverBooks,
   target: {
     asin: string | null;
     isbn: string | null;
@@ -315,14 +499,21 @@ function buildMatchCondition(
 }
 
 /**
- * Restores any archived per-user progress and bookmarks that match a newly scanned book.
+ * Restores any archived per-user progress, bookmarks, ratings, collection memberships,
+ * and Hardcover mappings that match a newly scanned book.
  * Call this inside the scanner's per-book transaction after inserting the book and its tracks.
  */
 export function restoreArchivedUserDataForBook(
   db: AppDatabase,
   book: ArchiveBookIdentity,
   bookTracks: RestoreTrackRef[]
-): { restoredProgress: number; restoredBookmarks: number; restoredRatings: number } {
+): {
+  restoredProgress: number;
+  restoredBookmarks: number;
+  restoredRatings: number;
+  restoredCollections: number;
+  restoredHardcoverBooks: number;
+} {
   const target = {
     asin: normalizeIdentifier(book.asin),
     isbn: normalizeIdentifier(book.isbn),
@@ -337,11 +528,60 @@ export function restoreArchivedUserDataForBook(
     trackIdByIndex.set(t.trackIndex, t.id);
   }
 
+  // Lazy-load track durations from DB if callers only passed `{ id, trackIndex }`
+  let orderedTracksWithDur: Array<{ id: string; trackIndex: number; durationSec: number }> | null =
+    null;
+  const getOrderedTracksWithDur = () => {
+    if (orderedTracksWithDur) return orderedTracksWithDur;
+    const allHaveDur = bookTracks.every((t) => typeof t.durationSec === 'number');
+    if (allHaveDur && bookTracks.length > 0) {
+      orderedTracksWithDur = [...bookTracks]
+        .sort((a, b) => a.trackIndex - b.trackIndex)
+        .map((t) => ({ id: t.id, trackIndex: t.trackIndex, durationSec: t.durationSec! }));
+      return orderedTracksWithDur;
+    }
+    const primaryVer = db
+      .select({ id: bookVersions.id })
+      .from(bookVersions)
+      .where(
+        and(
+          eq(bookVersions.bookId, book.id),
+          eq(bookVersions.isPrimary, true),
+          isNull(bookVersions.trashedAt)
+        )
+      )
+      .get();
+    const dbTracks = db
+      .select({ id: tracks.id, trackIndex: tracks.trackIndex, durationSec: tracks.durationSec })
+      .from(tracks)
+      .where(
+        primaryVer
+          ? and(
+              eq(tracks.bookId, book.id),
+              eq(tracks.versionId, primaryVer.id),
+              isNull(tracks.missingAt)
+            )
+          : and(eq(tracks.bookId, book.id), isNull(tracks.missingAt))
+      )
+      .orderBy(asc(tracks.trackIndex))
+      .all();
+    if (dbTracks.length > 0) {
+      orderedTracksWithDur = dbTracks;
+    } else {
+      orderedTracksWithDur = [...bookTracks]
+        .sort((a, b) => a.trackIndex - b.trackIndex)
+        .map((t) => ({ id: t.id, trackIndex: t.trackIndex, durationSec: t.durationSec ?? 0 }));
+    }
+    return orderedTracksWithDur;
+  };
+
   let restoredProgress = 0;
   let restoredBookmarks = 0;
   let restoredRatings = 0;
+  let restoredCollections = 0;
+  let restoredHardcoverBooks = 0;
 
-  // 1. Restore progress
+  // 1. Restore progress (with overallPositionSec timeline remapping for MP3 <-> M4B replacements)
   const progressCondition = buildMatchCondition(archivedBookProgress, target);
   if (progressCondition) {
     const candidates = db.select().from(archivedBookProgress).where(progressCondition).all();
@@ -370,15 +610,42 @@ export function restoreArchivedUserDataForBook(
 
     const consumedProgressIds: string[] = [];
     for (const { best, allIds } of matchedByUser.values()) {
-      const trackId =
-        best.trackIndex !== null ? (trackIdByIndex.get(best.trackIndex) ?? null) : null;
+      let trackId = best.trackIndex !== null ? (trackIdByIndex.get(best.trackIndex) ?? null) : null;
+      let positionSec = best.positionSec;
+
+      if (best.overallPositionSec !== null && best.overallPositionSec !== undefined) {
+        const ordered = getOrderedTracksWithDur();
+        if (ordered.length > 0) {
+          let directOffsetMatches = false;
+          if (trackId !== null) {
+            let offset = 0;
+            for (const t of ordered) {
+              if (t.id === trackId) {
+                const directOverall = offset + Math.max(0, best.positionSec);
+                const fitsTrack = t.durationSec <= 0 || best.positionSec <= t.durationSec + 2;
+                if (fitsTrack && Math.abs(directOverall - best.overallPositionSec) <= 2) {
+                  directOffsetMatches = true;
+                }
+                break;
+              }
+              offset += Math.max(0, t.durationSec);
+            }
+          }
+          if (!directOffsetMatches) {
+            const mapped = mapOverallToTracks(ordered, best.overallPositionSec);
+            trackId = mapped.trackId;
+            positionSec = mapped.positionSec;
+          }
+        }
+      }
+
       const inserted = db
         .insert(progress)
         .values({
           userId: best.userId,
           bookId: book.id,
           trackId,
-          positionSec: best.positionSec,
+          positionSec,
           isFinished: best.isFinished,
           finishedAt: best.finishedAt,
           creditDuration: best.creditDuration,
@@ -426,8 +693,17 @@ export function restoreArchivedUserDataForBook(
         if (seenKeys.has(dedupKey)) continue;
         seenKeys.add(dedupKey);
 
-        const trackId =
-          row.trackIndex !== null ? (trackIdByIndex.get(row.trackIndex) ?? null) : null;
+        let trackId = row.trackIndex !== null ? (trackIdByIndex.get(row.trackIndex) ?? null) : null;
+        let positionSec = row.positionSec;
+        if (trackId === null && row.timeSec >= 0) {
+          const ordered = getOrderedTracksWithDur();
+          if (ordered.length > 0) {
+            const mapped = mapOverallToTracks(ordered, row.timeSec);
+            trackId = mapped.trackId;
+            positionSec = mapped.positionSec;
+          }
+        }
+
         const inserted = db
           .insert(bookmarks)
           .values({
@@ -435,7 +711,7 @@ export function restoreArchivedUserDataForBook(
             userId: row.userId,
             bookId: book.id,
             trackId,
-            positionSec: row.positionSec,
+            positionSec,
             timeSec: row.timeSec,
             title: row.title,
             createdAt: row.createdAt,
@@ -512,5 +788,148 @@ export function restoreArchivedUserDataForBook(
     }
   }
 
-  return { restoredProgress, restoredBookmarks, restoredRatings };
+  // 4. Restore collection memberships (if the collection still exists)
+  const colCondition = buildMatchCondition(archivedBookCollections, target);
+  if (colCondition) {
+    const candidates = db.select().from(archivedBookCollections).where(colCondition).all();
+    const matchedByCollection = new Map<
+      string,
+      {
+        best: typeof archivedBookCollections.$inferSelect;
+        bestTier: number;
+        allIds: string[];
+      }
+    >();
+
+    for (const row of candidates) {
+      const tier = getMatchTier(row, target);
+      if (tier === null) continue;
+      const existing = matchedByCollection.get(row.collectionId);
+      if (!existing) {
+        matchedByCollection.set(row.collectionId, { best: row, bestTier: tier, allIds: [row.id] });
+      } else {
+        existing.allIds.push(row.id);
+        if (
+          tier < existing.bestTier ||
+          (tier === existing.bestTier && row.archivedAt > existing.best.archivedAt)
+        ) {
+          existing.best = row;
+          existing.bestTier = tier;
+        }
+      }
+    }
+
+    if (matchedByCollection.size > 0) {
+      const existingColIds = new Set(
+        db
+          .select({ id: collections.id })
+          .from(collections)
+          .where(inArray(collections.id, Array.from(matchedByCollection.keys())))
+          .all()
+          .map((c) => c.id)
+      );
+      const consumedColIds: string[] = [];
+      for (const { best, allIds } of matchedByCollection.values()) {
+        consumedColIds.push(...allIds);
+        if (!existingColIds.has(best.collectionId)) continue;
+        const inserted = db
+          .insert(collectionBooks)
+          .values({
+            collectionId: best.collectionId,
+            bookId: book.id,
+            sortOrder: best.sortOrder,
+            addedAt: best.addedAt,
+          })
+          .onConflictDoNothing()
+          .returning({ collectionId: collectionBooks.collectionId })
+          .get();
+        if (inserted) {
+          restoredCollections++;
+        }
+      }
+      for (const chunk of chunkArray(consumedColIds, SQLITE_CHUNK_SIZE)) {
+        db.delete(archivedBookCollections).where(inArray(archivedBookCollections.id, chunk)).run();
+      }
+    }
+  }
+
+  // 5. Restore Hardcover book mappings
+  const hcCondition = buildMatchCondition(archivedUserHardcoverBooks, target);
+  if (hcCondition) {
+    const candidates = db.select().from(archivedUserHardcoverBooks).where(hcCondition).all();
+    const matchedByUser = new Map<
+      string,
+      {
+        best: typeof archivedUserHardcoverBooks.$inferSelect;
+        bestTier: number;
+        allIds: string[];
+      }
+    >();
+
+    for (const row of candidates) {
+      const tier = getMatchTier(row, target);
+      if (tier === null) continue;
+      const existing = matchedByUser.get(row.userId);
+      if (!existing) {
+        matchedByUser.set(row.userId, { best: row, bestTier: tier, allIds: [row.id] });
+      } else {
+        existing.allIds.push(row.id);
+        if (
+          tier < existing.bestTier ||
+          (tier === existing.bestTier && row.updatedAt > existing.best.updatedAt)
+        ) {
+          existing.best = row;
+          existing.bestTier = tier;
+        }
+      }
+    }
+
+    const consumedHcIds: string[] = [];
+    for (const { best, allIds } of matchedByUser.values()) {
+      const inserted = db
+        .insert(userHardcoverBooks)
+        .values({
+          id: randomUUID(),
+          userId: best.userId,
+          bookId: book.id,
+          hardcoverBookId: best.hardcoverBookId,
+          hardcoverEditionId: best.hardcoverEditionId,
+          hardcoverSlug: best.hardcoverSlug,
+          hardcoverTitle: best.hardcoverTitle,
+          hardcoverUserBookId: best.hardcoverUserBookId,
+          hardcoverReadId: best.hardcoverReadId,
+          matchMethod: best.matchMethod,
+          editionAudioSeconds: best.editionAudioSeconds,
+          editionPages: best.editionPages,
+          lastSyncedPositionSec: best.lastSyncedPositionSec,
+          lastSyncedFinished: best.lastSyncedFinished,
+          lastSyncedRating: best.lastSyncedRating,
+          lastSyncedReview: best.lastSyncedReview,
+          lastSyncedAt: best.lastSyncedAt,
+          createdAt: best.createdAt,
+          updatedAt: best.updatedAt,
+        })
+        .onConflictDoNothing()
+        .returning({ userId: userHardcoverBooks.userId })
+        .get();
+      if (inserted) {
+        restoredHardcoverBooks++;
+      }
+      consumedHcIds.push(...allIds);
+    }
+
+    for (const chunk of chunkArray(consumedHcIds, SQLITE_CHUNK_SIZE)) {
+      db.delete(archivedUserHardcoverBooks)
+        .where(inArray(archivedUserHardcoverBooks.id, chunk))
+        .run();
+    }
+  }
+
+  return {
+    restoredProgress,
+    restoredBookmarks,
+    restoredRatings,
+    restoredCollections,
+    restoredHardcoverBooks,
+  };
 }

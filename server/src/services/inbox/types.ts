@@ -3,6 +3,9 @@ import type { AppDatabase } from '../../db';
 import type { Library, LibraryFolder } from '../../db/schema';
 import type { FetchLike } from '../../lib/audible';
 import type { MatchMethod } from '../../lib/match-status';
+import type { InboxFolderAnomaly } from '../../lib/multi-book-detector';
+
+export type { InboxFolderAnomaly };
 
 export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4', '.ogg', '.opus']);
 export const COVER_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
@@ -133,6 +136,7 @@ export interface InboxStagedItem {
   conflictReason: string | null;
   warnings: string[];
   duplicate: InboxDuplicateWarning | null;
+  folderAnomaly?: InboxFolderAnomaly | null;
   tracks: InboxTrackInfo[];
 }
 
@@ -176,6 +180,7 @@ export interface InboxPreviewInput {
   targetLibraryId: string;
   targetFolderId?: string | null;
   manualTargetRelativePath?: string | null;
+  folderAnomaly?: InboxFolderAnomaly | null;
   tracks: Array<{
     filename: string;
     sourceRelativePath: string;

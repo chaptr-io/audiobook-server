@@ -93,12 +93,15 @@ export async function resolveEffectiveChaptersForBook(params: {
 }): Promise<{
   chaptersToWriteByTrackId: Map<string, ProbedChapter[]>;
   chaptersChangedFromCue: boolean;
+  chaptersChangedFromSidecar: boolean;
 }> {
   const { db, group, trackPayloads, probeTrack, preloadedSidecar } = params;
   const chaptersToWriteByTrackId = new Map<string, ProbedChapter[]>();
   let chaptersChangedFromCue = false;
+  let chaptersChangedFromSidecar = false;
 
-  // Sidecar metadata.json chapters take highest precedence when present so user-edited chapters survive rescans.
+  // Sidecar metadata.json chapters take highest precedence when explicitly present
+  // (including an intentionally empty `chapters: []`) so user-edited/cleared chapters survive rescans.
   if (!preloadedSidecar?.skippedUnchanged) {
     const sidecarPath = preloadedSidecar
       ? null
@@ -108,7 +111,7 @@ export async function resolveEffectiveChaptersForBook(params: {
       : sidecarPath
         ? await readSidecarMetadataAsync(sidecarPath)
         : null;
-    if (sidecar?.chapters && sidecar.chapters.length > 0) {
+    if (sidecar?.chapters !== undefined) {
       const { byTrackId } = mapBookChaptersToTracks(
         sidecar.chapters,
         trackPayloads.map((tp) => ({ id: tp.id, durationSec: tp.durationSec }))
@@ -132,10 +135,10 @@ export async function resolveEffectiveChaptersForBook(params: {
           .all();
         if (!areChapterListsEqual(existingDbChapters, sidecarTrackChapters)) {
           chaptersToWriteByTrackId.set(tp.id, sidecarTrackChapters);
-          chaptersChangedFromCue = true;
+          chaptersChangedFromSidecar = true;
         }
       }
-      return { chaptersToWriteByTrackId, chaptersChangedFromCue };
+      return { chaptersToWriteByTrackId, chaptersChangedFromCue, chaptersChangedFromSidecar };
     }
   }
 
@@ -196,7 +199,7 @@ export async function resolveEffectiveChaptersForBook(params: {
     }
   }
 
-  return { chaptersToWriteByTrackId, chaptersChangedFromCue };
+  return { chaptersToWriteByTrackId, chaptersChangedFromCue, chaptersChangedFromSidecar };
 }
 
 export function findExternalCover(
@@ -341,6 +344,10 @@ interface ResolvedBookMetadata {
   finalMatchedMethod: string | null;
   finalMatchedAt: string | null;
   finalAudioTranscript: string | null;
+  finalRating: number | null;
+  finalRatingCount: number | null;
+  finalRatingSource: string | null;
+  finalRatingCheckedAt: string | null;
   finalLoudnessI: number | null;
   finalLoudnessTp: number | null;
   finalLoudnessLra: number | null;
@@ -380,6 +387,28 @@ export function resolveBookMetadata(params: {
           finalMatchedSource: targetBook?.matchedSource ?? null,
           finalMatchedMethod: targetBook?.matchedMethod ?? null,
           finalMatchedAt: targetBook?.matchedAt ?? null,
+        };
+
+  // Adopt external rating from sidecar when present; preserve existing DB rating when omitted.
+  const resolvedRating = sidecar?.rating
+    ? {
+        finalRating: sidecar.rating.rating,
+        finalRatingCount: sidecar.rating.ratingCount,
+        finalRatingSource: sidecar.rating.ratingSource,
+        finalRatingCheckedAt: sidecar.rating.ratingCheckedAt,
+      }
+    : isNewBook
+      ? {
+          finalRating: null,
+          finalRatingCount: null,
+          finalRatingSource: null,
+          finalRatingCheckedAt: null,
+        }
+      : {
+          finalRating: targetBook?.rating ?? null,
+          finalRatingCount: targetBook?.ratingCount ?? null,
+          finalRatingSource: targetBook?.ratingSource ?? null,
+          finalRatingCheckedAt: targetBook?.ratingCheckedAt ?? null,
         };
 
   // Adopt loudness measurement from sidecar when present; never wipe existing DB loudness when omitted.
@@ -427,31 +456,34 @@ export function resolveBookMetadata(params: {
   const baseExplicit = inferred ? inferred.explicit : (targetBook?.explicit ?? false);
   const baseAbridged = inferred ? inferred.abridged : (targetBook?.abridged ?? false);
 
-  const finalAuthors = sidecar?.authors
-    ? sidecar.authors
-    : inferred
-      ? splitNames(baseAuthor)
-      : existingRel && existingRel.authors.length > 0
-        ? existingRel.authors.map((a) => a.name)
-        : splitNames(baseAuthor);
+  const finalAuthors =
+    sidecar?.authors !== undefined
+      ? sidecar.authors
+      : inferred
+        ? splitNames(baseAuthor)
+        : existingRel && existingRel.authors.length > 0
+          ? existingRel.authors.map((a) => a.name)
+          : splitNames(baseAuthor);
 
-  const finalNarrators = sidecar?.narrators
-    ? sidecar.narrators
-    : inferred
-      ? splitNames(baseNarrator)
-      : existingRel && existingRel.narrators.length > 0
-        ? existingRel.narrators.map((n) => n.name)
-        : splitNames(baseNarrator);
+  const finalNarrators =
+    sidecar?.narrators !== undefined
+      ? sidecar.narrators
+      : inferred
+        ? splitNames(baseNarrator)
+        : existingRel && existingRel.narrators.length > 0
+          ? existingRel.narrators.map((n) => n.name)
+          : splitNames(baseNarrator);
 
-  const finalSeriesList: SeriesEntryInput[] = sidecar?.seriesList
-    ? sidecar.seriesList
-    : inferred
-      ? inferred.seriesList
-      : existingRel && existingRel.seriesList.length > 0
-        ? existingRel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
-        : baseSeries
-          ? [{ name: baseSeries, sequence: baseSeriesIndex }]
-          : [];
+  const finalSeriesList: SeriesEntryInput[] =
+    sidecar?.seriesList !== undefined
+      ? sidecar.seriesList
+      : inferred
+        ? inferred.seriesList
+        : existingRel && existingRel.seriesList.length > 0
+          ? existingRel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
+          : baseSeries
+            ? [{ name: baseSeries, sequence: baseSeriesIndex }]
+            : [];
 
   return {
     finalTitle: sidecar?.title ?? baseTitle,
@@ -485,6 +517,7 @@ export function resolveBookMetadata(params: {
         : isNewBook
           ? null
           : (targetBook?.audioTranscript ?? null),
+    ...resolvedRating,
     ...resolvedLoudness,
   };
 }

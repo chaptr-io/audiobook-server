@@ -1,6 +1,10 @@
 import {
+  closeSync,
+  copyFileSync,
   existsSync,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -10,6 +14,7 @@ import {
 } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { AUDIO_EXTENSIONS } from './audio-formats';
 import { imageExtFromMime, inspectImageBytes } from './image-info';
 import {
   type MatchMethod,
@@ -22,6 +27,9 @@ import {
   parseLooseBoolean,
   parsePublishedDateString,
 } from './metadata-utils';
+import { isInsideRoot } from './path-safety';
+import { isStandaloneFileBook } from './series-folder';
+import { SIDECAR_TMP_PREFIX } from './temp-names';
 
 export interface SidecarSeriesEntry {
   name: string;
@@ -39,6 +47,13 @@ export interface SidecarLoudness {
   truePeakDb: number;
   lra: number | null;
   analyzedAt: string | null;
+}
+
+export interface SidecarRating {
+  rating: number | null;
+  ratingCount: number | null;
+  ratingSource: string | null;
+  ratingCheckedAt: string | null;
 }
 
 export interface SidecarMetadata {
@@ -66,13 +81,25 @@ export interface SidecarMetadata {
   matchedMethod?: MatchMethod | null;
   matchedAt?: string | null;
   audioTranscript?: string | null;
+  rating?: SidecarRating;
   loudness?: SidecarLoudness;
   chapters?: SidecarChapterEntry[];
 }
 
-import { AUDIO_EXTENSIONS } from './audio-formats';
-import { isInsideRoot } from './path-safety';
-import { isStandaloneFileBook } from './series-folder';
+const TRANSIENT_RENAME_CODES = new Set(['EBUSY', 'EACCES', 'EPERM', 'ETXTBSY']);
+const SIDECAR_SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSyncMs(ms: number): void {
+  try {
+    Atomics.wait(SIDECAR_SLEEP_BUF, 0, 0, ms);
+  } catch {
+    // Fallback busy-wait only if Atomics.wait is disallowed
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      // spin
+    }
+  }
+}
 
 /**
  * Resolves the sidecar metadata.json path for a book:
@@ -171,6 +198,25 @@ export function resolveSidecarCoverPath(
 }
 
 /**
+ * Removes all sidecar cover files (`cover.*` or `<stem>.*`) for a book.
+ */
+export function deleteSidecarCover(audiobooksDir: string, bookRelativePath: string): boolean {
+  let deletedAny = false;
+  for (const ext of SIDECAR_COVER_EXTENSIONS) {
+    const p = resolveSidecarCoverPath(audiobooksDir, bookRelativePath, ext);
+    if (p && existsSync(p)) {
+      try {
+        rmSync(p, { force: true });
+        deletedAny = true;
+      } catch (err) {
+        console.warn(`[sidecar] Failed to delete sidecar cover ${p}:`, err);
+      }
+    }
+  }
+  return deletedAny;
+}
+
+/**
  * Ensures a cached cover file's modification time is never older than a reference
  * external/sidecar cover file. Prevents library scans from falsely treating a
  * server-written or already-imported sidecar cover as newly modified.
@@ -193,24 +239,57 @@ export function syncCachedCoverMtime(
 }
 
 /**
- * Writes a sidecar cover image alongside a book, removes stale alternate-extension
- * sidecar covers, and (when `cachedCoverPath` is provided) syncs the cached cover's
- * mtime so the next library scan will not redundantly refresh the cover.
+ * Atomically writes a sidecar file using a non-dot temp filename (so Samba/SMB never sets the
+ * Windows DOS Hidden attribute), fsyncs the temp file, and retries transient SMB rename locks.
  */
-function writeFileAtomicSync(targetPath: string, data: string | Uint8Array): void {
+function writeFileAtomicSync(
+  targetPath: string,
+  data: string | Uint8Array,
+  options?: { allowCreateDir?: boolean }
+): void {
   const dir = dirname(targetPath);
-  mkdirSync(dir, { recursive: true });
+  if (!existsSync(dir)) {
+    if (!options?.allowCreateDir) {
+      throw new Error(`Parent directory does not exist: ${dir}`);
+    }
+    mkdirSync(dir, { recursive: true });
+  }
   const tmpPath = join(
     dir,
-    `.${basename(targetPath)}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`
+    `${SIDECAR_TMP_PREFIX}${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${basename(targetPath)}`
   );
   try {
-    if (typeof data === 'string') {
-      writeFileSync(tmpPath, data, 'utf8');
-    } else {
-      writeFileSync(tmpPath, data);
+    const fd = openSync(tmpPath, 'w');
+    try {
+      if (typeof data === 'string') {
+        writeFileSync(fd, data, 'utf8');
+      } else {
+        writeFileSync(fd, data);
+      }
+      try {
+        fsyncSync(fd);
+      } catch {
+        // Ignore fsync errors on filesystems that do not support it
+      }
+    } finally {
+      closeSync(fd);
     }
-    renameSync(tmpPath, targetPath);
+
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        renameSync(tmpPath, targetPath);
+        return;
+      } catch (err) {
+        lastErr = err;
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (!code || !TRANSIENT_RENAME_CODES.has(code) || attempt === 3) {
+          throw err;
+        }
+        sleepSyncMs(25 * (attempt + 1));
+      }
+    }
+    throw lastErr;
   } catch (err) {
     try {
       rmSync(tmpPath, { force: true });
@@ -221,12 +300,35 @@ function writeFileAtomicSync(targetPath: string, data: string | Uint8Array): voi
   }
 }
 
+function readExistingSidecarObjectForMerge(sidecarPath: string): Record<string, unknown> {
+  if (!existsSync(sidecarPath)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(sidecarPath, 'utf8')) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch (err) {
+    const backupPath = `${sidecarPath}.corrupt-${Date.now()}`;
+    try {
+      copyFileSync(sidecarPath, backupPath);
+      console.warn(
+        `[sidecar] Malformed JSON in ${sidecarPath}; backed up to ${backupPath} before rewriting:`,
+        err
+      );
+    } catch {
+      console.warn(`[sidecar] Malformed JSON in ${sidecarPath} (backup failed):`, err);
+    }
+  }
+  return {};
+}
+
 export function writeSidecarCover(
   audiobooksDir: string,
   bookRelativePath: string,
   imageExt: SidecarCoverExtension,
   bytes: Uint8Array,
-  cachedCoverPath?: string
+  cachedCoverPath?: string,
+  options?: { allowCreateDir?: boolean }
 ): string | null {
   const sidecarCoverPath = resolveSidecarCoverPath(audiobooksDir, bookRelativePath, imageExt);
   if (!sidecarCoverPath) {
@@ -234,7 +336,7 @@ export function writeSidecarCover(
   }
 
   try {
-    writeFileAtomicSync(sidecarCoverPath, bytes);
+    writeFileAtomicSync(sidecarCoverPath, bytes, options);
     // Remove stale alternate-extension covers only AFTER the new cover is atomically in place
     for (const otherExt of SIDECAR_COVER_EXTENSIONS) {
       if (otherExt !== imageExt) {
@@ -248,7 +350,8 @@ export function writeSidecarCover(
       syncCachedCoverMtime(cachedCoverPath, sidecarCoverPath);
     }
     return sidecarCoverPath;
-  } catch {
+  } catch (err) {
+    console.warn(`[sidecar] Failed to write sidecar cover ${sidecarCoverPath}:`, err);
     return null;
   }
 }
@@ -263,15 +366,18 @@ export function writeSidecarCoverFromBytesOrCache(params: {
   bookRelativePath: string;
   rawBytes?: Uint8Array | null;
   cachedCoverPath?: string | null;
+  allowCreateDir?: boolean;
 }): string | null {
-  const { audiobooksDir, bookRelativePath, rawBytes, cachedCoverPath } = params;
+  const { audiobooksDir, bookRelativePath, rawBytes, cachedCoverPath, allowCreateDir } = params;
   const cachedPath = cachedCoverPath ?? undefined;
 
   if (rawBytes && rawBytes.byteLength > 0) {
     const imgMeta = inspectImageBytes(rawBytes);
     const ext = imageExtFromMime(imgMeta.mimeType);
     if (ext) {
-      return writeSidecarCover(audiobooksDir, bookRelativePath, ext, rawBytes, cachedPath);
+      return writeSidecarCover(audiobooksDir, bookRelativePath, ext, rawBytes, cachedPath, {
+        allowCreateDir,
+      });
     }
   }
 
@@ -281,9 +387,12 @@ export function writeSidecarCoverFromBytesOrCache(params: {
       if (cachedBytes.byteLength > 0) {
         const imgMeta = inspectImageBytes(cachedBytes);
         const ext = imageExtFromMime(imgMeta.mimeType) ?? '.jpg';
-        return writeSidecarCover(audiobooksDir, bookRelativePath, ext, cachedBytes, cachedPath);
+        return writeSidecarCover(audiobooksDir, bookRelativePath, ext, cachedBytes, cachedPath, {
+          allowCreateDir,
+        });
       }
-    } catch {
+    } catch (err) {
+      console.warn(`[sidecar] Failed to read cached cover ${cachedPath}:`, err);
       return null;
     }
   }
@@ -297,13 +406,16 @@ function cleanString(val: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function parseNameList(val: unknown): string[] | undefined {
+function parseNameList(val: unknown, preserveExplicitEmpty = false): string[] | undefined {
+  if (val === null) {
+    return preserveExplicitEmpty ? [] : undefined;
+  }
   if (typeof val === 'string') {
     const parts = val
       .split(/[,;]+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    return parts.length > 0 ? parts : undefined;
+    return parts.length > 0 ? parts : preserveExplicitEmpty ? [] : undefined;
   }
   if (Array.isArray(val)) {
     const items = val
@@ -315,7 +427,7 @@ function parseNameList(val: unknown): string[] | undefined {
         return undefined;
       })
       .filter((s): s is string => Boolean(s));
-    return items.length > 0 ? items : undefined;
+    return items.length > 0 ? items : preserveExplicitEmpty ? [] : undefined;
   }
   return undefined;
 }
@@ -323,17 +435,33 @@ function parseNameList(val: unknown): string[] | undefined {
 function parseSingleSeriesString(input: string, fallbackIndex?: string): SidecarSeriesEntry | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
-  const hashMatch = trimmed.match(/^(.+?)\s*#\s*([^#\s]+)$/);
-  if (hashMatch?.[1] && hashMatch[2]) {
+  // Prefer space-delimited `#` so sequences with spaces (e.g. "Series #1 - 3") round-trip intact
+  const spacedHashMatch = trimmed.match(/^(.+?)\s+#\s*([^#]+)$/);
+  if (spacedHashMatch?.[1] && spacedHashMatch[2]) {
     return {
-      name: hashMatch[1].trim(),
-      sequence: fallbackIndex ?? hashMatch[2].trim(),
+      name: spacedHashMatch[1].trim(),
+      sequence: fallbackIndex ?? spacedHashMatch[2].trim(),
+    };
+  }
+  const compactHashMatch = trimmed.match(/^(.+?)\s*#\s*([^#\s]+)$/);
+  if (compactHashMatch?.[1] && compactHashMatch[2]) {
+    return {
+      name: compactHashMatch[1].trim(),
+      sequence: fallbackIndex ?? compactHashMatch[2].trim(),
     };
   }
   return { name: trimmed, sequence: fallbackIndex ?? null };
 }
 
-function parseSeriesList(rawSeries: unknown, rawIndex: unknown): SidecarSeriesEntry[] | undefined {
+function parseSeriesList(
+  rawSeries: unknown,
+  rawIndex: unknown,
+  preserveExplicitEmpty = false
+): SidecarSeriesEntry[] | undefined {
+  if (rawSeries === null) {
+    return preserveExplicitEmpty ? [] : undefined;
+  }
+
   let explicitIndex: string | undefined;
   if (typeof rawIndex === 'number' && Number.isFinite(rawIndex)) {
     explicitIndex = String(rawIndex);
@@ -343,7 +471,7 @@ function parseSeriesList(rawSeries: unknown, rawIndex: unknown): SidecarSeriesEn
 
   if (typeof rawSeries === 'string') {
     const entry = parseSingleSeriesString(rawSeries, explicitIndex);
-    return entry ? [entry] : undefined;
+    return entry ? [entry] : preserveExplicitEmpty ? [] : undefined;
   }
 
   if (Array.isArray(rawSeries)) {
@@ -367,7 +495,7 @@ function parseSeriesList(rawSeries: unknown, rawIndex: unknown): SidecarSeriesEn
         }
       }
     }
-    return entries.length > 0 ? entries : undefined;
+    return entries.length > 0 ? entries : preserveExplicitEmpty ? [] : undefined;
   }
 
   return undefined;
@@ -408,6 +536,38 @@ function parseSidecarLoudness(raw: unknown): SidecarLoudness | undefined {
   };
 }
 
+function parseSidecarRating(parsed: Record<string, unknown>): SidecarRating | undefined {
+  const hasAny =
+    'rating' in parsed ||
+    'ratingCount' in parsed ||
+    'rating_count' in parsed ||
+    'ratingSource' in parsed ||
+    'rating_source' in parsed ||
+    'ratingCheckedAt' in parsed ||
+    'rating_checked_at' in parsed;
+  if (!hasAny) return undefined;
+
+  const rawRating = parsed['rating'];
+  const rating =
+    typeof rawRating === 'number' && Number.isFinite(rawRating) && rawRating >= 0 && rawRating <= 5
+      ? Math.round(rawRating * 100) / 100
+      : null;
+  const rawCount = parsed['ratingCount'] ?? parsed['rating_count'];
+  const ratingCount =
+    typeof rawCount === 'number' && Number.isInteger(rawCount) && rawCount >= 0 ? rawCount : null;
+  const ratingSource = cleanString(parsed['ratingSource'] ?? parsed['rating_source']) ?? null;
+  const ratingCheckedAt = normalizeMatchTimestamp(
+    parsed['ratingCheckedAt'] ?? parsed['rating_checked_at']
+  );
+
+  return {
+    rating,
+    ratingCount,
+    ratingSource,
+    ratingCheckedAt,
+  };
+}
+
 function parseSidecarChapters(raw: unknown): SidecarChapterEntry[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const parsed: SidecarChapterEntry[] = [];
@@ -432,7 +592,11 @@ function parseSidecarChapters(raw: unknown): SidecarChapterEntry[] | undefined {
   return parsed;
 }
 
-function parseSidecarMetadataJson(rawText: string): SidecarMetadata | null {
+function hasAnyKey(obj: Record<string, unknown>, keys: readonly string[]): boolean {
+  return keys.some((k) => k in obj);
+}
+
+function parseSidecarMetadataJson(rawText: string, sourcePath?: string): SidecarMetadata | null {
   try {
     const parsed = JSON.parse(rawText) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -440,20 +604,45 @@ function parseSidecarMetadataJson(rawText: string): SidecarMetadata | null {
     }
 
     const title = cleanString(parsed['title']);
+    const subtitlePresent = 'subtitle' in parsed;
     const subtitle = cleanString(parsed['subtitle']);
-    const authors = parseNameList(parsed['authors'] ?? parsed['author']);
-    const narrators = parseNameList(parsed['narrators'] ?? parsed['narrator']);
-    const seriesList = parseSeriesList(
-      parsed['seriesList'] ?? parsed['series'],
-      parsed['seriesIndex'] ?? parsed['seriesSequence'] ?? parsed['sequence']
+
+    const authorsPresent = hasAnyKey(parsed, ['authors', 'author']);
+    const authors = parseNameList(
+      'authors' in parsed ? parsed['authors'] : parsed['author'],
+      authorsPresent
     );
+
+    const narratorsPresent = hasAnyKey(parsed, ['narrators', 'narrator']);
+    const narrators = parseNameList(
+      'narrators' in parsed ? parsed['narrators'] : parsed['narrator'],
+      narratorsPresent
+    );
+
+    const seriesPresent = hasAnyKey(parsed, ['seriesEntries', 'seriesList', 'series']);
+    const seriesList = parseSeriesList(
+      'seriesEntries' in parsed
+        ? parsed['seriesEntries']
+        : 'seriesList' in parsed
+          ? parsed['seriesList']
+          : parsed['series'],
+      parsed['seriesIndex'] ?? parsed['seriesSequence'] ?? parsed['sequence'],
+      seriesPresent
+    );
+
+    const publisherPresent = 'publisher' in parsed;
     const publisher = cleanString(parsed['publisher']);
+
+    const descriptionPresent = hasAnyKey(parsed, ['description', 'synopsis']);
     const description = cleanString(parsed['description'] ?? parsed['synopsis']);
 
+    const pubDatePresent = hasAnyKey(parsed, ['publishedDate', 'published_date', 'releaseDate']);
     const rawPubDate = cleanString(
       parsed['publishedDate'] ?? parsed['published_date'] ?? parsed['releaseDate']
     );
     const parsedDateInfo = parsePublishedDateString(rawPubDate);
+
+    const pubYearPresent = hasAnyKey(parsed, ['publishedYear', 'published_year', 'year']);
     const publishedYear =
       parsePublishedYear(parsed['publishedYear'] ?? parsed['published_year'] ?? parsed['year']) ??
       parsedDateInfo.publishedYear ??
@@ -472,54 +661,90 @@ function parseSidecarMetadataJson(rawText: string): SidecarMetadata | null {
         ? parseDelimitedStringList(parsed['tags'] as string[] | string | null | undefined)
         : undefined;
 
+    const languagePresent = 'language' in parsed;
     const language = cleanString(parsed['language']);
+
+    const asinPresent = 'asin' in parsed;
     const asin = cleanString(parsed['asin']);
+
+    const isbnPresent = 'isbn' in parsed;
     const isbn = cleanString(parsed['isbn']);
+
     const explicit = parseLooseBoolean(parsed['explicit']);
     const abridged = parseLooseBoolean(parsed['abridged']);
     const matchedSource = normalizeMatchSource(parsed['matchedSource'] ?? parsed['matched_source']);
     const matchedMethod = normalizeMatchMethod(parsed['matchedMethod'] ?? parsed['matched_method']);
     const matchedAt = normalizeMatchTimestamp(parsed['matchedAt'] ?? parsed['matched_at']);
+
+    const transcriptPresent = hasAnyKey(parsed, ['audioTranscript', 'audio_transcript']);
     const audioTranscript = cleanString(parsed['audioTranscript'] ?? parsed['audio_transcript']);
+
+    const rating = parseSidecarRating(parsed);
     const loudness = parseSidecarLoudness(parsed['loudness']);
     const chapters = parseSidecarChapters(parsed['chapters']);
 
     const result: SidecarMetadata = {};
     if (title !== undefined) result.title = title;
     if (subtitle !== undefined) result.subtitle = subtitle;
+    else if (subtitlePresent) result.subtitle = null;
+
     if (authors !== undefined) {
       result.authors = authors;
-      result.author = authors.join(', ');
+      result.author = authors.length > 0 ? authors.join(', ') : null;
     }
     if (narrators !== undefined) {
       result.narrators = narrators;
-      result.narrator = narrators.join(', ');
+      result.narrator = narrators.length > 0 ? narrators.join(', ') : null;
     }
     if (seriesList !== undefined) {
       result.seriesList = seriesList;
       result.series = seriesList[0]?.name ?? null;
       result.seriesIndex = seriesList[0]?.sequence ?? null;
     }
+
     if (publisher !== undefined) result.publisher = publisher;
+    else if (publisherPresent) result.publisher = null;
+
     if (description !== undefined) result.description = description;
+    else if (descriptionPresent) result.description = null;
+
     if (publishedYear !== undefined) result.publishedYear = publishedYear;
+    else if (pubYearPresent) result.publishedYear = null;
+
     if (publishedDate !== undefined) result.publishedDate = publishedDate;
+    else if (pubDatePresent) result.publishedDate = null;
+
     if (genres !== undefined) result.genres = genres;
     if (tags !== undefined) result.tags = tags;
+
     if (language !== undefined) result.language = language;
+    else if (languagePresent) result.language = null;
+
     if (asin !== undefined) result.asin = asin;
+    else if (asinPresent) result.asin = null;
+
     if (isbn !== undefined) result.isbn = isbn;
+    else if (isbnPresent) result.isbn = null;
+
     if (explicit !== undefined) result.explicit = explicit;
     if (abridged !== undefined) result.abridged = abridged;
     if (matchedSource !== null) result.matchedSource = matchedSource;
     if (matchedMethod !== null) result.matchedMethod = matchedMethod;
     if (matchedAt !== null) result.matchedAt = matchedAt;
+
     if (audioTranscript !== undefined) result.audioTranscript = audioTranscript;
+    else if (transcriptPresent) result.audioTranscript = null;
+
+    if (rating !== undefined) result.rating = rating;
     if (loudness !== undefined) result.loudness = loudness;
     if (chapters !== undefined) result.chapters = chapters;
 
     return result;
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[sidecar] Failed to parse sidecar JSON${sourcePath ? ` (${sourcePath})` : ''}:`,
+      err
+    );
     return null;
   }
 }
@@ -533,8 +758,9 @@ export function readSidecarMetadata(sidecarPath: string): SidecarMetadata | null
 
   try {
     const rawText = readFileSync(sidecarPath, 'utf8');
-    return parseSidecarMetadataJson(rawText);
-  } catch {
+    return parseSidecarMetadataJson(rawText, sidecarPath);
+  } catch (err) {
+    console.warn(`[sidecar] Failed to read ${sidecarPath}:`, err);
     return null;
   }
 }
@@ -548,8 +774,12 @@ export async function readSidecarMetadataAsync(
 ): Promise<SidecarMetadata | null> {
   try {
     const rawText = await readFile(sidecarPath, 'utf8');
-    return parseSidecarMetadataJson(rawText);
-  } catch {
+    return parseSidecarMetadataJson(rawText, sidecarPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code !== 'ENOENT') {
+      console.warn(`[sidecar] Failed to read ${sidecarPath}:`, err);
+    }
     return null;
   }
 }
@@ -557,7 +787,8 @@ export async function readSidecarMetadataAsync(
 /**
  * Writes clean, portable metadata.json alongside the audiobook.
  * Always writes `series` as a string array (e.g. `["Series #1"]` or `[]`)
- * for Audiobookshelf compatibility.
+ * for Audiobookshelf compatibility, plus lossless `authors`/`narrators`/`seriesEntries`
+ * when needed to preserve commas in names or spaces in sequences.
  */
 export function writeSidecarMetadata(
   sidecarPath: string,
@@ -586,24 +817,14 @@ export function writeSidecarMetadata(
     matchedMethod?: string | null;
     matchedAt?: string | null;
     audioTranscript?: string | null;
+    rating?: SidecarRating | null;
     loudness?: SidecarLoudness | null;
     chapters?: SidecarChapterEntry[];
-  }
+  },
+  options?: { allowCreateDir?: boolean }
 ): boolean {
   try {
-    mkdirSync(dirname(sidecarPath), { recursive: true });
-
-    let existing: Record<string, unknown> = {};
-    if (existsSync(sidecarPath)) {
-      try {
-        const parsed = JSON.parse(readFileSync(sidecarPath, 'utf8')) as unknown;
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          existing = parsed as Record<string, unknown>;
-        }
-      } catch {
-        // Ignore malformed existing file
-      }
-    }
+    const existing = readExistingSidecarObjectForMerge(sidecarPath);
 
     const seriesEntries =
       data.seriesList !== undefined
@@ -611,6 +832,21 @@ export function writeSidecarMetadata(
         : data.series
           ? [{ name: data.series, sequence: data.seriesIndex }]
           : [];
+
+    const authorsList =
+      data.authors !== undefined
+        ? data.authors.map((s) => s.trim()).filter(Boolean)
+        : (parseNameList(data.author) ?? []);
+    const narratorsList =
+      data.narrators !== undefined
+        ? data.narrators.map((s) => s.trim()).filter(Boolean)
+        : (parseNameList(data.narrator) ?? []);
+
+    const needsLosslessAuthors = authorsList.some((a) => a.includes(','));
+    const needsLosslessNarrators = narratorsList.some((n) => n.includes(','));
+    const needsLosslessSeries = seriesEntries.some((s) =>
+      Boolean(s.sequence && /\s/.test(s.sequence))
+    );
 
     const payload: Record<string, unknown> = {
       ...existing,
@@ -632,8 +868,21 @@ export function writeSidecarMetadata(
       abridged: data.abridged,
     };
 
-    delete payload['authors'];
-    delete payload['narrators'];
+    if (needsLosslessAuthors) payload['authors'] = authorsList;
+    else delete payload['authors'];
+
+    if (needsLosslessNarrators) payload['narrators'] = narratorsList;
+    else delete payload['narrators'];
+
+    if (needsLosslessSeries) {
+      payload['seriesEntries'] = seriesEntries.map((s) => ({
+        name: s.name,
+        sequence: s.sequence ?? null,
+      }));
+    } else {
+      delete payload['seriesEntries'];
+    }
+
     delete payload['seriesList'];
     delete payload['seriesIndex'];
     delete payload['seriesSequence'];
@@ -643,10 +892,23 @@ export function writeSidecarMetadata(
     if (data.audioTranscript !== undefined) {
       delete payload['audio_transcript'];
       const cleanedTranscript = cleanString(data.audioTranscript);
-      if (cleanedTranscript) {
-        payload['audioTranscript'] = cleanedTranscript;
+      payload['audioTranscript'] = cleanedTranscript ?? null;
+    }
+
+    if (data.rating !== undefined) {
+      delete payload['rating_count'];
+      delete payload['rating_source'];
+      delete payload['rating_checked_at'];
+      if (data.rating && (data.rating.rating !== null || data.rating.ratingCheckedAt !== null)) {
+        payload['rating'] = data.rating.rating;
+        payload['ratingCount'] = data.rating.ratingCount;
+        payload['ratingSource'] = data.rating.ratingSource;
+        payload['ratingCheckedAt'] = normalizeMatchTimestamp(data.rating.ratingCheckedAt);
       } else {
-        delete payload['audioTranscript'];
+        delete payload['rating'];
+        delete payload['ratingCount'];
+        delete payload['ratingSource'];
+        delete payload['ratingCheckedAt'];
       }
     }
 
@@ -698,12 +960,17 @@ export function writeSidecarMetadata(
     }
 
     if (data.chapters !== undefined) {
-      payload['chapters'] = data.chapters;
+      payload['chapters'] = data.chapters.map((ch) => ({
+        title: ch.title,
+        startSec: Math.round(ch.startSec * 1000) / 1000,
+        endSec: Math.round(ch.endSec * 1000) / 1000,
+      }));
     }
 
-    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`);
+    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
     return true;
-  } catch {
+  } catch (err) {
+    console.warn(`[sidecar] Failed to write metadata sidecar ${sidecarPath}:`, err);
     return false;
   }
 }
@@ -713,21 +980,11 @@ export function writeSidecarMetadata(
  */
 export function writeSidecarChapters(
   sidecarPath: string,
-  chapters: SidecarChapterEntry[]
+  chapters: SidecarChapterEntry[],
+  options?: { allowCreateDir?: boolean }
 ): boolean {
   try {
-    mkdirSync(dirname(sidecarPath), { recursive: true });
-    let existing: Record<string, unknown> = {};
-    if (existsSync(sidecarPath)) {
-      try {
-        const parsed = JSON.parse(readFileSync(sidecarPath, 'utf8')) as unknown;
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          existing = parsed as Record<string, unknown>;
-        }
-      } catch {
-        // Ignore malformed existing file
-      }
-    }
+    const existing = readExistingSidecarObjectForMerge(sidecarPath);
     const payload: Record<string, unknown> = {
       ...existing,
       chapters: chapters.map((ch) => ({
@@ -736,9 +993,10 @@ export function writeSidecarChapters(
         endSec: Math.round(ch.endSec * 1000) / 1000,
       })),
     };
-    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`);
+    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
     return true;
-  } catch {
+  } catch (err) {
+    console.warn(`[sidecar] Failed to write chapters sidecar ${sidecarPath}:`, err);
     return false;
   }
 }
@@ -748,21 +1006,11 @@ export function writeSidecarChapters(
  */
 export function writeSidecarLoudness(
   sidecarPath: string,
-  loudness: SidecarLoudness | null
+  loudness: SidecarLoudness | null,
+  options?: { allowCreateDir?: boolean }
 ): boolean {
   try {
-    mkdirSync(dirname(sidecarPath), { recursive: true });
-    let existing: Record<string, unknown> = {};
-    if (existsSync(sidecarPath)) {
-      try {
-        const parsed = JSON.parse(readFileSync(sidecarPath, 'utf8')) as unknown;
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          existing = parsed as Record<string, unknown>;
-        }
-      } catch {
-        // Ignore malformed existing file
-      }
-    }
+    const existing = readExistingSidecarObjectForMerge(sidecarPath);
     const payload: Record<string, unknown> = { ...existing };
     if (
       loudness !== null &&
@@ -781,9 +1029,10 @@ export function writeSidecarLoudness(
     } else {
       delete payload['loudness'];
     }
-    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`);
+    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
     return true;
-  } catch {
+  } catch (err) {
+    console.warn(`[sidecar] Failed to write loudness sidecar ${sidecarPath}:`, err);
     return false;
   }
 }

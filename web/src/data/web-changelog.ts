@@ -7,6 +7,44 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.63.1',
+    date: '2026-12-25',
+    title: 'Server-to-Server Sync, Sidecar & Data Integrity Hardening',
+    changes: [
+      'Hardened Server-to-Server Sync across all user, catalog, cover, and config categories with gzip transfer compression, optional delta (?since) export, forward-compatible preference schemas, and safe overwrite/merge handling',
+      'Eliminated Drizzle migration/schema/index drift with migration 0099, FTS5 auto-integrity checks and secondary-series search, and full archival/restore for collections, Hardcover mappings, and cross-format playback progress',
+      'Hardened metadata.json sidecars and file-mutating jobs (organizer, inbox import/upload, converter, versions, embedder, recycle bin, backup/restore) with unified mutation locks, SMB-safe atomic temp writes, startup temp sweep, and crash-safe rollbacks',
+    ],
+  },
+  {
+    version: '1.63.0',
+    date: '2026-12-25',
+    title: 'Inbox Multi-Book & Duplicate Encode Detector',
+    changes: [
+      'Detect staged Inbox folders containing multiple separate audiobooks or duplicate encodes of the same book and display an inline warning banner',
+      'Add one-click Split action on flagged Inbox cards to expand multi-file folders into individual staged items without modifying source files on disk',
+    ],
+  },
+  {
+    version: '1.62.18',
+    date: '2026-12-25',
+    title: 'Hardcover Audiobooks for All Series Checks',
+    changes: [
+      'Series provider checks (single-series, bulk, and scheduled) now query Hardcover for all owned and tracked series when a Hardcover API token is connected.',
+      'Hardcover series lookups are filtered to audiobook editions only, skipping print and ebook-only releases.',
+      'Updated the Recheck Providers modal and tooltips to reflect audiobook-only Hardcover checks across all series.',
+    ],
+  },
+  {
+    version: '1.62.17',
+    date: '2026-12-25',
+    title: 'Rename series check to Check Providers with confirmation modal',
+    changes: [
+      'Renamed series Check Audible / Recheck Audible actions to Check Providers / Recheck Providers across series menus and toolbars.',
+      'Added a detailed Check Providers confirmation modal on series pages explaining which providers (Audible, and Hardcover for tracked series) will be queried and what stays untouched.',
+    ],
+  },
+  {
     version: '1.62.16',
     date: '2026-12-25',
     title: 'Remove Trailing Ellipses from Manage Menus',

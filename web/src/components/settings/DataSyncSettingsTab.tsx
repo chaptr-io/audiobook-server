@@ -160,8 +160,8 @@ export function DataSyncSettingsTab() {
         title: 'Overwrite Remote/Target Data?',
         description:
           direction === 'push'
-            ? `Source Wins mode will overwrite matching preferences, notes, progress, collections, and bookmarks on ${remoteUrl.trim()} with your local data.`
-            : `Source Wins mode will overwrite your local preferences, notes, progress, collections, and bookmarks with data from ${remoteUrl.trim()}.`,
+            ? `Source Wins mode will overwrite matching selected user and catalog data (preferences, progress, ratings, collections, bookmarks, metadata, chapters, covers, and server settings) on ${remoteUrl.trim()} with your local data. Unrelated books on the target are untouched.`
+            : `Source Wins mode will overwrite your local matching selected user and catalog data with data from ${remoteUrl.trim()}. Unrelated local books are untouched.`,
       });
       return;
     }
@@ -273,7 +273,7 @@ export function DataSyncSettingsTab() {
         kind: 'import',
         title: 'Overwrite Local Data from JSON?',
         description:
-          'Source Wins mode will overwrite your existing preferences, notes, and matching book progress, collections, and bookmarks with data from this JSON file.',
+          'Source Wins mode will overwrite your existing preferences, notes, and matching selected user/catalog data (progress, ratings, collections, bookmarks, metadata, chapters, and server settings) with data from this JSON file. Binary cover/portrait images require Remote Sync.',
       });
       return;
     }

@@ -34,6 +34,7 @@ import { getNonPrimaryVersionIds } from '../../book-versions';
 import type { BatchJobItemResult, BatchJobState, EmbedJobState } from '../../events';
 import { importFileMetadataForBook } from '../../file-metadata-import';
 import { getBookRootDir, getTrackRootDir } from '../../libraries';
+import { loadBookSidecarChapters } from '../../../routes/browse/shared';
 import { loadBookRelationsMap } from '../../relations';
 import {
   type BatchCheckFileMetadataOptions,
@@ -176,7 +177,22 @@ export function startBatchEmbed(
         signal
       ),
     {
-      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan'],
+      conflictingKinds: [
+        'organize',
+        'move_library',
+        'batch_delete',
+        'convert',
+        'rescan',
+        'embed',
+        'import',
+        'recycle_delete',
+        'recycle_restore',
+        'prune_missing',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       requiresNoAnyScan: true,
     }
   );
@@ -252,7 +268,22 @@ export function startBatchRescan(
         { notifyPerItem: true }
       ),
     {
-      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan'],
+      conflictingKinds: [
+        'organize',
+        'move_library',
+        'batch_delete',
+        'convert',
+        'rescan',
+        'embed',
+        'import',
+        'recycle_delete',
+        'recycle_restore',
+        'prune_missing',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       requiresNoAnyScan: true,
     }
   );
@@ -349,7 +380,22 @@ export function startBatchImportFileMetadata(
         { notifyPerItem: true }
       ),
     {
-      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan', 'embed'],
+      conflictingKinds: [
+        'organize',
+        'move_library',
+        'batch_delete',
+        'convert',
+        'rescan',
+        'embed',
+        'import',
+        'recycle_delete',
+        'recycle_restore',
+        'prune_missing',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       requiresNoAnyScan: true,
     }
   );
@@ -419,11 +465,23 @@ export function startBatchSyncSidecars(
           }
           const bookMatched = isBookMatched(book);
           const bookLoudness = getBookSidecarLoudness(book);
+          const bookCurated =
+            book.metadataUpdatedAt !== null ||
+            book.chaptersUpdatedAt !== null ||
+            book.audioTranscript !== null;
           if (itemOptions.scope === 'matched' && !bookMatched) {
             return { status: 'skipped', message: 'Book is not matched' };
           }
-          if (itemOptions.scope === 'matched_or_analyzed' && !bookMatched && !bookLoudness) {
-            return { status: 'skipped', message: 'Book has no match status or loudness data' };
+          if (
+            itemOptions.scope === 'matched_or_analyzed' &&
+            !bookMatched &&
+            !bookLoudness &&
+            !bookCurated
+          ) {
+            return {
+              status: 'skipped',
+              message: 'Book has no match status, loudness, or curated metadata',
+            };
           }
 
           const bookRootDir = getBookRootDir(host.db, host.config, book);
@@ -441,6 +499,19 @@ export function startBatchSyncSidecars(
             });
           }
 
+          const rel = loadBookRelationsMap(host.db, [book.id]).get(book.id);
+          const dbChapters =
+            book.chaptersUpdatedAt !== null ? loadBookSidecarChapters(host.db, book.id) : null;
+          const bookRating =
+            book.rating !== null || book.ratingCheckedAt !== null
+              ? {
+                  rating: book.rating,
+                  ratingCount: book.ratingCount,
+                  ratingSource: book.ratingSource,
+                  ratingCheckedAt: book.ratingCheckedAt,
+                }
+              : null;
+
           if (itemOptions.skipUpToDate) {
             const existing = await readSidecarMetadataAsync(sidecarPath);
             if (existing !== null) {
@@ -456,8 +527,48 @@ export function startBatchSyncSidecars(
                 existingMethod === bookMethod &&
                 existingAt === bookAt;
               const loudnessInSync = areSidecarLoudnessEqual(existing.loudness, bookLoudness);
+              const titleInSync = existing.title === undefined || existing.title === book.title;
+              const authorInSync = existing.author === undefined || existing.author === book.author;
+              const narratorInSync =
+                existing.narrator === undefined || existing.narrator === book.narrator;
+              const subtitleInSync =
+                existing.subtitle === undefined || existing.subtitle === book.subtitle;
+              const descriptionInSync =
+                existing.description === undefined || existing.description === book.description;
+              const transcriptInSync =
+                book.audioTranscript === null
+                  ? existing.audioTranscript === undefined || existing.audioTranscript === null
+                  : existing.audioTranscript === book.audioTranscript;
+              const ratingInSync =
+                bookRating === null
+                  ? existing.rating === undefined
+                  : existing.rating !== undefined &&
+                    existing.rating.rating === bookRating.rating &&
+                    existing.rating.ratingCount === bookRating.ratingCount &&
+                    existing.rating.ratingSource === bookRating.ratingSource;
+              const chaptersInSync =
+                dbChapters === null ||
+                (existing.chapters !== undefined &&
+                  existing.chapters.length === dbChapters.length &&
+                  existing.chapters.every(
+                    (ch, idx) =>
+                      ch.title === dbChapters[idx]!.title &&
+                      Math.abs(ch.startSec - dbChapters[idx]!.startSec) < 0.01 &&
+                      Math.abs(ch.endSec - dbChapters[idx]!.endSec) < 0.01
+                  ));
 
-              if (matchInSync && loudnessInSync) {
+              if (
+                matchInSync &&
+                loudnessInSync &&
+                titleInSync &&
+                authorInSync &&
+                narratorInSync &&
+                subtitleInSync &&
+                descriptionInSync &&
+                transcriptInSync &&
+                ratingInSync &&
+                chaptersInSync
+              ) {
                 return {
                   status: 'skipped',
                   message: 'metadata.json already up to date',
@@ -493,12 +604,13 @@ export function startBatchSyncSidecars(
             });
           }
 
-          const rel = loadBookRelationsMap(host.db, [book.id]).get(book.id);
           const written = writeSidecarMetadata(sidecarPath, {
             title: book.title,
             subtitle: book.subtitle,
             author: book.author,
+            authors: rel ? rel.authors.map((a) => a.name) : undefined,
             narrator: book.narrator,
+            narrators: rel ? rel.narrators.map((n) => n.name) : undefined,
             series: book.series,
             seriesIndex: book.seriesIndex,
             seriesList: (rel?.seriesList ?? []).map((s) => ({
@@ -519,7 +631,10 @@ export function startBatchSyncSidecars(
             matchedSource: book.matchedSource,
             matchedMethod: book.matchedMethod,
             matchedAt: book.matchedAt,
-            ...(bookLoudness ? { loudness: bookLoudness } : {}),
+            audioTranscript: book.audioTranscript,
+            rating: bookRating,
+            loudness: bookLoudness,
+            ...(dbChapters !== null ? { chapters: dbChapters } : {}),
           });
 
           if (!written) {
@@ -560,7 +675,22 @@ export function startBatchSyncSidecars(
         signal
       ),
     {
-      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan', 'embed'],
+      conflictingKinds: [
+        'organize',
+        'move_library',
+        'batch_delete',
+        'convert',
+        'rescan',
+        'embed',
+        'import',
+        'recycle_delete',
+        'recycle_restore',
+        'prune_missing',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       requiresNoAnyScan: true,
     }
   );
@@ -886,7 +1016,22 @@ export function startBatchAnalyzeLoudness(
       }
     },
     {
-      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan', 'embed'],
+      conflictingKinds: [
+        'organize',
+        'move_library',
+        'batch_delete',
+        'convert',
+        'rescan',
+        'embed',
+        'import',
+        'recycle_delete',
+        'recycle_restore',
+        'prune_missing',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       requiresNoAnyScan: true,
     }
   );
@@ -1165,7 +1310,22 @@ export function startBatchCheckFileMetadata(
       }
     },
     {
-      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'embed', 'rescan'],
+      conflictingKinds: [
+        'organize',
+        'move_library',
+        'batch_delete',
+        'convert',
+        'embed',
+        'rescan',
+        'import',
+        'recycle_delete',
+        'recycle_restore',
+        'prune_missing',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       requiresNoAnyScan: true,
     }
   );
@@ -1312,7 +1472,22 @@ export function startDetectSilenceJob(
     undefined,
     undefined,
     {
-      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'embed', 'rescan'],
+      conflictingKinds: [
+        'organize',
+        'move_library',
+        'batch_delete',
+        'convert',
+        'embed',
+        'rescan',
+        'import',
+        'recycle_delete',
+        'recycle_restore',
+        'prune_missing',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       requiresNoAnyScan: true,
     }
   );

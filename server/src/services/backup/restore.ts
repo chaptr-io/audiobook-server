@@ -1,15 +1,20 @@
 import { Database } from 'bun:sqlite';
+import { createHash } from 'node:crypto';
 import {
+  closeSync,
   copyFileSync,
   existsSync,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
 } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { AppConfig } from '../../config';
+import { ensureBooksFts } from '../../db/fts';
 import type { AppDependencies } from '../../types';
 import { recordActivity } from '../activity-log';
 import { validateBackupArchiveEntries } from './archive-inspect';
@@ -25,9 +30,74 @@ import {
 } from './types';
 
 let restoreStagingInFlight = false;
+const restoreStagingEndedListeners = new Set<() => void>();
 
 export function isRestoreStagingInFlight(): boolean {
   return restoreStagingInFlight;
+}
+
+export function onRestoreStagingEnded(listener: () => void): () => void {
+  restoreStagingEndedListeners.add(listener);
+  return () => {
+    restoreStagingEndedListeners.delete(listener);
+  };
+}
+
+function notifyRestoreStagingEnded(): void {
+  for (const listener of restoreStagingEndedListeners) {
+    try {
+      listener();
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
+function fsyncPathBestEffort(targetPath: string, isDir = false): void {
+  let fd: number | null = null;
+  try {
+    fd = openSync(targetPath, isDir ? 'r' : 'r+');
+    fsyncSync(fd);
+  } catch {
+    // Some platforms/filesystems disallow fsync on directories or read-only descriptors
+  } finally {
+    if (fd !== null) {
+      try {
+        closeSync(fd);
+      } catch {
+        // ignore close error
+      }
+    }
+  }
+}
+
+function loadKnownMigrationJournal(): {
+  knownHashes: Set<string>;
+  maxJournalWhen: number;
+} {
+  const migrationsFolder = resolve(import.meta.dir, '../../../drizzle');
+  const journalPath = join(migrationsFolder, 'meta', '_journal.json');
+  const knownHashes = new Set<string>();
+  let maxJournalWhen = 0;
+  if (!existsSync(journalPath)) {
+    return { knownHashes, maxJournalWhen };
+  }
+  const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
+    entries?: Array<{ tag?: string; when?: number }>;
+  };
+  for (const entry of journal.entries ?? []) {
+    if (typeof entry.when === 'number' && entry.when > maxJournalWhen) {
+      maxJournalWhen = entry.when;
+    }
+    if (typeof entry.tag === 'string') {
+      const sqlPath = join(migrationsFolder, `${entry.tag}.sql`);
+      if (existsSync(sqlPath)) {
+        const hash = createHash('sha256').update(readFileSync(sqlPath, 'utf8')).digest('hex');
+        knownHashes.add(hash);
+      }
+    }
+  }
+  return { knownHashes, maxJournalWhen };
 }
 
 function validateAndPrepareStagedDatabase(dbPath: string, clearSessions: boolean): void {
@@ -53,6 +123,36 @@ function validateAndPrepareStagedDatabase(dbPath: string, clearSessions: boolean
       }
     }
 
+    // Validate Drizzle migration history so backups from a newer server binary or DBs with
+    // missing/corrupt migration history cannot silently downgrade or brick startup.
+    if (!tableNames.has('__drizzle_migrations')) {
+      throw new Error('Backup database is missing __drizzle_migrations table');
+    }
+    const appliedMigrations = stagedDb
+      .query('SELECT hash, created_at FROM "__drizzle_migrations"')
+      .all() as Array<{ hash?: string; created_at?: number | string }>;
+    if (appliedMigrations.length === 0) {
+      throw new Error('Backup database has an empty __drizzle_migrations history');
+    }
+    const { knownHashes, maxJournalWhen } = loadKnownMigrationJournal();
+    if (knownHashes.size > 0) {
+      for (const row of appliedMigrations) {
+        const hash = typeof row.hash === 'string' ? row.hash : '';
+        const createdAt = Number(row.created_at ?? 0);
+        if (!knownHashes.has(hash) && createdAt > maxJournalWhen) {
+          throw new Error(
+            'Backup database was created by a newer server version with unsupported migrations; upgrade the server before restoring'
+          );
+        }
+      }
+      const hasAnyKnown = appliedMigrations.some(
+        (r) => typeof r.hash === 'string' && knownHashes.has(r.hash)
+      );
+      if (!hasAnyKnown) {
+        throw new Error('Backup database migration history does not match this application');
+      }
+    }
+
     if (clearSessions && tableNames.has('sessions')) {
       stagedDb.exec('DELETE FROM sessions;');
     }
@@ -64,12 +164,38 @@ function validateAndPrepareStagedDatabase(dbPath: string, clearSessions: boolean
       );
     }
 
+    // Verify FTS5 index integrity (and auto-rebuild if rowid-drifted or corrupt)
+    if (tableNames.has('books_fts')) {
+      ensureBooksFts(stagedDb);
+    }
+
     // Checkpoint and switch out of WAL so the staged file is completely self-contained
     stagedDb.exec('PRAGMA wal_checkpoint(TRUNCATE);');
     stagedDb.exec('PRAGMA journal_mode = DELETE;');
   } finally {
     stagedDb.close();
   }
+}
+
+function countStagedCoverFiles(stagedCoversDir: string): number {
+  if (!existsSync(stagedCoversDir)) return 0;
+  let count = readdirSync(stagedCoversDir, { withFileTypes: true }).filter((e) =>
+    e.isFile()
+  ).length;
+  const authorsDir = join(stagedCoversDir, 'authors');
+  if (existsSync(authorsDir)) {
+    count += readdirSync(authorsDir, { withFileTypes: true }).filter((e) => e.isFile()).length;
+  }
+  const historyDir = join(stagedCoversDir, 'history');
+  if (existsSync(historyDir)) {
+    for (const bookEntry of readdirSync(historyDir, { withFileTypes: true })) {
+      if (!bookEntry.isDirectory()) continue;
+      count += readdirSync(join(historyDir, bookEntry.name), { withFileTypes: true }).filter((e) =>
+        e.isFile()
+      ).length;
+    }
+  }
+  return count;
 }
 
 export async function stageRestoreFromArchive(
@@ -146,13 +272,7 @@ export async function stageRestoreFromArchive(
       }
     }
 
-    let coverCount = 0;
-    const stagedCoversDir = join(stageDir, 'covers');
-    if (existsSync(stagedCoversDir)) {
-      coverCount = readdirSync(stagedCoversDir, { withFileTypes: true }).filter((e) =>
-        e.isFile()
-      ).length;
-    }
+    const coverCount = countStagedCoverFiles(join(stageDir, 'covers'));
 
     // 3. Create an automatic pre-restore safety backup of the current live database & covers
     options.onProgress?.({
@@ -191,6 +311,7 @@ export async function stageRestoreFromArchive(
     const pendingDir = join(config.backupsDir, PENDING_RESTORE_DIR_NAME);
     rmSync(pendingDir, { recursive: true, force: true });
     renameSync(stageDir, pendingDir);
+    fsyncPathBestEffort(config.backupsDir, true);
 
     recordActivity(db, {
       category: 'admin',
@@ -249,6 +370,7 @@ export async function stageRestoreFromArchive(
     throw err;
   } finally {
     restoreStagingInFlight = false;
+    notifyRestoreStagingEnded();
   }
 }
 
@@ -264,45 +386,86 @@ export function applyPendingRestoreIfPresent(config: AppConfig): boolean {
   }
 
   console.log('[backup] Pending restore detected; applying database and covers...');
-  mkdirSync(dirname(config.databasePath), { recursive: true });
+  const dbDir = dirname(config.databasePath);
+  mkdirSync(dbDir, { recursive: true });
 
   // Stage DB onto the same filesystem as config.databasePath BEFORE touching live DB or WAL/SHM
   // so a cross-device copy failure (e.g. ENOSPC) never destroys live uncheckpointed WAL data.
-  // Keep pendingDbPath intact until the entire restore (DB + covers) succeeds so crashes retry cleanly.
+  // Keep pendingDbPath intact until the entire restore (DB + covers) succeeds and is fsynced.
   const stagedDbPath = `${config.databasePath}.restore-tmp`;
-  copyFileSync(pendingDbPath, stagedDbPath);
-
-  // Stage covers onto config.coversDir's filesystem BEFORE deleting live covers
   const pendingCoversDir = join(pendingDir, 'covers');
   const hasPendingCovers = existsSync(pendingCoversDir);
+  const pendingHistoryDir = join(pendingCoversDir, 'history');
+  const hasPendingHistory = hasPendingCovers && existsSync(pendingHistoryDir);
   const stagedCoversDir = `${config.coversDir}.restore-tmp`;
-  if (hasPendingCovers) {
-    rmSync(stagedCoversDir, { recursive: true, force: true });
-    mkdirSync(stagedCoversDir, { recursive: true });
-    for (const entry of readdirSync(pendingCoversDir, { withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      copyFileSync(join(pendingCoversDir, entry.name), join(stagedCoversDir, entry.name));
-    }
-    const pendingAuthorsDir = join(pendingCoversDir, 'authors');
-    if (existsSync(pendingAuthorsDir)) {
-      const stagedAuthorsDir = join(stagedCoversDir, 'authors');
-      mkdirSync(stagedAuthorsDir, { recursive: true });
-      for (const entry of readdirSync(pendingAuthorsDir, { withFileTypes: true })) {
+
+  try {
+    copyFileSync(pendingDbPath, stagedDbPath);
+    fsyncPathBestEffort(stagedDbPath, false);
+
+    // Stage covers onto config.coversDir's filesystem BEFORE deleting live covers
+    if (hasPendingCovers) {
+      rmSync(stagedCoversDir, { recursive: true, force: true });
+      mkdirSync(stagedCoversDir, { recursive: true });
+      for (const entry of readdirSync(pendingCoversDir, { withFileTypes: true })) {
         if (!entry.isFile()) continue;
-        copyFileSync(join(pendingAuthorsDir, entry.name), join(stagedAuthorsDir, entry.name));
+        copyFileSync(join(pendingCoversDir, entry.name), join(stagedCoversDir, entry.name));
+      }
+      const pendingAuthorsDir = join(pendingCoversDir, 'authors');
+      if (existsSync(pendingAuthorsDir)) {
+        const stagedAuthorsDir = join(stagedCoversDir, 'authors');
+        mkdirSync(stagedAuthorsDir, { recursive: true });
+        for (const entry of readdirSync(pendingAuthorsDir, { withFileTypes: true })) {
+          if (!entry.isFile()) continue;
+          copyFileSync(join(pendingAuthorsDir, entry.name), join(stagedAuthorsDir, entry.name));
+        }
+      }
+      if (hasPendingHistory) {
+        const stagedHistoryDir = join(stagedCoversDir, 'history');
+        mkdirSync(stagedHistoryDir, { recursive: true });
+        for (const bookEntry of readdirSync(pendingHistoryDir, { withFileTypes: true })) {
+          if (!bookEntry.isDirectory()) continue;
+          const srcBookDir = join(pendingHistoryDir, bookEntry.name);
+          const dstBookDir = join(stagedHistoryDir, bookEntry.name);
+          mkdirSync(dstBookDir, { recursive: true });
+          for (const fileEntry of readdirSync(srcBookDir, { withFileTypes: true })) {
+            if (!fileEntry.isFile()) continue;
+            copyFileSync(join(srcBookDir, fileEntry.name), join(dstBookDir, fileEntry.name));
+          }
+        }
       }
     }
+  } catch (err) {
+    // Clean up partial staging files and quarantine .pending-restore so the server boots
+    // cleanly on the untouched live database instead of entering an infinite crash loop.
+    rmSync(stagedDbPath, { force: true });
+    rmSync(stagedCoversDir, { recursive: true, force: true });
+    const failedDir = join(config.backupsDir, `${PENDING_RESTORE_DIR_NAME}-failed-${Date.now()}`);
+    try {
+      renameSync(pendingDir, failedDir);
+    } catch {
+      // Leave in place only if quarantine rename itself fails
+    }
+    console.error(
+      `[backup] Failed to stage pending restore (live database left intact; quarantined at ${failedDir}):`,
+      err
+    );
+    return false;
   }
 
-  // Commit DB swap: clear stale WAL/SHM immediately before atomic rename
+  // Commit DB swap: flush staged DB dir, clear stale WAL/SHM, atomically rename, fsync dir
+  fsyncPathBestEffort(dbDir, true);
   rmSync(`${config.databasePath}-wal`, { force: true });
   rmSync(`${config.databasePath}-shm`, { force: true });
   renameSync(stagedDbPath, config.databasePath);
+  fsyncPathBestEffort(dbDir, true);
 
   // Commit covers swap (same filesystem now, so renameSync cannot throw EXDEV)
   if (hasPendingCovers) {
     mkdirSync(config.coversDir, { recursive: true });
     for (const entry of readdirSync(config.coversDir, { withFileTypes: true })) {
+      // Preserve existing cover history when restoring an older backup that did not archive covers/history
+      if (!hasPendingHistory && entry.name === 'history') continue;
       rmSync(join(config.coversDir, entry.name), { recursive: true, force: true });
     }
     for (const entry of readdirSync(stagedCoversDir, { withFileTypes: true })) {
@@ -317,6 +480,7 @@ export function applyPendingRestoreIfPresent(config: AppConfig): boolean {
   }
 
   rmSync(pendingDir, { recursive: true, force: true });
+  fsyncPathBestEffort(config.backupsDir, true);
   console.log('[backup] Restore applied successfully.');
   return true;
 }

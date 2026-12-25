@@ -369,7 +369,22 @@ export function startBatchDeleteJob(
     undefined,
     undefined,
     {
-      conflictingKinds: ['batch_delete', 'organize', 'move_library', 'convert'],
+      conflictingKinds: [
+        'batch_delete',
+        'organize',
+        'move_library',
+        'convert',
+        'import',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+        'embed',
+        'rescan',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       libraryIds: affectedLibs,
       lockOrganizingLibraryIds: affectedLibs,
     }
@@ -526,7 +541,23 @@ export function startRecycleRestoreJob(
     undefined,
     undefined,
     {
-      conflictingKinds: ['recycle_restore', 'recycle_delete'],
+      conflictingKinds: [
+        'recycle_restore',
+        'recycle_delete',
+        'batch_delete',
+        'organize',
+        'move_library',
+        'convert',
+        'import',
+        'inbox_delete',
+        'prune_missing',
+        'embed',
+        'rescan',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       requiresNoAnyScan: true,
       requiresNoAnyOrganize: true,
     }
@@ -687,7 +718,25 @@ export function startRecycleDeleteJob(
     undefined,
     undefined,
     {
-      conflictingKinds: ['recycle_restore', 'recycle_delete'],
+      conflictingKinds: [
+        'recycle_restore',
+        'recycle_delete',
+        'batch_delete',
+        'organize',
+        'move_library',
+        'convert',
+        'import',
+        'inbox_delete',
+        'prune_missing',
+        'embed',
+        'rescan',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
+      requiresNoAnyScan: true,
+      requiresNoAnyOrganize: true,
     }
   );
 }
@@ -830,7 +879,15 @@ export function startInboxDeleteJob(
     undefined,
     undefined,
     {
-      conflictingKinds: ['inbox_delete', 'inbox_scan', 'import'],
+      conflictingKinds: [
+        'inbox_delete',
+        'inbox_scan',
+        'import',
+        'recycle_restore',
+        'recycle_delete',
+        'backup',
+        'backup_restore',
+      ],
     }
   );
 }
@@ -911,7 +968,22 @@ export function startPruneMissingJob(host: BatchJobHost, libraryId?: string): Ba
     undefined,
     undefined,
     {
-      conflictingKinds: ['prune_missing'],
+      conflictingKinds: [
+        'prune_missing',
+        'organize',
+        'move_library',
+        'convert',
+        'batch_delete',
+        'recycle_restore',
+        'recycle_delete',
+        'import',
+        'embed',
+        'rescan',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       ...(libraryId
         ? { libraryIds: [libraryId] }
         : { requiresNoAnyScan: true, requiresNoAnyOrganize: true }),

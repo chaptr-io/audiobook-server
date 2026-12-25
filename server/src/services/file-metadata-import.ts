@@ -28,11 +28,7 @@ import {
 } from '../lib/metadata-utils';
 import { isInsideRoot } from '../lib/path-safety';
 import { toCoverHashToken } from '../lib/serializers';
-import {
-  resolveSidecarMetadataPath,
-  writeSidecarCoverFromBytesOrCache,
-  writeSidecarMetadata,
-} from '../lib/sidecar';
+import { writeSidecarCoverFromBytesOrCache } from '../lib/sidecar';
 import { syncBookSidecars } from '../routes/browse/shared';
 import { type BookHistoryActor, recordBookDiff } from './book-history';
 import { getNonPrimaryVersionIds } from './book-versions';
@@ -485,7 +481,7 @@ export async function importFileMetadataForBook(params: {
     invalidateCoverThumbnail(config.coversDir, beforeBook.id);
   }
 
-  if (siblingBookIds.length > 0) {
+  if (siblingBookIds.length > 0 && writeSidecar) {
     syncBookSidecars({ db, config }, siblingBookIds);
   }
 
@@ -502,36 +498,7 @@ export async function importFileMetadataForBook(params: {
 
   let sidecarWritten = false;
   if (writeSidecar && afterImportBook) {
-    const updatedRel = loadBookRelationsMap(db, [afterImportBook.id]).get(afterImportBook.id);
-    const sidecarPath = resolveSidecarMetadataPath(bookRootDir, afterImportBook.relativePath);
-    if (sidecarPath) {
-      sidecarWritten = writeSidecarMetadata(sidecarPath, {
-        title: afterImportBook.title,
-        subtitle: afterImportBook.subtitle,
-        author: afterImportBook.author,
-        narrator: afterImportBook.narrator,
-        series: afterImportBook.series,
-        seriesIndex: afterImportBook.seriesIndex,
-        seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
-          name: s.name,
-          sequence: s.sequence,
-        })),
-        publisher: afterImportBook.publisher,
-        description: afterImportBook.description,
-        publishedYear: afterImportBook.publishedYear,
-        publishedDate: afterImportBook.publishedDate,
-        genres: parseStringListJson(afterImportBook.genresJson),
-        tags: parseStringListJson(afterImportBook.tagsJson),
-        language: afterImportBook.language,
-        asin: afterImportBook.asin,
-        isbn: afterImportBook.isbn,
-        explicit: afterImportBook.explicit,
-        abridged: afterImportBook.abridged,
-        matchedSource: afterImportBook.matchedSource,
-        matchedMethod: afterImportBook.matchedMethod,
-        matchedAt: afterImportBook.matchedAt,
-      });
-    }
+    sidecarWritten = syncBookSidecars({ db, config }, [afterImportBook.id]) > 0;
   }
 
   return {

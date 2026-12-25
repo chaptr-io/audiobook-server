@@ -1,4 +1,5 @@
-import { rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
@@ -419,6 +420,7 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
   router.openapi(uploadCoverRoute, async (c) => {
     const { id } = c.req.valid('param');
+    c.req.valid('query');
 
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
     if (!book) {
@@ -563,7 +565,11 @@ async function saveAndActivateBookCover(params: {
     summaryWithSidecar,
     summaryWithoutSidecar,
   } = params;
-  const tempPath = join(tmpdir(), `${tempPrefix}-${book.id}-${Date.now()}${ext}`);
+  const runToken = randomUUID();
+  const tempPath = join(tmpdir(), `${tempPrefix}-${book.id}-${runToken}${ext}`);
+  const coverFilename = `${book.id}.jpg`;
+  const cachedDestPath = join(deps.config.coversDir, coverFilename);
+  const stagedDestPath = join(deps.config.coversDir, `${book.id}.cover-tmp-${runToken}.jpg`);
   try {
     writeFileSync(tempPath, imageBytes);
 
@@ -572,27 +578,17 @@ async function saveAndActivateBookCover(params: {
       archiveBookCover(deps.config.coversDir, book.id, book.coverPath, book.coverHash);
     }
 
-    const coverFilename = `${book.id}.jpg`;
-    const cachedDestPath = join(deps.config.coversDir, coverFilename);
-    const ok = await extractAndResizeCover(tempPath, cachedDestPath);
+    const ok = await extractAndResizeCover(tempPath, stagedDestPath);
     if (!ok) {
       return null;
     }
 
-    const bookRootDir = getBookRootDir(deps.db, deps.config, book);
-    const sidecarWritten =
-      writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !== null;
-
-    const cachedMeta = inspectImageFile(cachedDestPath);
+    const cachedMeta = inspectImageFile(stagedDestPath);
     const coverHash = toCoverHashToken(cachedMeta?.sha256);
-    const coverPalette = await extractCoverPaletteFromFile(cachedDestPath);
+    const coverPalette = await extractCoverPaletteFromFile(stagedDestPath);
     const coverPaletteJson = coverPalette ? serializeCoverPalette(coverPalette) : null;
-    if (historyEnabled) {
-      archiveBookCover(deps.config.coversDir, book.id, coverFilename, coverHash);
-    }
     const updatedAt = new Date().toISOString();
-    invalidateCoverThumbnail(deps.config.coversDir, book.id);
-    void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(() => {});
+
     deps.db
       .update(books)
       .set({
@@ -605,6 +601,20 @@ async function saveAndActivateBookCover(params: {
       })
       .where(eq(books.id, book.id))
       .run();
+
+    renameSync(stagedDestPath, cachedDestPath);
+
+    // Always mirror cover images into the book folder so covers survive library rescans
+    // and server migrations even when metadata.json writes are toggled off.
+    const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+    const sidecarWritten =
+      writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !== null;
+
+    if (historyEnabled) {
+      archiveBookCover(deps.config.coversDir, book.id, coverFilename, coverHash);
+    }
+    invalidateCoverThumbnail(deps.config.coversDir, book.id);
+    void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(() => {});
 
     const updatedCoverBook = deps.db.select().from(books).where(eq(books.id, book.id)).get();
     if (updatedCoverBook) {
@@ -628,5 +638,6 @@ async function saveAndActivateBookCover(params: {
     };
   } finally {
     rmSync(tempPath, { force: true });
+    rmSync(stagedDestPath, { force: true });
   }
 }

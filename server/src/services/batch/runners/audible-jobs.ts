@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,12 +37,11 @@ import {
   serializeStringListJson,
 } from '../../../lib/metadata-utils';
 import { toCoverHashToken } from '../../../lib/serializers';
-import { syncHardcoverTrackedBooksForSeries } from '../../../lib/series-hardcover-sync';
 import {
-  resolveSidecarMetadataPath,
-  writeSidecarCover,
-  writeSidecarMetadata,
-} from '../../../lib/sidecar';
+  resolveSeriesTrackedLibraryId,
+  syncHardcoverTrackedBooksForSeries,
+} from '../../../lib/series-hardcover-sync';
+import { writeSidecarCover } from '../../../lib/sidecar';
 import { syncBookSidecars } from '../../../routes/browse/shared';
 import { recordBookDiff } from '../../book-history';
 import type { BatchJobState } from '../../events';
@@ -477,44 +477,15 @@ export function startBatchQuickMatch(
           }
 
           const updatedBook = host.db.select().from(books).where(eq(books.id, bookId)).get()!;
-          const updatedRel = loadBookRelationsMap(host.db, [bookId]).get(bookId);
           const bookRootDir = getBookRootDir(host.db, host.config, updatedBook);
 
           if (writeSidecar) {
-            const sidecarPath = resolveSidecarMetadataPath(bookRootDir, updatedBook.relativePath);
-            if (sidecarPath) {
-              writeSidecarMetadata(sidecarPath, {
-                title: updatedBook.title,
-                subtitle: updatedBook.subtitle,
-                author: updatedBook.author,
-                narrator: updatedBook.narrator,
-                series: updatedBook.series,
-                seriesIndex: updatedBook.seriesIndex,
-                seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
-                  name: s.name,
-                  sequence: s.sequence,
-                })),
-                publisher: updatedBook.publisher,
-                description: updatedBook.description,
-                publishedYear: updatedBook.publishedYear,
-                publishedDate: updatedBook.publishedDate,
-                genres: parseStringListJson(updatedBook.genresJson),
-                tags: parseStringListJson(updatedBook.tagsJson),
-                language: updatedBook.language,
-                asin: updatedBook.asin,
-                isbn: updatedBook.isbn,
-                explicit: updatedBook.explicit,
-                abridged: updatedBook.abridged,
-                matchedSource: updatedBook.matchedSource,
-                matchedMethod: updatedBook.matchedMethod,
-                matchedAt: updatedBook.matchedAt,
-              });
-            }
+            syncBookSidecars(host, [bookId]);
           }
 
           if (remoteCover) {
             const ext = remoteCover.ext;
-            const tempPath = join(tmpdir(), `batch-match-cover-${bookId}-${Date.now()}${ext}`);
+            const tempPath = join(tmpdir(), `batch-match-cover-${bookId}-${randomUUID()}${ext}`);
             try {
               writeFileSync(tempPath, remoteCover.bytes);
               const historyEnabled = getBookHistoryEnabled(host.db);
@@ -620,7 +591,22 @@ export function startBatchQuickMatch(
         { notifyPerItem: true }
       ),
     {
-      conflictingKinds: ['organize', 'move_library', 'batch_delete', 'convert', 'rescan', 'embed'],
+      conflictingKinds: [
+        'organize',
+        'move_library',
+        'batch_delete',
+        'convert',
+        'rescan',
+        'embed',
+        'import',
+        'recycle_delete',
+        'recycle_restore',
+        'prune_missing',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       requiresNoAnyScan: true,
     }
   );
@@ -727,6 +713,7 @@ export function startBatchCheckSeriesAudible(
               sequence: bookSeries.sequence,
               book: {
                 id: books.id,
+                libraryId: books.libraryId,
                 title: books.title,
                 asin: books.asin,
                 author: books.author,
@@ -826,28 +813,29 @@ export function startBatchCheckSeriesAudible(
             .run();
 
           let hardcoverAdded = 0;
-          if (seriesRow.tracked) {
-            const hardcoverToken =
-              itemOptions.hardcoverToken ?? getAnyAdminHardcoverToken(host.db, host.config);
-            if (hardcoverToken) {
-              hardcoverAdded = await syncHardcoverTrackedBooksForSeries({
-                db: host.db,
-                seriesName: seriesRow.name,
-                authorHint: primaryAuthor,
-                libraryId: seriesRow.trackedLibraryId ?? null,
-                region: itemOptions.region,
-                hardcoverToken,
-                ownedBooks: ownedRows.map((r) => ({
-                  asin: r.book.asin,
-                  sequence: r.sequence,
-                  title: r.book.title,
-                })),
-                audibleMissingBooks: missing,
-                fetchFn,
-                signal: jobSignal,
-                nowIso: now,
-              });
-            }
+          const hardcoverToken =
+            itemOptions.hardcoverToken ?? getAnyAdminHardcoverToken(host.db, host.config);
+          if (hardcoverToken) {
+            hardcoverAdded = await syncHardcoverTrackedBooksForSeries({
+              db: host.db,
+              seriesName: seriesRow.name,
+              authorHint: primaryAuthor,
+              libraryId: resolveSeriesTrackedLibraryId(
+                seriesRow.trackedLibraryId,
+                ownedRows.map((r) => r.book.libraryId)
+              ),
+              region: itemOptions.region,
+              hardcoverToken,
+              ownedBooks: ownedRows.map((r) => ({
+                asin: r.book.asin,
+                sequence: r.sequence,
+                title: r.book.title,
+              })),
+              audibleMissingBooks: missing,
+              fetchFn,
+              signal: jobSignal,
+              nowIso: now,
+            });
           }
 
           const missingMsg =
@@ -902,7 +890,19 @@ export function startBatchCheckSeriesAudible(
           };
         },
         signal
-      )
+      ),
+    {
+      conflictingKinds: [
+        'merge_authors',
+        'merge_narrators',
+        'batch_delete',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+        'backup',
+        'backup_restore',
+      ],
+    }
   );
 }
 
@@ -1057,7 +1057,19 @@ export function startBatchCheckAuthorsAudible(
           };
         },
         signal
-      )
+      ),
+    {
+      conflictingKinds: [
+        'merge_authors',
+        'merge_narrators',
+        'batch_delete',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+        'backup',
+        'backup_restore',
+      ],
+    }
   );
 }
 
@@ -1230,6 +1242,9 @@ export function startBatchMatchAuthors(
           };
         },
         signal
-      )
+      ),
+    {
+      conflictingKinds: ['merge_authors', 'merge_narrators', 'backup', 'backup_restore'],
+    }
   );
 }

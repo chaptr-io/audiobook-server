@@ -129,6 +129,7 @@ describe('Entity typography normalization & deduplication', () => {
 
     const result = dedupeTypographicEntities(db, sqlite);
     expect(result.mergedSeries).toBe(1);
+    expect(result.affectedBookIds).toContain('book-2');
 
     const remainingSeries = db.select().from(series).all();
     expect(remainingSeries).toHaveLength(1);
@@ -152,6 +153,11 @@ describe('Entity typography normalization & deduplication', () => {
 
     // Running again is a no-op
     const secondRun = dedupeTypographicEntities(db, sqlite);
-    expect(secondRun).toEqual({ mergedSeries: 0, mergedAuthors: 0, mergedNarrators: 0 });
+    expect(secondRun).toEqual({
+      mergedSeries: 0,
+      mergedAuthors: 0,
+      mergedNarrators: 0,
+      affectedBookIds: [],
+    });
   });
 });

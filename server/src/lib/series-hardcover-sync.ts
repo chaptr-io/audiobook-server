@@ -212,8 +212,26 @@ function pickMatchingSeriesCandidate(
 }
 
 /**
- * Best-effort lookup of Hardcover series books for a tracked series, persisting any
- * Hardcover-only (e.g. upcoming) releases into `tracked_books`.
+ * Resolve the libraryId to attach to newly discovered tracked books for a series:
+ * - Prefer the explicit `trackedLibraryId` when set.
+ * - Otherwise, if all owned books in the series belong to a single library, attach to that library.
+ * - Otherwise return `null` (shared across libraries).
+ */
+export function resolveSeriesTrackedLibraryId(
+  trackedLibraryId: string | null | undefined,
+  ownedLibraryIds: Array<string | null | undefined>
+): string | null {
+  if (trackedLibraryId) return trackedLibraryId;
+  const distinct = new Set<string>();
+  for (const id of ownedLibraryIds) {
+    if (id) distinct.add(id);
+  }
+  return distinct.size === 1 ? (Array.from(distinct)[0] ?? null) : null;
+}
+
+/**
+ * Best-effort lookup of Hardcover audiobook series releases, persisting any
+ * Hardcover-only (missing or upcoming) audiobooks into `tracked_books`.
  * Never throws on provider errors so Audible checks remain unaffected.
  */
 export async function syncHardcoverTrackedBooksForSeries(params: {
@@ -238,6 +256,7 @@ export async function syncHardcoverTrackedBooksForSeries(params: {
       region: params.region,
       providers: ['hardcover'],
       hardcoverToken: token,
+      hardcoverAudioOnly: true,
       fetchFn: params.fetchFn,
       signal: params.signal,
     });

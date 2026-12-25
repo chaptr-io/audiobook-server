@@ -1,4 +1,6 @@
+import { sql } from 'drizzle-orm';
 import {
+  type AnySQLiteColumn,
   index,
   integer,
   primaryKey,
@@ -98,19 +100,24 @@ export const sessions = sqliteTable(
   (table) => [
     index('idx_sessions_user_id').on(table.userId),
     index('idx_sessions_prev_token_hash').on(table.prevRefreshTokenHash),
+    index('idx_sessions_expires_at').on(table.expiresAt),
   ]
 );
 
-export const libraries = sqliteTable('libraries', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  icon: text('icon').notNull().default('headphones'),
-  usePathFallback: integer('use_path_fallback', { mode: 'boolean' }).notNull().default(true),
-  organizationConfigJson: text('organization_config_json'),
-  displayOrder: integer('display_order').notNull().default(0),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-});
+export const libraries = sqliteTable(
+  'libraries',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    icon: text('icon').notNull().default('headphones'),
+    usePathFallback: integer('use_path_fallback', { mode: 'boolean' }).notNull().default(true),
+    organizationConfigJson: text('organization_config_json'),
+    displayOrder: integer('display_order').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_libraries_updated_at').on(table.updatedAt)]
+);
 
 export const libraryFolders = sqliteTable(
   'library_folders',
@@ -123,10 +130,7 @@ export const libraryFolders = sqliteTable(
     clientPath: text('client_path'),
     createdAt: text('created_at').notNull(),
   },
-  (table) => [
-    index('idx_library_folders_library_id').on(table.libraryId),
-    uniqueIndex('idx_library_folders_library_path').on(table.libraryId, table.fullPath),
-  ]
+  (table) => [uniqueIndex('idx_library_folders_library_path').on(table.libraryId, table.fullPath)]
 );
 
 export const books = sqliteTable(
@@ -189,13 +193,28 @@ export const books = sqliteTable(
     updatedAt: text('updated_at').notNull(),
   },
   (table) => [
-    index('idx_books_library_id').on(table.libraryId),
     uniqueIndex('idx_books_folder_relative_path').on(table.folderId, table.relativePath),
     index('idx_books_missing_at').on(table.missingAt),
     index('idx_books_trashed_at').on(table.trashedAt),
     index('idx_books_title').on(table.title),
+    index('idx_books_author').on(table.author),
     index('idx_books_matched_at').on(table.matchedAt),
     index('idx_books_asin').on(table.asin),
+    index('idx_books_updated_at').on(table.updatedAt),
+    index('idx_books_created_at').on(table.createdAt),
+    index('idx_books_published_date').on(table.publishedDate),
+    index('idx_books_duration_sec').on(table.durationSec),
+    index('idx_books_trashed_by_user_id').on(table.trashedByUserId),
+    index('idx_books_library_created').on(table.libraryId, table.createdAt),
+    index('idx_books_library_missing_trashed_title').on(
+      table.libraryId,
+      table.missingAt,
+      table.trashedAt,
+      table.title
+    ),
+    index('idx_books_has_file_metadata')
+      .on(table.libraryId)
+      .where(sql`${table.fileMetadataJson} IS NOT NULL`),
   ]
 );
 
@@ -216,7 +235,9 @@ export const bookVersions = sqliteTable(
     trackCount: integer('track_count').notNull().default(0),
     totalSizeBytes: integer('total_size_bytes').notNull().default(0),
     durationSec: real('duration_sec').notNull().default(0),
-    sourceVersionId: text('source_version_id'),
+    sourceVersionId: text('source_version_id').references((): AnySQLiteColumn => bookVersions.id, {
+      onDelete: 'set null',
+    }),
     createdFrom: text('created_from', { enum: ['scan', 'convert', 'restore'] })
       .notNull()
       .default('scan'),
@@ -229,9 +250,14 @@ export const bookVersions = sqliteTable(
     updatedAt: text('updated_at').notNull(),
   },
   (table) => [
-    index('idx_book_versions_book_id').on(table.bookId),
     index('idx_book_versions_book_primary').on(table.bookId, table.isPrimary),
     index('idx_book_versions_trashed_at').on(table.trashedAt),
+    index('idx_book_versions_updated_at').on(table.updatedAt),
+    index('idx_book_versions_trashed_by_user_id').on(table.trashedByUserId),
+    index('idx_book_versions_source_version_id').on(table.sourceVersionId),
+    index('idx_book_versions_non_primary')
+      .on(table.bookId, table.id)
+      .where(sql`${table.isPrimary} = 0`),
   ]
 );
 
@@ -264,8 +290,12 @@ export const tracks = sqliteTable(
     updatedAt: text('updated_at').notNull(),
   },
   (table) => [
-    index('idx_tracks_book_id').on(table.bookId),
-    index('idx_tracks_version_id').on(table.versionId),
+    index('idx_tracks_book_missing_index').on(table.bookId, table.missingAt, table.trackIndex),
+    index('idx_tracks_version_missing_index').on(
+      table.versionId,
+      table.missingAt,
+      table.trackIndex
+    ),
     uniqueIndex('idx_tracks_folder_relative_path').on(table.folderId, table.relativePath),
     index('idx_tracks_fingerprint').on(table.fingerprint),
     index('idx_tracks_missing_at').on(table.missingAt),
@@ -322,6 +352,14 @@ export const progress = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.bookId] }),
     index('idx_progress_user_updated').on(table.userId, table.serverUpdatedAt),
+    index('idx_progress_book_id').on(table.bookId),
+    index('idx_progress_track_id').on(table.trackId),
+    index('idx_progress_preferred_version_id').on(table.preferredVersionId),
+    index('idx_progress_user_finished_updated').on(
+      table.userId,
+      table.isFinished,
+      table.serverUpdatedAt
+    ),
   ]
 );
 
@@ -352,6 +390,11 @@ export const listeningSessions = sqliteTable(
     index('idx_listening_sessions_user_started').on(table.userId, table.startedAt),
     index('idx_listening_sessions_user_book').on(table.userId, table.bookId),
     index('idx_listening_sessions_started').on(table.startedAt),
+    index('idx_listening_sessions_book_id').on(table.bookId),
+    index('idx_listening_sessions_library_id').on(table.libraryId),
+    index('idx_listening_sessions_device_session_id').on(table.deviceSessionId),
+    index('idx_listening_sessions_user_ended').on(table.userId, table.endedAt, table.startedAt),
+    index('idx_listening_sessions_user_lib_ended').on(table.userId, table.libraryId, table.endedAt),
   ]
 );
 
@@ -375,9 +418,9 @@ export const scanRuns = sqliteTable(
     error: text('error'),
   },
   (table) => [
-    index('idx_scan_runs_library_id').on(table.libraryId),
     index('idx_scan_runs_started_at').on(table.startedAt),
     index('idx_scan_runs_library_started_at').on(table.libraryId, table.startedAt),
+    index('idx_scan_runs_triggered_by').on(table.triggeredBy),
   ]
 );
 
@@ -397,25 +440,30 @@ export const scanRunItems = sqliteTable(
     createdAt: text('created_at').notNull(),
   },
   (table) => [
-    index('idx_scan_run_items_run_id').on(table.scanRunId),
     index('idx_scan_run_items_run_action').on(table.scanRunId, table.action),
+    index('idx_scan_run_items_book_id').on(table.bookId),
+    index('idx_scan_run_items_library_id').on(table.libraryId),
   ]
 );
 
-export const authors = sqliteTable('authors', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  nameLower: text('name_lower').notNull().unique(),
-  bio: text('bio'),
-  imagePath: text('image_path'),
-  imageHash: text('image_hash'),
-  audibleMissingCount: integer('audible_missing_count'),
-  audibleMissingJson: text('audible_missing_json'),
-  audibleCheckedAt: text('audible_checked_at'),
-  audibleCheckedRegion: text('audible_checked_region'),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-});
+export const authors = sqliteTable(
+  'authors',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    nameLower: text('name_lower').notNull().unique(),
+    bio: text('bio'),
+    imagePath: text('image_path'),
+    imageHash: text('image_hash'),
+    audibleMissingCount: integer('audible_missing_count'),
+    audibleMissingJson: text('audible_missing_json'),
+    audibleCheckedAt: text('audible_checked_at'),
+    audibleCheckedRegion: text('audible_checked_region'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_authors_updated_at').on(table.updatedAt)]
+);
 
 export const bookAuthors = sqliteTable(
   'book_authors',
@@ -434,13 +482,17 @@ export const bookAuthors = sqliteTable(
   ]
 );
 
-export const narrators = sqliteTable('narrators', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  nameLower: text('name_lower').notNull().unique(),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-});
+export const narrators = sqliteTable(
+  'narrators',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    nameLower: text('name_lower').notNull().unique(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_narrators_updated_at').on(table.updatedAt)]
+);
 
 export const bookNarrators = sqliteTable(
   'book_narrators',
@@ -481,7 +533,11 @@ export const series = sqliteTable(
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
-  (table) => [index('idx_series_tracked_library').on(table.tracked, table.trackedLibraryId)]
+  (table) => [
+    index('idx_series_tracked_library').on(table.tracked, table.trackedLibraryId),
+    index('idx_series_tracked_library_id').on(table.trackedLibraryId),
+    index('idx_series_updated_at').on(table.updatedAt),
+  ]
 );
 
 export const unmonitoredMissingBooks = sqliteTable(
@@ -496,7 +552,10 @@ export const unmonitoredMissingBooks = sqliteTable(
     seriesName: text('series_name'),
     createdAt: text('created_at').notNull(),
   },
-  (table) => [index('idx_unmonitored_missing_books_series_id').on(table.seriesId)]
+  (table) => [
+    index('idx_unmonitored_missing_books_series_id').on(table.seriesId),
+    index('idx_unmonitored_missing_books_created_at').on(table.createdAt),
+  ]
 );
 
 export const trackedBooks = sqliteTable(
@@ -531,6 +590,8 @@ export const trackedBooks = sqliteTable(
   (table) => [
     index('idx_tracked_books_library_id').on(table.libraryId),
     index('idx_tracked_books_asin').on(table.asin),
+    index('idx_tracked_books_updated_at').on(table.updatedAt),
+    index('idx_tracked_books_published_date').on(table.publishedDate),
   ]
 );
 
@@ -572,6 +633,7 @@ export const bookmarks = sqliteTable(
   (table) => [
     index('idx_bookmarks_user_book_time').on(table.userId, table.bookId, table.timeSec),
     index('idx_bookmarks_book_id').on(table.bookId),
+    index('idx_bookmarks_track_id').on(table.trackId),
   ]
 );
 
@@ -591,7 +653,6 @@ export const userBookRatings = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.bookId] }),
-    index('idx_user_book_ratings_user_id').on(table.userId),
     index('idx_user_book_ratings_book_id').on(table.bookId),
   ]
 );
@@ -611,6 +672,7 @@ export const archivedBookProgress = sqliteTable(
     durationSec: real('duration_sec').notNull().default(0),
     trackIndex: integer('track_index'),
     positionSec: real('position_sec').notNull().default(0),
+    overallPositionSec: real('overall_position_sec'),
     isFinished: integer('is_finished', { mode: 'boolean' }).notNull().default(false),
     finishedAt: text('finished_at'),
     creditDuration: integer('credit_duration', { mode: 'boolean' }).notNull().default(true),
@@ -790,6 +852,8 @@ export const playbackPositionHistory = sqliteTable(
   },
   (table) => [
     index('idx_playback_history_user_book_created').on(table.userId, table.bookId, table.createdAt),
+    index('idx_playback_pos_history_book_id').on(table.bookId),
+    index('idx_playback_pos_history_track_id').on(table.trackId),
   ]
 );
 
@@ -836,6 +900,7 @@ export const bookHistory = sqliteTable(
     index('idx_book_history_book_created').on(table.bookId, table.createdAt),
     index('idx_book_history_created').on(table.createdAt),
     index('idx_book_history_scan_run_id').on(table.scanRunId),
+    index('idx_book_history_actor_user_id').on(table.actorUserId),
   ]
 );
 
@@ -859,6 +924,9 @@ export const inboxHistory = sqliteTable(
   (table) => [
     index('idx_inbox_history_created').on(table.createdAt),
     index('idx_inbox_history_action').on(table.action),
+    index('idx_inbox_history_book_id').on(table.bookId),
+    index('idx_inbox_history_library_id').on(table.libraryId),
+    index('idx_inbox_history_actor_user_id').on(table.actorUserId),
   ]
 );
 
@@ -911,7 +979,10 @@ export const bookPathHistory = sqliteTable(
     actorUsername: text('actor_username'),
     createdAt: text('created_at').notNull(),
   },
-  (table) => [index('idx_book_path_history_book_id_created_at').on(table.bookId, table.createdAt)]
+  (table) => [
+    index('idx_book_path_history_book_id_created_at').on(table.bookId, table.createdAt),
+    index('idx_book_path_history_actor_user_id').on(table.actorUserId),
+  ]
 );
 
 export const scheduledTasks = sqliteTable(
@@ -969,7 +1040,10 @@ export const recycledInboxItems = sqliteTable(
       onDelete: 'set null',
     }),
   },
-  (table) => [index('idx_recycled_inbox_items_trashed_at').on(table.trashedAt)]
+  (table) => [
+    index('idx_recycled_inbox_items_trashed_at').on(table.trashedAt),
+    index('idx_recycled_inbox_items_trashed_by_user_id').on(table.trashedByUserId),
+  ]
 );
 
 export const userHardcoverSettings = sqliteTable('user_hardcover_settings', {
@@ -1023,6 +1097,7 @@ export const userHardcoverBooks = sqliteTable(
   (table) => [
     uniqueIndex('idx_user_hardcover_books_user_book').on(table.userId, table.bookId),
     index('idx_user_hardcover_books_book_id').on(table.bookId),
+    index('idx_user_hardcover_books_user_updated').on(table.userId, table.updatedAt),
   ]
 );
 
@@ -1117,6 +1192,7 @@ export const batchJobs = sqliteTable(
   (table) => [
     index('idx_batch_jobs_started_at').on(table.startedAt),
     index('idx_batch_jobs_status_started_at').on(table.status, table.startedAt),
+    index('idx_batch_jobs_owner_user_id').on(table.ownerUserId),
   ]
 );
 
@@ -1133,8 +1209,82 @@ export const userDismissedBatchJobs = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.jobId] }),
-    index('idx_user_dismissed_batch_jobs_user_id').on(table.userId),
     index('idx_user_dismissed_batch_jobs_job_id').on(table.jobId),
+  ]
+);
+
+export const archivedBookCollections = sqliteTable(
+  'archived_book_collections',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    collectionId: text('collection_id')
+      .notNull()
+      .references(() => collections.id, { onDelete: 'cascade' }),
+    asin: text('asin'),
+    isbn: text('isbn'),
+    normalizedTitle: text('normalized_title').notNull(),
+    normalizedAuthor: text('normalized_author'),
+    relativePath: text('relative_path').notNull(),
+    durationSec: real('duration_sec').notNull().default(0),
+    sortOrder: integer('sort_order').notNull().default(0),
+    addedAt: text('added_at').notNull(),
+    archivedAt: text('archived_at').notNull(),
+  },
+  (table) => [
+    index('idx_archived_collections_user_id').on(table.userId),
+    index('idx_archived_collections_collection_id').on(table.collectionId),
+    index('idx_archived_collections_asin').on(table.asin),
+    index('idx_archived_collections_isbn').on(table.isbn),
+    index('idx_archived_collections_rel_path').on(table.relativePath),
+    index('idx_archived_collections_title_author').on(
+      table.normalizedTitle,
+      table.normalizedAuthor
+    ),
+  ]
+);
+
+export const archivedUserHardcoverBooks = sqliteTable(
+  'archived_user_hardcover_books',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    asin: text('asin'),
+    isbn: text('isbn'),
+    normalizedTitle: text('normalized_title').notNull(),
+    normalizedAuthor: text('normalized_author'),
+    relativePath: text('relative_path').notNull(),
+    durationSec: real('duration_sec').notNull().default(0),
+    hardcoverBookId: integer('hardcover_book_id').notNull(),
+    hardcoverEditionId: integer('hardcover_edition_id'),
+    hardcoverSlug: text('hardcover_slug'),
+    hardcoverTitle: text('hardcover_title'),
+    hardcoverUserBookId: integer('hardcover_user_book_id'),
+    hardcoverReadId: integer('hardcover_read_id'),
+    matchMethod: text('match_method').notNull(),
+    editionAudioSeconds: integer('edition_audio_seconds'),
+    editionPages: integer('edition_pages'),
+    lastSyncedPositionSec: real('last_synced_position_sec'),
+    lastSyncedFinished: integer('last_synced_finished', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    lastSyncedRating: real('last_synced_rating'),
+    lastSyncedReview: text('last_synced_review'),
+    lastSyncedAt: text('last_synced_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    archivedAt: text('archived_at').notNull(),
+  },
+  (table) => [
+    index('idx_archived_hardcover_user_id').on(table.userId),
+    index('idx_archived_hardcover_asin').on(table.asin),
+    index('idx_archived_hardcover_isbn').on(table.isbn),
+    index('idx_archived_hardcover_rel_path').on(table.relativePath),
+    index('idx_archived_hardcover_title_author').on(table.normalizedTitle, table.normalizedAuthor),
   ]
 );
 
@@ -1190,6 +1340,8 @@ export type PlaybackPositionHistoryRow = typeof playbackPositionHistory.$inferSe
 export type Bookmark = typeof bookmarks.$inferSelect;
 export type ArchivedBookProgress = typeof archivedBookProgress.$inferSelect;
 export type ArchivedBookBookmark = typeof archivedBookBookmarks.$inferSelect;
+export type ArchivedBookCollectionRow = typeof archivedBookCollections.$inferSelect;
+export type ArchivedUserHardcoverBookRow = typeof archivedUserHardcoverBooks.$inferSelect;
 export type UserPreference = typeof userPreferences.$inferSelect;
 export type AppSetting = typeof appSettings.$inferSelect;
 export type ListeningSession = typeof listeningSessions.$inferSelect;

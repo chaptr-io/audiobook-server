@@ -32,6 +32,7 @@ import {
   probeAudioFile,
 } from '../../lib/ffprobe';
 import type { MatchMethod } from '../../lib/match-status';
+import { detectMultiBookFolderAnomaly } from '../../lib/multi-book-detector';
 import { filterTranslatorAuthors, normalizeAuthorNames } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
 import {
@@ -282,9 +283,9 @@ async function readInboxGroupSidecar(
     return sidecarPath ? readSidecarMetadataAsync(sidecarPath) : null;
   }
 
+  const defaultSidecar = join(inboxPath, group.bookRelPath, 'metadata.json');
   const folderSidecar =
-    group.sidecarPathByLower?.get(group.bookRelPath.toLowerCase()) ??
-    join(inboxPath, group.bookRelPath, 'metadata.json');
+    group.sidecarPathByLower?.get(resolve(defaultSidecar).toLowerCase()) ?? defaultSidecar;
   return readSidecarMetadataAsync(folderSidecar);
 }
 
@@ -931,6 +932,18 @@ export async function scanInbox(
         sizeBytes: file.sizeBytes,
       }));
 
+      const folderAnomaly =
+        sourceKind === 'folder'
+          ? detectMultiBookFolderAnomaly(
+              probedFiles.map(({ file, probe }) => ({
+                filename: file.filename,
+                durationSec: probe?.durationSec ?? 0,
+                title: probe?.title ?? null,
+                chapters: probe?.chapters ?? null,
+              }))
+            )
+          : null;
+
       const buildPreviewInput = (): InboxPreviewInput => {
         const suggestion = suggestTargetLibrary(
           lookupCtx,
@@ -989,6 +1002,7 @@ export async function scanInbox(
           targetLibraryId: suggestion.libraryId,
           targetFolderId: suggestion.folderId,
           manualTargetRelativePath: null,
+          folderAnomaly,
           tracks,
         };
       };

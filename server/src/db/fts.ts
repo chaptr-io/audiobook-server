@@ -112,7 +112,7 @@ export function ensureBooksFts(sqlite: Database): void {
     END;
   `);
 
-  // Rebuild index if books_fts was just created or if schema version changed
+  // Rebuild index if books_fts was just created, schema version changed, or FTS5 integrity check fails
   let needsRebuild = !existingTable?.name;
   if (!needsRebuild) {
     try {
@@ -125,6 +125,14 @@ export function ensureBooksFts(sqlite: Database): void {
       }
     } catch {
       // app_settings may not exist in synthetic unit test DBs
+    }
+  }
+
+  if (!needsRebuild) {
+    try {
+      sqlite.exec("INSERT INTO books_fts(books_fts) VALUES('integrity-check');");
+    } catch {
+      needsRebuild = true;
     }
   }
 
@@ -214,7 +222,66 @@ export function searchBookIdsFts(
         `
       )
       .all(...params) as Array<{ id: string }>;
-    return rows.map((r) => r.id);
+
+    const resultIds = rows.map((r) => r.id);
+
+    // Also include books matched via secondary series in `book_series JOIN series`
+    // (books.series only stores the primary series, so secondary series aren't in books_fts).
+    const tokens = rawQuery
+      .trim()
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu);
+    if (
+      tokens &&
+      tokens.length > 0 &&
+      (options?.limit === undefined || resultIds.length < options.limit)
+    ) {
+      try {
+        const seriesClauses: string[] = [];
+        const seriesParams: Array<string | number> = [];
+        for (const tok of tokens) {
+          seriesClauses.push('s.name_lower LIKE ?');
+          seriesParams.push(`%${tok}%`);
+        }
+        if (options?.libraryId) {
+          seriesClauses.push('b.library_id = ?');
+          seriesParams.push(options.libraryId);
+        }
+        if (options?.includeMissing === false) {
+          seriesClauses.push('b.missing_at IS NULL');
+        }
+        if (options?.includeTrashed !== true) {
+          seriesClauses.push('b.trashed_at IS NULL');
+        }
+        const secondaryRows = sqlite
+          .query(
+            `
+            SELECT DISTINCT b.id
+            FROM book_series bs
+            JOIN series s ON s.id = bs.series_id
+            JOIN books b ON b.id = bs.book_id
+            WHERE ${seriesClauses.join(' AND ')}
+            `
+          )
+          .all(...seriesParams) as Array<{ id: string }>;
+        if (secondaryRows.length > 0) {
+          const seen = new Set(resultIds);
+          for (const row of secondaryRows) {
+            if (!seen.has(row.id)) {
+              seen.add(row.id);
+              resultIds.push(row.id);
+              if (options?.limit !== undefined && resultIds.length >= options.limit) {
+                break;
+              }
+            }
+          }
+        }
+      } catch {
+        // Ignore if book_series/series tables aren't present in minimal FTS unit tests
+      }
+    }
+
+    return resultIds;
   } catch {
     return null;
   }

@@ -88,8 +88,9 @@ export const USER_DATA_SYNC_CATEGORY_OPTIONS: Array<{
   {
     id: 'archivedUserData',
     group: 'user',
-    label: 'Archived Progress & Bookmarks',
-    description: 'Saved progress and bookmarks for deleted/replaced books so they auto-restore',
+    label: 'Archived User Data',
+    description:
+      'Saved progress, bookmarks, ratings, collections, and Hardcover links for deleted/replaced books so they auto-restore',
   },
   {
     id: 'hardcoverMappings',
@@ -102,7 +103,7 @@ export const USER_DATA_SYNC_CATEGORY_OPTIONS: Array<{
     group: 'catalog',
     label: 'Missing & Upcoming Books',
     description:
-      'Series & author Audible missing/upcoming caches, ignored series, and unmonitored releases',
+      'Series & author Audible caches, tracked series & books, ignored series, and unmonitored releases',
   },
   {
     id: 'ratings',

@@ -36,6 +36,9 @@ function getActiveRestoreConflict(deps: AppDependencies): string | null {
   if (deps.scanner.isRunning()) {
     return 'A library scan is currently running; wait for it to finish before restoring';
   }
+  if (deps.embedder.getActiveJobs().length > 0) {
+    return 'A metadata embed job is currently running; wait for it to finish before restoring';
+  }
   if (
     activeJobs.some(
       (j) =>
@@ -594,11 +597,9 @@ export function createBackupRoutes(deps: AppDependencies) {
   });
 
   app.openapi(startRestoreUploadRoute, async (c) => {
-    const hasActiveBackupJob = deps.batchJobs
-      .getActiveJobs()
-      .some((j) => j.kind === 'backup' || j.kind === 'backup_restore');
-    if (hasActiveBackupJob) {
-      return c.json({ error: 'Another backup or restore job is currently running' }, 409);
+    const activeConflict = getActiveRestoreConflict(deps);
+    if (activeConflict) {
+      return c.json({ error: activeConflict }, 409 as never);
     }
 
     const auth = c.get('auth');

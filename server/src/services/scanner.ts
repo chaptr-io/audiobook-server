@@ -371,7 +371,7 @@ export class LibraryScanner {
 
     const promise = Promise.resolve()
       .then(() =>
-        this.executeScan(runId, targetLibraries, options, progress, abortController.signal)
+        this.executeScan(runId, targetLibraries, options, progress, abortController.signal, lockKey)
       )
       .finally(() => {
         this.activeScans.delete(lockKey);
@@ -464,7 +464,8 @@ export class LibraryScanner {
     targetLibraries: Library[],
     options: ScanOptions,
     progress: ScanProgressState,
-    signal: AbortSignal
+    signal: AbortSignal,
+    lockKey: string
   ): Promise<ScanRun> {
     const updateProgress = (patch: Partial<ScanProgressState>, emit = true) => {
       if (
@@ -565,6 +566,10 @@ export class LibraryScanner {
         reasonCounts: Object.keys(reasonCounts).length > 0 ? reasonCounts : undefined,
         librariesScanned: hasLibSummaries ? librariesScanned : undefined,
       });
+
+      // Release activeScans lock BEFORE emitting scan_status or firing onNewBooksScanned
+      // so queued jobs (and post-scan analyze_loudness) never deadlock waiting for this scan.
+      this.activeScans.delete(lockKey);
 
       this.events?.emitScanStatus(finalRun);
       if (

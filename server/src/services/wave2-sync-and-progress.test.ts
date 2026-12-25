@@ -162,7 +162,7 @@ describe('Wave 2 Sync & Progress Regression Tests', () => {
         .run();
 
       const corrupt = new TextEncoder().encode('<html>502 Bad Gateway</html>');
-      const result = writeSyncBookCoverBytes(ctx.deps, 'b-cover-test', corrupt);
+      const result = await writeSyncBookCoverBytes(ctx.deps, 'b-cover-test', corrupt);
       expect(result).toBeNull();
     } finally {
       ctx.cleanup();

@@ -404,23 +404,38 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
   router.openapi(restoreRecycleBinRoute, async (c) => {
     const { bookIds } = c.req.valid('json');
     const auth = c.get('auth');
-    return c.json(
-      await restoreRecycledBooks(
-        deps,
-        bookIds,
-        auth ? { userId: auth.userId, username: auth.username } : null
-      ),
-      200
-    );
+    const lock = deps.batchJobs.tryAcquireSyncMutation({ kind: 'recycle_restore' });
+    if (!lock.ok) return c.json({ error: lock.reason } as never, 409 as never);
+    try {
+      return c.json(
+        await restoreRecycledBooks(
+          deps,
+          bookIds,
+          auth ? { userId: auth.userId, username: auth.username } : null
+        ),
+        200
+      );
+    } finally {
+      lock.release();
+    }
   });
 
   router.openapi(deleteRecycleBinRoute, (c) => {
     const { libraryId, source } = c.req.valid('query');
     const body = c.req.valid('json');
-    if (body?.bookIds && body.bookIds.length > 0) {
-      return c.json(permanentlyDeleteRecycledBooks(deps, body.bookIds), 200);
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'recycle_delete',
+      libraryId: libraryId ?? null,
+    });
+    if (!lock.ok) return c.json({ error: lock.reason } as never, 409 as never);
+    try {
+      if (body?.bookIds && body.bookIds.length > 0) {
+        return c.json(permanentlyDeleteRecycledBooks(deps, body.bookIds), 200);
+      }
+      return c.json(emptyRecycleBin(deps, { libraryId, source }), 200);
+    } finally {
+      lock.release();
     }
-    return c.json(emptyRecycleBin(deps, { libraryId, source }), 200);
   });
 
   const startRecycleRestoreRoute = createRoute({
@@ -711,6 +726,17 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     if (!version?.trashedAt) {
       return c.json({ error: 'Recycled version not found' }, 404);
     }
+    const bookRow = deps.db
+      .select({ libraryId: books.libraryId })
+      .from(books)
+      .where(eq(books.id, version.bookId))
+      .get();
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'version_restore',
+      bookId: version.bookId,
+      libraryId: bookRow?.libraryId ?? null,
+    });
+    if (!lock.ok) return c.json({ error: lock.reason } as never, 409 as never);
     try {
       const restored = await restoreBookVersion(deps.db, version.bookId, versionId, {
         userId: auth.userId,
@@ -727,6 +753,8 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
         },
         400
       );
+    } finally {
+      lock.release();
     }
   });
 
@@ -753,6 +781,20 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
   router.openapi(purgeRecycledVersionRoute, (c) => {
     const auth = c.get('auth');
     const { versionId } = c.req.valid('param');
+    const version = deps.db.select().from(bookVersions).where(eq(bookVersions.id, versionId)).get();
+    const bookRow = version
+      ? deps.db
+          .select({ libraryId: books.libraryId })
+          .from(books)
+          .where(eq(books.id, version.bookId))
+          .get()
+      : null;
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'version_purge',
+      bookId: version?.bookId ?? null,
+      libraryId: bookRow?.libraryId ?? null,
+    });
+    if (!lock.ok) return c.json({ error: lock.reason } as never, 409 as never);
     try {
       const result = purgeBookVersion(deps.db, versionId, {
         userId: auth.userId,
@@ -773,6 +815,8 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
         },
         400
       );
+    } finally {
+      lock.release();
     }
   });
 }

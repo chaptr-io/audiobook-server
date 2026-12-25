@@ -10,7 +10,11 @@ import {
   sortResolvedPaths,
 } from '../../lib/path-safety';
 import { isStandaloneFileBook } from '../../lib/series-folder';
-import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../../lib/sidecar';
+import {
+  resolveSidecarCoverPath,
+  resolveSidecarCuePath,
+  resolveSidecarMetadataPath,
+} from '../../lib/sidecar';
 import type { AppDependencies } from '../../types';
 import { recordBookDiff } from '../book-history';
 import {
@@ -155,6 +159,10 @@ export function moveBooksToRecycleBin(
           if (sidecarMeta && existsSync(sidecarMeta)) {
             moveTracked(sidecarMeta, join(binBookAbsDir, basename(sidecarMeta)));
           }
+          const sidecarCue = resolveSidecarCuePath(rootDir, book.relativePath);
+          if (sidecarCue && existsSync(sidecarCue)) {
+            moveTracked(sidecarCue, join(binBookAbsDir, basename(sidecarCue)));
+          }
           for (const ext of SIDECAR_COVER_EXTS) {
             const sidecarCover = resolveSidecarCoverPath(rootDir, book.relativePath, ext);
             if (sidecarCover && existsSync(sidecarCover)) {
@@ -246,6 +254,16 @@ export function moveBooksToRecycleBin(
               filesMovedCount++;
             }
             newBookRelPath = binBookRelDir;
+            const sharedOrigPrefix = `${bookRelPosix}/`;
+            for (const v of activeAltVersions) {
+              const vPosix = toPosixRelative(v.storageSubdir!).replace(/\/+$/, '');
+              if (vPosix.startsWith(sharedOrigPrefix)) {
+                versionSubdirUpdates.push({
+                  id: v.id,
+                  storageSubdir: posix.join(binBookRelDir, vPosix.slice(sharedOrigPrefix.length)),
+                });
+              }
+            }
             warnings.push(
               `Kept shared folder for "${book.title}" because another book exists inside it (moved audio files only).`
             );

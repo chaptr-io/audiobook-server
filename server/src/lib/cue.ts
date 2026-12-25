@@ -1,7 +1,16 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import type { ProbedChapter } from './ffprobe';
+import { CUE_TMP_PREFIX } from './temp-names';
 
 function decodeCueFileBytes(bytes: Uint8Array): { text: string; hasUtf8Bom: boolean } {
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
@@ -463,10 +472,20 @@ export function rewriteCueFileReferences(
   const output = (hasBom ? '\uFEFF' : '') + nextLines.join(lineEnding);
   const tmpPath = join(
     dirname(cueAbsPath),
-    `.${basename(cueAbsPath)}.tmp.${process.pid}.${Date.now()}`
+    `${CUE_TMP_PREFIX}${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${basename(cueAbsPath)}`
   );
   try {
-    writeFileSync(tmpPath, output, 'utf8');
+    const fd = openSync(tmpPath, 'w');
+    try {
+      writeFileSync(fd, output, 'utf8');
+      try {
+        fsyncSync(fd);
+      } catch {
+        // ignore fsync unsupported on virtual mounts
+      }
+    } finally {
+      closeSync(fd);
+    }
     renameSync(tmpPath, cueAbsPath);
   } catch (err) {
     try {

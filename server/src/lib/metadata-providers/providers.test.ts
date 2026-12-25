@@ -520,4 +520,73 @@ describe('metadata-providers', () => {
     expect(hcResults[0]?.narrators).toEqual(['Scott Brick']);
     expect(hcResults[0]?.genres).toEqual(['Sci-Fi']);
   });
+
+  it('filters Hardcover search results to audiobook editions when hardcoverAudioOnly is true', async () => {
+    const { searchHardcoverMetadata } = await import('./hardcover');
+    const mockFetch = async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { query: string };
+      if (body.query.includes('SearchHardcoverBooks')) {
+        return Response.json({
+          data: {
+            search: {
+              results: {
+                hits: [
+                  { document: { id: 2001, title: 'Audio Release', slug: 'audio-release' } },
+                  { document: { id: 2002, title: 'Ebook Only Novella', slug: 'ebook-only' } },
+                ],
+              },
+            },
+          },
+        });
+      }
+      return Response.json({
+        data: {
+          books: [
+            {
+              id: 2001,
+              title: 'Audio Release',
+              slug: 'audio-release',
+              cached_contributors: [{ author: { name: 'Shawn Wilson' }, contribution: null }],
+              editions: [
+                {
+                  id: 10,
+                  audio_seconds: 54000,
+                  reading_format: { format: 'Audiobook' },
+                },
+              ],
+            },
+            {
+              id: 2002,
+              title: 'Ebook Only Novella',
+              slug: 'ebook-only',
+              cached_contributors: [{ author: { name: 'Shawn Wilson' }, contribution: null }],
+              editions: [
+                {
+                  id: 11,
+                  pages: 210,
+                  reading_format: { format: 'E-Book' },
+                },
+              ],
+            },
+          ],
+        },
+      });
+    };
+
+    const audioOnly = await searchHardcoverMetadata({
+      title: 'Ultimate Level 1',
+      hardcoverToken: 'tok_test',
+      hardcoverAudioOnly: true,
+      fetchFn: mockFetch,
+    });
+    expect(audioOnly.map((m) => m.title)).toEqual(['Audio Release']);
+
+    const allFormats = await searchHardcoverMetadata({
+      title: 'Ultimate Level 1',
+      hardcoverToken: 'tok_test',
+      hardcoverAudioOnly: false,
+      fetchFn: mockFetch,
+    });
+    expect(allFormats.map((m) => m.title)).toEqual(['Audio Release', 'Ebook Only Novella']);
+  });
 });

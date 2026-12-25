@@ -177,6 +177,29 @@ export async function restoreRecycledBooks(
         continue;
       }
 
+      if (isStandaloneFile && activeAltVersions.length > 0) {
+        let altConflict: string | null = null;
+        for (const v of activeAltVersions) {
+          const origVer = getAlternateVersionDir(
+            rootDir,
+            { id: book.id, relativePath: originalRel, isSingleFile: true },
+            v.id
+          );
+          if (existsSync(origVer.absDir)) {
+            altConflict = `Alternate version destination already exists on disk at "${origVer.relDir}"`;
+            break;
+          }
+        }
+        if (altConflict) {
+          conflicts.push({
+            bookId: book.id,
+            title: book.title,
+            reason: altConflict,
+          });
+          continue;
+        }
+      }
+
       const sharedTrackMoves: Array<{ srcTrack: string; destTrack: string }> = [];
       if (isSharedFolderAudioOnly) {
         const binPrefixPosix = toPosixRelative(book.relativePath).replace(/\/+$/, '');
@@ -423,8 +446,23 @@ export async function restoreRecycledBooks(
         continue;
       }
 
+      const movedInboxPaths: Array<{ from: string; to: string }> = [];
+      const rollbackInboxMoved = () => {
+        for (let i = movedInboxPaths.length - 1; i >= 0; i--) {
+          const m = movedInboxPaths[i]!;
+          try {
+            if (existsSync(m.to) && !existsSync(m.from)) {
+              movePath(m.to, m.from);
+            }
+          } catch {
+            // Best-effort rollback
+          }
+        }
+      };
+
       try {
         movePath(currentAbs, destAbs);
+        movedInboxPaths.push({ from: currentAbs, to: destAbs });
         if (item.sourceKind === 'file' && existsSync(binItemAbsDir)) {
           const destDir = dirname(destAbs);
           for (const entry of readdirSync(binItemAbsDir, { withFileTypes: true })) {
@@ -432,20 +470,22 @@ export async function restoreRecycledBooks(
             const targetEntry = join(destDir, entry.name);
             if (!existsSync(targetEntry)) {
               movePath(srcEntry, targetEntry);
+              movedInboxPaths.push({ from: srcEntry, to: targetEntry });
             }
           }
         }
+        deps.db.delete(recycledInboxItems).where(eq(recycledInboxItems.id, item.id)).run();
         // Remove .recycle-bin/<itemId> only if empty so any skipped sidecars are preserved
         removeDirTreeIfEmpty(binItemAbsDir);
         cleanupEmptyParentDirs(resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME), storedInboxRoot);
       } catch (err) {
+        rollbackInboxMoved();
         warnings.push(
           `Failed to restore files for "${item.title}": ${err instanceof Error ? err.message : String(err)}`
         );
         continue;
       }
 
-      deps.db.delete(recycledInboxItems).where(eq(recycledInboxItems.id, item.id)).run();
       restoredBookIds.push(item.id);
     }
   }

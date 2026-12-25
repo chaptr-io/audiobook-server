@@ -165,7 +165,7 @@ export function LibraryMissingBooksView({
             <p>No missing released books found across your series.</p>
             {isAdmin && (
               <p className="text-xs text-stone-500">
-                Use <strong className="text-stone-300">Manage → Check Audible</strong> to scan all
+                Use <strong className="text-stone-300">Manage → Check Providers</strong> to scan all
                 series for missing released books.
               </p>
             )}

@@ -539,8 +539,14 @@ export function registerBookMetadataSourceRoutes(
           language: targetSnapshot.language,
           asin: targetSnapshot.asin,
           isbn: targetSnapshot.isbn,
-          explicit: Boolean(targetSnapshot.explicit),
-          abridged: Boolean(targetSnapshot.abridged),
+          explicit:
+            rawSidecarForImport?.explicit !== undefined
+              ? rawSidecarForImport.explicit
+              : book.explicit,
+          abridged:
+            rawSidecarForImport?.abridged !== undefined
+              ? rawSidecarForImport.abridged
+              : book.abridged,
           matchedSource: hasSidecarMatch
             ? (rawSidecarForImport?.matchedSource ?? null)
             : book.matchedSource,
@@ -548,6 +554,32 @@ export function registerBookMetadataSourceRoutes(
             ? (rawSidecarForImport?.matchedMethod ?? null)
             : book.matchedMethod,
           matchedAt: hasSidecarMatch ? (rawSidecarForImport?.matchedAt ?? null) : book.matchedAt,
+          audioTranscript:
+            rawSidecarForImport?.audioTranscript !== undefined
+              ? rawSidecarForImport.audioTranscript
+              : book.audioTranscript,
+          rating: rawSidecarForImport?.rating ? rawSidecarForImport.rating.rating : book.rating,
+          ratingCount: rawSidecarForImport?.rating
+            ? rawSidecarForImport.rating.ratingCount
+            : book.ratingCount,
+          ratingSource: rawSidecarForImport?.rating
+            ? rawSidecarForImport.rating.ratingSource
+            : book.ratingSource,
+          ratingCheckedAt: rawSidecarForImport?.rating
+            ? rawSidecarForImport.rating.ratingCheckedAt
+            : book.ratingCheckedAt,
+          loudnessI: rawSidecarForImport?.loudness
+            ? rawSidecarForImport.loudness.integratedLufs
+            : book.loudnessI,
+          loudnessTp: rawSidecarForImport?.loudness
+            ? rawSidecarForImport.loudness.truePeakDb
+            : book.loudnessTp,
+          loudnessLra: rawSidecarForImport?.loudness
+            ? rawSidecarForImport.loudness.lra
+            : book.loudnessLra,
+          loudnessAnalyzedAt: rawSidecarForImport?.loudness
+            ? (rawSidecarForImport.loudness.analyzedAt ?? nowIso)
+            : book.loudnessAnalyzedAt,
           metadataUpdatedAt: nowIso,
           updatedAt: nowIso,
         })

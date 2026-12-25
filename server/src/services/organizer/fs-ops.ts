@@ -3,11 +3,13 @@ import {
   type Dirent,
   existsSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmdirSync,
   rmSync,
   statSync,
   unlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { basename, dirname, extname, join, posix, resolve, sep } from 'node:path';
 import { eq, inArray, isNull } from 'drizzle-orm';
@@ -17,7 +19,7 @@ import { generateId } from '../../lib/crypto';
 import { rewriteCueFileReferences } from '../../lib/cue';
 import { copyPathRecursiveWithProgress, type FileTransferProgress } from '../../lib/file-transfer';
 import { normalizeRelPosix } from '../../lib/path-safety';
-import { ORG_DIR_TMP_PREFIX } from '../../lib/temp-names';
+import { MOVE_TMP_PREFIX, ORG_DIR_TMP_PREFIX } from '../../lib/temp-names';
 
 export type { FileTransferProgress };
 
@@ -157,13 +159,39 @@ export async function movePathSafe(
     } catch (err) {
       const code = (err as NodeJS.ErrnoException | null)?.code;
       if (code === 'EXDEV') {
-        await copyPathRecursiveWithProgress(srcAbs, dstAbs, {
-          signal: options?.signal,
-          flushIntervalBytes: options?.flushIntervalBytes,
-          onProgress: options?.onTransferProgress,
-        });
-        if (!existsSync(dstAbs)) {
-          throw new Error(`Cross-device copy verification failed for ${dstAbs}`);
+        // Stage cross-device copies into a non-dot sibling temp path first so a crash
+        // or abort mid-copy never leaves half-copied files at `dstAbs`.
+        const tmpDstAbs = join(dirname(dstAbs), `${MOVE_TMP_PREFIX}${generateId()}`);
+        try {
+          await copyPathRecursiveWithProgress(srcAbs, tmpDstAbs, {
+            signal: options?.signal,
+            flushIntervalBytes: options?.flushIntervalBytes,
+            onProgress: options?.onTransferProgress,
+          });
+          if (!existsSync(tmpDstAbs)) {
+            throw new Error(`Cross-device copy verification failed for ${dstAbs}`);
+          }
+          const srcStat = statSync(srcAbs);
+          if (srcStat.isFile()) {
+            const tmpStat = statSync(tmpDstAbs);
+            if (tmpStat.size !== srcStat.size) {
+              throw new Error(
+                `Cross-device copy size mismatch for ${dstAbs} (${tmpStat.size} !== ${srcStat.size})`
+              );
+            }
+          }
+          // tmpDstAbs is already in dirname(dstAbs) on the destination filesystem,
+          // so the final swap is always a same-FS atomic rename.
+          renameSync(tmpDstAbs, dstAbs);
+        } catch (copyErr) {
+          try {
+            if (existsSync(tmpDstAbs)) {
+              rmSync(tmpDstAbs, { recursive: true, force: true });
+            }
+          } catch {
+            // Best-effort temp cleanup
+          }
+          throw copyErr;
         }
         // Source removal runs outside copy cleanup: if rmSync fails partway through a multi-file
         // folder, dstAbs is the only intact copy and must NOT be deleted.
@@ -315,144 +343,174 @@ export async function ensureAncestorDirCasing(opts: {
   let curDir = resolve(folderRoot);
   let curPrefix = '';
   const renamedPrefixes: Array<{ oldPrefix: string; newPrefix: string }> = [];
+  const appliedDiskRenames: Array<{ parentDir: string; oldName: string; newName: string }> = [];
+  const unabortableMoveOptions: MovePathSafeOptions | undefined = moveOptions
+    ? { ...moveOptions, signal: undefined }
+    : undefined;
 
-  for (const seg of ancestorSegments) {
-    if (!existsSync(curDir)) break;
-    let entries: string[];
-    try {
-      entries = readdirSync(curDir);
-    } catch {
-      break;
-    }
-
-    if (entries.includes(seg)) {
-      curDir = join(curDir, seg);
-      curPrefix = curPrefix ? `${curPrefix}/${seg}` : seg;
-      continue;
-    }
-
-    const existing = entries.find((e) => e.toLowerCase() === seg.toLowerCase());
-    if (!existing) {
-      // Directory does not exist under any casing; mkdirSync will create it with exact casing.
-      break;
-    }
-
-    const desiredAbs = join(curDir, seg);
-    const existingAbs = join(curDir, existing);
-    const isCaseInsensitiveCollision = assumeCaseInsensitive ? true : existsSync(desiredAbs);
-    if (!isCaseInsensitiveCollision) {
-      // Case-sensitive filesystem: desired casing does not collide with `existing`.
-      break;
-    }
-
-    let isDir = false;
-    try {
-      isDir = statSync(existingAbs).isDirectory();
-    } catch {
-      isDir = false;
-    }
-    if (!isDir) break;
-
-    const tempAbs = join(curDir, `${ORG_DIR_TMP_PREFIX}${generateId()}`);
-    await movePathSafe(existingAbs, tempAbs, moveOptions);
-    try {
-      evictStaleCifsDentry(desiredAbs, 'dir');
-      await movePathSafe(tempAbs, desiredAbs, moveOptions);
-    } catch (err) {
+  const rollbackAppliedDiskRenames = async () => {
+    for (let i = appliedDiskRenames.length - 1; i >= 0; i--) {
+      const r = appliedDiskRenames[i]!;
+      const curAbs = join(r.parentDir, r.newName);
+      const origAbs = join(r.parentDir, r.oldName);
+      const tmpAbs = join(r.parentDir, `${ORG_DIR_TMP_PREFIX}${generateId()}`);
       try {
-        if (existsSync(tempAbs) && !existsSync(existingAbs)) {
-          const rollbackOpts = moveOptions ? { ...moveOptions, signal: undefined } : undefined;
-          await movePathSafe(tempAbs, existingAbs, rollbackOpts);
-        }
+        if (!existsSync(curAbs)) continue;
+        await movePathSafe(curAbs, tmpAbs, unabortableMoveOptions);
+        evictStaleCifsDentry(origAbs, 'dir');
+        await movePathSafe(tmpAbs, origAbs, unabortableMoveOptions);
       } catch {
-        // best-effort rollback
+        // Best-effort ancestor casing rollback
       }
-      throw err;
     }
+  };
 
-    let postRenameEntries: string[] = [];
-    try {
-      postRenameEntries = readdirSync(curDir);
-    } catch {
-      // ignore; verified below
-    }
-    if (!postRenameEntries.includes(seg)) {
-      throw new Error(
-        `Filesystem did not apply case-only directory rename '${existing}' -> '${seg}' in '${curDir}'`
-      );
-    }
+  try {
+    for (const seg of ancestorSegments) {
+      if (moveOptions?.signal?.aborted) {
+        throw createMoveAbortError();
+      }
+      if (!existsSync(curDir)) break;
+      let entries: string[];
+      try {
+        entries = readdirSync(curDir);
+      } catch {
+        break;
+      }
 
-    const oldPrefix = curPrefix ? `${curPrefix}/${existing}` : existing;
-    const newPrefix = curPrefix ? `${curPrefix}/${seg}` : seg;
-    renamedPrefixes.push({ oldPrefix, newPrefix });
+      if (entries.includes(seg)) {
+        curDir = join(curDir, seg);
+        curPrefix = curPrefix ? `${curPrefix}/${seg}` : seg;
+        continue;
+      }
 
-    curDir = desiredAbs;
-    curPrefix = newPrefix;
-  }
+      const existing = entries.find((e) => e.toLowerCase() === seg.toLowerCase());
+      if (!existing) {
+        // Directory does not exist under any casing; mkdirSync will create it with exact casing.
+        break;
+      }
 
-  if (renamedPrefixes.length > 0) {
-    const nowIso = new Date().toISOString();
-    const bookFolderCond =
-      targetFolderId !== null ? eq(books.folderId, targetFolderId) : isNull(books.folderId);
-    const trackFolderCond =
-      targetFolderId !== null ? eq(tracks.folderId, targetFolderId) : isNull(tracks.folderId);
+      const desiredAbs = join(curDir, seg);
+      const existingAbs = join(curDir, existing);
+      const isCaseInsensitiveCollision = assumeCaseInsensitive ? true : existsSync(desiredAbs);
+      if (!isCaseInsensitiveCollision) {
+        // Case-sensitive filesystem: desired casing does not collide with `existing`.
+        break;
+      }
 
-    const tx = sqlite.transaction(() => {
-      for (const { oldPrefix, newPrefix } of renamedPrefixes) {
-        const prefixSlash = `${oldPrefix}/`;
-        const folderBooks = db
-          .select({ id: books.id, relativePath: books.relativePath })
-          .from(books)
-          .where(bookFolderCond)
-          .all();
-        for (const b of folderBooks) {
-          if (b.relativePath === oldPrefix || b.relativePath.startsWith(prefixSlash)) {
-            const updatedRel = newPrefix + b.relativePath.slice(oldPrefix.length);
-            db.update(books)
-              .set({ relativePath: updatedRel, updatedAt: nowIso })
-              .where(eq(books.id, b.id))
-              .run();
+      let isDir = false;
+      try {
+        isDir = statSync(existingAbs).isDirectory();
+      } catch {
+        isDir = false;
+      }
+      if (!isDir) break;
+
+      // Do not pass abort signal mid-two-step-rename so a single ancestor rename stays atomic.
+      const tempAbs = join(curDir, `${ORG_DIR_TMP_PREFIX}${generateId()}`);
+      await movePathSafe(existingAbs, tempAbs, unabortableMoveOptions);
+      try {
+        evictStaleCifsDentry(desiredAbs, 'dir');
+        await movePathSafe(tempAbs, desiredAbs, unabortableMoveOptions);
+      } catch (err) {
+        try {
+          if (existsSync(tempAbs) && !existsSync(existingAbs)) {
+            await movePathSafe(tempAbs, existingAbs, unabortableMoveOptions);
           }
+        } catch {
+          // best-effort rollback
         }
+        throw err;
+      }
 
-        const folderTracks = db
-          .select({ id: tracks.id, relativePath: tracks.relativePath })
-          .from(tracks)
-          .where(trackFolderCond)
-          .all();
-        for (const t of folderTracks) {
-          if (t.relativePath.startsWith(prefixSlash)) {
-            const updatedRel = newPrefix + t.relativePath.slice(oldPrefix.length);
-            db.update(tracks)
-              .set({ relativePath: updatedRel, updatedAt: nowIso })
-              .where(eq(tracks.id, t.id))
-              .run();
-          }
-        }
+      let postRenameEntries: string[] = [];
+      try {
+        postRenameEntries = readdirSync(curDir);
+      } catch {
+        // ignore; verified below
+      }
+      if (!postRenameEntries.includes(seg)) {
+        throw new Error(
+          `Filesystem did not apply case-only directory rename '${existing}' -> '${seg}' in '${curDir}'`
+        );
+      }
 
-        const folderBookIds = folderBooks.map((b) => b.id);
-        if (folderBookIds.length > 0) {
-          const folderVersions = db
-            .select({ id: bookVersions.id, storageSubdir: bookVersions.storageSubdir })
-            .from(bookVersions)
-            .where(inArray(bookVersions.bookId, folderBookIds))
+      appliedDiskRenames.push({ parentDir: curDir, oldName: existing, newName: seg });
+      const oldPrefix = curPrefix ? `${curPrefix}/${existing}` : existing;
+      const newPrefix = curPrefix ? `${curPrefix}/${seg}` : seg;
+      renamedPrefixes.push({ oldPrefix, newPrefix });
+
+      curDir = desiredAbs;
+      curPrefix = newPrefix;
+    }
+
+    if (renamedPrefixes.length > 0) {
+      const nowIso = new Date().toISOString();
+      const bookFolderCond =
+        targetFolderId !== null ? eq(books.folderId, targetFolderId) : isNull(books.folderId);
+      const trackFolderCond =
+        targetFolderId !== null ? eq(tracks.folderId, targetFolderId) : isNull(tracks.folderId);
+
+      const tx = sqlite.transaction(() => {
+        for (const { oldPrefix, newPrefix } of renamedPrefixes) {
+          const prefixSlash = `${oldPrefix}/`;
+          const folderBooks = db
+            .select({ id: books.id, relativePath: books.relativePath })
+            .from(books)
+            .where(bookFolderCond)
             .all();
-          for (const v of folderVersions) {
-            if (
-              v.storageSubdir &&
-              (v.storageSubdir === oldPrefix || v.storageSubdir.startsWith(prefixSlash))
-            ) {
-              const updatedSubdir = newPrefix + v.storageSubdir.slice(oldPrefix.length);
-              db.update(bookVersions)
-                .set({ storageSubdir: updatedSubdir, updatedAt: nowIso })
-                .where(eq(bookVersions.id, v.id))
+          for (const b of folderBooks) {
+            if (b.relativePath === oldPrefix || b.relativePath.startsWith(prefixSlash)) {
+              const updatedRel = newPrefix + b.relativePath.slice(oldPrefix.length);
+              db.update(books)
+                .set({ relativePath: updatedRel, updatedAt: nowIso })
+                .where(eq(books.id, b.id))
                 .run();
             }
           }
+
+          const folderTracks = db
+            .select({ id: tracks.id, relativePath: tracks.relativePath })
+            .from(tracks)
+            .where(trackFolderCond)
+            .all();
+          for (const t of folderTracks) {
+            if (t.relativePath.startsWith(prefixSlash)) {
+              const updatedRel = newPrefix + t.relativePath.slice(oldPrefix.length);
+              db.update(tracks)
+                .set({ relativePath: updatedRel, updatedAt: nowIso })
+                .where(eq(tracks.id, t.id))
+                .run();
+            }
+          }
+
+          const folderBookIds = folderBooks.map((b) => b.id);
+          if (folderBookIds.length > 0) {
+            const folderVersions = db
+              .select({ id: bookVersions.id, storageSubdir: bookVersions.storageSubdir })
+              .from(bookVersions)
+              .where(inArray(bookVersions.bookId, folderBookIds))
+              .all();
+            for (const v of folderVersions) {
+              if (
+                v.storageSubdir &&
+                (v.storageSubdir === oldPrefix || v.storageSubdir.startsWith(prefixSlash))
+              ) {
+                const updatedSubdir = newPrefix + v.storageSubdir.slice(oldPrefix.length);
+                db.update(bookVersions)
+                  .set({ storageSubdir: updatedSubdir, updatedAt: nowIso })
+                  .where(eq(bookVersions.id, v.id))
+                  .run();
+              }
+            }
+          }
         }
-      }
-    });
-    tx();
+      });
+      tx();
+    }
+  } catch (err) {
+    await rollbackAppliedDiskRenames();
+    throw err;
   }
 
   return renamedPrefixes;
@@ -460,7 +518,8 @@ export async function ensureAncestorDirCasing(opts: {
 
 export function rewriteCueFilesInDirs(
   renamesByDir: ReadonlyMap<string, Map<string, string>>
-): void {
+): Array<{ absPath: string; originalContent: Buffer }> {
+  const snapshots: Array<{ absPath: string; originalContent: Buffer }> = [];
   for (const [dirAbs, renameMap] of renamesByDir.entries()) {
     if (renameMap.size === 0 || !existsSync(dirAbs)) continue;
     let entries;
@@ -471,7 +530,32 @@ export function rewriteCueFilesInDirs(
     }
     for (const entry of entries) {
       if (!entry.isFile() || extname(entry.name).toLowerCase() !== '.cue') continue;
-      rewriteCueFileReferences(join(dirAbs, entry.name), renameMap);
+      const cueAbs = join(dirAbs, entry.name);
+      let originalContent: Buffer | null = null;
+      try {
+        originalContent = readFileSync(cueAbs);
+      } catch {
+        // Best-effort snapshot
+      }
+      const changed = rewriteCueFileReferences(cueAbs, renameMap);
+      if (changed && originalContent !== null) {
+        snapshots.push({ absPath: cueAbs, originalContent });
+      }
+    }
+  }
+  return snapshots;
+}
+
+export function restoreCueFileSnapshots(
+  snapshots: ReadonlyArray<{ absPath: string; originalContent: Buffer }>
+): void {
+  for (const snap of snapshots) {
+    try {
+      if (existsSync(snap.absPath)) {
+        writeFileSync(snap.absPath, snap.originalContent);
+      }
+    } catch {
+      // Best-effort CUE rollback
     }
   }
 }

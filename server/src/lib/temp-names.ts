@@ -13,6 +13,9 @@ export const ORG_DIR_TMP_PREFIX = '__org-tmp-';
 export const INBOX_UPLOAD_TMP_PREFIX = '__upload-';
 export const EMBED_TMP_PREFIX = '__embed-tmp-';
 export const CONVERT_TMP_PREFIX = '__convert-tmp-';
+export const SIDECAR_TMP_PREFIX = '__sidecar-tmp-';
+export const MOVE_TMP_PREFIX = '__move-tmp-';
+export const CUE_TMP_PREFIX = '__cue-tmp-';
 
 const INTERNAL_TEMP_PREFIXES = [
   ORG_TRACK_TMP_PREFIX,
@@ -20,6 +23,9 @@ const INTERNAL_TEMP_PREFIXES = [
   INBOX_UPLOAD_TMP_PREFIX,
   EMBED_TMP_PREFIX,
   CONVERT_TMP_PREFIX,
+  SIDECAR_TMP_PREFIX,
+  MOVE_TMP_PREFIX,
+  CUE_TMP_PREFIX,
 ] as const;
 
 export function isInternalTempName(name: string): boolean {

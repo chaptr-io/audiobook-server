@@ -170,7 +170,22 @@ export function startBatchOrganize(
     undefined,
     undefined,
     {
-      conflictingKinds: ['organize', 'move_library', 'convert', 'batch_delete'],
+      conflictingKinds: [
+        'organize',
+        'move_library',
+        'convert',
+        'batch_delete',
+        'import',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+        'embed',
+        'rescan',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
       libraryIds: lockIds,
       lockOrganizingLibraryIds: lockIds,
     }
@@ -236,7 +251,9 @@ export function startInboxImportJob(
           host.events.emitBatchProgress(current);
 
           let itemResult: BatchJobItemResult;
+          let cancelledAfterImport = false;
           try {
+            let importedBookId: string | undefined;
             const outcome = await executeInboxImportItem(
               { config: host.config, db: host.db, fetchFn: host.getFetchFn() },
               {
@@ -249,182 +266,179 @@ export function startInboxImportJob(
                   if (!active || active.currentBookId !== item.id) return;
                   host.applyBookTelemetry(active, update);
                 },
+                onAfterMove: async (movedInfo) => {
+                  const active = host.getJobRef(jobId);
+                  if (active && active.currentBookId === item.id) {
+                    host.applyBookTelemetry(active, {
+                      stage: 'Indexing into library',
+                      currentFile: null,
+                      transferBytesPerSec: null,
+                      bookFraction: 0.96,
+                    });
+                  }
+                  const indexResult = await host.scanner.indexBookFolder({
+                    libraryId: movedInfo.libraryId,
+                    folderId: item.targetFolderId,
+                    relativePath: movedInfo.targetRelativePath,
+                    signal,
+                  });
+                  if (!indexResult.ok || !indexResult.bookId) {
+                    throw new Error(
+                      `Indexing failed (files rolled back to inbox): ${indexResult.error ?? 'unknown error'}`
+                    );
+                  }
+                  importedBookId = indexResult.bookId;
+                },
               }
             );
-            let importedBookId: string | undefined;
             let analyzedLoudness: LoudnessMeasurement | null = null;
-            let finalOutcomeStatus = outcome.status;
-            let finalOutcomeMessage = outcome.message;
-            if (outcome.status === 'succeeded') {
-              // Files are now moved into the library; mark affected library immediately so even if
-              // indexing/loudness is cancelled, the library state and scan cache stay consistent.
+            const finalOutcomeStatus = outcome.status;
+            const finalOutcomeMessage = outcome.message;
+            if (outcome.status === 'succeeded' && importedBookId) {
               affectedLibraryIds.add(outcome.libraryId);
-              const active = host.getJobRef(jobId);
-              if (active && active.currentBookId === item.id) {
-                host.applyBookTelemetry(active, {
-                  stage: 'Indexing into library',
-                  currentFile: null,
-                  transferBytesPerSec: null,
-                  bookFraction: 0.96,
-                });
-              }
-              const indexResult = await host.scanner.indexBookFolder({
-                libraryId: outcome.libraryId,
-                folderId: item.targetFolderId,
-                relativePath: outcome.targetRelativePath,
-                signal,
-              });
-              if (indexResult.ok && indexResult.bookId) {
-                importedBookId = indexResult.bookId;
-                recordBookHistory(host.db, {
-                  bookId: importedBookId,
-                  action: 'inbox_import',
-                  source: 'inbox',
-                  changes: [
-                    ...(outcome.libraryId
-                      ? [
-                          {
-                            field: 'libraryId',
-                            before: null,
-                            after: outcome.libraryId,
-                            revertible: false,
-                          },
-                        ]
-                      : []),
-                    {
-                      field: 'relativePath',
-                      before: null,
-                      after: outcome.targetRelativePath,
-                      revertible: false,
-                    },
-                  ],
-                  actor: {
-                    userId: options.triggeredByUserId ?? null,
-                    username: options.triggeredByUsername ?? null,
+              recordBookHistory(host.db, {
+                bookId: importedBookId,
+                action: 'inbox_import',
+                source: 'inbox',
+                changes: [
+                  ...(outcome.libraryId
+                    ? [
+                        {
+                          field: 'libraryId',
+                          before: null,
+                          after: outcome.libraryId,
+                          revertible: false,
+                        },
+                      ]
+                    : []),
+                  {
+                    field: 'relativePath',
+                    before: null,
+                    after: outcome.targetRelativePath,
+                    revertible: false,
                   },
-                  recordIfEmpty: true,
-                });
+                ],
+                actor: {
+                  userId: options.triggeredByUserId ?? null,
+                  username: options.triggeredByUsername ?? null,
+                },
+                recordIfEmpty: true,
+              });
 
-                if (options.analyzeLoudness !== false && !signal.aborted) {
-                  try {
-                    const activeTracks = host.db
-                      .select()
-                      .from(tracks)
-                      .where(and(eq(tracks.bookId, importedBookId), isNull(tracks.missingAt)))
-                      .orderBy(asc(tracks.trackIndex))
-                      .all();
+              if (options.analyzeLoudness !== false && !signal.aborted) {
+                try {
+                  const activeTracks = host.db
+                    .select()
+                    .from(tracks)
+                    .where(and(eq(tracks.bookId, importedBookId), isNull(tracks.missingAt)))
+                    .orderBy(asc(tracks.trackIndex))
+                    .all();
 
-                    const trackInputs: Array<{ path: string; durationSec: number }> = [];
-                    for (const t of activeTracks) {
-                      const absTrackPath = resolvePathInsideRoot(
-                        getTrackRootDir(host.db, host.config, t),
-                        t.relativePath
-                      );
-                      if (absTrackPath) {
-                        trackInputs.push({ path: absTrackPath, durationSec: t.durationSec });
-                      }
+                  const trackInputs: Array<{ path: string; durationSec: number }> = [];
+                  for (const t of activeTracks) {
+                    const absTrackPath = resolvePathInsideRoot(
+                      getTrackRootDir(host.db, host.config, t),
+                      t.relativePath
+                    );
+                    if (absTrackPath) {
+                      trackInputs.push({ path: absTrackPath, durationSec: t.durationSec });
                     }
-
-                    if (trackInputs.length > 0) {
-                      const activeForLoudness = host.getJobRef(jobId);
-                      if (activeForLoudness && activeForLoudness.currentBookId === item.id) {
-                        host.applyBookTelemetry(activeForLoudness, {
-                          stage: 'Analyzing loudness',
-                          currentFile: activeTracks[0]?.filename ?? null,
-                          transferBytesPerSec: null,
-                          bookFraction: 0.96,
-                        });
-                        host.events.emitBatchProgress(activeForLoudness);
-                      }
-
-                      let lastWindowIndex = -1;
-                      let lastEmitAt = 0;
-                      const { measurement } = await analyzeBookLoudness(
-                        trackInputs,
-                        signal,
-                        (progress) => {
-                          const active = host.getJobRef(jobId);
-                          if (!active || active.currentBookId !== item.id) return;
-                          const now = Date.now();
-                          const windowChanged = progress.windowIndex !== lastWindowIndex;
-                          if (!windowChanged && now - lastEmitAt < 150) return;
-                          lastEmitAt = now;
-                          lastWindowIndex = progress.windowIndex;
-
-                          host.applyBookTelemetry(active, {
-                            stage:
-                              progress.totalWindows > 1
-                                ? `Analyzing sample ${progress.windowIndex + 1}/${progress.totalWindows}`
-                                : 'Analyzing loudness',
-                            currentFile: basename(progress.filePath),
-                            transferBytesPerSec: null,
-                            bookFraction: 0.96 + progress.overallFraction * 0.04,
-                          });
-                          host.events.emitBatchProgress(active);
-                        }
-                      );
-
-                      if (measurement) {
-                        analyzedLoudness = measurement;
-                        const nowIso = new Date().toISOString();
-                        host.db
-                          .update(books)
-                          .set({
-                            loudnessI: measurement.integratedLufs,
-                            loudnessTp: measurement.truePeakDb,
-                            loudnessLra: measurement.lra,
-                            loudnessAnalyzedAt: nowIso,
-                            updatedAt: nowIso,
-                          })
-                          .where(eq(books.id, importedBookId))
-                          .run();
-
-                        const importedBook = host.db
-                          .select()
-                          .from(books)
-                          .where(eq(books.id, importedBookId))
-                          .get();
-                        if (importedBook) {
-                          const bookRootDir = getBookRootDir(host.db, host.config, importedBook);
-                          const sidecarPath = resolveSidecarMetadataPath(
-                            bookRootDir,
-                            importedBook.relativePath
-                          );
-                          if (sidecarPath) {
-                            writeSidecarLoudness(sidecarPath, {
-                              integratedLufs: measurement.integratedLufs,
-                              truePeakDb: measurement.truePeakDb,
-                              lra: measurement.lra,
-                              analyzedAt: nowIso,
-                            });
-                          }
-                        }
-                      }
-                    }
-                  } catch (loudnessErr) {
-                    if (isAbortError(loudnessErr) || signal.aborted) {
-                      throw loudnessErr;
-                    }
-                    // Non-fatal: the book is already imported and indexed
                   }
+
+                  if (trackInputs.length > 0) {
+                    const activeForLoudness = host.getJobRef(jobId);
+                    if (activeForLoudness && activeForLoudness.currentBookId === item.id) {
+                      host.applyBookTelemetry(activeForLoudness, {
+                        stage: 'Analyzing loudness',
+                        currentFile: activeTracks[0]?.filename ?? null,
+                        transferBytesPerSec: null,
+                        bookFraction: 0.96,
+                      });
+                      host.events.emitBatchProgress(activeForLoudness);
+                    }
+
+                    let lastWindowIndex = -1;
+                    let lastEmitAt = 0;
+                    const { measurement } = await analyzeBookLoudness(
+                      trackInputs,
+                      signal,
+                      (progress) => {
+                        const active = host.getJobRef(jobId);
+                        if (!active || active.currentBookId !== item.id) return;
+                        const now = Date.now();
+                        const windowChanged = progress.windowIndex !== lastWindowIndex;
+                        if (!windowChanged && now - lastEmitAt < 150) return;
+                        lastEmitAt = now;
+                        lastWindowIndex = progress.windowIndex;
+
+                        host.applyBookTelemetry(active, {
+                          stage:
+                            progress.totalWindows > 1
+                              ? `Analyzing sample ${progress.windowIndex + 1}/${progress.totalWindows}`
+                              : 'Analyzing loudness',
+                          currentFile: basename(progress.filePath),
+                          transferBytesPerSec: null,
+                          bookFraction: 0.96 + progress.overallFraction * 0.04,
+                        });
+                        host.events.emitBatchProgress(active);
+                      }
+                    );
+
+                    if (measurement) {
+                      analyzedLoudness = measurement;
+                      const nowIso = new Date().toISOString();
+                      host.db
+                        .update(books)
+                        .set({
+                          loudnessI: measurement.integratedLufs,
+                          loudnessTp: measurement.truePeakDb,
+                          loudnessLra: measurement.lra,
+                          loudnessAnalyzedAt: nowIso,
+                          updatedAt: nowIso,
+                        })
+                        .where(eq(books.id, importedBookId))
+                        .run();
+
+                      const importedBook = host.db
+                        .select()
+                        .from(books)
+                        .where(eq(books.id, importedBookId))
+                        .get();
+                      if (importedBook) {
+                        const bookRootDir = getBookRootDir(host.db, host.config, importedBook);
+                        const sidecarPath = resolveSidecarMetadataPath(
+                          bookRootDir,
+                          importedBook.relativePath
+                        );
+                        if (sidecarPath) {
+                          writeSidecarLoudness(sidecarPath, {
+                            integratedLufs: measurement.integratedLufs,
+                            truePeakDb: measurement.truePeakDb,
+                            lra: measurement.lra,
+                            analyzedAt: nowIso,
+                          });
+                        }
+                      }
+                    }
+                  }
+                } catch (loudnessErr) {
+                  if (isAbortError(loudnessErr) || signal.aborted) {
+                    // Book is already imported and indexed; record it as succeeded before cancelling.
+                    cancelledAfterImport = true;
+                  }
+                  // Non-fatal: the book is already imported and indexed
                 }
-              } else {
-                finalOutcomeStatus = 'failed';
-                finalOutcomeMessage = `Files moved to library, but indexing failed: ${indexResult.error ?? 'unknown error'}. Run a library scan to register this book.`;
               }
               recordInboxHistory(host.db, {
-                action: finalOutcomeStatus === 'succeeded' ? 'imported' : 'failed',
+                action: 'imported',
                 sourcePath: item.sourceRelativePath,
                 title: item.title,
                 author: item.authors.length > 0 ? item.authors.join(', ') : null,
-                bookId: importedBookId ?? null,
+                bookId: importedBookId,
                 libraryId: outcome.libraryId,
                 audibleMatched: Boolean(item.asin),
                 actorUserId: options.triggeredByUserId ?? null,
                 actorUsername: options.triggeredByUsername ?? null,
-                ...(finalOutcomeStatus === 'failed'
-                  ? { error: finalOutcomeMessage ?? 'Post-import indexing failed' }
-                  : {}),
               });
             } else {
               recordInboxHistory(host.db, {
@@ -535,7 +549,7 @@ export function startInboxImportJob(
           next.percent = Math.round((next.completedBooks / Math.max(1, total)) * 100);
           host.events.emitBatchProgress(next);
 
-          if (signal.aborted && next.completedBooks < items.length) {
+          if (cancelledAfterImport || (signal.aborted && next.completedBooks < items.length)) {
             cancelled = true;
             break;
           }
@@ -612,7 +626,22 @@ export function startInboxImportJob(
     null,
     firstItem ? { bookId: firstItem.id, bookTitle: firstItem.title } : undefined,
     {
-      conflictingKinds: ['import', 'inbox_scan', 'inbox_delete'],
+      conflictingKinds: [
+        'import',
+        'inbox_scan',
+        'inbox_delete',
+        'organize',
+        'move_library',
+        'convert',
+        'batch_delete',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+        'embed',
+        'rescan',
+        'backup',
+        'backup_restore',
+      ],
       libraryIds: lockIds,
       lockOrganizingLibraryIds: lockIds,
     }

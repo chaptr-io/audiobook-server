@@ -36,6 +36,7 @@ import {
 } from '../../lib/series-discovery';
 import {
   persistDiscoveredTrackedBooks,
+  resolveSeriesTrackedLibraryId,
   syncHardcoverTrackedBooksForSeries,
 } from '../../lib/series-hardcover-sync';
 import { resolveSeriesFolders } from '../../lib/series-folder';
@@ -859,6 +860,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         sequence: bookSeries.sequence,
         book: {
           id: books.id,
+          libraryId: books.libraryId,
           title: books.title,
           asin: books.asin,
           author: books.author,
@@ -1251,6 +1253,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         sequence: bookSeries.sequence,
         book: {
           id: books.id,
+          libraryId: books.libraryId,
           title: books.title,
           asin: books.asin,
           author: books.author,
@@ -1350,27 +1353,28 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           .where(eq(series.id, s.id))
           .run();
 
-        if (s.tracked) {
-          const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
-          if (hardcoverToken) {
-            await syncHardcoverTrackedBooksForSeries({
-              db: deps.db,
-              seriesName: s.name,
-              authorHint: primaryAuthor,
-              libraryId: s.trackedLibraryId ?? null,
-              region,
-              hardcoverToken,
-              ownedBooks: rows.map((r) => ({
-                asin: r.book.asin,
-                sequence: r.sequence,
-                title: r.book.title,
-              })),
-              audibleMissingBooks: missing,
-              fetchFn: deps.fetchFn,
-              signal: c.req.raw.signal,
-              nowIso: now,
-            });
-          }
+        const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
+        if (hardcoverToken) {
+          await syncHardcoverTrackedBooksForSeries({
+            db: deps.db,
+            seriesName: s.name,
+            authorHint: primaryAuthor,
+            libraryId: resolveSeriesTrackedLibraryId(
+              s.trackedLibraryId,
+              rows.map((r) => r.book.libraryId)
+            ),
+            region,
+            hardcoverToken,
+            ownedBooks: rows.map((r) => ({
+              asin: r.book.asin,
+              sequence: r.sequence,
+              title: r.book.title,
+            })),
+            audibleMissingBooks: missing,
+            fetchFn: deps.fetchFn,
+            signal: c.req.raw.signal,
+            nowIso: now,
+          });
         }
       }
     }

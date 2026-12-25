@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import type { AppConfig } from '../../../config';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../../../db';
 import { books, libraries, libraryFolders } from '../../../db/schema';
@@ -351,5 +352,45 @@ describe('BatchJobManager.startBatchSyncSidecars', () => {
       lra: 5.8,
       analyzedAt: '2026-12-02T10:00:00.000Z',
     });
+  });
+
+  test('detects drifted title and missing audioTranscript even when match status matches (skipUpToDate=true)', async () => {
+    insertBook({
+      id: 'book-drifted',
+      title: 'Dune (Revised)',
+      relativePath: 'Author/Dune Revised',
+      matchedSource: 'audible',
+      matchedMethod: 'manual',
+      matchedAt: '2026-11-01T10:00:00.000Z',
+    });
+    conn.db
+      .update(books)
+      .set({ audioTranscript: 'Spoken intro transcript' })
+      .where(eq(books.id, 'book-drifted'))
+      .run();
+
+    writeFileSync(
+      join(rootDir, 'Author/Dune Revised/metadata.json'),
+      JSON.stringify({
+        title: 'Dune (Old Title)',
+        matchedSource: 'audible',
+        matchedMethod: 'manual',
+        matchedAt: '2026-11-01T10:00:00.000Z',
+      }),
+      'utf8'
+    );
+
+    const started = manager.startBatchSyncSidecars(['book-drifted'], {
+      onlyMatched: true,
+      skipUpToDate: true,
+    });
+    const done = await waitForJobDone(manager, started.jobId);
+    expect(done.status).toBe('completed');
+    expect(done.succeededCount).toBe(1);
+    expect(done.skippedCount).toBe(0);
+
+    const updated = readSidecarMetadata(join(rootDir, 'Author/Dune Revised/metadata.json'));
+    expect(updated?.title).toBe('Dune (Revised)');
+    expect(updated?.audioTranscript).toBe('Spoken intro transcript');
   });
 });

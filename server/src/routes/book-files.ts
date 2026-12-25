@@ -2,7 +2,15 @@ import { rm, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { books, bookVersions, chapters, tracks } from '../db/schema';
+import {
+  books,
+  bookmarks,
+  bookVersions,
+  chapters,
+  playbackPositionHistory,
+  progress,
+  tracks,
+} from '../db/schema';
 import { parseCachedFileMetadataSnapshot } from '../lib/file-metadata-sync';
 import {
   listBookLibraryFiles,
@@ -13,6 +21,7 @@ import {
 import { canAccessBook, canUserDownload } from '../lib/permissions';
 import { buildAttachmentDisposition } from '../lib/range';
 import { isStandaloneAudioRelativePath } from '../lib/series-folder';
+import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import {
   type BookHistoryChange,
@@ -273,157 +282,261 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       return c.json({ error: 'Book not found' }, 404);
     }
 
-    const bookRootDir = getBookRootDir(deps.db, deps.config, book);
-    const resolved = await resolveBookOwnedFile(bookRootDir, book.id, book.relativePath, reqPath);
-    if (!resolved) {
-      return c.json({ error: 'File not found' }, 404);
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'file_delete',
+      bookId: book.id,
+      libraryId: book.libraryId,
+    });
+    if (!lock.ok) {
+      return c.json({ error: lock.reason } as never, 409 as never);
     }
 
-    await rm(resolved.absPath, { force: true });
+    try {
+      const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+      const resolved = await resolveBookOwnedFile(bookRootDir, book.id, book.relativePath, reqPath);
+      if (!resolved) {
+        return c.json({ error: 'File not found' }, 404);
+      }
 
-    // If a tracked audio file was deleted, clean up its DB track + chapters and update duration
-    const matchingTrack = deps.db
-      .select()
-      .from(tracks)
-      .where(and(eq(tracks.bookId, book.id), eq(tracks.relativePath, resolved.item.relativePath)))
-      .get();
+      await rm(resolved.absPath, { force: true });
 
-    const extraChanges: BookHistoryChange[] = [
-      {
-        field: 'deletedFile',
-        before: resolved.item.relativePath,
-        after: null,
-        revertible: false,
-      },
-    ];
-
-    if (matchingTrack) {
-      const beforeTracks = deps.db
-        .select({ id: tracks.id, durationSec: tracks.durationSec })
+      // If a tracked audio file was deleted, clean up its DB track + chapters and update duration
+      const matchingTrack = deps.db
+        .select()
         .from(tracks)
-        .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
-        .orderBy(asc(tracks.trackIndex))
-        .all();
-      const beforeChaptersRows = deps.db
-        .select({
-          trackId: chapters.trackId,
-          chapterIndex: chapters.chapterIndex,
-          title: chapters.title,
-          startSec: chapters.startSec,
-          endSec: chapters.endSec,
-        })
-        .from(chapters)
-        .where(eq(chapters.bookId, book.id))
-        .all();
-      const beforeChapters = snapshotBookChapters(beforeTracks, beforeChaptersRows);
+        .where(and(eq(tracks.bookId, book.id), eq(tracks.relativePath, resolved.item.relativePath)))
+        .get();
 
-      const now = new Date().toISOString();
-      const remainingTracks = deps.db.transaction((tx) => {
-        tx.delete(chapters).where(eq(chapters.trackId, matchingTrack.id)).run();
-        tx.delete(tracks).where(eq(tracks.id, matchingTrack.id)).run();
+      const extraChanges: BookHistoryChange[] = [
+        {
+          field: 'deletedFile',
+          before: resolved.item.relativePath,
+          after: null,
+          revertible: false,
+        },
+      ];
 
-        if (matchingTrack.versionId) {
-          const remainingVersionTracks = tx
-            .select({ durationSec: tracks.durationSec, sizeBytes: tracks.sizeBytes })
-            .from(tracks)
-            .where(and(eq(tracks.versionId, matchingTrack.versionId), isNull(tracks.missingAt)))
-            .all();
-          tx.update(bookVersions)
-            .set({
-              trackCount: remainingVersionTracks.length,
-              durationSec: remainingVersionTracks.reduce((sum, t) => sum + t.durationSec, 0),
-              totalSizeBytes: remainingVersionTracks.reduce(
-                (sum, t) => sum + (t.sizeBytes ?? 0),
-                0
-              ),
-              updatedAt: now,
-            })
-            .where(eq(bookVersions.id, matchingTrack.versionId))
-            .run();
-        }
+      let chaptersChanged = false;
+      let afterChaptersForSidecar: ReturnType<typeof snapshotBookChapters> = [];
 
-        const primaryVersion = tx
-          .select({ id: bookVersions.id })
-          .from(bookVersions)
-          .where(
-            and(
-              eq(bookVersions.bookId, book.id),
-              eq(bookVersions.isPrimary, true),
-              isNull(bookVersions.trashedAt)
-            )
-          )
-          .get();
-
-        const nextTracks = tx
-          .select()
+      if (matchingTrack) {
+        const beforeTracks = deps.db
+          .select({ id: tracks.id, durationSec: tracks.durationSec })
           .from(tracks)
-          .where(
-            primaryVersion
-              ? and(
-                  eq(tracks.bookId, book.id),
-                  eq(tracks.versionId, primaryVersion.id),
-                  isNull(tracks.missingAt)
-                )
-              : and(eq(tracks.bookId, book.id), isNull(tracks.missingAt))
-          )
+          .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
           .orderBy(asc(tracks.trackIndex))
           .all();
-        const totalDuration = nextTracks.reduce((sum, t) => sum + t.durationSec, 0);
-
-        const cachedMeta = parseCachedFileMetadataSnapshot(book.fileMetadataJson);
-        const shouldClearFileMeta =
-          cachedMeta !== null &&
-          (cachedMeta.trackId === matchingTrack.id || nextTracks.length === 0);
-
-        tx.update(books)
-          .set({
-            durationSec: totalDuration,
-            isSingleFile: nextTracks.length <= 1,
-            missingAt: nextTracks.length === 0 ? now : book.missingAt,
-            ...(shouldClearFileMeta ? { fileMetadataJson: null } : {}),
-            updatedAt: now,
+        const beforeChaptersRows = deps.db
+          .select({
+            trackId: chapters.trackId,
+            chapterIndex: chapters.chapterIndex,
+            title: chapters.title,
+            startSec: chapters.startSec,
+            endSec: chapters.endSec,
           })
-          .where(eq(books.id, book.id))
-          .run();
+          .from(chapters)
+          .where(eq(chapters.bookId, book.id))
+          .all();
+        const beforeChapters = snapshotBookChapters(beforeTracks, beforeChaptersRows);
 
-        return nextTracks;
+        const now = new Date().toISOString();
+        const remainingTracks = deps.db.transaction((tx) => {
+          // Determine replacement fallback track for any progress/bookmarks pointing at the deleted track
+          const candidateFallbackTracks = tx
+            .select({ id: tracks.id, versionId: tracks.versionId, trackIndex: tracks.trackIndex })
+            .from(tracks)
+            .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+            .orderBy(asc(tracks.trackIndex))
+            .all()
+            .filter((t) => t.id !== matchingTrack.id);
+          const sameVersionFallback =
+            candidateFallbackTracks.find(
+              (t) =>
+                t.versionId === matchingTrack.versionId && t.trackIndex > matchingTrack.trackIndex
+            ) ??
+            candidateFallbackTracks.find((t) => t.versionId === matchingTrack.versionId) ??
+            candidateFallbackTracks[0] ??
+            null;
+
+          if (sameVersionFallback) {
+            tx.update(progress)
+              .set({ trackId: sameVersionFallback.id, positionSec: 0, serverUpdatedAt: now })
+              .where(and(eq(progress.bookId, book.id), eq(progress.trackId, matchingTrack.id)))
+              .run();
+            tx.update(bookmarks)
+              .set({ trackId: sameVersionFallback.id, positionSec: 0 })
+              .where(and(eq(bookmarks.bookId, book.id), eq(bookmarks.trackId, matchingTrack.id)))
+              .run();
+            tx.update(playbackPositionHistory)
+              .set({ trackId: sameVersionFallback.id })
+              .where(
+                and(
+                  eq(playbackPositionHistory.bookId, book.id),
+                  eq(playbackPositionHistory.trackId, matchingTrack.id)
+                )
+              )
+              .run();
+          } else {
+            tx.update(progress)
+              .set({ trackId: null, positionSec: 0, serverUpdatedAt: now })
+              .where(and(eq(progress.bookId, book.id), eq(progress.trackId, matchingTrack.id)))
+              .run();
+            tx.update(playbackPositionHistory)
+              .set({ trackId: null })
+              .where(
+                and(
+                  eq(playbackPositionHistory.bookId, book.id),
+                  eq(playbackPositionHistory.trackId, matchingTrack.id)
+                )
+              )
+              .run();
+          }
+
+          tx.delete(chapters).where(eq(chapters.trackId, matchingTrack.id)).run();
+          tx.delete(tracks).where(eq(tracks.id, matchingTrack.id)).run();
+
+          if (matchingTrack.versionId) {
+            const remainingVersionTracks = tx
+              .select({ durationSec: tracks.durationSec, sizeBytes: tracks.sizeBytes })
+              .from(tracks)
+              .where(and(eq(tracks.versionId, matchingTrack.versionId), isNull(tracks.missingAt)))
+              .all();
+            tx.update(bookVersions)
+              .set({
+                trackCount: remainingVersionTracks.length,
+                durationSec: remainingVersionTracks.reduce((sum, t) => sum + t.durationSec, 0),
+                totalSizeBytes: remainingVersionTracks.reduce(
+                  (sum, t) => sum + (t.sizeBytes ?? 0),
+                  0
+                ),
+                updatedAt: now,
+              })
+              .where(eq(bookVersions.id, matchingTrack.versionId))
+              .run();
+          }
+
+          const primaryVersion = tx
+            .select({ id: bookVersions.id })
+            .from(bookVersions)
+            .where(
+              and(
+                eq(bookVersions.bookId, book.id),
+                eq(bookVersions.isPrimary, true),
+                isNull(bookVersions.trashedAt)
+              )
+            )
+            .get();
+
+          const nextTracks = tx
+            .select()
+            .from(tracks)
+            .where(
+              primaryVersion
+                ? and(
+                    eq(tracks.bookId, book.id),
+                    eq(tracks.versionId, primaryVersion.id),
+                    isNull(tracks.missingAt)
+                  )
+                : and(eq(tracks.bookId, book.id), isNull(tracks.missingAt))
+            )
+            .orderBy(asc(tracks.trackIndex))
+            .all();
+          const totalDuration = nextTracks.reduce((sum, t) => sum + t.durationSec, 0);
+
+          // Only mark the book missing if NO active non-trashed version still has tracks
+          const anyActiveTrackRemaining =
+            nextTracks.length > 0 ||
+            tx
+              .select({ id: tracks.id })
+              .from(tracks)
+              .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
+              .where(
+                and(
+                  eq(tracks.bookId, book.id),
+                  isNull(tracks.missingAt),
+                  isNull(bookVersions.trashedAt)
+                )
+              )
+              .get() !== undefined;
+
+          const cachedMeta = parseCachedFileMetadataSnapshot(book.fileMetadataJson);
+          const shouldClearFileMeta =
+            cachedMeta !== null &&
+            (cachedMeta.trackId === matchingTrack.id || nextTracks.length === 0);
+
+          tx.update(books)
+            .set({
+              durationSec: totalDuration,
+              isSingleFile: nextTracks.length <= 1,
+              missingAt: !anyActiveTrackRemaining ? now : book.missingAt,
+              ...(shouldClearFileMeta ? { fileMetadataJson: null } : {}),
+              updatedAt: now,
+            })
+            .where(eq(books.id, book.id))
+            .run();
+
+          return nextTracks;
+        });
+
+        const afterChaptersRows = deps.db
+          .select({
+            trackId: chapters.trackId,
+            chapterIndex: chapters.chapterIndex,
+            title: chapters.title,
+            startSec: chapters.startSec,
+            endSec: chapters.endSec,
+          })
+          .from(chapters)
+          .where(eq(chapters.bookId, book.id))
+          .all();
+        const afterChapters = snapshotBookChapters(remainingTracks, afterChaptersRows);
+        if (!chaptersSnapshotsEqual(beforeChapters, afterChapters)) {
+          chaptersChanged = true;
+          afterChaptersForSidecar = afterChapters;
+          deps.db
+            .update(books)
+            .set({ chaptersUpdatedAt: now, updatedAt: now })
+            .where(eq(books.id, book.id))
+            .run();
+          extraChanges.push({
+            field: 'chapters',
+            before: beforeChapters,
+            after: afterChapters,
+            revertible: true,
+          });
+        }
+      }
+
+      if (chaptersChanged) {
+        const sidecarPath = resolveSidecarMetadataPath(bookRootDir, book.relativePath);
+        if (sidecarPath) {
+          writeSidecarChapters(
+            sidecarPath,
+            afterChaptersForSidecar.map((ch) => ({
+              title: ch.title,
+              startSec: ch.startSec,
+              endSec: ch.endSec,
+            }))
+          );
+        }
+      }
+
+      const afterBook = deps.db.select().from(books).where(eq(books.id, book.id)).get() ?? book;
+      const auth = c.get('auth');
+      recordBookDiff(deps.db, {
+        before: book,
+        after: afterBook,
+        action: 'file_delete',
+        source: 'manual',
+        actor: auth ? { userId: auth.userId, username: auth.username } : null,
+        extraChanges,
+        recordIfEmpty: true,
       });
 
-      const afterChaptersRows = deps.db
-        .select({
-          trackId: chapters.trackId,
-          chapterIndex: chapters.chapterIndex,
-          title: chapters.title,
-          startSec: chapters.startSec,
-          endSec: chapters.endSec,
-        })
-        .from(chapters)
-        .where(eq(chapters.bookId, book.id))
-        .all();
-      const afterChapters = snapshotBookChapters(remainingTracks, afterChaptersRows);
-      if (!chaptersSnapshotsEqual(beforeChapters, afterChapters)) {
-        extraChanges.push({
-          field: 'chapters',
-          before: beforeChapters,
-          after: afterChapters,
-          revertible: true,
-        });
-      }
+      deps.events.emitLibraryUpdated('book_updated', book.id);
+      return c.json({ deleted: true, relativePath: resolved.item.relativePath }, 200);
+    } finally {
+      lock.release();
     }
-
-    const afterBook = deps.db.select().from(books).where(eq(books.id, book.id)).get() ?? book;
-    const auth = c.get('auth');
-    recordBookDiff(deps.db, {
-      before: book,
-      after: afterBook,
-      action: 'file_delete',
-      source: 'manual',
-      actor: auth ? { userId: auth.userId, username: auth.username } : null,
-      extraChanges,
-      recordIfEmpty: true,
-    });
-
-    deps.events.emitLibraryUpdated('book_updated', book.id);
-    return c.json({ deleted: true, relativePath: resolved.item.relativePath }, 200);
   });
 }

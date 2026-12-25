@@ -613,7 +613,13 @@ describe('Tracked Series Discovery & Lifecycle', () => {
                     image: { url: 'https://assets.hardcover.app/sisters-in-magic.jpg' },
                     contributions: [{ author: { name: 'Glynn Stewart' } }],
                     book_series: [{ position: 2, series: { name: 'Spirit Knight' } }],
-                    editions: [],
+                    editions: [
+                      {
+                        id: 1020,
+                        audio_seconds: 36000,
+                        reading_format: { format: 'Audiobook' },
+                      },
+                    ],
                   },
                 ],
               },
@@ -778,7 +784,13 @@ describe('Tracked Series Discovery & Lifecycle', () => {
                     release_date: '2027-01-21',
                     contributions: [{ author: { name: 'Glynn Stewart' } }],
                     book_series: [{ position: 2, series: { name: 'Spirit Knight' } }],
-                    editions: [],
+                    editions: [
+                      {
+                        id: 1020,
+                        audio_seconds: 36000,
+                        reading_format: { format: 'Audiobook' },
+                      },
+                    ],
                   },
                 ],
               },

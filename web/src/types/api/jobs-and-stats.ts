@@ -923,6 +923,12 @@ export interface InboxTrackInfo {
   sizeBytes: number;
 }
 
+export interface InboxFolderAnomaly {
+  kind: 'duplicate_encodes' | 'multiple_books';
+  message: string;
+  trackCount: number;
+}
+
 export interface InboxDuplicateWarning {
   bookId: string;
   peerItemId?: string | null;
@@ -980,6 +986,7 @@ export interface InboxStagedItem {
   conflictReason: string | null;
   warnings: string[];
   duplicate: InboxDuplicateWarning | null;
+  folderAnomaly?: InboxFolderAnomaly | null;
   tracks: InboxTrackInfo[];
 }
 

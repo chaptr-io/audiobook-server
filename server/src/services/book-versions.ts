@@ -8,6 +8,7 @@ import {
   bookVersions,
   chapters,
   libraryFolders,
+  playbackPositionHistory,
   progress,
   tracks,
 } from '../db/schema';
@@ -16,6 +17,12 @@ import { generateId } from '../lib/crypto';
 import { UserFacingError } from '../lib/error-response';
 import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { isStandaloneFileBook } from '../lib/series-folder';
+import {
+  resolveSidecarCoverPath,
+  resolveSidecarCuePath,
+  resolveSidecarMetadataPath,
+  SIDECAR_COVER_EXTENSIONS,
+} from '../lib/sidecar';
 import { recordActivity } from './activity-log';
 import { type BookHistoryActor, recordBookHistory } from './book-history';
 import { RECYCLE_BIN_DIR_NAME } from './recycle-bin';
@@ -600,7 +607,7 @@ export async function promoteVersionToPrimary(
       const destAbs = resolvePathInsideRoot(altDest.absDir, safeSubRel);
       if (!destAbs) throw new Error(`Unsafe destination path: ${safeSubRel}`);
       if (srcAbs && existsSync(srcAbs)) {
-        vacatingAbsPaths.add(srcAbs);
+        vacatingAbsPaths.add(srcAbs.toLowerCase());
       }
       oldTrackPlans.push({
         track: t,
@@ -636,7 +643,7 @@ export async function promoteVersionToPrimary(
       throw new Error(`Duplicate target track destination: ${safeSubRel}`);
     }
     seenPrimaryDests.add(destKey);
-    if (existsSync(destAbs) && !vacatingAbsPaths.has(destAbs)) {
+    if (existsSync(destAbs) && !vacatingAbsPaths.has(destAbs.toLowerCase())) {
       throw new Error(
         `Cannot promote version: destination file already exists on disk (${toPosixRel(folder.fullPath, destAbs)})`
       );
@@ -689,6 +696,36 @@ export async function promoteVersionToPrimary(
         ? newPrimaryUpdates[0]!.newRelPath
         : book.relativePath;
 
+    // Rename standalone single-file sidecars if promoting changed the standalone stem
+    if (primaryDir.isStandalone && newBookRelPath !== book.relativePath) {
+      const oldMeta = resolveSidecarMetadataPath(folder.fullPath, book.relativePath);
+      const newMeta = resolveSidecarMetadataPath(folder.fullPath, newBookRelPath);
+      if (
+        oldMeta &&
+        newMeta &&
+        oldMeta !== newMeta &&
+        existsSync(oldMeta) &&
+        !existsSync(newMeta)
+      ) {
+        await moveFileSafe(oldMeta, newMeta);
+        movedFiles.push({ from: oldMeta, to: newMeta });
+      }
+      const oldCue = resolveSidecarCuePath(folder.fullPath, book.relativePath);
+      const newCue = resolveSidecarCuePath(folder.fullPath, newBookRelPath);
+      if (oldCue && newCue && oldCue !== newCue && existsSync(oldCue) && !existsSync(newCue)) {
+        await moveFileSafe(oldCue, newCue);
+        movedFiles.push({ from: oldCue, to: newCue });
+      }
+      for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
+        const oldCov = resolveSidecarCoverPath(folder.fullPath, book.relativePath, imgExt);
+        const newCov = resolveSidecarCoverPath(folder.fullPath, newBookRelPath, imgExt);
+        if (oldCov && newCov && oldCov !== newCov && existsSync(oldCov) && !existsSync(newCov)) {
+          await moveFileSafe(oldCov, newCov);
+          movedFiles.push({ from: oldCov, to: newCov });
+        }
+      }
+    }
+
     db.transaction((tx) => {
       if (currentPrimary) {
         tx.update(bookVersions)
@@ -728,6 +765,7 @@ export async function promoteVersionToPrimary(
           relativePath: newBookRelPath,
           isSingleFile: newIsSingleFile,
           durationSec: targetVersion.durationSec,
+          fileMetadataJson: null,
           updatedAt: now,
         })
         .where(eq(books.id, bookId))
@@ -821,10 +859,12 @@ export async function trashBookVersion(
   }
 
   // If trashing the Primary version, promote the newest alternate first so the book folder stays valid
+  let promotedReplacementId: string | null = null;
   if (target.isPrimary) {
     const replacement = activeVersions.find((v) => v.id !== versionId);
     if (!replacement) throw new UserFacingError('No alternate version available to promote');
     await promoteVersionToPrimary(db, bookId, replacement.id, actor);
+    promotedReplacementId = replacement.id;
   }
 
   // Re-fetch target after possible demotion
@@ -894,7 +934,48 @@ export async function trashBookVersion(
           .run();
       }
 
-      // Clear preferredVersionId for users who had selected this version
+      // Clear preferredVersionId and remap progress/bookmarks still pointing at trashed tracks
+      // onto the surviving primary version so users don't lose their playback offset.
+      const trashedTrackIds = versionTracks.map((t) => t.id);
+      const fallbackActiveVersion = resolveBookVersion(tx, bookId);
+      if (trashedTrackIds.length > 0 && fallbackActiveVersion) {
+        const affectedProgress = tx
+          .select()
+          .from(progress)
+          .where(and(eq(progress.bookId, bookId), inArray(progress.trackId, trashedTrackIds)))
+          .all();
+        for (const row of affectedProgress) {
+          const overallSec = computeOverallPositionForTrack(tx, row.trackId, row.positionSec);
+          const mapped = mapOverallPositionToVersion(tx, fallbackActiveVersion.id, overallSec);
+          tx.update(progress)
+            .set({
+              trackId: mapped.trackId,
+              positionSec: mapped.positionSec,
+              preferredVersionId:
+                row.preferredVersionId === versionId ? null : row.preferredVersionId,
+              serverUpdatedAt: now,
+            })
+            .where(and(eq(progress.userId, row.userId), eq(progress.bookId, row.bookId)))
+            .run();
+        }
+        const affectedBookmarks = tx
+          .select()
+          .from(bookmarks)
+          .where(and(eq(bookmarks.bookId, bookId), inArray(bookmarks.trackId, trashedTrackIds)))
+          .all();
+        for (const bm of affectedBookmarks) {
+          const overallSec = computeOverallPositionForTrack(tx, bm.trackId, bm.positionSec);
+          const mapped = mapOverallPositionToVersion(tx, fallbackActiveVersion.id, overallSec);
+          tx.update(bookmarks)
+            .set({
+              trackId: mapped.trackId,
+              positionSec: mapped.positionSec,
+            })
+            .where(eq(bookmarks.id, bm.id))
+            .run();
+        }
+      }
+
       tx.update(progress)
         .set({ preferredVersionId: null })
         .where(eq(progress.preferredVersionId, versionId))
@@ -918,6 +999,14 @@ export async function trashBookVersion(
         cleanupEmptyRecycleBinDir(folder.fullPath);
       } catch {
         // ignore rollback cleanup error
+      }
+    }
+    // If we had promoted a replacement before trashing failed, restore original primary best-effort
+    if (promotedReplacementId) {
+      try {
+        await promoteVersionToPrimary(db, bookId, versionId, actor);
+      } catch {
+        // best-effort rollback of primary swap
       }
     }
     throw err;
@@ -1178,7 +1267,21 @@ export function purgeBookVersion(
           and(eq(bookmarks.bookId, version.bookId), inArray(bookmarks.trackId, versionTrackIds))
         )
         .all();
-      if (affectedProgress.length > 0 || affectedBookmarks.length > 0) {
+      const affectedHistory = tx
+        .select()
+        .from(playbackPositionHistory)
+        .where(
+          and(
+            eq(playbackPositionHistory.bookId, version.bookId),
+            inArray(playbackPositionHistory.trackId, versionTrackIds)
+          )
+        )
+        .all();
+      if (
+        affectedProgress.length > 0 ||
+        affectedBookmarks.length > 0 ||
+        affectedHistory.length > 0
+      ) {
         const activeVersion = resolveBookVersion(tx, version.bookId);
         const nowIso = new Date().toISOString();
         for (const row of affectedProgress) {
@@ -1206,6 +1309,19 @@ export function purgeBookVersion(
               positionSec: mapped.positionSec,
             })
             .where(eq(bookmarks.id, bm.id))
+            .run();
+        }
+        for (const h of affectedHistory) {
+          const overallSec = computeOverallPositionForTrack(tx, h.trackId, h.positionSec);
+          const mapped = activeVersion
+            ? mapOverallPositionToVersion(tx, activeVersion.id, overallSec)
+            : { trackId: null, positionSec: overallSec };
+          tx.update(playbackPositionHistory)
+            .set({
+              trackId: mapped.trackId,
+              positionSec: mapped.positionSec,
+            })
+            .where(eq(playbackPositionHistory.id, h.id))
             .run();
         }
       }

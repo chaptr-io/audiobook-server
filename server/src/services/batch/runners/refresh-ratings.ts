@@ -8,6 +8,7 @@ import {
   fetchAudibleProductByAsin,
 } from '../../../lib/audible';
 import { searchExternalMetadataProvider } from '../../../lib/metadata-providers';
+import { syncBookSidecars } from '../../../routes/browse/shared';
 import type { BatchJobState } from '../../events';
 import { buildItemDetails } from '../result-details';
 import { type BatchRefreshRatingsOptions, sleepAbortable } from '../types';
@@ -95,111 +96,142 @@ export function startBatchRefreshRatings(
   const region: AudibleRegion = options.region ?? 'us';
   const onlyMissing = options.onlyMissing ?? false;
 
-  return host.launchQueueableJob('refresh_ratings', bookIds, options, (jobId, queue, signal) =>
-    host.runSequentialJob(
-      jobId,
-      queue,
-      async (bookId, book, workerSignal, itemOpts) => {
-        if (!book) {
-          return { status: 'failed', message: 'Book not found' };
-        }
-        const effectiveOnlyMissing = itemOpts.onlyMissing ?? onlyMissing;
-        if (effectiveOnlyMissing && book.rating != null && book.rating > 0) {
+  return host.launchQueueableJob(
+    'refresh_ratings',
+    bookIds,
+    options,
+    (jobId, queue, signal) =>
+      host.runSequentialJob(
+        jobId,
+        queue,
+        async (bookId, book, workerSignal, itemOpts) => {
+          if (!book) {
+            return { status: 'failed', message: 'Book not found' };
+          }
+          const effectiveOnlyMissing = itemOpts.onlyMissing ?? onlyMissing;
+          if (effectiveOnlyMissing && book.rating != null && book.rating > 0) {
+            return {
+              status: 'skipped',
+              message: 'Already has rating',
+              details: buildItemDetails([
+                { label: 'Current rating', value: `${book.rating.toFixed(1)}★` },
+                book.ratingSource && { label: 'Source', value: book.ratingSource },
+              ]),
+            };
+          }
+
+          const asin = cleanString(book.asin);
+          const isbn = cleanString(book.isbn);
+          if (!asin && !isbn) {
+            return { status: 'skipped', message: 'No ASIN or ISBN' };
+          }
+
+          const resolved = await lookupBookRating(book, {
+            region: itemOpts.region ?? region,
+            hardcoverToken: itemOpts.hardcoverToken ?? options.hardcoverToken,
+            googleBooksApiKey:
+              itemOpts.googleBooksApiKey ??
+              options.googleBooksApiKey ??
+              getGoogleBooksApiKey(host.db, host.config).apiKey ??
+              undefined,
+            fetchFn: host.getFetchFn(),
+            signal: workerSignal,
+          });
+
+          await sleepAbortable(120, workerSignal);
+
+          const nowIso = new Date().toISOString();
+
+          if (!resolved) {
+            host.db
+              .update(books)
+              .set({ ratingCheckedAt: nowIso })
+              .where(eq(books.id, bookId))
+              .run();
+            return { status: 'skipped', message: 'No rating available from providers' };
+          }
+
+          const unchanged =
+            book.rating === resolved.rating &&
+            book.ratingCount === resolved.ratingCount &&
+            book.ratingSource === resolved.ratingSource;
+
+          const identifierLabel = asin ? `ASIN ${asin}` : isbn ? `ISBN ${isbn}` : null;
+          if (unchanged) {
+            host.db
+              .update(books)
+              .set({ ratingCheckedAt: nowIso })
+              .where(eq(books.id, bookId))
+              .run();
+            return {
+              status: 'skipped',
+              message: `Unchanged (${resolved.rating.toFixed(1)}★)`,
+              details: buildItemDetails([
+                { label: 'Current rating', value: `${resolved.rating.toFixed(1)}★` },
+                resolved.ratingCount != null && {
+                  label: 'Reviews',
+                  value: resolved.ratingCount.toLocaleString(),
+                },
+                { label: 'Source', value: resolved.ratingSource },
+                identifierLabel && { label: 'Identifier', value: identifierLabel, mono: true },
+              ]),
+            };
+          }
+
+          host.db
+            .update(books)
+            .set({
+              rating: resolved.rating,
+              ratingCount: resolved.ratingCount,
+              ratingSource: resolved.ratingSource,
+              ratingCheckedAt: nowIso,
+              updatedAt: nowIso,
+            })
+            .where(eq(books.id, bookId))
+            .run();
+
+          syncBookSidecars(host, [bookId]);
+
+          const countSuffix =
+            resolved.ratingCount != null ? ` (${resolved.ratingCount.toLocaleString()})` : '';
           return {
-            status: 'skipped',
-            message: 'Already has rating',
+            status: 'succeeded',
+            message: `${resolved.rating.toFixed(1)}★${countSuffix} · ${resolved.ratingSource}`,
             details: buildItemDetails([
-              { label: 'Current rating', value: `${book.rating.toFixed(1)}★` },
-              book.ratingSource && { label: 'Source', value: book.ratingSource },
-            ]),
-          };
-        }
-
-        const asin = cleanString(book.asin);
-        const isbn = cleanString(book.isbn);
-        if (!asin && !isbn) {
-          return { status: 'skipped', message: 'No ASIN or ISBN' };
-        }
-
-        const resolved = await lookupBookRating(book, {
-          region: itemOpts.region ?? region,
-          hardcoverToken: itemOpts.hardcoverToken ?? options.hardcoverToken,
-          googleBooksApiKey:
-            itemOpts.googleBooksApiKey ??
-            options.googleBooksApiKey ??
-            getGoogleBooksApiKey(host.db, host.config).apiKey ??
-            undefined,
-          fetchFn: host.getFetchFn(),
-          signal: workerSignal,
-        });
-
-        await sleepAbortable(120, workerSignal);
-
-        const nowIso = new Date().toISOString();
-
-        if (!resolved) {
-          host.db.update(books).set({ ratingCheckedAt: nowIso }).where(eq(books.id, bookId)).run();
-          return { status: 'skipped', message: 'No rating available from providers' };
-        }
-
-        const unchanged =
-          book.rating === resolved.rating &&
-          book.ratingCount === resolved.ratingCount &&
-          book.ratingSource === resolved.ratingSource;
-
-        const identifierLabel = asin ? `ASIN ${asin}` : isbn ? `ISBN ${isbn}` : null;
-        if (unchanged) {
-          host.db.update(books).set({ ratingCheckedAt: nowIso }).where(eq(books.id, bookId)).run();
-          return {
-            status: 'skipped',
-            message: `Unchanged (${resolved.rating.toFixed(1)}★)`,
-            details: buildItemDetails([
-              { label: 'Current rating', value: `${resolved.rating.toFixed(1)}★` },
+              { label: 'Rating', value: `${resolved.rating.toFixed(1)}★`, tone: 'positive' },
               resolved.ratingCount != null && {
                 label: 'Reviews',
                 value: resolved.ratingCount.toLocaleString(),
               },
               { label: 'Source', value: resolved.ratingSource },
+              book.rating != null && {
+                label: 'Previous',
+                value: `${book.rating.toFixed(1)}★`,
+              },
               identifierLabel && { label: 'Identifier', value: identifierLabel, mono: true },
             ]),
           };
-        }
-
-        host.db
-          .update(books)
-          .set({
-            rating: resolved.rating,
-            ratingCount: resolved.ratingCount,
-            ratingSource: resolved.ratingSource,
-            ratingCheckedAt: nowIso,
-            updatedAt: nowIso,
-          })
-          .where(eq(books.id, bookId))
-          .run();
-
-        const countSuffix =
-          resolved.ratingCount != null ? ` (${resolved.ratingCount.toLocaleString()})` : '';
-        return {
-          status: 'succeeded',
-          message: `${resolved.rating.toFixed(1)}★${countSuffix} · ${resolved.ratingSource}`,
-          details: buildItemDetails([
-            { label: 'Rating', value: `${resolved.rating.toFixed(1)}★`, tone: 'positive' },
-            resolved.ratingCount != null && {
-              label: 'Reviews',
-              value: resolved.ratingCount.toLocaleString(),
-            },
-            { label: 'Source', value: resolved.ratingSource },
-            book.rating != null && {
-              label: 'Previous',
-              value: `${book.rating.toFixed(1)}★`,
-            },
-            identifierLabel && { label: 'Identifier', value: identifierLabel, mono: true },
-          ]),
-        };
-      },
-      'book_updated',
-      signal,
-      { notifyPerItem: true }
-    )
+        },
+        'book_updated',
+        signal,
+        { notifyPerItem: true }
+      ),
+    {
+      conflictingKinds: [
+        'organize',
+        'move_library',
+        'batch_delete',
+        'convert',
+        'rescan',
+        'embed',
+        'recycle_delete',
+        'recycle_restore',
+        'prune_missing',
+        'merge_authors',
+        'merge_narrators',
+        'backup',
+        'backup_restore',
+      ],
+    }
   );
 }

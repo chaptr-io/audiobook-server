@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { createTestContext, type TestContext } from '../../tests/helpers/test-app';
 import { trackedBooks, unmonitoredMissingBooks } from '../db/schema';
-import { persistDiscoveredTrackedBooks } from './series-hardcover-sync';
+import {
+  persistDiscoveredTrackedBooks,
+  resolveSeriesTrackedLibraryId,
+  syncHardcoverTrackedBooksForSeries,
+} from './series-hardcover-sync';
 
 describe('persistDiscoveredTrackedBooks', () => {
   let ctx: TestContext;
@@ -82,5 +86,100 @@ describe('persistDiscoveredTrackedBooks', () => {
     expect(inserted).toBe(1);
     const rows = db.select().from(trackedBooks).all();
     expect(rows.map((r) => r.title)).toEqual(['Fourth Book']);
+  });
+});
+
+describe('resolveSeriesTrackedLibraryId', () => {
+  it('prefers explicit trackedLibraryId, falls back to sole owned libraryId, else null', () => {
+    expect(resolveSeriesTrackedLibraryId('lib-tracked', ['lib-a'])).toBe('lib-tracked');
+    expect(resolveSeriesTrackedLibraryId(null, ['lib-a', 'lib-a'])).toBe('lib-a');
+    expect(resolveSeriesTrackedLibraryId(null, ['lib-a', 'lib-b'])).toBeNull();
+    expect(resolveSeriesTrackedLibraryId(null, [])).toBeNull();
+  });
+});
+
+describe('syncHardcoverTrackedBooksForSeries', () => {
+  let ctx: TestContext;
+
+  afterEach(() => {
+    ctx?.cleanup();
+  });
+
+  it('persists only Hardcover books that have an audiobook edition', async () => {
+    ctx = createTestContext();
+    const db = ctx.deps.db;
+
+    const mockFetch = async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { query: string };
+      if (body.query.includes('SearchHardcoverBooks')) {
+        return Response.json({
+          data: {
+            search: {
+              results: {
+                hits: [
+                  { document: { id: 3001, title: 'Book Twelve Audio', slug: 'book-12-audio' } },
+                  { document: { id: 3002, title: 'Book Thirteen Ebook', slug: 'book-13-ebook' } },
+                ],
+              },
+            },
+          },
+        });
+      }
+      return Response.json({
+        data: {
+          books: [
+            {
+              id: 3001,
+              title: 'Book Twelve Audio',
+              slug: 'book-12-audio',
+              release_date: '2027-03-15',
+              cached_contributors: [{ author: { name: 'Shawn Wilson' }, contribution: null }],
+              book_series: [{ position: 12, series: { name: 'Ultimate Level 1' } }],
+              editions: [
+                {
+                  id: 101,
+                  audio_seconds: 48000,
+                  reading_format: { format: 'Audiobook' },
+                },
+              ],
+            },
+            {
+              id: 3002,
+              title: 'Book Thirteen Ebook',
+              slug: 'book-13-ebook',
+              release_date: '2027-07-01',
+              cached_contributors: [{ author: { name: 'Shawn Wilson' }, contribution: null }],
+              book_series: [{ position: 13, series: { name: 'Ultimate Level 1' } }],
+              editions: [
+                {
+                  id: 102,
+                  pages: 500,
+                  reading_format: { format: 'Kindle' },
+                },
+              ],
+            },
+          ],
+        },
+      });
+    };
+
+    const inserted = await syncHardcoverTrackedBooksForSeries({
+      db,
+      seriesName: 'Ultimate Level 1',
+      authorHint: 'Shawn Wilson',
+      libraryId: null,
+      region: 'us',
+      hardcoverToken: 'tok_test',
+      ownedBooks: [{ title: 'Book Eleven', sequence: '11', asin: 'B0OWNED11' }],
+      audibleMissingBooks: [],
+      fetchFn: mockFetch,
+      nowIso: '2026-12-25T10:00:00.000Z',
+    });
+
+    expect(inserted).toBe(1);
+    const rows = db.select().from(trackedBooks).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.title).toBe('Book Twelve Audio');
+    expect(rows[0]?.source).toBe('hardcover');
   });
 });

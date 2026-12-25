@@ -150,7 +150,7 @@ export function registerBookEmbedRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     }
     if (
       deps.scanner.isRunning() ||
-      (bookRow.libraryId && deps.batchJobs.isOrganizingLibrary(bookRow.libraryId))
+      deps.batchJobs.hasScanConflictingJob(bookRow.libraryId ?? undefined)
     ) {
       return c.json(
         { error: 'Cannot embed metadata while a library scan or file mutation is running' },

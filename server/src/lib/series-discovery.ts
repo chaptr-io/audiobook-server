@@ -489,6 +489,7 @@ async function fetchHardcoverSeriesHits(params: {
   query: string;
   region: AudibleRegion;
   hardcoverToken: string;
+  hardcoverAudioOnly?: boolean;
   todayIso: string;
   fetchFn: FetchLike;
   signal?: AbortSignal;
@@ -501,6 +502,7 @@ async function fetchHardcoverSeriesHits(params: {
     region: params.region,
     limit: 20,
     hardcoverToken: params.hardcoverToken,
+    hardcoverAudioOnly: params.hardcoverAudioOnly,
     fetchFn: params.fetchFn,
     signal: params.signal,
   });
@@ -545,6 +547,7 @@ export async function discoverSeriesFromProviders(params: {
   region?: AudibleRegion;
   providers?: SeriesDiscoveryProvider[];
   hardcoverToken?: string | null;
+  hardcoverAudioOnly?: boolean;
   todayIso?: string;
   fetchFn?: FetchLike;
   signal?: AbortSignal;
@@ -586,6 +589,7 @@ export async function discoverSeriesFromProviders(params: {
         query,
         region,
         hardcoverToken: trimmedHardcoverToken,
+        hardcoverAudioOnly: params.hardcoverAudioOnly,
         todayIso,
         fetchFn,
         signal: params.signal,

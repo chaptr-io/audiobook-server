@@ -66,12 +66,29 @@ export async function createBackup(
     // Atomic, consistent online SQLite snapshot (works cleanly under WAL mode)
     const escapedPath = dbSnapPath.replace(/'/g, "''");
     sqlite.exec(`VACUUM INTO '${escapedPath}';`);
-    const dbSizeBytes = statSync(dbSnapPath).size;
     checkAborted();
 
     let dbBreakdown: BackupDbCategorySummary[] | undefined;
-    const snapDb = new Database(dbSnapPath, { readonly: true });
+    let snapStats = { users: 0, libraries: 0, books: 0, tracks: 0 };
+    const snapDb = new Database(dbSnapPath);
     try {
+      // Remove any in-progress backup job row captured by VACUUM INTO so restoring this backup
+      // does not produce a spurious "Interrupted by server restart" failed backup entry.
+      try {
+        snapDb
+          .query(
+            "DELETE FROM batch_jobs WHERE kind = 'backup' AND status IN ('queued', 'running', 'pausing', 'cancelling')"
+          )
+          .run();
+      } catch {
+        // batch_jobs may not exist in legacy snapshots
+      }
+      snapStats = {
+        users: readTableCount(snapDb, 'users'),
+        libraries: readTableCount(snapDb, 'libraries'),
+        books: readTableCount(snapDb, 'books'),
+        tracks: readTableCount(snapDb, 'tracks'),
+      };
       dbBreakdown = computeDatabaseBreakdown(snapDb).categories.map((cat) => ({
         id: cat.id,
         label: cat.label,
@@ -83,6 +100,7 @@ export async function createBackup(
     } finally {
       snapDb.close();
     }
+    const dbSizeBytes = statSync(dbSnapPath).size;
 
     const coverFileSizes: number[] = [];
     let coverCount = 0;
@@ -99,6 +117,30 @@ export async function createBackup(
             (entry) => entry.isFile() && !entry.name.startsWith('.')
           )
         : [];
+      const historyCoversDir = join(config.coversDir, 'history');
+      const historyCoverSources: Array<{ name: string; srcPath: string; bookSubdir: string }> = [];
+      if (existsSync(historyCoversDir)) {
+        const bookDirs = (await readdir(historyCoversDir, { withFileTypes: true })).filter(
+          (entry) => entry.isDirectory() && !entry.name.startsWith('.')
+        );
+        for (const bookDir of bookDirs) {
+          const bookHistoryAbs = join(historyCoversDir, bookDir.name);
+          try {
+            const files = (await readdir(bookHistoryAbs, { withFileTypes: true })).filter(
+              (entry) => entry.isFile() && !entry.name.startsWith('.')
+            );
+            for (const f of files) {
+              historyCoverSources.push({
+                name: `history/${bookDir.name}/${f.name}`,
+                srcPath: join(bookHistoryAbs, f.name),
+                bookSubdir: bookDir.name,
+              });
+            }
+          } catch {
+            // Skip unreadable history subdir
+          }
+        }
+      }
       const allCoverSources: Array<{ name: string; srcPath: string }> = [
         ...coverEntries.map((entry) => ({
           name: entry.name,
@@ -108,9 +150,15 @@ export async function createBackup(
           name: `authors/${entry.name}`,
           srcPath: join(authorCoversDir, entry.name),
         })),
+        ...historyCoverSources.map(({ name, srcPath }) => ({ name, srcPath })),
       ];
       if (authorCoverEntries.length > 0) {
         mkdirSync(join(stageCoversDir, 'authors'), { recursive: true });
+      }
+      if (historyCoverSources.length > 0) {
+        for (const subdir of new Set(historyCoverSources.map((s) => s.bookSubdir))) {
+          mkdirSync(join(stageCoversDir, 'history', subdir), { recursive: true });
+        }
       }
       const coverFiles: Array<{ name: string; srcPath: string; size: number }> = [];
       let totalCoversBytes = 0;
@@ -221,12 +269,7 @@ export async function createBackup(
       coverCount,
       coversSizeBytes,
       ...(dbBreakdown ? { dbBreakdown } : {}),
-      stats: {
-        users: readTableCount(sqlite, 'users'),
-        libraries: readTableCount(sqlite, 'libraries'),
-        books: readTableCount(sqlite, 'books'),
-        tracks: readTableCount(sqlite, 'tracks'),
-      },
+      stats: snapStats,
     };
     const manifestJson = JSON.stringify(manifest, null, 2);
     const manifestSizeBytes = Buffer.byteLength(manifestJson, 'utf8');

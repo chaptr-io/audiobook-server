@@ -783,8 +783,8 @@ export function LibraryToolbar({
                               disabled={startingAudibleCheck || !isOnline}
                               title={
                                 !isOnline
-                                  ? 'Reconnect to check series on Audible'
-                                  : 'Check all series on Audible for missing books, upcoming releases, and ratings'
+                                  ? 'Reconnect to check series providers'
+                                  : 'Check all series on Audible (and Hardcover audiobooks) for missing books, upcoming releases, and ratings'
                               }
                               onClick={() => {
                                 setManageMenuOpen(false);
@@ -804,11 +804,11 @@ export function LibraryToolbar({
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                                  {startingAudibleCheck ? 'Checking Audible…' : 'Check Audible'}
+                                  {startingAudibleCheck ? 'Checking Providers…' : 'Check Providers'}
                                 </span>
                                 <span className="block truncate text-[11px] text-stone-400">
                                   {!isOnline
-                                    ? 'Reconnect to check Audible'
+                                    ? 'Reconnect to check providers'
                                     : 'Find missing books, releases & ratings across series'}
                                 </span>
                               </span>

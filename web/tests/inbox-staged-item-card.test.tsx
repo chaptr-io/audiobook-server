@@ -951,4 +951,95 @@ describe('InboxStagedItemCard series sync follows groupMode', () => {
       ['b4', 'Mistborn Folder'],
     ]);
   });
+
+  it('renders folderAnomaly warning banner and invokes onSplitItem without toggling selection', () => {
+    const item = makeStagedItem({
+      trackCount: 3,
+      tracks: [
+        {
+          filename: 'Book 1.m4b',
+          sourceRelativePath: 'Series Pack/Book 1.m4b',
+          targetFilename: 'Book 1.m4b',
+          title: 'Book 1',
+          discNumber: null,
+          trackNumber: 1,
+          durationSec: 34_000,
+          sizeBytes: 1000,
+        },
+        {
+          filename: 'Book 2.m4b',
+          sourceRelativePath: 'Series Pack/Book 2.m4b',
+          targetFilename: 'Book 2.m4b',
+          title: 'Book 2',
+          discNumber: null,
+          trackNumber: 2,
+          durationSec: 35_000,
+          sizeBytes: 1000,
+        },
+        {
+          filename: 'Book 3.m4b',
+          sourceRelativePath: 'Series Pack/Book 3.m4b',
+          targetFilename: 'Book 3.m4b',
+          title: 'Book 3',
+          discNumber: null,
+          trackNumber: 3,
+          durationSec: 33_000,
+          sizeBytes: 1000,
+        },
+      ],
+      folderAnomaly: {
+        kind: 'multiple_books',
+        trackCount: 3,
+        message: 'Looks like 3 separate books in one folder — split before importing.',
+      },
+    });
+    const splitCalls: string[] = [];
+    let toggleCalls = 0;
+
+    const { getByText, getByRole } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {
+            toggleCalls += 1;
+          }}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+          onSplitItem={(it) => {
+            splitCalls.push(it.id);
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    expect(
+      getByText('Looks like 3 separate books in one folder — split before importing.')
+    ).toBeTruthy();
+
+    const splitBtn = getByRole('button', { name: 'Split into 3 books' });
+    fireEvent.click(splitBtn);
+
+    expect(splitCalls).toEqual([item.id]);
+    expect(toggleCalls).toBe(0);
+  });
 });

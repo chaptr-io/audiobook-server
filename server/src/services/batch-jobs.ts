@@ -25,6 +25,7 @@ import {
   type CreateBackupOptions,
   type CreateBackupResult,
   isRestoreStagingInFlight,
+  onRestoreStagingEnded,
   type StageRestoreOptions,
   type StageRestoreResult,
 } from './backup';
@@ -163,6 +164,96 @@ const PERSIST_BATCH_ITEM_INTERVAL = 25;
 const PERSIST_BATCH_TIME_INTERVAL_MS = 1_500;
 const TELEMETRY_EMIT_INTERVAL_MS = 200;
 
+/**
+ * Slow or file-mutating job kinds persist their snapshot after every completed item
+ * so a mid-batch crash never re-runs up to 24 already-completed destructive items.
+ */
+const PER_ITEM_PERSIST_KINDS = new Set<BatchJobKind>([
+  'convert',
+  'organize',
+  'move_library',
+  'import',
+  'batch_delete',
+  'embed',
+  'recycle_restore',
+  'recycle_delete',
+  'inbox_delete',
+  'prune_missing',
+]);
+
+/**
+ * Job kinds that should not run two separate instances concurrently (e.g., when
+ * resuming a paused job while a fresh job of the same kind is active).
+ */
+const SINGLETON_OR_PAUSABLE_KINDS = new Set<BatchJobKind>([
+  'embed',
+  'rescan',
+  'import_file_metadata',
+  'sync_sidecars',
+  'quick_match',
+  'refresh_ratings',
+  'analyze_loudness',
+  'check_file_metadata',
+  'check_series_audible',
+  'check_authors_audible',
+  'match_authors',
+  'convert',
+  'organize',
+  'move_library',
+  'import',
+  'inbox_scan',
+  'inbox_delete',
+  'batch_delete',
+  'recycle_restore',
+  'recycle_delete',
+  'prune_missing',
+  'merge_authors',
+  'merge_narrators',
+  'backup',
+  'backup_restore',
+]);
+
+const FILE_OR_CATALOG_MUTATING_JOB_KINDS = new Set<BatchJobKind>([
+  'embed',
+  'rescan',
+  'import_file_metadata',
+  'sync_sidecars',
+  'quick_match',
+  'refresh_ratings',
+  'analyze_loudness',
+  'check_file_metadata',
+  'detect_silence',
+  'convert',
+  'organize',
+  'move_library',
+  'import',
+  'batch_delete',
+  'recycle_restore',
+  'recycle_delete',
+  'prune_missing',
+  'merge_authors',
+  'merge_narrators',
+  'backup',
+  'backup_restore',
+]);
+
+const INBOX_JOB_KINDS = new Set<BatchJobKind>(['import', 'inbox_scan', 'inbox_delete']);
+
+export interface SyncMutationScope {
+  kind: string;
+  bookId?: string | null;
+  libraryId?: string | null;
+  inbox?: boolean;
+}
+
+interface ActiveSyncMutationEntry {
+  id: string;
+  kind: string;
+  bookId: string | null;
+  libraryId: string | null;
+  inbox: boolean;
+}
+
 const JOB_KIND_WAITING_LABELS: Record<BatchJobKind, string> = {
   embed: 'Quick Embed Metadata',
   quick_match: 'Quick Match',
@@ -223,6 +314,7 @@ export class BatchJobManager {
   private readonly queuedJobs: QueuedBatchJobEntry[] = [];
   private readonly organizingLibraryIds = new Set<string>();
   private unsubscribeEvents: (() => void) | null = null;
+  private unsubscribeRestoreStagingEnded: (() => void) | null = null;
   private readonly lastTelemetryEmitMs = new Map<string, number>();
   private readonly inboxScanResults = new Map<string, InboxScanResult>();
   private latestInboxScanJobId: string | null = null;
@@ -237,7 +329,10 @@ export class BatchJobManager {
   private readonly lastPersistedCompletedBooks = new Map<string, number>();
   private readonly lastPersistedAtMs = new Map<string, number>();
   private readonly succeededBookIds = new Map<string, Set<string>>();
+  private readonly skippedBookIds = new Map<string, Set<string>>();
+  private readonly failedBookIds = new Map<string, Set<string>>();
   private readonly syncedResultCount = new Map<string, number>();
+  private readonly activeSyncMutations = new Map<string, ActiveSyncMutationEntry>();
   private pendingResumeContext: {
     existingJobId: string;
     queue: BatchQueueItem<unknown>[];
@@ -345,14 +440,30 @@ export class BatchJobManager {
             // Defer by one turn so LibraryScanner's `.finally()` removes its activeScans lock first.
             setTimeout(() => this.drainQueue(), 0);
           }
+        } else if (
+          event.type === 'embed_progress' &&
+          (event.job.status === 'completed' ||
+            event.job.status === 'failed' ||
+            event.job.status === 'cancelled')
+        ) {
+          if (this.queuedJobs.length > 0) {
+            setTimeout(() => this.drainQueue(), 0);
+          }
         }
       });
     }
+    this.unsubscribeRestoreStagingEnded = onRestoreStagingEnded(() => {
+      if (this.queuedJobs.length > 0) {
+        setTimeout(() => this.drainQueue(), 0);
+      }
+    });
   }
 
   dispose(): void {
     this.unsubscribeEvents?.();
     this.unsubscribeEvents = null;
+    this.unsubscribeRestoreStagingEnded?.();
+    this.unsubscribeRestoreStagingEnded = null;
   }
 
   isOrganizingLibrary(libraryId?: string): boolean {
@@ -362,11 +473,158 @@ export class BatchJobManager {
     return this.organizingLibraryIds.has(libraryId);
   }
 
+  hasActiveSyncMutation(libraryId?: string): boolean {
+    for (const entry of this.activeSyncMutations.values()) {
+      if (entry.inbox) continue;
+      if (!libraryId || !entry.libraryId || entry.libraryId === libraryId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  hasActiveBookMutation(bookId: string): boolean {
+    for (const entry of this.activeSyncMutations.values()) {
+      if (entry.bookId === bookId) return true;
+    }
+    return false;
+  }
+
+  hasActiveInboxUpload(): boolean {
+    for (const entry of this.activeSyncMutations.values()) {
+      if (entry.inbox) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Attempt to acquire a synchronous mutation lock for routes/services that mutate
+   * book files, versions, covers, recycle-bin entries, or inbox uploads outside a
+   * queued batch job. Returns a release function on success, or `{ conflict }` if
+   * a conflicting scan, embed, batch job, restore, or sync mutation is active.
+   */
+  tryAcquireSyncMutation(
+    scope: SyncMutationScope
+  ): { ok: true; release: () => void } | { ok: false; reason: string } {
+    if (isRestoreStagingInFlight()) {
+      return {
+        ok: false,
+        reason: 'A backup restore is in progress. Please wait until it finishes.',
+      };
+    }
+
+    if (scope.inbox) {
+      const activeInboxJob = this.hasRunningJobKind(['import', 'inbox_scan', 'inbox_delete']);
+      if (activeInboxJob) {
+        return {
+          ok: false,
+          reason: `Cannot modify inbox while "${JOB_KIND_WAITING_LABELS[activeInboxJob.kind]}" is running.`,
+        };
+      }
+    } else {
+      const libId = scope.libraryId ?? undefined;
+      if (this.scanner?.isRunning?.(libId)) {
+        return {
+          ok: false,
+          reason: 'Cannot modify book files while a library scan is running.',
+        };
+      }
+      if (this.isOrganizingLibrary(libId)) {
+        return {
+          ok: false,
+          reason: 'Cannot modify book files while an organize/move job is running.',
+        };
+      }
+      const runningConflict = this.hasRunningJobKind([
+        'backup',
+        'backup_restore',
+        'organize',
+        'move_library',
+        'convert',
+        'batch_delete',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+        'embed',
+        'rescan',
+      ]);
+      if (runningConflict) {
+        return {
+          ok: false,
+          reason: `Cannot modify book files while "${JOB_KIND_WAITING_LABELS[runningConflict.kind]}" is running.`,
+        };
+      }
+      const activeEmbeds = this.embedder?.getActiveJobs?.() ?? [];
+      if (
+        activeEmbeds.length > 0 &&
+        (!scope.bookId || activeEmbeds.some((j) => j.bookId === scope.bookId))
+      ) {
+        return {
+          ok: false,
+          reason: 'Cannot modify book files while metadata embedding is running.',
+        };
+      }
+
+      for (const existing of this.activeSyncMutations.values()) {
+        if (existing.inbox) continue;
+        if (scope.bookId && existing.bookId && existing.bookId === scope.bookId) {
+          return {
+            ok: false,
+            reason: `Another operation (${existing.kind}) is already running on this book.`,
+          };
+        }
+        if (
+          !scope.bookId &&
+          (!scope.libraryId || !existing.libraryId || existing.libraryId === scope.libraryId)
+        ) {
+          return {
+            ok: false,
+            reason: `Another file operation (${existing.kind}) is currently running.`,
+          };
+        }
+        if (
+          scope.bookId &&
+          !existing.bookId &&
+          (!existing.libraryId || !scope.libraryId || existing.libraryId === scope.libraryId)
+        ) {
+          return {
+            ok: false,
+            reason: `Another library file operation (${existing.kind}) is currently running.`,
+          };
+        }
+      }
+    }
+
+    const id = generateId();
+    this.activeSyncMutations.set(id, {
+      id,
+      kind: scope.kind,
+      bookId: scope.bookId ?? null,
+      libraryId: scope.libraryId ?? null,
+      inbox: Boolean(scope.inbox),
+    });
+
+    let released = false;
+    return {
+      ok: true,
+      release: () => {
+        if (released) return;
+        released = true;
+        this.activeSyncMutations.delete(id);
+        if (this.queuedJobs.length > 0) {
+          setTimeout(() => this.drainQueue(), 0);
+        }
+      },
+    };
+  }
+
   hasScanConflictingJob(libraryId?: string): boolean {
+    const activeEmbeds = this.embedder?.getActiveJobs?.() ?? [];
     return (
       this.isOrganizingLibrary(libraryId) ||
       isRestoreStagingInFlight() ||
-      this.embedder.getActiveJobs().length > 0 ||
+      activeEmbeds.length > 0 ||
+      this.hasActiveSyncMutation(libraryId) ||
       Boolean(
         this.hasActiveJobKind([
           'backup',
@@ -376,6 +634,18 @@ export class BatchJobManager {
           'recycle_restore',
           'recycle_delete',
           'prune_missing',
+          'batch_delete',
+          'convert',
+          'organize',
+          'move_library',
+          'quick_match',
+          'import_file_metadata',
+          'sync_sidecars',
+          'analyze_loudness',
+          'check_file_metadata',
+          'detect_silence',
+          'merge_authors',
+          'merge_narrators',
         ])
       )
     );
@@ -902,7 +1172,33 @@ export class BatchJobManager {
       };
     }
     try {
-      const nextJob = dispatchRetryPayload(this, payload, existing, {
+      let jobForRetry = existing;
+      if (existing.status === 'completed') {
+        const trackedFailed = this.failedBookIds.get(jobId);
+        if (trackedFailed && trackedFailed.size > 0) {
+          const presentFailed = new Set(
+            existing.results.filter((r) => r.status === 'failed').map((r) => r.bookId)
+          );
+          const missingFailedResults: BatchJobItemResult[] = [];
+          for (const id of trackedFailed) {
+            if (!presentFailed.has(id)) {
+              missingFailedResults.push({
+                bookId: id,
+                title: id,
+                status: 'failed',
+                message: 'Failed (truncated from recent results)',
+              });
+            }
+          }
+          if (missingFailedResults.length > 0) {
+            jobForRetry = {
+              ...existing,
+              results: [...missingFailedResults, ...existing.results],
+            };
+          }
+        }
+      }
+      const nextJob = dispatchRetryPayload(this, payload, jobForRetry, {
         ...context,
         db: this.db,
         config: this.config,
@@ -941,12 +1237,27 @@ export class BatchJobManager {
       succeededSet = new Set<string>();
       this.succeededBookIds.set(job.jobId, succeededSet);
     }
+    let skippedSet = this.skippedBookIds.get(job.jobId);
+    if (!skippedSet) {
+      skippedSet = new Set<string>();
+      this.skippedBookIds.set(job.jobId, skippedSet);
+    }
+    let failedSet = this.failedBookIds.get(job.jobId);
+    if (!failedSet) {
+      failedSet = new Set<string>();
+      this.failedBookIds.set(job.jobId, failedSet);
+    }
     const prevCount = this.syncedResultCount.get(job.jobId) ?? 0;
     const startIdx = prevCount <= job.results.length ? prevCount : 0;
     for (let i = startIdx; i < job.results.length; i++) {
       const result = job.results[i];
-      if (result && result.status === 'succeeded') {
+      if (!result) continue;
+      if (result.status === 'succeeded') {
         succeededSet.add(result.bookId);
+      } else if (result.status === 'skipped') {
+        skippedSet.add(result.bookId);
+      } else if (result.status === 'failed') {
+        failedSet.add(result.bookId);
       }
     }
     if (job.results.length > MAX_IN_MEMORY_JOB_RESULTS) {
@@ -968,6 +1279,7 @@ export class BatchJobManager {
     const shouldPersist =
       lastCompleted === undefined ||
       lastCompleted === 0 ||
+      (PER_ITEM_PERSIST_KINDS.has(job.kind) && job.completedBooks !== lastCompleted) ||
       job.completedBooks - lastCompleted >= PERSIST_BATCH_ITEM_INTERVAL ||
       nowMs - lastAtMs >= PERSIST_BATCH_TIME_INTERVAL_MS;
     if (shouldPersist) {
@@ -1435,6 +1747,7 @@ export class BatchJobManager {
     kindB: BatchJobKind,
     specB: JobConflictSpec | undefined
   ): boolean {
+    if (kindA === kindB && SINGLETON_OR_PAUSABLE_KINDS.has(kindA)) return true;
     if (specA?.conflictingKinds?.includes(kindB)) return true;
     if (specB?.conflictingKinds?.includes(kindA)) return true;
     const locksA = specA?.lockOrganizingLibraryIds ?? [];
@@ -1454,6 +1767,37 @@ export class BatchJobManager {
   ): string | null {
     if (isRestoreStagingInFlight()) {
       return 'Waiting for Restore Backup';
+    }
+
+    // 0. Check direct MetadataEmbedder single-book jobs and active synchronous route mutations
+    const activeDirectEmbeds = this.embedder?.getActiveJobs?.() ?? [];
+    if (
+      activeDirectEmbeds.length > 0 &&
+      (FILE_OR_CATALOG_MUTATING_JOB_KINDS.has(kind) ||
+        spec?.conflictingKinds?.includes('embed') ||
+        spec?.requiresNoAnyScan ||
+        spec?.requiresNoAnyOrganize)
+    ) {
+      return 'Waiting for Quick Embed Metadata';
+    }
+    if (INBOX_JOB_KINDS.has(kind) && this.hasActiveInboxUpload()) {
+      return 'Waiting for Inbox upload';
+    }
+    if (FILE_OR_CATALOG_MUTATING_JOB_KINDS.has(kind) && this.activeSyncMutations.size > 0) {
+      const checkLibIdsForSync = new Set<string>([
+        ...(spec?.libraryIds ?? []),
+        ...(spec?.lockOrganizingLibraryIds ?? []),
+      ]);
+      for (const entry of this.activeSyncMutations.values()) {
+        if (entry.inbox) continue;
+        if (
+          checkLibIdsForSync.size === 0 ||
+          !entry.libraryId ||
+          checkLibIdsForSync.has(entry.libraryId)
+        ) {
+          return 'Waiting for active file operation';
+        }
+      }
     }
 
     // 1. Check currently executing (running/cancelling) jobs symmetrically
@@ -1993,10 +2337,25 @@ export class BatchJobManager {
       };
       const stateJson = JSON.stringify(snapshot);
       const rawRetryPayload = this.retryPayloads.get(snapshot.jobId);
+      const pruneIds = new Set<string>(succeededIds);
+      if (snapshot.status === 'completed') {
+        const skippedIds = this.skippedBookIds.get(snapshot.jobId);
+        if (skippedIds) {
+          for (const id of skippedIds) pruneIds.add(id);
+        }
+      }
       const retryPayload =
-        rawRetryPayload && succeededIds.size > 0
-          ? pruneSucceededFromRetryPayload(rawRetryPayload, succeededIds)
+        rawRetryPayload && pruneIds.size > 0
+          ? pruneSucceededFromRetryPayload(rawRetryPayload, pruneIds)
           : rawRetryPayload;
+      if (
+        retryPayload &&
+        retryPayload !== rawRetryPayload &&
+        !isBatchJobActive(snapshot.status) &&
+        !isBatchJobPaused(snapshot.status)
+      ) {
+        this.retryPayloads.set(snapshot.jobId, retryPayload);
+      }
       const retryPayloadJson = retryPayload ? JSON.stringify(retryPayload) : null;
       const pauseState = this.pauseStates.get(snapshot.jobId);
       const pauseStateJson = pauseState ? serializePauseState(pauseState) : null;
@@ -2079,6 +2438,8 @@ export class BatchJobManager {
         this.lastPersistedCompletedBooks.delete(oldest.jobId);
         this.lastPersistedAtMs.delete(oldest.jobId);
         this.succeededBookIds.delete(oldest.jobId);
+        this.skippedBookIds.delete(oldest.jobId);
+        this.failedBookIds.delete(oldest.jobId);
         this.syncedResultCount.delete(oldest.jobId);
         if (this.latestInboxScanJobId === oldest.jobId) {
           this.latestInboxScanJobId = null;

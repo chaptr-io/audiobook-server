@@ -57,6 +57,7 @@ export interface UserDataExportSnapshot {
   playbackHistory?: unknown[];
   collections?: unknown[];
   notes?: { content: string; updatedAt: string } | null;
+  userRatings?: unknown[];
   archivedUserData?: unknown;
   hardcoverMappings?: unknown;
   missingAndUpcoming?: unknown;
@@ -69,12 +70,41 @@ export interface UserDataExportSnapshot {
   serverConfig?: unknown;
 }
 
+export interface UserDataSyncChangeItem {
+  category: UserDataSyncCategory;
+  action: 'created' | 'updated';
+  label: string;
+  detail?: string;
+  bookId?: string;
+}
+
+export interface NeededBookCoverTransfer {
+  sourceBookKey: string;
+  targetBookId: string;
+  expectedHash: string;
+  expectedMtimeMs: number;
+  expectedMime: string | null;
+  expectedCoverUpdatedAt?: string | null;
+}
+
+export interface NeededAuthorImageTransfer {
+  sourceAuthorId: string;
+  authorNameLower: string;
+  targetAuthorId: string;
+  expectedHash: string;
+  expectedMtimeMs: number;
+}
+
 export interface UserDataImportResult {
   dryRun: boolean;
   mode: UserDataSyncMode;
   categories: UserDataSyncCategory[];
   bookMatching: BookMatchSummary;
   stats: Record<UserDataSyncCategory, CategorySyncStats>;
+  changes?: UserDataSyncChangeItem[];
+  totalChangeItems?: number;
+  neededBookCovers?: NeededBookCoverTransfer[];
+  neededAuthorImages?: NeededAuthorImageTransfer[];
 }
 
 export interface UserDataImportInput {

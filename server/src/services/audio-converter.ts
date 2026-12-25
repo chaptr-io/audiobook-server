@@ -26,6 +26,13 @@ import {
 } from '../lib/file-metadata-sync';
 import { copyFileWithProgress } from '../lib/file-transfer';
 import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
+import {
+  resolveSidecarCoverPath,
+  resolveSidecarCuePath,
+  resolveSidecarMetadataPath,
+  SIDECAR_COVER_EXTENSIONS,
+  writeSidecarChapters,
+} from '../lib/sidecar';
 import { CONVERT_TMP_PREFIX } from '../lib/temp-names';
 import { type BookHistoryActor, recordBookHistory } from './book-history';
 import {
@@ -814,6 +821,12 @@ function resolveBookContext(db: AppDatabase, bookId: string, sourceVersionId?: s
   if (!book) {
     throw new Error(`Book not found: ${bookId}`);
   }
+  if (book.trashedAt !== null) {
+    throw new Error(`Cannot convert a book in the Recycle Bin: ${book.title}`);
+  }
+  if (book.missingAt !== null) {
+    throw new Error(`Cannot convert a missing book: ${book.title}`);
+  }
   const folder = book.folderId
     ? db.select().from(libraryFolders).where(eq(libraryFolders.id, book.folderId)).get()
     : null;
@@ -1194,6 +1207,19 @@ export async function convertBookAudio(
   } = resolveBookContext(db, bookId, opts.sourceVersionId);
   const originalHandling: ConvertOriginalHandling = opts.originalHandling ?? 'keep';
   const makePrimary = opts.makePrimary ?? sourceVersion.isPrimary;
+  if (!makePrimary && originalHandling === 'recycle' && sourceVersion.isPrimary) {
+    const otherActivePrimaryOrAlt = db
+      .select({ id: bookVersions.id })
+      .from(bookVersions)
+      .where(and(eq(bookVersions.bookId, bookId), isNull(bookVersions.trashedAt)))
+      .all()
+      .filter((v) => v.id !== sourceVersion.id);
+    if (otherActivePrimaryOrAlt.length === 0) {
+      throw new Error(
+        'Cannot recycle the sole primary version without making the converted version primary.'
+      );
+    }
+  }
   const originalBytes = bookTracks.reduce((sum, t) => sum + (t.sizeBytes || 0), 0);
   const totalDurationSec =
     sourceVersion.durationSec > 0
@@ -1630,6 +1656,7 @@ export async function convertBookAudio(
     }
 
     const movedOriginals: Array<{ from: string; to: string }> = [];
+    const createdDirsForRollback: string[] = [];
     let renamedStagedToDest = false;
     try {
       if (originalHandling === 'recycle') {
@@ -1639,6 +1666,7 @@ export async function convertBookAudio(
         );
         const recycleAbsDir = resolvePathInsideRoot(folder.fullPath, recycleRelDir);
         if (!recycleAbsDir) throw new Error('Invalid recycle bin path');
+        if (!existsSync(recycleAbsDir)) createdDirsForRollback.push(recycleAbsDir);
         mkdirSync(recycleAbsDir, { recursive: true });
 
         const sourceBaseRel = sourceVersion.storageSubdir ?? primaryDir.relDir;
@@ -1662,6 +1690,7 @@ export async function convertBookAudio(
       } else if (makePrimary && sourceVersion.isPrimary) {
         // Keep original as an alternate version in `.versions/<sourceVersion.id>/`
         const altOrigDir = getAlternateVersionDir(folder.fullPath, book, sourceVersion.id);
+        if (!existsSync(altOrigDir.absDir)) createdDirsForRollback.push(altOrigDir.absDir);
         mkdirSync(altOrigDir.absDir, { recursive: true });
         sourceNewStorageSubdir = altOrigDir.relDir;
 
@@ -1717,6 +1746,8 @@ export async function convertBookAudio(
             .orderBy(asc(tracks.trackIndex))
             .all();
           const altExistingDir = getAlternateVersionDir(folder.fullPath, book, existingPrimary.id);
+          if (!existsSync(altExistingDir.absDir))
+            createdDirsForRollback.push(altExistingDir.absDir);
           mkdirSync(altExistingDir.absDir, { recursive: true });
           const existingUpdates: Array<{ trackId: string; newRelPath: string }> = [];
           for (const t of existingPrimaryTracks) {
@@ -1745,6 +1776,37 @@ export async function convertBookAudio(
 
       await rename(stagedDestAbs, destAbsPath);
       renamedStagedToDest = true;
+
+      // Rename standalone single-file sidecars (<oldStem>.{metadata.json,cue,jpg,png,webp})
+      // when converting a standalone file changes its stem so sidecars stay linked to the book.
+      if (makePrimary && primaryDir.isStandalone && outputRelativePath !== book.relativePath) {
+        const oldMeta = resolveSidecarMetadataPath(folder.fullPath, book.relativePath);
+        const newMeta = resolveSidecarMetadataPath(folder.fullPath, outputRelativePath);
+        if (
+          oldMeta &&
+          newMeta &&
+          oldMeta !== newMeta &&
+          existsSync(oldMeta) &&
+          !existsSync(newMeta)
+        ) {
+          await moveFileSafe(oldMeta, newMeta);
+          movedOriginals.push({ from: oldMeta, to: newMeta });
+        }
+        const oldCue = resolveSidecarCuePath(folder.fullPath, book.relativePath);
+        const newCue = resolveSidecarCuePath(folder.fullPath, outputRelativePath);
+        if (oldCue && newCue && oldCue !== newCue && existsSync(oldCue) && !existsSync(newCue)) {
+          await moveFileSafe(oldCue, newCue);
+          movedOriginals.push({ from: oldCue, to: newCue });
+        }
+        for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
+          const oldCov = resolveSidecarCoverPath(folder.fullPath, book.relativePath, imgExt);
+          const newCov = resolveSidecarCoverPath(folder.fullPath, outputRelativePath, imgExt);
+          if (oldCov && newCov && oldCov !== newCov && existsSync(oldCov) && !existsSync(newCov)) {
+            await moveFileSafe(oldCov, newCov);
+            movedOriginals.push({ from: oldCov, to: newCov });
+          }
+        }
+      }
 
       // Update DB atomically while preserving source version metadata & user progress
       db.transaction((tx) => {
@@ -1864,6 +1926,7 @@ export async function convertBookAudio(
               durationSec: finalDurationSec,
               isSingleFile: true,
               fileMetadataJson: nextFileMetadataJson,
+              ...(finalChapters.length > 0 ? { chaptersUpdatedAt: nowIso } : {}),
               ...(primaryDir.isStandalone ? { relativePath: outputRelativePath } : {}),
               updatedAt: nowIso,
             })
@@ -1889,7 +1952,7 @@ export async function convertBookAudio(
             (p.trackId === null || sourceTrackIdSet.has(p.trackId));
 
           if (wasOnRecycledSource || shouldMoveToNewPrimary) {
-            const overallSec = computeOverallPositionForTrack(db, p.trackId, p.positionSec);
+            const overallSec = computeOverallPositionForTrack(tx, p.trackId, p.positionSec);
             const nextPos =
               overallSec > finalDurationSec && finalDurationSec > 0
                 ? Math.max(0, finalDurationSec - 1)
@@ -1906,9 +1969,9 @@ export async function convertBookAudio(
           }
         }
 
-        // Remap bookmarks referencing recycled source tracks (or moved to new primary)
+        // Remap bookmarks referencing recycled source tracks (or when replacing primary)
         // onto the newly created single-file track using their overall offset.
-        if (originalHandling === 'recycle' && sourceTrackIdSet.size > 0) {
+        if ((originalHandling === 'recycle' || makePrimary) && sourceTrackIdSet.size > 0) {
           const existingBookmarks = tx
             .select()
             .from(bookmarks)
@@ -1934,6 +1997,14 @@ export async function convertBookAudio(
       });
       stagedFinalized = true;
 
+      if (makePrimary && finalChapters.length > 0) {
+        const finalBookRel = primaryDir.isStandalone ? outputRelativePath : book.relativePath;
+        const sidecarPath = resolveSidecarMetadataPath(folder.fullPath, finalBookRel);
+        if (sidecarPath) {
+          writeSidecarChapters(sidecarPath, finalChapters);
+        }
+      }
+
       // Remove old alternate storage subdir only after DB commit succeeds
       if (originalHandling === 'recycle' && sourceVersion.storageSubdir) {
         const oldAltAbs = resolvePathInsideRoot(folder.fullPath, sourceVersion.storageSubdir);
@@ -1950,6 +2021,14 @@ export async function convertBookAudio(
         const moved = movedOriginals[i]!;
         if (existsSync(moved.to) && !existsSync(moved.from)) {
           await moveFileSafe(moved.to, moved.from).catch(() => {});
+        }
+      }
+      for (let i = createdDirsForRollback.length - 1; i >= 0; i--) {
+        const dir = createdDirsForRollback[i]!;
+        try {
+          if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+        } catch {
+          // best-effort cleanup of newly created staging dirs
         }
       }
       throw finalizeErr;

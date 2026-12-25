@@ -23,18 +23,14 @@ import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { generateId } from '../lib/crypto';
 import { inspectImageFile } from '../lib/image-info';
-import {
-  normalizeStringList,
-  parseStringListJson,
-  serializeStringListJson,
-} from '../lib/metadata-utils';
+import { normalizeStringList, serializeStringListJson } from '../lib/metadata-utils';
 import { resolveCoverPath } from '../lib/path-safety';
 import { toCoverHashToken } from '../lib/serializers';
 import {
+  deleteSidecarCover,
   resolveSidecarMetadataPath,
   writeSidecarChapters,
   writeSidecarCover,
-  writeSidecarMetadata,
 } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import { listBookVersions, pickBookVersion } from '../services/book-versions';
@@ -600,6 +596,10 @@ export function registerBookHistoryRoutes(
         if (existingCoverPath && existsSync(existingCoverPath)) {
           rmSync(existingCoverPath, { force: true });
         }
+        if (writeSidecar) {
+          const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
+          deleteSidecarCover(bookRootDir, existing.relativePath);
+        }
         invalidateCoverThumbnail(deps.config.coversDir, id);
         patch.coverPath = null;
         patch.coverMime = null;
@@ -649,7 +649,7 @@ export function registerBookHistoryRoutes(
         patch.chaptersUpdatedAt = nowIso;
       }
 
-      if (coverRevertTarget) {
+      if (coverRevertTarget.apply) {
         patch.coverUpdatedAt = nowIso;
       }
       const revertedOnlyCoverOrChapters =
@@ -709,36 +709,11 @@ export function registerBookHistoryRoutes(
     const updatedRel = loadBookRelationsMap(deps.db, [id]).get(id);
     let sidecarWritten = coverSidecarWritten;
     if (writeSidecar) {
-      const bookRootDir = getBookRootDir(deps.db, deps.config, updatedBook);
-      const sidecarPath = resolveSidecarMetadataPath(bookRootDir, updatedBook.relativePath);
-      if (sidecarPath) {
-        sidecarWritten = writeSidecarMetadata(sidecarPath, {
-          title: updatedBook.title,
-          subtitle: updatedBook.subtitle,
-          author: updatedBook.author,
-          narrator: updatedBook.narrator,
-          series: updatedBook.series,
-          seriesIndex: updatedBook.seriesIndex,
-          seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
-            name: s.name,
-            sequence: s.sequence,
-          })),
-          publisher: updatedBook.publisher,
-          description: updatedBook.description,
-          publishedYear: updatedBook.publishedYear,
-          publishedDate: updatedBook.publishedDate,
-          genres: parseStringListJson(updatedBook.genresJson),
-          tags: parseStringListJson(updatedBook.tagsJson),
-          language: updatedBook.language,
-          asin: updatedBook.asin,
-          isbn: updatedBook.isbn,
-          explicit: updatedBook.explicit,
-          abridged: updatedBook.abridged,
-          matchedSource: updatedBook.matchedSource,
-          matchedMethod: updatedBook.matchedMethod,
-          matchedAt: updatedBook.matchedAt,
-        });
-        if (revertedNormalizedChapters !== null) {
+      sidecarWritten = syncBookSidecars(deps, [id]) > 0 || sidecarWritten;
+      if (revertedNormalizedChapters !== null) {
+        const bookRootDir = getBookRootDir(deps.db, deps.config, updatedBook);
+        const sidecarPath = resolveSidecarMetadataPath(bookRootDir, updatedBook.relativePath);
+        if (sidecarPath) {
           const chaptersSidecarWritten = writeSidecarChapters(
             sidecarPath,
             revertedNormalizedChapters

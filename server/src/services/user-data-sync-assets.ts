@@ -13,12 +13,16 @@ import { readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { authors, books } from '../db/schema';
+import { getBookHistoryEnabled } from '../lib/app-settings';
+import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
-import { inspectImageBytes, inspectImageFile } from '../lib/image-info';
+import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../lib/image-info';
 import { resolveCoverPath } from '../lib/path-safety';
 import { toCoverHashToken } from '../lib/serializers';
+import { writeSidecarCover } from '../lib/sidecar';
 import type { AppDependencies } from '../types';
+import { getBookRootDir } from './libraries';
 
 export const SYNC_MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MiB
 
@@ -251,12 +255,19 @@ export async function preinspectSyncAuthorImages(
 export function readSyncBookCoverBytes(
   deps: AppDependencies,
   bookId: string
-): { bytes: Uint8Array; mime: string; mtimeMs: number; hash: string } | null {
+): {
+  bytes: Uint8Array;
+  mime: string;
+  mtimeMs: number;
+  hash: string;
+  coverUpdatedAt: string | null;
+} | null {
   const row = deps.db
     .select({
       coverPath: books.coverPath,
       coverMime: books.coverMime,
       coverHash: books.coverHash,
+      coverUpdatedAt: books.coverUpdatedAt,
     })
     .from(books)
     .where(eq(books.id, bookId))
@@ -279,6 +290,7 @@ export function readSyncBookCoverBytes(
       mime: info.mime,
       mtimeMs: info.mtimeMs,
       hash: info.hash,
+      coverUpdatedAt: row.coverUpdatedAt ?? null,
     };
   } catch {
     return null;
@@ -313,26 +325,27 @@ export function readSyncAuthorImageBytes(
   }
 }
 
-export function writeSyncBookCoverBytes(
+export async function writeSyncBookCoverBytes(
   deps: AppDependencies,
   bookId: string,
   bytes: Uint8Array,
-  options?: { mtimeMs?: number | null; mime?: string | null }
-): { coverHash: string; coverMime: string } | null {
+  options?: { mtimeMs?: number | null; mime?: string | null; coverUpdatedAt?: string | null }
+): Promise<{ coverHash: string; coverMime: string } | null> {
   if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_IMAGE_BYTES) {
     return null;
   }
-  const existing = deps.db
-    .select({ id: books.id, coverPath: books.coverPath })
-    .from(books)
-    .where(eq(books.id, bookId))
-    .get();
+  const existing = deps.db.select().from(books).where(eq(books.id, bookId)).get();
   if (!existing) return null;
 
   const meta = inspectImageBytes(bytes);
   const coverHash = toCoverHashToken(meta.sha256);
   if (!coverHash || !meta.mimeType || !meta.format) return null;
   const coverMime = meta.mimeType;
+
+  const historyEnabled = getBookHistoryEnabled(deps.db);
+  if (historyEnabled && existing.coverPath) {
+    archiveBookCover(deps.config.coversDir, bookId, existing.coverPath, existing.coverHash);
+  }
 
   const relPath = `${bookId}.jpg`;
   const fullPath = resolveCoverPath(deps.config.coversDir, relPath);
@@ -357,34 +370,61 @@ export function writeSyncBookCoverBytes(
     }
   }
 
-  const coverUpdatedAt =
-    options?.mtimeMs && Number.isFinite(options.mtimeMs) && options.mtimeMs > 0
-      ? new Date(options.mtimeMs).toISOString()
-      : new Date().toISOString();
+  const sidecarExt = imageExtFromMime(coverMime) ?? '.jpg';
+  if (existing.missingAt === null && existing.trashedAt === null) {
+    const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
+    const writtenSidecarCover = writeSidecarCover(
+      bookRootDir,
+      existing.relativePath,
+      sidecarExt,
+      bytes
+    );
+    if (
+      writtenSidecarCover &&
+      options?.mtimeMs &&
+      Number.isFinite(options.mtimeMs) &&
+      options.mtimeMs > 0
+    ) {
+      try {
+        const mtimeDate = new Date(options.mtimeMs);
+        utimesSync(writtenSidecarCover, mtimeDate, mtimeDate);
+      } catch {
+        // Best-effort mtime preservation
+      }
+    }
+  }
+
+  const paletteJson = await extractCoverPaletteJsonFromFile(fullPath).catch(() => null);
+  if (historyEnabled) {
+    archiveBookCover(deps.config.coversDir, bookId, relPath, coverHash);
+  }
+
+  // Preserve exact source coverUpdatedAt semantics (null stays null for uncurated covers)
+  // and never rewind books.updatedAt backward.
+  const nextCoverUpdatedAt =
+    options?.coverUpdatedAt !== undefined ? options.coverUpdatedAt : existing.coverUpdatedAt;
+  const candidateUpdatedMs = Math.max(
+    Date.parse(existing.updatedAt) || 0,
+    nextCoverUpdatedAt ? Date.parse(nextCoverUpdatedAt) || 0 : 0
+  );
+  const nextUpdatedAt =
+    candidateUpdatedMs > 0 ? new Date(candidateUpdatedMs).toISOString() : existing.updatedAt;
+
   deps.db
     .update(books)
     .set({
       coverPath: relPath,
       coverMime,
       coverHash,
-      coverPaletteJson: null,
-      coverUpdatedAt,
-      updatedAt: coverUpdatedAt,
+      coverPaletteJson: paletteJson,
+      coverUpdatedAt: nextCoverUpdatedAt,
+      updatedAt: nextUpdatedAt,
     })
     .where(eq(books.id, bookId))
     .run();
 
   invalidateCoverThumbnail(deps.config.coversDir, bookId);
-  void extractCoverPaletteJsonFromFile(fullPath)
-    .then((paletteJson) => {
-      if (!paletteJson) return;
-      deps.db
-        .update(books)
-        .set({ coverPaletteJson: paletteJson })
-        .where(eq(books.id, bookId))
-        .run();
-    })
-    .catch(() => {});
+  deps.events.emitLibraryUpdated('cover_updated', bookId);
   return { coverHash, coverMime };
 }
 
@@ -425,17 +465,18 @@ export function writeSyncAuthorImageBytes(
     }
   }
 
-  const updatedAt = new Date().toISOString();
+  // Do NOT bump authors.updatedAt here — updatedAt governs author bio LWW, so bumping it
+  // during Pull would cause Phase 2 (Push) to clobber a newer remote bio.
   deps.db
     .update(authors)
     .set({
       imagePath: relPath,
       imageHash,
-      updatedAt,
     })
     .where(eq(authors.id, authorId))
     .run();
 
   invalidateCoverThumbnail(deps.config.coversDir, `author-${authorId}`);
+  deps.events.emitLibraryUpdated('book_updated');
   return { imageHash };
 }

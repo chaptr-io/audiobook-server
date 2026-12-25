@@ -1,8 +1,21 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { is } from 'drizzle-orm';
+import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { createDatabase, runMigrations } from '../src/db';
+import * as schema from '../src/db/schema';
 
 interface DrizzleJournal {
   version: string;
@@ -181,6 +194,178 @@ describe('SQLite migrations foreign-key safety', () => {
         .get('sso_user') as { email: string; password_hash: string | null };
       expect(ssoUser.email).toBe('sso@example.com');
       expect(ssoUser.password_hash).toBeNull();
+    } finally {
+      conn.close();
+    }
+  });
+
+  it('maintains 1:1 parity between schema.ts, SQL migrations, and _journal.json timestamps', () => {
+    const drizzleDir = resolve(import.meta.dir, '../drizzle');
+    const journal = JSON.parse(
+      readFileSync(join(drizzleDir, 'meta/_journal.json'), 'utf8')
+    ) as DrizzleJournal;
+    const sqlFiles = readdirSync(drizzleDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    const journalTags = journal.entries.map((e) => `${e.tag}.sql`);
+
+    expect(sqlFiles.filter((f) => !journalTags.includes(f))).toEqual([]);
+    expect(journalTags.filter((f) => !sqlFiles.includes(f))).toEqual([]);
+
+    // Strictly monotonic timestamps, all <= now (no future timestamps that skip drizzle-kit migrations)
+    const nowMs = Date.now() + 60_000;
+    for (let i = 0; i < journal.entries.length; i++) {
+      const entry = journal.entries[i]!;
+      expect(entry.when).toBeLessThanOrEqual(nowMs);
+      if (i > 0) {
+        expect(entry.when).toBeGreaterThan(journal.entries[i - 1]!.when);
+      }
+    }
+
+    const conn = createDatabase(':memory:');
+    try {
+      runMigrations(conn.db, drizzleDir);
+      const sqlite = conn.sqlite;
+
+      const dbTables = (
+        sqlite
+          .query(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__drizzle%' AND name NOT LIKE 'books_fts%' ORDER BY name"
+          )
+          .all() as Array<{ name: string }>
+      ).map((r) => r.name);
+
+      const schemaTables = new Map<string, ReturnType<typeof getTableConfig>>();
+      for (const val of Object.values(schema)) {
+        if (val && typeof val === 'object' && is(val as SQLiteTable, SQLiteTable)) {
+          const cfg = getTableConfig(val as SQLiteTable);
+          schemaTables.set(cfg.name, cfg);
+        }
+      }
+
+      const schemaTableNames = Array.from(schemaTables.keys()).sort();
+      expect(dbTables).toEqual(schemaTableNames);
+
+      for (const tableName of schemaTableNames) {
+        const cfg = schemaTables.get(tableName)!;
+        const dbCols = sqlite.query(`PRAGMA table_info("${tableName}")`).all() as Array<{
+          name: string;
+          type: string;
+          notnull: number;
+          dflt_value: string | null;
+          pk: number;
+        }>;
+        const dbColMap = new Map(dbCols.map((c) => [c.name, c]));
+        const schemaColNames = cfg.columns.map((c) => c.name).sort();
+        expect(Array.from(dbColMap.keys()).sort()).toEqual(schemaColNames);
+
+        for (const sCol of cfg.columns) {
+          const dCol = dbColMap.get(sCol.name)!;
+          expect(dCol.notnull === 1 || dCol.pk > 0).toBe(Boolean(sCol.notNull || sCol.primary));
+          expect((dCol.type || '').toLowerCase()).toBe(sCol.getSQLType().toLowerCase());
+          expect(dCol.dflt_value !== null).toBe(sCol.hasDefault);
+        }
+
+        const dbIdxList = (
+          sqlite.query(`PRAGMA index_list("${tableName}")`).all() as Array<{
+            name: string;
+            unique: number;
+          }>
+        ).filter((i) => !i.name.startsWith('sqlite_autoindex_'));
+        const inlineUniqueNames = new Set(
+          cfg.columns.filter((c) => c.isUnique).map((c) => `${tableName}_${c.name}_unique`)
+        );
+        const dbIdxNames = dbIdxList
+          .map((i) => i.name)
+          .filter((name) => !inlineUniqueNames.has(name))
+          .sort();
+        const schemaIdxNames = cfg.indexes.map((i) => i.config.name).sort();
+        expect(dbIdxNames).toEqual(schemaIdxNames);
+      }
+    } finally {
+      conn.close();
+    }
+  });
+
+  it('normalizes legacy future __drizzle_migrations timestamps so 0099 applies on existing DBs and repairs multi-dot formats', () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'audiobook-mig-future-'));
+    tempDirs.push(rootDir);
+
+    const drizzleSrc = resolve(import.meta.dir, '../drizzle');
+    const drizzlePre99 = join(rootDir, 'drizzle-pre-99');
+    mkdirSync(drizzlePre99, { recursive: true });
+    cpSync(drizzleSrc, drizzlePre99, { recursive: true });
+
+    const journalPath = join(drizzlePre99, 'meta/_journal.json');
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as DrizzleJournal;
+    journal.entries = journal.entries.filter((e) => e.tag !== '0099_data_integrity_hardening');
+    writeFileSync(journalPath, JSON.stringify(journal, null, 2));
+
+    const dbPath = join(rootDir, 'legacy.sqlite');
+    const conn = createDatabase(dbPath);
+    try {
+      // 1. Apply 0000..0098
+      runMigrations(conn.db, drizzlePre99);
+
+      // 2. Simulate legacy future timestamp (2027-01-06) recorded on 0098 in existing prod DBs
+      const sql98 = readFileSync(join(drizzleSrc, '0098_book_audio_transcript.sql'), 'utf8');
+      const hash98 = createHash('sha256').update(sql98).digest('hex');
+      conn.sqlite
+        .query('UPDATE "__drizzle_migrations" SET created_at = ? WHERE hash = ?')
+        .run(1799213600000, hash98);
+
+      // Seed a multi-dot corrupted book_versions.format row & dangling source_version_id
+      const now = '2026-12-25T10:00:00.000Z';
+      conn.sqlite
+        .query('INSERT INTO libraries (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
+        .run('lib1', 'Main', now, now);
+      conn.sqlite
+        .query(
+          'INSERT INTO library_folders (id, library_id, full_path, created_at) VALUES (?, ?, ?, ?)'
+        )
+        .run('f1', 'lib1', '/tmp/lib', now);
+      conn.sqlite
+        .query(
+          'INSERT INTO books (id, library_id, folder_id, title, relative_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )
+        .run('b1', 'lib1', 'f1', 'Multi Dot', 'Multi Dot', now, now);
+      conn.sqlite
+        .query(
+          'INSERT INTO book_versions (id, book_id, label, format, is_primary, source_version_id, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?)'
+        )
+        .run('v1', 'b1', 'Original', '01mp3', 'nonexistent-ver', now, now);
+      conn.sqlite
+        .query(
+          'INSERT INTO tracks (id, book_id, version_id, folder_id, relative_path, filename, track_index, duration_sec, size_bytes, mtime_ms, fingerprint, mime_type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, 100, 1000, 1000, ?, ?, ?, ?)'
+        )
+        .run(
+          't1',
+          'b1',
+          'v1',
+          'f1',
+          'Multi Dot/Part.01.mp3',
+          'Part.01.mp3',
+          'fp1',
+          'audio/mpeg',
+          now,
+          now
+        );
+
+      // 3. Upgrade with full drizzleSrc (including 0099)
+      runMigrations(conn.db, drizzleSrc);
+
+      // Verify 0099 actually ran despite the legacy future timestamp on 0098
+      const hasServerSettings = conn.sqlite
+        .query("SELECT name FROM sqlite_master WHERE type='table' AND name='server_settings'")
+        .get();
+      expect(hasServerSettings).toBeNull();
+      expect(existsSync(join(drizzleSrc, 'meta/0099_snapshot.json'))).toBe(true);
+
+      const repairedVersion = conn.sqlite
+        .query('SELECT format, source_version_id FROM book_versions WHERE id = ?')
+        .get('v1') as { format: string; source_version_id: string | null };
+      expect(repairedVersion.format).toBe('mp3');
+      expect(repairedVersion.source_version_id).toBeNull();
     } finally {
       conn.close();
     }

@@ -2,7 +2,9 @@ import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSyn
 import { dirname, join, resolve, sep } from 'node:path';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { bookVersions, tracks } from '../../db/schema';
+import { generateId } from '../../lib/crypto';
 import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../../lib/path-safety';
+import { MOVE_TMP_PREFIX } from '../../lib/temp-names';
 import type { AppDependencies } from '../../types';
 import { RECYCLE_BIN_DIR_NAME, type RecycleBinFilter } from './types';
 
@@ -17,11 +19,13 @@ export function movePath(src: string, dest: string): void {
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
+      const tmpDest = join(dirname(dest), `${MOVE_TMP_PREFIX}${generateId()}`);
       try {
-        cpSync(src, dest, { recursive: true, force: true });
+        cpSync(src, tmpDest, { recursive: true, force: true });
+        renameSync(tmpDest, dest);
       } catch (copyErr) {
         try {
-          rmSync(dest, { recursive: true, force: true });
+          rmSync(tmpDest, { recursive: true, force: true });
         } catch {
           // best-effort cleanup of partial destination
         }

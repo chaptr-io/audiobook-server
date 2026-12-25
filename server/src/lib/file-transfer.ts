@@ -3,6 +3,7 @@ import { type FileHandle, open, utimes } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createAbortError } from './ffprobe';
 import { isInsideRoot } from './path-safety';
+import { MOVE_TMP_PREFIX } from './temp-names';
 
 export const COPY_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB double-buffered sequential chunks (saturates SMB/NFS)
 export const INITIAL_COPY_CHUNK_BYTES = 1024 * 1024; // 1 MB warmup chunk for faster first progress feedback
@@ -443,9 +444,12 @@ export async function moveFileSafe(src: string, dest: string): Promise<void> {
       }
     }
 
+    const destExistedBefore = await stat(dest)
+      .then(() => true)
+      .catch(() => false);
     const tmpDest = join(
       dirname(dest),
-      `.abs-move-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`
+      `${MOVE_TMP_PREFIX}${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`
     );
     try {
       await copyFile(src, tmpDest);
@@ -469,6 +473,13 @@ export async function moveFileSafe(src: string, dest: string): Promise<void> {
       await unlink(tmpDest).catch(() => {});
       throw copyErr;
     }
-    await unlink(src);
+    try {
+      await unlink(src);
+    } catch (unlinkErr) {
+      if (!destExistedBefore) {
+        await unlink(dest).catch(() => {});
+      }
+      throw unlinkErr;
+    }
   }
 }

@@ -43,6 +43,7 @@ const CATEGORY_SHORT_LABELS: Record<string, string> = {
   playbackHistory: 'History',
   collections: 'Collections',
   notes: 'Notes',
+  userRatings: 'My Ratings',
   archivedUserData: 'Archived',
   hardcoverMappings: 'Hardcover',
   missingAndUpcoming: 'Missing/Upcoming',

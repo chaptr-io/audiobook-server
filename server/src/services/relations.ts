@@ -1238,7 +1238,12 @@ const TYPOGRAPHIC_PUNCT_RE = /[\u2018\u2019\u02BC\u2032`\u201C\u201D]/;
 export function dedupeTypographicEntities(
   db: AppDatabase,
   sqlite: Database
-): { mergedSeries: number; mergedAuthors: number; mergedNarrators: number } {
+): {
+  mergedSeries: number;
+  mergedAuthors: number;
+  mergedNarrators: number;
+  affectedBookIds: string[];
+} {
   const allSeries = db.select().from(series).all();
   const allAuthors = db.select().from(authors).all();
   const allNarrators = db.select().from(narrators).all();
@@ -1248,7 +1253,7 @@ export function dedupeTypographicEntities(
   const hasTypographicNarrators = allNarrators.some((n) => TYPOGRAPHIC_PUNCT_RE.test(n.name));
 
   if (!hasTypographicSeries && !hasTypographicAuthors && !hasTypographicNarrators) {
-    return { mergedSeries: 0, mergedAuthors: 0, mergedNarrators: 0 };
+    return { mergedSeries: 0, mergedAuthors: 0, mergedNarrators: 0, affectedBookIds: [] };
   }
 
   const nowIso = new Date().toISOString();
@@ -1542,5 +1547,10 @@ export function dedupeTypographicEntities(
   });
 
   tx();
-  return { mergedSeries, mergedAuthors, mergedNarrators };
+  return {
+    mergedSeries,
+    mergedAuthors,
+    mergedNarrators,
+    affectedBookIds: Array.from(affectedBookIds),
+  };
 }

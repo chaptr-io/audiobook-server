@@ -783,9 +783,9 @@ export function LibraryPage({
     }
     return {
       ...selectionBatchActions,
-      refreshRatingsLabel: 'Check Audible',
+      refreshRatingsLabel: 'Check Providers',
       refreshRatingsTitle:
-        'Check selected series on Audible for missing released books and update ratings for each book',
+        'Check selected series on Audible (and Hardcover audiobooks) for missing released books and update ratings for each book',
       onRefreshRatings: () => {
         if (selectedIds.size === 0) return;
         void batchApi

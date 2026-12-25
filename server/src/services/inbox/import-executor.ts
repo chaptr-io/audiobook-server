@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import { books, libraries, libraryFolders } from '../../db/schema';
@@ -24,7 +24,11 @@ import {
   writeSidecarMetadata,
 } from '../../lib/sidecar';
 import { isInternalTempName } from '../../lib/temp-names';
-import { cleanupEmptyAncestorDirs, movePathSafe } from '../organizer/fs-ops';
+import {
+  cleanupEmptyAncestorDirs,
+  movePathSafe,
+  restoreCueFileSnapshots,
+} from '../organizer/fs-ops';
 import { getTopLevelInboxSubfolder } from './routing';
 import {
   AUDIO_EXTENSIONS,
@@ -70,6 +74,9 @@ export async function executeInboxImportItem(
     writeSidecar: boolean;
     signal?: AbortSignal;
     onProgress?: (update: InboxImportItemProgressUpdate) => void;
+    /** Optional hook invoked after files & sidecars are moved, before deleting superseded inbox files.
+     *  Throwing here triggers full rollback of moved files back into the inbox. */
+    onAfterMove?: (info: { libraryId: string; targetRelativePath: string }) => Promise<void>;
   }
 ): Promise<{
   status: 'succeeded' | 'failed';
@@ -79,7 +86,7 @@ export async function executeInboxImportItem(
 }> {
   const { db } = deps;
   const fetchFn = deps.fetchFn ?? fetch;
-  const { inboxPath, item, writeSidecar, signal, onProgress } = options;
+  const { inboxPath, item, writeSidecar, signal, onProgress, onAfterMove } = options;
 
   if (signal?.aborted) {
     throw createAbortError('Inbox import cancelled');
@@ -277,6 +284,7 @@ export async function executeInboxImportItem(
   const trackRenameMap = new Map<string, string>();
   const movedTrackParents: string[] = [];
   const movedFiles: Array<{ srcAbs: string; dstAbs: string }> = [];
+  const cueSnapshots: Array<{ absPath: string; originalContent: Buffer }> = [];
   const createdSidecars: string[] = [];
   const deferredDeleteMetadataPaths: string[] = [];
   const deferredDeleteCoverPaths: string[] = [];
@@ -369,7 +377,15 @@ export async function executeInboxImportItem(
           movedFiles.push({ srcAbs: srcCue, dstAbs: dstCue });
         }
         if (trackRenameMap.size > 0 && existsSync(dstCue)) {
-          rewriteCueFileReferences(dstCue, trackRenameMap);
+          let origCue: Buffer | null = null;
+          try {
+            origCue = readFileSync(dstCue);
+          } catch {
+            // ignore
+          }
+          if (rewriteCueFileReferences(dstCue, trackRenameMap) && origCue !== null) {
+            cueSnapshots.push({ absPath: dstCue, originalContent: origCue });
+          }
         }
       }
 
@@ -418,7 +434,15 @@ export async function executeInboxImportItem(
             await movePathSafe(comp.absPath, dstCompAbs, { signal });
             movedFiles.push({ srcAbs: comp.absPath, dstAbs: dstCompAbs });
             if (comp.ext === '.cue' && trackRenameMap.size > 0 && existsSync(dstCompAbs)) {
-              rewriteCueFileReferences(dstCompAbs, trackRenameMap);
+              let origCue: Buffer | null = null;
+              try {
+                origCue = readFileSync(dstCompAbs);
+              } catch {
+                // ignore
+              }
+              if (rewriteCueFileReferences(dstCompAbs, trackRenameMap) && origCue !== null) {
+                cueSnapshots.push({ absPath: dstCompAbs, originalContent: origCue });
+              }
             }
           }
         }
@@ -471,7 +495,14 @@ export async function executeInboxImportItem(
       }
     }
 
-    // Only delete superseded inbox sidecar/cover files AFTER all moves and replacement writes succeed
+    if (onAfterMove) {
+      await onAfterMove({
+        libraryId: item.targetLibraryId,
+        targetRelativePath: cleanTargetRel,
+      });
+    }
+
+    // Only delete superseded inbox sidecar/cover files AFTER all moves, writes, and indexing succeed
     if (sidecarWritten) {
       for (const p of deferredDeleteMetadataPaths) {
         try {
@@ -491,7 +522,8 @@ export async function executeInboxImportItem(
       }
     }
   } catch (err) {
-    // Best-effort rollback of newly written sidecars and already-moved files
+    // Best-effort rollback of rewritten CUE contents, newly written sidecars, and moved files
+    restoreCueFileSnapshots(cueSnapshots);
     for (const sidecarPath of createdSidecars) {
       try {
         if (existsSync(sidecarPath)) rmSync(sidecarPath, { force: true });

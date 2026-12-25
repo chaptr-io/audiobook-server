@@ -78,10 +78,11 @@ export function sanitizePauseState(state: BatchJobPauseState): BatchJobPauseStat
     return {
       kind: 'check_series_audible',
       queue: state.queue.map((item) => {
-        const { updatedRatingBookIds: _drop, ...safeOptions } = item.options as Record<
-          string,
-          unknown
-        >;
+        const {
+          updatedRatingBookIds: _dropIds,
+          hardcoverToken: _dropToken,
+          ...safeOptions
+        } = item.options as Record<string, unknown>;
         return {
           id: item.id,
           options: safeOptions as { region?: AudibleRegion },

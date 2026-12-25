@@ -10,7 +10,7 @@ import {
 } from '../../lib/metadata-utils';
 import { canAccessBook } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
-import { resolveSidecarMetadataPath, writeSidecarMetadata } from '../../lib/sidecar';
+import { resolveSidecarMetadataPath } from '../../lib/sidecar';
 import { chunkArray, queryInChunks } from '../../lib/sql-chunks';
 import { recordBookDiff } from '../../services/book-history';
 import { getBookRootDir } from '../../services/libraries';
@@ -332,7 +332,7 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     tx();
 
     const externalSiblingIds = Array.from(siblingBookIds).filter((sid) => !foundIds.includes(sid));
-    if (externalSiblingIds.length > 0) {
+    if (externalSiblingIds.length > 0 && body.writeSidecar) {
       syncBookSidecars(deps, externalSiblingIds);
     }
 
@@ -357,40 +357,10 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
     let sidecarsWritten = 0;
     if (body.writeSidecar) {
-      for (const updated of updatedBooks) {
-        const rel = updatedRelMap.get(updated.id);
-        const rootDir = getBookRootDir(deps.db, deps.config, updated);
-        const sidecarPath = resolveSidecarMetadataPath(rootDir, updated.relativePath);
-        if (sidecarPath) {
-          const ok = writeSidecarMetadata(sidecarPath, {
-            title: updated.title,
-            subtitle: updated.subtitle,
-            author: updated.author,
-            narrator: updated.narrator,
-            series: updated.series,
-            seriesIndex: updated.seriesIndex,
-            seriesList: (rel?.seriesList ?? []).map((s) => ({
-              name: s.name,
-              sequence: s.sequence,
-            })),
-            publisher: updated.publisher,
-            description: updated.description,
-            publishedYear: updated.publishedYear,
-            publishedDate: updated.publishedDate,
-            genres: parseStringListJson(updated.genresJson),
-            tags: parseStringListJson(updated.tagsJson),
-            language: updated.language,
-            asin: updated.asin,
-            isbn: updated.isbn,
-            explicit: updated.explicit,
-            abridged: updated.abridged,
-            matchedSource: updated.matchedSource,
-            matchedMethod: updated.matchedMethod,
-            matchedAt: updated.matchedAt,
-          });
-          if (ok) sidecarsWritten++;
-        }
-      }
+      sidecarsWritten = syncBookSidecars(
+        deps,
+        updatedBooks.map((b) => b.id)
+      );
     }
 
     const userProgressRows = queryInChunks(foundIds, (chunk) =>
@@ -522,42 +492,16 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
     let sidecarsWritten = 0;
     if (body.writeSidecar) {
+      const eligibleIds: string[] = [];
       for (const updated of updatedBooks) {
-        const rel = updatedRelMap.get(updated.id);
-        const rootDir = getBookRootDir(deps.db, deps.config, updated);
-        const sidecarPath = resolveSidecarMetadataPath(rootDir, updated.relativePath);
-        if (!sidecarPath) continue;
-        // On clear, only update an existing sidecar (avoid creating new sidecars just to clear match)
-        if (body.action === 'clear' && !existsSync(sidecarPath)) continue;
-
-        const ok = writeSidecarMetadata(sidecarPath, {
-          title: updated.title,
-          subtitle: updated.subtitle,
-          author: updated.author,
-          narrator: updated.narrator,
-          series: updated.series,
-          seriesIndex: updated.seriesIndex,
-          seriesList: (rel?.seriesList ?? []).map((s) => ({
-            name: s.name,
-            sequence: s.sequence,
-          })),
-          publisher: updated.publisher,
-          description: updated.description,
-          publishedYear: updated.publishedYear,
-          publishedDate: updated.publishedDate,
-          genres: parseStringListJson(updated.genresJson),
-          tags: parseStringListJson(updated.tagsJson),
-          language: updated.language,
-          asin: updated.asin,
-          isbn: updated.isbn,
-          explicit: updated.explicit,
-          abridged: updated.abridged,
-          matchedSource: updated.matchedSource,
-          matchedMethod: updated.matchedMethod,
-          matchedAt: updated.matchedAt,
-        });
-        if (ok) sidecarsWritten++;
+        if (body.action === 'clear') {
+          const rootDir = getBookRootDir(deps.db, deps.config, updated);
+          const sidecarPath = resolveSidecarMetadataPath(rootDir, updated.relativePath);
+          if (!sidecarPath || !existsSync(sidecarPath)) continue;
+        }
+        eligibleIds.push(updated.id);
       }
+      sidecarsWritten = syncBookSidecars(deps, eligibleIds);
     }
 
     const userProgressRows = queryInChunks(updateIds, (chunk) =>

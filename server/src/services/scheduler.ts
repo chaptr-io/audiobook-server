@@ -23,7 +23,7 @@ import { generateId } from '../lib/crypto';
 import { UserFacingError } from '../lib/error-response';
 import type { AppDependencies } from '../types';
 import { recordActivity } from './activity-log';
-import { BackupAlreadyRunningError, isRestoreStagingInFlight } from './backup';
+import { BackupAlreadyRunningError } from './backup';
 import type { BatchJobState } from './events';
 import { purgeExpiredRecycledBooks } from './recycle-bin';
 
@@ -1187,45 +1187,37 @@ export class TaskScheduler {
       }
 
       case 'recycle_bin_purge': {
-        if (
-          isRestoreStagingInFlight() ||
-          this.deps.scanner.isRunning() ||
-          this.deps.batchJobs.hasActiveJobKind([
-            'recycle_restore',
-            'recycle_delete',
-            'backup',
-            'backup_restore',
-            'organize',
-            'move_library',
-            'import',
-            'batch_delete',
-          ])
-        ) {
+        const lock = this.deps.batchJobs.tryAcquireSyncMutation({ kind: 'recycle_bin_purge' });
+        if (!lock.ok) {
           return {
             status: 'skipped',
-            summary: 'Skipped because a conflicting scan or batch job is currently running',
+            summary: `Skipped: ${lock.reason}`,
           };
         }
-        const res = purgeExpiredRecycledBooks(this.deps);
-        if (res.deletedCount === 0 && res.warnings.length > 0) {
-          const warnMsg = res.warnings.slice(0, 3).join('; ');
+        try {
+          const res = purgeExpiredRecycledBooks(this.deps);
+          if (res.deletedCount === 0 && res.warnings.length > 0) {
+            const warnMsg = res.warnings.slice(0, 3).join('; ');
+            return {
+              status: 'failed',
+              summary: `Recycle bin purge failed with ${res.warnings.length} warning(s): ${warnMsg}`,
+              error: warnMsg,
+            };
+          }
+          const warnNote =
+            res.warnings.length > 0
+              ? ` (${res.warnings.length} ${res.warnings.length === 1 ? 'warning' : 'warnings'})`
+              : '';
           return {
-            status: 'failed',
-            summary: `Recycle bin purge failed with ${res.warnings.length} warning(s): ${warnMsg}`,
-            error: warnMsg,
+            status: 'completed',
+            summary:
+              res.deletedCount > 0
+                ? `Permanently deleted ${res.deletedCount} expired ${res.deletedCount === 1 ? 'item' : 'items'}${warnNote}`
+                : 'No expired items in Recycle Bin',
           };
+        } finally {
+          lock.release();
         }
-        const warnNote =
-          res.warnings.length > 0
-            ? ` (${res.warnings.length} ${res.warnings.length === 1 ? 'warning' : 'warnings'})`
-            : '';
-        return {
-          status: 'completed',
-          summary:
-            res.deletedCount > 0
-              ? `Permanently deleted ${res.deletedCount} expired ${res.deletedCount === 1 ? 'item' : 'items'}${warnNote}`
-              : 'No expired items in Recycle Bin',
-        };
       }
 
       case 'database_backup': {

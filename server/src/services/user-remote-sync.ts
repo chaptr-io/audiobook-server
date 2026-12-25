@@ -167,6 +167,25 @@ export async function readJsonSafe(
     return null;
   }
 
+  if (
+    bytes.byteLength >= 2 &&
+    bytes[0] === 0x1f &&
+    bytes[1] === 0x8b &&
+    (res.headers.get('content-encoding') ?? '').toLowerCase().includes('gzip')
+  ) {
+    try {
+      const stream = new Response(Buffer.from(bytes)).body!.pipeThrough(
+        new DecompressionStream('gzip')
+      );
+      bytes = await readStreamWithLimit(stream, maxBytes, signal);
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) {
+        throw new RemoteSyncError('Remote server response exceeded maximum allowed size.', 502);
+      }
+      return null;
+    }
+  }
+
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
@@ -257,6 +276,34 @@ async function readBinarySafe(
   }
 }
 
+interface AssetTransferOutcome {
+  bookCoversTransferred: number;
+  bookCoversFailed: number;
+  authorImagesTransferred: number;
+  authorImagesFailed: number;
+}
+
+function reconcileAssetStats(result: UserDataImportResult, outcome: AssetTransferOutcome): void {
+  if (outcome.bookCoversFailed > 0 && result.stats.bookCovers) {
+    let remaining = outcome.bookCoversFailed;
+    const decUpdated = Math.min(result.stats.bookCovers.updated, remaining);
+    result.stats.bookCovers.updated -= decUpdated;
+    remaining -= decUpdated;
+    const decCreated = Math.min(result.stats.bookCovers.created, remaining);
+    result.stats.bookCovers.created -= decCreated;
+    result.stats.bookCovers.skipped += outcome.bookCoversFailed;
+  }
+  if (outcome.authorImagesFailed > 0 && result.stats.authorSeriesProfiles) {
+    let remaining = outcome.authorImagesFailed;
+    const decUpdated = Math.min(result.stats.authorSeriesProfiles.updated, remaining);
+    result.stats.authorSeriesProfiles.updated -= decUpdated;
+    remaining -= decUpdated;
+    const decCreated = Math.min(result.stats.authorSeriesProfiles.created, remaining);
+    result.stats.authorSeriesProfiles.created -= decCreated;
+    result.stats.authorSeriesProfiles.skipped += outcome.authorImagesFailed;
+  }
+}
+
 async function pullRemoteAssets(
   deps: AppDependencies,
   fetchImpl: NonNullable<AppDependencies['fetchFn']>,
@@ -265,9 +312,19 @@ async function pullRemoteAssets(
   neededBookCovers: ReadonlyArray<NeededBookCoverTransfer>,
   neededAuthorImages: ReadonlyArray<NeededAuthorImageTransfer>,
   signal?: AbortSignal
-): Promise<void> {
+): Promise<AssetTransferOutcome> {
+  const outcome: AssetTransferOutcome = {
+    bookCoversTransferred: 0,
+    bookCoversFailed: 0,
+    authorImagesTransferred: 0,
+    authorImagesFailed: 0,
+  };
+
   await runWithConcurrency(neededBookCovers, ASSET_TRANSFER_CONCURRENCY, async (item) => {
-    if (signal?.aborted) return;
+    if (signal?.aborted) {
+      outcome.bookCoversFailed++;
+      return;
+    }
     try {
       const assetSignal = combineAbortSignals(signal, 30_000);
       const res = await fetchImpl(
@@ -279,19 +336,35 @@ async function pullRemoteAssets(
           signal: assetSignal,
         }
       );
-      if (!res.ok || (res.status >= 300 && res.status < 400)) return;
+      if (!res.ok || (res.status >= 300 && res.status < 400)) {
+        outcome.bookCoversFailed++;
+        return;
+      }
       const bytes = await readBinarySafe(res, SYNC_MAX_IMAGE_BYTES, assetSignal);
-      if (!bytes || bytes.byteLength === 0) return;
+      if (!bytes || bytes.byteLength === 0) {
+        outcome.bookCoversFailed++;
+        return;
+      }
       const headerMtime = Number(res.headers.get('x-asset-mtime-ms') ?? '');
       const mtimeMs =
         Number.isFinite(headerMtime) && headerMtime > 0 ? headerMtime : item.expectedMtimeMs;
-      writeSyncBookCoverBytes(deps, item.targetBookId, bytes, {
+      const headerCoverUpdatedAt = res.headers.get('x-asset-cover-updated-at');
+      const coverUpdatedAt =
+        headerCoverUpdatedAt !== null
+          ? headerCoverUpdatedAt || null
+          : item.expectedCoverUpdatedAt !== undefined
+            ? item.expectedCoverUpdatedAt
+            : null;
+      const written = await writeSyncBookCoverBytes(deps, item.targetBookId, bytes, {
         mtimeMs,
         mime: res.headers.get('content-type') ?? item.expectedMime,
+        coverUpdatedAt,
       });
+      if (written) outcome.bookCoversTransferred++;
+      else outcome.bookCoversFailed++;
     } catch (err) {
+      outcome.bookCoversFailed++;
       if (signal?.aborted) return;
-      // Best-effort per-asset transfer; do not abort entire sync
       console.warn(
         `[remote-sync] Failed to pull book cover ${item.targetBookId}:`,
         err instanceof Error ? err.message : String(err)
@@ -299,9 +372,15 @@ async function pullRemoteAssets(
     }
   });
 
-  if (signal?.aborted) return;
+  if (signal?.aborted) {
+    outcome.authorImagesFailed += neededAuthorImages.length;
+    return outcome;
+  }
   await runWithConcurrency(neededAuthorImages, ASSET_TRANSFER_CONCURRENCY, async (item) => {
-    if (signal?.aborted) return;
+    if (signal?.aborted) {
+      outcome.authorImagesFailed++;
+      return;
+    }
     try {
       const assetSignal = combineAbortSignals(signal, 30_000);
       const res = await fetchImpl(
@@ -313,22 +392,31 @@ async function pullRemoteAssets(
           signal: assetSignal,
         }
       );
-      if (!res.ok || (res.status >= 300 && res.status < 400)) return;
+      if (!res.ok || (res.status >= 300 && res.status < 400)) {
+        outcome.authorImagesFailed++;
+        return;
+      }
       const bytes = await readBinarySafe(res, SYNC_MAX_IMAGE_BYTES, assetSignal);
-      if (!bytes || bytes.byteLength === 0) return;
+      if (!bytes || bytes.byteLength === 0) {
+        outcome.authorImagesFailed++;
+        return;
+      }
       const headerMtime = Number(res.headers.get('x-asset-mtime-ms') ?? '');
       const mtimeMs =
         Number.isFinite(headerMtime) && headerMtime > 0 ? headerMtime : item.expectedMtimeMs;
-      writeSyncAuthorImageBytes(deps, item.targetAuthorId, bytes, { mtimeMs });
+      const written = writeSyncAuthorImageBytes(deps, item.targetAuthorId, bytes, { mtimeMs });
+      if (written) outcome.authorImagesTransferred++;
+      else outcome.authorImagesFailed++;
     } catch (err) {
+      outcome.authorImagesFailed++;
       if (signal?.aborted) return;
-      // Best-effort per-asset transfer
       console.warn(
         `[remote-sync] Failed to pull author image ${item.targetAuthorId}:`,
         err instanceof Error ? err.message : String(err)
       );
     }
   });
+  return outcome;
 }
 
 async function pushLocalAssets(
@@ -339,34 +427,52 @@ async function pushLocalAssets(
   neededBookCovers: ReadonlyArray<NeededBookCoverTransfer>,
   neededAuthorImages: ReadonlyArray<NeededAuthorImageTransfer>,
   signal?: AbortSignal
-): Promise<void> {
+): Promise<AssetTransferOutcome> {
+  const outcome: AssetTransferOutcome = {
+    bookCoversTransferred: 0,
+    bookCoversFailed: 0,
+    authorImagesTransferred: 0,
+    authorImagesFailed: 0,
+  };
+
   await runWithConcurrency(neededBookCovers, ASSET_TRANSFER_CONCURRENCY, async (item) => {
-    if (signal?.aborted) return;
+    if (signal?.aborted) {
+      outcome.bookCoversFailed++;
+      return;
+    }
     const asset = readSyncBookCoverBytes(deps, item.sourceBookKey);
-    if (!asset) return;
+    if (!asset) {
+      outcome.bookCoversFailed++;
+      return;
+    }
     try {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': asset.mime,
+        'X-Asset-Mtime-Ms': String(asset.mtimeMs),
+        'X-Asset-Cover-Updated-At': asset.coverUpdatedAt ?? '',
+      };
       const pushRes = await fetchImpl(
         `${baseUrl}/api/user-data/assets/book-cover/${encodeURIComponent(item.targetBookId)}`,
         {
           method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': asset.mime,
-            'X-Asset-Mtime-Ms': String(asset.mtimeMs),
-          },
+          headers,
           body: new Uint8Array(asset.bytes),
           redirect: 'error',
           signal: combineAbortSignals(signal, 30_000),
         }
       );
-      if (!pushRes.ok) {
+      if (pushRes.ok) {
+        outcome.bookCoversTransferred++;
+      } else {
+        outcome.bookCoversFailed++;
         console.warn(
           `[remote-sync] Failed to push book cover ${item.targetBookId}: HTTP ${pushRes.status}`
         );
       }
     } catch (err) {
+      outcome.bookCoversFailed++;
       if (signal?.aborted) return;
-      // Best-effort per-asset transfer
       console.warn(
         `[remote-sync] Failed to push book cover ${item.targetBookId}:`,
         err instanceof Error ? err.message : String(err)
@@ -374,13 +480,22 @@ async function pushLocalAssets(
     }
   });
 
-  if (signal?.aborted) return;
+  if (signal?.aborted) {
+    outcome.authorImagesFailed += neededAuthorImages.length;
+    return outcome;
+  }
   await runWithConcurrency(neededAuthorImages, ASSET_TRANSFER_CONCURRENCY, async (item) => {
-    if (signal?.aborted) return;
+    if (signal?.aborted) {
+      outcome.authorImagesFailed++;
+      return;
+    }
     const asset = readSyncAuthorImageBytes(deps, item.sourceAuthorId);
-    if (!asset) return;
+    if (!asset) {
+      outcome.authorImagesFailed++;
+      return;
+    }
     try {
-      await fetchImpl(
+      const pushRes = await fetchImpl(
         `${baseUrl}/api/user-data/assets/author-image/${encodeURIComponent(item.targetAuthorId)}`,
         {
           method: 'POST',
@@ -394,14 +509,23 @@ async function pushLocalAssets(
           signal: combineAbortSignals(signal, 30_000),
         }
       );
+      if (pushRes.ok) {
+        outcome.authorImagesTransferred++;
+      } else {
+        outcome.authorImagesFailed++;
+        console.warn(
+          `[remote-sync] Failed to push author image ${item.targetAuthorId}: HTTP ${pushRes.status}`
+        );
+      }
     } catch (err) {
-      // Best-effort per-asset transfer
+      outcome.authorImagesFailed++;
       console.warn(
         `[remote-sync] Failed to push author image ${item.targetAuthorId}:`,
         err instanceof Error ? err.message : String(err)
       );
     }
   });
+  return outcome;
 }
 
 export async function executeRemoteSyncWithToken(
@@ -417,6 +541,7 @@ export async function executeRemoteSyncWithToken(
   let pullResult: UserDataImportResult | undefined;
   let pushResult: UserDataImportResult | undefined;
   let remoteSupportedCategories: Set<string> | null = null;
+  let remoteSupportsGzipImport = false;
 
   if (direction === 'pull' || direction === 'bidirectional') {
     const qs = new URLSearchParams({ categories: categories.join(',') });
@@ -427,6 +552,7 @@ export async function executeRemoteSyncWithToken(
         headers: {
           Authorization: `Bearer ${accessToken}`,
           Accept: 'application/json',
+          'Accept-Encoding': 'gzip',
         },
         redirect: 'error',
         signal: combineAbortSignals(params.signal, 60_000),
@@ -439,6 +565,9 @@ export async function executeRemoteSyncWithToken(
     }
 
     assertNotRedirect(exportRes, 'Failed to download data from remote server');
+    if (exportRes.headers.get('x-sync-gzip-import') === '1') {
+      remoteSupportsGzipImport = true;
+    }
     const exportJson = await readJsonSafe(exportRes, REMOTE_SYNC_MAX_EXPORT_BYTES);
     if (!exportRes.ok) {
       const msg = extractRemoteError(
@@ -469,6 +598,7 @@ export async function executeRemoteSyncWithToken(
       categories,
       dryRun,
       skipActivityLog: true,
+      expectAssetTransfers: true,
       sessionId: params.sessionId,
       actorUsername: params.actorUsername,
       sourceLabel: `${baseUrl} (@${remoteUsername})`,
@@ -479,7 +609,7 @@ export async function executeRemoteSyncWithToken(
       ((pullResult.neededBookCovers?.length ?? 0) > 0 ||
         (pullResult.neededAuthorImages?.length ?? 0) > 0)
     ) {
-      await pullRemoteAssets(
+      const pullAssetOutcome = await pullRemoteAssets(
         deps,
         fetchImpl,
         baseUrl,
@@ -488,6 +618,7 @@ export async function executeRemoteSyncWithToken(
         pullResult.neededAuthorImages ?? [],
         params.signal
       );
+      reconcileAssetStats(pullResult, pullAssetOutcome);
     }
   }
 
@@ -511,20 +642,32 @@ export async function executeRemoteSyncWithToken(
         catsToSend: UserDataSyncCategory[]
       ): Promise<{ res: Response; json: unknown }> => {
         const localSnapshot = await exportUserData(deps, userId, { categories: catsToSend });
+        const rawJson = JSON.stringify({
+          snapshot: localSnapshot,
+          mode,
+          categories: catsToSend,
+          dryRun,
+          expectAssetTransfers: true,
+        });
+        const useGzip = remoteSupportsGzipImport && rawJson.length > 1024;
+        const headers: Record<string, string> = {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+          'Accept-Encoding': 'gzip',
+        };
+        let bodyPayload: BodyInit = rawJson;
+        if (useGzip) {
+          headers['Content-Encoding'] = 'gzip';
+          bodyPayload = Buffer.from(
+            Bun.gzipSync(new TextEncoder().encode(rawJson))
+          ) as unknown as BodyInit;
+        }
         let importRes: Response;
         try {
           importRes = await fetchImpl(`${baseUrl}/api/user-data/import`, {
             method: 'POST',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              snapshot: localSnapshot,
-              mode,
-              categories: catsToSend,
-              dryRun,
-            }),
+            headers,
+            body: bodyPayload,
             redirect: 'error',
             signal: combineAbortSignals(params.signal, 60_000),
           });
@@ -572,7 +715,7 @@ export async function executeRemoteSyncWithToken(
         ((pushResult.neededBookCovers?.length ?? 0) > 0 ||
           (pushResult.neededAuthorImages?.length ?? 0) > 0)
       ) {
-        await pushLocalAssets(
+        const pushAssetOutcome = await pushLocalAssets(
           deps,
           fetchImpl,
           baseUrl,
@@ -581,6 +724,7 @@ export async function executeRemoteSyncWithToken(
           pushResult.neededAuthorImages ?? [],
           params.signal
         );
+        reconcileAssetStats(pushResult, pushAssetOutcome);
       }
     }
   }

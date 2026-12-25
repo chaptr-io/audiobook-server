@@ -866,6 +866,7 @@ export class MetadataEmbedder {
 
     const totalTracks = bookTracks.length;
     const isMultiTrack = totalTracks > 1;
+    let tracksUpdatedCount = 0;
 
     try {
       const rel = loadBookRelationsMap(this.db, [book.id], { includeMediaStats: false }).get(
@@ -943,6 +944,9 @@ export class MetadataEmbedder {
       };
 
       let totalChaptersEmbedded = 0;
+      let pendingBookFileMetadataSnapshot: ReturnType<
+        typeof buildCachedFileMetadataSnapshotFromProbe
+      > | null = null;
 
       for (let idx = 0; idx < totalTracks; idx++) {
         const track = bookTracks[idx]!;
@@ -1377,6 +1381,14 @@ export class MetadataEmbedder {
           }
         }
 
+        // Compute final fingerprint from fast local /tmp before cleaning up so we avoid
+        // a redundant NAS read and guarantee fingerprint matches the exact bytes uploaded.
+        const stagedFingerprint = await computeFileFingerprint(
+          localStagePath,
+          stagedStat.size,
+          signal
+        );
+
         // Extract embedded cover bytes from fast local /tmp before cleaning up so we can
         // immediately cache the primary track's post-embed metadata snapshot with zero NAS I/O.
         if (idx === 0 && verifiedProbe.hasEmbeddedCover && !primaryEmbeddedCoverBytes) {
@@ -1434,7 +1446,25 @@ export class MetadataEmbedder {
           );
         }
 
-        renameSync(remoteTempPath, absPath);
+        // Retry transient SMB/CIFS lock errors on final atomic swap
+        const renameRetryDelays = [150, 400, 900];
+        for (let attempt = 0; attempt <= renameRetryDelays.length; attempt++) {
+          try {
+            renameSync(remoteTempPath, absPath);
+            break;
+          } catch (renameErr) {
+            const code = (renameErr as NodeJS.ErrnoException | null)?.code;
+            if (
+              code &&
+              (code === 'EACCES' || code === 'EBUSY' || code === 'EPERM' || code === 'ETXTBSY') &&
+              attempt < renameRetryDelays.length
+            ) {
+              await new Promise((r) => setTimeout(r, renameRetryDelays[attempt]!));
+              continue;
+            }
+            throw renameErr;
+          }
+        }
         remoteTempPath = null;
 
         // Clean local staged copy immediately so multi-track books don't accumulate temp files
@@ -1449,42 +1479,46 @@ export class MetadataEmbedder {
 
         const finalStat = statSync(absPath);
         const finalMtimeMs = Math.trunc(finalStat.mtimeMs);
-        const nextFingerprint = await computeFileFingerprint(absPath, finalStat.size);
-        const snapshot =
-          idx === 0
-            ? buildCachedFileMetadataSnapshotFromProbe({
-                probed: verifiedProbe,
-                embeddedCoverBytes: primaryEmbeddedCoverBytes,
-                track: {
-                  id: track.id,
-                  sizeBytes: finalStat.size,
-                  mtimeMs: finalMtimeMs,
-                },
-                isSingleFile: book.isSingleFile,
-              })
-            : null;
-        this.db.transaction((tx) => {
-          tx.update(tracks)
-            .set({
+        const nextFingerprint =
+          finalStat.size === stagedStat.size
+            ? stagedFingerprint
+            : await computeFileFingerprint(absPath, finalStat.size);
+        if (idx === 0) {
+          pendingBookFileMetadataSnapshot = buildCachedFileMetadataSnapshotFromProbe({
+            probed: verifiedProbe,
+            embeddedCoverBytes: primaryEmbeddedCoverBytes,
+            track: {
+              id: track.id,
               sizeBytes: finalStat.size,
               mtimeMs: finalMtimeMs,
-              fingerprint: nextFingerprint,
-              updatedAt: new Date().toISOString(),
-            })
-            .where(eq(tracks.id, track.id))
-            .run();
-
-          if (snapshot) {
-            tx.update(books)
-              .set({
-                fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot),
-                updatedAt: new Date().toISOString(),
-              })
-              .where(eq(books.id, book.id))
-              .run();
-          }
-        });
+            },
+            isSingleFile: book.isSingleFile,
+          });
+        }
+        this.db
+          .update(tracks)
+          .set({
+            sizeBytes: finalStat.size,
+            mtimeMs: finalMtimeMs,
+            fingerprint: nextFingerprint,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(tracks.id, track.id))
+          .run();
+        tracksUpdatedCount++;
         updateTrackPercent(1);
+      }
+
+      // Only update book-level fileMetadataJson after ALL tracks succeed
+      if (pendingBookFileMetadataSnapshot) {
+        this.db
+          .update(books)
+          .set({
+            fileMetadataJson: serializeCachedFileMetadataSnapshot(pendingBookFileMetadataSnapshot),
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(books.id, book.id))
+          .run();
       }
 
       const completed = this.updateJob(book.id, {
@@ -1535,7 +1569,20 @@ export class MetadataEmbedder {
       return completed;
     } catch (err) {
       await cleanupTemps();
-      if (isAbortError(err) || signal.aborted) {
+      const wasAborted = isAbortError(err) || signal.aborted;
+      const message = err instanceof Error ? err.message : String(err);
+      if (tracksUpdatedCount > 0) {
+        recordBookHistory(this.db, {
+          bookId: book.id,
+          action: 'embed_metadata',
+          source: 'embedder',
+          summary: wasAborted
+            ? `Partially embedded metadata into ${tracksUpdatedCount}/${totalTracks} audio files before cancellation`
+            : `Partially embedded metadata into ${tracksUpdatedCount}/${totalTracks} audio files before failing: ${message}`,
+          recordIfEmpty: true,
+        });
+      }
+      if (wasAborted) {
         return this.updateJob(book.id, {
           status: 'cancelled',
           stage: 'cancelled',
@@ -1546,7 +1593,6 @@ export class MetadataEmbedder {
           error: null,
         });
       }
-      const message = err instanceof Error ? err.message : String(err);
       return this.updateJob(book.id, {
         status: 'failed',
         stage: 'failed',
