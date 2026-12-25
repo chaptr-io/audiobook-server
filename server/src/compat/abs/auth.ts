@@ -542,6 +542,14 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
         deps.config.JWT_SECRET,
         ttlSec
       );
+      const graceExpiresMs = prevRow.prevTokenGraceUntil
+        ? Math.max(Date.now() + 5_000, Date.parse(prevRow.prevTokenGraceUntil))
+        : Date.now() + 60_000;
+      deps.refreshGraceCache.set(tokenHash, {
+        accessToken: fallbackAccess,
+        refreshToken: fallbackRefresh,
+        expiresAtMs: graceExpiresMs,
+      });
       const payload = buildAbsLoginResponse(deps, auth, fallbackAccess, fallbackRefresh, true);
       if (!payload) return c.json({ error: 'User not found' }, 404);
       return c.json(payload);

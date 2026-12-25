@@ -13,6 +13,7 @@ import {
 } from '../../../lib/path-safety';
 import { isStandaloneFileBook } from '../../../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../../../lib/sidecar';
+import { queryInChunks } from '../../../lib/sql-chunks';
 import type { BatchJobItemResult, BatchJobState } from '../../events';
 import { deleteInboxItems, type InboxDeleteItemInput } from '../../inbox';
 import {
@@ -30,6 +31,7 @@ import {
   type RecycleBinSource,
   restoreRecycledBooks,
 } from '../../recycle-bin';
+import { deleteBookVersionDirsOnDisk } from '../../recycle-bin/helpers';
 import { cleanupOrphanedEntities } from '../../relations';
 import type { BatchJobHost } from './host';
 
@@ -49,11 +51,13 @@ export function startBatchDeleteJob(
     uniqueIds.length > 0
       ? Array.from(
           new Set(
-            host.db
-              .select({ libraryId: books.libraryId })
-              .from(books)
-              .where(inArray(books.id, uniqueIds))
-              .all()
+            queryInChunks(uniqueIds, (chunk) =>
+              host.db
+                .select({ libraryId: books.libraryId })
+                .from(books)
+                .where(inArray(books.id, chunk))
+                .all()
+            )
               .map((row) => row.libraryId)
               .filter((id): id is string => Boolean(id))
           )
@@ -68,7 +72,9 @@ export function startBatchDeleteJob(
       try {
         const targetBooks =
           uniqueIds.length > 0
-            ? host.db.select().from(books).where(inArray(books.id, uniqueIds)).all()
+            ? queryInChunks(uniqueIds, (chunk) =>
+                host.db.select().from(books).where(inArray(books.id, chunk)).all()
+              )
             : [];
 
         const job = host.getJobRef(jobId)!;
@@ -248,6 +254,13 @@ export function startBatchDeleteJob(
                       rmSync(absBookPath, { recursive: true, force: true });
                     }
                   }
+                  const verCleanup = deleteBookVersionDirsOnDisk(
+                    host.db,
+                    rootDir,
+                    book.id,
+                    book.title
+                  );
+                  warnings.push(...verCleanup.warnings);
                 }
               }
 

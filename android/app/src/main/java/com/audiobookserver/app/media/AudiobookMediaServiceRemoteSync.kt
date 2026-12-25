@@ -156,7 +156,9 @@ internal fun AudiobookMediaService.applyRemoteSeek(
     }
     if (remoteProgress != null) {
         val bookIdToUpdate = updatedBook.id
+        val expectedServerId = app.serverConfigStore.activeServerId
         app.applicationScope.launch(Dispatchers.IO) {
+            if (app.serverConfigStore.activeServerId != expectedServerId) return@launch
             app.downloadStore.updateLocalBookProgress(bookIdToUpdate, remoteProgress)
         }
     }
@@ -176,7 +178,9 @@ internal fun AudiobookMediaService.clearPausedPlayerWithoutSync(remoteProgress: 
         app.serverConfigStore.lastPlayed = null
     }
     val bookIdToClean = book.id
+    val expectedServerId = app.serverConfigStore.activeServerId
     app.applicationScope.launch(Dispatchers.IO) {
+        if (app.serverConfigStore.activeServerId != expectedServerId) return@launch
         app.offlineSyncStore.removePendingProgress(setOf(bookIdToClean))
         app.downloadStore.updateLocalBookProgress(bookIdToClean, remoteProgress)
     }
@@ -205,9 +209,11 @@ internal fun AudiobookMediaService.dismissBooksWithoutSync(bookIds: Set<String>)
     if (bookmarkReturnState?.bookId in bookIds) {
         bookmarkReturnState = null
     }
+    val expectedServerId = app.serverConfigStore.activeServerId
     val book = activeBook
     if (book == null || book.id !in bookIds) {
         app.applicationScope.launch(Dispatchers.IO) {
+            if (app.serverConfigStore.activeServerId != expectedServerId) return@launch
             app.offlineSyncStore.removePendingProgress(bookIds)
         }
         if (clearedLastPlayed) {
@@ -252,6 +258,7 @@ internal fun AudiobookMediaService.dismissBooksWithoutSync(bookIds: Set<String>)
     WidgetUpdater.requestUpdate(this)
 
     app.applicationScope.launch(Dispatchers.IO) {
+        if (app.serverConfigStore.activeServerId != expectedServerId) return@launch
         app.offlineSyncStore.removePendingProgress(bookIds)
         if (sessionPayload != null) {
             app.offlineSyncStore.recordSession(sessionPayload)
@@ -318,7 +325,9 @@ internal fun AudiobookMediaService.applyRemoteProgressToPausedPlayer(
                 activeBook = updatedBook
                 localProgressUpdatedAtMs = remoteMs
                 val bookIdToUpdate = updatedBook.id
+                val expectedServerId = app.serverConfigStore.activeServerId
                 app.applicationScope.launch(Dispatchers.IO) {
+                    if (app.serverConfigStore.activeServerId != expectedServerId) return@launch
                     app.downloadStore.updateLocalBookProgress(bookIdToUpdate, mappedRemote)
                 }
             }

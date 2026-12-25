@@ -16,6 +16,7 @@ import {
   type Track,
   tracks,
 } from '../../db/schema';
+import { runWithConcurrency } from '../../lib/concurrency';
 import { naturalCompare } from '../../lib/natural-sort';
 import {
   type LibraryOrganizationConfig,
@@ -141,7 +142,9 @@ function resolveTargetBooks(
     const libBooks = db
       .select()
       .from(books)
-      .where(and(eq(books.libraryId, req.libraryId), isNull(books.missingAt)))
+      .where(
+        and(eq(books.libraryId, req.libraryId), isNull(books.missingAt), isNull(books.trashedAt))
+      )
       .all();
     libBooks.sort(compareBooksBySeriesAndNumber);
     return { targetBooks: libBooks, targetedSeriesId: null };
@@ -165,9 +168,14 @@ function resolveTargetBooks(
           ? and(
               eq(bookSeries.seriesId, req.seriesId),
               eq(books.libraryId, req.libraryId),
-              isNull(books.missingAt)
+              isNull(books.missingAt),
+              isNull(books.trashedAt)
             )
-          : and(eq(bookSeries.seriesId, req.seriesId), isNull(books.missingAt))
+          : and(
+              eq(bookSeries.seriesId, req.seriesId),
+              isNull(books.missingAt),
+              isNull(books.trashedAt)
+            )
       )
       .all();
 
@@ -194,7 +202,11 @@ function resolveTargetBooks(
     if (!req.bookId) {
       throw new OrganizeValidationError('bookId is required for book scope', 400);
     }
-    const book = db.select().from(books).where(eq(books.id, req.bookId)).get();
+    const book = db
+      .select()
+      .from(books)
+      .where(and(eq(books.id, req.bookId), isNull(books.trashedAt)))
+      .get();
     if (!book) {
       throw new OrganizeValidationError('Audiobook not found', 404);
     }
@@ -206,7 +218,11 @@ function resolveTargetBooks(
   if (uniqueIds.length === 0) {
     throw new OrganizeValidationError('At least one bookId is required', 400);
   }
-  const found = db.select().from(books).where(inArray(books.id, uniqueIds)).all();
+  const found = db
+    .select()
+    .from(books)
+    .where(and(inArray(books.id, uniqueIds), isNull(books.trashedAt)))
+    .all();
   const byId = new Map(found.map((b) => [b.id, b]));
   const ordered: Book[] = [];
   for (const id of uniqueIds) {
@@ -513,24 +529,6 @@ interface CachedDirListing {
   lower: Set<string>;
 }
 
-async function runWithConcurrency<T>(
-  items: readonly T[],
-  concurrency: number,
-  fn: (item: T) => Promise<void>
-): Promise<void> {
-  if (items.length === 0) return;
-  let nextIdx = 0;
-  const workerCount = Math.min(concurrency, items.length);
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (nextIdx < items.length) {
-        const idx = nextIdx++;
-        await fn(items[idx]!);
-      }
-    })
-  );
-}
-
 export async function planOrganization(
   deps: { db: AppDatabase; config: AppConfig; embedder: MetadataEmbedder },
   req: OrganizeRequest
@@ -658,8 +656,12 @@ export async function planOrganization(
   );
   const allBooksInTouchedFolders =
     touchedFolderIds.length > 0
-      ? db.select().from(books).where(inArray(books.folderId, touchedFolderIds)).all()
-      : db.select().from(books).all();
+      ? db
+          .select()
+          .from(books)
+          .where(and(inArray(books.folderId, touchedFolderIds), isNull(books.trashedAt)))
+          .all()
+      : db.select().from(books).where(isNull(books.trashedAt)).all();
 
   interface FolderDbBookEntry {
     book: Book;

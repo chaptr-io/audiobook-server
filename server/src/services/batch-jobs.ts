@@ -1,4 +1,6 @@
 import type { Database } from 'bun:sqlite';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { desc, eq, inArray, notInArray } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
@@ -211,6 +213,7 @@ interface QueuedBatchJobEntry {
   resolvePromise: (job: BatchJobState) => void;
   enqueue?: (ids: string[], options: unknown) => number;
   getPauseState?: () => BatchJobPauseState;
+  onCancelQueued?: () => void;
 }
 
 export class BatchJobManager {
@@ -361,6 +364,8 @@ export class BatchJobManager {
   hasScanConflictingJob(libraryId?: string): boolean {
     return (
       this.isOrganizingLibrary(libraryId) ||
+      isRestoreStagingInFlight() ||
+      this.embedder.getActiveJobs().length > 0 ||
       Boolean(
         this.hasActiveJobKind([
           'backup',
@@ -569,6 +574,11 @@ export class BatchJobManager {
     const queuedIdx = this.queuedJobs.findIndex((q) => q.jobId === jobId);
     if (queuedIdx !== -1) {
       const [queued] = this.queuedJobs.splice(queuedIdx, 1);
+      try {
+        queued?.onCancelQueued?.();
+      } catch {
+        // Best-effort cleanup of queued job resources (e.g., staged restore upload).
+      }
       this.activeJobs.delete(jobId);
       const job = this.jobs.get(jobId);
       if (job) {
@@ -1614,6 +1624,7 @@ export class BatchJobManager {
     options?: {
       existingJobId?: string;
       getPauseState?: () => BatchJobPauseState;
+      onCancelQueued?: () => void;
     }
   ): BatchJobState {
     const blockingReason = this.getBlockingReason(kind, conflictSpec, this.queuedJobs);
@@ -1651,6 +1662,7 @@ export class BatchJobManager {
         resolvePromise,
         enqueue,
         getPauseState: options?.getPauseState,
+        onCancelQueued: options?.onCancelQueued,
       });
 
       this.activeJobs.set(job.jobId, {
@@ -2041,6 +2053,20 @@ export class BatchJobManager {
         }
         this.jobs.set(parsed.jobId, parsed);
         this.syncAndCapJobResults(parsed);
+      }
+
+      // Sweep orphaned staged restore upload archives left behind by a server restart
+      // while a backup_restore job was queued or in-flight.
+      try {
+        if (existsSync(this.config.backupsDir)) {
+          for (const entry of readdirSync(this.config.backupsDir)) {
+            if (entry.startsWith('.restore-upload-') && entry.endsWith('.tar.gz')) {
+              rmSync(join(this.config.backupsDir, entry), { force: true });
+            }
+          }
+        }
+      } catch {
+        // Best-effort startup temp cleanup.
       }
     } catch (err) {
       if (!isMissingTableError(err)) {

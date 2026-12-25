@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, eq } from 'drizzle-orm';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -42,6 +42,7 @@ interface PendingOidcTransaction {
   redirectUri: string;
   client: 'web' | 'android';
   deviceName?: string;
+  clientCodeChallenge?: string;
   expiresAtMs: number;
 }
 
@@ -49,6 +50,7 @@ interface PendingAndroidTicket {
   userId: string;
   providerName: string;
   deviceName?: string;
+  clientCodeChallenge?: string;
   expiresAtMs: number;
 }
 
@@ -57,6 +59,7 @@ const ExchangeBodySchema = z
     ticket: z.string().min(1),
     deviceName: z.string().trim().max(120).optional(),
     setCookies: z.boolean().optional().default(true),
+    codeVerifier: z.string().trim().min(43).max(128).optional(),
   })
   .openapi('SsoExchangeRequest');
 
@@ -155,6 +158,12 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       query: z.object({
         client: z.enum(['web', 'android']).optional(),
         deviceName: z.string().trim().max(120).optional(),
+        code_challenge: z
+          .string()
+          .trim()
+          .regex(/^[A-Za-z0-9_-]{43,128}$/)
+          .optional(),
+        code_challenge_method: z.literal('S256').optional(),
       }),
     },
     responses: {
@@ -168,7 +177,7 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
 
   app.openapi(ssoStartRoute, async (c) => {
     const slug = c.req.valid('param').slug.toLowerCase();
-    const { client, deviceName } = c.req.valid('query');
+    const { client, deviceName, code_challenge: clientCodeChallenge } = c.req.valid('query');
     const clientParam = client === 'android' ? 'android' : 'web';
 
     const provider = deps.db
@@ -201,6 +210,7 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
         redirectUri,
         client: clientParam,
         deviceName,
+        ...(clientParam === 'android' && clientCodeChallenge ? { clientCodeChallenge } : {}),
         expiresAtMs: nowMs + OIDC_TX_TTL_MS,
       });
 
@@ -547,6 +557,7 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
           userId: resolved.user.id,
           providerName: provider.displayName,
           deviceName: tx.deviceName,
+          ...(tx.clientCodeChallenge ? { clientCodeChallenge: tx.clientCodeChallenge } : {}),
           expiresAtMs: ticketNowMs + ANDROID_TICKET_TTL_MS,
         });
         return c.redirect(`${ANDROID_SSO_CALLBACK_URI}?ticket=${encodeURIComponent(ticket)}`, 302);
@@ -566,6 +577,20 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
 
     if (!ticketEntry || ticketEntry.expiresAtMs <= Date.now()) {
       return c.json({ error: 'Invalid or expired SSO exchange ticket' }, 400);
+    }
+
+    // COMPAT(android < 1.16.8): older APKs omit PKCE code_challenge/code_verifier on Android SSO.
+    // Whenever a client binds the SSO start request with code_challenge, enforce matching codeVerifier.
+    if (ticketEntry.clientCodeChallenge) {
+      if (!body.codeVerifier) {
+        return c.json({ error: 'Missing PKCE codeVerifier for SSO exchange ticket' }, 400);
+      }
+      const computedChallenge = createHash('sha256').update(body.codeVerifier).digest('base64url');
+      const expectedBuf = Buffer.from(ticketEntry.clientCodeChallenge, 'utf8');
+      const actualBuf = Buffer.from(computedChallenge, 'utf8');
+      if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+        return c.json({ error: 'Invalid PKCE codeVerifier for SSO exchange ticket' }, 400);
+      }
     }
 
     const user = deps.db.select().from(users).where(eq(users.id, ticketEntry.userId)).get();

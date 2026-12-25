@@ -1,6 +1,7 @@
 import { and, asc, inArray, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import { type Progress, tracks } from '../db/schema';
+import { queryInChunks } from './sql-chunks';
 
 /**
  * Computes the cumulative duration (in seconds) of all tracks preceding
@@ -24,18 +25,20 @@ export function computeProgressTrackOffsets(
   if (targetTrackByBook.size === 0) return offsets;
 
   const bookIds = Array.from(targetTrackByBook.keys());
-  const trackRows = db
-    .select({
-      id: tracks.id,
-      bookId: tracks.bookId,
-      versionId: tracks.versionId,
-      trackIndex: tracks.trackIndex,
-      durationSec: tracks.durationSec,
-    })
-    .from(tracks)
-    .where(and(inArray(tracks.bookId, bookIds), isNull(tracks.missingAt)))
-    .orderBy(asc(tracks.bookId), asc(tracks.trackIndex))
-    .all();
+  const trackRows = queryInChunks(bookIds, (chunk) =>
+    db
+      .select({
+        id: tracks.id,
+        bookId: tracks.bookId,
+        versionId: tracks.versionId,
+        trackIndex: tracks.trackIndex,
+        durationSec: tracks.durationSec,
+      })
+      .from(tracks)
+      .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
+      .orderBy(asc(tracks.bookId), asc(tracks.trackIndex))
+      .all()
+  );
 
   const runningSum = new Map<string, number>();
   const matched = new Set<string>();

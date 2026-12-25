@@ -71,8 +71,6 @@ class OfflineSyncStore(
         return count
     }
 
-    fun hasAnyServerPendingItems(): Boolean = listServerIdsWithPendingItems().isNotEmpty()
-
     fun listServerIdsWithPendingItems(): List<String> {
         synchronized(fileLock) {
             val files = storagePath.listFiles { f -> f.isFile && f.name.startsWith("queue_") && f.name.endsWith(".json") }
@@ -245,6 +243,9 @@ class OfflineSyncStore(
         return _pendingCountFlow.value > 0
     }
 
+    @Volatile
+    private var inFlightCreateBookmarkOpId: String? = null
+
     fun recordBookmarkOp(op: PendingBookmarkOp) {
         synchronized(fileLock) {
             val snap = readSnapshot()
@@ -252,7 +253,10 @@ class OfflineSyncStore(
             when (op.op) {
                 "update" -> {
                     val createIdx = nextOps.indexOfFirst {
-                        it.bookId == op.bookId && it.bookmarkId == op.bookmarkId && it.op == "create"
+                        it.bookId == op.bookId &&
+                            it.bookmarkId == op.bookmarkId &&
+                            it.op == "create" &&
+                            it.id != inFlightCreateBookmarkOpId
                     }
                     if (createIdx >= 0) {
                         nextOps[createIdx] = nextOps[createIdx].copy(title = op.title)
@@ -264,13 +268,18 @@ class OfflineSyncStore(
                     }
                 }
                 "delete" -> {
-                    val hadCreate = nextOps.any {
-                        it.bookId == op.bookId && it.bookmarkId == op.bookmarkId && it.op == "create"
+                    val hadFoldableCreate = nextOps.any {
+                        it.bookId == op.bookId &&
+                            it.bookmarkId == op.bookmarkId &&
+                            it.op == "create" &&
+                            it.id != inFlightCreateBookmarkOpId
                     }
                     nextOps.removeAll {
-                        it.bookId == op.bookId && it.bookmarkId == op.bookmarkId
+                        it.bookId == op.bookId &&
+                            it.bookmarkId == op.bookmarkId &&
+                            it.id != inFlightCreateBookmarkOpId
                     }
-                    if (!hadCreate) {
+                    if (!hadFoldableCreate) {
                         nextOps.add(op)
                     }
                 }
@@ -544,13 +553,24 @@ class OfflineSyncStore(
             try {
                 when (op.op) {
                     "create" -> {
-                        val created = apiClient.createBookmark(
-                            bookId = op.bookId,
-                            trackId = op.trackId,
-                            positionSec = op.positionSec ?: 0.0,
-                            title = op.title,
-                            timeSec = op.timeSec,
-                        )
+                        synchronized(fileLock) {
+                            inFlightCreateBookmarkOpId = op.id
+                        }
+                        val created = try {
+                            apiClient.createBookmark(
+                                bookId = op.bookId,
+                                trackId = op.trackId,
+                                positionSec = op.positionSec ?: 0.0,
+                                title = op.title,
+                                timeSec = op.timeSec,
+                            )
+                        } finally {
+                            synchronized(fileLock) {
+                                if (inFlightCreateBookmarkOpId == op.id) {
+                                    inFlightCreateBookmarkOpId = null
+                                }
+                            }
+                        }
                         if (serverChanged()) {
                             return@withLock FlushOutcome(computePendingCount(targetServerId))
                         }
@@ -609,8 +629,11 @@ class OfflineSyncStore(
 
         for (bookId in syncedBookmarkBooks) {
             if (serverChanged()) break
+            if (readSnapshot(targetServerId).pendingBookmarks.any { it.bookId == bookId }) {
+                continue
+            }
             val freshBookmarks = suspendRunCatching { apiClient.getBookmarks(bookId) }.getOrNull()
-            if (freshBookmarks != null) {
+            if (freshBookmarks != null && !readSnapshot(targetServerId).pendingBookmarks.any { it.bookId == bookId }) {
                 downloadStore?.updateLocalBookBookmarksForServer(targetServerId, bookId, freshBookmarks)
                 onBookmarksSynced?.invoke(bookId, freshBookmarks)
             }

@@ -7,6 +7,75 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.62.7',
+    date: '2026-12-25',
+    title: 'Inbox Match Review & Save',
+    changes: [
+      'Inbox Match Book Metadata modal now stages selected search results into the top metadata fields, scrolls to the top for review/editing, and commits via a Save button instead of auto-applying.',
+    ],
+  },
+  {
+    version: '1.62.6',
+    date: '2026-12-25',
+    title: 'Inbox Series Sync Grouping',
+    changes: [
+      'Scope per-book series name syncing on the Inbox page strictly to the active grouping mode (Author/Series, Series -> Narrator, or Folder).',
+    ],
+  },
+  {
+    version: '1.62.5',
+    date: '2026-12-25',
+    title: 'Inbox Manual Match',
+    changes: [
+      'Stop auto-searching when opening the Inbox Match Book Metadata modal so you can adjust fields before clicking Search.',
+    ],
+  },
+  {
+    version: '1.62.4',
+    date: '2026-12-25',
+    title: 'Media, Sync & Reliability Polish',
+    changes: [
+      'Fixed preview-only player close syncing, MediaSession cleanup, Inbox preview error attribution, and audiobook transcript narrator parsing',
+      'Hardened bookmark remapping on conversion/purge, MP3 probe metadata, trashed-book filtering, chunked SQL queries, server-to-server sync completeness, and subprocess timeouts',
+    ],
+  },
+  {
+    version: '1.62.3',
+    date: '2026-12-25',
+    title: 'Inbox compact Links dropdown',
+    changes: [
+      'Hide the Links button text on Inbox cards when keeping it would cause the action row to wrap onto a second line (such as during audio preview playback on narrow screens).',
+    ],
+  },
+  {
+    version: '1.62.2',
+    date: '2026-12-25',
+    title: 'Sync, Audio Identify & SSE Hardening',
+    changes: [
+      'Hardened offline bookmark sync ID remapping, service worker app-shell caching, and background sync locking',
+      'Added abort/timeout handling and primary-version filtering for audio identification, fixed Hardcover rating/review sync, and hardened SSE session revocation and job locking',
+    ],
+  },
+  {
+    version: '1.62.1',
+    date: '2026-12-24',
+    title: 'Security, Data Integrity & Stability Hardening',
+    changes: [
+      'Fixed backup restore foreign-key integrity, tar archive validation, and safe cross-device folder moves',
+      'Hardened missing-books/series permissions, Audio Identification SSRF/key handling, and ABS session audience isolation',
+      'Fixed scanner non-primary version handling, multi-version Recycle Bin/Organizer/delete integrity, audioTranscript sync, and web Play resume deadlock',
+    ],
+  },
+  {
+    version: '1.62.0',
+    date: '2026-12-24',
+    title: 'Inbox Folder Grouping',
+    changes: [
+      'Added a Group: Folder view mode on the Inbox page to group staged audiobooks by their direct parent filesystem folder (including top-level book folders) while keeping loose inbox-root files standalone.',
+      'Added folder-level bulk selection, target library/folder assignment, and an inline bulk editor for Author(s), Series, and Narrator(s) that preserves untouched mixed fields.',
+    ],
+  },
+  {
     version: '1.61.3',
     date: '2026-12-24',
     title: 'Inbox Preview 5s Seek Controls',

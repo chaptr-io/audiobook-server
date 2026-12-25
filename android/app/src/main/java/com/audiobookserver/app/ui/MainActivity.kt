@@ -1,5 +1,6 @@
 package com.audiobookserver.app.ui
 
+import com.audiobookserver.app.data.SsoPkceHelper
 import com.audiobookserver.app.data.suspendRunCatching
 
 
@@ -164,6 +165,8 @@ class MainActivity : ComponentActivity() {
     internal var hasStartedDownloadCollection = false
     internal var forceRecreateWebView = false
     internal var returnToServerIdOnBack: String? = null
+    internal var pendingSsoCodeVerifier: String? = null
+    internal var pendingSsoStartedAtMs: Long = 0L
     internal val webShellCache by lazy { WebShellCache(cacheDir) }
     internal val webAssetCache by lazy { WebAssetCache(cacheDir) }
     internal val webCoverCache by lazy { WebCoverCache(cacheDir) }
@@ -316,6 +319,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+
+        pendingSsoCodeVerifier = savedInstanceState?.getString(STATE_PENDING_SSO_VERIFIER)
+        pendingSsoStartedAtMs = savedInstanceState?.getLong(STATE_PENDING_SSO_STARTED_AT_MS, 0L) ?: 0L
 
         app = application as AudiobookApplication
         applySystemBarTheme(
@@ -1414,7 +1420,13 @@ class MainActivity : ComponentActivity() {
     internal fun launchSsoCustomTab(slug: String) {
         val base = savedServerUrl?.trimEnd('/') ?: app.serverConfigStore.serverUrl?.trimEnd('/') ?: return
         val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
-        val url = "$base/api/auth/sso/${Uri.encode(slug)}/start?client=android&deviceName=${Uri.encode(deviceName)}"
+        val verifier = SsoPkceHelper.generateVerifier()
+        val challenge = SsoPkceHelper.computeS256Challenge(verifier)
+        pendingSsoCodeVerifier = verifier
+        pendingSsoStartedAtMs = System.currentTimeMillis()
+        val url =
+            "$base/api/auth/sso/${Uri.encode(slug)}/start?client=android&deviceName=${Uri.encode(deviceName)}" +
+                "&code_challenge=${Uri.encode(challenge)}&code_challenge_method=S256"
         val uri = Uri.parse(url)
         try {
             val customTabsIntent = CustomTabsIntent.Builder()
@@ -1429,6 +1441,18 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun handleSsoCallbackUri(data: Uri) {
+        val verifier = pendingSsoCodeVerifier
+        val startedAtMs = pendingSsoStartedAtMs
+        // Reject unsolicited deep-link callbacks when no SSO flow was initiated by this app
+        if (!SsoPkceHelper.isPendingSsoValid(verifier, startedAtMs)) {
+            pendingSsoCodeVerifier = null
+            pendingSsoStartedAtMs = 0L
+            android.util.Log.w("MainActivity", "Ignored unsolicited or expired SSO callback intent")
+            return
+        }
+        pendingSsoCodeVerifier = null
+        pendingSsoStartedAtMs = 0L
+
         val base = savedServerUrl?.trimEnd('/') ?: app.serverConfigStore.serverUrl?.trimEnd('/') ?: return
         fun navigateWebView(targetUrl: String) {
             val wv = webView
@@ -1448,7 +1472,7 @@ class MainActivity : ComponentActivity() {
         val ticket = data.getQueryParameter("ticket")?.takeIf { it.isNotBlank() } ?: return
         val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
         lifecycleScope.launch {
-            val result = app.apiClient.exchangeSsoTicket(ticket, deviceName)
+            val result = app.apiClient.exchangeSsoTicket(ticket, deviceName, verifier)
             if (result.isSuccess) {
                 returnToServerIdOnBack = null
                 navigateWebView("$base/")
@@ -1824,6 +1848,10 @@ class MainActivity : ComponentActivity() {
         apkUpdateController.pendingInstallApkUri?.let { outState.putString(STATE_PENDING_INSTALL_APK_URI, it) }
         outState.putBoolean(STATE_OFFLINE_PLAYER_EXPANDED, offlinePlayerExpanded)
         outState.putBoolean(STATE_PLAYER_EXPANDED, nativeChromeState.playerExpanded)
+        pendingSsoCodeVerifier?.let { outState.putString(STATE_PENDING_SSO_VERIFIER, it) }
+        if (pendingSsoStartedAtMs > 0L) {
+            outState.putLong(STATE_PENDING_SSO_STARTED_AT_MS, pendingSsoStartedAtMs)
+        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -2163,6 +2191,8 @@ class MainActivity : ComponentActivity() {
         internal const val STATE_PENDING_INSTALL_APK_URI = "pending_install_apk_uri"
         internal const val STATE_OFFLINE_PLAYER_EXPANDED = "offline_player_expanded"
         internal const val STATE_PLAYER_EXPANDED = "player_expanded"
+        internal const val STATE_PENDING_SSO_VERIFIER = "pending_sso_verifier"
+        internal const val STATE_PENDING_SSO_STARTED_AT_MS = "pending_sso_started_at_ms"
         const val ACTION_OPEN_EXPANDED_PLAYER = "com.audiobookserver.app.action.OPEN_EXPANDED_PLAYER"
         const val EXTRA_EXPAND_PLAYER = "com.audiobookserver.app.extra.EXPAND_PLAYER"
         const val EXTRA_BOOK_ID = "com.audiobookserver.app.extra.BOOK_ID"

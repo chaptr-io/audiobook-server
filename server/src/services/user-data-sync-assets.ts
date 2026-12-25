@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -320,7 +322,11 @@ export function writeSyncBookCoverBytes(
   if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_IMAGE_BYTES) {
     return null;
   }
-  const existing = deps.db.select({ id: books.id }).from(books).where(eq(books.id, bookId)).get();
+  const existing = deps.db
+    .select({ id: books.id, coverPath: books.coverPath })
+    .from(books)
+    .where(eq(books.id, bookId))
+    .get();
   if (!existing) return null;
 
   const meta = inspectImageBytes(bytes);
@@ -333,9 +339,15 @@ export function writeSyncBookCoverBytes(
   if (!fullPath) return null;
 
   mkdirSync(dirname(fullPath), { recursive: true });
-  const tmpPath = `${fullPath}.sync-tmp-${process.pid}-${Date.now()}`;
+  const tmpPath = `${fullPath}.sync-tmp-${process.pid}-${Date.now()}-${randomUUID()}`;
   writeFileSync(tmpPath, bytes);
   renameSync(tmpPath, fullPath);
+  if (existing.coverPath && existing.coverPath !== relPath) {
+    const oldCoverAbs = resolveCoverPath(deps.config.coversDir, existing.coverPath);
+    if (oldCoverAbs && oldCoverAbs !== fullPath) {
+      rmSync(oldCoverAbs, { force: true });
+    }
+  }
   if (options?.mtimeMs && Number.isFinite(options.mtimeMs) && options.mtimeMs > 0) {
     try {
       const mtimeDate = new Date(options.mtimeMs);
@@ -400,7 +412,7 @@ export function writeSyncAuthorImageBytes(
   if (!fullPath) return null;
 
   mkdirSync(dirname(fullPath), { recursive: true });
-  const tmpPath = `${fullPath}.sync-tmp-${process.pid}-${Date.now()}`;
+  const tmpPath = `${fullPath}.sync-tmp-${process.pid}-${Date.now()}-${randomUUID()}`;
   writeFileSync(tmpPath, bytes);
   renameSync(tmpPath, fullPath);
   if (options?.mtimeMs && Number.isFinite(options.mtimeMs) && options.mtimeMs > 0) {

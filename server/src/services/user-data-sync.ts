@@ -384,6 +384,11 @@ export function matchPortableBooks(
       // Match referenced tracks within this book
       if (ref.tracks) {
         const candidateTracks = tracksByBookId.get(matched.id) ?? [];
+        const sourceTrackCount = ref.trackFingerprints.length;
+        const canFallbackByTrackIndex =
+          sourceTrackCount > 0
+            ? sourceTrackCount === candidateTracks.length
+            : candidateTracks.length === 1;
         for (const [sourceTrackKey, trackRef] of Object.entries(ref.tracks)) {
           const normTrackPath = normalizeRelPath(trackRef.relativePath).toLowerCase();
           const lowerFilename = trackRef.filename.toLowerCase();
@@ -395,7 +400,9 @@ export function matchPortableBooks(
               (t) => normalizeRelPath(t.relativePath).toLowerCase() === normTrackPath
             ) ??
             candidateTracks.find((t) => t.filename.toLowerCase() === lowerFilename) ??
-            candidateTracks.find((t) => t.trackIndex === trackRef.trackIndex);
+            (canFallbackByTrackIndex
+              ? candidateTracks.find((t) => t.trackIndex === trackRef.trackIndex)
+              : undefined);
 
           if (matchedTrack) {
             trackMap.set(`${sourceBookKey}:${sourceTrackKey}`, matchedTrack.id);
@@ -678,7 +685,8 @@ export async function exportUserData(
       .from(userBookRatings)
       .where(eq(userBookRatings.userId, userId))
       .orderBy(asc(userBookRatings.createdAt))
-      .all();
+      .all()
+      .filter((row) => !trashedBookIds.has(row.bookId));
     exported.userRatings = rows.map((row) => {
       referencedBookIds.add(row.bookId);
       return {
@@ -1699,7 +1707,15 @@ export async function importUserData(
         .where(eq(listeningSessions.userId, userId))
         .all();
       const existingById = new Map(existingSessions.map((s) => [s.id, s]));
-      const existingIds = new Set(existingSessions.map((s) => s.id));
+      // Track primary-key IDs across ALL users so importing a shared snapshot into a second
+      // account generates a fresh UUID instead of silently dropping rows via onConflictDoNothing.
+      const globalSessionIds = new Set(
+        deps.db
+          .select({ id: listeningSessions.id })
+          .from(listeningSessions)
+          .all()
+          .map((s) => s.id)
+      );
       const sessionDedupeKey = (s: {
         startedAt: string;
         endedAt: string;
@@ -1771,8 +1787,8 @@ export async function importUserData(
             sec: entry.timeListeningSec,
           });
         }
-        const newId = entry.id && !existingIds.has(entry.id) ? entry.id : generateId();
-        existingIds.add(newId);
+        const newId = entry.id && !globalSessionIds.has(entry.id) ? entry.id : generateId();
+        globalSessionIds.add(newId);
         if (!dryRun) {
           const inserted = {
             id: newId,
@@ -1816,6 +1832,13 @@ export async function importUserData(
         .where(eq(bookmarks.userId, userId))
         .all();
       const existingById = new Map(existingBookmarks.map((b) => [b.id, b]));
+      const globalBookmarkIds = new Set(
+        deps.db
+          .select({ id: bookmarks.id })
+          .from(bookmarks)
+          .all()
+          .map((b) => b.id)
+      );
       const bookmarkDedupeKey = (bookId: string, timeSec: number, title: string) =>
         `${bookId}|${Math.round(timeSec * 10)}|${title.trim().toLowerCase()}`;
       const existingByKey = new Map(
@@ -1882,7 +1905,8 @@ export async function importUserData(
           bookId: matched.bookId,
           detail: `"${entry.title}" at ${formatPosBrief(entry.timeSec)}`,
         });
-        const newId = entry.id && !existingById.has(entry.id) ? entry.id : generateId();
+        const newId = entry.id && !globalBookmarkIds.has(entry.id) ? entry.id : generateId();
+        globalBookmarkIds.add(newId);
         if (!dryRun) {
           const inserted = {
             id: newId,
@@ -1910,6 +1934,13 @@ export async function importUserData(
         .where(eq(playbackPositionHistory.userId, userId))
         .all();
       const existingIds = new Set(existingHistory.map((h) => h.id));
+      const globalHistoryIds = new Set(
+        deps.db
+          .select({ id: playbackPositionHistory.id })
+          .from(playbackPositionHistory)
+          .all()
+          .map((h) => h.id)
+      );
       const historyDedupeKey = (bookId: string, createdAt: string, positionSec: number) =>
         `${bookId}|${createdAt}|${Math.round(positionSec * 10)}`;
       const existingKeys = new Set(
@@ -1937,8 +1968,8 @@ export async function importUserData(
           entry.overallPositionSec
         );
         stats.playbackHistory.created++;
-        const newId = entry.id && !existingIds.has(entry.id) ? entry.id : generateId();
-        existingIds.add(newId);
+        const newId = entry.id && !globalHistoryIds.has(entry.id) ? entry.id : generateId();
+        globalHistoryIds.add(newId);
         existingKeys.add(key);
 
         if (!dryRun) {

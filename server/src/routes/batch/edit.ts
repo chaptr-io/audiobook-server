@@ -11,6 +11,7 @@ import {
 import { canAccessBook } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { resolveSidecarMetadataPath, writeSidecarMetadata } from '../../lib/sidecar';
+import { chunkArray, queryInChunks } from '../../lib/sql-chunks';
 import { recordBookDiff } from '../../services/book-history';
 import { getBookRootDir } from '../../services/libraries';
 import { evaluateBooksOrganizationStatus } from '../../services/organizer';
@@ -77,24 +78,27 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const body = c.req.valid('json');
     const uniqueIds = Array.from(new Set(body.bookIds));
 
-    const foundBooks = deps.db
-      .select()
-      .from(books)
-      .where(and(inArray(books.id, uniqueIds), isNull(books.missingAt)))
-      .all()
-      .filter((b) => canAccessBook(auth, b));
+    const foundBooks = queryInChunks(uniqueIds, (chunk) =>
+      deps.db
+        .select()
+        .from(books)
+        .where(and(inArray(books.id, chunk), isNull(books.missingAt), isNull(books.trashedAt)))
+        .all()
+    ).filter((b) => canAccessBook(auth, b));
 
     if (foundBooks.length === 0) {
       return c.json({ updatedCount: 0, items: [] }, 200);
     }
 
     const foundIds = foundBooks.map((b) => b.id);
-    const allTracks = deps.db
-      .select()
-      .from(tracks)
-      .where(and(inArray(tracks.bookId, foundIds), isNull(tracks.missingAt)))
-      .orderBy(asc(tracks.trackIndex))
-      .all();
+    const allTracks = queryInChunks(foundIds, (chunk) =>
+      deps.db
+        .select()
+        .from(tracks)
+        .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
+        .orderBy(asc(tracks.trackIndex))
+        .all()
+    );
 
     const tracksByBook = new Map<string, typeof allTracks>();
     for (const t of allTracks) {
@@ -103,11 +107,13 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       tracksByBook.set(t.bookId, list);
     }
 
-    const existingRows = deps.db
-      .select()
-      .from(progress)
-      .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, foundIds)))
-      .all();
+    const existingRows = queryInChunks(foundIds, (chunk) =>
+      deps.db
+        .select()
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, chunk)))
+        .all()
+    );
     const existingByBook = new Map<string, Progress>();
     for (const row of existingRows) {
       existingByBook.set(row.bookId, row);
@@ -189,7 +195,9 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const uniqueIds = Array.from(new Set(body.bookIds));
     const fields = body.fields;
 
-    const existingBooks = deps.db.select().from(books).where(inArray(books.id, uniqueIds)).all();
+    const existingBooks = queryInChunks(uniqueIds, (chunk) =>
+      deps.db.select().from(books).where(inArray(books.id, chunk)).all()
+    );
 
     if (existingBooks.length === 0) {
       return c.json({ updatedCount: 0, sidecarsWritten: 0, items: [] }, 200);
@@ -297,7 +305,9 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       syncBookSidecars(deps, externalSiblingIds);
     }
 
-    const updatedBooks = deps.db.select().from(books).where(inArray(books.id, foundIds)).all();
+    const updatedBooks = queryInChunks(foundIds, (chunk) =>
+      deps.db.select().from(books).where(inArray(books.id, chunk)).all()
+    );
     const updatedRelMap = loadBookRelationsMap(deps.db, foundIds);
 
     const existingById = new Map(existingBooks.map((b) => [b.id, b]));
@@ -352,11 +362,13 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       }
     }
 
-    const userProgressRows = deps.db
-      .select()
-      .from(progress)
-      .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, foundIds)))
-      .all();
+    const userProgressRows = queryInChunks(foundIds, (chunk) =>
+      deps.db
+        .select()
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, chunk)))
+        .all()
+    );
     const progressByBook = new Map<string, Progress>();
     for (const p of userProgressRows) progressByBook.set(p.bookId, p);
 
@@ -393,11 +405,13 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const body = c.req.valid('json');
     const uniqueIds = Array.from(new Set(body.bookIds));
 
-    const existingBooks = deps.db
-      .select()
-      .from(books)
-      .where(and(inArray(books.id, uniqueIds), isNull(books.missingAt)))
-      .all();
+    const existingBooks = queryInChunks(uniqueIds, (chunk) =>
+      deps.db
+        .select()
+        .from(books)
+        .where(and(inArray(books.id, chunk), isNull(books.missingAt), isNull(books.trashedAt)))
+        .all()
+    );
 
     if (existingBooks.length === 0) {
       return c.json({ updatedCount: 0, skippedCount: 0, sidecarsWritten: 0, items: [] }, 200);
@@ -444,11 +458,15 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
               updatedAt: nowIso,
             };
 
-      deps.db.update(books).set(nextValues).where(inArray(books.id, updateIds)).run();
+      for (const chunk of chunkArray(updateIds)) {
+        deps.db.update(books).set(nextValues).where(inArray(books.id, chunk)).run();
+      }
     });
     tx();
 
-    const updatedBooks = deps.db.select().from(books).where(inArray(books.id, updateIds)).all();
+    const updatedBooks = queryInChunks(updateIds, (chunk) =>
+      deps.db.select().from(books).where(inArray(books.id, chunk)).all()
+    );
     const updatedRelMap = loadBookRelationsMap(deps.db, updateIds);
 
     const existingById = new Map(toUpdate.map((b) => [b.id, b]));
@@ -509,11 +527,13 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       }
     }
 
-    const userProgressRows = deps.db
-      .select()
-      .from(progress)
-      .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, updateIds)))
-      .all();
+    const userProgressRows = queryInChunks(updateIds, (chunk) =>
+      deps.db
+        .select()
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, chunk)))
+        .all()
+    );
     const progressByBook = new Map<string, Progress>();
     for (const p of userProgressRows) progressByBook.set(p.bookId, p);
 

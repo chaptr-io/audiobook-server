@@ -354,6 +354,12 @@ export type ServerEvent =
       isActive: boolean;
     }
   | {
+      type: 'session_revoked';
+      userId: string;
+      sessionId?: string;
+      exceptSessionId?: string;
+    }
+  | {
       type: 'activity_logged';
       timestamp: string;
     }
@@ -396,6 +402,18 @@ export class EventBus {
 
   emitProgress(userId: string, originSessionId: string, progress: ProgressEventPayload): void {
     this.emit({ type: 'progress', userId, originSessionId, progress });
+  }
+
+  emitSessionRevoked(
+    userId: string,
+    options?: { sessionId?: string; exceptSessionId?: string }
+  ): void {
+    this.emit({
+      type: 'session_revoked',
+      userId,
+      ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
+      ...(options?.exceptSessionId ? { exceptSessionId: options.exceptSessionId } : {}),
+    });
   }
 
   emitBookmarksUpdated(userId: string, originSessionId: string, bookId: string): void {

@@ -33,6 +33,9 @@ export function isRestoreStagingInFlight(): boolean {
 function validateAndPrepareStagedDatabase(dbPath: string, clearSessions: boolean): void {
   const stagedDb = new Database(dbPath);
   try {
+    // Enable foreign keys so DELETE FROM sessions cascades ON DELETE SET NULL on listening_sessions
+    stagedDb.exec('PRAGMA foreign_keys = ON;');
+
     const checkRow = stagedDb.query('PRAGMA integrity_check;').get() as {
       integrity_check?: string;
     } | null;
@@ -52,6 +55,13 @@ function validateAndPrepareStagedDatabase(dbPath: string, clearSessions: boolean
 
     if (clearSessions && tableNames.has('sessions')) {
       stagedDb.exec('DELETE FROM sessions;');
+    }
+
+    const fkViolations = stagedDb.query('PRAGMA foreign_key_check;').all();
+    if (fkViolations.length > 0) {
+      throw new Error(
+        `Backup database failed foreign key integrity check (${fkViolations.length} violation(s))`
+      );
     }
 
     // Checkpoint and switch out of WAL so the staged file is completely self-contained
@@ -97,7 +107,21 @@ export async function stageRestoreFromArchive(
       percent: 22,
       currentFile: basename(archivePath),
     });
-    await runTar(['-xzf', archivePath, '-C', stageDir], { signal: options.signal });
+    try {
+      await runTar(
+        ['--no-same-owner', '--no-same-permissions', '-xzf', archivePath, '-C', stageDir],
+        {
+          signal: options.signal,
+        }
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/unrecognized option|unknown option|illegal option/i.test(msg)) {
+        await runTar(['-xzf', archivePath, '-C', stageDir], { signal: options.signal });
+      } else {
+        throw err;
+      }
+    }
 
     const stagedDbPath = join(stageDir, 'audiobooks.sqlite');
     if (!existsSync(stagedDbPath)) {

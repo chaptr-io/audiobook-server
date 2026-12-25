@@ -6,6 +6,7 @@ import {
   appSettings,
   archivedBookBookmarks,
   archivedBookProgress,
+  archivedUserBookRatings,
   authors,
   bookAuthors,
   bookSeries,
@@ -30,6 +31,7 @@ import {
 import { mapBookChaptersToTracks } from '../lib/chapters';
 import { buildTitleAuthorKey, normalizeAsinKey, normalizeIsbnKey } from '../lib/book-discovery';
 import { generateId } from '../lib/crypto';
+import { queryInChunks } from '../lib/sql-chunks';
 import type { AppDependencies } from '../types';
 import { loadBookRelationsMap, syncBookRelations } from './relations';
 import {
@@ -267,6 +269,70 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
           .run();
       }
     }
+
+    const srcArchivedRatings = snapshot.archivedUserData.userRatings ?? [];
+    if (srcArchivedRatings.length > 0) {
+      const existingArchRatings = deps.db
+        .select()
+        .from(archivedUserBookRatings)
+        .where(eq(archivedUserBookRatings.userId, userId))
+        .all();
+      const ratingKey = (r: {
+        asin?: string | null;
+        isbn?: string | null;
+        normalizedTitle: string;
+        normalizedAuthor?: string | null;
+        relativePath: string;
+      }) =>
+        `${(r.asin ?? '').toLowerCase()}|${(r.isbn ?? '').toLowerCase()}|${r.normalizedTitle}|${r.normalizedAuthor ?? ''}|${r.relativePath}`;
+      const existingRatingByKey = new Map(existingArchRatings.map((r) => [ratingKey(r), r]));
+
+      for (const entry of srcArchivedRatings) {
+        const key = ratingKey(entry);
+        const existing = existingRatingByKey.get(key);
+        if (!existing) {
+          stats.archivedUserData.created++;
+          if (!dryRun) {
+            const inserted = {
+              id: generateId(),
+              userId,
+              asin: entry.asin ?? null,
+              isbn: entry.isbn ?? null,
+              normalizedTitle: entry.normalizedTitle,
+              normalizedAuthor: entry.normalizedAuthor ?? null,
+              relativePath: entry.relativePath,
+              durationSec: entry.durationSec,
+              rating: entry.rating ?? null,
+              review: entry.review ?? null,
+              createdAt: entry.createdAt,
+              updatedAt: entry.updatedAt,
+              archivedAt: entry.archivedAt,
+            };
+            deps.db.insert(archivedUserBookRatings).values(inserted).run();
+            existingRatingByKey.set(key, inserted);
+          }
+        } else if (
+          mode === 'overwrite' ||
+          parseIsoMs(entry.updatedAt) > parseIsoMs(existing.updatedAt)
+        ) {
+          stats.archivedUserData.updated++;
+          if (!dryRun) {
+            deps.db
+              .update(archivedUserBookRatings)
+              .set({
+                rating: entry.rating ?? null,
+                review: entry.review ?? null,
+                updatedAt: entry.updatedAt,
+                archivedAt: entry.archivedAt,
+              })
+              .where(eq(archivedUserBookRatings.id, existing.id))
+              .run();
+          }
+        } else {
+          stats.archivedUserData.skipped++;
+        }
+      }
+    }
   }
 
   // 9. Hardcover Mappings & Non-Secret Prefs (per-user)
@@ -280,9 +346,11 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         .get();
       const srcMs = parseIsoMs(srcPrefs.updatedAt);
       const dstMs = parseIsoMs(existingSettings?.updatedAt);
+      const srcSyncReviews = Boolean(srcPrefs.syncReviews);
       const differs =
         !existingSettings ||
         Boolean(existingSettings.autoSync) !== srcPrefs.autoSync ||
+        Boolean(existingSettings.syncReviews) !== srcSyncReviews ||
         existingSettings.minProgressPercent !== srcPrefs.minProgressPercent ||
         existingSettings.minMatchConfidence !== srcPrefs.minMatchConfidence;
 
@@ -304,6 +372,7 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
               hardcoverUsername: null,
               enabled: false,
               autoSync: srcPrefs.autoSync,
+              syncReviews: srcSyncReviews,
               minProgressPercent: srcPrefs.minProgressPercent,
               minMatchConfidence: srcPrefs.minMatchConfidence,
               lastSyncedAt: null,
@@ -326,6 +395,7 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             .update(userHardcoverSettings)
             .set({
               autoSync: srcPrefs.autoSync,
+              syncReviews: srcSyncReviews,
               minProgressPercent: srcPrefs.minProgressPercent,
               minMatchConfidence: srcPrefs.minMatchConfidence,
               updatedAt: mode === 'merge' ? srcPrefs.updatedAt : nowIso,
@@ -382,8 +452,8 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             lastSyncedFinished: entry.lastSyncedFinished,
             lastSyncedAt: entry.lastSyncedAt ?? null,
             lastError: null,
-            lastSyncedRating: null,
-            lastSyncedReview: null,
+            lastSyncedRating: entry.lastSyncedRating ?? null,
+            lastSyncedReview: entry.lastSyncedReview ?? null,
             createdAt: entry.createdAt,
             updatedAt: entry.updatedAt,
           };
@@ -404,7 +474,9 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
           (existing.editionPages ?? null) !== (entry.editionPages ?? null) ||
           existing.matchMethod !== entry.matchMethod ||
           (existing.lastSyncedPositionSec ?? null) !== (entry.lastSyncedPositionSec ?? null) ||
-          Boolean(existing.lastSyncedFinished) !== entry.lastSyncedFinished;
+          Boolean(existing.lastSyncedFinished) !== entry.lastSyncedFinished ||
+          (existing.lastSyncedRating ?? null) !== (entry.lastSyncedRating ?? null) ||
+          (existing.lastSyncedReview ?? null) !== (entry.lastSyncedReview ?? null);
         const shouldUpdate =
           differs &&
           (mode === 'overwrite' ||
@@ -437,6 +509,8 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
                 editionPages: entry.editionPages ?? null,
                 lastSyncedPositionSec: entry.lastSyncedPositionSec ?? null,
                 lastSyncedFinished: entry.lastSyncedFinished,
+                lastSyncedRating: entry.lastSyncedRating ?? null,
+                lastSyncedReview: entry.lastSyncedReview ?? null,
                 lastSyncedAt: entry.lastSyncedAt ?? null,
                 updatedAt: mode === 'merge' ? entry.updatedAt : nowIso,
               })
@@ -955,7 +1029,9 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
   if (needsTargetBookRows) {
     const matchedIds = Array.from(new Set(Array.from(bookMap.values()).map((m) => m.bookId)));
     if (matchedIds.length > 0) {
-      const rows = deps.db.select().from(books).where(inArray(books.id, matchedIds)).all();
+      const rows = queryInChunks(matchedIds, (chunk) =>
+        deps.db.select().from(books).where(inArray(books.id, chunk)).all()
+      );
       for (const r of rows) targetBookRowById.set(r.id, r);
     }
   }
@@ -1149,6 +1225,8 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         (target.matchedSource ?? null) !== (entry.matchedSource ?? null) ||
         (target.matchedMethod ?? null) !== (entry.matchedMethod ?? null) ||
         (target.matchedAt ?? null) !== (entry.matchedAt ?? null) ||
+        ((entry.audioTranscript !== undefined || mode === 'overwrite') &&
+          (target.audioTranscript ?? null) !== (entry.audioTranscript ?? null)) ||
         (rel?.authors.map((a) => a.name) ?? []).join('|') !== entry.authors.join('|') ||
         (rel?.narrators.map((n) => n.name) ?? []).join('|') !== entry.narrators.join('|') ||
         curSeriesKey !== nextSeriesKey;
@@ -1233,35 +1311,33 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
       )
     );
 
-    const allTargetTracks =
-      matchedIds.length > 0
-        ? deps.db
-            .select({
-              id: tracks.id,
-              bookId: tracks.bookId,
-              versionId: tracks.versionId,
-              trackIndex: tracks.trackIndex,
-              durationSec: tracks.durationSec,
-              missingAt: tracks.missingAt,
-            })
-            .from(tracks)
-            .where(inArray(tracks.bookId, matchedIds))
-            .all()
-        : [];
-    const primaryVersions =
-      matchedIds.length > 0
-        ? deps.db
-            .select({ id: bookVersions.id, bookId: bookVersions.bookId })
-            .from(bookVersions)
-            .where(
-              and(
-                inArray(bookVersions.bookId, matchedIds),
-                eq(bookVersions.isPrimary, true),
-                isNull(bookVersions.trashedAt)
-              )
-            )
-            .all()
-        : [];
+    const allTargetTracks = queryInChunks(matchedIds, (chunk) =>
+      deps.db
+        .select({
+          id: tracks.id,
+          bookId: tracks.bookId,
+          versionId: tracks.versionId,
+          trackIndex: tracks.trackIndex,
+          durationSec: tracks.durationSec,
+          missingAt: tracks.missingAt,
+        })
+        .from(tracks)
+        .where(inArray(tracks.bookId, chunk))
+        .all()
+    );
+    const primaryVersions = queryInChunks(matchedIds, (chunk) =>
+      deps.db
+        .select({ id: bookVersions.id, bookId: bookVersions.bookId })
+        .from(bookVersions)
+        .where(
+          and(
+            inArray(bookVersions.bookId, chunk),
+            eq(bookVersions.isPrimary, true),
+            isNull(bookVersions.trashedAt)
+          )
+        )
+        .all()
+    );
     const primaryVersionByBook = new Map(primaryVersions.map((v) => [v.bookId, v.id]));
     const tracksByBook = new Map<string, typeof allTargetTracks>();
     for (const t of allTargetTracks) {
@@ -1270,21 +1346,20 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
       else tracksByBook.set(t.bookId, [t]);
     }
 
-    const existingChapters =
-      matchedIds.length > 0
-        ? deps.db
-            .select({
-              bookId: chapters.bookId,
-              trackId: chapters.trackId,
-              chapterIndex: chapters.chapterIndex,
-              title: chapters.title,
-              startSec: chapters.startSec,
-              endSec: chapters.endSec,
-            })
-            .from(chapters)
-            .where(inArray(chapters.bookId, matchedIds))
-            .all()
-        : [];
+    const existingChapters = queryInChunks(matchedIds, (chunk) =>
+      deps.db
+        .select({
+          bookId: chapters.bookId,
+          trackId: chapters.trackId,
+          chapterIndex: chapters.chapterIndex,
+          title: chapters.title,
+          startSec: chapters.startSec,
+          endSec: chapters.endSec,
+        })
+        .from(chapters)
+        .where(inArray(chapters.bookId, chunk))
+        .all()
+    );
     const chaptersByBook = new Map<string, typeof existingChapters>();
     for (const ch of existingChapters) {
       const list = chaptersByBook.get(ch.bookId);
@@ -1386,11 +1461,21 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         }
         const nextChaptersUpdatedAt =
           entry.chaptersUpdatedAt ?? (mode === 'overwrite' ? nowIso : entry.updatedAt);
+        const currentUpdatedRow = deps.db
+          .select({ updatedAt: books.updatedAt })
+          .from(books)
+          .where(eq(books.id, target.id))
+          .get();
+        const preservedUpdatedAt =
+          currentUpdatedRow?.updatedAt &&
+          parseIsoMs(currentUpdatedRow.updatedAt) > parseIsoMs(nextChaptersUpdatedAt)
+            ? currentUpdatedRow.updatedAt
+            : nextChaptersUpdatedAt;
         deps.db
           .update(books)
           .set({
             chaptersUpdatedAt: nextChaptersUpdatedAt,
-            updatedAt: nextChaptersUpdatedAt,
+            updatedAt: preservedUpdatedAt,
           })
           .where(eq(books.id, target.id))
           .run();

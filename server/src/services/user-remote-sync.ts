@@ -1,6 +1,7 @@
 import { and, eq, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { type UserRemoteSyncSettingsRow, userRemoteSyncSettings, users } from '../db/schema';
+import { runWithConcurrency } from '../lib/concurrency';
 import { decryptSecret, encryptSecret } from '../lib/crypto';
 import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
 import {
@@ -91,14 +92,6 @@ export async function resolveRemoteSyncTarget(
   };
 }
 
-export async function validateRemoteSyncBaseUrl(
-  deps: AppDependencies,
-  rawUrl: string
-): Promise<string> {
-  const target = await resolveRemoteSyncTarget(deps, rawUrl);
-  return target.baseUrl;
-}
-
 export function createPinnedRemoteSyncFetch(
   deps: AppDependencies,
   resolvedAddresses: readonly string[]
@@ -146,7 +139,8 @@ function assertNotRedirect(res: Response, prefix: string): void {
 
 export async function readJsonSafe(
   res: Response,
-  maxBytes = REMOTE_SYNC_MAX_AUTH_BYTES
+  maxBytes = REMOTE_SYNC_MAX_AUTH_BYTES,
+  signal?: AbortSignal
 ): Promise<unknown> {
   const contentLength = Number.parseInt(res.headers.get('content-length') ?? '', 10);
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
@@ -156,7 +150,7 @@ export async function readJsonSafe(
   let bytes: Uint8Array;
   try {
     if (res.body) {
-      bytes = await readStreamWithLimit(res.body, maxBytes);
+      bytes = await readStreamWithLimit(res.body, maxBytes, signal);
     } else {
       bytes = new Uint8Array(await res.arrayBuffer());
       if (bytes.byteLength > maxBytes) {
@@ -166,6 +160,9 @@ export async function readJsonSafe(
   } catch (err) {
     if (err instanceof BodyTooLargeError) {
       throw new RemoteSyncError('Remote server response exceeded maximum allowed size.', 502);
+    }
+    if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      throw err;
     }
     return null;
   }
@@ -242,31 +239,16 @@ export interface ExecuteRemoteSyncOutput {
 
 const ASSET_TRANSFER_CONCURRENCY = 4;
 
-async function runWithConcurrency<T>(
-  items: ReadonlyArray<T>,
-  limit: number,
-  worker: (item: T) => Promise<void>
-): Promise<void> {
-  if (items.length === 0) return;
-  let nextIdx = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (nextIdx < items.length) {
-      const idx = nextIdx++;
-      const item = items[idx];
-      if (item !== undefined) {
-        await worker(item);
-      }
-    }
-  });
-  await Promise.all(runners);
-}
-
-async function readBinarySafe(res: Response, maxBytes: number): Promise<Uint8Array | null> {
+async function readBinarySafe(
+  res: Response,
+  maxBytes: number,
+  signal?: AbortSignal
+): Promise<Uint8Array | null> {
   const contentLength = Number.parseInt(res.headers.get('content-length') ?? '', 10);
   if (Number.isFinite(contentLength) && contentLength > maxBytes) return null;
   try {
     if (res.body) {
-      return await readStreamWithLimit(res.body, maxBytes);
+      return await readStreamWithLimit(res.body, maxBytes, signal);
     }
     const buf = new Uint8Array(await res.arrayBuffer());
     return buf.byteLength <= maxBytes ? buf : null;
@@ -285,18 +267,20 @@ async function pullRemoteAssets(
   signal?: AbortSignal
 ): Promise<void> {
   await runWithConcurrency(neededBookCovers, ASSET_TRANSFER_CONCURRENCY, async (item) => {
+    if (signal?.aborted) return;
     try {
+      const assetSignal = combineAbortSignals(signal, 30_000);
       const res = await fetchImpl(
         `${baseUrl}/api/user-data/assets/book-cover/${encodeURIComponent(item.sourceBookKey)}`,
         {
           method: 'GET',
           headers: { Authorization: `Bearer ${accessToken}` },
           redirect: 'error',
-          signal: combineAbortSignals(signal, 30_000),
+          signal: assetSignal,
         }
       );
       if (!res.ok || (res.status >= 300 && res.status < 400)) return;
-      const bytes = await readBinarySafe(res, SYNC_MAX_IMAGE_BYTES);
+      const bytes = await readBinarySafe(res, SYNC_MAX_IMAGE_BYTES, assetSignal);
       if (!bytes || bytes.byteLength === 0) return;
       const headerMtime = Number(res.headers.get('x-asset-mtime-ms') ?? '');
       const mtimeMs =
@@ -306,6 +290,7 @@ async function pullRemoteAssets(
         mime: res.headers.get('content-type') ?? item.expectedMime,
       });
     } catch (err) {
+      if (signal?.aborted) return;
       // Best-effort per-asset transfer; do not abort entire sync
       console.warn(
         `[remote-sync] Failed to pull book cover ${item.targetBookId}:`,
@@ -314,25 +299,29 @@ async function pullRemoteAssets(
     }
   });
 
+  if (signal?.aborted) return;
   await runWithConcurrency(neededAuthorImages, ASSET_TRANSFER_CONCURRENCY, async (item) => {
+    if (signal?.aborted) return;
     try {
+      const assetSignal = combineAbortSignals(signal, 30_000);
       const res = await fetchImpl(
         `${baseUrl}/api/user-data/assets/author-image/${encodeURIComponent(item.sourceAuthorId)}`,
         {
           method: 'GET',
           headers: { Authorization: `Bearer ${accessToken}` },
           redirect: 'error',
-          signal: combineAbortSignals(signal, 30_000),
+          signal: assetSignal,
         }
       );
       if (!res.ok || (res.status >= 300 && res.status < 400)) return;
-      const bytes = await readBinarySafe(res, SYNC_MAX_IMAGE_BYTES);
+      const bytes = await readBinarySafe(res, SYNC_MAX_IMAGE_BYTES, assetSignal);
       if (!bytes || bytes.byteLength === 0) return;
       const headerMtime = Number(res.headers.get('x-asset-mtime-ms') ?? '');
       const mtimeMs =
         Number.isFinite(headerMtime) && headerMtime > 0 ? headerMtime : item.expectedMtimeMs;
       writeSyncAuthorImageBytes(deps, item.targetAuthorId, bytes, { mtimeMs });
     } catch (err) {
+      if (signal?.aborted) return;
       // Best-effort per-asset transfer
       console.warn(
         `[remote-sync] Failed to pull author image ${item.targetAuthorId}:`,
@@ -352,6 +341,7 @@ async function pushLocalAssets(
   signal?: AbortSignal
 ): Promise<void> {
   await runWithConcurrency(neededBookCovers, ASSET_TRANSFER_CONCURRENCY, async (item) => {
+    if (signal?.aborted) return;
     const asset = readSyncBookCoverBytes(deps, item.sourceBookKey);
     if (!asset) return;
     try {
@@ -375,6 +365,7 @@ async function pushLocalAssets(
         );
       }
     } catch (err) {
+      if (signal?.aborted) return;
       // Best-effort per-asset transfer
       console.warn(
         `[remote-sync] Failed to push book cover ${item.targetBookId}:`,
@@ -383,7 +374,9 @@ async function pushLocalAssets(
     }
   });
 
+  if (signal?.aborted) return;
   await runWithConcurrency(neededAuthorImages, ASSET_TRANSFER_CONCURRENCY, async (item) => {
+    if (signal?.aborted) return;
     const asset = readSyncAuthorImageBytes(deps, item.sourceAuthorId);
     if (!asset) return;
     try {

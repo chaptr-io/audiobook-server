@@ -294,11 +294,13 @@ export async function rescanSingleBook(
     };
   }
 
+  const nonPrimaryVersionIds = getNonPrimaryVersionIds(ctx.db);
   const existingTracksByPath = new Map<string, Track>();
   const discoveredPathSet = new Set(group.files.map((f) => pathKey(f.folderId, f.relPath)));
   const unmatchedByFingerprint = new Map<string, Track[]>();
   for (const t of existingTracks) {
     existingTracksByPath.set(pathKey(t.folderId, t.relativePath), t);
+    if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
     if (!discoveredPathSet.has(pathKey(t.folderId, t.relativePath))) {
       const list = unmatchedByFingerprint.get(t.fingerprint) ?? [];
       list.push(t);

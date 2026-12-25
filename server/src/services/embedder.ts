@@ -7,6 +7,7 @@ import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import { type Book, books, chapters, type Track, tracks } from '../db/schema';
 import { generateFfmetadataChapters } from '../lib/chapters';
+import { createConcurrencyLimiter } from '../lib/concurrency';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
 import { createAbortError, isAbortError, type ProbeResult, probeAudioFile } from '../lib/ffprobe';
 import {
@@ -307,6 +308,65 @@ const MIN_TAG_REPORTED_BYTES = 64 * 1024;
 const IDLE_SPEED_CLEAR_MS = 1_500;
 const DEFAULT_TAG_STALL_TIMEOUT_MS = 25_000;
 const DEFAULT_TAG_MAX_TIMEOUT_MS = 180_000;
+const DEFAULT_FFMPEG_EMBED_TIMEOUT_MS = 30 * 60 * 1000;
+const MAX_SUBPROCESS_OUTPUT_BYTES = 64 * 1024;
+const SIGKILL_ESCALATION_MS = 3_000;
+
+async function readBoundedText(
+  stream: ReadableStream<Uint8Array> | null | undefined,
+  maxBytes = MAX_SUBPROCESS_OUTPUT_BYTES
+): Promise<string> {
+  if (!stream) return '';
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let collected = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (collected < maxBytes) {
+        const remaining = maxBytes - collected;
+        chunks.push(value.byteLength <= remaining ? value : value.subarray(0, remaining));
+        collected += Math.min(value.byteLength, remaining);
+      }
+    }
+  } catch {
+    // ignore stream read errors on abort/kill
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(collected);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(combined);
+}
+
+function terminateWithEscalation(proc: ReturnType<typeof Bun.spawn>): () => void {
+  let killTimer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    proc.kill();
+  } catch {
+    // ignore if already exited
+  }
+  killTimer = setTimeout(() => {
+    try {
+      proc.kill('SIGKILL');
+    } catch {
+      // ignore if already exited
+    }
+  }, SIGKILL_ESCALATION_MS);
+  killTimer.unref?.();
+  return () => {
+    if (killTimer !== null) {
+      clearTimeout(killTimer);
+      killTimer = null;
+    }
+  };
+}
 
 export async function runMutagenTag(
   payload: MutagenTagPayload | null,
@@ -348,7 +408,11 @@ export async function runMutagenTag(
     }
   };
 
-  const onAbort = () => killProc(false);
+  const abortEscalation: { clear: (() => void) | null } = { clear: null };
+  const onAbort = () => {
+    killProc(false);
+    abortEscalation.clear = terminateWithEscalation(proc);
+  };
   signal?.addEventListener('abort', onAbort, { once: true });
   if (signal?.aborted) onAbort();
 
@@ -428,11 +492,12 @@ export async function runMutagenTag(
   let exitCode: number;
   try {
     [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
+      readBoundedText(proc.stdout),
+      readBoundedText(proc.stderr),
       proc.exited,
     ]);
   } finally {
+    abortEscalation.clear?.();
     if (pollTimer !== null) clearInterval(pollTimer);
     signal?.removeEventListener('abort', onAbort);
   }
@@ -519,15 +584,19 @@ export async function remuxMp4Container(
     }
   );
 
+  const remuxEscalation: { clear: (() => void) | null } = { clear: null };
+  let timedOut = false;
   const onAbort = () => {
-    try {
-      proc.kill();
-    } catch {
-      // ignore if process already exited
-    }
+    remuxEscalation.clear = terminateWithEscalation(proc);
   };
   signal?.addEventListener('abort', onAbort, { once: true });
   if (signal?.aborted) onAbort();
+
+  const timeoutTimer = setTimeout(() => {
+    timedOut = true;
+    remuxEscalation.clear = terminateWithEscalation(proc);
+  }, DEFAULT_FFMPEG_EMBED_TIMEOUT_MS);
+  timeoutTimer.unref?.();
 
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   const totalBytes = options?.totalBytes ?? 0;
@@ -554,15 +623,20 @@ export async function remuxMp4Container(
   let exitCode: number;
   try {
     [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
+      readBoundedText(proc.stdout),
+      readBoundedText(proc.stderr),
       proc.exited,
     ]);
   } finally {
+    clearTimeout(timeoutTimer);
+    remuxEscalation.clear?.();
     if (pollTimer !== null) clearInterval(pollTimer);
     signal?.removeEventListener('abort', onAbort);
   }
 
+  if (timedOut) {
+    throw new Error('ffmpeg MP4 container remux timed out');
+  }
   if (signal?.aborted) {
     throw createAbortError('MP4 container remux cancelled');
   }
@@ -589,6 +663,7 @@ export class MetadataEmbedder {
   private readonly jobs = new Map<string, EmbedJobState>();
   private readonly activePromises = new Map<string, Promise<EmbedJobState>>();
   private readonly activeControllers = new Map<string, AbortController>();
+  private readonly embedLimiter = createConcurrencyLimiter(2);
 
   constructor(
     private readonly config: AppConfig,
@@ -724,23 +799,29 @@ export class MetadataEmbedder {
     }
     this.activeControllers.set(bookId, controller);
 
-    const promise = this.executeEmbed(
-      book,
-      bookTracks,
-      initialJob,
-      options.embedCover ?? true,
-      options.embedChapters ?? false,
-      controller.signal
-    ).finally(() => {
-      externalSignal?.removeEventListener('abort', onExternalAbort);
-      if (this.activeControllers.get(bookId) === controller) {
-        this.activeControllers.delete(bookId);
-      }
-      if (this.activePromises.get(bookId) === promise) {
-        this.activePromises.delete(bookId);
-      }
-      this.trimOldJobs();
-    });
+    const promise = this.embedLimiter
+      .run(
+        () =>
+          this.executeEmbed(
+            book,
+            bookTracks,
+            initialJob,
+            options.embedCover ?? true,
+            options.embedChapters ?? false,
+            controller.signal
+          ),
+        controller.signal
+      )
+      .finally(() => {
+        externalSignal?.removeEventListener('abort', onExternalAbort);
+        if (this.activeControllers.get(bookId) === controller) {
+          this.activeControllers.delete(bookId);
+        }
+        if (this.activePromises.get(bookId) === promise) {
+          this.activePromises.delete(bookId);
+        }
+        this.trimOldJobs();
+      });
 
     this.activePromises.set(bookId, promise);
     return { status: 'started', job: { ...initialJob } };
@@ -1045,17 +1126,25 @@ export class MetadataEmbedder {
                 chapterOutPath,
               ];
               const proc = Bun.spawn(ffmpegArgs, { stdout: 'ignore', stderr: 'pipe' });
+              const chapterEscalation: { clear: (() => void) | null } = { clear: null };
+              let chapterTimedOut = false;
               const onAbort = () => {
-                try {
-                  proc.kill();
-                } catch {
-                  // ignore
-                }
+                chapterEscalation.clear = terminateWithEscalation(proc);
               };
               signal.addEventListener('abort', onAbort, { once: true });
+              const chapterTimeout = setTimeout(() => {
+                chapterTimedOut = true;
+                chapterEscalation.clear = terminateWithEscalation(proc);
+              }, DEFAULT_FFMPEG_EMBED_TIMEOUT_MS);
+              chapterTimeout.unref?.();
               try {
-                const stderr = await new Response(proc.stderr).text();
-                const exitCode = await proc.exited;
+                const [stderr, exitCode] = await Promise.all([
+                  readBoundedText(proc.stderr),
+                  proc.exited,
+                ]);
+                if (chapterTimedOut) {
+                  throw new Error(`FFmpeg chapter embed timed out for ${track.filename}`);
+                }
                 if (signal.aborted) {
                   throw createAbortError('Chapter embed cancelled');
                 }
@@ -1065,6 +1154,8 @@ export class MetadataEmbedder {
                   );
                 }
               } finally {
+                clearTimeout(chapterTimeout);
+                chapterEscalation.clear?.();
                 signal.removeEventListener('abort', onAbort);
               }
               renameSync(chapterOutPath, localStagePath);

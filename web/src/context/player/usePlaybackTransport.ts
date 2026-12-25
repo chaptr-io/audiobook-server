@@ -378,6 +378,7 @@ export function usePlaybackTransport({
   const seek = useCallback(
     (seconds: number, options?: { skipHistory?: boolean }) => {
       resumeGenRef.current += 1;
+      resumeInFlightRef.current = false;
       if (!options?.skipHistory) {
         recordPositionHistoryRef.current('seek');
       }
@@ -452,6 +453,7 @@ export function usePlaybackTransport({
   const selectTrack = useCallback(
     async (trackIndex: number, startSec = 0, autoplay = true) => {
       resumeGenRef.current += 1;
+      resumeInFlightRef.current = false;
       flushPendingSeekSync();
       if (isStandbyBookRef.current && bookRef.current) {
         await activateStandbyBook(trackIndex, startSec, autoplay);

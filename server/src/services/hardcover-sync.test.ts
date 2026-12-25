@@ -803,4 +803,119 @@ describe('Wave 4 Hardcover sync service & route hardening', () => {
     expect(rereadRes.status).toBe('succeeded');
     expect(ops.map((o) => o.op)).toEqual(['updateUserBook', 'insertUserBookRead']);
   });
+
+  test('syncBookRatingToHardcover uses injected fetchFn, derives CURRENTLY_READING for unfinished books, and isHardcoverSyncUpToDate detects rating/review drift', async () => {
+    const { isHardcoverSyncUpToDate } = await import('./hardcover-sync');
+    ctx = createTestContext();
+    const { userId, bookId, headers } = await seedUserAndBook({
+      positionSec: 250,
+      isFinished: false,
+    });
+    const now = new Date().toISOString();
+
+    let capturedStatusId: number | undefined;
+    ctx.deps.fetchFn = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        query?: string;
+        variables?: Record<string, unknown>;
+      };
+      const q = body.query ?? '';
+      if (q.includes('HardcoverMe')) {
+        return Response.json({ data: { me: [{ id: 1, username: 'alice' }] } });
+      }
+      if (q.includes('GetUserBook')) {
+        return Response.json({ data: { me: [{ user_books: [] }] } });
+      }
+      if (q.includes('InsertUserBook')) {
+        const obj = body.variables?.object as { status_id?: number } | undefined;
+        capturedStatusId = obj?.status_id;
+        return Response.json({ data: { insert_user_book: { id: 555, error: null } } });
+      }
+      return Response.json({ errors: [{ message: `Unexpected query: ${q}` }] });
+    };
+
+    const settingsRes = await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        token: 'hc_tok_rating',
+        enabled: true,
+        autoSync: false,
+        syncReviews: true,
+      }),
+    });
+    expect(settingsRes.status).toBe(200);
+
+    ctx.deps.db
+      .insert(userHardcoverBooks)
+      .values({
+        id: 'hc-map-rating-1',
+        userId,
+        bookId,
+        hardcoverBookId: 303,
+        hardcoverEditionId: 404,
+        hardcoverUserBookId: null,
+        matchMethod: 'manual',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    await ctx.deps.hardcoverSync!.syncBookRatingToHardcover(userId, bookId, {
+      rating: 4.5,
+      review: 'Great narration!',
+    });
+
+    // Must NOT mark an in-progress book as READ (3); must use CURRENTLY_READING (2)
+    expect(capturedStatusId).toBe(2);
+
+    const updated = ctx.deps.db
+      .select()
+      .from(userHardcoverBooks)
+      .where(eq(userHardcoverBooks.id, 'hc-map-rating-1'))
+      .get();
+    expect(updated?.hardcoverUserBookId).toBe(555);
+    expect(updated?.lastSyncedRating).toBe(4.5);
+    expect(updated?.lastSyncedReview).toBe('Great narration!');
+
+    // isHardcoverSyncUpToDate must return false when rating or review drifted
+    expect(
+      isHardcoverSyncUpToDate(
+        {
+          lastSyncedAt: now,
+          lastError: null,
+          lastSyncedPositionSec: 1000,
+          lastSyncedFinished: true,
+          lastSyncedRating: 4.5,
+          lastSyncedReview: 'Old review',
+        },
+        {
+          overallPositionSec: 1000,
+          isFinished: true,
+          rating: 5,
+          review: 'Old review',
+          syncReviews: true,
+        }
+      )
+    ).toBe(false);
+    expect(
+      isHardcoverSyncUpToDate(
+        {
+          lastSyncedAt: now,
+          lastError: null,
+          lastSyncedPositionSec: 1000,
+          lastSyncedFinished: true,
+          lastSyncedRating: 4.5,
+          lastSyncedReview: 'Old review',
+        },
+        {
+          overallPositionSec: 1000,
+          isFinished: true,
+          rating: 4.5,
+          review: 'New review',
+          syncReviews: true,
+        }
+      )
+    ).toBe(false);
+  });
 });

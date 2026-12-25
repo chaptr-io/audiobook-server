@@ -955,7 +955,7 @@ export function BookMatchPanel({
                 onResultChange={(res) => setDetectedAudio(res ?? savedAudioResult)}
                 preserveEditionCredits={preserveAudioCredits}
                 onPreserveEditionCreditsChange={setPreserveAudioCredits}
-                onIdentify={() => api.identifyBookAudio(detail.id)}
+                onIdentify={(signal) => api.identifyBookAudio(detail.id, signal)}
                 onUseForSearch={(detected) => {
                   const nextTitle = detected.title
                     ? detected.dramatized && !/dramatized|graphic\s*audio/i.test(detected.title)

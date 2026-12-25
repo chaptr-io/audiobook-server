@@ -127,12 +127,16 @@ export const inboxApi = {
     payload: { trackRelativePaths: string[]; durationSec?: number | null },
     signal?: AbortSignal
   ) =>
-    apiRequest<AudioIdentifyResult>('/api/inbox/identify-audio', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal,
-    }),
+    apiRequest<AudioIdentifyResult>(
+      '/api/inbox/identify-audio',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal,
+      },
+      { timeoutMs: 120_000 }
+    ),
   uploadInboxFile: (
     file: File,
     relativePath: string,

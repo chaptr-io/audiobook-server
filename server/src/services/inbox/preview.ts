@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
-import { asc, inArray } from 'drizzle-orm';
+import { asc, inArray, isNull } from 'drizzle-orm';
 import { books, type LibraryFolder, libraries, libraryFolders, tracks } from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
 import {
@@ -191,6 +191,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       missingAt: books.missingAt,
     })
     .from(books)
+    .where(isNull(books.trashedAt))
     .all();
   const relMap: Map<string, BookRelationsDTO> =
     allDbBooks.length > 0

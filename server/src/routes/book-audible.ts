@@ -10,7 +10,11 @@ import {
   getBookHistoryEnabled,
   getGoogleBooksApiKey,
 } from '../lib/app-settings';
-import { AudioIdentifyError, identifyAudiobookFromAudio } from '../lib/audio-identify';
+import {
+  AudioIdentifyError,
+  identifyAudiobookFromAudio,
+  MAX_AUDIO_TRANSCRIPT_CHARS,
+} from '../lib/audio-identify';
 import {
   type AudibleBookMatch,
   type AudibleSearchAttemptInfo,
@@ -67,8 +71,13 @@ import {
 import { safeClientError } from '../lib/error-response';
 import { requireAdmin } from '../middleware/auth';
 import { recordBookDiff } from '../services/book-history';
+import { getNonPrimaryVersionIds } from '../services/book-versions';
 import { getUserHardcoverToken } from '../services/hardcover-sync';
-import { getBookRootDir } from '../services/libraries';
+import {
+  getBookRootDir,
+  loadLibraryFolderRootMap,
+  resolveTrackRootDirFromMap,
+} from '../services/libraries';
 import { evaluateBooksOrganizationStatus } from '../services/organizer';
 import {
   cleanupOrphanedEntities,
@@ -1801,18 +1810,27 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       return c.json({ error: 'Book not found' }, 404);
     }
 
-    const rootDir = getBookRootDir(deps.db, deps.config, book);
+    const folderRootMap = loadLibraryFolderRootMap(deps.db);
+    const bookFolderIdByBookId = new Map<string, string | null>([[book.id, book.folderId]]);
+    const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db);
     const bookTracks = deps.db
       .select()
       .from(tracks)
-      .where(eq(tracks.bookId, book.id))
-      .orderBy(asc(tracks.discNumber), asc(tracks.trackNumber), asc(tracks.relativePath))
-      .all();
+      .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+      .orderBy(asc(tracks.trackIndex), asc(tracks.discNumber), asc(tracks.trackNumber))
+      .all()
+      .filter((tr) => !tr.versionId || !nonPrimaryVersionIds.has(tr.versionId));
 
     const safePaths: string[] = [];
     for (const tr of bookTracks) {
-      const resolved = resolvePathInsideRoot(rootDir, tr.relativePath);
-      if (resolved && existsSync(resolved) && isRealPathInsideAnyRoot([rootDir], resolved)) {
+      const trackRoot = resolveTrackRootDirFromMap(
+        folderRootMap,
+        bookFolderIdByBookId,
+        deps.config,
+        tr
+      );
+      const resolved = resolvePathInsideRoot(trackRoot, tr.relativePath);
+      if (resolved && existsSync(resolved) && isRealPathInsideAnyRoot([trackRoot], resolved)) {
         safePaths.push(resolved);
       }
     }
@@ -1830,11 +1848,13 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         signal: c.req.raw.signal,
       });
       if (result.transcript.trim().length > 0) {
+        const nowIso = new Date().toISOString();
         deps.db
           .update(books)
           .set({
-            audioTranscript: result.transcript.trim(),
-            updatedAt: new Date().toISOString(),
+            audioTranscript: result.transcript.trim().slice(0, MAX_AUDIO_TRANSCRIPT_CHARS),
+            metadataUpdatedAt: nowIso,
+            updatedAt: nowIso,
           })
           .where(eq(books.id, book.id))
           .run();

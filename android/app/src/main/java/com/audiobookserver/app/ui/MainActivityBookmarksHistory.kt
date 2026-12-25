@@ -27,9 +27,15 @@ internal fun MainActivity.refreshNativeBookmarks(bookId: String) {
             }
         }
         if (!nativeChromeState.isOnline) return@launch
+        if (app.offlineSyncStore.getPendingBookmarkOps(bookId).isNotEmpty()) {
+            return@launch
+        }
         suspendRunCatching {
             app.apiClient.getBookmarks(bookId)
         }.onSuccess { updated ->
+            if (app.offlineSyncStore.getPendingBookmarkOps(bookId).isNotEmpty()) {
+                return@onSuccess
+            }
             app.downloadStore.updateLocalBookBookmarks(bookId, updated)
             withContext(Dispatchers.Main) {
                 if (nativeChromeState.activeBook?.id == bookId || playerSnapshot.bookId == bookId) {
@@ -105,7 +111,7 @@ internal fun MainActivity.createNativeBookmark(bookId: String, title: String?) {
     nativeChromeState.bookmarksError = null
     lifecycleScope.launch(Dispatchers.IO) {
         val onlineNow = hasActiveNetwork()
-        val apiResult = if (onlineNow) {
+        val createResult = if (onlineNow) {
             suspendRunCatching {
                 app.apiClient.createBookmark(
                     bookId = bookId,
@@ -114,13 +120,21 @@ internal fun MainActivity.createNativeBookmark(bookId: String, title: String?) {
                     title = title,
                     timeSec = overallTimeSec,
                 )
-                app.apiClient.getBookmarks(bookId)
             }
         } else {
             Result.failure(java.io.IOException("offline"))
         }
 
-        apiResult.onSuccess { updated ->
+        createResult.onSuccess { created ->
+            // Refresh from server best-effort; never queue a duplicate offline create if only the
+            // follow-up list fetch fails transiently.
+            val updated = suspendRunCatching { app.apiClient.getBookmarks(bookId) }.getOrNull()
+                ?: run {
+                    val baseList = app.downloadStore.getDownloadedBook(bookId)?.book?.bookmarks
+                        ?: currentBookmarksSnapshot
+                    (baseList.filterNot { it.id == created.id } + created)
+                        .sortedBy { it.timeSec.takeIf { t -> t > 0.0 } ?: it.positionSec }
+                }
             app.downloadStore.updateLocalBookBookmarks(bookId, updated)
             withContext(Dispatchers.Main) {
                 nativeChromeState.bookmarks = updated

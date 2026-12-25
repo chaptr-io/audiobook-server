@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { cleanup, fireEvent, render } from '@testing-library/react';
+import { useState } from 'react';
 import { InboxManualMatchModal } from '../src/components/inbox/InboxManualMatchModal';
-import type { AudibleBookMatch, InboxStagedItem } from '../src/types/api';
+import type { AudibleBookMatch, AudioIdentifyResult, InboxStagedItem } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 const STAGED_ITEM = {
@@ -154,8 +155,156 @@ describe('InboxManualMatchModal', () => {
     fireEvent.click(getByLabelText('View larger cover for Mistborn: The Final Empire'));
     expect(previewedCover?.src).toBe(CANDIDATE.coverUrl);
 
-    fireEvent.click(getByRole('button', { name: 'Apply' }));
+    // Clicking Select stages the match without auto-committing
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+    expect(applied).toBeNull();
+    expect(getByRole('button', { name: 'Selected' })).toBeTruthy();
+
+    // Clicking Save commits the selected match
+    fireEvent.click(getByRole('button', { name: 'Save' }));
     expect(applied?.asin).toBe('B002V0QCYU');
+  });
+
+  it('fills top metadata fields, scrolls to top on Select, and saves edited values on Save', () => {
+    let applied: AudibleBookMatch | null = null;
+    const scrollCalls: Array<ScrollToOptions | undefined> = [];
+
+    function Harness() {
+      const [title, setTitle] = useState('The Final Empire');
+      const [author, setAuthor] = useState('Brandon Sanderson');
+      const [narrator, setNarrator] = useState('');
+      const [asin, setAsin] = useState('');
+
+      return (
+        <InboxManualMatchModal
+          matchingItem={STAGED_ITEM}
+          matchProvider="auto"
+          matchQueryTitle={title}
+          matchQueryAuthor={author}
+          matchQueryNarrator={narrator}
+          matchQueryAsin={asin}
+          matchSearching={false}
+          matchSearchError={null}
+          matchResults={[CANDIDATE]}
+          onProviderChange={() => {}}
+          onTitleChange={setTitle}
+          onAuthorChange={setAuthor}
+          onNarratorChange={setNarrator}
+          onAsinChange={setAsin}
+          onSearch={() => {}}
+          onApplyMatch={(c) => {
+            applied = c;
+          }}
+          onClose={() => {}}
+        />
+      );
+    }
+
+    const { getByLabelText, getByRole, queryByRole } = render(<Harness />);
+
+    // No Save button until a match is selected
+    expect(queryByRole('button', { name: 'Save' })).toBeNull();
+
+    const scrollContainer = getByLabelText('Search title').closest('form')!.parentElement!;
+    scrollContainer.scrollTop = 320;
+    scrollContainer.scrollTo = ((arg?: ScrollToOptions | number) => {
+      if (typeof arg === 'object') {
+        scrollCalls.push(arg);
+        scrollContainer.scrollTop = arg.top ?? 0;
+      }
+    }) as typeof scrollContainer.scrollTo;
+
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+
+    // Does not auto-commit
+    expect(applied).toBeNull();
+    // Scrolls to top
+    expect(scrollCalls).toEqual([{ top: 0, behavior: 'smooth' }]);
+    expect(scrollContainer.scrollTop).toBe(0);
+    // Populates top metadata fields
+    expect((getByLabelText('Search title') as HTMLInputElement).value).toBe(
+      'Mistborn: The Final Empire'
+    );
+    expect((getByLabelText('Search author') as HTMLInputElement).value).toBe('Brandon Sanderson');
+    expect((getByLabelText('Search narrator') as HTMLInputElement).value).toBe('Michael Kramer');
+    expect((getByLabelText('Series') as HTMLInputElement).value).toBe('Mistborn');
+    expect((getByLabelText('Series number') as HTMLInputElement).value).toBe('1');
+    expect((getByLabelText('Search ASIN') as HTMLInputElement).value).toBe('B002V0QCYU');
+
+    // User reviews and tweaks fields before clicking Save
+    fireEvent.change(getByLabelText('Search title'), { target: { value: 'The Final Empire' } });
+    fireEvent.change(getByLabelText('Search narrator'), {
+      target: { value: 'Michael Kramer, Kate Reading' },
+    });
+    fireEvent.change(getByLabelText('Series'), { target: { value: 'Mistborn Era 1' } });
+    fireEvent.change(getByLabelText('Series number'), { target: { value: '01' } });
+
+    fireEvent.click(getByRole('button', { name: 'Save' }));
+
+    expect(applied).not.toBeNull();
+    expect(applied!.title).toBe('The Final Empire');
+    expect(applied!.authors).toEqual(['Brandon Sanderson']);
+    expect(applied!.narrators).toEqual(['Michael Kramer', 'Kate Reading']);
+    expect(applied!.seriesList).toEqual([{ name: 'Mistborn Era 1', sequence: '01' }]);
+    expect(applied!.asin).toBe('B002V0QCYU');
+    // Preserves rich candidate metadata
+    expect(applied!.coverUrl).toBe(CANDIDATE.coverUrl);
+    expect(applied!.publisher).toBe('Macmillan Audio');
+    expect(applied!.genres).toEqual(['Fantasy']);
+  });
+
+  it('stages Audio Transcript selection into the top fields and commits on Save', () => {
+    let appliedAudio: AudioIdentifyResult | null = null;
+    const itemWithTranscript = {
+      ...STAGED_ITEM,
+      audioTranscript:
+        'GraphicAudio presents The Hero of Ages, book three of the Mistborn Saga by Brandon Sanderson, narrated by Terence Aselford.',
+    } as InboxStagedItem;
+
+    function Harness() {
+      const [title, setTitle] = useState('The Hero of Ages');
+      const [author, setAuthor] = useState('Brandon Sanderson');
+      const [narrator, setNarrator] = useState('');
+      const [asin, setAsin] = useState('');
+
+      return (
+        <InboxManualMatchModal
+          matchingItem={itemWithTranscript}
+          matchProvider="auto"
+          matchQueryTitle={title}
+          matchQueryAuthor={author}
+          matchQueryNarrator={narrator}
+          matchQueryAsin={asin}
+          matchSearching={false}
+          matchSearchError={null}
+          matchResults={[]}
+          onProviderChange={() => {}}
+          onTitleChange={setTitle}
+          onAuthorChange={setAuthor}
+          onNarratorChange={setNarrator}
+          onAsinChange={setAsin}
+          onSearch={() => {}}
+          onApplyMatch={() => {}}
+          onApplyAudioCredits={(detected) => {
+            appliedAudio = detected;
+          }}
+          onClose={() => {}}
+        />
+      );
+    }
+
+    const { getByLabelText, getByRole } = render(<Harness />);
+
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+    expect(appliedAudio).toBeNull();
+
+    fireEvent.change(getByLabelText('Search title'), {
+      target: { value: 'The Hero of Ages (GraphicAudio)' },
+    });
+    fireEvent.click(getByRole('button', { name: 'Save' }));
+
+    expect(appliedAudio).not.toBeNull();
+    expect(appliedAudio!.title).toBe('The Hero of Ages (GraphicAudio)');
   });
 
   it('renders external provider links inside the source badge without duplicating provider names', () => {
@@ -247,5 +396,33 @@ describe('InboxManualMatchModal', () => {
     expect(scrollContainer?.className).toContain('overflow-y-auto');
     expect(scrollContainer?.contains(getByText('Identify from Audio'))).toBe(true);
     expect(scrollContainer?.contains(getByText('Mistborn: The Final Empire'))).toBe(true);
+  });
+
+  it('shows a search prompt instead of empty results before the user has searched', () => {
+    const { getByText, queryByText } = render(
+      <InboxManualMatchModal
+        matchingItem={STAGED_ITEM}
+        matchProvider="auto"
+        matchQueryTitle="The Final Empire"
+        matchQueryAuthor="Brandon Sanderson"
+        matchQueryAsin=""
+        matchSearching={false}
+        matchHasSearched={false}
+        matchSearchError={null}
+        matchResults={[]}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={() => {}}
+        onClose={() => {}}
+      />
+    );
+
+    expect(
+      getByText('Adjust the search fields above and click the search button to find matches.')
+    ).toBeTruthy();
+    expect(queryByText(/No .* matches found/i)).toBeNull();
   });
 });

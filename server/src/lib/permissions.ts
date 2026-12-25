@@ -1,4 +1,4 @@
-import { eq, inArray, type SQL } from 'drizzle-orm';
+import { eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import { books, type User, userLibraries } from '../db/schema';
 import type { AuthContext, EffectiveUserPermissions } from '../types';
@@ -147,16 +147,16 @@ export function buildAccessibleBooksConditions(
   auth: AuthContext,
   requestedLibraryId?: string
 ): { impossible: boolean; conditions: SQL[] } {
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [isNull(books.trashedAt)];
 
   if (auth.role !== 'admin' && auth.permissions.allowedLibraryIds !== null) {
     const allowed = auth.permissions.allowedLibraryIds;
     if (allowed.length === 0) {
-      return { impossible: true, conditions: [] };
+      return { impossible: true, conditions: [sql`1 = 0`] };
     }
     if (requestedLibraryId) {
       if (!allowed.includes(requestedLibraryId)) {
-        return { impossible: true, conditions: [] };
+        return { impossible: true, conditions: [sql`1 = 0`] };
       }
       conditions.push(eq(books.libraryId, requestedLibraryId));
     } else {

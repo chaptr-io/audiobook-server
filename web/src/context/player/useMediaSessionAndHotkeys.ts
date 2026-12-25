@@ -45,7 +45,31 @@ export function useMediaSessionAndHotkeys({
   const currentTrackTitle = currentTrack?.title ?? null;
 
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !bookId || !bookTitle) return;
+    if (!('mediaSession' in navigator)) return;
+    const clearMediaSession = () => {
+      navigator.mediaSession.metadata = null;
+      const actions: MediaSessionAction[] = [
+        'play',
+        'pause',
+        'seekbackward',
+        'seekforward',
+        'previoustrack',
+        'nexttrack',
+      ];
+      for (const action of actions) {
+        try {
+          navigator.mediaSession.setActionHandler(action, null);
+        } catch {
+          // Ignore unsupported MediaSession action on older browsers.
+        }
+      }
+    };
+
+    if (!bookId || !bookTitle) {
+      clearMediaSession();
+      return;
+    }
+
     navigator.mediaSession.metadata = new MediaMetadata({
       title: activeTimelineTitle ?? activeChapterTitle ?? currentTrackTitle ?? bookTitle,
       artist: bookAuthor ?? 'Unknown Author',
@@ -82,6 +106,10 @@ export function useMediaSessionAndHotkeys({
     navigator.mediaSession.setActionHandler('seekforward', () => skip(prefs.forwardSec));
     navigator.mediaSession.setActionHandler('previoustrack', () => skip(-prefs.rewindSec));
     navigator.mediaSession.setActionHandler('nexttrack', () => skip(prefs.forwardSec));
+
+    return () => {
+      clearMediaSession();
+    };
   }, [
     activeChapterTitle,
     activeTimelineTitle,

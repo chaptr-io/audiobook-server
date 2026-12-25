@@ -683,4 +683,87 @@ describe('Admin Backups & Restore API', () => {
     );
     expect(existsSync(partialPath)).toBe(false);
   });
+
+  test('restore with clearSessions=true preserves FK integrity on listening_sessions so subsequent migrations succeed', async () => {
+    const { listeningSessions, sessions } = await import('../src/db/schema');
+    const { createDatabase, runMigrations } = await import('../src/db');
+    const ctx = makeCtx();
+    const admin = await registerUser(ctx.app, 'fkadmin', 'StrongPass123!');
+    const sessionRow = ctx.deps.db.select().from(sessions).all()[0]!;
+    expect(sessionRow).toBeDefined();
+
+    const now = new Date().toISOString();
+    ctx.deps.db
+      .insert(listeningSessions)
+      .values({
+        id: crypto.randomUUID(),
+        userId: admin.body.user.id,
+        deviceSessionId: sessionRow.id,
+        bookTitle: 'FK Integrity Book',
+        startedAt: now,
+        endedAt: now,
+        timeListeningSec: 120,
+        startPositionSec: 0,
+        endPositionSec: 120,
+        playbackRate: 1,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const { backup } = await createBackup(ctx.deps, { trigger: 'manual', includeCovers: false });
+    const archivePath = join(ctx.config.backupsDir, backup.filename);
+
+    await stageRestoreFromArchive(ctx.deps, archivePath, {
+      clearSessions: true,
+      deferRestart: true,
+    });
+    expect(applyPendingRestoreIfPresent(ctx.config)).toBe(true);
+
+    const reopened = createDatabase(ctx.config.databasePath);
+    try {
+      const fkViolations = reopened.sqlite.query('PRAGMA foreign_key_check;').all();
+      expect(fkViolations).toHaveLength(0);
+      const ls = reopened.db.select().from(listeningSessions).all();
+      expect(ls).toHaveLength(1);
+      expect(ls[0]?.deviceSessionId).toBeNull();
+      expect(() => runMigrations(reopened.db)).not.toThrow();
+    } finally {
+      reopened.close();
+    }
+  });
+
+  test('validateBackupArchiveEntries rejects PAX uname spoofing of size and allowlisted paths', async () => {
+    const ctx = makeCtx();
+    const stageDir = join(ctx.config.backupsDir, '.pax-spoof');
+    mkdirSync(stageDir, { recursive: true });
+    writeFileSync(join(stageDir, 'audiobooks.sqlite'), Buffer.alloc(512, 0x11));
+    writeFileSync(join(stageDir, 'audiobooks.sqlite-wal'), Buffer.alloc(4096, 0x22));
+
+    const archivePath = join(ctx.config.backupsDir, 'pax-spoof.tar.gz');
+    const pyScript = [
+      'import sys, tarfile',
+      'archive, db_path, wal_path = sys.argv[1], sys.argv[2], sys.argv[3]',
+      'with tarfile.open(archive, "w:gz", format=tarfile.PAX_FORMAT) as tf:',
+      '    tf.add(db_path, arcname="audiobooks.sqlite")',
+      '    info = tf.gettarinfo(wal_path, arcname="audiobooks.sqlite-wal")',
+      '    info.uname = "a/b 0 2026-01-01 00:00 covers"',
+      '    info.gname = "g"',
+      '    with open(wal_path, "rb") as f:',
+      '        tf.addfile(info, f)',
+    ].join('\n');
+    const proc = Bun.spawn([
+      'python3',
+      '-c',
+      pyScript,
+      archivePath,
+      join(stageDir, 'audiobooks.sqlite'),
+      join(stageDir, 'audiobooks.sqlite-wal'),
+    ]);
+    expect(await proc.exited).toBe(0);
+
+    await expect(validateBackupArchiveEntries(archivePath)).rejects.toThrow(
+      /Unexpected file in backup archive/i
+    );
+  });
 });

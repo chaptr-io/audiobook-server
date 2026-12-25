@@ -402,9 +402,12 @@ export async function runScanSingleLibrary(
 
     const discoveredPathSet = new Set(allAudioFiles.map((f) => pathKey(f.folderId, f.relPath)));
 
-    // Candidate pool for moved/renamed track recovery: existing tracks NOT present at their old path
+    // Candidate pool for moved/renamed track recovery: existing primary tracks NOT present at their old path.
+    // Never include alternate or recycled version tracks (they live in .versions/ or .recycle-bin/).
+    const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db);
     const unmatchedByFingerprint = new Map<string, Track[]>();
     for (const t of existingTracks) {
+      if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
       if (!discoveredPathSet.has(pathKey(t.folderId, t.relativePath))) {
         const list = unmatchedByFingerprint.get(t.fingerprint) ?? [];
         list.push(t);
@@ -1806,7 +1809,6 @@ export async function runScanSingleLibrary(
 
     // 3. Soft-delete tracks & books that were not seen on disk
     // Never mark alternate or recycled version tracks as missing (they live in .versions/ or .recycle-bin/)
-    const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db);
     let booksMissing = 0;
     const markedMissingBooks: Book[] = [];
     const isUnderSkippedInaccessibleDir = (folderId: string | null, relPath: string): boolean => {

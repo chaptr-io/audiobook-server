@@ -92,7 +92,8 @@ class BookDownloadManager(
         )
         emitSnapshot()
 
-        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+        lateinit var job: Job
+        job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 if (!forceRedownload && downloadStore.isBookDownloaded(bookId)) {
                     activeStates.remove(bookId)
@@ -104,8 +105,9 @@ class BookDownloadManager(
                     runDownload(bookId, forceRedownload)
                 }
             } finally {
-                activeJobs.remove(bookId)
-                activeForceRedownload.remove(bookId)
+                if (activeJobs.remove(bookId, job)) {
+                    activeForceRedownload.remove(bookId)
+                }
                 if (activeJobs.isEmpty()) {
                     DownloadForegroundService.stop(context)
                 }
@@ -150,13 +152,18 @@ class BookDownloadManager(
         retryableFailedBooks.remove(bookId)
         timeoutStoppedBooks.remove(bookId)
         activeForceRedownload.remove(bookId)
-        activeJobs.remove(bookId)?.cancel()
+        val cancelledJob = activeJobs.remove(bookId)
+        cancelledJob?.cancel()
         activeStates.remove(bookId)
         if (activeJobs.isEmpty()) {
             DownloadForegroundService.stop(context)
         }
         emitSnapshot()
         scope.launch {
+            cancelledJob?.join()
+            if (activeJobs.containsKey(bookId)) {
+                return@launch
+            }
             if (downloadStore.getDownloadedBook(bookId) != null) {
                 downloadStore.cleanupStagedUpdateFiles(bookId)
             } else {

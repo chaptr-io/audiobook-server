@@ -29,6 +29,8 @@ export interface AudioTranscriptMatchCardProps {
   tags?: string[];
   description?: string | null;
   applying?: boolean;
+  actionLabel?: string;
+  selected?: boolean;
   onApply: () => void | Promise<void>;
   onPreviewCover?: (cover: { src: string; title: string; subtitle?: string | null }) => void;
 }
@@ -45,6 +47,8 @@ export function AudioTranscriptMatchCard({
   tags = [],
   description,
   applying = false,
+  actionLabel = 'Apply',
+  selected = false,
   onApply,
   onPreviewCover,
 }: AudioTranscriptMatchCardProps) {
@@ -66,7 +70,11 @@ export function AudioTranscriptMatchCard({
   return (
     <div
       data-testid="audio-transcript-match-card"
-      className="flex items-start gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.04] p-3"
+      className={`flex items-start gap-3 rounded-xl border p-3 ${
+        selected
+          ? 'border-emerald-400/70 bg-emerald-500/[0.09] ring-1 ring-emerald-400/30'
+          : 'border-emerald-500/35 bg-emerald-500/[0.04]'
+      }`}
     >
       <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
         {effectiveCoverUrl ? (
@@ -122,10 +130,14 @@ export function AudioTranscriptMatchCard({
             type="button"
             disabled={applying}
             onClick={() => void onApply()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-stone-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition disabled:opacity-50 ${
+              selected
+                ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/50 hover:bg-emerald-500/30'
+                : 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
+            }`}
           >
             {applying && <Loader2 className="h-3 w-3 animate-spin" />}
-            Apply
+            {actionLabel}
           </button>
         </div>
 

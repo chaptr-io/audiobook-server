@@ -1,7 +1,7 @@
 import { AlertCircle, Download, Globe, History, RefreshCw, Search, Smartphone } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { PageHeader } from '../components/layout/PageHeader';
+import { PageHeader } from '../components/ui/PageHeader';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { PaginationBar } from '../components/ui/PaginationBar';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
@@ -421,11 +421,23 @@ export function ChangelogPage({
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader
-        title="Changelog"
-        subtitle="Release history for the Web and Android apps."
-        icon={<History className="h-5 w-5" />}
-        bordered
-        actions={
+        sticky={false}
+        left={
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-400">
+              <History className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-xl font-bold tracking-tight text-stone-100 sm:text-2xl">
+                Changelog
+              </h1>
+              <p className="mt-0.5 text-xs text-stone-400 sm:text-sm">
+                Release history for the Web and Android apps.
+              </p>
+            </div>
+          </div>
+        }
+        controls={
           activeTab === 'web' ? (
             <div className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200">
               <Globe className="h-3.5 w-3.5 text-amber-400" />
@@ -440,6 +452,7 @@ export function ChangelogPage({
             )
           )
         }
+        className="border-b border-stone-800/80 pb-5"
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">

@@ -414,6 +414,13 @@ export function startBackupRestoreJob(
         'recycle_delete',
         'prune_missing',
       ],
-    }
+    },
+    options.deleteArchiveOnFinish
+      ? {
+          onCancelQueued: () => {
+            rmSync(archivePath, { force: true });
+          },
+        }
+      : undefined
   );
 }

@@ -209,6 +209,26 @@ export async function probeMp3InProcess(
       typeof meta.format.bitrate === 'number' && Number.isFinite(meta.format.bitrate)
         ? Math.round(meta.format.bitrate)
         : null;
+    const channels =
+      typeof meta.format.numberOfChannels === 'number' &&
+      Number.isFinite(meta.format.numberOfChannels) &&
+      meta.format.numberOfChannels > 0
+        ? Math.round(meta.format.numberOfChannels)
+        : null;
+    const channelLayout =
+      channels === 1
+        ? 'mono'
+        : channels === 2
+          ? 'stereo'
+          : channels !== null
+            ? `${channels} channels`
+            : null;
+    const sampleRate =
+      typeof meta.format.sampleRate === 'number' &&
+      Number.isFinite(meta.format.sampleRate) &&
+      meta.format.sampleRate > 0
+        ? Math.round(meta.format.sampleRate)
+        : null;
 
     return {
       durationSec,
@@ -218,6 +238,9 @@ export async function probeMp3InProcess(
           ? 'mp3'
           : (meta.format.codec?.toLowerCase() ?? 'mp3'),
       bitrate,
+      channels,
+      channelLayout,
+      sampleRate,
       ...parsedMeta,
       hasEmbeddedCover,
       hasAudioStream: true,

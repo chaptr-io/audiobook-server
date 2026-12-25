@@ -3,6 +3,7 @@ import {
   appSettings,
   archivedBookBookmarks,
   archivedBookProgress,
+  archivedUserBookRatings,
   authors,
   books,
   bookVersions,
@@ -16,6 +17,7 @@ import {
   userHardcoverSettings,
 } from '../db/schema';
 import type { AppDependencies } from '../types';
+import { queryInChunks } from '../lib/sql-chunks';
 import { loadBookRelationsMap } from './relations';
 import {
   inspectLocalAuthorImage,
@@ -147,6 +149,12 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
       .where(eq(archivedBookBookmarks.userId, userId))
       .orderBy(asc(archivedBookBookmarks.archivedAt))
       .all();
+    const ratingRows = deps.db
+      .select()
+      .from(archivedUserBookRatings)
+      .where(eq(archivedUserBookRatings.userId, userId))
+      .orderBy(asc(archivedUserBookRatings.archivedAt))
+      .all();
 
     exported.archivedUserData = {
       progress: progRows.map((r) => ({
@@ -190,7 +198,19 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         updatedAt: r.updatedAt,
         archivedAt: r.archivedAt,
       })),
-      userRatings: [],
+      userRatings: ratingRows.map((r) => ({
+        asin: r.asin ?? null,
+        isbn: r.isbn ?? null,
+        normalizedTitle: r.normalizedTitle,
+        normalizedAuthor: r.normalizedAuthor ?? null,
+        relativePath: r.relativePath,
+        durationSec: r.durationSec,
+        rating: r.rating ?? null,
+        review: r.review ?? null,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        archivedAt: r.archivedAt,
+      })),
     };
   }
 
@@ -199,6 +219,7 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
     const hcSettings = deps.db
       .select({
         autoSync: userHardcoverSettings.autoSync,
+        syncReviews: userHardcoverSettings.syncReviews,
         minProgressPercent: userHardcoverSettings.minProgressPercent,
         minMatchConfidence: userHardcoverSettings.minMatchConfidence,
         updatedAt: userHardcoverSettings.updatedAt,
@@ -218,6 +239,7 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
       prefs: hcSettings
         ? {
             autoSync: Boolean(hcSettings.autoSync),
+            syncReviews: Boolean(hcSettings.syncReviews),
             minProgressPercent: hcSettings.minProgressPercent,
             minMatchConfidence: hcSettings.minMatchConfidence,
             updatedAt: hcSettings.updatedAt,
@@ -238,6 +260,8 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
           editionPages: r.editionPages ?? null,
           lastSyncedPositionSec: r.lastSyncedPositionSec ?? null,
           lastSyncedFinished: Boolean(r.lastSyncedFinished),
+          lastSyncedRating: r.lastSyncedRating ?? null,
+          lastSyncedReview: r.lastSyncedReview ?? null,
           lastSyncedAt: r.lastSyncedAt ?? null,
           createdAt: r.createdAt,
           updatedAt: r.updatedAt,
@@ -446,18 +470,20 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
     const activeBookIds = activeBooks.map((b) => b.id);
     const out: PortableBookChapters[] = [];
     if (activeBookIds.length > 0) {
-      const allChapters = deps.db
-        .select({
-          bookId: chapters.bookId,
-          trackId: chapters.trackId,
-          chapterIndex: chapters.chapterIndex,
-          title: chapters.title,
-          startSec: chapters.startSec,
-          endSec: chapters.endSec,
-        })
-        .from(chapters)
-        .where(inArray(chapters.bookId, activeBookIds))
-        .all();
+      const allChapters = queryInChunks(activeBookIds, (chunk) =>
+        deps.db
+          .select({
+            bookId: chapters.bookId,
+            trackId: chapters.trackId,
+            chapterIndex: chapters.chapterIndex,
+            title: chapters.title,
+            startSec: chapters.startSec,
+            endSec: chapters.endSec,
+          })
+          .from(chapters)
+          .where(inArray(chapters.bookId, chunk))
+          .all()
+      );
 
       const chaptersByBook = new Map<string, typeof allChapters>();
       for (const ch of allChapters) {
@@ -471,30 +497,34 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
       );
       if (booksWithChapters.length > 0) {
         const bwIds = booksWithChapters.map((b) => b.id);
-        const trackRows = deps.db
-          .select({
-            id: tracks.id,
-            bookId: tracks.bookId,
-            versionId: tracks.versionId,
-            trackIndex: tracks.trackIndex,
-            durationSec: tracks.durationSec,
-            missingAt: tracks.missingAt,
-          })
-          .from(tracks)
-          .where(inArray(tracks.bookId, bwIds))
-          .all();
+        const trackRows = queryInChunks(bwIds, (chunk) =>
+          deps.db
+            .select({
+              id: tracks.id,
+              bookId: tracks.bookId,
+              versionId: tracks.versionId,
+              trackIndex: tracks.trackIndex,
+              durationSec: tracks.durationSec,
+              missingAt: tracks.missingAt,
+            })
+            .from(tracks)
+            .where(inArray(tracks.bookId, chunk))
+            .all()
+        );
 
-        const primaryVersionRows = deps.db
-          .select({ id: bookVersions.id, bookId: bookVersions.bookId })
-          .from(bookVersions)
-          .where(
-            and(
-              inArray(bookVersions.bookId, bwIds),
-              eq(bookVersions.isPrimary, true),
-              isNull(bookVersions.trashedAt)
+        const primaryVersionRows = queryInChunks(bwIds, (chunk) =>
+          deps.db
+            .select({ id: bookVersions.id, bookId: bookVersions.bookId })
+            .from(bookVersions)
+            .where(
+              and(
+                inArray(bookVersions.bookId, chunk),
+                eq(bookVersions.isPrimary, true),
+                isNull(bookVersions.trashedAt)
+              )
             )
-          )
-          .all();
+            .all()
+        );
         const primaryVersionByBook = new Map(primaryVersionRows.map((v) => [v.bookId, v.id]));
 
         const tracksByBook = new Map<string, typeof trackRows>();

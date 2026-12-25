@@ -113,3 +113,26 @@ export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
     },
   };
 }
+
+/**
+ * Runs an async worker over `items` with bounded concurrency.
+ */
+export async function runWithConcurrency<T>(
+  items: ReadonlyArray<T>,
+  limit: number,
+  worker: (item: T) => Promise<void>,
+  signal?: AbortSignal
+): Promise<void> {
+  if (items.length === 0) return;
+  let nextIdx = 0;
+  const runners = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (!signal?.aborted && nextIdx < items.length) {
+      const idx = nextIdx++;
+      const item = items[idx];
+      if (item !== undefined) {
+        await worker(item);
+      }
+    }
+  });
+  await Promise.all(runners);
+}

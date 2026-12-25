@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { InboxFolderGroup } from '../src/components/inbox/InboxFolderGroup';
 import { InboxNarratorGroup } from '../src/components/inbox/InboxNarratorGroup';
 import { InboxSeriesGroup } from '../src/components/inbox/InboxSeriesGroup';
 import type { InboxStagedItem, LibrarySummary } from '../src/types/api';
@@ -412,6 +413,137 @@ describe('InboxNarratorGroup', () => {
     expect(allItems.map((it) => [it.id, it.narrators])).toEqual([
       ['n1', ['Raymond Porter', 'Guest Reader']],
       ['n2', ['Raymond Porter']],
+    ]);
+  });
+});
+
+describe('InboxFolderGroup', () => {
+  it('applies folder-level library changes across all pages and toggles selection via header', () => {
+    const pageBook = makeItem({
+      id: 'f1',
+      sourceRelativePath: 'Sci-Fi/Expanse/01 - Leviathan Wakes',
+      sourceKind: 'folder',
+      targetLibraryId: 'lib-fantasy',
+      targetFolderId: 'folder-1',
+      selected: true,
+    });
+    const otherPageBook = makeItem({
+      id: 'f2',
+      sourceRelativePath: 'Sci-Fi/Expanse/02 - Caliban War',
+      sourceKind: 'folder',
+      targetLibraryId: 'lib-scifi',
+      targetFolderId: 'folder-2',
+      selected: true,
+    });
+    const otherFolderBook = makeItem({
+      id: 'other',
+      sourceRelativePath: 'Fantasy/Mistborn/01.m4b',
+      targetLibraryId: 'lib-fantasy',
+      targetFolderId: 'folder-1',
+      selected: true,
+    });
+    let allItems = [pageBook, otherPageBook, otherFolderBook];
+
+    const { getByLabelText, getByRole, getByText } = render(
+      <MemoryRouter>
+        <InboxFolderGroup
+          folderPath="Sci-Fi/Expanse"
+          items={[pageBook]}
+          allItems={allItems}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          onUpdateItemsAndPreview={(updater) => {
+            allItems = updater(allItems);
+          }}
+        >
+          <div>Child card</div>
+        </InboxFolderGroup>
+      </MemoryRouter>
+    );
+
+    expect(getByText('1 of 2 books')).toBeTruthy();
+    expect(getByText('Mixed libraries')).toBeTruthy();
+
+    // Selecting Sci-Fi updates both books in the folder across pages, leaving other folder alone
+    fireEvent.click(getByLabelText('Target library for folder Sci-Fi/Expanse'));
+    fireEvent.click(getByRole('option', { name: 'Sci-Fi' }));
+
+    expect(allItems.map((it) => [it.id, it.targetLibraryId, it.targetFolderId])).toEqual([
+      ['f1', 'lib-scifi', 'folder-2'],
+      ['f2', 'lib-scifi', 'folder-2'],
+      ['other', 'lib-fantasy', 'folder-1'],
+    ]);
+
+    // Clicking folder title toggles selection for visible folder items
+    fireEvent.click(getByText('Sci-Fi/Expanse'));
+    expect(allItems.map((it) => [it.id, it.selected])).toEqual([
+      ['f1', false],
+      ['f2', true],
+      ['other', true],
+    ]);
+  });
+
+  it('bulk edits Author, Series, and Narrator while preserving untouched mixed fields', () => {
+    let allItems = [
+      makeItem({
+        id: 'f1',
+        sourceRelativePath: 'Imports/Dresden/01.m4b',
+        authors: ['Jim Butcher'],
+        series: null,
+        narrators: ['James Marsters'],
+      }),
+      makeItem({
+        id: 'f2',
+        sourceRelativePath: 'Imports/Dresden/02.m4b',
+        authors: ['Unknown'],
+        series: null,
+        narrators: ['James Marsters'],
+      }),
+      makeItem({
+        id: 'outside',
+        sourceRelativePath: 'Imports/Other/01.m4b',
+        authors: ['Other Author'],
+        series: 'Other Series',
+        narrators: ['Other Narrator'],
+      }),
+    ];
+
+    const { getByLabelText, getByRole } = render(
+      <MemoryRouter>
+        <InboxFolderGroup
+          folderPath="Imports/Dresden"
+          items={[allItems[0]!, allItems[1]!]}
+          allItems={allItems}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          onUpdateItemsAndPreview={(updater) => {
+            allItems = updater(allItems);
+          }}
+        >
+          <div>Child cards</div>
+        </InboxFolderGroup>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(getByLabelText('Bulk edit folder metadata'));
+
+    const authorsInput = getByLabelText('Author(s)') as HTMLInputElement;
+    const seriesInput = getByLabelText('Series') as HTMLInputElement;
+    const narratorsInput = getByLabelText('Narrator(s)') as HTMLInputElement;
+
+    // Mixed authors starts empty with mixed placeholder; shared narrator is pre-filled
+    expect(authorsInput.value).toBe('');
+    expect(authorsInput.placeholder).toContain('Mixed');
+    expect(narratorsInput.value).toBe('James Marsters');
+
+    // Only edit Series — mixed Authors and shared Narrators should remain untouched
+    fireEvent.change(seriesInput, { target: { value: 'The Dresden Files' } });
+    fireEvent.click(getByRole('button', { name: 'Apply' }));
+
+    expect(allItems.map((it) => [it.id, it.authors, it.series, it.narrators])).toEqual([
+      ['f1', ['Jim Butcher'], 'The Dresden Files', ['James Marsters']],
+      ['f2', ['Unknown'], 'The Dresden Files', ['James Marsters']],
+      ['outside', ['Other Author'], 'Other Series', ['Other Narrator']],
     ]);
   });
 });

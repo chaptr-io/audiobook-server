@@ -593,4 +593,44 @@ describe('Server-Sent Events (GET /api/events)', () => {
       await reader.cancel();
     }
   });
+
+  it('closes active SSE streams immediately when the session is logged out or revoked', async () => {
+    ctx = createTestContext();
+    const user = await registerUser(ctx.app, 'sseuser', 'StrongPass123!');
+    const abortCtrl = new AbortController();
+
+    const res = await ctx.app.request('/api/events', {
+      headers: { Authorization: `Bearer ${user.body.accessToken}` },
+      signal: abortCtrl.signal,
+    });
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+
+    try {
+      const firstChunk = await readSseChunk(reader);
+      expect(firstChunk).toContain('event: connected');
+
+      // Logout revokes the session and emits session_revoked -> stream must close
+      const logoutRes = await ctx.app.request('/api/auth/logout', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${user.body.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refreshToken: user.body.refreshToken }),
+      });
+      expect(logoutRes.status).toBe(200);
+
+      const nextRead = await Promise.race([
+        reader.read(),
+        new Promise<{ done: boolean; value: undefined }>((resolve) =>
+          setTimeout(() => resolve({ done: false, value: undefined }), 1500)
+        ),
+      ]);
+      expect(nextRead.done).toBe(true);
+    } finally {
+      abortCtrl.abort();
+      await reader.cancel().catch(() => {});
+    }
+  });
 });

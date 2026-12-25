@@ -8,6 +8,7 @@ import { formatVolumeBoostLabel, VOLUME_BOOST_PRESETS } from '../../lib/volume-b
 import type { BatchJob } from '../../types/api';
 import { AudioEqControl } from '../player/AudioEqControl';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { SettingSwitch } from '../ui/SettingSwitch';
 
 export interface AudioSettingsSectionProps {
   defaultVolumeBoostDb: number;
@@ -23,33 +24,6 @@ export interface AudioSettingsSectionProps {
   onChangeDefaultEqBand: (index: number, db: number) => void;
   onBatchJobStarted?: (job: BatchJob) => void;
   compact?: boolean;
-}
-
-interface SwitchButtonProps {
-  checked: boolean;
-  label: string;
-  onToggle: () => void;
-}
-
-function SettingSwitch({ checked, label, onToggle }: SwitchButtonProps) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={onToggle}
-      className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-        checked ? 'border-amber-400/60 bg-amber-500' : 'border-stone-700 bg-stone-800'
-      }`}
-    >
-      <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition-transform ${
-          checked ? 'translate-x-5.5' : 'translate-x-1'
-        }`}
-      />
-    </button>
-  );
 }
 
 export function AudioSettingsSection({

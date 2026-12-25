@@ -270,9 +270,6 @@ class ServerConfigStore(context: Context) {
     var defaultEqBandsJson: String by playerPrefs::defaultEqBandsJson
 
     // Delegated per-book audio overrides
-    fun getBookAudioOverride(bookId: String): BookAudioOverride =
-        bookAudioOverrides.get(bookId)
-
     fun updateBookAudioOverride(
         bookId: String,
         transform: (BookAudioOverride) -> BookAudioOverride,

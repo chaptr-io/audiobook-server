@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { streamSSE } from 'hono/streaming';
-import { users } from '../db/schema';
+import { sessions, users } from '../db/schema';
 import {
   canAccessLibrary,
   loadUserAllowedLibraryIds,
@@ -13,6 +13,7 @@ import type { AppDependencies, AuthContext, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
 
 const HEARTBEAT_MS = 15_000;
+const MAX_SSE_CONNECTIONS_PER_USER = 20;
 
 const eventsRoute = createRoute({
   method: 'get',
@@ -62,6 +63,7 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
   const heartbeatMs = Math.max(10, options?.heartbeatMs ?? HEARTBEAT_MS);
   const router = new OpenAPIHono<HonoEnv>();
   const requireAuth = createAuthMiddleware(deps);
+  const activeConnectionsByUser = new Map<string, number>();
 
   router.use('/events', requireAuth);
   router.use('/events', async (c, next) => {
@@ -74,6 +76,11 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
 
   router.openapi(eventsRoute, (c) => {
     const initialAuth = c.get('auth');
+    const currentCount = activeConnectionsByUser.get(initialAuth.userId) ?? 0;
+    if (currentCount >= MAX_SSE_CONNECTIONS_PER_USER) {
+      return c.json({ error: 'Too many concurrent event streams' }, 429 as never);
+    }
+    activeConnectionsByUser.set(initialAuth.userId, currentCount + 1);
     let currentAuth: AuthContext = {
       ...initialAuth,
       permissions: {
@@ -97,6 +104,12 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
       const closeStream = () => {
         if (closed) return;
         closed = true;
+        const remaining = (activeConnectionsByUser.get(initialAuth.userId) ?? 1) - 1;
+        if (remaining <= 0) {
+          activeConnectionsByUser.delete(initialAuth.userId);
+        } else {
+          activeConnectionsByUser.set(initialAuth.userId, remaining);
+        }
         if (heartbeat !== null) {
           clearInterval(heartbeat);
           heartbeat = null;
@@ -391,6 +404,12 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
             .catch(() => {
               closeStream();
             });
+        } else if (event.type === 'session_revoked') {
+          if (event.userId !== currentAuth.userId) return;
+          if (event.exceptSessionId && event.exceptSessionId === currentAuth.sessionId) return;
+          if (!event.sessionId || event.sessionId === currentAuth.sessionId) {
+            closeStream();
+          }
         } else if (event.type === 'android_apk_updated') {
           void stream
             .writeSSE({
@@ -418,6 +437,21 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
         }
         heartbeat = setInterval(() => {
           if (closed) return;
+          try {
+            const nowIso = new Date().toISOString();
+            const activeSession = deps.db
+              .select({ id: sessions.id, expiresAt: sessions.expiresAt })
+              .from(sessions)
+              .where(and(eq(sessions.id, currentAuth.sessionId), isNull(sessions.revokedAt)))
+              .get();
+            if (!activeSession || activeSession.expiresAt <= nowIso) {
+              closeStream();
+              return;
+            }
+          } catch {
+            closeStream();
+            return;
+          }
           void stream
             .writeSSE({
               event: 'ping',

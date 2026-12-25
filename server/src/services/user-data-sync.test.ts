@@ -1352,4 +1352,132 @@ describe('user-data-sync service & routes', () => {
       dstCtx.cleanup();
     }
   });
+
+  it('generates fresh UUIDs on cross-user primary-key collision instead of dropping listeningSessions, bookmarks, and playbackHistory', async () => {
+    const srcCtx = makeCtx();
+    const dstCtx = makeCtx();
+    try {
+      const srcUser = await registerUser(srcCtx.app, 'srcu', 'Password123!');
+      const dstUserA = await registerUser(dstCtx.app, 'usera', 'Password123!');
+      const dstUserB = await registerUser(dstCtx.app, 'userb', 'Password123!');
+      const { users } = await import('../db/schema');
+      dstCtx.deps.db
+        .update(users)
+        .set({ role: 'admin', canAccessAllLibraries: true })
+        .where(eq(users.id, dstUserB.body.user.id))
+        .run();
+      const now = new Date().toISOString();
+
+      seedBook(srcCtx, {
+        id: 'src-b1',
+        trackId: 'src-t1',
+        title: 'Shared Book',
+        author: 'Author',
+        relativePath: 'Author/Shared Book',
+        fingerprint: 'fp-shared-b1',
+        filename: '01.mp3',
+        durationSec: 600,
+      });
+      seedBook(dstCtx, {
+        id: 'dst-b1',
+        trackId: 'dst-t1',
+        title: 'Shared Book',
+        author: 'Author',
+        relativePath: 'Author/Shared Book',
+        fingerprint: 'fp-shared-b1',
+        filename: '01.mp3',
+        durationSec: 600,
+      });
+
+      const sharedSessionId = crypto.randomUUID();
+      const sharedBookmarkId = crypto.randomUUID();
+      const sharedHistoryId = crypto.randomUUID();
+      srcCtx.deps.db
+        .insert(listeningSessions)
+        .values({
+          id: sharedSessionId,
+          userId: srcUser.body.user.id,
+          bookId: 'src-b1',
+          bookTitle: 'Shared Book',
+          startedAt: now,
+          endedAt: now,
+          timeListeningSec: 120,
+          startPositionSec: 0,
+          endPositionSec: 120,
+          playbackRate: 1,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      srcCtx.deps.db
+        .insert(bookmarks)
+        .values({
+          id: sharedBookmarkId,
+          userId: srcUser.body.user.id,
+          bookId: 'src-b1',
+          trackId: 'src-t1',
+          positionSec: 60,
+          timeSec: 60,
+          title: 'Key moment',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      srcCtx.deps.db
+        .insert(playbackPositionHistory)
+        .values({
+          id: sharedHistoryId,
+          userId: srcUser.body.user.id,
+          bookId: 'src-b1',
+          trackId: 'src-t1',
+          positionSec: 90,
+          reason: 'pause',
+          createdAt: now,
+        })
+        .run();
+
+      const snapshot = await exportUserData(srcCtx.deps, srcUser.body.user.id, {
+        categories: ['listeningSessions', 'bookmarks', 'playbackHistory'],
+      });
+
+      await importUserData(dstCtx.deps, dstUserA.body.user.id, snapshot, {
+        mode: 'merge',
+        categories: ['listeningSessions', 'bookmarks', 'playbackHistory'],
+      });
+      const resB = await importUserData(dstCtx.deps, dstUserB.body.user.id, snapshot, {
+        mode: 'merge',
+        categories: ['listeningSessions', 'bookmarks', 'playbackHistory'],
+      });
+
+      expect(resB.stats.listeningSessions.created).toBe(1);
+      expect(resB.stats.bookmarks.created).toBe(1);
+      expect(resB.stats.playbackHistory.created).toBe(1);
+
+      // User B must actually have persisted rows in SQLite (not silently dropped by PK collision)
+      const sessionsB = dstCtx.deps.db
+        .select()
+        .from(listeningSessions)
+        .where(eq(listeningSessions.userId, dstUserB.body.user.id))
+        .all();
+      const bookmarksB = dstCtx.deps.db
+        .select()
+        .from(bookmarks)
+        .where(eq(bookmarks.userId, dstUserB.body.user.id))
+        .all();
+      const historyB = dstCtx.deps.db
+        .select()
+        .from(playbackPositionHistory)
+        .where(eq(playbackPositionHistory.userId, dstUserB.body.user.id))
+        .all();
+      expect(sessionsB).toHaveLength(1);
+      expect(bookmarksB).toHaveLength(1);
+      expect(historyB).toHaveLength(1);
+      expect(sessionsB[0]?.id).not.toBe(sharedSessionId);
+      expect(bookmarksB[0]?.id).not.toBe(sharedBookmarkId);
+      expect(historyB[0]?.id).not.toBe(sharedHistoryId);
+    } finally {
+      srcCtx.cleanup();
+      dstCtx.cleanup();
+    }
+  });
 });

@@ -65,10 +65,13 @@ describe('parseAudiobookCreditsTranscript', () => {
 });
 
 describe('identifyWithGemini & identifyWithOpenAICompatible', () => {
-  it('sends inline audio to Gemini and parses structured JSON response', async () => {
+  it('sends inline audio to Gemini via x-goog-api-key header and parses structured JSON response', async () => {
     let seenUrl = '';
-    const fetchFn: FetchLike = async (url) => {
+    let seenApiKeyHeader = '';
+    const fetchFn: FetchLike = async (url, init) => {
       seenUrl = String(url);
+      const headers = init?.headers as Record<string, string> | undefined;
+      seenApiKeyHeader = headers?.['x-goog-api-key'] ?? '';
       return jsonResponse({
         candidates: [
           {
@@ -105,6 +108,8 @@ describe('identifyWithGemini & identifyWithOpenAICompatible', () => {
     });
 
     expect(seenUrl).toContain('generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash');
+    expect(seenUrl).not.toContain('test-gemini-key');
+    expect(seenApiKeyHeader).toBe('test-gemini-key');
     expect(result.provider).toBe('gemini');
     expect(result.title).toBe('Warbreaker');
     expect(result.authors).toEqual(['Brandon Sanderson']);

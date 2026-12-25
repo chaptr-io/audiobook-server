@@ -805,4 +805,136 @@ describe('recycle-bin service', () => {
     const dbBook = deps.db.select().from(books).where(eq(books.id, bookId)).get();
     expect(dbBook?.trashedAt).toBeNull();
   });
+
+  test('trashes, restores, and purges a standalone single-file book with an alternate version sharing the same basename', async () => {
+    const deps = makeDeps();
+    const now = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+    const primaryVerId = crypto.randomUUID();
+    const altVerId = crypto.randomUUID();
+
+    const primaryFile = join(audioDir, 'Standalone.m4b');
+    const altDir = join(audioDir, '.versions', bookId, altVerId);
+    const altFile = join(altDir, 'Standalone.m4b');
+    mkdirSync(altDir, { recursive: true });
+    writeFileSync(primaryFile, 'primary-audio');
+    writeFileSync(altFile, 'alternate-audio');
+
+    deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: libId,
+        folderId,
+        title: 'Standalone Multi-Version',
+        relativePath: 'Standalone.m4b',
+        durationSec: 200,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    deps.db
+      .insert(bookVersions)
+      .values([
+        {
+          id: primaryVerId,
+          bookId,
+          label: 'Opus',
+          format: 'm4b',
+          isPrimary: true,
+          storageSubdir: null,
+          durationSec: 200,
+          totalSizeBytes: 13,
+          trackCount: 1,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: altVerId,
+          bookId,
+          label: 'Original',
+          format: 'm4b',
+          isPrimary: false,
+          storageSubdir: `.versions/${bookId}/${altVerId}`,
+          durationSec: 200,
+          totalSizeBytes: 15,
+          trackCount: 1,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    deps.db
+      .insert(tracks)
+      .values([
+        {
+          id: crypto.randomUUID(),
+          bookId,
+          folderId,
+          versionId: primaryVerId,
+          trackIndex: 0,
+          filename: 'Standalone.m4b',
+          relativePath: 'Standalone.m4b',
+          mimeType: 'audio/mp4',
+          durationSec: 200,
+          sizeBytes: 13,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-standalone-primary',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          bookId,
+          folderId,
+          versionId: altVerId,
+          trackIndex: 0,
+          filename: 'Standalone.m4b',
+          relativePath: `.versions/${bookId}/${altVerId}/Standalone.m4b`,
+          mimeType: 'audio/mp4',
+          durationSec: 200,
+          sizeBytes: 15,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-standalone-alt',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    // 1. Trash succeeds without UNIQUE constraint collision on matching basenames
+    const trashRes = moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+    expect(trashRes.trashedCount).toBe(1);
+    expect(trashRes.warnings).toHaveLength(0);
+    expect(existsSync(primaryFile)).toBe(false);
+    expect(existsSync(altFile)).toBe(false);
+    const trashedAltVer = deps.db
+      .select()
+      .from(bookVersions)
+      .where(eq(bookVersions.id, altVerId))
+      .get();
+    expect(trashedAltVer?.storageSubdir).toBe(`.recycle-bin/${bookId}/.versions/${altVerId}`);
+
+    // 2. Restore moves both primary and alternate version back to their original paths
+    const restoreRes = await restoreRecycledBooks(deps, [bookId]);
+    expect(restoreRes.restoredCount).toBe(1);
+    expect(restoreRes.conflicts).toHaveLength(0);
+    expect(existsSync(primaryFile)).toBe(true);
+    expect(existsSync(altFile)).toBe(true);
+    const restoredAltVer = deps.db
+      .select()
+      .from(bookVersions)
+      .where(eq(bookVersions.id, altVerId))
+      .get();
+    expect(restoredAltVer?.storageSubdir).toBe(`.versions/${bookId}/${altVerId}`);
+
+    // 3. Re-trash and purge removes both recycled primary and alternate version files cleanly
+    moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+    const purgeRes = permanentlyDeleteRecycledBooks(deps, [bookId]);
+    expect(purgeRes.deletedCount).toBe(1);
+    expect(existsSync(join(audioDir, '.recycle-bin', bookId))).toBe(false);
+    expect(existsSync(altFile)).toBe(false);
+  });
 });

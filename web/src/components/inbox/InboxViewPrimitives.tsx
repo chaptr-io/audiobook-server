@@ -56,6 +56,7 @@ export function renderInboxStagedItemCard(
       key={item.id}
       item={item}
       allItems={shared.allItems}
+      groupMode={shared.groupMode}
       libraries={shared.libraries}
       libraryById={shared.libraryById}
       inboxPath={shared.inboxPath}

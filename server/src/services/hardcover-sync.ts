@@ -22,6 +22,7 @@ import {
   type HardcoverBookCandidate,
   HardcoverClient,
   type HardcoverEdition,
+  type HardcoverStatusId,
   isAudioEdition,
   normalizeHardcoverSearchQuery,
   normalizeHardcoverToken,
@@ -96,10 +97,30 @@ export function isHardcoverSyncUpToDate(
   mapping: Pick<
     UserHardcoverBookRow,
     'lastSyncedAt' | 'lastError' | 'lastSyncedPositionSec' | 'lastSyncedFinished'
-  >,
-  current: { overallPositionSec: number; isFinished: boolean }
+  > &
+    Partial<Pick<UserHardcoverBookRow, 'lastSyncedRating' | 'lastSyncedReview'>>,
+  current: {
+    overallPositionSec: number;
+    isFinished: boolean;
+    rating?: number | null;
+    review?: string | null;
+    syncReviews?: boolean;
+  }
 ): boolean {
   if (!mapping.lastSyncedAt || mapping.lastError) {
+    return false;
+  }
+  if (
+    current.rating !== undefined &&
+    (current.rating ?? null) !== (mapping.lastSyncedRating ?? null)
+  ) {
+    return false;
+  }
+  if (
+    current.syncReviews &&
+    current.review !== undefined &&
+    (current.review ?? null) !== (mapping.lastSyncedReview ?? null)
+  ) {
     return false;
   }
   if (current.isFinished && mapping.lastSyncedFinished) {
@@ -470,6 +491,8 @@ export class HardcoverSyncService {
             lastSyncedAt: null,
             lastSyncedPositionSec: null,
             lastSyncedFinished: false,
+            lastSyncedRating: null,
+            lastSyncedReview: null,
             lastError: null,
             updatedAt: nowIso,
           })
@@ -617,6 +640,8 @@ export class HardcoverSyncService {
             editionPages: input.editionPages ?? null,
             lastSyncedPositionSec: resetSyncState ? null : existing.lastSyncedPositionSec,
             lastSyncedFinished: resetSyncState ? false : existing.lastSyncedFinished,
+            lastSyncedRating: resetSyncState ? null : existing.lastSyncedRating,
+            lastSyncedReview: resetSyncState ? null : existing.lastSyncedReview,
             lastSyncedAt: resetSyncState ? null : existing.lastSyncedAt,
             lastError: null,
             updatedAt: nowIso,
@@ -1066,18 +1091,27 @@ export class HardcoverSyncService {
           .from(userHardcoverBooks)
           .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, bookId)))
           .get();
-        if (
-          existingRow &&
-          isHardcoverSyncUpToDate(existingRow, {
-            overallPositionSec,
-            isFinished: prog.isFinished,
-          })
-        ) {
-          return {
-            status: 'skipped',
-            message: 'Already up to date',
-            mapping: serializeHardcoverMapping(existingRow),
-          };
+        if (existingRow) {
+          const ratingRow = this.db
+            .select({ rating: userBookRatings.rating, review: userBookRatings.review })
+            .from(userBookRatings)
+            .where(and(eq(userBookRatings.userId, userId), eq(userBookRatings.bookId, bookId)))
+            .get();
+          if (
+            isHardcoverSyncUpToDate(existingRow, {
+              overallPositionSec,
+              isFinished: prog.isFinished,
+              rating: ratingRow?.rating ?? null,
+              review: ratingRow?.review ?? null,
+              syncReviews: resolved.settings.syncReviews,
+            })
+          ) {
+            return {
+              status: 'skipped',
+              message: 'Already up to date',
+              mapping: serializeHardcoverMapping(existingRow),
+            };
+          }
         }
       }
 
@@ -1733,60 +1767,79 @@ export class HardcoverSyncService {
     bookId: string,
     patch: { rating?: number | null; review?: string | null }
   ): Promise<void> {
-    try {
-      const settings = this.getUserSyncConfig(userId);
-      if (!settings?.enabled || !settings.hasToken) return;
+    await this.withBookLock(`${userId}:${bookId}`, async () => {
+      try {
+        const resolved = this.getClientForUser(userId);
+        if (!resolved || !resolved.settings.enabled) return;
 
-      const hasRatingUpdate = patch.rating !== undefined;
-      const hasReviewUpdate = settings.syncReviews && patch.review !== undefined;
-      if (!hasRatingUpdate && !hasReviewUpdate) return;
+        const hasRatingUpdate = patch.rating !== undefined;
+        const hasReviewUpdate = resolved.settings.syncReviews && patch.review !== undefined;
+        if (!hasRatingUpdate && !hasReviewUpdate) return;
 
-      const token = getUserHardcoverToken(this.db, this.config, userId);
-      if (!token) return;
+        const mapping = this.db
+          .select()
+          .from(userHardcoverBooks)
+          .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, bookId)))
+          .get();
+        if (!mapping) return;
 
-      const mapping = this.db
-        .select()
-        .from(userHardcoverBooks)
-        .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, bookId)))
-        .get();
-      if (!mapping) return;
+        const { client } = resolved;
+        let existingUserBookId = mapping.hardcoverUserBookId ?? null;
+        if (!existingUserBookId) {
+          const remote = await client.getUserBook(mapping.hardcoverBookId);
+          existingUserBookId = remote?.id ?? null;
+        }
 
-      const client = new HardcoverClient({ token });
-      let existingUserBookId = mapping.hardcoverUserBookId ?? null;
-      if (!existingUserBookId) {
-        const remote = await client.getUserBook(mapping.hardcoverBookId);
-        existingUserBookId = remote?.id ?? null;
+        const isOnlyClearing =
+          (!hasRatingUpdate || patch.rating === null) &&
+          (!hasReviewUpdate || patch.review === null);
+        // Avoid creating a brand new Hardcover shelf entry just to clear a null rating/review.
+        if (!existingUserBookId && isOnlyClearing) {
+          return;
+        }
+
+        let initialStatusId: HardcoverStatusId | undefined;
+        if (!existingUserBookId) {
+          const prog = this.db
+            .select({ isFinished: progress.isFinished, positionSec: progress.positionSec })
+            .from(progress)
+            .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
+            .get();
+          initialStatusId = prog?.isFinished
+            ? HARDCOVER_STATUS.READ
+            : prog && prog.positionSec > 0
+              ? HARDCOVER_STATUS.CURRENTLY_READING
+              : HARDCOVER_STATUS.WANT_TO_READ;
+        }
+
+        const userBookId = await client.upsertUserBook({
+          existingUserBookId,
+          bookId: mapping.hardcoverBookId,
+          editionId: mapping.hardcoverEditionId,
+          ...(initialStatusId !== undefined ? { statusId: initialStatusId } : {}),
+          ...(hasRatingUpdate ? { rating: patch.rating } : {}),
+          ...(hasReviewUpdate ? { reviewRaw: patch.review } : {}),
+        });
+
+        const nowIso = new Date().toISOString();
+        this.db
+          .update(userHardcoverBooks)
+          .set({
+            hardcoverUserBookId: userBookId,
+            ...(hasRatingUpdate ? { lastSyncedRating: patch.rating } : {}),
+            ...(hasReviewUpdate ? { lastSyncedReview: patch.review } : {}),
+            updatedAt: nowIso,
+          })
+          .where(
+            and(
+              eq(userHardcoverBooks.id, mapping.id),
+              eq(userHardcoverBooks.hardcoverBookId, mapping.hardcoverBookId)
+            )
+          )
+          .run();
+      } catch {
+        // Non-blocking: local rating/review is already persisted; ignore transient Hardcover errors.
       }
-
-      const isOnlyClearing =
-        (!hasRatingUpdate || patch.rating === null) && (!hasReviewUpdate || patch.review === null);
-      // Avoid creating a brand new Hardcover shelf entry just to clear a null rating/review.
-      if (!existingUserBookId && isOnlyClearing) {
-        return;
-      }
-
-      const userBookId = await client.upsertUserBook({
-        existingUserBookId,
-        bookId: mapping.hardcoverBookId,
-        editionId: mapping.hardcoverEditionId,
-        ...(existingUserBookId ? {} : { statusId: HARDCOVER_STATUS.READ }),
-        ...(hasRatingUpdate ? { rating: patch.rating } : {}),
-        ...(hasReviewUpdate ? { reviewRaw: patch.review } : {}),
-      });
-
-      const nowIso = new Date().toISOString();
-      this.db
-        .update(userHardcoverBooks)
-        .set({
-          hardcoverUserBookId: userBookId,
-          ...(hasRatingUpdate ? { lastSyncedRating: patch.rating } : {}),
-          ...(hasReviewUpdate ? { lastSyncedReview: patch.review } : {}),
-          updatedAt: nowIso,
-        })
-        .where(eq(userHardcoverBooks.id, mapping.id))
-        .run();
-    } catch {
-      // Non-blocking: local rating/review is already persisted; ignore transient Hardcover errors.
-    }
+    });
   }
 }

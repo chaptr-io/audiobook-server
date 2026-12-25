@@ -534,6 +534,7 @@ export async function fetchWithPinnedDns(
     }
 
     let settled = false;
+    let activeRes: import('node:http').IncomingMessage | null = null;
     const reqFn = isHttps ? httpsRequest : httpRequest;
     const req = reqFn(
       {
@@ -552,7 +553,7 @@ export async function fetchWithPinnedDns(
           return;
         }
         settled = true;
-        cleanupAbort();
+        activeRes = res;
 
         const headers = new Headers();
         for (const [key, value] of Object.entries(res.headers)) {
@@ -569,8 +570,13 @@ export async function fetchWithPinnedDns(
           status === 204 || status === 205 || status === 304 || method === 'HEAD';
         let body: ReadableStream<Uint8Array> | null = null;
         if (!noBodyStatus) {
+          // Keep the abort listener attached until the response stream finishes/closes so
+          // timeouts or cancellations during a stalled response body destroy the socket.
+          res.once('close', cleanupAbort);
+          res.once('end', cleanupAbort);
           body = Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>;
         } else {
+          cleanupAbort();
           res.resume();
         }
         resolve(
@@ -586,6 +592,9 @@ export async function fetchWithPinnedDns(
     const onAbort = () => {
       const reason =
         signal?.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
+      if (activeRes && !activeRes.destroyed) {
+        activeRes.destroy(reason);
+      }
       req.destroy(reason);
       if (!settled) {
         settled = true;

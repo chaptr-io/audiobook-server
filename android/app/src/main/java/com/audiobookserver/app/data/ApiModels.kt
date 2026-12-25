@@ -30,6 +30,7 @@ data class SsoExchangeRequest(
     val ticket: String,
     val deviceName: String? = null,
     val setCookies: Boolean = false,
+    val codeVerifier: String? = null,
 )
 
 @Serializable

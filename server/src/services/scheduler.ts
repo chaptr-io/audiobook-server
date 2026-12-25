@@ -23,7 +23,7 @@ import { generateId } from '../lib/crypto';
 import { UserFacingError } from '../lib/error-response';
 import type { AppDependencies } from '../types';
 import { recordActivity } from './activity-log';
-import { BackupAlreadyRunningError } from './backup';
+import { BackupAlreadyRunningError, isRestoreStagingInFlight } from './backup';
 import type { BatchJobState } from './events';
 import { purgeExpiredRecycledBooks } from './recycle-bin';
 
@@ -1188,6 +1188,7 @@ export class TaskScheduler {
 
       case 'recycle_bin_purge': {
         if (
+          isRestoreStagingInFlight() ||
           this.deps.scanner.isRunning() ||
           this.deps.batchJobs.hasActiveJobKind([
             'recycle_restore',

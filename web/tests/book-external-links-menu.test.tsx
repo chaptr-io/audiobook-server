@@ -84,4 +84,51 @@ describe('BookExternalLinksMenu', () => {
       }
     }
   });
+
+  it('hides the Links text label when hideLabel is true while keeping icon, chevron, and accessible name', () => {
+    const { getByRole, queryByText, rerender } = render(
+      <MemoryRouter>
+        <BookExternalLinksMenu
+          book={{
+            id: 'inbox-2',
+            title: 'Shadows of Self',
+            author: 'Brandon Sanderson',
+            authors: [{ id: 'a1', name: 'Brandon Sanderson' }],
+            asin: null,
+          }}
+          region="us"
+          onRegionChange={() => {}}
+          align="right"
+          size="xs"
+          hideLabel={false}
+        />
+      </MemoryRouter>
+    );
+
+    expect(queryByText('Links')).not.toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <BookExternalLinksMenu
+          book={{
+            id: 'inbox-2',
+            title: 'Shadows of Self',
+            author: 'Brandon Sanderson',
+            authors: [{ id: 'a1', name: 'Brandon Sanderson' }],
+            asin: null,
+          }}
+          region="us"
+          onRegionChange={() => {}}
+          align="right"
+          size="xs"
+          hideLabel
+        />
+      </MemoryRouter>
+    );
+
+    const trigger = getByRole('button', { name: 'External links' });
+    expect(queryByText('Links')).toBeNull();
+    // Keeps both Link2 icon and ChevronDown indicator
+    expect(trigger.querySelectorAll('svg').length).toBe(2);
+  });
 });

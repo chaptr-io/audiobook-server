@@ -194,6 +194,8 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+      - name: Android Kotlin import lint
+        run: python3 android/scripts/check-kotlin-lint.py
       - name: Android unit tests & debug APK check
         working-directory: android
         run: ./gradlew testDebugUnitTest assembleDebug -PskipVersionBump --stacktrace

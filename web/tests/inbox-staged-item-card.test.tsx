@@ -764,4 +764,191 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
     ]);
     expect(selectionToggles).toEqual([]);
   });
+
+  it('hides the Links dropdown label when the action row would wrap and restores it when space returns', () => {
+    const item = makeStagedItem();
+    const renderCard = (
+      previewItemId: string | null,
+      previewPlaying: boolean,
+      previewTimeSec: number
+    ) => (
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={previewItemId}
+          previewPlaying={previewPlaying}
+          previewLoading={false}
+          previewTimeSec={previewTimeSec}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onSeekItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const { getByRole, queryByText, rerender } = render(renderCard(null, false, 0));
+
+    const linksBtn = getByRole('button', { name: 'External links' });
+    const linksSlot = linksBtn.parentElement?.parentElement as HTMLElement;
+    const actionRow = linksSlot.parentElement as HTMLElement;
+    const children = Array.from(actionRow.children) as HTMLElement[];
+    expect(children.length).toBe(4);
+
+    const [previewGroup, matchBtn, linksChild, deleteBtn] = children;
+    expect(linksChild).toBe(linksSlot);
+
+    // Simulate mobile row width (340px)
+    Object.defineProperty(actionRow, 'clientWidth', { configurable: true, value: 340 });
+
+    let previewWidth = 115;
+    const makeRect = (width: number): DOMRect =>
+      ({
+        width,
+        height: 26,
+        top: 0,
+        left: 0,
+        right: width,
+        bottom: 26,
+        x: 0,
+        y: 0,
+        toJSON: () => {},
+      }) as DOMRect;
+
+    previewGroup.getBoundingClientRect = () => makeRect(previewWidth);
+    matchBtn.getBoundingClientRect = () => makeRect(70);
+    linksSlot.getBoundingClientRect = () => makeRect(queryByText('Links') ? 88 : 42);
+    deleteBtn.getBoundingClientRect = () => makeRect(26);
+
+    // Idle state fits on one line (115 + 70 + 88 + 26 + 18 = 317 <= 340) -> keeps "Links" label
+    rerender(renderCard(null, false, 0));
+    expect(queryByText('Links')).not.toBeNull();
+
+    // Active preview with timestamp widens preview pill (158 + 70 + 88 + 26 + 18 = 360 > 340) -> drops "Links" text
+    previewWidth = 158;
+    rerender(renderCard(item.id, true, 15));
+    expect(queryByText('Links')).toBeNull();
+
+    // Returning to idle state restores "Links" text (317 <= 338)
+    previewWidth = 115;
+    rerender(renderCard(null, false, 0));
+    expect(queryByText('Links')).not.toBeNull();
+  });
+});
+
+describe('InboxStagedItemCard series sync follows groupMode', () => {
+  it('scopes series sync button and save target to series+narrator in series_narrator mode and folder in folder mode', () => {
+    const book1 = makeStagedItem({
+      id: 'b1',
+      title: 'The Final Empire',
+      series: 'Mistborn',
+      narrators: ['Michael Kramer'],
+      sourceRelativePath: 'Sanderson/Mistborn/01.m4b',
+      matchStatus: 'unmatched',
+    });
+    const book2 = makeStagedItem({
+      id: 'b2',
+      title: 'The Well of Ascension',
+      series: 'Mistborn',
+      narrators: ['Michael Kramer'],
+      sourceRelativePath: 'Sanderson/Mistborn/02.m4b',
+      matchStatus: 'unmatched',
+    });
+    const book3OtherNarrator = makeStagedItem({
+      id: 'b3',
+      title: 'The Final Empire (GraphicAudio)',
+      series: 'Mistborn',
+      narrators: ['GraphicAudio'],
+      sourceRelativePath: 'Sanderson/Mistborn GA/01.m4b',
+      matchStatus: 'unmatched',
+    });
+    const book4SameFolderDiffSeries = makeStagedItem({
+      id: 'b4',
+      title: 'The Hero of Ages',
+      series: 'Mistborn Era 1',
+      narrators: ['Michael Kramer'],
+      sourceRelativePath: 'Sanderson/Mistborn/03.m4b',
+      matchStatus: 'unmatched',
+    });
+    const allItems = [book1, book2, book3OtherNarrator, book4SameFolderDiffSeries];
+
+    let updatedItems: InboxStagedItem[] = allItems;
+    const renderWithMode = (groupMode: 'author_series' | 'series_narrator' | 'folder') => (
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={book1}
+          allItems={allItems}
+          groupMode={groupMode}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={(updater) => {
+            updatedItems = updater(allItems);
+          }}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    // series_narrator mode: only syncs b1 & b2 (same series + narrator), not b3 (GraphicAudio) or b4
+    const { getByText, getByLabelText, rerender } = render(renderWithMode('series_narrator'));
+    fireEvent.click(getByText('Edit metadata'));
+    expect(getByText('Syncing 2 books')).toBeTruthy();
+
+    fireEvent.change(getByLabelText('Series'), { target: { value: 'Mistborn Saga' } });
+    fireEvent.submit(getByLabelText('Series').closest('form')!);
+    expect(updatedItems.map((it) => [it.id, it.series])).toEqual([
+      ['b1', 'Mistborn Saga'],
+      ['b2', 'Mistborn Saga'],
+      ['b3', 'Mistborn'],
+      ['b4', 'Mistborn Era 1'],
+    ]);
+
+    // folder mode: syncs b1, b2, and b4 (same parent folder), not b3 (different folder)
+    rerender(renderWithMode('folder'));
+    fireEvent.click(getByText('Edit metadata'));
+    expect(getByText('Syncing 3 books')).toBeTruthy();
+
+    fireEvent.change(getByLabelText('Series'), { target: { value: 'Mistborn Folder' } });
+    fireEvent.submit(getByLabelText('Series').closest('form')!);
+    expect(updatedItems.map((it) => [it.id, it.series])).toEqual([
+      ['b1', 'Mistborn Folder'],
+      ['b2', 'Mistborn Folder'],
+      ['b3', 'Mistborn'],
+      ['b4', 'Mistborn Folder'],
+    ]);
+  });
 });

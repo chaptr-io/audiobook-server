@@ -963,5 +963,31 @@ describe('Audiobookshelf (/abs) compatibility layer', () => {
     expect(sessionsJson.page).toBe(0);
     expect(sessionsJson.itemsPerPage).toBe(10);
     expect(typeof sessionsJson.numPages).toBe('number');
+
+    // 4. Legacy pre-migration ABS JWT (omitting aud claim, backed by sessions.audience = 'abs')
+    // must be rejected on native /api/* routes.
+    const { signAccessToken } = await import('../src/lib/jwt');
+    const { sessions: sessionsTable, users: usersTable } = await import('../src/db/schema');
+    const adminRow = ctx.deps.db.select().from(usersTable).all()[0]!;
+    const absSession = ctx.deps.db
+      .select()
+      .from(sessionsTable)
+      .all()
+      .find((s) => s.audience === 'abs')!;
+    expect(absSession).toBeDefined();
+    const legacyAbsJwt = await signAccessToken(
+      {
+        userId: adminRow.id,
+        sessionId: absSession.id,
+        username: adminRow.username,
+        role: adminRow.role,
+      },
+      ctx.config.JWT_SECRET,
+      3600
+    );
+    const nativeMeRes = await ctx.app.request('/api/auth/me', {
+      headers: { Authorization: `Bearer ${legacyAbsJwt}` },
+    });
+    expect(nativeMeRes.status).toBe(401);
   });
 });

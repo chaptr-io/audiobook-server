@@ -13,6 +13,7 @@ import {
   resolveBackupFilePath,
   stageRestoreFromArchive,
 } from '../services/backup';
+import { BatchJobConflictError } from '../services/batch/types';
 import type { AppDependencies, HonoEnv } from '../types';
 
 const CreateBackupBodySchema = z.object({
@@ -39,10 +40,12 @@ function getActiveRestoreConflict(deps: AppDependencies): string | null {
     activeJobs.some(
       (j) =>
         j.kind === 'organize' ||
+        j.kind === 'move_library' ||
         j.kind === 'import' ||
         j.kind === 'batch_delete' ||
         j.kind === 'recycle_restore' ||
         j.kind === 'recycle_delete' ||
+        j.kind === 'prune_missing' ||
         j.kind === 'embed' ||
         j.kind === 'convert'
     )
@@ -296,7 +299,7 @@ export function createBackupRoutes(deps: AppDependencies) {
       });
       return c.json(job, 202);
     } catch (err) {
-      if (err instanceof BackupAlreadyRunningError) {
+      if (err instanceof BackupAlreadyRunningError || err instanceof BatchJobConflictError) {
         return c.json({ error: err.message }, 409);
       }
       return c.json(
@@ -496,7 +499,7 @@ export function createBackupRoutes(deps: AppDependencies) {
       });
       return c.json(result, 200);
     } catch (err) {
-      if (err instanceof BackupAlreadyRunningError) {
+      if (err instanceof BackupAlreadyRunningError || err instanceof BatchJobConflictError) {
         return c.json({ error: err.message }, 409);
       }
       return c.json(
@@ -562,7 +565,7 @@ export function createBackupRoutes(deps: AppDependencies) {
       });
       return c.json(job, 202);
     } catch (err) {
-      if (err instanceof BackupAlreadyRunningError) {
+      if (err instanceof BackupAlreadyRunningError || err instanceof BatchJobConflictError) {
         return c.json({ error: err.message }, 409);
       }
       return c.json(

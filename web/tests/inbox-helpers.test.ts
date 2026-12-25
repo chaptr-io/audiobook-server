@@ -1,18 +1,24 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  applyAuthorsEditToItems,
   applyFolderToItems,
   applyLibraryToItems,
+  applyNarratorsEditToItems,
   applyPrimaryNarratorEditToItems,
   filterInboxStagedItems,
+  findSameFolderItemIds,
   findSameNarratorStandaloneItemIds,
   getDefaultInboxCardExpansion,
   getInboxItemPage,
+  getInboxParentFolder,
   getInboxSelectionState,
   groupInboxItems,
   groupInboxItemsBySeries,
   paginateInboxItems,
+  parseCommaSeparatedNames,
   shouldIgnoreInboxCardClick,
   sortInboxStagedItems,
+  summarizeInboxGroupMetadata,
   summarizeSeriesLibraryState,
 } from '../src/lib/inbox-helpers';
 import type { InboxStagedItem } from '../src/types/api';
@@ -594,5 +600,158 @@ describe('filterInboxStagedItems', () => {
       filterInboxStagedItems(items, 'sanderson kramer', libraryNames).map((it) => it.id)
     ).toEqual(['1']);
     expect(filterInboxStagedItems(items, 'sanderson porter', libraryNames)).toEqual([]);
+  });
+});
+
+describe('inbox folder grouping helpers', () => {
+  test('getInboxParentFolder extracts direct parent folder for nested items, keeps top-level book folders, and returns empty for root files', () => {
+    expect(getInboxParentFolder('Author/Series/Book 1', 'folder')).toBe('Author/Series');
+    expect(getInboxParentFolder('Author/Series/Book 1.m4b', 'file')).toBe('Author/Series');
+    expect(getInboxParentFolder('/Author/Book 1/', 'folder')).toBe('Author');
+    expect(getInboxParentFolder('Author\\Series\\Book 2.m4b', 'file')).toBe('Author/Series');
+    expect(getInboxParentFolder('Loose Folder', 'folder')).toBe('Loose Folder');
+    expect(getInboxParentFolder('Loose Book.m4b', 'file')).toBe('');
+    expect(getInboxParentFolder('Loose Book.m4b')).toBe('');
+    expect(getInboxParentFolder('')).toBe('');
+  });
+
+  test('sortInboxStagedItems and groupInboxItems in folder mode sort by folder then path, keeping 1-book subfolders, top-level folders, and standalone root files', () => {
+    const items = [
+      makeStagedItem({ id: 'root-2', sourceRelativePath: 'Zebra.m4b', title: 'Zebra' }),
+      makeStagedItem({
+        id: 'b10',
+        sourceRelativePath: 'Sci-Fi/Expanse/10 - Book Ten',
+        sourceKind: 'folder',
+        title: 'Unknown',
+      }),
+      makeStagedItem({
+        id: 'b2',
+        sourceRelativePath: 'Sci-Fi/Expanse/02 - Book Two',
+        sourceKind: 'folder',
+        title: 'Unknown',
+      }),
+      makeStagedItem({
+        id: 'single',
+        sourceRelativePath: 'Fantasy/Solo Book.m4b',
+        sourceKind: 'file',
+        title: 'Solo',
+      }),
+      makeStagedItem({
+        id: 'top-folder',
+        sourceRelativePath: 'Root Audiobook Folder',
+        sourceKind: 'folder',
+        title: 'Root Audiobook',
+      }),
+      makeStagedItem({ id: 'root-1', sourceRelativePath: 'Alpha.m4b', title: 'Alpha' }),
+    ];
+
+    const sorted = sortInboxStagedItems(items, 'folder');
+    expect(sorted.map((it) => it.id)).toEqual([
+      'single',
+      'top-folder',
+      'b2',
+      'b10',
+      'root-1',
+      'root-2',
+    ]);
+
+    const groups = groupInboxItems(sorted, 'folder');
+    expect(groups).toEqual([
+      {
+        kind: 'folder',
+        key: 'fantasy',
+        folderPath: 'Fantasy',
+        items: [sorted[0]!],
+      },
+      {
+        kind: 'folder',
+        key: 'root audiobook folder',
+        folderPath: 'Root Audiobook Folder',
+        items: [sorted[1]!],
+      },
+      {
+        kind: 'folder',
+        key: 'sci-fi/expanse',
+        folderPath: 'Sci-Fi/Expanse',
+        items: [sorted[2]!, sorted[3]!],
+      },
+      {
+        kind: 'standalone',
+        key: 'root-1',
+        item: sorted[4]!,
+      },
+      {
+        kind: 'standalone',
+        key: 'root-2',
+        item: sorted[5]!,
+      },
+    ]);
+  });
+
+  test('paginateInboxItems and getInboxItemPage keep folder groups intact across pages', () => {
+    const items = sortInboxStagedItems(
+      [
+        makeStagedItem({ id: 'a1', sourceRelativePath: 'A/01.m4b' }),
+        makeStagedItem({ id: 'a2', sourceRelativePath: 'A/02.m4b' }),
+        makeStagedItem({ id: 'b1', sourceRelativePath: 'B/01.m4b' }),
+        makeStagedItem({ id: 'b2', sourceRelativePath: 'B/02.m4b' }),
+        makeStagedItem({ id: 'b3', sourceRelativePath: 'B/03.m4b' }),
+      ],
+      'folder'
+    );
+
+    const pages = paginateInboxItems(items, 3, 'folder');
+    expect(pages).toHaveLength(2);
+    expect(pages[0]!.items.map((it) => it.id)).toEqual(['a1', 'a2']);
+    expect(pages[1]!.items.map((it) => it.id)).toEqual(['b1', 'b2', 'b3']);
+    expect(getInboxItemPage(items, 'b1', 3, 'folder')).toBe(2);
+    expect(getInboxItemPage(items, 'b3', 3, 'folder')).toBe(2);
+  });
+
+  test('findSameFolderItemIds matches items in the same parent folder case-insensitively and isolates root items', () => {
+    const items = [
+      makeStagedItem({ id: '1', sourceRelativePath: 'Author/Series/01.m4b' }),
+      makeStagedItem({ id: '2', sourceRelativePath: 'author/series/02.m4b' }),
+      makeStagedItem({ id: '3', sourceRelativePath: 'Author/Other/01.m4b' }),
+      makeStagedItem({ id: '4', sourceRelativePath: 'Root1.m4b' }),
+      makeStagedItem({ id: '5', sourceRelativePath: 'Root2.m4b' }),
+    ];
+
+    expect(findSameFolderItemIds(items, '1')).toEqual(['1', '2']);
+    expect(findSameFolderItemIds(items, '3')).toEqual(['3']);
+    expect(findSameFolderItemIds(items, '4')).toEqual(['4']);
+  });
+
+  test('bulk metadata helpers parse, summarize, and update authors and narrators cleanly', () => {
+    expect(parseCommaSeparatedNames(' Alice, Bob , alice,  ')).toEqual(['Alice', 'Bob']);
+
+    const items = [
+      makeStagedItem({
+        id: '1',
+        authors: ['Author A'],
+        series: 'Series X',
+        narrators: ['Narrator 1'],
+      }),
+      makeStagedItem({
+        id: '2',
+        authors: ['author a'],
+        series: 'Series Y',
+        narrators: [],
+      }),
+    ];
+
+    expect(summarizeInboxGroupMetadata(items)).toEqual({
+      authors: { isMixed: false, sharedValue: 'Author A' },
+      series: { isMixed: true, sharedValue: '' },
+      narrators: { isMixed: true, sharedValue: '' },
+    });
+
+    const updatedAuthors = applyAuthorsEditToItems(items, new Set(['1', '2']), ['New Author']);
+    expect(updatedAuthors.map((it) => it.authors)).toEqual([['New Author'], ['New Author']]);
+
+    const updatedNarrators = applyNarratorsEditToItems(updatedAuthors, new Set(['2']), [
+      'Narrator 2',
+    ]);
+    expect(updatedNarrators.map((it) => it.narrators)).toEqual([['Narrator 1'], ['Narrator 2']]);
   });
 });

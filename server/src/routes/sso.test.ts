@@ -292,7 +292,57 @@ describe('OIDC SSO routes & Admin SSO management', () => {
       'audiobookserver://auth/sso-callback?error=invalid_state'
     );
 
-    // 9. SSO /start enforces IP rate limiting (returns 429 after 30 requests in window)
+    // 9. Android SSO PKCE binding: when code_challenge is provided on /start, /exchange requires matching codeVerifier
+    const { createHash } = await import('node:crypto');
+    const pkceVerifier = 'a'.repeat(48);
+    const pkceChallenge = createHash('sha256').update(pkceVerifier).digest('base64url');
+    const pkceStart = await ssoApp.request(
+      `/google/start?client=android&code_challenge=${encodeURIComponent(pkceChallenge)}&code_challenge_method=S256`
+    );
+    expect(pkceStart.status).toBe(302);
+    const pkceStartUrl = new URL(pkceStart.headers.get('location')!);
+    idp.setCapturedNonce(pkceStartUrl.searchParams.get('nonce')!);
+    const pkceCsrfCookie = extractCookieHeader(pkceStart);
+    const pkceCb = await ssoApp.request(
+      `/google/callback?code=valid-code&state=${encodeURIComponent(pkceStartUrl.searchParams.get('state')!)}`,
+      { headers: { Cookie: pkceCsrfCookie } }
+    );
+    expect(pkceCb.status).toBe(302);
+    const pkceTicket = new URL(pkceCb.headers.get('location')!).searchParams.get('ticket')!;
+    expect(pkceTicket).toBeTruthy();
+
+    // Missing codeVerifier -> 400 (ticket is consumed on failure)
+    const missingVerifierRes = await ssoApp.request('/exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket: pkceTicket, setCookies: false }),
+    });
+    expect(missingVerifierRes.status).toBe(400);
+
+    // Fresh PKCE-bound ticket with matching codeVerifier -> 200
+    const pkceStart2 = await ssoApp.request(
+      `/google/start?client=android&code_challenge=${encodeURIComponent(pkceChallenge)}&code_challenge_method=S256`
+    );
+    const pkceStartUrl2 = new URL(pkceStart2.headers.get('location')!);
+    idp.setCapturedNonce(pkceStartUrl2.searchParams.get('nonce')!);
+    const pkceCsrfCookie2 = extractCookieHeader(pkceStart2);
+    const pkceCb2 = await ssoApp.request(
+      `/google/callback?code=valid-code&state=${encodeURIComponent(pkceStartUrl2.searchParams.get('state')!)}`,
+      { headers: { Cookie: pkceCsrfCookie2 } }
+    );
+    const pkceTicket2 = new URL(pkceCb2.headers.get('location')!).searchParams.get('ticket')!;
+    const okVerifierRes = await ssoApp.request('/exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ticket: pkceTicket2,
+        codeVerifier: pkceVerifier,
+        setCookies: false,
+      }),
+    });
+    expect(okVerifierRes.status).toBe(200);
+
+    // 10. SSO /start enforces IP rate limiting (returns 429 after 30 requests in window)
     let got429 = false;
     for (let i = 0; i < 35; i += 1) {
       const r = await ssoApp.request('/google/start?client=web');

@@ -4,7 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AudioIdentifyProvider, AudioIdentifyResolvedConfig } from './app-settings';
 import type { FetchLike } from './audible';
+import { createConcurrencyLimiter } from './concurrency';
 import { normalizeStringList } from './metadata-utils';
+import { readStreamWithLimit } from './read-body';
+import {
+  fetchWithPinnedDns,
+  isAlwaysBlockedIp,
+  OutboundUrlError,
+  validateOutboundUrlWithAddresses,
+} from './url-safety';
 
 export interface AudioIdentifySample {
   role: 'intro' | 'outro';
@@ -51,6 +59,116 @@ export interface ExtractAudioSamplesOptions {
 
 const FFMPEG_TIMEOUT_MS = 25_000;
 const API_REQUEST_TIMEOUT_MS = 60_000;
+const MAX_API_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB
+export const MAX_AUDIO_TRANSCRIPT_CHARS = 32_000;
+const audioIdentifyLimiter = createConcurrencyLimiter(2);
+
+/**
+ * Synchronous syntactic + literal-IP SSRF guard for OpenAI-compatible base URLs.
+ * Allows private LAN/Docker hostnames (e.g. `http://whisper:8000/v1`) while blocking
+ * non-HTTP(S) schemes, embedded credentials, loopback, link-local/metadata IPs, and `localhost`.
+ */
+export function validateAudioIdentifyBaseUrlSyntax(rawUrl: string): URL {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new OutboundUrlError('OpenAI-compatible base URL is required.', 'INVALID_URL');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new OutboundUrlError('Invalid OpenAI-compatible base URL.', 'INVALID_URL');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new OutboundUrlError('Base URL must use http:// or https://.', 'DISALLOWED_PROTOCOL');
+  }
+  if (parsed.username || parsed.password) {
+    throw new OutboundUrlError(
+      'Base URL must not contain embedded credentials.',
+      'CREDENTIALS_NOT_ALLOWED'
+    );
+  }
+  const host = parsed.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
+  if (!host || host === 'localhost' || host.endsWith('.localhost')) {
+    throw new OutboundUrlError(
+      'Base URL must not target localhost or loopback addresses.',
+      'BLOCKED_HOST'
+    );
+  }
+  if (isAlwaysBlockedIp(host)) {
+    throw new OutboundUrlError(
+      'Base URL must not target loopback, link-local, or cloud metadata addresses.',
+      'BLOCKED_HOST'
+    );
+  }
+  return parsed;
+}
+
+async function readBoundedText(res: Response, maxBytes = MAX_API_RESPONSE_BYTES): Promise<string> {
+  if (res.body) {
+    const bytes = await readStreamWithLimit(res.body, maxBytes);
+    return new TextDecoder().decode(bytes);
+  }
+  const text = await res.text();
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+    throw new AudioIdentifyError('Upstream response exceeded maximum allowed size');
+  }
+  return text;
+}
+
+async function readBoundedJson<T>(res: Response, maxBytes = MAX_API_RESPONSE_BYTES): Promise<T> {
+  const text = await readBoundedText(res, maxBytes);
+  return JSON.parse(text) as T;
+}
+
+async function fetchOpenAICompatibleSafe(
+  endpointUrl: string,
+  init: {
+    method: 'GET' | 'POST';
+    headers?: Record<string, string>;
+    body?: FormData;
+    signal?: AbortSignal;
+  },
+  customFetchFn?: FetchLike
+): Promise<Response> {
+  validateAudioIdentifyBaseUrlSyntax(endpointUrl);
+
+  if (customFetchFn) {
+    return customFetchFn(endpointUrl, {
+      method: init.method,
+      headers: init.headers,
+      body: init.body,
+      redirect: 'error',
+      signal: init.signal,
+    });
+  }
+
+  const validated = await validateOutboundUrlWithAddresses(endpointUrl, {
+    allowPrivate: true,
+    label: 'Audio identify endpoint URL',
+  });
+
+  const headers: Record<string, string> = { ...init.headers };
+  let bodyBytes: Uint8Array | undefined;
+  if (init.body) {
+    const encoded = new Response(init.body);
+    const ct = encoded.headers.get('content-type');
+    if (ct) {
+      headers['Content-Type'] = ct;
+    }
+    bodyBytes = new Uint8Array(await encoded.arrayBuffer());
+  }
+
+  return fetchWithPinnedDns(validated.url, validated.resolvedAddresses, {
+    method: init.method,
+    headers,
+    body: bodyBytes,
+    signal: init.signal,
+  });
+}
 
 function runFfmpegSlice(
   args: string[],
@@ -329,7 +447,7 @@ export function parseAudiobookCreditsTranscript(
 
   // Narrator: "narrated by ...", "read by ...", "performed by ..."
   const narratorMatch = normalized.match(
-    /\b(?:narrated|read|performed)\s+by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:copyright|published|produced|unabridged|abridged|chapter|prologue|book\s+\d|part\s+\d|this\s+audiobook|audible|all\s+rights)\b|$)/
+    /\b(?:[Nn]arrated|[Rr]ead|[Pp]erformed)\s+by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:copyright|published|produced|unabridged|abridged|chapter|prologue|book\s+\d|part\s+\d|this\s+audiobook|audible|all\s+rights)\b|$)/
   );
   if (narratorMatch?.[1]) {
     narrators = splitPersonNames(narratorMatch[1]);
@@ -345,7 +463,7 @@ export function parseAudiobookCreditsTranscript(
 
   // Title + Author from "<Publisher> presents <Title>, written by / by <Author>"
   const presentsTitleAuthor = normalized.match(
-    /\bpresents(?:\s+the\s+unabridged\s+(?:audiobook\s+)?(?:edition\s+of)?)?[:,]?\s+(.+?)[,.]?\s+(?:written\s+)?by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged)\b|$)/i
+    /\bpresents(?:\s+the\s+unabridged\s+(?:audiobook\s+)?(?:edition\s+of)?)?[:,]?\s+(.+?)(?<!\b(?:narrated|read|performed|directed|published|produced))[,.]?\s+(?:written\s+)?by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged)\b|$)/i
   );
   if (presentsTitleAuthor?.[1]) {
     title = cleanParsedField(presentsTitleAuthor[1]);
@@ -354,10 +472,20 @@ export function parseAudiobookCreditsTranscript(
     }
   }
 
+  // Fallback: "<Publisher> presents <Title>, narrated/read/performed by <Narrator>" (no author credit)
+  if (!title) {
+    const presentsTitleNarrator = normalized.match(
+      /\bpresents(?:\s+the\s+unabridged\s+(?:audiobook\s+)?(?:edition\s+of)?)?[:,]?\s+(.+?)[,.]?\s+(?:narrated|read|performed)\s+by\b/i
+    );
+    if (presentsTitleNarrator?.[1]) {
+      title = cleanParsedField(presentsTitleNarrator[1]);
+    }
+  }
+
   // Fallback: "This is <Title>, by <Author>" or "<Title>, by <Author>, narrated by <Narrator>"
   if (!title) {
     const genericTitleAuthor = normalized.match(
-      /(?:^|[.!?]\s+)(?:this\s+is\s+)?([A-Z][^.,;!?]{1,90}?)[,.]?\s+(?:written\s+)?by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged)\b|$)/
+      /(?:^|[.!?]\s+)(?:this\s+is\s+)?([A-Z][^.,;!?]{1,90}?)(?<!\b(?:narrated|read|performed|directed|published|produced))[,.]?\s+(?:written\s+)?by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged)\b|$)/
     );
     if (genericTitleAuthor?.[1]) {
       const candidateTitle = cleanParsedField(
@@ -510,7 +638,7 @@ export async function identifyWithGemini(params: {
   const startMs = Date.now();
   const fetchFn = params.fetchFn ?? fetch;
   const model = params.model.trim() || 'gemini-3.5-flash-lite';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const parts: Array<Record<string, unknown>> = [{ text: GEMINI_IDENTIFY_PROMPT }];
   for (const sample of params.samples) {
@@ -529,7 +657,10 @@ export async function identifyWithGemini(params: {
   try {
     const res = await fetchFn(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': params.apiKey.trim(),
+      },
       body: JSON.stringify({
         contents: [{ parts }],
         generationConfig: {
@@ -537,11 +668,12 @@ export async function identifyWithGemini(params: {
           responseMimeType: 'application/json',
         },
       }),
+      redirect: 'error',
       signal,
     });
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => '');
+      const errText = await readBoundedText(res, 64 * 1024).catch(() => '');
       let apiMsg = '';
       try {
         const parsedErr = JSON.parse(errText) as { error?: { message?: string } };
@@ -554,9 +686,9 @@ export async function identifyWithGemini(params: {
       );
     }
 
-    const data = (await res.json()) as {
+    const data = await readBoundedJson<{
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
+    }>(res);
     const rawText =
       data.candidates?.[0]?.content?.parts
         ?.map((p) => p.text ?? '')
@@ -568,7 +700,10 @@ export async function identifyWithGemini(params: {
     }
 
     const parsed = extractJsonObject(rawText);
-    const transcript = toStringOrNull(parsed.transcript) ?? '';
+    const transcript = (toStringOrNull(parsed.transcript) ?? '').slice(
+      0,
+      MAX_AUDIO_TRANSCRIPT_CHARS
+    );
     const fallbackParsed = transcript ? parseAudiobookCreditsTranscript(transcript) : null;
 
     return {
@@ -607,11 +742,11 @@ export async function identifyWithOpenAICompatible(params: {
   signal?: AbortSignal;
 }): Promise<AudioIdentifyResult> {
   const startMs = Date.now();
-  const fetchFn = params.fetchFn ?? fetch;
   const trimmedBase = params.baseUrl.trim().replace(/\/+$/, '');
   if (!trimmedBase) {
     throw new Error('OpenAI-compatible base URL is not configured');
   }
+  validateAudioIdentifyBaseUrlSyntax(trimmedBase);
   const endpoint = trimmedBase.endsWith('/audio/transcriptions')
     ? trimmedBase
     : `${trimmedBase}/audio/transcriptions`;
@@ -634,15 +769,19 @@ export async function identifyWithOpenAICompatible(params: {
 
     const { signal, cleanup } = buildCombinedSignal(params.signal);
     try {
-      const res = await fetchFn(endpoint, {
-        method: 'POST',
-        headers,
-        body: form,
-        signal,
-      });
+      const res = await fetchOpenAICompatibleSafe(
+        endpoint,
+        {
+          method: 'POST',
+          headers,
+          body: form,
+          signal,
+        },
+        params.fetchFn
+      );
 
       if (!res.ok) {
-        const errText = await res.text().catch(() => '');
+        const errText = await readBoundedText(res, 64 * 1024).catch(() => '');
         throw new AudioIdentifyError(
           `Transcription endpoint failed (HTTP ${res.status})${errText ? `: ${errText.slice(0, 200)}` : ''}`
         );
@@ -651,10 +790,10 @@ export async function identifyWithOpenAICompatible(params: {
       const contentType = res.headers.get('content-type') ?? '';
       let text = '';
       if (contentType.includes('application/json')) {
-        const data = (await res.json()) as { text?: string };
+        const data = await readBoundedJson<{ text?: string }>(res);
         text = typeof data.text === 'string' ? data.text.trim() : '';
       } else {
-        text = (await res.text()).trim();
+        text = (await readBoundedText(res)).trim();
       }
       if (text) {
         transcripts.push(text);
@@ -664,7 +803,7 @@ export async function identifyWithOpenAICompatible(params: {
     }
   }
 
-  const combinedTranscript = transcripts.join('\n\n').trim();
+  const combinedTranscript = transcripts.join('\n\n').trim().slice(0, MAX_AUDIO_TRANSCRIPT_CHARS);
   const parsed = parseAudiobookCreditsTranscript(combinedTranscript);
 
   return {
@@ -684,18 +823,23 @@ export async function listGeminiModels(params: {
   const fetchFn = params.fetchFn ?? fetch;
   const { signal, cleanup } = buildCombinedSignal(params.signal, 15_000);
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(params.apiKey.trim())}`;
-    const res = await fetchFn(url, { method: 'GET', signal });
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100';
+    const res = await fetchFn(url, {
+      method: 'GET',
+      headers: { 'x-goog-api-key': params.apiKey.trim() },
+      redirect: 'error',
+      signal,
+    });
     if (!res.ok) {
       throw new AudioIdentifyError(`Failed to fetch Gemini models (HTTP ${res.status})`);
     }
-    const data = (await res.json()) as {
+    const data = await readBoundedJson<{
       models?: Array<{
         name?: string;
         displayName?: string;
         supportedGenerationMethods?: string[];
       }>;
-    };
+    }>(res);
     const out: GeminiModelOption[] = [];
     for (const m of data.models ?? []) {
       const methods = m.supportedGenerationMethods ?? [];
@@ -734,10 +878,15 @@ export async function testAudioIdentifyConnection(params: {
         return { ok: false, message: 'Gemini API key is required.' };
       }
       const model = params.geminiModel.trim() || 'gemini-3.5-flash-lite';
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}?key=${encodeURIComponent(params.apiKey.trim())}`;
-      const res = await fetchFn(url, { method: 'GET', signal });
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`;
+      const res = await fetchFn(url, {
+        method: 'GET',
+        headers: { 'x-goog-api-key': params.apiKey.trim() },
+        redirect: 'error',
+        signal,
+      });
       if (!res.ok) {
-        const errText = await res.text().catch(() => '');
+        const errText = await readBoundedText(res, 64 * 1024).catch(() => '');
         let apiMsg = '';
         try {
           const parsedErr = JSON.parse(errText) as { error?: { message?: string } };
@@ -757,6 +906,7 @@ export async function testAudioIdentifyConnection(params: {
     if (!base) {
       return { ok: false, message: 'OpenAI-compatible base URL is required.' };
     }
+    validateAudioIdentifyBaseUrlSyntax(base);
     const modelsUrl = base.endsWith('/audio/transcriptions')
       ? base.replace(/\/audio\/transcriptions$/, '/models')
       : `${base}/models`;
@@ -764,7 +914,11 @@ export async function testAudioIdentifyConnection(params: {
     if (params.apiKey?.trim()) {
       headers.Authorization = `Bearer ${params.apiKey.trim()}`;
     }
-    const res = await fetchFn(modelsUrl, { method: 'GET', headers, signal });
+    const res = await fetchOpenAICompatibleSafe(
+      modelsUrl,
+      { method: 'GET', headers, signal },
+      params.fetchFn
+    );
     if (res.ok) {
       return { ok: true, message: `Connected to ${base} (${params.openaiModel || 'whisper-1'}).` };
     }
@@ -807,32 +961,34 @@ export async function identifyAudiobookFromAudio(params: {
     throw new Error('Audio intro identification is disabled. Enable it in Admin → Integrations.');
   }
 
-  const samples = await extractAudioIntroOutroSamples(params.trackPaths, {
-    introSeconds: settings.introSeconds,
-    outroSeconds: settings.outroSeconds,
-    totalDurationSec: params.totalDurationSec,
-    signal: params.signal,
-  });
+  return audioIdentifyLimiter.run(async () => {
+    const samples = await extractAudioIntroOutroSamples(params.trackPaths, {
+      introSeconds: settings.introSeconds,
+      outroSeconds: settings.outroSeconds,
+      totalDurationSec: params.totalDurationSec,
+      signal: params.signal,
+    });
 
-  if (settings.provider === 'gemini') {
-    if (!settings.apiKey) {
-      throw new Error('Gemini API key is not configured.');
+    if (settings.provider === 'gemini') {
+      if (!settings.apiKey) {
+        throw new Error('Gemini API key is not configured.');
+      }
+      return identifyWithGemini({
+        samples,
+        apiKey: settings.apiKey,
+        model: settings.geminiModel,
+        fetchFn: params.fetchFn,
+        signal: params.signal,
+      });
     }
-    return identifyWithGemini({
+
+    return identifyWithOpenAICompatible({
       samples,
+      baseUrl: settings.openaiBaseUrl,
       apiKey: settings.apiKey,
-      model: settings.geminiModel,
+      model: settings.openaiModel,
       fetchFn: params.fetchFn,
       signal: params.signal,
     });
-  }
-
-  return identifyWithOpenAICompatible({
-    samples,
-    baseUrl: settings.openaiBaseUrl,
-    apiKey: settings.apiKey,
-    model: settings.openaiModel,
-    fetchFn: params.fetchFn,
-    signal: params.signal,
-  });
+  }, params.signal);
 }

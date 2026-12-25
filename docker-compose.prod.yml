@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile
       target: prod
     restart: unless-stopped
+    stop_grace_period: 15s
     logging:
       driver: json-file
       options:

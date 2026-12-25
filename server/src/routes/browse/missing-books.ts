@@ -218,6 +218,9 @@ export function registerMissingBookBrowseRoutes(
     }
 
     const scope = buildAccessibleBooksConditions(auth);
+    if (scope.impossible) {
+      return c.json({ error: 'Missing book not found' }, 404);
+    }
     const todayIso = new Date().toISOString().slice(0, 10);
 
     // 1. Check if this ASIN is already an accessible owned book
@@ -540,24 +543,26 @@ export function registerMissingBookBrowseRoutes(
     }
 
     const scope = buildAccessibleBooksConditions(auth);
-    const accessibleBooks = deps.db
-      .select({
-        id: books.id,
-        author: books.author,
-        libraryId: books.libraryId,
-      })
-      .from(bookSeries)
-      .innerJoin(
-        books,
-        and(
-          eq(bookSeries.bookId, books.id),
-          isNull(books.missingAt),
-          isNull(books.trashedAt),
-          ...scope.conditions
-        )
-      )
-      .where(eq(bookSeries.seriesId, seriesId))
-      .all();
+    const accessibleBooks = scope.impossible
+      ? []
+      : deps.db
+          .select({
+            id: books.id,
+            author: books.author,
+            libraryId: books.libraryId,
+          })
+          .from(bookSeries)
+          .innerJoin(
+            books,
+            and(
+              eq(bookSeries.bookId, books.id),
+              isNull(books.missingAt),
+              isNull(books.trashedAt),
+              ...scope.conditions
+            )
+          )
+          .where(eq(bookSeries.seriesId, seriesId))
+          .all();
 
     if (accessibleBooks.length === 0) {
       const allowedEmptyTracked =
@@ -573,11 +578,35 @@ export function registerMissingBookBrowseRoutes(
       ...accessibleBooks.map((b) => b.author),
       s.trackedAuthorHint,
     ]);
+    const accessibleAuthorIds =
+      isContentRestricted(auth) && !scope.impossible
+        ? new Set(
+            deps.db
+              .select({ authorId: bookAuthors.authorId })
+              .from(bookAuthors)
+              .innerJoin(
+                books,
+                and(
+                  eq(bookAuthors.bookId, books.id),
+                  isNull(books.missingAt),
+                  isNull(books.trashedAt),
+                  ...scope.conditions
+                )
+              )
+              .all()
+              .map((r) => r.authorId)
+          )
+        : null;
     const authorRows = deps.db
       .select({ id: authors.id, nameLower: authors.nameLower })
       .from(authors)
       .all();
-    const authorIdByLower = new Map(authorRows.map((a) => [a.nameLower, a.id]));
+    const authorIdByLower = new Map<string, string>();
+    for (const a of authorRows) {
+      if (!isContentRestricted(auth) || accessibleAuthorIds?.has(a.id)) {
+        authorIdByLower.set(a.nameLower, a.id);
+      }
+    }
 
     const libraryIds = new Set<string>();
     for (const b of accessibleBooks) {

@@ -2210,4 +2210,116 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     expect(scan2.booksAdded).toBe(0);
     expect(scan2.booksUpdated).toBe(0);
   });
+
+  it('does not hijack non-primary .versions/ tracks during move recovery when an identical file is added', async () => {
+    const { copyFileSync } = await import('node:fs');
+    const { bookVersions } = await import('../src/db/schema');
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+
+    const bookADir = join(ctx.audiobooksDir, 'Author Version', 'Original Book');
+    const origTrackPath = join(bookADir, '01.mp3');
+    await createMp3Fixture(origTrackPath, {
+      durationSec: 1.2,
+      frequency: 440,
+      album: 'Original Book',
+      artist: 'Author Version',
+    });
+
+    const scan1 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { booksAdded: number };
+    expect(scan1.booksAdded).toBe(1);
+
+    const bookA = ctx.deps.db.select().from(books).get()!;
+    const primaryTrackA = ctx.deps.db
+      .select()
+      .from(tracks)
+      .where(eq(tracks.bookId, bookA.id))
+      .get()!;
+    const now = new Date().toISOString();
+    const altVersionId = crypto.randomUUID();
+
+    // Seed an alternate non-primary version track in .versions/ with a known fingerprint
+    const altDir = join(bookADir, '.versions', altVersionId);
+    mkdirSync(altDir, { recursive: true });
+    const altFile = join(altDir, 'alt.mp3');
+    await createMp3Fixture(altFile, {
+      durationSec: 1.2,
+      frequency: 520,
+      album: 'Original Book',
+      artist: 'Author Version',
+    });
+    const { computeFileFingerprint } = await import('../src/lib/crypto');
+    const altFp = await computeFileFingerprint(altFile);
+
+    ctx.deps.db
+      .insert(bookVersions)
+      .values({
+        id: altVersionId,
+        bookId: bookA.id,
+        label: 'Archived Original',
+        format: 'mp3',
+        isPrimary: false,
+        storageSubdir: `Author Version/Original Book/.versions/${altVersionId}`,
+        durationSec: 1.2,
+        totalSizeBytes: statSync(altFile).size,
+        trackCount: 1,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const altTrackId = crypto.randomUUID();
+    ctx.deps.db
+      .insert(tracks)
+      .values({
+        id: altTrackId,
+        bookId: bookA.id,
+        folderId: primaryTrackA.folderId,
+        versionId: altVersionId,
+        trackIndex: 0,
+        filename: 'alt.mp3',
+        relativePath: `Author Version/Original Book/.versions/${altVersionId}/alt.mp3`,
+        mimeType: 'audio/mpeg',
+        durationSec: 1.2,
+        sizeBytes: statSync(altFile).size,
+        mtimeMs: Math.trunc(statSync(altFile).mtimeMs),
+        fingerprint: altFp,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    // Place a byte-identical copy in a separate book folder and scan
+    const bookBDir = join(ctx.audiobooksDir, 'Author Copy', 'Copied Book');
+    mkdirSync(bookBDir, { recursive: true });
+    copyFileSync(altFile, join(bookBDir, '01.mp3'));
+
+    const scan2 = (await (
+      await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders })
+    ).json()) as { booksAdded: number };
+    expect(scan2.booksAdded).toBe(1);
+
+    // The alternate version track must remain intact on Book A with its original path & versionId
+    const altTrackAfter = ctx.deps.db.select().from(tracks).where(eq(tracks.id, altTrackId)).get();
+    expect(altTrackAfter?.bookId).toBe(bookA.id);
+    expect(altTrackAfter?.versionId).toBe(altVersionId);
+    expect(altTrackAfter?.relativePath).toBe(
+      `Author Version/Original Book/.versions/${altVersionId}/alt.mp3`
+    );
+
+    // Book B must get its own primary track (NOT inheriting altVersionId)
+    const bookB = ctx.deps.db
+      .select()
+      .from(books)
+      .all()
+      .find((b) => b.id !== bookA.id)!;
+    expect(bookB).toBeDefined();
+    const tracksB = ctx.deps.db.select().from(tracks).where(eq(tracks.bookId, bookB.id)).all();
+    expect(tracksB).toHaveLength(1);
+    expect(tracksB[0]?.id).not.toBe(altTrackId);
+    expect(tracksB[0]?.versionId).not.toBe(altVersionId);
+  });
 });

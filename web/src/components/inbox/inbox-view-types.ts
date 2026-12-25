@@ -1,3 +1,4 @@
+import type { InboxGroupMode } from '../../lib/inbox-helpers';
 import type {
   AudibleRegion,
   CustomSearchLink,
@@ -8,6 +9,7 @@ import type {
 
 export interface InboxItemSharedProps {
   allItems: InboxStagedItem[];
+  groupMode: InboxGroupMode;
   libraries: LibrarySummary[];
   libraryById: Map<string, LibrarySummary>;
   inboxPath: string | null | undefined;

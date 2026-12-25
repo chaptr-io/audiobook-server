@@ -2,7 +2,15 @@ import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
 import { basename, extname, posix, relative, resolve, sep } from 'node:path';
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
-import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
+import {
+  bookmarks,
+  books,
+  bookVersions,
+  chapters,
+  libraryFolders,
+  progress,
+  tracks,
+} from '../db/schema';
 import { getRecycleBinRetentionDays } from '../lib/app-settings';
 import { generateId } from '../lib/crypto';
 import { UserFacingError } from '../lib/error-response';
@@ -1008,14 +1016,21 @@ export function purgeBookVersion(
       .map((t) => t.id);
 
     if (versionTrackIds.length > 0) {
-      // Remap any user progress still referencing this version's tracks onto the active version
+      // Remap any user progress or bookmarks still referencing this version's tracks onto the active version
       // before deleting tracks (which would otherwise ON DELETE SET NULL trackId and lose offsets).
       const affectedProgress = tx
         .select()
         .from(progress)
         .where(and(eq(progress.bookId, version.bookId), inArray(progress.trackId, versionTrackIds)))
         .all();
-      if (affectedProgress.length > 0) {
+      const affectedBookmarks = tx
+        .select()
+        .from(bookmarks)
+        .where(
+          and(eq(bookmarks.bookId, version.bookId), inArray(bookmarks.trackId, versionTrackIds))
+        )
+        .all();
+      if (affectedProgress.length > 0 || affectedBookmarks.length > 0) {
         const activeVersion = resolveBookVersion(tx, version.bookId);
         const nowIso = new Date().toISOString();
         for (const row of affectedProgress) {
@@ -1030,6 +1045,19 @@ export function purgeBookVersion(
               serverUpdatedAt: nowIso,
             })
             .where(and(eq(progress.userId, row.userId), eq(progress.bookId, row.bookId)))
+            .run();
+        }
+        for (const bm of affectedBookmarks) {
+          const overallSec = computeOverallPositionForTrack(tx, bm.trackId, bm.positionSec);
+          const mapped = activeVersion
+            ? mapOverallPositionToVersion(tx, activeVersion.id, overallSec)
+            : { trackId: null, positionSec: overallSec };
+          tx.update(bookmarks)
+            .set({
+              trackId: mapped.trackId,
+              positionSec: mapped.positionSec,
+            })
+            .where(eq(bookmarks.id, bm.id))
             .run();
         }
       }

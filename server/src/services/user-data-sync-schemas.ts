@@ -236,6 +236,7 @@ export type PortableArchivedUserData = z.infer<typeof PortableArchivedUserDataSc
 
 export const PortableHardcoverPrefsSchema = z.object({
   autoSync: z.boolean(),
+  syncReviews: z.boolean().optional().default(false),
   minProgressPercent: z.number().finite().min(0).max(100),
   minMatchConfidence: z.number().finite().min(0).max(1),
   updatedAt: z.string().min(1),
@@ -255,6 +256,8 @@ export const PortableHardcoverBookMappingSchema = z.object({
   editionPages: z.number().int().nullable().optional().default(null),
   lastSyncedPositionSec: z.number().finite().nullable().optional().default(null),
   lastSyncedFinished: z.boolean().optional().default(false),
+  lastSyncedRating: z.number().finite().nullable().optional().default(null),
+  lastSyncedReview: z.string().nullable().optional().default(null),
   lastSyncedAt: z.string().nullable().optional().default(null),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
@@ -386,7 +389,7 @@ export const PortableBookMetadataSchema = z.object({
   matchedSource: z.string().nullable().optional().default(null),
   matchedMethod: z.string().nullable().optional().default(null),
   matchedAt: z.string().nullable().optional().default(null),
-  audioTranscript: z.string().nullable().optional().default(null),
+  audioTranscript: z.string().nullable().optional(),
   metadataUpdatedAt: z.string().nullable().optional(),
   updatedAt: z.string().min(1),
 });

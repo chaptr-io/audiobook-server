@@ -93,7 +93,7 @@ export function parseSavedAudioTranscript(transcript: string): AudioIdentifyResu
 
     // Narrator: stop before "and directed by" / "directed by" / copyright / punctuation
     const narratorMatch = normalized.match(
-      /\b(?:narrated|read|performed)\s+by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:and\s+directed\s+by|directed\s+by|copyright|published|produced|unabridged|abridged|chapter|prologue|book\s+\d|part\s+\d|this\s+audiobook|audible|all\s+rights)\b|$)/
+      /\b(?:[Nn]arrated|[Rr]ead|[Pp]erformed)\s+by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:and\s+directed\s+by|directed\s+by|copyright|published|produced|unabridged|abridged|chapter|prologue|book\s+\d|part\s+\d|this\s+audiobook|audible|all\s+rights)\b|$)/
     );
     if (narratorMatch?.[1]) {
       narrators = splitPersonNames(narratorMatch[1]);
@@ -107,7 +107,7 @@ export function parseSavedAudioTranscript(transcript: string): AudioIdentifyResu
     }
 
     const presentsTitleAuthor = normalized.match(
-      /\bpresents(?:\s+the\s+unabridged\s+(?:audiobook\s+)?(?:edition\s+of)?)?[:,]?\s+(.+?)[,.]?\s+(?:written\s+)?by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged)\b|$)/i
+      /\bpresents(?:\s+the\s+unabridged\s+(?:audiobook\s+)?(?:edition\s+of)?)?[:,]?\s+(.+?)(?<!\b(?:narrated|read|performed|directed|published|produced))[,.]?\s+(?:written\s+)?by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged)\b|$)/i
     );
     if (presentsTitleAuthor?.[1]) {
       title = cleanParsedField(presentsTitleAuthor[1]);
@@ -117,8 +117,17 @@ export function parseSavedAudioTranscript(transcript: string): AudioIdentifyResu
     }
 
     if (!title) {
+      const presentsTitleNarrator = normalized.match(
+        /\bpresents(?:\s+the\s+unabridged\s+(?:audiobook\s+)?(?:edition\s+of)?)?[:,]?\s+(.+?)[,.]?\s+(?:narrated|read|performed)\s+by\b/i
+      );
+      if (presentsTitleNarrator?.[1]) {
+        title = cleanParsedField(presentsTitleNarrator[1]);
+      }
+    }
+
+    if (!title) {
       const genericTitleAuthor = normalized.match(
-        /(?:^|[.!?]\s+)(?:this\s+is\s+)?([A-Z][^.,;!?]{1,90}?)[,.]?\s+(?:written\s+)?by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged)\b|$)/
+        /(?:^|[.!?]\s+)(?:this\s+is\s+)?([A-Z][^.,;!?]{1,90}?)(?<!\b(?:narrated|read|performed|directed|published|produced))[,.]?\s+(?:written\s+)?by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged)\b|$)/
       );
       if (genericTitleAuthor?.[1]) {
         const candidateTitle = cleanParsedField(

@@ -732,8 +732,11 @@ export function createLibraryRoutes(deps: AppDependencies) {
       return c.json({ error: 'Library not found' }, 404);
     }
 
-    if (deps.batchJobs.isOrganizingLibrary(id)) {
-      return c.json({ error: 'Cannot scan library while file organization is in progress' }, 409);
+    if (deps.batchJobs.hasScanConflictingJob(id)) {
+      return c.json(
+        { error: 'Cannot scan library while a conflicting maintenance or file job is in progress' },
+        409
+      );
     }
 
     const scanOpts = {

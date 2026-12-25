@@ -9,6 +9,31 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.10',
+    date: '2026-12-25',
+    title: 'Download & Sync Reliability Fixes',
+    changes: [
+      'Hardened BookDownloadManager cancel/resume locking and partial range verification, fixed 403-after-refresh handling, and guarded remote-sync IO writes against server switches',
+    ],
+  },
+  {
+    version: '1.16.9',
+    date: '2026-12-25',
+    title: 'Offline Bookmark Sync Hardening',
+    changes: [
+      'Prevented duplicate offline bookmark creates and in-flight create/delete races during sync flushes',
+    ],
+  },
+  {
+    version: '1.16.8',
+    date: '2026-12-24',
+    title: 'SSO PKCE & Redirect Cookie Security',
+    changes: [
+      'Bound Android SSO deep-link callbacks with PKCE S256 verification and rejected unsolicited callback intents',
+      'Prevented background HTML, asset, and cover fetches from leaking session cookies across origins or redirects',
+    ],
+  },
+  {
     version: '1.16.7',
     date: '2026-12-24',
     title: 'Offline Controls & Sync Reliability Fixes',

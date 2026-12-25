@@ -50,6 +50,8 @@ interface ExternalLinksMenuProps {
   responsiveCompact?: boolean;
   /** Render as a square icon-only button on mobile (< sm) and reveal label + chevron at sm+. */
   iconOnlyOnMobile?: boolean;
+  /** Hide the "Links" text label while keeping the icon and dropdown chevron. */
+  hideLabel?: boolean;
   missingSequenceLinks?: MissingSequenceLink[];
   missingSequenceSectionLabel?: string;
   customSearchLinks?: CustomSearchLink[];
@@ -70,6 +72,8 @@ interface BookExternalLinksMenuProps {
   responsiveCompact?: boolean;
   /** Render as a square icon-only button on mobile (< sm) and reveal label + chevron at sm+. */
   iconOnlyOnMobile?: boolean;
+  /** Hide the "Links" text label while keeping the icon and dropdown chevron. */
+  hideLabel?: boolean;
   disabled?: boolean;
 }
 
@@ -105,6 +109,7 @@ export function ExternalLinksMenu({
   variant = 'default',
   responsiveCompact = false,
   iconOnlyOnMobile = false,
+  hideLabel = false,
   missingSequenceLinks,
   missingSequenceSectionLabel,
   customSearchLinks,
@@ -154,7 +159,9 @@ export function ExternalLinksMenu({
       ? 'h-9 w-9 @lg:w-auto @lg:px-2.5'
       : 'h-9 px-2.5'
     : size === 'xs'
-      ? 'px-2.5 py-1'
+      ? hideLabel
+        ? 'h-[26px] px-1.5'
+        : 'px-2.5 py-1'
       : size === 'sm'
         ? iconOnlyOnMobile
           ? 'h-9 w-9 sm:w-auto sm:px-3'
@@ -209,24 +216,28 @@ export function ExternalLinksMenu({
           setInstantClose(false);
           setOpen((v) => !v);
         }}
-        className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`inline-flex items-center justify-center ${
+          hideLabel && size === 'xs' ? 'gap-1' : 'gap-1.5'
+        } whitespace-nowrap text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
           instantClose ? 'transition-none' : 'transition'
         } ${radiusClass} ${sizeClass} ${buttonToneClass}`}
       >
         <Link2
           className={`${iconClass} ${!isGhost && size === 'sm' && !open ? 'text-amber-400' : ''}`}
         />
-        <span
-          className={
-            iconOnlyOnMobile
-              ? 'hidden sm:inline'
-              : responsiveCompact
-                ? 'hidden @lg:inline'
-                : undefined
-          }
-        >
-          Links
-        </span>
+        {!hideLabel && (
+          <span
+            className={
+              iconOnlyOnMobile
+                ? 'hidden sm:inline'
+                : responsiveCompact
+                  ? 'hidden @lg:inline'
+                  : undefined
+            }
+          >
+            Links
+          </span>
+        )}
         <ChevronDown
           className={`${size === 'xs' ? 'h-3 w-3' : 'h-3.5 w-3.5'} shrink-0 ${
             instantClose ? 'transition-none' : 'transition-transform'
@@ -393,6 +404,7 @@ export function BookExternalLinksMenu({
   variant = 'default',
   responsiveCompact = false,
   iconOnlyOnMobile = false,
+  hideLabel = false,
   disabled = false,
 }: BookExternalLinksMenuProps) {
   const playerState = useOptionalPlayerState();
@@ -435,6 +447,7 @@ export function BookExternalLinksMenu({
       variant={variant}
       responsiveCompact={responsiveCompact}
       iconOnlyOnMobile={iconOnlyOnMobile}
+      hideLabel={hideLabel}
       customSearchLinks={customSearchLinks}
       disabled={disabled}
     />

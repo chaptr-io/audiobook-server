@@ -213,11 +213,15 @@ export const adminApi = {
     openaiModel?: string;
     apiKey?: string;
   }) =>
-    apiRequest<{ ok: boolean; message: string }>('/api/admin/audio-identify-settings/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data ?? {}),
-    }),
+    apiRequest<{ ok: boolean; message: string }>(
+      '/api/admin/audio-identify-settings/test',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data ?? {}),
+      },
+      { timeoutMs: 30_000 }
+    ),
   listAudioIdentifyGeminiModels: (apiKey?: string) =>
     apiRequest<{ models: Array<{ id: string; displayName: string }> }>(
       '/api/admin/audio-identify-settings/gemini-models',

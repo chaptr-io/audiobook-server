@@ -15,6 +15,8 @@ export function useInboxAudioPreview({
   toggleMainPlayerPlay,
 }: UseInboxAudioPreviewOptions) {
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activePreviewItemIdRef = useRef<string | null>(null);
+  const playGenRef = useRef(0);
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -24,6 +26,8 @@ export function useInboxAudioPreview({
   );
 
   const stopItemPreview = useCallback(() => {
+    playGenRef.current += 1;
+    activePreviewItemIdRef.current = null;
     const audio = previewAudioRef.current;
     if (audio) {
       audio.pause();
@@ -34,6 +38,7 @@ export function useInboxAudioPreview({
     setPreviewPlaying(false);
     setPreviewLoading(false);
     setPreviewTimeSec(0);
+    setPreviewError(null);
   }, []);
 
   useEffect(() => {
@@ -78,12 +83,14 @@ export function useInboxAudioPreview({
           setPreviewTimeSec(0);
         });
         audio.addEventListener('error', () => {
+          const currentItemId = activePreviewItemIdRef.current;
+          if (!currentItemId || !audio?.getAttribute('src')) return;
           setPreviewPlaying(false);
           setPreviewLoading(false);
-          setPreviewError((prev) => ({
-            itemId: prev?.itemId ?? item.id,
+          setPreviewError({
+            itemId: currentItemId,
             message: 'Unable to play audio preview',
-          }));
+          });
         });
         previewAudioRef.current = audio;
       }
@@ -96,11 +103,16 @@ export function useInboxAudioPreview({
         if (isMainPlayerPlaying) {
           toggleMainPlayerPlay();
         }
+        const gen = ++playGenRef.current;
+        activePreviewItemIdRef.current = item.id;
         setPreviewError(null);
         setPreviewLoading(true);
         try {
           await audio.play();
-        } catch {
+        } catch (err) {
+          if (playGenRef.current !== gen || (err instanceof Error && err.name === 'AbortError')) {
+            return;
+          }
           setPreviewLoading(false);
           setPreviewPlaying(false);
           setPreviewError({ itemId: item.id, message: 'Unable to play audio preview' });
@@ -111,6 +123,8 @@ export function useInboxAudioPreview({
       if (isMainPlayerPlaying) {
         toggleMainPlayerPlay();
       }
+      const gen = ++playGenRef.current;
+      activePreviewItemIdRef.current = item.id;
       audio.pause();
       setPreviewError(null);
       setPreviewItemId(item.id);
@@ -119,7 +133,10 @@ export function useInboxAudioPreview({
       audio.src = api.getInboxStreamUrl(trackPath);
       try {
         await audio.play();
-      } catch {
+      } catch (err) {
+        if (playGenRef.current !== gen || (err instanceof Error && err.name === 'AbortError')) {
+          return;
+        }
         setPreviewLoading(false);
         setPreviewPlaying(false);
         setPreviewError({ itemId: item.id, message: 'Unable to play audio preview' });

@@ -9,6 +9,7 @@ import {
   SLEEP_TIMER_FADE_OUT_MIN_SEC,
 } from '../../context/player/preferences';
 import { isNativeAndroid } from '../../lib/native-bridge';
+import { SettingSwitch } from '../ui/SettingSwitch';
 import {
   type AnyTonePreset,
   DEFAULT_TONE_DUCK_PERCENT,
@@ -65,33 +66,6 @@ export interface ToneSettingsSectionProps {
     duckPercent: number
   ) => void;
   defaultPanelsOpen?: boolean;
-}
-
-interface SwitchButtonProps {
-  checked: boolean;
-  label: string;
-  onToggle: () => void;
-}
-
-function SettingSwitch({ checked, label, onToggle }: SwitchButtonProps) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={onToggle}
-      className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-        checked ? 'border-amber-400/60 bg-amber-500' : 'border-stone-700 bg-stone-800'
-      }`}
-    >
-      <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition-transform ${
-          checked ? 'translate-x-5.5' : 'translate-x-1'
-        }`}
-      />
-    </button>
-  );
 }
 
 interface ToneSoundControlsProps {

@@ -1,6 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
-import { authors, bookSeries, books, series, trackedBooks } from '../../db/schema';
+import { authors, bookAuthors, bookSeries, books, series, trackedBooks } from '../../db/schema';
 import {
   type AudibleRegion,
   isReleasedAudibleBook,
@@ -163,11 +163,24 @@ export function registerMissingSeriesBrowseRoutes(
     );
 
     // 1. Check if a matching series already exists and is accessible
-    const seriesLibraryRows = deps.db
-      .select({ seriesId: bookSeries.seriesId, libraryId: books.libraryId })
-      .from(bookSeries)
-      .innerJoin(books, and(eq(bookSeries.bookId, books.id), accessibleBookJoin))
-      .all();
+    const seriesLibraryRows = scope.impossible
+      ? []
+      : deps.db
+          .select({ seriesId: bookSeries.seriesId, libraryId: books.libraryId })
+          .from(bookSeries)
+          .innerJoin(books, and(eq(bookSeries.bookId, books.id), accessibleBookJoin))
+          .all();
+    const accessibleAuthorIds =
+      isContentRestricted(auth) && !scope.impossible
+        ? new Set(
+            deps.db
+              .select({ authorId: bookAuthors.authorId })
+              .from(bookAuthors)
+              .innerJoin(books, and(eq(bookAuthors.bookId, books.id), accessibleBookJoin))
+              .all()
+              .map((r) => r.authorId)
+          )
+        : null;
     const librariesBySeriesId = new Map<string, string>();
     for (const row of seriesLibraryRows) {
       if (row.libraryId && !librariesBySeriesId.has(row.seriesId)) {
@@ -225,6 +238,7 @@ export function registerMissingSeriesBrowseRoutes(
     if (!candidate || candidate.books.length === 0) {
       const authorRows = deps.db
         .select({
+          id: authors.id,
           name: authors.name,
           audibleMissingJson: authors.audibleMissingJson,
         })
@@ -234,6 +248,7 @@ export function registerMissingSeriesBrowseRoutes(
 
       const seenAsins = new Set<string>();
       for (const a of authorRows) {
+        if (isContentRestricted(auth) && !accessibleAuthorIds?.has(a.id)) continue;
         const items = parseAudibleMissingArray(a.audibleMissingJson);
         for (const item of items) {
           if (!item.seriesName || normalizeSeriesMatchKey(item.seriesName) !== targetKey) continue;
@@ -302,7 +317,12 @@ export function registerMissingSeriesBrowseRoutes(
     const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
 
     const allAuthors = deps.db.select({ id: authors.id, name: authors.name }).from(authors).all();
-    const authorIdByLower = new Map(allAuthors.map((a) => [a.name.trim().toLowerCase(), a.id]));
+    const authorIdByLower = new Map<string, string>();
+    for (const a of allAuthors) {
+      if (!isContentRestricted(auth) || accessibleAuthorIds?.has(a.id)) {
+        authorIdByLower.set(a.name.trim().toLowerCase(), a.id);
+      }
+    }
 
     const authorNames = dedupeStrings([
       ...(candidate?.authors ?? []),

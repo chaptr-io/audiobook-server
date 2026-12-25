@@ -97,9 +97,11 @@ services:
 
   whisper:
     profiles: ["whisper"]
-    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    image: ghcr.io/speaches-ai/speaches:latest-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
     restart: unless-stopped
     logging: *default-logging
+    mem_limit: 4g
+    pids_limit: 256
     cap_drop:
       - ALL
     security_opt:

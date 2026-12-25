@@ -1044,12 +1044,9 @@ export function refreshBookSummaries(
   const existingBooks =
     history !== false
       ? new Map(
-          db
-            .select()
-            .from(books)
-            .where(inArray(books.id, affectedBookIds))
-            .all()
-            .map((b) => [b.id, b])
+          queryInChunks(affectedBookIds, (chunk) =>
+            db.select().from(books).where(inArray(books.id, chunk)).all()
+          ).map((b) => [b.id, b])
         )
       : null;
 

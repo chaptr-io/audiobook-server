@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   applySeriesEditToItems,
   findSameSeriesItemIds,
+  findSeriesSyncItemIds,
   getInboxPreviewTrackPath,
   normalizeInboxSeriesKey,
 } from '../src/lib/inbox-helpers';
@@ -38,6 +39,50 @@ describe('inbox series sync helpers', () => {
     const items = [makeItem('s1', null), makeItem('s2', ''), makeItem('s3', '   ')];
     expect(findSameSeriesItemIds(items, 's1')).toEqual(['s1']);
     expect(findSameSeriesItemIds(items, 's2')).toEqual(['s2']);
+  });
+
+  test('findSeriesSyncItemIds strictly matches the active groupMode', () => {
+    const items = [
+      {
+        id: 'm1',
+        series: 'Mistborn',
+        narrators: ['Michael Kramer'],
+        sourceRelativePath: 'Sanderson/Mistborn/Book 1.m4b',
+        sourceKind: 'file' as const,
+      },
+      {
+        id: 'm2',
+        series: 'Mistborn',
+        narrators: ['Michael Kramer'],
+        sourceRelativePath: 'Sanderson/Mistborn/Book 2.m4b',
+        sourceKind: 'file' as const,
+      },
+      {
+        id: 'm3',
+        series: 'Mistborn',
+        narrators: ['GraphicAudio'],
+        sourceRelativePath: 'Sanderson/Mistborn GA/Book 1.m4b',
+        sourceKind: 'file' as const,
+      },
+      {
+        id: 'm4',
+        series: 'Mistborn Era 1',
+        narrators: ['Michael Kramer'],
+        sourceRelativePath: 'Sanderson/Mistborn/Book 3.m4b',
+        sourceKind: 'file' as const,
+      },
+    ];
+
+    // author_series: all books sharing the same series name
+    expect(findSeriesSyncItemIds(items, 'm1', 'author_series')).toEqual(['m1', 'm2', 'm3']);
+
+    // series_narrator: only books sharing both series name and primary narrator
+    expect(findSeriesSyncItemIds(items, 'm1', 'series_narrator')).toEqual(['m1', 'm2']);
+    expect(findSeriesSyncItemIds(items, 'm3', 'series_narrator')).toEqual(['m3']);
+
+    // folder: only books in the same parent folder (regardless of current series name)
+    expect(findSeriesSyncItemIds(items, 'm1', 'folder')).toEqual(['m1', 'm2', 'm4']);
+    expect(findSeriesSyncItemIds(items, 'm3', 'folder')).toEqual(['m3']);
   });
 
   test('applySeriesEditToItems updates all linked items even when clearing and retyping', () => {

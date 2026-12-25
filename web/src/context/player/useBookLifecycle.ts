@@ -544,7 +544,6 @@ export function useBookLifecycle({
     isStandbyBookRef.current = false;
     isCachedStandbyRef.current = false;
     previewNativePausePendingRef.current = null;
-    isPreviewOnlyRef.current = false;
     setIsPreviewOnly(false);
     setUserClosed(true);
     clearCachedPlayerStandby();
@@ -556,6 +555,7 @@ export function useBookLifecycle({
     const armedRem = armed.kind === 'minutes' ? armed.durationSec : null;
     const nativeBridge = getNativeBridge();
     if (nativeBridge && !wasPreview) {
+      isPreviewOnlyRef.current = false;
       nativeBridge.closePlayer();
       bookRef.current = null;
       trackIndexRef.current = 0;
@@ -577,10 +577,13 @@ export function useBookLifecycle({
     if (audio) {
       const wasPlaying = !audio.paused;
       if (wasPlaying) {
-        hasUnsyncedLocalChangeRef.current = true;
+        if (!wasPreview) {
+          hasUnsyncedLocalChangeRef.current = true;
+        }
         audio.pause();
       }
-      if (!wasStandby) {
+      isPreviewOnlyRef.current = false;
+      if (!wasStandby && !wasPreview) {
         void flushListeningSession({ force: true, clearAfter: true });
         void syncProgressNow({ requireActiveOrDirty: true });
       }
@@ -592,6 +595,8 @@ export function useBookLifecycle({
       audio.removeAttribute('src');
       audio.load();
       revokeActiveObjectUrl();
+    } else {
+      isPreviewOnlyRef.current = false;
     }
     bookRef.current = null;
     trackIndexRef.current = 0;

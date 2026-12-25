@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, rmdirSync, statSync } from 'node:fs
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
-import { bookPathHistory, books, listeningSessions, tracks } from '../../db/schema';
+import { bookPathHistory, books, bookVersions, listeningSessions, tracks } from '../../db/schema';
 import { generateId } from '../../lib/crypto';
 import { cueReferencesAnyFilename, rewriteCueFileReferences } from '../../lib/cue';
 import { isAbortError } from '../../lib/ffprobe';
@@ -236,6 +236,19 @@ function updateBookAndTracksInDb(
             updatedAt: nowIso,
           })
           .where(eq(tracks.id, t.id))
+          .run();
+      }
+      const otherBookVersions = db
+        .select({ id: bookVersions.id, storageSubdir: bookVersions.storageSubdir })
+        .from(bookVersions)
+        .where(eq(bookVersions.bookId, bookId))
+        .all();
+      for (const v of otherBookVersions) {
+        if (!v.storageSubdir || !v.storageSubdir.startsWith(oldPrefix)) continue;
+        const rewrittenSubdir = `${targetBookRelPath}/${v.storageSubdir.slice(oldPrefix.length)}`;
+        db.update(bookVersions)
+          .set({ storageSubdir: rewrittenSubdir })
+          .where(eq(bookVersions.id, v.id))
           .run();
       }
     }

@@ -14,6 +14,7 @@ import {
 } from '../../lib/path-safety';
 import { isStandaloneFileBook } from '../../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../../lib/sidecar';
+import { chunkArray, queryInChunks } from '../../lib/sql-chunks';
 import {
   loadLibraryFolderRootMap,
   resolveBookRootDirFromMap,
@@ -21,6 +22,7 @@ import {
 } from '../../services/libraries';
 import { archiveBooksUserData } from '../../services/progress-archive';
 import { moveBooksToRecycleBin } from '../../services/recycle-bin';
+import { deleteBookVersionDirsOnDisk } from '../../services/recycle-bin/helpers';
 import { cleanupOrphanedEntities } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { batchDeleteRoute, batchDeleteStartRoute } from './schemas';
@@ -50,7 +52,9 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     const selectedSet = new Set(uniqueIds);
     const shouldDeleteFiles = effectiveMode === 'permanent' || effectiveMode === 'delete_files';
 
-    const targetBooks = deps.db.select().from(books).where(inArray(books.id, uniqueIds)).all();
+    const targetBooks = queryInChunks(uniqueIds, (chunk) =>
+      deps.db.select().from(books).where(inArray(books.id, chunk)).all()
+    );
 
     if (targetBooks.length === 0) {
       return c.json(
@@ -159,6 +163,9 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
               filesDeletedCount++;
             }
           }
+          const verCleanup = deleteBookVersionDirsOnDisk(deps.db, rootDir, book.id, book.title);
+          filesDeletedCount += verCleanup.deletedCount;
+          warnings.push(...verCleanup.warnings);
         } catch (err) {
           warnings.push(
             `Failed to delete files for "${book.title}": ${err instanceof Error ? err.message : String(err)}`
@@ -170,7 +177,9 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     const targetIds = targetBooks.map((b) => b.id);
     const tx = deps.sqlite.transaction(() => {
       archiveBooksUserData(deps.db, targetIds);
-      deps.db.delete(books).where(inArray(books.id, targetIds)).run();
+      for (const chunk of chunkArray(targetIds)) {
+        deps.db.delete(books).where(inArray(books.id, chunk)).run();
+      }
       cleanupOrphanedEntities(deps.db);
     });
     tx();

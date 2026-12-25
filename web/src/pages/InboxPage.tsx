@@ -28,6 +28,7 @@ import {
   InboxScanConfirmModal,
   type InboxScanConfirmOptions,
 } from '../components/inbox/InboxScanConfirmModal';
+import { InboxFolderGroup } from '../components/inbox/InboxFolderGroup';
 import { InboxNarratorGroup } from '../components/inbox/InboxNarratorGroup';
 import { InboxSeriesGroup } from '../components/inbox/InboxSeriesGroup';
 import { renderInboxStagedItemCard } from '../components/inbox/InboxViewPrimitives';
@@ -46,6 +47,7 @@ import {
   type InboxGroupMode,
   assignInboxLibraryToItems,
   filterInboxStagedItems,
+  findSameFolderItemIds,
   findSameNarratorStandaloneItemIds,
   findSameSeriesItemIds,
   getInboxItemPage,
@@ -81,6 +83,7 @@ type InboxPageSize = (typeof INBOX_PAGE_SIZE_OPTIONS)[number];
 const INBOX_GROUP_MODE_OPTIONS: ReadonlyArray<{ value: InboxGroupMode; label: string }> = [
   { value: 'author_series', label: 'Group: Author / Series' },
   { value: 'series_narrator', label: 'Group: Series → Narrator' },
+  { value: 'folder', label: 'Group: Folder' },
 ];
 
 function readStoredInboxPageSize(): InboxPageSize {
@@ -98,7 +101,7 @@ function readStoredInboxPageSize(): InboxPageSize {
 function readStoredInboxGroupMode(): InboxGroupMode {
   try {
     const raw = localStorage.getItem(INBOX_GROUP_MODE_STORAGE_KEY);
-    if (raw === 'author_series' || raw === 'series_narrator') {
+    if (raw === 'author_series' || raw === 'series_narrator' || raw === 'folder') {
       return raw;
     }
   } catch {
@@ -345,6 +348,7 @@ export function InboxPage({
     {}
   );
   const [matchSearching, setMatchSearching] = useState(false);
+  const [matchHasSearched, setMatchHasSearched] = useState(false);
   const [matchSearchError, setMatchSearchError] = useState<string | null>(null);
   const matchSearchSeqRef = useRef(0);
   const matchSearchAbortRef = useRef<AbortController | null>(null);
@@ -1015,6 +1019,7 @@ export function InboxPage({
     setMatchQueryAsin(item.asin ?? '');
     setMatchResults([]);
     setMatchConfidences({});
+    setMatchHasSearched(false);
     setMatchSearchError(null);
     void api
       .getAutoMatchSettings()
@@ -1024,15 +1029,6 @@ export function InboxPage({
       .catch(() => {
         // Keep default options if settings fetch fails
       });
-    void runAudibleSearch(
-      item.title,
-      item.authors[0] ?? '',
-      '',
-      'auto',
-      item,
-      initialNarrator,
-      regionInput
-    );
   };
 
   const runAudibleSearch = async (
@@ -1050,6 +1046,7 @@ export function InboxPage({
     const controller = new AbortController();
     matchSearchAbortRef.current = controller;
     setMatchSearching(true);
+    setMatchHasSearched(true);
     setMatchSearchError(null);
     const parsedNarrators = narrator
       .split(/[,;]+/)
@@ -1647,6 +1644,7 @@ export function InboxPage({
         (() => {
           const sharedItemProps: InboxItemSharedProps = {
             allItems: items,
+            groupMode,
             libraries,
             libraryById,
             inboxPath: config?.inboxPath,
@@ -1681,6 +1679,34 @@ export function InboxPage({
               {groupInboxItems(pagedItems, groupMode).map((group) => {
                 if (group.kind === 'standalone') {
                   return renderInboxStagedItemCard(group.item, sharedItemProps);
+                }
+
+                if (group.kind === 'folder') {
+                  const firstId = group.items[0]?.id;
+                  const folderIdSet = new Set(firstId ? findSameFolderItemIds(items, firstId) : []);
+                  const folderItemsAll = items.filter((it) => folderIdSet.has(it.id));
+                  const librarySummary = summarizeSeriesLibraryState(folderItemsAll);
+                  const cardGroupOptions = {
+                    libraryManagedByGroup: !librarySummary.isMixedLibrary,
+                    hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
+                  };
+
+                  return (
+                    <InboxFolderGroup
+                      key={`folder-${group.key}`}
+                      folderPath={group.folderPath}
+                      items={group.items}
+                      allItems={items}
+                      libraries={libraries}
+                      libraryById={libraryById}
+                      locked={isInboxLocked}
+                      onUpdateItemsAndPreview={updateItemsAndPreview}
+                    >
+                      {group.items.map((item) =>
+                        renderInboxStagedItemCard(item, sharedItemProps, cardGroupOptions)
+                      )}
+                    </InboxFolderGroup>
+                  );
                 }
 
                 if (group.kind === 'narrator') {
@@ -1785,45 +1811,50 @@ export function InboxPage({
           matchQueryNarrator={matchQueryNarrator}
           matchQueryAsin={matchQueryAsin}
           matchSearching={matchSearching}
+          matchHasSearched={matchHasSearched}
           matchSearchError={matchSearchError}
           matchResults={matchResults}
           matchConfidences={matchConfidences}
           onProviderChange={(nextProvider) => {
             setMatchProvider(nextProvider);
-            void runAudibleSearch(
-              matchQueryTitle,
-              matchQueryAuthor,
-              matchQueryAsin,
-              nextProvider,
-              matchingItem,
-              matchQueryNarrator,
-              matchRegion
-            );
+            if (matchHasSearched) {
+              void runAudibleSearch(
+                matchQueryTitle,
+                matchQueryAuthor,
+                matchQueryAsin,
+                nextProvider,
+                matchingItem,
+                matchQueryNarrator,
+                matchRegion
+              );
+            }
           }}
           onRegionChange={(nextRegion) => {
             setMatchRegion(nextRegion);
-            void runAudibleSearch(
-              matchQueryTitle,
-              matchQueryAuthor,
-              matchQueryAsin,
-              matchProvider,
-              matchingItem,
-              matchQueryNarrator,
-              nextRegion
-            );
+            if (matchHasSearched) {
+              void runAudibleSearch(
+                matchQueryTitle,
+                matchQueryAuthor,
+                matchQueryAsin,
+                matchProvider,
+                matchingItem,
+                matchQueryNarrator,
+                nextRegion
+              );
+            }
           }}
           onTitleChange={setMatchQueryTitle}
           onAuthorChange={setMatchQueryAuthor}
           onNarratorChange={setMatchQueryNarrator}
           onAsinChange={setMatchQueryAsin}
-          onSearch={() =>
+          onSearch={(overrides) =>
             void runAudibleSearch(
-              matchQueryTitle,
-              matchQueryAuthor,
-              matchQueryAsin,
+              overrides?.title ?? matchQueryTitle,
+              overrides?.author ?? matchQueryAuthor,
+              overrides?.asin ?? matchQueryAsin,
               matchProvider,
               matchingItem,
-              matchQueryNarrator,
+              overrides?.narrator ?? matchQueryNarrator,
               matchRegion
             )
           }

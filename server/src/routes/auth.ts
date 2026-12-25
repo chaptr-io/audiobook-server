@@ -893,6 +893,7 @@ export function createAuthRoutes(deps: AppDependencies) {
           .where(eq(sessions.id, prevSession.id))
           .run();
         invalidateAuthCacheForSession(prevSession.id);
+        deps.events.emitSessionRevoked(prevSession.userId, { sessionId: prevSession.id });
         clearAuthCookies(c, deps);
         return c.json({ error: 'Refresh token reuse detected; session revoked' }, 401);
       }
@@ -958,6 +959,17 @@ export function createAuthRoutes(deps: AppDependencies) {
         deps.config.ACCESS_TOKEN_TTL_SEC
       );
 
+      // Repopulate grace cache so concurrent retries hitting this cache-miss fallback
+      // receive the same rotated token pair instead of overwriting each other.
+      const graceExpiresMs = prevSession.prevTokenGraceUntil
+        ? Math.max(Date.now() + 5_000, Date.parse(prevSession.prevTokenGraceUntil))
+        : Date.now() + 60_000;
+      deps.refreshGraceCache.set(tokenHash, {
+        accessToken,
+        refreshToken: fallbackRefresh,
+        expiresAtMs: graceExpiresMs,
+      });
+
       if (shouldSetCookies) {
         setAuthCookies(c, deps, accessToken, fallbackRefresh);
         upsertSavedAccountInJar(c, deps, user.id, {
@@ -1004,6 +1016,7 @@ export function createAuthRoutes(deps: AppDependencies) {
           .where(and(eq(sessions.id, payload.sid), isNull(sessions.revokedAt)))
           .run();
         invalidateAuthCacheForSession(payload.sid);
+        deps.events.emitSessionRevoked(payload.sub, { sessionId: payload.sid });
         revoked = true;
       }
     }
@@ -1037,6 +1050,7 @@ export function createAuthRoutes(deps: AppDependencies) {
           .run();
         if (sessionRow) {
           invalidateAuthCacheForSession(sessionRow.id);
+          deps.events.emitSessionRevoked(sessionRow.userId, { sessionId: sessionRow.id });
         }
       }
     }
@@ -1140,6 +1154,7 @@ export function createAuthRoutes(deps: AppDependencies) {
       .where(eq(sessions.id, id))
       .run();
     invalidateAuthCacheForSession(id);
+    deps.events.emitSessionRevoked(auth.userId, { sessionId: id });
 
     if (id === auth.sessionId) {
       clearAuthCookies(c, deps);
@@ -1172,6 +1187,7 @@ export function createAuthRoutes(deps: AppDependencies) {
         .where(and(eq(sessions.id, removed.sessionId), isNull(sessions.revokedAt)))
         .run();
       invalidateAuthCacheForSession(removed.sessionId);
+      deps.events.emitSessionRevoked(userId, { sessionId: removed.sessionId });
     }
     return c.json({ ok: true }, 200);
   });
@@ -1229,6 +1245,7 @@ export function createAuthRoutes(deps: AppDependencies) {
     })();
 
     invalidateAuthCacheForUser(user.id);
+    deps.events.emitSessionRevoked(user.id, { exceptSessionId: auth.sessionId });
 
     return c.json({ ok: true, revokedOtherSessions }, 200);
   });

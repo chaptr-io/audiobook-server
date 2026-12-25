@@ -11,7 +11,8 @@ function normalizeArchiveEntry(raw: string): string {
 }
 
 function parseTarVerboseLine(
-  rawLine: string
+  rawLine: string,
+  requireNumericOwner = false
 ): { typeChar: string; size: number; rawPath: string } | null {
   const line = rawLine.trim();
   if (!line) return null;
@@ -20,6 +21,13 @@ function parseTarVerboseLine(
   if (parts.length < 6) return null;
   const isGnuFormat = parts[1]?.includes('/') ?? false;
   if (!isGnuFormat && parts.length < 9) return null;
+  if (requireNumericOwner) {
+    if (isGnuFormat) {
+      if (!/^\d+\/\d+$/.test(parts[1] ?? '')) return null;
+    } else {
+      if (!/^\d+$/.test(parts[2] ?? '') || !/^\d+$/.test(parts[3] ?? '')) return null;
+    }
+  }
   const size = Number(isGnuFormat ? parts[2] : parts[4]);
   const rawPath = (isGnuFormat ? parts.slice(5) : parts.slice(8)).join(' ');
   if (!Number.isFinite(size) || size < 0 || !rawPath) return null;
@@ -103,8 +111,23 @@ export async function validateBackupArchiveEntries(
 ): Promise<void> {
   const maxEntries = options?.maxEntries ?? MAX_RESTORE_ARCHIVE_ENTRIES;
   const maxUncompressedBytes = options?.maxUncompressedBytes ?? MAX_RESTORE_UNCOMPRESSED_BYTES;
-  // Use verbose listing (-tvzf) to reject symlinks/hardlinks/devices and tar bombs before extraction
-  const { stdout } = await runTar(['-tvzf', archivePath], { signal: options?.signal });
+  // Use --numeric-owner with verbose listing (-tvzf) so crafted PAX uname/gname values containing
+  // spaces or slashes cannot shift columns and spoof size or path checks.
+  let stdout: string;
+  let usedNumericOwner = true;
+  try {
+    ({ stdout } = await runTar(['--numeric-owner', '-tvzf', archivePath], {
+      signal: options?.signal,
+    }));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/unrecognized option|unknown option|illegal option/i.test(msg)) {
+      usedNumericOwner = false;
+      ({ stdout } = await runTar(['-tvzf', archivePath], { signal: options?.signal }));
+    } else {
+      throw err;
+    }
+  }
   const lines = stdout
     .split('\n')
     .map((line) => line.trim())
@@ -128,7 +151,7 @@ export async function validateBackupArchiveEntries(
         'Backup archive contains unsupported entry type (symlinks/special files are not allowed)'
       );
     }
-    const parsed = parseTarVerboseLine(line);
+    const parsed = parseTarVerboseLine(line, usedNumericOwner);
     if (!parsed) {
       throw new Error('Unable to parse backup archive listing');
     }

@@ -17,13 +17,24 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type FormEvent, type MouseEvent, memo, useEffect, useMemo, useState } from 'react';
+import {
+  type FormEvent,
+  type MouseEvent,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link } from 'react-router-dom';
 import { formatBytes, formatClock, formatDuration } from '../../lib/format';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
 import {
+  type InboxGroupMode,
   applySeriesEditToItems,
-  findSameSeriesItemIds,
+  findSeriesSyncItemIds,
   getDefaultInboxCardExpansion,
   getInboxItemFormatLabel,
   getInboxPreviewTrackPath,
@@ -48,6 +59,7 @@ import { Select } from '../ui/Select';
 interface InboxStagedItemCardProps {
   item: InboxStagedItem;
   allItems: InboxStagedItem[];
+  groupMode?: InboxGroupMode;
   libraries: LibrarySummary[];
   libraryById: Map<string, LibrarySummary>;
   inboxPath: string | null | undefined;
@@ -89,6 +101,7 @@ interface InboxStagedItemCardProps {
 export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   item,
   allItems,
+  groupMode = 'author_series',
   libraries,
   libraryById,
   inboxPath,
@@ -158,8 +171,8 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   ]);
 
   const linkedSeriesIds = useMemo(
-    () => findSameSeriesItemIds(allItems, item.id),
-    [allItems, item.id]
+    () => findSeriesSyncItemIds(allItems, item.id, groupMode),
+    [allItems, item.id, groupMode]
   );
 
   const parsedDraftAuthors = useMemo(
@@ -284,6 +297,75 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   const isThisPlaying = isThisPreview && previewPlaying;
   const isThisLoading = isThisPreview && previewLoading;
   const hasThisError = previewError?.itemId === item.id;
+
+  const actionRowRef = useRef<HTMLDivElement | null>(null);
+  const linksSlotRef = useRef<HTMLDivElement | null>(null);
+  const [compactLinks, setCompactLinks] = useState(false);
+  const compactLinksRef = useRef(compactLinks);
+  compactLinksRef.current = compactLinks;
+  const expandedLinksWidthRef = useRef<number | null>(null);
+
+  const evaluateCompactLinks = useCallback(() => {
+    const row = actionRowRef.current;
+    const linksSlot = linksSlotRef.current;
+    if (!row || !linksSlot) return;
+
+    const availableWidth = row.clientWidth;
+    if (availableWidth <= 0) return;
+
+    const children = Array.from(row.children) as HTMLElement[];
+    if (children.length === 0) return;
+
+    const style = window.getComputedStyle(row);
+    const parsedGap = Number.parseFloat(style.columnGap || style.gap || '6');
+    const gap = Number.isFinite(parsedGap) ? parsedGap : 6;
+    const totalGaps = gap * Math.max(0, children.length - 1);
+
+    let otherChildrenWidth = 0;
+    let currentLinksWidth = 0;
+    for (const child of children) {
+      const width = child.getBoundingClientRect().width;
+      if (child === linksSlot) {
+        currentLinksWidth = width;
+      } else {
+        otherChildrenWidth += width;
+      }
+    }
+
+    if (compactLinksRef.current) {
+      const expandedLinksWidth = expandedLinksWidthRef.current ?? currentLinksWidth + 44;
+      const projectedWidth = otherChildrenWidth + expandedLinksWidth + totalGaps;
+      if (projectedWidth <= availableWidth - 2) {
+        compactLinksRef.current = false;
+        setCompactLinks(false);
+      }
+    } else {
+      if (currentLinksWidth > 0) {
+        expandedLinksWidthRef.current = currentLinksWidth;
+      }
+      const totalWidth = otherChildrenWidth + currentLinksWidth + totalGaps;
+      if (totalWidth > availableWidth + 0.5) {
+        compactLinksRef.current = true;
+        setCompactLinks(true);
+      }
+    }
+  }, []);
+
+  const previewSizeKey = `${isThisPreview ? 1 : 0}:${isThisPlaying ? 1 : 0}:${isThisLoading ? 1 : 0}:${isThisPreview && previewTimeSec > 0 ? formatClock(previewTimeSec).length : 0}`;
+
+  useLayoutEffect(() => {
+    evaluateCompactLinks();
+  }, [evaluateCompactLinks, previewSizeKey]);
+
+  useEffect(() => {
+    const row = actionRowRef.current;
+    if (!row || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      evaluateCompactLinks();
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [evaluateCompactLinks]);
 
   const metadataSectionId = `inbox-metadata-panel-${item.id}`;
   const filesSectionId = `inbox-files-panel-${item.id}`;
@@ -453,7 +535,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
           )}
 
           {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div ref={actionRowRef} className="flex flex-wrap items-center gap-1.5">
             <div
               className={`inline-flex items-stretch divide-x overflow-hidden rounded-lg border transition ${
                 isThisPlaying
@@ -549,26 +631,29 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
               <span className="hidden sm:inline">Match Audible</span>
             </button>
 
-            <BookExternalLinksMenu
-              book={{
-                id: item.id,
-                title: item.title,
-                author: item.authors[0] ?? null,
-                authors: item.authors.map((name, idx) => ({
-                  id: `${item.id}-author-${idx}`,
-                  name,
-                })),
-                asin: item.asin,
-              }}
-              region={itemLinksRegion}
-              onRegionChange={onLinksRegionChange}
-              customSearchLinks={customSearchLinks}
-              searchLinksLayout={searchLinksLayout}
-              onCustomSearchLinksChange={onCustomSearchLinksChange}
-              align="right"
-              size="xs"
-              disabled={locked}
-            />
+            <div ref={linksSlotRef} className="inline-flex">
+              <BookExternalLinksMenu
+                book={{
+                  id: item.id,
+                  title: item.title,
+                  author: item.authors[0] ?? null,
+                  authors: item.authors.map((name, idx) => ({
+                    id: `${item.id}-author-${idx}`,
+                    name,
+                  })),
+                  asin: item.asin,
+                }}
+                region={itemLinksRegion}
+                onRegionChange={onLinksRegionChange}
+                customSearchLinks={customSearchLinks}
+                searchLinksLayout={searchLinksLayout}
+                onCustomSearchLinksChange={onCustomSearchLinksChange}
+                align="right"
+                size="xs"
+                hideLabel={compactLinks}
+                disabled={locked}
+              />
+            </div>
 
             <button
               type="button"
@@ -708,8 +793,16 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                       onClick={() => setSyncSeriesAll((prev) => !prev)}
                       title={
                         syncSeriesAll
-                          ? 'Editing all staged books in this series together. Click to edit only this book.'
-                          : 'Editing only this book. Click to sync all staged books in this series.'
+                          ? groupMode === 'folder'
+                            ? 'Editing all staged books in this folder together. Click to edit only this book.'
+                            : groupMode === 'series_narrator'
+                              ? 'Editing all staged books in this series and narrator group together. Click to edit only this book.'
+                              : 'Editing all staged books in this series together. Click to edit only this book.'
+                          : groupMode === 'folder'
+                            ? 'Editing only this book. Click to sync all staged books in this folder.'
+                            : groupMode === 'series_narrator'
+                              ? 'Editing only this book. Click to sync all staged books in this series and narrator group.'
+                              : 'Editing only this book. Click to sync all staged books in this series.'
                       }
                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
                         syncSeriesAll

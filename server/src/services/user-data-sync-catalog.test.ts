@@ -1028,4 +1028,97 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
     expect(dstTracked[0]?.title).toBe('Project Hail Mary');
     expect(dstTracked[0]?.libraryId).toBe(dstLibId);
   });
+
+  it('preserves local audioTranscript when omitted by an older peer in merge mode and syncs transcript-only updates', async () => {
+    const { UserDataExportV1Schema } = await import('./user-data-sync-schemas');
+    const srcCtx = makeCtx();
+    const dstCtx = makeCtx();
+    const srcAdmin = (await registerUser(srcCtx.app, 'srcadmin')).body;
+    const dstAdmin = (await registerUser(dstCtx.app, 'dstadmin')).body;
+    const now = new Date().toISOString();
+    const newer = new Date(Date.now() + 60_000).toISOString();
+
+    const srcLib = srcCtx.deps.db.select().from(libraries).all()[0]!;
+    const dstLib = dstCtx.deps.db.select().from(libraries).all()[0]!;
+    const srcBookId = crypto.randomUUID();
+    const dstBookId = crypto.randomUUID();
+
+    const baseBook = {
+      title: 'Transcript Sync Book',
+      author: 'Sync Author',
+      asin: 'B0TRANSCRIPT1',
+      relativePath: 'Sync Author/Transcript Sync Book',
+      durationSec: 1200,
+      metadataUpdatedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+    srcCtx.deps.db
+      .insert(books)
+      .values({
+        ...baseBook,
+        id: srcBookId,
+        libraryId: srcLib.id,
+        audioTranscript: 'Spoken intro credits.',
+      })
+      .run();
+    dstCtx.deps.db
+      .insert(books)
+      .values({
+        ...baseBook,
+        id: dstBookId,
+        libraryId: dstLib.id,
+        audioTranscript: 'Local existing transcript.',
+      })
+      .run();
+
+    // 1. Older peer omits audioTranscript with a newer metadataUpdatedAt -> must preserve local transcript in merge mode
+    const olderPeerSnapshot = await exportUserData(srcCtx.deps, srcAdmin.user.id, {
+      categories: ['bookMetadata'],
+    });
+    const entry = olderPeerSnapshot.bookMetadata![0]!;
+    delete (entry as Record<string, unknown>).audioTranscript;
+    entry.metadataUpdatedAt = newer;
+    entry.updatedAt = newer;
+    entry.publisher = 'Newer Publisher';
+
+    const parsedOlder = UserDataExportV1Schema.parse(olderPeerSnapshot);
+    const mergeOlder = await importUserData(dstCtx.deps, dstAdmin.user.id, parsedOlder, {
+      mode: 'merge',
+      categories: ['bookMetadata'],
+    });
+    expect(mergeOlder.stats.bookMetadata.updated).toBe(1);
+    const afterOlder = dstCtx.deps.db.select().from(books).where(eq(books.id, dstBookId)).get();
+    expect(afterOlder?.publisher).toBe('Newer Publisher');
+    expect(afterOlder?.audioTranscript).toBe('Local existing transcript.');
+
+    // 2. Transcript-only update (all other fields identical) with newer timestamp -> must update target
+    const newest = new Date(Date.now() + 120_000).toISOString();
+    srcCtx.deps.db
+      .update(books)
+      .set({
+        publisher: 'Newer Publisher',
+        audioTranscript: 'Updated spoken intro credits.',
+        metadataUpdatedAt: newest,
+        updatedAt: newest,
+      })
+      .where(eq(books.id, srcBookId))
+      .run();
+
+    const transcriptSnapshot = await exportUserData(srcCtx.deps, srcAdmin.user.id, {
+      categories: ['bookMetadata'],
+    });
+    const parsedTranscript = UserDataExportV1Schema.parse(transcriptSnapshot);
+    const mergeTranscript = await importUserData(dstCtx.deps, dstAdmin.user.id, parsedTranscript, {
+      mode: 'merge',
+      categories: ['bookMetadata'],
+    });
+    expect(mergeTranscript.stats.bookMetadata.updated).toBe(1);
+    const afterTranscript = dstCtx.deps.db
+      .select()
+      .from(books)
+      .where(eq(books.id, dstBookId))
+      .get();
+    expect(afterTranscript?.audioTranscript).toBe('Updated spoken intro credits.');
+  });
 });

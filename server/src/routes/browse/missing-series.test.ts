@@ -220,4 +220,93 @@ describe('Missing Series Detail API', () => {
     });
     expect(res.status).toBe(400);
   });
+
+  it('does not leak restricted series, fallbackBooks, or author IDs when user has zero allowed libraries', async () => {
+    const { authors, bookAuthors, bookSeries, users } = await import('../../db/schema');
+    const { eq } = await import('drizzle-orm');
+    ctx = createTestContext();
+    ctx.deps.fetchFn = async () =>
+      new Response(JSON.stringify({ products: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    await registerUser(ctx.app, 'admin');
+    const restricted = await registerUser(ctx.app, 'nolibs');
+    ctx.deps.db
+      .update(users)
+      .set({ canAccessAllLibraries: false, canAccessExplicit: false })
+      .where(eq(users.id, restricted.body.user.id))
+      .run();
+
+    const now = new Date().toISOString();
+    const libId = crypto.randomUUID();
+    const bookId = crypto.randomUUID();
+    const seriesId = crypto.randomUUID();
+    const authorId = crypto.randomUUID();
+    ctx.deps.db
+      .insert(libraries)
+      .values({ id: libId, name: 'Restricted Lib', createdAt: now, updatedAt: now })
+      .run();
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: libId,
+        title: 'Secret Book',
+        author: 'Hidden Writer',
+        relativePath: 'Hidden Writer/Secret Book',
+        durationSec: 1000,
+        explicit: true,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(series)
+      .values({
+        id: seriesId,
+        name: 'Hidden Saga',
+        nameLower: 'hidden saga',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db.insert(bookSeries).values({ bookId, seriesId, sequence: '1' }).run();
+    ctx.deps.db
+      .insert(authors)
+      .values({
+        id: authorId,
+        name: 'Hidden Writer',
+        nameLower: 'hidden writer',
+        audibleMissingJson: JSON.stringify([
+          {
+            asin: 'B0HIDDEN99',
+            title: 'Hidden Saga 2',
+            seriesName: 'Hidden Saga',
+            sequence: '2',
+            authors: ['Hidden Writer'],
+          },
+        ]),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db.insert(bookAuthors).values({ bookId, authorId }).run();
+
+    const res = await ctx.app.request(
+      '/api/missing-series/detail?name=Hidden+Saga&author=Hidden+Writer',
+      { headers: { Authorization: `Bearer ${restricted.body.accessToken}` } }
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      existingSeriesId: string | null;
+      existingSeriesLibraryId: string | null;
+      books: unknown[];
+      authors: Array<{ id: string | null; name: string }>;
+    };
+    expect(body.existingSeriesId).toBeNull();
+    expect(body.existingSeriesLibraryId).toBeNull();
+    expect(body.books).toHaveLength(0);
+    expect(body.authors.every((a) => a.id === null)).toBe(true);
+  });
 });

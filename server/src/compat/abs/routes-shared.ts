@@ -34,6 +34,7 @@ import {
 export const ABS_PLAYBACK_SESSION_IDLE_TTL_MS = 12 * 60 * 60 * 1000;
 export const ABS_PLAYBACK_SESSION_MAX_TTL_MS = 24 * 60 * 60 * 1000;
 export const MAX_ACTIVE_ABS_PLAYBACK_SESSIONS = 10_000;
+export const MAX_ACTIVE_ABS_PLAYBACK_SESSIONS_PER_USER = 50;
 
 export interface ActiveAbsPlaybackSession {
   id: string;
@@ -57,11 +58,26 @@ export function isAbsPlaybackSessionExpired(
 export function pruneAbsPlaybackSessions(
   map: Map<string, ActiveAbsPlaybackSession>,
   nowMs = Date.now(),
-  maxEntries = MAX_ACTIVE_ABS_PLAYBACK_SESSIONS
+  maxEntries = MAX_ACTIVE_ABS_PLAYBACK_SESSIONS,
+  forUserId?: string,
+  maxPerUser = MAX_ACTIVE_ABS_PLAYBACK_SESSIONS_PER_USER
 ): void {
   for (const [key, session] of map) {
     if (isAbsPlaybackSessionExpired(session, nowMs)) {
       map.delete(key);
+    }
+  }
+  if (forUserId) {
+    const effectiveUserMax = Math.max(1, maxPerUser);
+    const userKeys: string[] = [];
+    for (const [key, session] of map) {
+      if (session.userId === forUserId) {
+        userKeys.push(key);
+      }
+    }
+    let excess = userKeys.length - (effectiveUserMax - 1);
+    for (let i = 0; i < excess && i < userKeys.length; i++) {
+      map.delete(userKeys[i]!);
     }
   }
   const effectiveMax = Math.max(1, maxEntries);

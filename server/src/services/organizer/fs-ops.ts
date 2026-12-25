@@ -165,17 +165,9 @@ export async function movePathSafe(
         if (!existsSync(dstAbs)) {
           throw new Error(`Cross-device copy verification failed for ${dstAbs}`);
         }
-        try {
-          rmSync(srcAbs, { recursive: true, force: true });
-        } catch (rmErr) {
-          // Avoid stranding an orphaned copy at dstAbs that blocks retries
-          try {
-            rmSync(dstAbs, { recursive: true, force: true });
-          } catch {
-            // best-effort cleanup
-          }
-          throw rmErr;
-        }
+        // Source removal runs outside copy cleanup: if rmSync fails partway through a multi-file
+        // folder, dstAbs is the only intact copy and must NOT be deleted.
+        rmSync(srcAbs, { recursive: true, force: true });
         return;
       }
       if (code && TRANSIENT_MOVE_ERROR_CODES.has(code)) {

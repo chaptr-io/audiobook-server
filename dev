@@ -163,7 +163,13 @@ cmd_e2e() {
       /audiobooks/SmokeTest/book.mp3
 
   log_step "Starting isolated E2E server on http://127.0.0.1:13001"
-  E2E_CID="$(docker run -d --rm --user "${host_uid}:${host_gid}" -p 127.0.0.1:13001:3000 \
+  E2E_CID="$(docker run -d --rm --user "${host_uid}:${host_gid}" \
+    --read-only \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges:true \
+    --tmpfs /tmp:rw,noexec,nosuid,size=1g \
+    --pids-limit 256 \
+    -p 127.0.0.1:13001:3000 \
     -v "${tmp_books}:/audiobooks" \
     -v "${tmp_data}:/data" \
     -e HOME=/tmp \
@@ -686,8 +692,11 @@ cmd_check() {
     fi
   fi
 
-  if [[ $check_android -eq 1 && $run_tests -eq 1 ]]; then
-    cmd_test android || fail=1
+  if [[ $check_android -eq 1 ]]; then
+    cmd_lint android || fail=1
+    if [[ $run_tests -eq 1 ]]; then
+      cmd_test android || fail=1
+    fi
   fi
 
   if [[ $fail -ne 0 ]]; then

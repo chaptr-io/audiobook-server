@@ -409,8 +409,12 @@ export const booksApi = {
       method: 'DELETE',
     }),
   identifyBookAudio: (id: string, signal?: AbortSignal) =>
-    apiRequest<AudioIdentifyResult>(`/api/books/${encodeURIComponent(id)}/identify-audio`, {
-      method: 'POST',
-      signal,
-    }),
+    apiRequest<AudioIdentifyResult>(
+      `/api/books/${encodeURIComponent(id)}/identify-audio`,
+      {
+        method: 'POST',
+        signal,
+      },
+      { timeoutMs: 120_000 }
+    ),
 };

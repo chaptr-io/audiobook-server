@@ -644,11 +644,22 @@ describe('InboxPage import, delete, & scan lockdown', () => {
 
       await waitFor(() => {
         expect(getByText('Match Book Metadata')).toBeTruthy();
-        expect(searchCount).toBe(1);
       });
+
+      // Opening the modal should NOT auto-search; it waits for the user to click search
+      expect(searchCount).toBe(0);
+      expect(
+        getByText('Adjust the search fields above and click the search button to find matches.')
+      ).toBeTruthy();
 
       // Only 1 modal history entry should be pushed (from <Modal>, not duplicated by InboxPage)
       expect(registerSpy.mock.calls.length - beforeOpenRegs).toBe(1);
+
+      // Trigger first search via the search button
+      fireEvent.submit(getByLabelText('Search title').closest('form')!);
+      await waitFor(() => {
+        expect(searchCount).toBe(1);
+      });
 
       // Trigger a second search before the first resolves
       fireEvent.change(getByLabelText('Search title'), { target: { value: 'The Final Empire' } });

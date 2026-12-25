@@ -594,6 +594,44 @@ export async function remapPendingBookmarkOpIds(
   }
 }
 
+export async function remapOfflineBookBookmarkId(
+  bookId: string,
+  localBookmarkId: string,
+  serverBookmark: Bookmark
+): Promise<void> {
+  if (!bookId || !localBookmarkId || !serverBookmark?.id || localBookmarkId === serverBookmark.id) {
+    return;
+  }
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_BOOKS, 'readwrite');
+    const store = tx.objectStore(STORE_BOOKS);
+    const existing = (await idbRequest(store.get(bookId))) as OfflineBookRecord | undefined;
+    if (existing && Array.isArray(existing.detail.bookmarks)) {
+      let changed = false;
+      const nextBookmarks = existing.detail.bookmarks.map((bm) => {
+        if (bm.id === localBookmarkId) {
+          changed = true;
+          return { ...bm, ...serverBookmark, id: serverBookmark.id };
+        }
+        return bm;
+      });
+      if (changed) {
+        store.put({
+          ...existing,
+          detail: {
+            ...existing.detail,
+            bookmarks: nextBookmarks,
+          },
+        });
+      }
+    }
+    await idbTxDone(tx);
+  } catch {
+    // ignore
+  }
+}
+
 export async function countPendingSyncItems(): Promise<number> {
   const [progressItems, sessionItems, bookmarkItems] = await Promise.all([
     listPendingProgress(),

@@ -10,17 +10,18 @@ import {
 } from '../../db/schema';
 import { getRecycleBinRetentionDays } from '../../lib/app-settings';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
-import {
-  isStrictlyInsideRoot,
-  resolveCoverPath,
-  resolvePathInsideRoot,
-} from '../../lib/path-safety';
+import { isStrictlyInsideRoot, resolveCoverPath } from '../../lib/path-safety';
+import { chunkArray } from '../../lib/sql-chunks';
 import type { AppDependencies } from '../../types';
 import { purgeBookVersion } from '../book-versions';
 import { loadLibraryFolderRootMap, resolveBookRootDirFromMap } from '../libraries';
 import { archiveBooksUserData } from '../progress-archive';
 import { cleanupOrphanedEntities } from '../relations';
-import { cleanupEmptyParentDirs, normalizeRecycleBinFilter } from './helpers';
+import {
+  cleanupEmptyParentDirs,
+  deleteBookVersionDirsOnDisk,
+  normalizeRecycleBinFilter,
+} from './helpers';
 import { RECYCLE_BIN_DIR_NAME, type RecycleBinFilter, type RecyclePurgeResult } from './types';
 
 export interface PurgeRecycledBooksOptions {
@@ -65,40 +66,24 @@ function purgeBookRowsAndFiles(
   if (targetIds.length === 0) {
     return { deletedCount: 0, filesDeletedCount, deletedBookIds: [], warnings };
   }
-  const trashedVersionsForBooks = deps.db
-    .select()
-    .from(bookVersions)
-    .where(and(inArray(bookVersions.bookId, targetIds), isNotNull(bookVersions.trashedAt)))
-    .all();
-  const bookById = new Map(purgeableBooks.map((b) => [b.id, b]));
 
-  for (const v of trashedVersionsForBooks) {
-    if (!v.trashedRecycleDir) continue;
-    const parentBook = bookById.get(v.bookId);
-    if (!parentBook) continue;
+  for (const parentBook of purgeableBooks) {
     const rootDir = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, parentBook));
-    const recycleRootDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME);
-    const versionBinAbsDir = resolvePathInsideRoot(rootDir, v.trashedRecycleDir);
-    if (
-      versionBinAbsDir &&
-      isStrictlyInsideRoot(recycleRootDir, versionBinAbsDir) &&
-      existsSync(versionBinAbsDir)
-    ) {
-      try {
-        rmSync(versionBinAbsDir, { recursive: true, force: true });
-        filesDeletedCount++;
-        cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
-      } catch (err) {
-        warnings.push(
-          `Failed to delete recycled version files for "${parentBook.title}": ${err instanceof Error ? err.message : String(err)}`
-        );
-      }
-    }
+    const verCleanup = deleteBookVersionDirsOnDisk(
+      deps.db,
+      rootDir,
+      parentBook.id,
+      parentBook.title
+    );
+    filesDeletedCount += verCleanup.deletedCount;
+    warnings.push(...verCleanup.warnings);
   }
 
   const tx = deps.sqlite.transaction(() => {
     archiveBooksUserData(deps.db, targetIds);
-    deps.db.delete(books).where(inArray(books.id, targetIds)).run();
+    for (const chunk of chunkArray(targetIds)) {
+      deps.db.delete(books).where(inArray(books.id, chunk)).run();
+    }
     if (!options?.skipOrphanCleanup) {
       cleanupOrphanedEntities(deps.db);
     }

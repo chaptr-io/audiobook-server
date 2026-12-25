@@ -211,14 +211,33 @@ export async function createTarGzArchiveWithProgress(params: {
   });
   const stderrPromise = new Response(proc.stderr).text();
 
-  const onAbort = () => {
+  const TAR_STREAM_TIMEOUT_MS = 60 * 60 * 1000;
+  let killEscalationTimer: ReturnType<typeof setTimeout> | null = null;
+  let timedOut = false;
+  const terminateProc = () => {
     try {
       proc.kill();
     } catch {
       // ignore if already exited
     }
+    if (killEscalationTimer === null) {
+      killEscalationTimer = setTimeout(() => {
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // ignore if already exited
+        }
+      }, 3_000);
+      killEscalationTimer.unref?.();
+    }
   };
+  const onAbort = () => terminateProc();
   signal?.addEventListener('abort', onAbort, { once: true });
+  const timeoutTimer = setTimeout(() => {
+    timedOut = true;
+    terminateProc();
+  }, TAR_STREAM_TIMEOUT_MS);
+  timeoutTimer.unref?.();
 
   const startedAtMs = Date.now();
   let uncompressedBytes = 0;
@@ -283,6 +302,9 @@ export async function createTarGzArchiveWithProgress(params: {
     );
 
     const [stderr, exitCode] = await Promise.all([stderrPromise, proc.exited]);
+    if (timedOut) {
+      throw new Error('tar -cf timed out while compressing backup archive');
+    }
     if (signal?.aborted) {
       throw createAbortError('Backup cancelled');
     }
@@ -293,11 +315,16 @@ export async function createTarGzArchiveWithProgress(params: {
   } catch (err) {
     onAbort();
     await Promise.allSettled([stderrPromise, proc.exited]);
+    if (timedOut) {
+      throw new Error('tar -cf timed out while compressing backup archive');
+    }
     if (signal?.aborted || isAbortError(err)) {
       throw createAbortError('Backup cancelled');
     }
     throw err;
   } finally {
+    clearTimeout(timeoutTimer);
+    if (killEscalationTimer !== null) clearTimeout(killEscalationTimer);
     signal?.removeEventListener('abort', onAbort);
   }
 }

@@ -1,11 +1,12 @@
 import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, posix, resolve } from 'node:path';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { books, tracks } from '../../db/schema';
+import { books, bookVersions, tracks } from '../../db/schema';
 import { AUDIO_EXTENSIONS } from '../../lib/audio-formats';
 import {
   hasAnyPathInsideRoot,
   isStrictlyInsideRoot,
+  resolvePathInsideRoot,
   sortResolvedPaths,
 } from '../../lib/path-safety';
 import { isStandaloneFileBook } from '../../lib/series-folder';
@@ -88,10 +89,35 @@ export function moveBooksToRecycleBin(
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
 
     const bookTracks = getActiveVersionTracksForBook(deps.db, book.id);
+    const activeAltVersions = deps.db
+      .select()
+      .from(bookVersions)
+      .where(and(eq(bookVersions.bookId, book.id), isNull(bookVersions.trashedAt)))
+      .all()
+      .filter((v) => Boolean(v.storageSubdir));
 
     let filesMoved = false;
     let newBookRelPath = binBookRelDir;
     const trackPathUpdates: Array<{ id: string; relativePath: string }> = [];
+    const versionSubdirUpdates: Array<{ id: string; storageSubdir: string }> = [];
+    const movedPaths: Array<{ from: string; to: string }> = [];
+    const rollbackMovedFiles = () => {
+      if (filesMoved) {
+        filesMoved = false;
+        filesMovedCount = Math.max(0, filesMovedCount - 1);
+      }
+      for (let i = movedPaths.length - 1; i >= 0; i--) {
+        const moved = movedPaths[i]!;
+        try {
+          if (existsSync(moved.to) && !existsSync(moved.from)) {
+            movePath(moved.to, moved.from);
+          }
+        } catch {
+          // Best-effort rollback of already-moved files
+        }
+      }
+      cleanupEmptyParentDirs(binBookAbsDir, rootDir);
+    };
 
     let moveFailed = false;
     const isSafePath = isStrictlyInsideRoot(rootDir, absBookPath);
@@ -99,7 +125,9 @@ export function moveBooksToRecycleBin(
       warnings.push(`Skipped moving files for "${book.title}": unsafe path`);
     } else {
       const primaryTrackPaths = bookTracks
-        .filter((t) => !t.relativePath.includes('/.versions/'))
+        .filter(
+          (t) => !t.relativePath.startsWith('.versions/') && !t.relativePath.includes('/.versions/')
+        )
         .map((t) => t.relativePath);
       const isStandaloneFile =
         AUDIO_EXTENSIONS.has(extname(book.relativePath).toLowerCase()) &&
@@ -110,7 +138,6 @@ export function moveBooksToRecycleBin(
               : bookTracks.map((t) => t.relativePath),
           absBookPath,
         });
-      const movedPaths: Array<{ from: string; to: string }> = [];
       const moveTracked = (src: string, dest: string) => {
         movePath(src, dest);
         movedPaths.push({ from: src, to: dest });
@@ -134,12 +161,43 @@ export function moveBooksToRecycleBin(
               moveTracked(sidecarCover, join(binBookAbsDir, basename(sidecarCover)));
             }
           }
+          const movedAltSubdirByVersionId = new Map<
+            string,
+            { oldPrefix: string; newRelDir: string }
+          >();
+          for (const v of activeAltVersions) {
+            const oldRelDir = toPosixRelative(v.storageSubdir!).replace(/\/+$/, '');
+            const srcVerAbs = resolvePathInsideRoot(rootDir, oldRelDir, { strict: true });
+            const destVerRel = posix.join(binBookRelDir, '.versions', v.id);
+            const destVerAbs = resolve(rootDir, destVerRel);
+            if (srcVerAbs && existsSync(srcVerAbs)) {
+              moveTracked(srcVerAbs, destVerAbs);
+              cleanupEmptyParentDirs(dirname(srcVerAbs), rootDir);
+            }
+            versionSubdirUpdates.push({ id: v.id, storageSubdir: destVerRel });
+            movedAltSubdirByVersionId.set(v.id, {
+              oldPrefix: `${oldRelDir}/`,
+              newRelDir: destVerRel,
+            });
+          }
           newBookRelPath = posix.join(binBookRelDir, fileName);
           for (const t of bookTracks) {
-            trackPathUpdates.push({
-              id: t.id,
-              relativePath: posix.join(binBookRelDir, basename(t.relativePath)),
-            });
+            const altMapping = t.versionId ? movedAltSubdirByVersionId.get(t.versionId) : undefined;
+            if (altMapping) {
+              const tPosix = toPosixRelative(t.relativePath);
+              const subRel = tPosix.startsWith(altMapping.oldPrefix)
+                ? tPosix.slice(altMapping.oldPrefix.length)
+                : basename(t.relativePath);
+              trackPathUpdates.push({
+                id: t.id,
+                relativePath: posix.join(altMapping.newRelDir, subRel),
+              });
+            } else {
+              trackPathUpdates.push({
+                id: t.id,
+                relativePath: posix.join(binBookRelDir, basename(t.relativePath)),
+              });
+            }
           }
         } else {
           const hasNestedOtherBook = hasAnyPathInsideRoot(sortedOtherActiveBookPaths, absBookPath);
@@ -202,6 +260,15 @@ export function moveBooksToRecycleBin(
             }
             newBookRelPath = posix.join(binBookRelDir, folderName);
             const origPrefix = `${toPosixRelative(book.relativePath).replace(/\/+$/, '')}/`;
+            for (const v of activeAltVersions) {
+              const vPosix = toPosixRelative(v.storageSubdir!).replace(/\/+$/, '');
+              if (vPosix.startsWith(origPrefix)) {
+                versionSubdirUpdates.push({
+                  id: v.id,
+                  storageSubdir: posix.join(newBookRelPath, vPosix.slice(origPrefix.length)),
+                });
+              }
+            }
             for (const t of bookTracks) {
               const tPosix = toPosixRelative(t.relativePath);
               const subRel = tPosix.startsWith(origPrefix)
@@ -216,21 +283,7 @@ export function moveBooksToRecycleBin(
         }
       } catch (err) {
         moveFailed = true;
-        if (filesMoved) {
-          filesMoved = false;
-          filesMovedCount = Math.max(0, filesMovedCount - 1);
-        }
-        for (let i = movedPaths.length - 1; i >= 0; i--) {
-          const moved = movedPaths[i]!;
-          try {
-            if (existsSync(moved.to) && !existsSync(moved.from)) {
-              movePath(moved.to, moved.from);
-            }
-          } catch {
-            // Best-effort rollback of already-moved files
-          }
-        }
-        cleanupEmptyParentDirs(binBookAbsDir, rootDir);
+        rollbackMovedFiles();
         warnings.push(
           `Failed to move files for "${book.title}" to Recycle Bin: ${err instanceof Error ? err.message : String(err)}`
         );
@@ -272,8 +325,26 @@ export function moveBooksToRecycleBin(
           .where(eq(tracks.id, upd.id))
           .run();
       }
+
+      for (const vUpd of versionSubdirUpdates) {
+        deps.db
+          .update(bookVersions)
+          .set({
+            storageSubdir: vUpd.storageSubdir,
+          })
+          .where(eq(bookVersions.id, vUpd.id))
+          .run();
+      }
     });
-    tx();
+    try {
+      tx();
+    } catch (dbErr) {
+      rollbackMovedFiles();
+      warnings.push(
+        `Failed to update database while moving "${book.title}" to Recycle Bin: ${dbErr instanceof Error ? dbErr.message : String(dbErr)}`
+      );
+      continue;
+    }
 
     const afterBook = deps.db.select().from(books).where(eq(books.id, book.id)).get();
     if (afterBook) {

@@ -20,7 +20,11 @@ import {
   setDisableLocalLogin,
   setGoogleBooksApiKey,
 } from '../lib/app-settings';
-import { listGeminiModels, testAudioIdentifyConnection } from '../lib/audio-identify';
+import {
+  listGeminiModels,
+  testAudioIdentifyConnection,
+  validateAudioIdentifyBaseUrlSyntax,
+} from '../lib/audio-identify';
 import { METADATA_PROVIDERS } from '../lib/metadata-providers';
 import { naturalCompare } from '../lib/natural-sort';
 import { isRealPathInsideAnyRoot } from '../lib/path-safety';
@@ -757,12 +761,12 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     const body = c.req.valid('json');
     if (body.openaiBaseUrl !== undefined && body.openaiBaseUrl.trim().length > 0) {
       try {
-        const parsed = new URL(body.openaiBaseUrl.trim());
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-          return c.json({ error: 'Base URL must use http:// or https://' }, 400);
-        }
-      } catch {
-        return c.json({ error: 'Invalid OpenAI-compatible base URL' }, 400);
+        validateAudioIdentifyBaseUrlSyntax(body.openaiBaseUrl);
+      } catch (err) {
+        return c.json(
+          { error: err instanceof Error ? err.message : 'Invalid OpenAI-compatible base URL' },
+          400
+        );
       }
     }
     const updated = setAudioIdentifySettings(deps.db, deps.config, body);
@@ -773,11 +777,38 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     const body = c.req.valid('json') ?? {};
     const current = getAudioIdentifyResolvedConfig(deps.db, deps.config);
     const provider = body.provider ?? current.provider;
-    const apiKey = body.apiKey?.trim() ? body.apiKey.trim() : current.apiKey;
+    const requestedBaseUrl = body.openaiBaseUrl?.trim() || current.openaiBaseUrl;
+
+    if (provider === 'openai_compatible' && requestedBaseUrl) {
+      try {
+        validateAudioIdentifyBaseUrlSyntax(requestedBaseUrl);
+      } catch (err) {
+        return c.json(
+          {
+            ok: false,
+            message: err instanceof Error ? err.message : 'Invalid OpenAI-compatible base URL',
+          },
+          200
+        );
+      }
+    }
+
+    // Never forward the stored encrypted API key to a different provider or different base URL.
+    const normalizedCurrentBase = current.openaiBaseUrl.trim().replace(/\/+$/, '');
+    const normalizedRequestedBase = requestedBaseUrl.trim().replace(/\/+$/, '');
+    const canReuseStoredKey =
+      provider === current.provider &&
+      (provider === 'gemini' || normalizedRequestedBase === normalizedCurrentBase);
+    const apiKey = body.apiKey?.trim()
+      ? body.apiKey.trim()
+      : canReuseStoredKey
+        ? current.apiKey
+        : null;
+
     const result = await testAudioIdentifyConnection({
       provider,
       geminiModel: body.geminiModel?.trim() || current.geminiModel,
-      openaiBaseUrl: body.openaiBaseUrl?.trim() || current.openaiBaseUrl,
+      openaiBaseUrl: requestedBaseUrl,
       openaiModel: body.openaiModel?.trim() || current.openaiModel,
       apiKey,
       fetchFn: deps.fetchFn,

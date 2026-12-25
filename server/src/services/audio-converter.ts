@@ -7,7 +7,15 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { escapeFfmetadataValue } from '../lib/chapters';
 import { moveFileSafe } from '../lib/file-transfer';
 import type { AppDatabase } from '../db';
-import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
+import {
+  bookmarks,
+  books,
+  bookVersions,
+  chapters,
+  libraryFolders,
+  progress,
+  tracks,
+} from '../db/schema';
 import { getMimeTypeForExt } from '../lib/audio-formats';
 import { createConcurrencyLimiter } from '../lib/concurrency';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
@@ -644,6 +652,12 @@ export async function runParallelOpusEncode(opts: {
         });
       },
     });
+
+    // Free encoded chunk files immediately after concat muxing succeeds to avoid holding 2x /tmp during SMB copy.
+    for (const chunkPath of chunkPaths) {
+      rmSync(chunkPath, { force: true });
+    }
+    rmSync(chunkConcatPath, { force: true });
   } finally {
     opts.signal?.removeEventListener('abort', onParentAbort);
   }
@@ -1833,6 +1847,32 @@ export async function convertBookAudio(
               })
               .where(and(eq(progress.userId, p.userId), eq(progress.bookId, p.bookId)))
               .run();
+          }
+        }
+
+        // Remap bookmarks referencing recycled source tracks (or moved to new primary)
+        // onto the newly created single-file track using their overall offset.
+        if (originalHandling === 'recycle' && sourceTrackIdSet.size > 0) {
+          const existingBookmarks = tx
+            .select()
+            .from(bookmarks)
+            .where(eq(bookmarks.bookId, bookId))
+            .all();
+          for (const bm of existingBookmarks) {
+            if (bm.trackId !== null && sourceTrackIdSet.has(bm.trackId)) {
+              const overallSec = computeOverallPositionForTrack(tx, bm.trackId, bm.positionSec);
+              const nextPos =
+                overallSec > finalDurationSec && finalDurationSec > 0
+                  ? Math.max(0, finalDurationSec - 1)
+                  : overallSec;
+              tx.update(bookmarks)
+                .set({
+                  trackId: newTrackId,
+                  positionSec: nextPos,
+                })
+                .where(eq(bookmarks.id, bm.id))
+                .run();
+            }
           }
         }
       });

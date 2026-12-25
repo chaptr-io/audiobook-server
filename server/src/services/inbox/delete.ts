@@ -44,15 +44,16 @@ function moveInboxPath(src: string, dest: string): void {
     if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
       try {
         cpSync(src, dest, { recursive: true, force: true });
-        rmSync(src, { recursive: true, force: true });
-      } catch (copyOrRmErr) {
+      } catch (copyErr) {
         try {
           rmSync(dest, { recursive: true, force: true });
         } catch {
           // best-effort cleanup of partial destination
         }
-        throw copyOrRmErr;
+        throw copyErr;
       }
+      // Keep the verified destination copy intact if source removal fails partway through.
+      rmSync(src, { recursive: true, force: true });
     } else {
       throw err;
     }

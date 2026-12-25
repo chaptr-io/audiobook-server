@@ -3,6 +3,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
   useCallback,
+  useEffect,
   useRef,
   useState,
 } from 'react';
@@ -93,6 +94,26 @@ export function useBookmarks({
     },
     [bookRef, notifyBookmarkListeners, setBook]
   );
+
+  // Keep in-memory bookmarks in sync when offline queue flush remaps local-bm-* -> server ID
+  useEffect(() => {
+    const onBookmarkRemapped = (event: Event) => {
+      const detail = (event as CustomEvent<{ bookId: string; localId: string; bookmark: Bookmark }>)
+        .detail;
+      if (!detail?.bookId || !detail.localId || !detail.bookmark?.id) return;
+      const active = bookRef.current;
+      if (!active || active.id !== detail.bookId) return;
+      if (!active.bookmarks.some((bm) => bm.id === detail.localId)) return;
+      const nextItems = active.bookmarks.map((bm) =>
+        bm.id === detail.localId ? { ...bm, ...detail.bookmark, id: detail.bookmark.id } : bm
+      );
+      syncBookmarksForBook(detail.bookId, nextItems);
+    };
+    window.addEventListener('audiobook-offline-bookmark-remapped', onBookmarkRemapped);
+    return () => {
+      window.removeEventListener('audiobook-offline-bookmark-remapped', onBookmarkRemapped);
+    };
+  }, [bookRef, syncBookmarksForBook]);
 
   const createBookmark = useCallback(
     async (title?: string): Promise<Bookmark | null> => {

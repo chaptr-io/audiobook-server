@@ -128,9 +128,12 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          const contentType = (response.headers.get('content-type') || '').toLowerCase();
+          if (response.ok && !response.redirected && contentType.includes('text/html')) {
             const clone = response.clone();
-            void caches.open(APP_SHELL_CACHE).then((cache) => cache.put('/index.html', clone));
+            event.waitUntil(
+              caches.open(APP_SHELL_CACHE).then((cache) => cache.put('/index.html', clone))
+            );
           }
           return response;
         })
@@ -304,14 +307,11 @@ const OFFLINE_SYNC_LOCK_NAME = 'audiobook-offline-sync';
 
 async function flushOfflineQueueInSw() {
   if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
-    return navigator.locks.request(
-      OFFLINE_SYNC_LOCK_NAME,
-      { ifAvailable: true },
-      async (lock) => {
-        if (!lock) return;
-        return flushOfflineQueueInSwUnlocked();
-      }
-    );
+    // Wait for the lock instead of returning early with ifAvailable:true so the browser
+    // does not mark the Background Sync tag completed if an open tab's flush fails or aborts.
+    return navigator.locks.request(OFFLINE_SYNC_LOCK_NAME, async () => {
+      return flushOfflineQueueInSwUnlocked();
+    });
   }
   return flushOfflineQueueInSwUnlocked();
 }
@@ -459,6 +459,31 @@ async function flushOfflineQueueInSwUnlocked() {
             if (data?.bookmark?.id) {
               localToServerId.set(op.bookmarkId, data.bookmark.id);
               await remapPendingBookmarkIds(op.bookmarkId, data.bookmark.id);
+              if (db.objectStoreNames.contains('books')) {
+                const bookTx = db.transaction('books', 'readwrite');
+                const bookStore = bookTx.objectStore('books');
+                const existingBook = await idbReq(bookStore.get(op.bookId));
+                if (existingBook?.detail && Array.isArray(existingBook.detail.bookmarks)) {
+                  let changed = false;
+                  const nextBookmarks = existingBook.detail.bookmarks.map((bm) => {
+                    if (bm.id === op.bookmarkId) {
+                      changed = true;
+                      return { ...bm, ...data.bookmark, id: data.bookmark.id };
+                    }
+                    return bm;
+                  });
+                  if (changed) {
+                    bookStore.put({
+                      ...existingBook,
+                      detail: { ...existingBook.detail, bookmarks: nextBookmarks },
+                    });
+                  }
+                }
+                await new Promise((resolve, reject) => {
+                  bookTx.oncomplete = () => resolve();
+                  bookTx.onerror = () => reject(bookTx.error);
+                });
+              }
             }
             activeLocalCreates.delete(op.bookmarkId);
             await deleteFrom('pendingBookmarks', op.id);

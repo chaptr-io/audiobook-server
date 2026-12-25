@@ -125,6 +125,7 @@ export function createAuthMiddleware(deps: AppDependencies) {
         and(
           eq(sessions.id, payload.sid),
           eq(sessions.userId, payload.sub),
+          eq(sessions.audience, 'native'),
           isNull(sessions.revokedAt)
         )
       )

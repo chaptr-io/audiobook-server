@@ -6,32 +6,10 @@ export const SLEEP_TIMER_MAX_MINUTES = 720;
 export const SLEEP_TIMER_MIN_SECONDS = 1;
 export const SLEEP_TIMER_MAX_SECONDS = SLEEP_TIMER_MAX_MINUTES * 60;
 
-export type ParseCustomSleepMinutesResult =
-  | { minutes: number; error: null }
-  | { minutes: null; error: string };
-
 export type ParseCustomSleepDurationResult =
   | { seconds: number; error: null }
   | { seconds: null; error: string };
 
-/**
- * Parses and validates user-entered custom sleep timer duration in whole minutes (1–720).
- */
-export function parseCustomSleepMinutes(raw: string): ParseCustomSleepMinutesResult {
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) {
-    return { minutes: null, error: 'Enter 1–720 minutes.' };
-  }
-  const parsed = Number.parseInt(trimmed, 10);
-  if (parsed < SLEEP_TIMER_MIN_MINUTES || parsed > SLEEP_TIMER_MAX_MINUTES) {
-    return { minutes: null, error: 'Enter 1–720 minutes.' };
-  }
-  return { minutes: parsed, error: null };
-}
-
-/**
- * Parses and validates user-entered custom sleep timer duration in minutes and seconds (1s–720m).
- */
 export function parseCustomSleepDuration(
   minutesRaw: string,
   secondsRaw: string
@@ -63,19 +41,6 @@ export function formatSleepTimerLabel(durationSec: number): string {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return secs === 0 ? `${mins} min` : `${mins}m ${secs}s`;
-}
-
-/**
- * Returns the active sleep timer duration in minutes if it is a non-preset custom value.
- */
-export function getActiveCustomSleepMinutes(sleepTimer: SleepTimerMode): number | null {
-  if (sleepTimer.kind !== 'minutes') return null;
-  if (sleepTimer.durationSec % 60 !== 0) return null;
-  const mins = Math.round(sleepTimer.durationSec / 60);
-  if (mins < SLEEP_TIMER_MIN_MINUTES || (SLEEP_TIMER_PRESETS as readonly number[]).includes(mins)) {
-    return null;
-  }
-  return mins;
 }
 
 /**

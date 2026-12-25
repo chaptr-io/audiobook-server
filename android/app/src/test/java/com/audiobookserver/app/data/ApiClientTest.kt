@@ -141,7 +141,7 @@ class ApiClientTest {
     }
 
     @Test
-    fun `401 followed by successful refresh and 403 retry throws AuthExpiredException`() = runTest {
+    fun `401 followed by successful refresh and 403 retry throws ApiHttpException instead of AuthExpiredException`() = runTest {
         val tokens = FakeTokenStorage()
         var libraryCalls = 0
         val client = buildClient(tokens) { chain ->
@@ -165,9 +165,11 @@ class ApiClientTest {
 
         try {
             client.listLibraries()
-            fail("Expected AuthExpiredException on 403 after refresh")
-        } catch (_: AuthExpiredException) {
-            // expected
+            fail("Expected ApiHttpException(403) on 403 after refresh")
+        } catch (err: ApiHttpException) {
+            assertEquals(403, err.statusCode)
+        } catch (err: AuthExpiredException) {
+            fail("Must not misclassify 403-after-refresh as AuthExpiredException: ${err.message}")
         }
         assertEquals(2, libraryCalls)
         assertEquals("new-access", tokens.accessToken)
@@ -203,5 +205,68 @@ class ApiClientTest {
         assertEquals(listOf("Bearer old-access", "Bearer fresh-access"), authHeaders)
         assertEquals(1, tokens.savedCount)
         assertEquals(1, cookieSyncer.syncCount)
+    }
+
+    @Test
+    fun `fetchHtmlDocument and fetchAssetBytes omit Cookie on cross-origin URLs and do not follow redirects`() = runTest {
+        val tokens = FakeTokenStorage()
+        val seenRequests = mutableListOf<Pair<String, String?>>()
+        val client = buildClient(tokens) { chain ->
+            val req = chain.request()
+            seenRequests.add(req.url.toString() to req.header("Cookie"))
+            when {
+                req.url.encodedPath == "/redirect" -> Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(302)
+                    .message("Found")
+                    .header("Location", "https://evil.test/steal")
+                    .body("".toResponseBody("text/plain".toMediaType()))
+                    .build()
+                else -> Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .header("Content-Type", "text/html")
+                    .body("<!doctype html><html></html>".toResponseBody("text/html".toMediaType()))
+                    .build()
+            }
+        }
+
+        // Cross-origin fetch must not send Cookie
+        client.fetchHtmlDocument("https://other.test/", cookieHeader = "access_token=secret")
+        client.fetchAssetBytes("https://other.test/app.js", cookieHeader = "access_token=secret")
+        // Same-origin redirect must not be followed to https://evil.test/steal
+        val redirected = client.fetchHtmlDocument("https://example.test/redirect", cookieHeader = "access_token=secret")
+
+        assertEquals(null, redirected)
+        assertEquals(3, seenRequests.size)
+        assertEquals(null, seenRequests[0].second)
+        assertEquals(null, seenRequests[1].second)
+        assertEquals("https://example.test/redirect", seenRequests[2].first)
+        assertEquals("access_token=secret", seenRequests[2].second)
+    }
+
+    @Test
+    fun `SsoPkceHelper generates valid S256 PKCE pairs and validates pending SSO window`() {
+        val verifier = SsoPkceHelper.generateVerifier()
+        val challenge = SsoPkceHelper.computeS256Challenge(verifier)
+        assertTrue(verifier.length in 43..128)
+        assertTrue(challenge.length in 43..128)
+        assertFalse(verifier == challenge)
+        assertEquals(challenge, SsoPkceHelper.computeS256Challenge(verifier))
+
+        val now = 1_000_000L
+        assertTrue(SsoPkceHelper.isPendingSsoValid(verifier, now - 5_000L, now))
+        assertFalse(SsoPkceHelper.isPendingSsoValid(null, now - 5_000L, now))
+        assertFalse(SsoPkceHelper.isPendingSsoValid(verifier, 0L, now))
+        assertFalse(
+            SsoPkceHelper.isPendingSsoValid(
+                verifier,
+                now - SsoPkceHelper.MAX_PENDING_SSO_AGE_MS - 1L,
+                now,
+            )
+        )
     }
 }

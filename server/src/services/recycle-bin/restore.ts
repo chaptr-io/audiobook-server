@@ -4,11 +4,11 @@ import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { books, bookVersions, recycledInboxItems, tracks } from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
 import { AUDIO_EXTENSIONS } from '../../lib/audio-formats';
-import { isStrictlyInsideRoot } from '../../lib/path-safety';
+import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../../lib/path-safety';
 import { isStandaloneFileBook } from '../../lib/series-folder';
 import type { AppDependencies } from '../../types';
 import { type BookHistoryActor, recordBookDiff } from '../book-history';
-import { restoreBookVersion } from '../book-versions';
+import { getAlternateVersionDir, restoreBookVersion } from '../book-versions';
 import { validateInboxPath } from '../inbox';
 import { loadLibraryFolderRootMap, resolveBookRootDirFromMap } from '../libraries';
 import {
@@ -125,8 +125,16 @@ export async function restoreRecycledBooks(
     }
 
     const bookTracks = getActiveVersionTracksForBook(deps.db, book.id);
+    const activeAltVersions = deps.db
+      .select()
+      .from(bookVersions)
+      .where(and(eq(bookVersions.bookId, book.id), isNull(bookVersions.trashedAt)))
+      .all()
+      .filter((v) => Boolean(v.storageSubdir));
     const primaryTrackPaths = bookTracks
-      .filter((t) => !t.relativePath.includes('/.versions/'))
+      .filter(
+        (t) => !t.relativePath.startsWith('.versions/') && !t.relativePath.includes('/.versions/')
+      )
       .map((t) => t.relativePath);
 
     const isStandaloneFile =
@@ -139,6 +147,25 @@ export async function restoreRecycledBooks(
     const isSharedFolderAudioOnly =
       !isStandaloneFile &&
       toPosixRelative(book.relativePath) === posix.join(RECYCLE_BIN_DIR_NAME, book.id);
+
+    const movedPaths: Array<{ from: string; to: string }> = [];
+    const rollbackMovedFiles = () => {
+      for (let i = movedPaths.length - 1; i >= 0; i--) {
+        const moved = movedPaths[i]!;
+        try {
+          if (existsSync(moved.to) && !existsSync(moved.from)) {
+            movePath(moved.to, moved.from);
+          }
+        } catch {
+          // Best-effort rollback of already-moved files
+        }
+      }
+    };
+    const versionSubdirUpdates: Array<{ id: string; storageSubdir: string }> = [];
+    const restoredAltSubdirByVersionId = new Map<
+      string,
+      { oldPrefix: string; newRelDir: string }
+    >();
 
     if (book.trashedFilesMoved) {
       if (!isSharedFolderAudioOnly && existsSync(destAbs)) {
@@ -185,7 +212,6 @@ export async function restoreRecycledBooks(
         }
       }
 
-      const movedPaths: Array<{ from: string; to: string }> = [];
       const moveTracked = (src: string, dest: string) => {
         movePath(src, dest);
         movedPaths.push({ from: src, to: dest });
@@ -195,10 +221,29 @@ export async function restoreRecycledBooks(
           if (existsSync(currentAbs)) {
             moveTracked(currentAbs, destAbs);
           }
-          // Move back any sidecar files stored alongside in binBookAbsDir
+          // Restore any alternate versions moved into .recycle-bin/<bookId>/.versions/<versionId>
+          for (const v of activeAltVersions) {
+            const curRelDir = toPosixRelative(v.storageSubdir!).replace(/\/+$/, '');
+            const srcVerAbs = resolvePathInsideRoot(rootDir, curRelDir, { strict: true });
+            const origVer = getAlternateVersionDir(
+              rootDir,
+              { id: book.id, relativePath: originalRel, isSingleFile: true },
+              v.id
+            );
+            if (srcVerAbs && existsSync(srcVerAbs) && !existsSync(origVer.absDir)) {
+              moveTracked(srcVerAbs, origVer.absDir);
+            }
+            versionSubdirUpdates.push({ id: v.id, storageSubdir: origVer.relDir });
+            restoredAltSubdirByVersionId.set(v.id, {
+              oldPrefix: `${curRelDir}/`,
+              newRelDir: origVer.relDir,
+            });
+          }
+          // Move back any sidecar files stored alongside in binBookAbsDir (skipping .versions)
           if (existsSync(binBookAbsDir)) {
             const destDir = dirname(destAbs);
             for (const entry of readdirSync(binBookAbsDir, { withFileTypes: true })) {
+              if (entry.name === '.versions') continue;
               const srcEntry = join(binBookAbsDir, entry.name);
               const targetEntry = join(destDir, entry.name);
               if (!existsSync(targetEntry)) {
@@ -221,16 +266,7 @@ export async function restoreRecycledBooks(
         removeDirTreeIfEmpty(binBookAbsDir);
         cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
       } catch (err) {
-        for (let i = movedPaths.length - 1; i >= 0; i--) {
-          const moved = movedPaths[i]!;
-          try {
-            if (existsSync(moved.to) && !existsSync(moved.from)) {
-              movePath(moved.to, moved.from);
-            }
-          } catch {
-            // Best-effort rollback of already-moved files
-          }
-        }
+        rollbackMovedFiles();
         warnings.push(
           `Failed to restore files for "${book.title}": ${err instanceof Error ? err.message : String(err)}`
         );
@@ -240,6 +276,17 @@ export async function restoreRecycledBooks(
 
     const curPrefix = `${toPosixRelative(book.relativePath).replace(/\/+$/, '')}/`;
     const origPosix = toPosixRelative(originalRel).replace(/\/+$/, '');
+    if (!isStandaloneFile) {
+      for (const v of activeAltVersions) {
+        const vPosix = toPosixRelative(v.storageSubdir!).replace(/\/+$/, '');
+        if (vPosix.startsWith(curPrefix)) {
+          versionSubdirUpdates.push({
+            id: v.id,
+            storageSubdir: posix.join(origPosix, vPosix.slice(curPrefix.length)),
+          });
+        }
+      }
+    }
 
     const tx = deps.sqlite.transaction(() => {
       deps.db
@@ -260,7 +307,18 @@ export async function restoreRecycledBooks(
       for (const t of bookTracks) {
         let restoredTrackRel: string;
         if (isStandaloneFile) {
-          restoredTrackRel = originalRel;
+          const altMapping = t.versionId
+            ? restoredAltSubdirByVersionId.get(t.versionId)
+            : undefined;
+          if (altMapping) {
+            const tPosix = toPosixRelative(t.relativePath);
+            const subRel = tPosix.startsWith(altMapping.oldPrefix)
+              ? tPosix.slice(altMapping.oldPrefix.length)
+              : basename(t.relativePath);
+            restoredTrackRel = posix.join(altMapping.newRelDir, subRel);
+          } else {
+            restoredTrackRel = originalRel;
+          }
         } else {
           const tPosix = toPosixRelative(t.relativePath);
           const subRel = tPosix.startsWith(curPrefix)
@@ -278,8 +336,26 @@ export async function restoreRecycledBooks(
           .where(eq(tracks.id, t.id))
           .run();
       }
+
+      for (const vUpd of versionSubdirUpdates) {
+        deps.db
+          .update(bookVersions)
+          .set({
+            storageSubdir: vUpd.storageSubdir,
+          })
+          .where(eq(bookVersions.id, vUpd.id))
+          .run();
+      }
     });
-    tx();
+    try {
+      tx();
+    } catch (dbErr) {
+      rollbackMovedFiles();
+      warnings.push(
+        `Failed to update database while restoring "${book.title}": ${dbErr instanceof Error ? dbErr.message : String(dbErr)}`
+      );
+      continue;
+    }
 
     const afterBook = deps.db.select().from(books).where(eq(books.id, book.id)).get();
     if (afterBook) {

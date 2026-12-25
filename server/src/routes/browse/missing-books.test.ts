@@ -355,6 +355,22 @@ describe('Missing Books Detail API', () => {
     });
     expect(restrictedRes.status).toBe(404);
 
+    // Restricted user with ZERO allowed libraries (scope.impossible === true) -> 404 on both ASIN and gap routes
+    const zeroLibUser = await registerUser(ctx.app, 'zerolib');
+    ctx.deps.db
+      .update(users)
+      .set({ canAccessAllLibraries: false, canAccessExplicit: false })
+      .where(eq(users.id, zeroLibUser.body.user.id))
+      .run();
+    const zeroAsinRes = await ctx.app.request('/api/missing-books/audible/B0SECRET02', {
+      headers: { Authorization: `Bearer ${zeroLibUser.body.accessToken}` },
+    });
+    expect(zeroAsinRes.status).toBe(404);
+    const zeroGapRes = await ctx.app.request(`/api/missing-books/gap/${seriesId}/2`, {
+      headers: { Authorization: `Bearer ${zeroLibUser.body.accessToken}` },
+    });
+    expect(zeroGapRes.status).toBe(404);
+
     // Admin can access it -> 200
     const adminRes = await ctx.app.request('/api/missing-books/audible/B0SECRET02', {
       headers: { Authorization: `Bearer ${admin.body.accessToken}` },

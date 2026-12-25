@@ -7,7 +7,7 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError } from '../../lib/api';
 import { parseSavedAudioTranscript } from '../../lib/audio-transcript-parser';
@@ -16,7 +16,7 @@ import { hasDetectedAudioDetails } from './AudioTranscriptMatchCard';
 
 interface AudioIdentifyPanelProps {
   initialTranscript?: string | null;
-  onIdentify: () => Promise<AudioIdentifyResult>;
+  onIdentify: (signal: AbortSignal) => Promise<AudioIdentifyResult>;
   onUseForSearch: (result: AudioIdentifyResult) => void;
   onResultChange?: (result: AudioIdentifyResult | null) => void;
   preserveEditionCredits?: boolean;
@@ -38,6 +38,14 @@ export function AudioIdentifyPanel({
   const [result, setResult] = useState<AudioIdentifyResult | null>(null);
   const [fromSaved, setFromSaved] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
+  }, []);
 
   const savedTranscript = initialTranscript?.trim() || null;
 
@@ -57,14 +65,19 @@ export function AudioIdentifyPanel({
       onResultChange?.(parsed);
       return;
     }
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setRunning(true);
     setError(null);
     try {
-      const res = await onIdentify();
+      const res = await onIdentify(controller.signal);
+      if (controller.signal.aborted || abortControllerRef.current !== controller) return;
       setResult(res);
       setFromSaved(false);
       onResultChange?.(res);
     } catch (err) {
+      if (controller.signal.aborted || abortControllerRef.current !== controller) return;
       setError(
         err instanceof ApiError
           ? err.message
@@ -73,7 +86,10 @@ export function AudioIdentifyPanel({
             : 'Audio identification failed'
       );
     } finally {
-      setRunning(false);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        setRunning(false);
+      }
     }
   };
 

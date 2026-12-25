@@ -79,6 +79,7 @@ export interface BatchJobHost {
     options?: {
       existingJobId?: string;
       getPauseState?: () => BatchJobPauseState;
+      onCancelQueued?: () => void;
     }
   ): BatchJobState;
   launchQueueableJob<TOptions>(

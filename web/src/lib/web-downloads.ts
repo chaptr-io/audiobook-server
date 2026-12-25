@@ -20,6 +20,8 @@ import {
   listPendingSessions,
   type OfflineBookRecord,
   putOfflineBook,
+  registerOfflineBackgroundSync,
+  remapOfflineBookBookmarkId,
   remapPendingBookmarkOpIds,
   saveTrackAudio,
   saveTrackAudioStream,
@@ -508,6 +510,8 @@ export interface OfflineSyncFlushDeps {
   deleteBookmark?: typeof api.deleteBookmark;
   deletePendingBookmarkOp?: typeof deletePendingBookmarkOp;
   remapPendingBookmarkOpIds?: typeof remapPendingBookmarkOpIds;
+  remapOfflineBookBookmarkId?: typeof remapOfflineBookBookmarkId;
+  registerOfflineBackgroundSync?: typeof registerOfflineBackgroundSync;
   countPendingSyncItems: typeof countPendingSyncItems;
 }
 
@@ -665,6 +669,14 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
           if (res?.bookmark?.id) {
             localToServerId.set(op.bookmarkId, res.bookmark.id);
             await deps.remapPendingBookmarkOpIds?.(op.bookmarkId, res.bookmark.id);
+            await deps.remapOfflineBookBookmarkId?.(op.bookId, op.bookmarkId, res.bookmark);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(
+                new CustomEvent('audiobook-offline-bookmark-remapped', {
+                  detail: { bookId: op.bookId, localId: op.bookmarkId, bookmark: res.bookmark },
+                })
+              );
+            }
           }
           await deps.deletePendingBookmarkOp(op.id);
         } else if (op.op === 'update') {
@@ -706,6 +718,9 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
   }
 
   const remainingCount = await deps.countPendingSyncItems();
+  if (remainingCount > 0) {
+    void deps.registerOfflineBackgroundSync?.();
+  }
   return { syncedProgress, remainingCount };
 }
 
@@ -727,6 +742,8 @@ export async function flushWebOfflineSyncQueue(): Promise<{
     deleteBookmark: api.deleteBookmark,
     deletePendingBookmarkOp,
     remapPendingBookmarkOpIds,
+    remapOfflineBookBookmarkId,
+    registerOfflineBackgroundSync,
     countPendingSyncItems,
   });
 }

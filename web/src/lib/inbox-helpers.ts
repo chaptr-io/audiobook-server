@@ -111,7 +111,25 @@ export function getSourceDisplayInfo(
   };
 }
 
-export type InboxGroupMode = 'author_series' | 'series_narrator';
+export type InboxGroupMode = 'author_series' | 'series_narrator' | 'folder';
+
+export function getInboxParentFolder(
+  sourceRelativePath: string | null | undefined,
+  sourceKind?: InboxStagedItem['sourceKind']
+): string {
+  const normalized = (sourceRelativePath ?? '')
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .trim();
+  if (!normalized) return '';
+  const lastSlash = normalized.lastIndexOf('/');
+  if (lastSlash > 0) return normalized.slice(0, lastSlash);
+  return sourceKind === 'folder' ? normalized : '';
+}
+
+export function normalizeInboxFolderKey(folderPath: string | null | undefined): string {
+  return (folderPath ?? '').trim().toLowerCase();
+}
 
 export function normalizeInboxSeriesKey(series: string | null | undefined): string {
   return (series ?? '').trim().toLowerCase();
@@ -163,6 +181,138 @@ export function findSameNarratorStandaloneItemIds(
         normalizeInboxNarratorKey(getPrimaryNarrator(item.narrators)) === key
     )
     .map((item) => item.id);
+}
+
+export function findSameFolderItemIds(
+  items: ReadonlyArray<
+    Pick<InboxStagedItem, 'id'> & {
+      sourceRelativePath?: string | null;
+      sourceKind?: InboxStagedItem['sourceKind'];
+    }
+  >,
+  targetItemId: string
+): string[] {
+  const target = items.find((item) => item.id === targetItemId);
+  if (!target) return [];
+  const key = normalizeInboxFolderKey(
+    getInboxParentFolder(target.sourceRelativePath, target.sourceKind)
+  );
+  if (!key) return [target.id];
+  return items
+    .filter(
+      (item) =>
+        normalizeInboxFolderKey(getInboxParentFolder(item.sourceRelativePath, item.sourceKind)) ===
+        key
+    )
+    .map((item) => item.id);
+}
+
+export function findSeriesSyncItemIds(
+  items: ReadonlyArray<
+    Pick<InboxStagedItem, 'id' | 'series'> & {
+      narrators?: ReadonlyArray<string>;
+      sourceRelativePath?: string | null;
+      sourceKind?: InboxStagedItem['sourceKind'];
+    }
+  >,
+  targetItemId: string,
+  groupMode: InboxGroupMode = 'author_series'
+): string[] {
+  if (groupMode === 'folder') {
+    return findSameFolderItemIds(items, targetItemId);
+  }
+  return findSameSeriesItemIds(items, targetItemId, {
+    matchPrimaryNarrator: groupMode === 'series_narrator',
+  });
+}
+
+export function parseCommaSeparatedNames(raw: string): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+export function applyAuthorsEditToItems(
+  items: InboxStagedItem[],
+  targetIds: ReadonlySet<string>,
+  nextAuthors: ReadonlyArray<string>
+): InboxStagedItem[] {
+  const cleaned = nextAuthors.map((a) => a.trim()).filter(Boolean);
+  return items.map((item) =>
+    targetIds.has(item.id)
+      ? {
+          ...item,
+          authors: cleaned,
+        }
+      : item
+  );
+}
+
+export function applyNarratorsEditToItems(
+  items: InboxStagedItem[],
+  targetIds: ReadonlySet<string>,
+  nextNarrators: ReadonlyArray<string>
+): InboxStagedItem[] {
+  const cleaned = nextNarrators.map((n) => n.trim()).filter(Boolean);
+  return items.map((item) =>
+    targetIds.has(item.id)
+      ? {
+          ...item,
+          narrators: cleaned,
+        }
+      : item
+  );
+}
+
+export interface InboxGroupFieldSummary {
+  isMixed: boolean;
+  sharedValue: string;
+}
+
+export function summarizeInboxGroupMetadata(
+  items: ReadonlyArray<Pick<InboxStagedItem, 'authors' | 'series' | 'narrators'>>
+): {
+  authors: InboxGroupFieldSummary;
+  series: InboxGroupFieldSummary;
+  narrators: InboxGroupFieldSummary;
+} {
+  const summarize = (
+    extract: (item: Pick<InboxStagedItem, 'authors' | 'series' | 'narrators'>) => string
+  ): InboxGroupFieldSummary => {
+    if (items.length === 0) return { isMixed: false, sharedValue: '' };
+    const first = extract(items[0]!);
+    const firstKey = first.toLowerCase();
+    for (let i = 1; i < items.length; i++) {
+      if (extract(items[i]!).toLowerCase() !== firstKey) {
+        return { isMixed: true, sharedValue: '' };
+      }
+    }
+    return { isMixed: false, sharedValue: first };
+  };
+
+  return {
+    authors: summarize((it) =>
+      it.authors
+        .map((a) => a.trim())
+        .filter(Boolean)
+        .join(', ')
+    ),
+    series: summarize((it) => it.series?.trim() ?? ''),
+    narrators: summarize((it) =>
+      it.narrators
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .join(', ')
+    ),
+  };
 }
 
 export function applySeriesEditToItems(
@@ -323,15 +473,48 @@ export type InboxDisplayGroup<T> =
       items: T[];
     }
   | {
+      kind: 'folder';
+      key: string;
+      folderPath: string;
+      items: T[];
+    }
+  | {
       kind: 'standalone';
       key: string;
       item: T;
     };
 
 export function groupInboxItems<
-  T extends Pick<InboxStagedItem, 'id' | 'series'> & { narrators?: ReadonlyArray<string> },
+  T extends Pick<InboxStagedItem, 'id' | 'series'> & {
+    narrators?: ReadonlyArray<string>;
+    sourceRelativePath?: string;
+    sourceKind?: InboxStagedItem['sourceKind'];
+  },
 >(items: ReadonlyArray<T>, mode: InboxGroupMode = 'author_series'): InboxDisplayGroup<T>[] {
   const rawGroups: InboxDisplayGroup<T>[] = [];
+  if (mode === 'folder') {
+    for (const item of items) {
+      const folderPath = getInboxParentFolder(item.sourceRelativePath, item.sourceKind);
+      if (folderPath) {
+        const normKey = normalizeInboxFolderKey(folderPath);
+        const prev = rawGroups[rawGroups.length - 1];
+        if (prev && prev.kind === 'folder' && prev.key === normKey) {
+          prev.items.push(item);
+        } else {
+          rawGroups.push({
+            kind: 'folder',
+            key: normKey,
+            folderPath,
+            items: [item],
+          });
+        }
+        continue;
+      }
+      rawGroups.push({ kind: 'standalone', key: item.id, item });
+    }
+    return rawGroups;
+  }
+
   for (const item of items) {
     const seriesName = item.series?.trim() ?? '';
     if (seriesName) {
@@ -410,9 +593,34 @@ export function getInboxPreviewTrackPath(
 export function sortInboxStagedItems<
   T extends Pick<InboxStagedItem, 'id' | 'authors' | 'series' | 'seriesIndex' | 'title'> & {
     narrators?: ReadonlyArray<string>;
+    sourceRelativePath?: string;
+    sourceKind?: InboxStagedItem['sourceKind'];
   },
 >(items: ReadonlyArray<T>, mode: InboxGroupMode = 'author_series'): T[] {
   return [...items].sort((a, b) => {
+    if (mode === 'folder') {
+      const folderA = getInboxParentFolder(a.sourceRelativePath, a.sourceKind);
+      const folderB = getInboxParentFolder(b.sourceRelativePath, b.sourceKind);
+      if (folderA && !folderB) return -1;
+      if (!folderA && folderB) return 1;
+      if (folderA && folderB) {
+        const folderCmp = naturalCompare(folderA, folderB);
+        if (folderCmp !== 0) return folderCmp;
+      }
+
+      const pathA = a.sourceRelativePath?.trim() || '';
+      const pathB = b.sourceRelativePath?.trim() || '';
+      if (pathA && pathB) {
+        const pathCmp = naturalCompare(pathA, pathB);
+        if (pathCmp !== 0) return pathCmp;
+      }
+
+      const titleCmp = naturalCompare(a.title, b.title);
+      if (titleCmp !== 0) return titleCmp;
+
+      return a.id.localeCompare(b.id);
+    }
+
     if (mode === 'series_narrator') {
       const seriesA = a.series?.trim() || '';
       const seriesB = b.series?.trim() || '';
@@ -565,6 +773,8 @@ export function paginateInboxItems<
   T extends Pick<InboxStagedItem, 'id'> & {
     series?: string | null;
     narrators?: ReadonlyArray<string>;
+    sourceRelativePath?: string;
+    sourceKind?: InboxStagedItem['sourceKind'];
   },
 >(
   items: ReadonlyArray<T>,
@@ -607,6 +817,8 @@ export function getInboxItemPage(
     Pick<InboxStagedItem, 'id'> & {
       series?: string | null;
       narrators?: ReadonlyArray<string>;
+      sourceRelativePath?: string;
+      sourceKind?: InboxStagedItem['sourceKind'];
     }
   >,
   targetItemId: string,

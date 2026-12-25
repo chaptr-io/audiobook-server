@@ -81,13 +81,22 @@ export function archiveBooksUserData(
         title: books.title,
         author: books.author,
         relativePath: books.relativePath,
+        trashedOriginalRelativePath: books.trashedOriginalRelativePath,
         durationSec: books.durationSec,
       })
       .from(books)
       .where(inArray(books.id, chunk))
       .all();
     for (const b of bookRows) {
-      bookById.set(b.id, b);
+      bookById.set(b.id, {
+        id: b.id,
+        asin: b.asin,
+        isbn: b.isbn,
+        title: b.title,
+        author: b.author,
+        relativePath: b.trashedOriginalRelativePath ?? b.relativePath,
+        durationSec: b.durationSec,
+      });
     }
 
     const pRows = db.select().from(progress).where(inArray(progress.bookId, chunk)).all();

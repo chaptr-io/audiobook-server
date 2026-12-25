@@ -630,7 +630,7 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
   router.openapi(pruneMissingRoute, (c) => {
     const { libraryId } = c.req.valid('query');
-    if (deps.scanner.isRunning() || (libraryId && deps.batchJobs.isOrganizingLibrary(libraryId))) {
+    if (deps.scanner.isRunning() || deps.batchJobs.hasScanConflictingJob(libraryId)) {
       return c.json(
         { error: 'Cannot prune missing items while a library scan or file mutation is running' },
         409 as never

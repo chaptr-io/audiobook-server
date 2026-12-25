@@ -515,6 +515,9 @@ export function registerAdminUserRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
     invalidateAuthCacheForUser(outcome.user.id);
     deps.events.emitUserUpdated(outcome.user.id, outcome.user.isActive);
+    if (!outcome.user.isActive || body.password || body.clearPassword) {
+      deps.events.emitSessionRevoked(outcome.user.id);
+    }
     const identitiesMap = loadSsoIdentitiesMap([outcome.user.id]);
     return c.json(
       {

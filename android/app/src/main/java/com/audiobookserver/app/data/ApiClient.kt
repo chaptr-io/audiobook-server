@@ -1,11 +1,11 @@
 package com.audiobookserver.app.data
 
 import android.util.Log
+import android.webkit.CookieManager
 import com.audiobookserver.app.BuildConfig
 import kotlinx.coroutines.CancellationException
-
-import android.webkit.CookieManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -109,11 +109,15 @@ class ApiClient(
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
     private val coverHttpClient: OkHttpClient = httpClient.newBuilder()
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .dispatcher(
             okhttp3.Dispatcher().apply {
                 maxRequests = 16
@@ -229,6 +233,7 @@ class ApiClient(
     suspend fun exchangeSsoTicket(
         ticket: String,
         deviceName: String? = null,
+        codeVerifier: String? = null,
     ): Result<AuthTokensResponse> = withContext(Dispatchers.IO) {
         val base = baseUrl() ?: return@withContext Result.failure(IOException("No server configured"))
         val bodyJson = json.encodeToString(
@@ -236,6 +241,7 @@ class ApiClient(
                 ticket = ticket,
                 deviceName = deviceName,
                 setCookies = false,
+                codeVerifier = codeVerifier,
             )
         )
         val req = Request.Builder()
@@ -314,7 +320,7 @@ class ApiClient(
                 }
                 val newToken = authTokenStore.accessToken ?: throw AuthExpiredException("Authentication expired")
                 httpClient.newCall(buildRequest(url, newToken)).execute().use { retryRes ->
-                    if (retryRes.code == 401 || retryRes.code == 403) {
+                    if (retryRes.code == 401) {
                         throw AuthExpiredException("Authentication rejected (HTTP ${retryRes.code})")
                     }
                     if (!retryRes.isSuccessful) {
@@ -333,12 +339,13 @@ class ApiClient(
     suspend fun fetchHtmlDocument(url: String, cookieHeader: String? = null): ByteArray? =
         withContext(Dispatchers.IO) {
             runCatching {
+                val sameOrigin = isSameOriginAsServer(url)
                 val builder = Request.Builder()
                     .url(url)
                     .header("Accept", "text/html,application/xhtml+xml")
                     .header("Cache-Control", "no-cache")
                     .get()
-                if (!cookieHeader.isNullOrBlank()) {
+                if (sameOrigin && !cookieHeader.isNullOrBlank()) {
                     builder.header("Cookie", cookieHeader)
                 }
                 htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
@@ -359,10 +366,11 @@ class ApiClient(
     suspend fun fetchAssetBytes(url: String, cookieHeader: String? = null): ByteArray? =
         withContext(Dispatchers.IO) {
             runCatching {
+                val sameOrigin = isSameOriginAsServer(url)
                 val builder = Request.Builder()
                     .url(url)
                     .get()
-                if (!cookieHeader.isNullOrBlank()) {
+                if (sameOrigin && !cookieHeader.isNullOrBlank()) {
                     builder.header("Cookie", cookieHeader)
                 }
                 htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
@@ -585,7 +593,7 @@ class ApiClient(
 
         var existingBytes = if (partFile.exists()) partFile.length() else 0L
 
-        fun buildCall(token: String, rangeStart: Long): okhttp3.Response {
+        fun buildCall(token: String, rangeStart: Long): Pair<okhttp3.Call, okhttp3.Response> {
             val builder = Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
@@ -593,76 +601,117 @@ class ApiClient(
             if (rangeStart > 0L) {
                 builder.header("Range", "bytes=$rangeStart-")
             }
-            return downloadHttpClient.newCall(builder.build()).execute()
+            val call = downloadHttpClient.newCall(builder.build())
+            val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+                if (cause is CancellationException) {
+                    call.cancel()
+                }
+            }
+            return try {
+                call to call.execute()
+            } catch (err: Throwable) {
+                cancelHandle?.dispose()
+                throw err
+            }.also {
+                // Keep call cancellable while reading body; caller disposes via activeCancelHandle.
+                cancelHandle?.dispose()
+            }
         }
 
         var token = authTokenStore.accessToken ?: throw AuthExpiredException("Not authenticated")
-        var response = buildCall(token, existingBytes)
-        if (response.code == 401) {
-            response.close()
+        var activeCallAndRes = buildCall(token, existingBytes)
+        if (activeCallAndRes.second.code == 401) {
+            activeCallAndRes.second.close()
             when (refreshTokensDetailed(force = false, failedAccessToken = token)) {
                 TokenRefreshResult.OK -> Unit
                 TokenRefreshResult.UNAUTHORIZED -> throw AuthExpiredException("Authentication expired")
                 TokenRefreshResult.TRANSIENT_ERROR -> throw IOException("Temporary token refresh failure")
             }
             token = authTokenStore.accessToken ?: throw AuthExpiredException("Authentication expired")
-            response = buildCall(token, existingBytes)
+            activeCallAndRes = buildCall(token, existingBytes)
         }
 
-        if (response.code == 416) {
-            response.close()
+        if (activeCallAndRes.second.code == 416) {
+            activeCallAndRes.second.close()
             partFile.delete()
             existingBytes = 0L
-            response = buildCall(token, 0L)
+            activeCallAndRes = buildCall(token, 0L)
         }
 
-        response.use { res ->
-            if (!res.isSuccessful) {
-                throw ApiHttpException(res.code, "Download failed with HTTP ${res.code}")
-            }
-            val isAppend = res.code == 206 && existingBytes > 0L
-            if (!isAppend && partFile.exists()) {
+        // Verify Content-Range total size on partial resume; if the server file changed, restart clean.
+        if (activeCallAndRes.second.code == 206 && existingBytes > 0L) {
+            val contentRange = activeCallAndRes.second.header("Content-Range")
+            val rangeTotal = contentRange?.substringAfter('/', "")?.trim()?.toLongOrNull()
+            val contentLenHeader = activeCallAndRes.second.body.contentLength()
+            val rangeMatches =
+                rangeTotal != null &&
+                    (contentLenHeader <= 0L || existingBytes + contentLenHeader == rangeTotal) &&
+                    (expectedSizeBytes <= 0L || rangeTotal == expectedSizeBytes)
+            if (!rangeMatches) {
+                activeCallAndRes.second.close()
                 partFile.delete()
                 existingBytes = 0L
+                activeCallAndRes = buildCall(token, 0L)
             }
+        }
 
-            val body = res.body
-            val contentLen = body.contentLength().coerceAtLeast(0L)
-            val totalBytes = when {
-                isAppend && contentLen > 0L -> existingBytes + contentLen
-                contentLen > 0L -> contentLen
-                else -> expectedSizeBytes
+        val activeCall = activeCallAndRes.first
+        val streamCancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                activeCall.cancel()
             }
+        }
+        try {
+            activeCallAndRes.second.use { res ->
+                if (!res.isSuccessful) {
+                    throw ApiHttpException(res.code, "Download failed with HTTP ${res.code}")
+                }
+                val isAppend = res.code == 206 && existingBytes > 0L
+                if (!isAppend && partFile.exists()) {
+                    partFile.delete()
+                    existingBytes = 0L
+                }
 
-            var written = existingBytes
-            onProgress(written, totalBytes)
+                val body = res.body
+                val contentLen = body.contentLength().coerceAtLeast(0L)
+                val totalBytes = when {
+                    isAppend && contentLen > 0L -> existingBytes + contentLen
+                    contentLen > 0L -> contentLen
+                    else -> expectedSizeBytes
+                }
 
-            FileOutputStream(partFile, isAppend).use { out ->
-                body.byteStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        out.write(buffer, 0, read)
-                        written += read
-                        onProgress(written, totalBytes)
+                var written = existingBytes
+                onProgress(written, totalBytes)
+
+                FileOutputStream(partFile, isAppend).use { out ->
+                    body.byteStream().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            out.write(buffer, 0, read)
+                            written += read
+                            onProgress(written, totalBytes)
+                        }
                     }
                 }
-            }
 
-            if (totalBytes > 0L && written != totalBytes) {
-                throw IOException("Incomplete download: expected $totalBytes bytes, got $written")
-            }
+                if (totalBytes > 0L && written != totalBytes) {
+                    throw IOException("Incomplete download: expected $totalBytes bytes, got $written")
+                }
 
-            if (destFile.exists()) {
-                destFile.delete()
+                if (destFile.exists()) {
+                    destFile.delete()
+                }
+                if (!partFile.renameTo(destFile)) {
+                    partFile.copyTo(destFile, overwrite = true)
+                    partFile.delete()
+                }
+                written
             }
-            if (!partFile.renameTo(destFile)) {
-                partFile.copyTo(destFile, overwrite = true)
-                partFile.delete()
-            }
-            written
+        } finally {
+            streamCancelHandle?.dispose()
         }
     }
 
@@ -674,4 +723,31 @@ class ApiClient(
         ).recorded
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+}
+
+internal object SsoPkceHelper {
+    private val secureRandom = java.security.SecureRandom()
+    const val MAX_PENDING_SSO_AGE_MS = 10 * 60 * 1000L
+
+    fun generateVerifier(): String {
+        val bytes = ByteArray(32)
+        secureRandom.nextBytes(bytes)
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    fun computeS256Challenge(verifier: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(verifier.toByteArray(Charsets.UTF_8))
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+
+    fun isPendingSsoValid(
+        verifier: String?,
+        startedAtMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (verifier.isNullOrBlank() || startedAtMs <= 0L) return false
+        val ageMs = nowMs - startedAtMs
+        return ageMs in 0L..MAX_PENDING_SSO_AGE_MS
+    }
 }

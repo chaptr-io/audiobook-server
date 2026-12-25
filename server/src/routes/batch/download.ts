@@ -6,6 +6,7 @@ import { books, bookVersions, tracks } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import { canAccessBook, canUserDownload } from '../../lib/permissions';
+import { queryInChunks } from '../../lib/sql-chunks';
 import {
   createStoreZipStream,
   sanitizeZipSegment,
@@ -95,12 +96,13 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     }
 
     const uniqueIds = Array.from(new Set(parsedIds.data));
-    const foundBooks = deps.db
-      .select()
-      .from(books)
-      .where(and(inArray(books.id, uniqueIds), isNull(books.missingAt)))
-      .all()
-      .filter((b) => canAccessBook(auth, b));
+    const foundBooks = queryInChunks(uniqueIds, (chunk) =>
+      deps.db
+        .select()
+        .from(books)
+        .where(and(inArray(books.id, chunk), isNull(books.missingAt), isNull(books.trashedAt)))
+        .all()
+    ).filter((b) => canAccessBook(auth, b));
 
     if (foundBooks.length === 0) {
       return c.json({ error: 'No matching audiobooks found' }, 404);
@@ -114,25 +116,27 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
 
     const foundIds = orderedBooks.map((b) => b.id);
     const excludedVersionIds = new Set(
-      deps.db
-        .select({ id: bookVersions.id })
-        .from(bookVersions)
-        .where(
-          and(
-            inArray(bookVersions.bookId, foundIds),
-            or(eq(bookVersions.isPrimary, false), isNotNull(bookVersions.trashedAt))
+      queryInChunks(foundIds, (chunk) =>
+        deps.db
+          .select({ id: bookVersions.id })
+          .from(bookVersions)
+          .where(
+            and(
+              inArray(bookVersions.bookId, chunk),
+              or(eq(bookVersions.isPrimary, false), isNotNull(bookVersions.trashedAt))
+            )
           )
-        )
-        .all()
-        .map((v) => v.id)
+          .all()
+      ).map((v) => v.id)
     );
-    const activeTracks = deps.db
-      .select()
-      .from(tracks)
-      .where(and(inArray(tracks.bookId, foundIds), isNull(tracks.missingAt)))
-      .orderBy(asc(tracks.trackIndex))
-      .all()
-      .filter((t) => !t.versionId || !excludedVersionIds.has(t.versionId));
+    const activeTracks = queryInChunks(foundIds, (chunk) =>
+      deps.db
+        .select()
+        .from(tracks)
+        .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
+        .orderBy(asc(tracks.trackIndex))
+        .all()
+    ).filter((t) => !t.versionId || !excludedVersionIds.has(t.versionId));
 
     const tracksByBook = new Map<string, typeof activeTracks>();
     for (const t of activeTracks) {

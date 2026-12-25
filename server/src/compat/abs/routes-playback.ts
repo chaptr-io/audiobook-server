@@ -15,6 +15,7 @@ import {
   type ActiveAbsPlaybackSession,
   loadBookRelations,
   MAX_ABS_LOCAL_SESSIONS,
+  MAX_ACTIVE_ABS_PLAYBACK_SESSIONS,
   pruneAbsPlaybackSessions,
   resolveActivePlaybackAccess,
   upsertBookProgress,
@@ -141,7 +142,12 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
 
     const sessionId = randomUUID();
     const nowMs = Date.now();
-    pruneAbsPlaybackSessions(activePlaybackSessions, nowMs);
+    pruneAbsPlaybackSessions(
+      activePlaybackSessions,
+      nowMs,
+      MAX_ACTIVE_ABS_PLAYBACK_SESSIONS,
+      auth.userId
+    );
     activePlaybackSessions.set(sessionId, {
       id: sessionId,
       userId: auth.userId,

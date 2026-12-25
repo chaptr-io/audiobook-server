@@ -2,9 +2,9 @@ import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSyn
 import { dirname, join, resolve, sep } from 'node:path';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { bookVersions, tracks } from '../../db/schema';
-import { isStrictlyInsideRoot } from '../../lib/path-safety';
+import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../../lib/path-safety';
 import type { AppDependencies } from '../../types';
-import type { RecycleBinFilter } from './types';
+import { RECYCLE_BIN_DIR_NAME, type RecycleBinFilter } from './types';
 
 export function toPosixRelative(rel: string): string {
   return rel.split(sep).join('/');
@@ -19,15 +19,16 @@ export function movePath(src: string, dest: string): void {
     if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
       try {
         cpSync(src, dest, { recursive: true, force: true });
-        rmSync(src, { recursive: true, force: true });
-      } catch (copyOrRmErr) {
+      } catch (copyErr) {
         try {
           rmSync(dest, { recursive: true, force: true });
         } catch {
-          // best-effort cleanup of partial/orphaned destination
+          // best-effort cleanup of partial destination
         }
-        throw copyOrRmErr;
+        throw copyErr;
       }
+      // Keep the verified destination copy intact if source removal fails partway through.
+      rmSync(src, { recursive: true, force: true });
     } else {
       throw err;
     }
@@ -99,4 +100,59 @@ export function computeExpiresAt(trashedAt: string | null, retentionDays: number
   const trashedMs = Date.parse(trashedAt);
   if (!Number.isFinite(trashedMs)) return null;
   return new Date(trashedMs + retentionDays * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/**
+ * Deletes any active `.versions/` directories and `.recycle-bin/version-*` directories on disk
+ * for a book being permanently deleted or purged, returning the count of removed directories
+ * and any best-effort warnings.
+ */
+export function deleteBookVersionDirsOnDisk(
+  db: AppDependencies['db'],
+  rootDir: string,
+  bookId: string,
+  bookTitle: string
+): { deletedCount: number; warnings: string[] } {
+  const resolvedRoot = resolve(rootDir);
+  const recycleRootDir = resolve(resolvedRoot, RECYCLE_BIN_DIR_NAME);
+  const versions = db.select().from(bookVersions).where(eq(bookVersions.bookId, bookId)).all();
+  let deletedCount = 0;
+  const warnings: string[] = [];
+
+  for (const v of versions) {
+    if (v.storageSubdir) {
+      const altAbsDir = resolvePathInsideRoot(resolvedRoot, v.storageSubdir, { strict: true });
+      if (altAbsDir && existsSync(altAbsDir)) {
+        try {
+          rmSync(altAbsDir, { recursive: true, force: true });
+          deletedCount++;
+          cleanupEmptyParentDirs(dirname(altAbsDir), resolvedRoot);
+        } catch (err) {
+          warnings.push(
+            `Failed to delete alternate version files for "${bookTitle}": ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
+      }
+    }
+    if (v.trashedRecycleDir) {
+      const versionBinAbsDir = resolvePathInsideRoot(resolvedRoot, v.trashedRecycleDir);
+      if (
+        versionBinAbsDir &&
+        isStrictlyInsideRoot(recycleRootDir, versionBinAbsDir) &&
+        existsSync(versionBinAbsDir)
+      ) {
+        try {
+          rmSync(versionBinAbsDir, { recursive: true, force: true });
+          deletedCount++;
+          cleanupEmptyParentDirs(recycleRootDir, resolvedRoot);
+        } catch (err) {
+          warnings.push(
+            `Failed to delete recycled version files for "${bookTitle}": ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
+      }
+    }
+  }
+
+  return { deletedCount, warnings };
 }

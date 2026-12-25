@@ -12,6 +12,7 @@ services:
     image: ghcr.io/chaptr-io/audiobook-server:latest
     container_name: audiobook-server
     restart: unless-stopped
+    stop_grace_period: 15s
     logging:
       driver: json-file
       options:

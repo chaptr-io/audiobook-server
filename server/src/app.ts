@@ -10,6 +10,7 @@ import serverPkg from '../package.json';
 import { createAbsCompatApp } from './compat/abs';
 import { resolvePathInsideRoot } from './lib/path-safety';
 import { createRateLimiter, createRateLimitMiddleware } from './lib/rate-limit';
+import { BodyTooLargeError } from './lib/read-body';
 import { createBodyLimitMiddleware } from './middleware/body-limit';
 import { createCsrfMiddleware } from './middleware/csrf';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
@@ -304,7 +305,10 @@ export function createApp(deps: AppDependencies) {
     '/api/hardcover/books/:bookId/sync',
     '/api/books/cover-search',
     '/api/inbox/audible-search',
+    '/api/missing-series/detail',
     '/api/admin/sso/providers/discover',
+    '/api/admin/audio-identify-settings/test',
+    '/api/admin/audio-identify-settings/gemini-models',
   ]) {
     app.use(
       p,
@@ -318,6 +322,8 @@ export function createApp(deps: AppDependencies) {
   for (const p of [
     '/api/books/batch/convert',
     '/api/books/batch/download',
+    '/api/books/:id/identify-audio',
+    '/api/inbox/identify-audio',
     '/api/admin/scan',
     '/api/admin/backups',
   ]) {
@@ -455,6 +461,9 @@ export function createApp(deps: AppDependencies) {
   app.notFound((c) => c.json({ error: 'Not found' }, 404));
 
   app.onError((err, c) => {
+    if (err instanceof BodyTooLargeError) {
+      return c.json({ error: err.message }, 413);
+    }
     if (err instanceof BatchJobConflictError) {
       return c.json({ error: err.message }, 409);
     }

@@ -686,4 +686,62 @@ class OfflineSyncStoreTest {
         // Should stop after the first AuthExpiredException instead of hammering the server for book-2
         coVerify(exactly = 1) { api.upsertProgress(any(), any()) }
     }
+
+    @Test
+    fun `delete recorded while offline create is in flight is preserved and remapped to server ID`() = runTest {
+        val queueFile = tempFolder.newFile("offline_sync_inflight_bm.json")
+        val syncStore = OfflineSyncStore(queueFile)
+
+        syncStore.recordBookmarkOp(
+            PendingBookmarkOp(
+                id = "op-create-1",
+                bookId = "book-1",
+                op = "create",
+                bookmarkId = "local-bm-1",
+                positionSec = 42.0,
+                timeSec = 42.0,
+                title = "Temp",
+                createdAt = "2026-12-24T00:00:00Z",
+            )
+        )
+
+        val api = mockk<ApiClient>()
+        coEvery { api.createBookmark(any(), any(), any(), any(), any()) } coAnswers {
+            // Simulate user deleting local-bm-1 while createBookmark HTTP call is in flight
+            syncStore.recordBookmarkOp(
+                PendingBookmarkOp(
+                    id = "op-delete-1",
+                    bookId = "book-1",
+                    op = "delete",
+                    bookmarkId = "local-bm-1",
+                    createdAt = "2026-12-24T00:00:01Z",
+                )
+            )
+            BookmarkDto(
+                id = "srv-bm-99",
+                bookId = "book-1",
+                trackId = null,
+                positionSec = 42.0,
+                timeSec = 42.0,
+                title = "Temp",
+                createdAt = "2026-12-24T00:00:00Z",
+                updatedAt = "2026-12-24T00:00:00Z",
+            )
+        }
+        coEvery { api.getBookmarks("book-1") } returns emptyList()
+        coEvery { api.deleteBookmark("book-1", "srv-bm-99") } returns Unit
+
+        // First flush completes create and preserves the concurrent delete remapped to srv-bm-99
+        val firstOutcome = syncStore.flushAllDetailed(api)
+        assertEquals(1, firstOutcome.remaining)
+        val remainingOps = syncStore.getPendingBookmarkOps("book-1")
+        assertEquals(1, remainingOps.size)
+        assertEquals("delete", remainingOps[0].op)
+        assertEquals("srv-bm-99", remainingOps[0].bookmarkId)
+
+        // Second flush executes the server delete cleanly
+        val secondOutcome = syncStore.flushAllDetailed(api)
+        assertEquals(0, secondOutcome.remaining)
+        coVerify(exactly = 1) { api.deleteBookmark("book-1", "srv-bm-99") }
+    }
 }
