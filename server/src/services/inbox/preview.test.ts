@@ -575,7 +575,7 @@ describe('previewInboxItems duplicate detection', () => {
     expect(res?.warnings.some((w) => w.includes('Added narrator to series name'))).toBe(false);
   });
 
-  test('auto-appends first narrator to title metadata on intra-batch destination conflict for standalone books', () => {
+  test('keeps intra-batch destination conflict without appending narrator to title metadata for standalone books', () => {
     const editionA = makePreviewInput({
       id: 'staged-standalone-a',
       sourceRelativePath: 'Warbreaker James.m4b',
@@ -598,23 +598,23 @@ describe('previewInboxItems duplicate detection', () => {
     });
 
     const [resA, resB] = previewInboxItems(makeDeps(), [editionA, editionB]);
-    expect(resA?.status).toBe('ready');
-    expect(resB?.status).toBe('ready');
-    expect(resA?.conflictReason).toBeNull();
-    expect(resB?.conflictReason).toBeNull();
+    expect(resA?.status).toBe('conflict');
+    expect(resB?.status).toBe('conflict');
+    expect(resA?.conflictReason).toBeTruthy();
+    expect(resB?.conflictReason).toBeTruthy();
     expect(resA?.series).toBeNull();
     expect(resB?.series).toBeNull();
-    expect(resA?.title).toBe('Warbreaker (James Yaegashi)');
-    expect(resB?.title).toBe('Warbreaker (Alyssa Bresnahan)');
-    expect(resA?.targetRelativePath).toBe('Brandon Sanderson/Warbreaker (James Yaegashi)');
-    expect(resB?.targetRelativePath).toBe('Brandon Sanderson/Warbreaker (Alyssa Bresnahan)');
+    expect(resA?.title).toBe('Warbreaker');
+    expect(resB?.title).toBe('Warbreaker');
+    expect(resA?.targetRelativePath).toBe('Brandon Sanderson/Warbreaker');
+    expect(resB?.targetRelativePath).toBe('Brandon Sanderson/Warbreaker');
     expect(resA?.duplicate).toBeNull();
     expect(resB?.duplicate).toBeNull();
-    expect(resA?.warnings.some((w) => w.includes('Added narrator to title'))).toBe(true);
-    expect(resB?.warnings.some((w) => w.includes('Added narrator to title'))).toBe(true);
+    expect(resA?.warnings.some((w) => w.includes('Added narrator to title'))).toBe(false);
+    expect(resB?.warnings.some((w) => w.includes('Added narrator to title'))).toBe(false);
   });
 
-  test('auto-appends first narrator to title metadata when a standalone book conflicts with an existing library book with a different narrator', () => {
+  test('keeps destination conflict without appending narrator to title metadata when a standalone book conflicts with an existing library book with a different narrator', () => {
     seedBook({
       id: 'book-existing-standalone',
       relativePath: 'Brandon Sanderson/Warbreaker',
@@ -638,13 +638,13 @@ describe('previewInboxItems duplicate detection', () => {
       }),
     ]);
 
-    expect(res?.status).toBe('ready');
-    expect(res?.conflictReason).toBeNull();
+    expect(res?.status).toBe('conflict');
+    expect(res?.conflictReason).toBeTruthy();
     expect(res?.series).toBeNull();
-    expect(res?.title).toBe('Warbreaker (James Yaegashi)');
-    expect(res?.targetRelativePath).toBe('Brandon Sanderson/Warbreaker (James Yaegashi)');
+    expect(res?.title).toBe('Warbreaker');
+    expect(res?.targetRelativePath).toBe('Brandon Sanderson/Warbreaker');
     expect(res?.duplicate).toBeNull();
-    expect(res?.warnings.some((w) => w.includes('Added narrator to title'))).toBe(true);
+    expect(res?.warnings.some((w) => w.includes('Added narrator to title'))).toBe(false);
   });
 
   test('detects identical audio files in the same inbox batch when track count and size match, and ignores unchecked peers', () => {

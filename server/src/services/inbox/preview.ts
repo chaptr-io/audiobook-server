@@ -36,8 +36,6 @@ import {
 import { computeQuickFileFingerprint } from './upload';
 
 const DRAMATIZED_EDITION_RE = /\bdramatized(?:\s+adaptation)?\b/i;
-const NARRATOR_TITLE_DISAMBIGUATION_NOTE =
-  'Added narrator to title to resolve destination conflict';
 
 export function getPrimaryNarrator(
   narrators: ReadonlyArray<string> | null | undefined,
@@ -54,21 +52,6 @@ export function getPrimaryNarrator(
     if (parts[0]?.trim()) return parts[0].trim();
   }
   return null;
-}
-
-function appendNarratorInParens(value: string, narrator: string): string {
-  const cleanValue = value.trim();
-  const cleanNarrator = narrator.trim();
-  if (!cleanValue || !cleanNarrator) return cleanValue;
-  const suffix = `(${cleanNarrator})`;
-  if (cleanValue.toLowerCase().endsWith(suffix.toLowerCase())) {
-    return cleanValue;
-  }
-  return `${cleanValue} ${suffix}`;
-}
-
-export function appendNarratorToTitle(title: string, narrator: string): string {
-  return appendNarratorInParens(title, narrator);
 }
 
 interface SeriesEntryLike {
@@ -338,12 +321,11 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   const evaluateItemPlacement = (
     item: InboxPreviewInput,
     lib: (typeof allLibraries)[number],
-    targetFolder: LibraryFolder | null,
-    overrides?: { title?: string }
+    targetFolder: LibraryFolder | null
   ) => {
     const orgConfig =
       orgConfigByLibId.get(lib.id) ?? parseLibraryOrganizationConfig(lib.organizationConfigJson);
-    const effectiveTitle = (overrides?.title ?? item.title).trim() || 'Untitled';
+    const effectiveTitle = item.title.trim() || 'Untitled';
     const effectiveSeries = item.series?.trim() || null;
     const seriesStats = effectiveSeries
       ? seriesStatsByLibId.get(lib.id)?.get(effectiveSeries.toLowerCase())
@@ -430,14 +412,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       }
 
       if (seenTrackNames.has(targetFilename.toLowerCase())) {
-        // Disambiguate duplicate track names until a free filename is found
-        const ext = extname(targetFilename);
-        const stem = basename(targetFilename, ext);
-        let suffix = 2;
-        while (seenTrackNames.has(`${stem} (${suffix})${ext}`.toLowerCase())) {
-          suffix++;
-        }
-        targetFilename = `${stem} (${suffix})${ext}`;
+        conflictReason = conflictReason ?? `Duplicate target track filename: "${targetFilename}"`;
       }
       seenTrackNames.add(targetFilename.toLowerCase());
 
@@ -465,7 +440,6 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     }
 
     // Check against existing DB books & disk paths in the target folder
-    let conflictingDbBook: (typeof allDbBooks)[number] | null = null;
     if (!conflictReason && targetFolder && targetRelativePath) {
       const folderBooks = dbBooksByFolderId.get(targetFolder.id) ?? [];
       for (const other of folderBooks) {
@@ -476,7 +450,6 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
             isStrictlyDescendantCaseInsensitive(otherRel, targetRelativePath)
           : pathsOverlapCaseInsensitive(targetRelativePath, otherRel);
         if (overlaps) {
-          conflictingDbBook = other;
           conflictReason = other.missingAt
             ? `Destination conflicts with missing book "${other.title}"`
             : `Destination conflicts with existing book "${other.title}"`;
@@ -502,19 +475,10 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       tracksOut,
       warnings,
       conflictReason,
-      conflictingDbBook,
     };
   };
 
   const stagedItems: InboxStagedItem[] = [];
-  const placementContextById = new Map<
-    string,
-    {
-      input: InboxPreviewInput;
-      lib: (typeof allLibraries)[number];
-      targetFolder: LibraryFolder | null;
-    }
-  >();
 
   for (const item of inputs) {
     const lib = libById.get(item.targetLibraryId) ?? allLibraries[0] ?? null;
@@ -529,36 +493,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
         ? requestedFolder
         : (libFolders[0] ?? null);
 
-    placementContextById.set(item.id, { input: item, lib, targetFolder });
-
-    let placement = evaluateItemPlacement(item, lib, targetFolder);
-
-    // If a standalone book's destination conflicts with an existing library book that has a
-    // different narrator, automatically append this book's first narrator to its title.
-    if (placement.conflictingDbBook && !placement.manualTargetRelativePath && !placement.series) {
-      const itemNarrator = getPrimaryNarrator(item.narrators);
-      const otherNarrator = getDbBookPrimaryNarrator(placement.conflictingDbBook);
-      if (
-        itemNarrator &&
-        otherNarrator &&
-        normalizeForMatch(itemNarrator) !== normalizeForMatch(otherNarrator)
-      ) {
-        const disambiguatedTitle = appendNarratorToTitle(placement.title, itemNarrator);
-        if (disambiguatedTitle !== placement.title) {
-          const retry = evaluateItemPlacement(item, lib, targetFolder, {
-            title: disambiguatedTitle,
-          });
-          if (!retry.conflictReason) {
-            placement = {
-              ...retry,
-              warnings: retry.warnings.includes(NARRATOR_TITLE_DISAMBIGUATION_NOTE)
-                ? retry.warnings
-                : [...retry.warnings, NARRATOR_TITLE_DISAMBIGUATION_NOTE],
-            };
-          }
-        }
-      }
-    }
+    const placement = evaluateItemPlacement(item, lib, targetFolder);
 
     const {
       primaryAuthor,
@@ -856,69 +791,12 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   }
 
   // Intra-batch destination collision check among selected items.
-  // First, auto-disambiguate standalone book collisions caused by different narrators.
   const activeByFolderId = new Map<string, InboxStagedItem[]>();
   for (const item of stagedItems) {
     if (!item.selected || item.status !== 'ready' || !item.targetFolderId) continue;
     const list = activeByFolderId.get(item.targetFolderId) ?? [];
     list.push(item);
     activeByFolderId.set(item.targetFolderId, list);
-  }
-
-  const disambiguationByItemId = new Map<string, { title: string; note: string }>();
-  for (const group of activeByFolderId.values()) {
-    for (let i = 0; i < group.length; i++) {
-      const a = group[i]!;
-      for (let j = i + 1; j < group.length; j++) {
-        const b = group[j]!;
-        if (!pathsOverlapCaseInsensitive(a.targetRelativePath, b.targetRelativePath)) continue;
-        if (a.manualTargetRelativePath || b.manualTargetRelativePath) {
-          continue;
-        }
-        const narratorA = getPrimaryNarrator(a.narrators);
-        const narratorB = getPrimaryNarrator(b.narrators);
-        if (
-          narratorA &&
-          narratorB &&
-          normalizeForMatch(narratorA) !== normalizeForMatch(narratorB)
-        ) {
-          const queueDisambiguation = (target: InboxStagedItem, narrator: string) => {
-            if (target.series) return;
-            const nextTitle = appendNarratorToTitle(target.title, narrator);
-            if (nextTitle !== target.title) {
-              disambiguationByItemId.set(target.id, {
-                title: nextTitle,
-                note: NARRATOR_TITLE_DISAMBIGUATION_NOTE,
-              });
-            }
-          };
-          queueDisambiguation(a, narratorA);
-          queueDisambiguation(b, narratorB);
-        }
-      }
-    }
-  }
-
-  if (disambiguationByItemId.size > 0) {
-    for (const staged of stagedItems) {
-      const change = disambiguationByItemId.get(staged.id);
-      if (!change) continue;
-      const ctx = placementContextById.get(staged.id);
-      if (!ctx) continue;
-      const updated = evaluateItemPlacement(ctx.input, ctx.lib, ctx.targetFolder, {
-        title: change.title,
-      });
-      staged.title = updated.title;
-      staged.series = updated.series;
-      staged.targetRelativePath = updated.targetRelativePath;
-      staged.schemaTargetRelativePath = updated.schemaTargetRelativePath;
-      staged.tracks = updated.tracksOut;
-      staged.status = updated.conflictReason ? 'conflict' : 'ready';
-      staged.conflictReason = updated.conflictReason;
-      staged.warnings = updated.warnings.includes(change.note)
-        ? updated.warnings
-        : [...updated.warnings, change.note];
-    }
   }
 
   for (const group of activeByFolderId.values()) {

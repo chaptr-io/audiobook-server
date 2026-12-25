@@ -1,4 +1,4 @@
-export const WEB_APP_VERSION = '1.62.9';
+export const WEB_APP_VERSION = '1.62.10';
 
 function parseVersionParts(raw: string): number[] | null {
   const cleaned = raw.trim().replace(/^v/i, '');

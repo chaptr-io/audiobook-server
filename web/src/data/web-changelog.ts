@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.62.10',
+    date: '2026-12-25',
+    title: 'Remove inbox auto-disambiguation',
+    changes: [
+      'Stop auto-appending narrator to standalone titles on conflict, disable dramatized-in-series rewriting in Inbox matching, and stop auto-renaming colliding track/companion filenames',
+    ],
+  },
+  {
     version: '1.62.9',
     date: '2026-12-25',
     title: 'Inbox series conflict handling',

@@ -16,7 +16,7 @@ import {
 import { AudioIdentifyError, identifyAudiobookFromAudio } from '../lib/audio-identify';
 import { type AudibleBookMatch } from '../lib/audible';
 import { scoreAudibleCandidate, toConfidenceDTO } from '../lib/audible-match';
-import { applyDramatizedSeriesRule, searchAudibleAcrossRegions } from '../lib/auto-match';
+import { searchAudibleAcrossRegions } from '../lib/auto-match';
 import {
   type ExternalMetadataProvider,
   getMatchKey,
@@ -955,9 +955,8 @@ export function createInboxRoutes(deps: AppDependencies) {
       const confidences: Record<string, ReturnType<typeof toConfidenceDTO>> = {};
       for (const item of rankedItems) {
         const dto = toConfidenceDTO(scoreAudibleCandidate(scoreBookInput, item));
-        const finalItem = applyDramatizedSeriesRule(item, autoMatchSettings.dramatizedInSeries);
-        items.push(finalItem);
-        confidences[`${finalItem.source}:${getMatchKey(finalItem)}`] = dto;
+        items.push(item);
+        confidences[`${item.source}:${getMatchKey(item)}`] = dto;
       }
       return { items, confidences };
     };

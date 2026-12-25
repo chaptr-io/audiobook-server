@@ -382,7 +382,10 @@ export async function runAutoQuickMatchForStagedBook(params: {
     ...params,
     abortMessage: 'Inbox scan cancelled',
     provider: 'auto',
-    autoMatchSettings: params.autoMatchSettings ?? DEFAULT_AUTO_MATCH_SETTINGS,
+    autoMatchSettings: {
+      ...(params.autoMatchSettings ?? DEFAULT_AUTO_MATCH_SETTINGS),
+      dramatizedInSeries: false,
+    },
   });
 }
 
@@ -400,7 +403,6 @@ export interface PersistedInboxScanCache {
   region: AudibleRegion;
   autoQuickMatch: boolean;
   excludeTranslators: boolean;
-  dramatizedInSeries?: boolean;
   items: InboxStagedItem[];
   fingerprints: Record<string, string>;
 }
@@ -642,7 +644,10 @@ export async function scanInbox(
   const skipMatched = options.skipMatched ?? false;
   const googleBooksApiKey = getGoogleBooksApiKey(db, config).apiKey ?? undefined;
   const hardcoverToken = options.hardcoverToken;
-  const autoMatchSettings = getAutoMatchSettings(db);
+  const autoMatchSettings = {
+    ...getAutoMatchSettings(db),
+    dramatizedInSeries: false,
+  };
   const audioIdentifyConfig = getAudioIdentifyResolvedConfig(db, config);
   const audioIdentifyLimiter = createConcurrencyLimiter(2);
 
@@ -653,8 +658,7 @@ export async function scanInbox(
     sameInboxCache &&
     persistedCache.region === region &&
     persistedCache.autoQuickMatch === autoQuickMatch &&
-    persistedCache.excludeTranslators === excludeTranslators &&
-    Boolean(persistedCache.dramatizedInSeries) === autoMatchSettings.dramatizedInSeries;
+    persistedCache.excludeTranslators === excludeTranslators;
   const canReuseMatchedCache = skipMatched && sameInboxCache;
   const cachedItemsByPath = new Map<string, InboxStagedItem>();
   if (canReuseCache || canReuseMatchedCache) {
@@ -1315,7 +1319,6 @@ export async function scanInbox(
     region,
     autoQuickMatch,
     excludeTranslators,
-    dramatizedInSeries: autoMatchSettings.dramatizedInSeries,
     items: previewed,
     fingerprints: nextFingerprints,
   });

@@ -1005,7 +1005,7 @@ describe('Audiobook Inbox Importer', () => {
     expect(afterImportBody.items[0]!.title).toBe('Book B');
   });
 
-  it('disambiguates colliding track and companion filenames, detects ISBN/swapped-author/missing/intra-batch duplicates, and rolls back aborted track moves', async () => {
+  it('flags colliding track filenames as conflicts without renaming, skips colliding companions without renaming, detects ISBN/swapped-author/missing/intra-batch duplicates, and rolls back aborted track moves', async () => {
     ctx = createTestContext();
 
     const inboxDir = join(ctx.rootDir, 'inbox');
@@ -1233,12 +1233,14 @@ describe('Audiobook Inbox Importer', () => {
     const previewBody = (await previewRes.json()) as { items: InboxStagedItem[] };
     const byId = new Map(previewBody.items.map((it) => [it.id, it]));
 
-    // 1. Track disambiguation avoids colliding with pre-existing "Chapter 1 (2).mp3"
+    // 1. Duplicate track filenames keep original names and flag a preview conflict instead of renaming
     expect(byId.get(idTracks)!.tracks.map((t) => t.targetFilename)).toEqual([
       'Chapter 1 (2).mp3',
       'Chapter 1.mp3',
-      'Chapter 1 (3).mp3',
+      'Chapter 1.mp3',
     ]);
+    expect(byId.get(idTracks)!.status).toBe('conflict');
+    expect(byId.get(idTracks)!.conflictReason).toContain('Duplicate target track filename');
 
     // 2. ISBN duplicate detected
     expect(byId.get(idIsbn)!.duplicate?.bookId).toBe('existing-isbn-book');
@@ -1351,7 +1353,7 @@ describe('Audiobook Inbox Importer', () => {
 
     const destCompDir = join(ctx.audiobooksDir, compItem.targetRelativePath);
     expect(existsSync(join(destCompDir, 'notes.txt'))).toBe(true);
-    expect(existsSync(join(destCompDir, 'notes (2).txt'))).toBe(true);
+    expect(existsSync(join(destCompDir, 'notes (2).txt'))).toBe(false);
   });
 
   it('transitions to Quick Matching immediately after probing completes before the first Audible lookup resolves', async () => {

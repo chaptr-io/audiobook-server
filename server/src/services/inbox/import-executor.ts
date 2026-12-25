@@ -34,7 +34,6 @@ import {
   type InboxStagedItem,
   PREFERRED_COVER_NAMES,
 } from './types';
-import { resolveUniqueDestFile } from './upload';
 
 export function collectCompanionFilesRecursive(
   rootBookAbs: string,
@@ -413,12 +412,14 @@ export async function executeInboxImportItem(
             continue;
           }
 
-          // Flatten companion cues/covers directly into targetAbs; disambiguate collisions
-          const dstCompAbs = resolveUniqueDestFile(targetAbs, basename(comp.absPath));
-          await movePathSafe(comp.absPath, dstCompAbs, { signal });
-          movedFiles.push({ srcAbs: comp.absPath, dstAbs: dstCompAbs });
-          if (comp.ext === '.cue' && trackRenameMap.size > 0 && existsSync(dstCompAbs)) {
-            rewriteCueFileReferences(dstCompAbs, trackRenameMap);
+          // Flatten companion cues/covers directly into targetAbs without auto-renaming collisions
+          const dstCompAbs = join(targetAbs, basename(comp.absPath));
+          if (!existsSync(dstCompAbs)) {
+            await movePathSafe(comp.absPath, dstCompAbs, { signal });
+            movedFiles.push({ srcAbs: comp.absPath, dstAbs: dstCompAbs });
+            if (comp.ext === '.cue' && trackRenameMap.size > 0 && existsSync(dstCompAbs)) {
+              rewriteCueFileReferences(dstCompAbs, trackRenameMap);
+            }
           }
         }
       }
