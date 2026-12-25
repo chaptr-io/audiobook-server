@@ -1,10 +1,13 @@
 import { posix } from 'node:path';
-import { runTar } from './tar';
+import { runTar, runTarWithGunzipLimit } from './tar';
 import {
   type BackupManifest,
   MAX_RESTORE_ARCHIVE_ENTRIES,
   MAX_RESTORE_UNCOMPRESSED_BYTES,
 } from './types';
+
+// Allow overhead for 512-byte tar headers & block padding on top of file payload bytes
+const TAR_HEADER_OVERHEAD_BYTES = 128 * 1024 * 1024; // 128 MiB
 
 function normalizeArchiveEntry(raw: string): string {
   return raw.trim().replace(/^\.\//, '');
@@ -111,19 +114,24 @@ export async function validateBackupArchiveEntries(
 ): Promise<void> {
   const maxEntries = options?.maxEntries ?? MAX_RESTORE_ARCHIVE_ENTRIES;
   const maxUncompressedBytes = options?.maxUncompressedBytes ?? MAX_RESTORE_UNCOMPRESSED_BYTES;
-  // Use --numeric-owner with verbose listing (-tvzf) so crafted PAX uname/gname values containing
-  // spaces or slashes cannot shift columns and spoof size or path checks.
+  const maxDecompressedBytes = maxUncompressedBytes + TAR_HEADER_OVERHEAD_BYTES;
+  // Pipe through a byte-capped gunzip stream into `tar --numeric-owner -tvf -` so crafted
+  // gzip decompression bombs abort immediately and PAX uname/gname cannot spoof columns.
   let stdout: string;
   let usedNumericOwner = true;
   try {
-    ({ stdout } = await runTar(['--numeric-owner', '-tvzf', archivePath], {
+    ({ stdout } = await runTarWithGunzipLimit(archivePath, ['--numeric-owner', '-tvf', '-'], {
       signal: options?.signal,
+      maxDecompressedBytes,
     }));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/unrecognized option|unknown option|illegal option/i.test(msg)) {
       usedNumericOwner = false;
-      ({ stdout } = await runTar(['-tvzf', archivePath], { signal: options?.signal }));
+      ({ stdout } = await runTarWithGunzipLimit(archivePath, ['-tvf', '-'], {
+        signal: options?.signal,
+        maxDecompressedBytes,
+      }));
     } else {
       throw err;
     }

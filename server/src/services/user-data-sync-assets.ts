@@ -353,8 +353,13 @@ export async function writeSyncBookCoverBytes(
 
   mkdirSync(dirname(fullPath), { recursive: true });
   const tmpPath = `${fullPath}.sync-tmp-${process.pid}-${Date.now()}-${randomUUID()}`;
-  writeFileSync(tmpPath, bytes);
-  renameSync(tmpPath, fullPath);
+  try {
+    writeFileSync(tmpPath, bytes);
+    renameSync(tmpPath, fullPath);
+  } catch (err) {
+    rmSync(tmpPath, { force: true });
+    throw err;
+  }
   if (existing.coverPath && existing.coverPath !== relPath) {
     const oldCoverAbs = resolveCoverPath(deps.config.coversDir, existing.coverPath);
     if (oldCoverAbs && oldCoverAbs !== fullPath) {
@@ -454,8 +459,13 @@ export function writeSyncAuthorImageBytes(
 
   mkdirSync(dirname(fullPath), { recursive: true });
   const tmpPath = `${fullPath}.sync-tmp-${process.pid}-${Date.now()}-${randomUUID()}`;
-  writeFileSync(tmpPath, bytes);
-  renameSync(tmpPath, fullPath);
+  try {
+    writeFileSync(tmpPath, bytes);
+    renameSync(tmpPath, fullPath);
+  } catch (err) {
+    rmSync(tmpPath, { force: true });
+    throw err;
+  }
   if (options?.mtimeMs && Number.isFinite(options.mtimeMs) && options.mtimeMs > 0) {
     try {
       const mtimeDate = new Date(options.mtimeMs);

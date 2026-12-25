@@ -657,6 +657,9 @@ export async function scanInbox(
   };
   const audioIdentifyConfig = getAudioIdentifyResolvedConfig(db, config);
   const audioIdentifyLimiter = createConcurrencyLimiter(2);
+  let audioIdentifyConsecutiveFailures = 0;
+  let audioIdentifyCircuitTripped = false;
+  const MAX_AUDIO_IDENTIFY_CONSECUTIVE_FAILURES = 2;
 
   const persistedCache = !force || skipMatched ? loadPersistedInboxScanCache(db) : null;
   const sameInboxCache = persistedCache !== null && persistedCache.inboxPath === inboxPath;
@@ -1171,7 +1174,12 @@ export async function scanInbox(
             matchStatus === 'low_confidence' ||
             narrators.length === 0);
 
-        if (needsAudioFallback && probedFiles.length > 0 && !options.signal?.aborted) {
+        if (
+          needsAudioFallback &&
+          !audioIdentifyCircuitTripped &&
+          probedFiles.length > 0 &&
+          !options.signal?.aborted
+        ) {
           try {
             const firstPath = probedFiles[0]!.file.absPath;
             const lastPath = probedFiles[probedFiles.length - 1]!.file.absPath;
@@ -1199,6 +1207,7 @@ export async function scanInbox(
               }
             }, options.signal);
 
+            audioIdentifyConsecutiveFailures = 0;
             if (identified.transcript.trim().length > 0) {
               audioTranscript = identified.transcript.trim();
             }
@@ -1297,7 +1306,16 @@ export async function scanInbox(
             }
           } catch (err) {
             if (isAbortError(err) || options.signal?.aborted) throw err;
-            // Non-fatal: keep existing match/local tags if audio intro identification fails
+            audioIdentifyConsecutiveFailures++;
+            if (
+              audioIdentifyConsecutiveFailures >= MAX_AUDIO_IDENTIFY_CONSECUTIVE_FAILURES &&
+              !audioIdentifyCircuitTripped
+            ) {
+              audioIdentifyCircuitTripped = true;
+              console.warn(
+                `[inbox-scan] Audio intro identification failed ${audioIdentifyConsecutiveFailures} consecutive times (${err instanceof Error ? err.message : String(err)}); skipping remaining audio fallback calls for this scan.`
+              );
+            }
           }
         }
       }

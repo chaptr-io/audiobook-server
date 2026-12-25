@@ -2,7 +2,7 @@ import { createWriteStream, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
-import { BodyTooLargeError } from '../lib/read-body';
+import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
 import { safeClientError } from '../lib/error-response';
 import { combineAbortSignals } from '../lib/spawn-utils';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
@@ -193,13 +193,40 @@ async function saveUploadedBackupToTempFile(
     return { tmpUploadPath, displayName, clearSessions };
   }
 
-  // Backward-compatible multipart/form-data upload path
+  // Backward-compatible multipart/form-data upload path: cap at 64 MiB so Bun's FormData
+  // parser cannot buffer a 2 GiB archive into heap and OOM-kill the container.
+  // Larger restores stream directly to disk via Content-Type: application/gzip.
+  const MAX_MULTIPART_BACKUP_BYTES = 64 * 1024 * 1024;
+  const declaredLen = Number.parseInt(c.req.header('content-length') ?? '', 10);
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_MULTIPART_BACKUP_BYTES) {
+    throw new BackupUploadError(
+      'Multipart backup uploads are limited to 64 MiB. Upload larger archives with Content-Type: application/gzip (streamed directly to disk).',
+      413
+    );
+  }
+  const rawBody = c.req.raw.body;
+  if (!rawBody) {
+    throw new BackupUploadError('Missing backup upload body', 400);
+  }
   let formData: FormData;
   try {
-    formData = await c.req.formData();
+    const boundedBytes = await readStreamWithLimit(
+      rawBody,
+      MAX_MULTIPART_BACKUP_BYTES,
+      c.req.raw.signal
+    );
+    const boundedReq = new Request(c.req.url, {
+      method: c.req.method,
+      headers: c.req.raw.headers,
+      body: Buffer.from(boundedBytes),
+    });
+    formData = await boundedReq.formData();
   } catch (err) {
     if (err instanceof BodyTooLargeError) {
-      throw new BackupUploadError(err.message, 413);
+      throw new BackupUploadError(
+        'Multipart backup uploads are limited to 64 MiB. Upload larger archives with Content-Type: application/gzip (streamed directly to disk).',
+        413
+      );
     }
     throw new BackupUploadError(
       'Expected multipart/form-data or application/gzip backup file',

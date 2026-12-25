@@ -14,7 +14,7 @@ import { loadLibraryFolderRootMap, resolveBookRootDirFromMap } from '../librarie
 import {
   cleanupEmptyParentDirs,
   getActiveVersionTracksForBook,
-  movePath,
+  movePathAsync,
   toPosixRelative,
 } from './helpers';
 import { RECYCLE_BIN_DIR_NAME, type RecycleRestoreResult } from './types';
@@ -149,12 +149,12 @@ export async function restoreRecycledBooks(
       toPosixRelative(book.relativePath) === posix.join(RECYCLE_BIN_DIR_NAME, book.id);
 
     const movedPaths: Array<{ from: string; to: string }> = [];
-    const rollbackMovedFiles = () => {
+    const rollbackMovedFiles = async () => {
       for (let i = movedPaths.length - 1; i >= 0; i--) {
         const moved = movedPaths[i]!;
         try {
           if (existsSync(moved.to) && !existsSync(moved.from)) {
-            movePath(moved.to, moved.from);
+            await movePathAsync(moved.to, moved.from);
           }
         } catch {
           // Best-effort rollback of already-moved files
@@ -235,14 +235,14 @@ export async function restoreRecycledBooks(
         }
       }
 
-      const moveTracked = (src: string, dest: string) => {
-        movePath(src, dest);
+      const moveTracked = async (src: string, dest: string) => {
+        await movePathAsync(src, dest);
         movedPaths.push({ from: src, to: dest });
       };
       try {
         if (isStandaloneFile) {
           if (existsSync(currentAbs)) {
-            moveTracked(currentAbs, destAbs);
+            await moveTracked(currentAbs, destAbs);
           }
           // Restore any alternate versions moved into .recycle-bin/<bookId>/.versions/<versionId>
           for (const v of activeAltVersions) {
@@ -254,7 +254,7 @@ export async function restoreRecycledBooks(
               v.id
             );
             if (srcVerAbs && existsSync(srcVerAbs) && !existsSync(origVer.absDir)) {
-              moveTracked(srcVerAbs, origVer.absDir);
+              await moveTracked(srcVerAbs, origVer.absDir);
             }
             versionSubdirUpdates.push({ id: v.id, storageSubdir: origVer.relDir });
             restoredAltSubdirByVersionId.set(v.id, {
@@ -270,7 +270,7 @@ export async function restoreRecycledBooks(
               const srcEntry = join(binBookAbsDir, entry.name);
               const targetEntry = join(destDir, entry.name);
               if (!existsSync(targetEntry)) {
-                moveTracked(srcEntry, targetEntry);
+                await moveTracked(srcEntry, targetEntry);
               }
             }
           }
@@ -278,18 +278,18 @@ export async function restoreRecycledBooks(
           mkdirSync(destAbs, { recursive: true });
           for (const { srcTrack, destTrack } of sharedTrackMoves) {
             if (existsSync(srcTrack)) {
-              moveTracked(srcTrack, destTrack);
+              await moveTracked(srcTrack, destTrack);
             }
           }
         } else if (existsSync(currentAbs)) {
-          moveTracked(currentAbs, destAbs);
+          await moveTracked(currentAbs, destAbs);
         }
 
         // Remove .recycle-bin/<bookId> only if empty so any skipped files are never destroyed
         removeDirTreeIfEmpty(binBookAbsDir);
         cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
       } catch (err) {
-        rollbackMovedFiles();
+        await rollbackMovedFiles();
         warnings.push(
           `Failed to restore files for "${book.title}": ${err instanceof Error ? err.message : String(err)}`
         );
@@ -373,7 +373,7 @@ export async function restoreRecycledBooks(
     try {
       tx();
     } catch (dbErr) {
-      rollbackMovedFiles();
+      await rollbackMovedFiles();
       warnings.push(
         `Failed to update database while restoring "${book.title}": ${dbErr instanceof Error ? dbErr.message : String(dbErr)}`
       );
@@ -451,12 +451,12 @@ export async function restoreRecycledBooks(
       }
 
       const movedInboxPaths: Array<{ from: string; to: string }> = [];
-      const rollbackInboxMoved = () => {
+      const rollbackInboxMoved = async () => {
         for (let i = movedInboxPaths.length - 1; i >= 0; i--) {
           const m = movedInboxPaths[i]!;
           try {
             if (existsSync(m.to) && !existsSync(m.from)) {
-              movePath(m.to, m.from);
+              await movePathAsync(m.to, m.from);
             }
           } catch {
             // Best-effort rollback
@@ -465,7 +465,7 @@ export async function restoreRecycledBooks(
       };
 
       try {
-        movePath(currentAbs, destAbs);
+        await movePathAsync(currentAbs, destAbs);
         movedInboxPaths.push({ from: currentAbs, to: destAbs });
         if (item.sourceKind === 'file' && existsSync(binItemAbsDir)) {
           const destDir = dirname(destAbs);
@@ -473,7 +473,7 @@ export async function restoreRecycledBooks(
             const srcEntry = join(binItemAbsDir, entry.name);
             const targetEntry = join(destDir, entry.name);
             if (!existsSync(targetEntry)) {
-              movePath(srcEntry, targetEntry);
+              await movePathAsync(srcEntry, targetEntry);
               movedInboxPaths.push({ from: srcEntry, to: targetEntry });
             }
           }
@@ -483,7 +483,7 @@ export async function restoreRecycledBooks(
         removeDirTreeIfEmpty(binItemAbsDir);
         cleanupEmptyParentDirs(resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME), storedInboxRoot);
       } catch (err) {
-        rollbackInboxMoved();
+        await rollbackInboxMoved();
         warnings.push(
           `Failed to restore files for "${item.title}": ${err instanceof Error ? err.message : String(err)}`
         );

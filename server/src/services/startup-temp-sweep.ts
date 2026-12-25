@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isNull } from 'drizzle-orm';
@@ -15,7 +16,16 @@ import {
   SIDECAR_TMP_PREFIX,
 } from '../lib/temp-names';
 
-const OS_TMP_PREFIXES = ['audiobook-convert-', 'audiobook-preview-', 'embed-', 'cover-', 'batch-'];
+const OS_TMP_PREFIXES = [
+  'audiobook-convert-',
+  'audiobook-preview-',
+  'audiobook-identify-',
+  'author-portrait-',
+  'match-cover-',
+  'embed-',
+  'cover-',
+  'batch-',
+];
 
 const BACKUP_TMP_PREFIXES = [
   '.restore-upload-',
@@ -23,6 +33,9 @@ const BACKUP_TMP_PREFIXES = [
   '.restore-stage-',
   '.audiobook-backup-',
 ];
+
+const FAILED_RESTORE_PREFIX = '.pending-restore-failed-';
+const FAILED_RESTORE_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 const LIBRARY_FILE_TMP_PREFIXES = [
   CONVERT_TMP_PREFIX,
@@ -50,6 +63,15 @@ function isOlderThanCutoff(fullPath: string, cutoffMs: number): boolean {
   }
 }
 
+async function isOlderThanCutoffAsync(fullPath: string, cutoffMs: number): Promise<boolean> {
+  try {
+    const st = await stat(fullPath);
+    return st.mtimeMs < cutoffMs;
+  } catch {
+    return false;
+  }
+}
+
 function isTempFilename(name: string): boolean {
   for (const prefix of LIBRARY_FILE_TMP_PREFIXES) {
     if (name.startsWith(prefix)) {
@@ -62,15 +84,50 @@ function isTempFilename(name: string): boolean {
   return false;
 }
 
+function isCoverTempFilename(name: string): boolean {
+  return (
+    name.includes('.cover-tmp-') ||
+    name.includes('.sync-tmp-') ||
+    name.includes('.cover-check.') ||
+    name.includes('.import.') ||
+    name.includes('.tmp.') ||
+    (name.startsWith('.') && (name.endsWith('.webp') || name.endsWith('.jpg')))
+  );
+}
+
+function sweepCoverTempDir(dirPath: string, cutoffMs: number): number {
+  if (!existsSync(dirPath)) return 0;
+  let removed = 0;
+  try {
+    for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
+      if (!entry.isFile() || !isCoverTempFilename(entry.name)) continue;
+      const absPath = join(dirPath, entry.name);
+      if (!isOlderThanCutoff(absPath, cutoffMs)) continue;
+      try {
+        rmSync(absPath, { force: true });
+        removed++;
+      } catch {
+        // Best-effort cleanup
+      }
+    }
+  } catch {
+    // Best-effort cleanup
+  }
+  return removed;
+}
+
 /**
- * Sweep orphaned OS temp files and backup staging directories synchronously at startup.
+ * Sweep orphaned OS temp files, backup staging directories, failed restore quarantines (>24h),
+ * and orphaned cover temp files synchronously at startup.
  */
 export function sweepStartupOsAndBackupTemps(
   config: AppConfig,
-  options?: { cutoffMs?: number; osTempDir?: string }
+  options?: { cutoffMs?: number; osTempDir?: string; failedRestoreRetentionMs?: number }
 ): { removedOsTemp: number; removedBackupTemp: number } {
   const cutoffMs = options?.cutoffMs ?? Date.now();
   const osTempDir = options?.osTempDir ?? tmpdir();
+  const failedRestoreCutoffMs =
+    cutoffMs - (options?.failedRestoreRetentionMs ?? FAILED_RESTORE_RETENTION_MS);
   let removedOsTemp = 0;
   let removedBackupTemp = 0;
 
@@ -95,11 +152,33 @@ export function sweepStartupOsAndBackupTemps(
   try {
     if (existsSync(config.backupsDir)) {
       for (const entry of readdirSync(config.backupsDir)) {
-        const matches = BACKUP_TMP_PREFIXES.some((prefix) => entry.startsWith(prefix));
+        const isFailedRestore = entry.startsWith(FAILED_RESTORE_PREFIX);
+        const matches =
+          isFailedRestore || BACKUP_TMP_PREFIXES.some((prefix) => entry.startsWith(prefix));
         if (!matches) continue;
         // Don't touch completed backup archives (only .tmp-* or staging dirs/uploads)
         if (entry.startsWith('.audiobook-backup-') && !entry.includes('.tmp-')) continue;
         const absPath = join(config.backupsDir, entry);
+        const targetCutoff = isFailedRestore ? failedRestoreCutoffMs : cutoffMs;
+        if (!isOlderThanCutoff(absPath, targetCutoff)) continue;
+        try {
+          rmSync(absPath, { recursive: true, force: true });
+          removedBackupTemp++;
+        } catch {
+          // Best-effort cleanup
+        }
+      }
+    }
+  } catch {
+    // Best-effort cleanup
+  }
+
+  // Clean up any orphaned *.restore-tmp staging paths in DATA_DIR
+  try {
+    if (existsSync(config.DATA_DIR)) {
+      for (const entry of readdirSync(config.DATA_DIR)) {
+        if (!entry.endsWith('.restore-tmp')) continue;
+        const absPath = join(config.DATA_DIR, entry);
         if (!isOlderThanCutoff(absPath, cutoffMs)) continue;
         try {
           rmSync(absPath, { recursive: true, force: true });
@@ -113,27 +192,18 @@ export function sweepStartupOsAndBackupTemps(
     // Best-effort cleanup
   }
 
+  // Sweep orphaned cover staging temp files inside covers/, covers/authors/, covers/thumbs/
+  removedBackupTemp += sweepCoverTempDir(config.coversDir, cutoffMs);
+  removedBackupTemp += sweepCoverTempDir(join(config.coversDir, 'authors'), cutoffMs);
+  removedBackupTemp += sweepCoverTempDir(config.coverThumbsDir, cutoffMs);
+
   return { removedOsTemp, removedBackupTemp };
 }
 
-/**
- * Sweep orphaned temp files inside library roots and the inbox directory.
- * Uses `cutoffMs` (set to process startup time) so temp files created by newly started
- * jobs after boot are never touched.
- *
- * SAFETY: Never blindly deletes non-empty `__org-tmp-*` directories, because a crash
- * mid-organize may have moved a book's files into `__org-tmp-*`; only empty `__org-tmp-*`
- * directories are removed, and non-empty ones are logged for manual inspection.
- */
-export function sweepLibraryAndInboxTemps(
-  params: { config: AppConfig; db: AppDatabase },
-  options?: { cutoffMs?: number; maxDepth?: number }
-): { removedLibraryTemp: number; preservedOrgTempDirs: string[] } {
-  const cutoffMs = options?.cutoffMs ?? Date.now();
-  const maxDepth = options?.maxDepth ?? 6;
-  let removedLibraryTemp = 0;
-  const preservedOrgTempDirs: string[] = [];
-
+function collectLibrarySweepContext(params: { config: AppConfig; db: AppDatabase }): {
+  referencedBookPaths: Set<string>;
+  roots: Set<string>;
+} {
   const referencedBookPaths = new Set<string>();
   try {
     const rows = params.db
@@ -166,6 +236,21 @@ export function sweepLibraryAndInboxTemps(
   if (params.config.INBOX_DIR) {
     roots.add(params.config.INBOX_DIR);
   }
+  return { referencedBookPaths, roots };
+}
+
+/**
+ * Synchronous library/inbox temp sweep (retained for unit tests).
+ */
+export function sweepLibraryAndInboxTemps(
+  params: { config: AppConfig; db: AppDatabase },
+  options?: { cutoffMs?: number; maxDepth?: number }
+): { removedLibraryTemp: number; preservedOrgTempDirs: string[] } {
+  const cutoffMs = options?.cutoffMs ?? Date.now();
+  const maxDepth = options?.maxDepth ?? 6;
+  let removedLibraryTemp = 0;
+  const preservedOrgTempDirs: string[] = [];
+  const { referencedBookPaths, roots } = collectLibrarySweepContext(params);
 
   const walk = (currentDir: string, relPrefix: string, depth: number) => {
     if (depth > maxDepth) return;
@@ -228,6 +313,89 @@ export function sweepLibraryAndInboxTemps(
   for (const root of roots) {
     if (!existsSync(root)) continue;
     walk(root, '', 0);
+  }
+
+  return { removedLibraryTemp, preservedOrgTempDirs };
+}
+
+/**
+ * Non-blocking async library/inbox temp sweep used at server startup so walking large
+ * NAS/SMB shares never stalls HTTP requests or Docker healthchecks.
+ */
+export async function sweepLibraryAndInboxTempsAsync(
+  params: { config: AppConfig; db: AppDatabase },
+  options?: { cutoffMs?: number; maxDepth?: number; signal?: AbortSignal }
+): Promise<{ removedLibraryTemp: number; preservedOrgTempDirs: string[] }> {
+  const cutoffMs = options?.cutoffMs ?? Date.now();
+  const maxDepth = options?.maxDepth ?? 6;
+  const signal = options?.signal;
+  let removedLibraryTemp = 0;
+  const preservedOrgTempDirs: string[] = [];
+  const { referencedBookPaths, roots } = collectLibrarySweepContext(params);
+
+  const walk = async (currentDir: string, relPrefix: string, depth: number): Promise<void> => {
+    if (signal?.aborted || depth > maxDepth) return;
+    let entries;
+    try {
+      entries = await readdir(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      if (signal?.aborted) return;
+      const name = entry.name;
+      if (name === '.recycle-bin' || name === '.git' || name === 'node_modules') continue;
+      const absPath = join(currentDir, name);
+      const relPath = relPrefix ? `${relPrefix}/${name}` : name;
+
+      if (name.startsWith(ORG_DIR_TMP_PREFIX)) {
+        if (!(await isOlderThanCutoffAsync(absPath, cutoffMs))) continue;
+        if (entry.isDirectory()) {
+          let inner: string[] = [];
+          try {
+            inner = await readdir(absPath);
+          } catch {
+            continue;
+          }
+          if (inner.length === 0 && !referencedBookPaths.has(relPath)) {
+            try {
+              await rm(absPath, { recursive: true, force: true });
+              removedLibraryTemp++;
+            } catch {
+              // Best-effort
+            }
+          } else {
+            preservedOrgTempDirs.push(absPath);
+            console.warn(
+              `[startup-sweep] Preserved non-empty organize temp directory for inspection: ${absPath}`
+            );
+          }
+        }
+        continue;
+      }
+
+      if (isTempFilename(name)) {
+        if (!(await isOlderThanCutoffAsync(absPath, cutoffMs))) continue;
+        try {
+          await rm(absPath, { recursive: true, force: true });
+          removedLibraryTemp++;
+        } catch {
+          // Best-effort
+        }
+        continue;
+      }
+
+      if (entry.isDirectory()) {
+        await walk(absPath, relPath, depth + 1);
+      }
+    }
+  };
+
+  for (const root of roots) {
+    if (signal?.aborted) break;
+    if (!existsSync(root)) continue;
+    await walk(root, '', 0);
   }
 
   return { removedLibraryTemp, preservedOrgTempDirs };

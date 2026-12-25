@@ -42,7 +42,9 @@ function moveInboxPath(src: string, dest: string): void {
     renameSync(src, dest);
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
+    // Never fall back to a multi-GB copy on EACCES; roll back destination if source unlink fails.
+    if (code === 'EXDEV' || code === 'EBUSY') {
+      const destExistedBefore = existsSync(dest);
       const tmpDest = join(dirname(dest), `${MOVE_TMP_PREFIX}${generateId()}`);
       try {
         cpSync(src, tmpDest, { recursive: true, force: true });
@@ -55,8 +57,18 @@ function moveInboxPath(src: string, dest: string): void {
         }
         throw copyErr;
       }
-      // Keep the verified destination copy intact if source removal fails partway through.
-      rmSync(src, { recursive: true, force: true });
+      try {
+        rmSync(src, { recursive: true, force: true });
+      } catch (rmErr) {
+        if (!destExistedBefore) {
+          try {
+            rmSync(dest, { recursive: true, force: true });
+          } catch {
+            // best-effort rollback of orphan destination copy
+          }
+        }
+        throw rmErr;
+      }
     } else {
       throw err;
     }

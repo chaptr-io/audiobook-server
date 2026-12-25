@@ -1,8 +1,8 @@
-import { createWriteStream, mkdirSync } from 'node:fs';
+import { createReadStream, createWriteStream, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { Readable, Transform } from 'node:stream';
+import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { createGzip } from 'node:zlib';
+import { createGunzip, createGzip } from 'node:zlib';
 import { createAbortError, isAbortError } from '../../lib/ffprobe';
 import { isInsideRoot } from '../../lib/path-safety';
 import { BodyTooLargeError, readStreamWithLimit } from '../../lib/read-body';
@@ -106,6 +106,7 @@ export async function runTar(
           // ignore if already exited
         }
       }, 3000);
+      killTimer.unref?.();
     }
   };
 
@@ -118,11 +119,14 @@ export async function runTar(
           terminateProc();
         }, timeoutMs)
       : null;
+  timeoutTimer?.unref?.();
 
+  let stdoutOverflow = false;
   try {
-    const [stdout, stderr, exitCode] = await Promise.all([
+    const [stdoutRes, stderrRes, exitRes] = await Promise.allSettled([
       readBoundedTextStream(proc.stdout, maxStdoutBytes, controller.signal).catch((err) => {
         if (err instanceof BodyTooLargeError) {
+          stdoutOverflow = true;
           terminateProc();
           throw new Error(`tar ${args[0] ?? ''} output exceeded ${maxStdoutBytes} bytes`);
         }
@@ -138,6 +142,18 @@ export async function runTar(
       }),
       proc.exited,
     ]);
+    if (stdoutOverflow) {
+      throw new Error(`tar ${args[0] ?? ''} output exceeded ${maxStdoutBytes} bytes`);
+    }
+    if (stdoutRes.status === 'rejected') {
+      throw stdoutRes.reason;
+    }
+    if (stderrRes.status === 'rejected') {
+      throw stderrRes.reason;
+    }
+    const stdout = stdoutRes.value;
+    const stderr = stderrRes.value;
+    const exitCode = exitRes.status === 'fulfilled' ? exitRes.value : -1;
     if (externalSignal?.aborted) {
       throw createAbortError('Backup cancelled');
     }
@@ -151,6 +167,185 @@ export async function runTar(
     }
     return { stdout, stderr };
   } finally {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    if (killTimer) clearTimeout(killTimer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+export interface RunTarGunzipOptions extends RunTarOptions {
+  maxDecompressedBytes: number;
+}
+
+/**
+ * Decompresses a `.tar.gz` archive through a byte-capped gunzip stream piped into `tar ... -f -`
+ * so gzip decompression bombs abort immediately instead of burning CPU for up to 10 minutes.
+ */
+export async function runTarWithGunzipLimit(
+  archivePath: string,
+  tarArgs: string[],
+  opts: RunTarGunzipOptions
+): Promise<{ stdout: string; stderr: string }> {
+  const externalSignal = opts.signal;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TAR_TIMEOUT_MS;
+  const maxStdoutBytes = opts.maxStdoutBytes ?? MAX_TAR_STDOUT_BYTES;
+  const maxStderrBytes = opts.maxStderrBytes ?? MAX_TAR_STDERR_BYTES;
+  const maxDecompressedBytes = opts.maxDecompressedBytes;
+
+  if (externalSignal?.aborted) {
+    throw createAbortError('Backup cancelled');
+  }
+
+  const proc = Bun.spawn(['tar', ...tarArgs], {
+    stdin: 'pipe',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const controller = new AbortController();
+  let killTimer: ReturnType<typeof setTimeout> | null = null;
+  let timedOut = false;
+  let decompressedLimitExceeded = false;
+  let stdoutOverflow = false;
+
+  const terminateProc = () => {
+    controller.abort();
+    try {
+      proc.kill('SIGTERM');
+    } catch {
+      // ignore if already exited
+    }
+    if (!killTimer) {
+      killTimer = setTimeout(() => {
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // ignore if already exited
+        }
+      }, 3000);
+      killTimer.unref?.();
+    }
+  };
+
+  const onExternalAbort = () => terminateProc();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+  const timeoutTimer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          terminateProc();
+        }, timeoutMs)
+      : null;
+  timeoutTimer?.unref?.();
+
+  const readStream = createReadStream(archivePath);
+  const gunzip = createGunzip();
+  let decompressedBytes = 0;
+
+  const feedPromise = (async () => {
+    const limiter = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        if (controller.signal.aborted) {
+          cb(createAbortError('Backup cancelled'));
+          return;
+        }
+        decompressedBytes += chunk.byteLength;
+        if (decompressedBytes > maxDecompressedBytes) {
+          decompressedLimitExceeded = true;
+          terminateProc();
+          cb(
+            new Error(
+              `Backup archive decompressed stream exceeds maximum allowed size (${maxDecompressedBytes} bytes)`
+            )
+          );
+          return;
+        }
+        cb(null, chunk);
+      },
+    });
+    const sink = proc.stdin;
+    const tarStdinWriter = new Writable({
+      write(chunk: Buffer, _enc, cb) {
+        if (controller.signal.aborted) {
+          cb(createAbortError('Backup cancelled'));
+          return;
+        }
+        Promise.resolve(sink.write(chunk))
+          .then(() => cb())
+          .catch((err) => cb(err instanceof Error ? err : new Error(String(err))));
+      },
+      final(cb) {
+        Promise.resolve(sink.end())
+          .then(() => cb())
+          .catch(() => cb());
+      },
+    });
+    try {
+      await pipeline(readStream, gunzip, limiter, tarStdinWriter);
+    } catch (err) {
+      try {
+        await sink.end();
+      } catch {
+        // ignore sink close errors after abort
+      }
+      if (decompressedLimitExceeded || controller.signal.aborted) {
+        return;
+      }
+      terminateProc();
+      throw err;
+    }
+  })();
+
+  try {
+    const [feedRes, stdoutRes, stderrRes, exitRes] = await Promise.allSettled([
+      feedPromise,
+      readBoundedTextStream(proc.stdout, maxStdoutBytes, controller.signal).catch((err) => {
+        if (err instanceof BodyTooLargeError) {
+          stdoutOverflow = true;
+          terminateProc();
+          throw new Error(`tar ${tarArgs[0] ?? ''} output exceeded ${maxStdoutBytes} bytes`);
+        }
+        if (controller.signal.aborted) return '';
+        throw err;
+      }),
+      readBoundedTextStream(proc.stderr, maxStderrBytes, controller.signal).catch((err) => {
+        if (err instanceof BodyTooLargeError) {
+          return '[stderr truncated]';
+        }
+        if (controller.signal.aborted) return '';
+        throw err;
+      }),
+      proc.exited,
+    ]);
+
+    if (decompressedLimitExceeded) {
+      throw new Error(
+        `Backup archive exceeds maximum allowed uncompressed size (${maxDecompressedBytes} bytes)`
+      );
+    }
+    if (stdoutOverflow) {
+      throw new Error(`tar ${tarArgs[0] ?? ''} output exceeded ${maxStdoutBytes} bytes`);
+    }
+    if (externalSignal?.aborted) {
+      throw createAbortError('Backup cancelled');
+    }
+    if (timedOut) {
+      throw new Error(`tar ${tarArgs[0] ?? ''} timed out after ${timeoutMs}ms`);
+    }
+    if (feedRes.status === 'rejected') throw feedRes.reason;
+    if (stdoutRes.status === 'rejected') throw stdoutRes.reason;
+    if (stderrRes.status === 'rejected') throw stderrRes.reason;
+    const stdout = stdoutRes.value;
+    const stderr = stderrRes.value;
+    const exitCode = exitRes.status === 'fulfilled' ? exitRes.value : -1;
+    if (exitCode !== 0) {
+      throw new Error(
+        `tar ${tarArgs[0] ?? ''} failed (exit ${exitCode}): ${stderr.trim() || stdout.trim()}`
+      );
+    }
+    return { stdout, stderr };
+  } finally {
+    readStream.destroy();
+    gunzip.destroy();
     if (timeoutTimer) clearTimeout(timeoutTimer);
     if (killTimer) clearTimeout(killTimer);
     externalSignal?.removeEventListener('abort', onExternalAbort);
@@ -209,7 +404,12 @@ export async function createTarGzArchiveWithProgress(params: {
     stdout: 'pipe',
     stderr: 'pipe',
   });
-  const stderrPromise = new Response(proc.stderr).text();
+  const stderrController = new AbortController();
+  const stderrPromise = readBoundedTextStream(
+    proc.stderr,
+    MAX_TAR_STDERR_BYTES,
+    stderrController.signal
+  ).catch((err) => (err instanceof BodyTooLargeError ? '[stderr truncated]' : ''));
 
   const TAR_STREAM_TIMEOUT_MS = 60 * 60 * 1000;
   let killEscalationTimer: ReturnType<typeof setTimeout> | null = null;

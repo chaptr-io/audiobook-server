@@ -27,6 +27,48 @@ import { AuthTokensResponseSchema, ErrorSchema } from './schemas';
 export const SSO_CLIENT_SECRET_PURPOSE = 'sso-client-secret';
 export const ANDROID_SSO_CALLBACK_URI = 'audiobookserver://auth/sso-callback';
 
+/**
+ * Verifies at least one enabled SSO provider has a usable (decryptable) client secret.
+ * Prevents full sign-in lockout when a backup archive is restored onto a new host with
+ * a newly generated `.jwt-secret` while `disable_local_login` was enabled.
+ */
+export function hasUsableEnabledSsoProvider(db: AppDependencies['db'], jwtSecret: string): boolean {
+  const providers = db
+    .select({
+      slug: ssoProviders.slug,
+      clientSecretEncrypted: ssoProviders.clientSecretEncrypted,
+    })
+    .from(ssoProviders)
+    .where(eq(ssoProviders.enabled, true))
+    .all();
+  if (providers.length === 0) return false;
+
+  let undecryptableCount = 0;
+  for (const p of providers) {
+    if (!p.clientSecretEncrypted) {
+      return true;
+    }
+    try {
+      const decrypted = decryptSecret(
+        p.clientSecretEncrypted,
+        jwtSecret,
+        SSO_CLIENT_SECRET_PURPOSE
+      );
+      if (decrypted.length > 0) {
+        return true;
+      }
+    } catch {
+      undecryptableCount++;
+    }
+  }
+  if (undecryptableCount > 0) {
+    console.warn(
+      `[sso] ${undecryptableCount} enabled SSO provider(s) cannot decrypt client secrets with the current JWT_SECRET (e.g., after restoring a backup onto a new host). Falling back to allow local login until SSO secrets are re-entered.`
+    );
+  }
+  return false;
+}
+
 const OIDC_TX_TTL_MS = 10 * 60 * 1000;
 const ANDROID_TICKET_TTL_MS = 60 * 1000;
 const MAX_PENDING_ENTRIES = 1000;

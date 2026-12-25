@@ -1,17 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, count, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import {
-  bookmarks,
-  books,
-  libraries,
-  progress,
-  sessions,
-  ssoProviders,
-  users,
-} from '../../db/schema';
+import { bookmarks, books, libraries, progress, sessions, users } from '../../db/schema';
 import { getDisableLocalLogin } from '../../lib/app-settings';
+import { hasUsableEnabledSsoProvider } from '../../routes/sso';
 import { signAccessToken, verifyAccessToken } from '../../lib/jwt';
 import {
   canAccessBook,
@@ -299,13 +292,7 @@ export function registerAbsAuthRoutes(
     }
 
     if (userRow.role !== 'admin' && getDisableLocalLogin(deps.db)) {
-      const enabledSsoCount =
-        deps.db
-          .select({ value: count() })
-          .from(ssoProviders)
-          .where(eq(ssoProviders.enabled, true))
-          .get()?.value ?? 0;
-      if (enabledSsoCount > 0) {
+      if (hasUsableEnabledSsoProvider(deps.db, deps.config.JWT_SECRET)) {
         return c.json(
           { error: 'Local password sign-in is disabled. Please sign in with SSO.' },
           403

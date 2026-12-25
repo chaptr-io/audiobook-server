@@ -1,7 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { createConcurrencyLimiter } from './concurrency';
 import { readId3v2CoverBytesAsync } from './id3v2';
 import { readMp4CoverBytes } from './mp4';
+import { BodyTooLargeError, readStreamWithLimit } from './read-body';
+import { FFMPEG_SINGLE_THREAD_ARGS, killSubprocessWithEscalation } from './spawn-utils';
+
+const MAX_EMBEDDED_COVER_EXTRACT_BYTES = 25 * 1024 * 1024; // 25 MiB
+const embeddedCoverExtractLimiter = createConcurrencyLimiter(4);
 
 export interface CoverImageInfo {
   exists: boolean;
@@ -304,72 +310,88 @@ export async function extractEmbeddedCoverBytes(
 
   if (signal?.aborted) return null;
 
-  const proc = Bun.spawn(
-    [
-      'ffmpeg',
-      '-nostdin',
-      '-v',
-      'error',
-      '-i',
-      audioAbsPath,
-      '-map',
-      '0:v:0',
-      '-an',
-      '-frames:v',
-      '1',
-      '-c:v',
-      'copy',
-      '-f',
-      'image2pipe',
-      'pipe:1',
-    ],
-    {
-      stdout: 'pipe',
-      stderr: 'ignore',
-    }
-  );
+  return embeddedCoverExtractLimiter.run(async () => {
+    if (signal?.aborted) return null;
+    const proc = Bun.spawn(
+      [
+        'ffmpeg',
+        '-nostdin',
+        '-v',
+        'error',
+        ...FFMPEG_SINGLE_THREAD_ARGS,
+        '-i',
+        audioAbsPath,
+        '-map',
+        '0:v:0',
+        '-an',
+        '-frames:v',
+        '1',
+        '-c:v',
+        'copy',
+        '-f',
+        'image2pipe',
+        'pipe:1',
+      ],
+      {
+        stdout: 'pipe',
+        stderr: 'ignore',
+      }
+    );
 
-  let timedOut = false;
-  let forceKillTimer: ReturnType<typeof setTimeout> | null = null;
-  const terminateProc = () => {
+    let timedOut = false;
+    let oversized = false;
+    let clearKillEscalation: () => void = () => {};
+    let terminated = false;
+    const terminateProc = () => {
+      if (!terminated) {
+        terminated = true;
+        clearKillEscalation = killSubprocessWithEscalation(proc, 2_000);
+      }
+    };
+    const onAbort = () => {
+      terminateProc();
+    };
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      terminateProc();
+    }, 30_000);
+    timeout.unref?.();
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+
+    let bytes: Uint8Array | null = null;
+    let exitCode = -1;
     try {
-      proc.kill();
-    } catch {
-      // ignore if process already exited
+      const [outRes, exitRes] = await Promise.allSettled([
+        readStreamWithLimit(proc.stdout, MAX_EMBEDDED_COVER_EXTRACT_BYTES, signal).catch((err) => {
+          if (err instanceof BodyTooLargeError) {
+            oversized = true;
+            terminateProc();
+            return null;
+          }
+          return null;
+        }),
+        proc.exited,
+      ]);
+      bytes = outRes.status === 'fulfilled' ? outRes.value : null;
+      exitCode = exitRes.status === 'fulfilled' ? exitRes.value : -1;
+    } finally {
+      clearTimeout(timeout);
+      clearKillEscalation();
+      signal?.removeEventListener('abort', onAbort);
     }
-    if (!forceKillTimer) {
-      forceKillTimer = setTimeout(() => {
-        try {
-          proc.kill('SIGKILL');
-        } catch {
-          // ignore if process already exited
-        }
-      }, 2_000);
+
+    if (
+      signal?.aborted ||
+      timedOut ||
+      oversized ||
+      exitCode !== 0 ||
+      !bytes ||
+      bytes.byteLength === 0
+    ) {
+      return null;
     }
-  };
-  const onAbort = () => {
-    terminateProc();
-  };
-  const timeout = setTimeout(() => {
-    timedOut = true;
-    terminateProc();
-  }, 30_000);
-
-  signal?.addEventListener('abort', onAbort, { once: true });
-  if (signal?.aborted) onAbort();
-
-  let buf: ArrayBuffer;
-  let exitCode: number;
-  try {
-    [buf, exitCode] = await Promise.all([new Response(proc.stdout).arrayBuffer(), proc.exited]);
-  } finally {
-    clearTimeout(timeout);
-    if (forceKillTimer) clearTimeout(forceKillTimer);
-    signal?.removeEventListener('abort', onAbort);
-  }
-
-  if (signal?.aborted || timedOut || exitCode !== 0 || buf.byteLength === 0) {
-    return null;
-  }
-  return new Uint8Array(buf);
+    return bytes;
+  }, signal);
 }

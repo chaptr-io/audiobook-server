@@ -203,17 +203,21 @@ export function deleteBackup(backupsDir: string, filename: string): boolean {
   return true;
 }
 
-export function pruneScheduledBackups(backupsDir: string, keepCount: number): number {
+function pruneBackupsByMarker(
+  backupsDir: string,
+  marker: '-scheduled' | '-pre-restore',
+  keepCount: number
+): number {
   if (!Number.isFinite(keepCount) || keepCount < 1 || !existsSync(backupsDir)) {
     return 0;
   }
-  const scheduled = readdirSync(backupsDir, { withFileTypes: true })
+  const matching = readdirSync(backupsDir, { withFileTypes: true })
     .filter(
       (entry) =>
         entry.isFile() &&
         BACKUP_FILENAME_RE.test(entry.name) &&
         !entry.name.startsWith('.') &&
-        entry.name.includes('-scheduled')
+        entry.name.includes(marker)
     )
     .map((entry) => {
       const absPath = join(backupsDir, entry.name);
@@ -223,7 +227,7 @@ export function pruneScheduledBackups(backupsDir: string, keepCount: number): nu
     .sort((a, b) => b.mtimeMs - a.mtimeMs || b.name.localeCompare(a.name));
 
   let pruned = 0;
-  for (const item of scheduled.slice(keepCount)) {
+  for (const item of matching.slice(keepCount)) {
     try {
       rmSync(item.absPath, { force: true });
       removeBackupMetaCache(item.absPath);
@@ -233,4 +237,12 @@ export function pruneScheduledBackups(backupsDir: string, keepCount: number): nu
     }
   }
   return pruned;
+}
+
+export function pruneScheduledBackups(backupsDir: string, keepCount: number): number {
+  return pruneBackupsByMarker(backupsDir, '-scheduled', keepCount);
+}
+
+export function prunePreRestoreBackups(backupsDir: string, keepCount = 5): number {
+  return pruneBackupsByMarker(backupsDir, '-pre-restore', keepCount);
 }

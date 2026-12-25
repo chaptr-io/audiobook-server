@@ -1,3 +1,4 @@
+import { spawn as nodeSpawn } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -376,32 +377,42 @@ export async function runMutagenTag(
   }
 
   const cmd = options?.command ?? ['python3', MUTAGEN_SCRIPT_PATH];
-  const proc = Bun.spawn(cmd, {
-    stdin: payload ? new Blob([JSON.stringify(payload)]) : undefined,
-    stdout: 'pipe',
-    stderr: 'pipe',
+  const useProcessGroup = process.platform !== 'win32';
+  const child = nodeSpawn(cmd[0]!, cmd.slice(1), {
+    detached: useProcessGroup,
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
+  if (payload && child.stdin) {
+    child.stdin.end(JSON.stringify(payload));
+  } else {
+    child.stdin?.end();
+  }
 
+  const pid = child.pid ?? 0;
   const killProc = (force = false) => {
-    try {
-      if (force) {
-        proc.kill('SIGKILL');
-      } else {
-        proc.kill();
-      }
-    } catch {
+    const sig: NodeJS.Signals = force ? 'SIGKILL' : 'SIGTERM';
+    if (useProcessGroup && pid > 0) {
       try {
-        proc.kill();
+        process.kill(-pid, sig);
+        return;
       } catch {
-        // ignore if process already exited
+        // fallback to direct child signal
       }
+    }
+    try {
+      child.kill(sig);
+    } catch {
+      // ignore if already exited
     }
   };
 
-  const abortEscalation: { clear: (() => void) | null } = { clear: null };
+  let escalationTimer: ReturnType<typeof setTimeout> | null = null;
   const onAbort = () => {
     killProc(false);
-    abortEscalation.clear = terminateWithEscalation(proc);
+    if (escalationTimer === null) {
+      escalationTimer = setTimeout(() => killProc(true), SIGKILL_ESCALATION_MS);
+      escalationTimer.unref?.();
+    }
   };
   signal?.addEventListener('abort', onAbort, { once: true });
   if (signal?.aborted) onAbort();
@@ -415,7 +426,7 @@ export async function runMutagenTag(
   const startedAtMs = Date.now();
   let timedOutReason: string | null = null;
 
-  if (proc.pid > 0) {
+  if (pid > 0) {
     let lastReportedBytes = 0;
     let lastReportedFraction = 0;
     let lastEmittedSpeed: number | null = null;
@@ -427,7 +438,7 @@ export async function runMutagenTag(
     pollTimer = setInterval(() => {
       if (signal?.aborted || timedOutReason !== null) return;
       const now = Date.now();
-      const counters = readProcIoCounters(proc.pid);
+      const counters = readProcIoCounters(pid);
       if (counters) {
         hasReadIoCounters = true;
         const totalIo = counters.rchar + counters.wchar;
@@ -477,17 +488,52 @@ export async function runMutagenTag(
     }, 250);
   }
 
-  let stdout: string;
-  let stderr: string;
-  let exitCode: number;
+  const MAX_MUTAGEN_STDIO_BYTES = 1024 * 1024;
+  let stdout = '';
+  let stderr = '';
+  let stdoutBytes = 0;
+  let stderrBytes = 0;
+  let exitCode = -1;
   try {
-    [stdout, stderr, exitCode] = await Promise.all([
-      readBoundedText(proc.stdout),
-      readBoundedText(proc.stderr),
-      proc.exited,
-    ]);
+    exitCode = await new Promise<number>((resolveExit) => {
+      let settled = false;
+      const done = (code: number) => {
+        if (settled) return;
+        settled = true;
+        resolveExit(code);
+      };
+      child.stdout?.on('data', (chunk: Buffer) => {
+        if (stdoutBytes < MAX_MUTAGEN_STDIO_BYTES) {
+          const slice =
+            stdoutBytes + chunk.byteLength <= MAX_MUTAGEN_STDIO_BYTES
+              ? chunk
+              : chunk.subarray(0, MAX_MUTAGEN_STDIO_BYTES - stdoutBytes);
+          stdout += slice.toString('utf8');
+          stdoutBytes += slice.byteLength;
+        }
+      });
+      child.stderr?.on('data', (chunk: Buffer) => {
+        if (stderrBytes < MAX_MUTAGEN_STDIO_BYTES) {
+          const slice =
+            stderrBytes + chunk.byteLength <= MAX_MUTAGEN_STDIO_BYTES
+              ? chunk
+              : chunk.subarray(0, MAX_MUTAGEN_STDIO_BYTES - stderrBytes);
+          stderr += slice.toString('utf8');
+          stderrBytes += slice.byteLength;
+        }
+      });
+      child.on('error', (err) => {
+        if (stderrBytes < MAX_MUTAGEN_STDIO_BYTES) {
+          stderr += (stderr ? '\n' : '') + err.message;
+        }
+        done(1);
+      });
+      child.on('close', (code) => {
+        done(code ?? 1);
+      });
+    });
   } finally {
-    abortEscalation.clear?.();
+    if (escalationTimer !== null) clearTimeout(escalationTimer);
     if (pollTimer !== null) clearInterval(pollTimer);
     signal?.removeEventListener('abort', onAbort);
   }
@@ -653,7 +699,8 @@ export class MetadataEmbedder {
   private readonly jobs = new Map<string, EmbedJobState>();
   private readonly activePromises = new Map<string, Promise<EmbedJobState>>();
   private readonly activeControllers = new Map<string, AbortController>();
-  private readonly embedLimiter = createConcurrencyLimiter(2);
+  // Serialize embeds to 1 concurrent job so 2x multi-GB staging never exhausts /tmp + mem_limit
+  private readonly embedLimiter = createConcurrencyLimiter(1);
 
   constructor(
     private readonly config: AppConfig,

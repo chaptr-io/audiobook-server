@@ -113,21 +113,44 @@ export function createApp(deps: AppDependencies) {
       return;
     }
 
-    const SYNC_GZIP_MAX_BYTES = 64 * 1024;
-    // Hono's c.json() omits Content-Length; buffer JSON responses without Content-Length so
-    // tiny payloads (< 1 KB) skip gzip overhead instead of allocating a CompressionStream.
+    // Hono's c.json() omits Content-Length; inspect up to the first 1 KiB without buffering
+    // multi-MB responses (e.g. /api/user-data/export or large catalog queries) into RAM.
     if (!Number.isFinite(contentLength) && contentType.includes('application/json')) {
-      const rawBytes = new Uint8Array(await res.arrayBuffer());
-      if (rawBytes.byteLength < 1024) {
+      const reader = res.body.getReader();
+      const prefixChunks: Uint8Array[] = [];
+      let prefixBytes = 0;
+      let streamDone = false;
+
+      while (prefixBytes < 1024) {
+        const { done, value } = await reader.read();
+        if (done) {
+          streamDone = true;
+          break;
+        }
+        if (value && value.byteLength > 0) {
+          prefixChunks.push(value);
+          prefixBytes += value.byteLength;
+        }
+      }
+
+      if (streamDone && prefixBytes < 1024) {
+        reader.releaseLock();
+        const combined = new Uint8Array(prefixBytes);
+        let offset = 0;
+        for (const chunk of prefixChunks) {
+          combined.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
         const passthroughHeaders = new Headers(res.headers);
-        passthroughHeaders.set('Content-Length', String(rawBytes.byteLength));
-        c.res = new Response(rawBytes, {
+        passthroughHeaders.set('Content-Length', String(combined.byteLength));
+        c.res = new Response(combined, {
           status: res.status,
           statusText: res.statusText,
           headers: passthroughHeaders,
         });
         return;
       }
+
       const headers = new Headers(res.headers);
       headers.set('Content-Encoding', 'gzip');
       const vary = headers.get('Vary');
@@ -136,8 +159,16 @@ export function createApp(deps: AppDependencies) {
       } else if (!vary.toLowerCase().includes('accept-encoding')) {
         headers.set('Vary', `${vary}, Accept-Encoding`);
       }
-      if (rawBytes.byteLength <= SYNC_GZIP_MAX_BYTES) {
-        const compressed = Bun.gzipSync(rawBytes);
+
+      if (streamDone && prefixBytes <= 64 * 1024) {
+        reader.releaseLock();
+        const combined = new Uint8Array(prefixBytes);
+        let offset = 0;
+        for (const chunk of prefixChunks) {
+          combined.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        const compressed = Bun.gzipSync(combined);
         headers.set('Content-Length', String(compressed.byteLength));
         c.res = new Response(compressed, {
           status: res.status,
@@ -146,10 +177,34 @@ export function createApp(deps: AppDependencies) {
         });
         return;
       }
+
       headers.delete('Content-Length');
-      const compressedStream = new Response(rawBytes).body!.pipeThrough(
-        new CompressionStream('gzip')
-      );
+      const replayStream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+        start(controller) {
+          for (const chunk of prefixChunks) {
+            controller.enqueue(chunk as Uint8Array<ArrayBuffer>);
+          }
+          if (streamDone) {
+            reader.releaseLock();
+            controller.close();
+          }
+        },
+        async pull(controller) {
+          const { done, value } = await reader.read();
+          if (done) {
+            reader.releaseLock();
+            controller.close();
+            return;
+          }
+          if (value && value.byteLength > 0) {
+            controller.enqueue(value as Uint8Array<ArrayBuffer>);
+          }
+        },
+        cancel(reason) {
+          return reader.cancel(reason);
+        },
+      });
+      const compressedStream = replayStream.pipeThrough(new CompressionStream('gzip'));
       c.res = new Response(compressedStream, {
         status: res.status,
         statusText: res.statusText,

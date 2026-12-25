@@ -1,4 +1,5 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { cp, mkdir, rename, rm } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { bookVersions, tracks } from '../../db/schema';
@@ -18,7 +19,10 @@ export function movePath(src: string, dest: string): void {
     renameSync(src, dest);
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === 'EXDEV' || code === 'EACCES' || code === 'EBUSY') {
+    // Never fall back to a full multi-GB copy on EACCES (permission denied) — fail fast so
+    // unreadable/unremovable source dirs cannot leave untracked duplicate copies in .recycle-bin.
+    if (code === 'EXDEV' || code === 'EBUSY') {
+      const destExistedBefore = existsSync(dest);
       const tmpDest = join(dirname(dest), `${MOVE_TMP_PREFIX}${generateId()}`);
       try {
         cpSync(src, tmpDest, { recursive: true, force: true });
@@ -31,8 +35,52 @@ export function movePath(src: string, dest: string): void {
         }
         throw copyErr;
       }
-      // Keep the verified destination copy intact if source removal fails partway through.
-      rmSync(src, { recursive: true, force: true });
+      try {
+        rmSync(src, { recursive: true, force: true });
+      } catch (rmErr) {
+        if (!destExistedBefore) {
+          try {
+            rmSync(dest, { recursive: true, force: true });
+          } catch {
+            // best-effort rollback of orphan destination copy
+          }
+        }
+        throw rmErr;
+      }
+    } else {
+      throw err;
+    }
+  }
+}
+
+/**
+ * Non-blocking async move used by async recycle-bin restore/cleanup paths so multi-GB
+ * cross-device moves never stall Bun's single-threaded event loop or Docker healthchecks.
+ */
+export async function movePathAsync(src: string, dest: string): Promise<void> {
+  await mkdir(dirname(dest), { recursive: true });
+  try {
+    await rename(src, dest);
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'EXDEV' || code === 'EBUSY') {
+      const destExistedBefore = existsSync(dest);
+      const tmpDest = join(dirname(dest), `${MOVE_TMP_PREFIX}${generateId()}`);
+      try {
+        await cp(src, tmpDest, { recursive: true, force: true });
+        await rename(tmpDest, dest);
+      } catch (copyErr) {
+        await rm(tmpDest, { recursive: true, force: true }).catch(() => {});
+        throw copyErr;
+      }
+      try {
+        await rm(src, { recursive: true, force: true });
+      } catch (rmErr) {
+        if (!destExistedBefore) {
+          await rm(dest, { recursive: true, force: true }).catch(() => {});
+        }
+        throw rmErr;
+      }
     } else {
       throw err;
     }

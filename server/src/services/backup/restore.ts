@@ -11,6 +11,8 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statfsSync,
+  statSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { AppConfig } from '../../config';
@@ -18,16 +20,21 @@ import { ensureBooksFts } from '../../db/fts';
 import type { AppDependencies } from '../../types';
 import { recordActivity } from '../activity-log';
 import { validateBackupArchiveEntries } from './archive-inspect';
+import { prunePreRestoreBackups } from './catalog';
 import { createBackup } from './create';
-import { runTar, uniqueTempDir } from './tar';
+import { runTarWithGunzipLimit, uniqueTempDir } from './tar';
 import {
   BackupAlreadyRunningError,
   type BackupManifest,
+  MAX_RESTORE_UNCOMPRESSED_BYTES,
   PENDING_RESTORE_DIR_NAME,
   REQUIRED_SCHEMA_TABLES,
   type StageRestoreOptions,
   type StageRestoreResult,
 } from './types';
+
+const RESTORE_TAR_HEADER_OVERHEAD_BYTES = 128 * 1024 * 1024; // 128 MiB
+const PRE_RESTORE_KEEP_COUNT = 5;
 
 let restoreStagingInFlight = false;
 const restoreStagingEndedListeners = new Set<() => void>();
@@ -211,6 +218,24 @@ export async function stageRestoreFromArchive(
     throw new Error('Backup archive not found');
   }
 
+  // Best-effort free disk space pre-check before staging extract + pre-restore safety backup
+  try {
+    const archiveBytes = statSync(archivePath).size;
+    const fsStats = statfsSync(config.backupsDir);
+    const availableBytes = Number(fsStats.bavail) * Number(fsStats.bsize);
+    const minRequiredBytes = Math.max(archiveBytes * 2, 16 * 1024 * 1024);
+    if (Number.isFinite(availableBytes) && availableBytes < minRequiredBytes) {
+      throw new Error(
+        `Insufficient free disk space in DATA_DIR for restore (${Math.round(availableBytes / (1024 * 1024))} MiB free, need at least ${Math.round(minRequiredBytes / (1024 * 1024))} MiB)`
+      );
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('Insufficient free disk space')) {
+      throw err;
+    }
+    // Ignore statfs unavailability on exotic filesystems
+  }
+
   if (restoreStagingInFlight) {
     throw new BackupAlreadyRunningError('Another backup restore is already being staged');
   }
@@ -234,16 +259,21 @@ export async function stageRestoreFromArchive(
       currentFile: basename(archivePath),
     });
     try {
-      await runTar(
-        ['--no-same-owner', '--no-same-permissions', '-xzf', archivePath, '-C', stageDir],
+      await runTarWithGunzipLimit(
+        archivePath,
+        ['--no-same-owner', '--no-same-permissions', '-xf', '-', '-C', stageDir],
         {
           signal: options.signal,
+          maxDecompressedBytes: MAX_RESTORE_UNCOMPRESSED_BYTES + RESTORE_TAR_HEADER_OVERHEAD_BYTES,
         }
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (/unrecognized option|unknown option|illegal option/i.test(msg)) {
-        await runTar(['-xzf', archivePath, '-C', stageDir], { signal: options.signal });
+        await runTarWithGunzipLimit(archivePath, ['-xf', '-', '-C', stageDir], {
+          signal: options.signal,
+          maxDecompressedBytes: MAX_RESTORE_UNCOMPRESSED_BYTES + RESTORE_TAR_HEADER_OVERHEAD_BYTES,
+        });
       } else {
         throw err;
       }
@@ -298,6 +328,8 @@ export async function stageRestoreFromArchive(
         });
       },
     });
+
+    prunePreRestoreBackups(config.backupsDir, PRE_RESTORE_KEEP_COUNT);
 
     // 4. Atomically place the validated staging directory at .pending-restore
     options.onProgress?.({

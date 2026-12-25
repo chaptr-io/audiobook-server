@@ -26,7 +26,7 @@ import { LibraryScanner } from './services/scanner';
 import { TaskScheduler } from './services/scheduler';
 import { installConsoleLogCapture } from './services/server-logs';
 import {
-  sweepLibraryAndInboxTemps,
+  sweepLibraryAndInboxTempsAsync,
   sweepStartupOsAndBackupTemps,
 } from './services/startup-temp-sweep';
 import { UserRemoteSyncService } from './services/user-remote-sync';
@@ -189,19 +189,20 @@ if (config.ENABLE_API_DOCS) {
 }
 
 const thumbWarmTimer = setTimeout(() => {
-  try {
-    const libTempSweep = sweepLibraryAndInboxTemps(
-      { config, db: conn.db },
-      { cutoffMs: processStartedAtMs }
-    );
-    if (libTempSweep.removedLibraryTemp > 0) {
-      console.log(
-        `[startup-sweep] Removed ${libTempSweep.removedLibraryTemp} orphaned temp file(s) from library/inbox directories.`
-      );
-    }
-  } catch (err) {
-    console.warn('[startup-sweep] Library/inbox temp sweep failed:', err);
-  }
+  void sweepLibraryAndInboxTempsAsync(
+    { config, db: conn.db },
+    { cutoffMs: processStartedAtMs, signal: shutdownController.signal }
+  )
+    .then((libTempSweep) => {
+      if (libTempSweep.removedLibraryTemp > 0) {
+        console.log(
+          `[startup-sweep] Removed ${libTempSweep.removedLibraryTemp} orphaned temp file(s) from library/inbox directories.`
+        );
+      }
+    })
+    .catch((err) => {
+      console.warn('[startup-sweep] Library/inbox temp sweep failed:', err);
+    });
   try {
     const rows = conn.db
       .select({ id: books.id, coverPath: books.coverPath })
