@@ -41,6 +41,7 @@ export const PlaybackPositionHistoryReasonSchema = z.enum([
   'sleep_timer_shake_reset',
   'sleep_timer_warning',
   'history_jump',
+  'remote_sync',
 ]);
 
 export const PlaybackPositionHistoryEntrySchema = z

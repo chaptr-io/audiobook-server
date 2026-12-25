@@ -44,18 +44,29 @@ enum class TokenRefreshResult {
 }
 
 class WebViewCookieSyncer : CookieSyncer {
+    private fun targetUrlsFor(serverUrl: String): List<String> {
+        val trimmed = serverUrl.trim()
+        if (trimmed.startsWith("http://", ignoreCase = true)) {
+            val httpsVariant = "https://" + trimmed.substring("http://".length)
+            return listOf(trimmed, httpsVariant)
+        }
+        return listOf(trimmed)
+    }
+
     override fun syncCookies(serverUrl: String, accessToken: String, refreshToken: String) {
         runCatching {
             val cm = CookieManager.getInstance()
-            val secureAttr = if (serverUrl.startsWith("https://", ignoreCase = true)) "; Secure" else ""
-            cm.setCookie(
-                serverUrl,
-                "access_token=$accessToken; Path=/; HttpOnly; SameSite=Lax$secureAttr",
-            )
-            cm.setCookie(
-                serverUrl,
-                "refresh_token=$refreshToken; Path=/api/auth; HttpOnly; SameSite=Lax$secureAttr",
-            )
+            for (url in targetUrlsFor(serverUrl)) {
+                val secureAttr = if (url.startsWith("https://", ignoreCase = true)) "; Secure" else ""
+                cm.setCookie(
+                    url,
+                    "access_token=$accessToken; Path=/; HttpOnly; SameSite=Lax$secureAttr",
+                )
+                cm.setCookie(
+                    url,
+                    "refresh_token=$refreshToken; Path=/api/auth; HttpOnly; SameSite=Lax$secureAttr",
+                )
+            }
             cm.flush()
         }
     }
@@ -63,15 +74,21 @@ class WebViewCookieSyncer : CookieSyncer {
     fun clearCookies(serverUrl: String) {
         runCatching {
             val cm = CookieManager.getInstance()
-            val secureAttr = if (serverUrl.startsWith("https://", ignoreCase = true)) "; Secure" else ""
-            cm.setCookie(
-                serverUrl,
-                "access_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax$secureAttr",
-            )
-            cm.setCookie(
-                serverUrl,
-                "refresh_token=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Lax$secureAttr",
-            )
+            for (url in targetUrlsFor(serverUrl)) {
+                val secureAttr = if (url.startsWith("https://", ignoreCase = true)) "; Secure" else ""
+                cm.setCookie(
+                    url,
+                    "access_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax$secureAttr",
+                )
+                cm.setCookie(
+                    url,
+                    "refresh_token=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Lax$secureAttr",
+                )
+                cm.setCookie(
+                    url,
+                    "audiobook_saved_accounts=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax$secureAttr",
+                )
+            }
             cm.flush()
         }
     }
@@ -147,12 +164,25 @@ class ApiClient(
                 .url("$normalized/health")
                 .get()
                 .build()
+            var effectiveUrl = normalized
             httpClient.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) {
                     throw IOException("Server returned HTTP ${res.code}")
                 }
+                val finalUrl = res.request.url
+                val initialUrl = normalized.toHttpUrlOrNull()
+                if (
+                    initialUrl != null &&
+                    initialUrl.scheme.equals("http", ignoreCase = true) &&
+                    initialUrl.port == 80 &&
+                    finalUrl.scheme.equals("https", ignoreCase = true) &&
+                    finalUrl.port == 443 &&
+                    finalUrl.host.equals(initialUrl.host, ignoreCase = true)
+                ) {
+                    effectiveUrl = "https://${normalized.substring("http://".length)}"
+                }
             }
-            normalized
+            effectiveUrl
         }
     }
 
@@ -383,9 +413,14 @@ class ApiClient(
     internal fun isSameOriginAsServer(url: String): Boolean {
         val target = url.toHttpUrlOrNull() ?: return false
         val expected = baseUrl()?.toHttpUrlOrNull() ?: return false
-        return target.scheme.equals(expected.scheme, ignoreCase = true) &&
-            target.host.equals(expected.host, ignoreCase = true) &&
-            target.port == expected.port
+        if (!target.host.equals(expected.host, ignoreCase = true)) return false
+        if (target.scheme.equals(expected.scheme, ignoreCase = true) && target.port == expected.port) {
+            return true
+        }
+        return expected.scheme.equals("http", ignoreCase = true) &&
+            expected.port == 80 &&
+            target.scheme.equals("https", ignoreCase = true) &&
+            target.port == 443
     }
 
     fun fetchImageBytesBlocking(
@@ -432,7 +467,12 @@ class ApiClient(
     suspend fun fetchCoverBytes(bookId: String, width: Int = 512): ByteArray? = withContext(Dispatchers.IO) {
         val base = baseUrl() ?: return@withContext null
         val token = authTokenStore.accessToken ?: return@withContext null
-        val url = "$base/api/books/$bookId/cover?w=$width"
+        val sizeParam = when {
+            width <= 256 -> "small"
+            width <= 512 -> "thumb"
+            else -> "full"
+        }
+        val url = "$base/api/books/${enc(bookId)}/cover?size=$sizeParam&w=$width"
 
         fun callWithToken(t: String): Pair<Int, ByteArray?> {
             val req = Request.Builder().url(url).header("Authorization", "Bearer $t").get().build()
@@ -449,7 +489,14 @@ class ApiClient(
         bytes
     }
 
-    suspend fun getBook(bookId: String): BookDetailDto = getJson("/api/books/$bookId")
+    suspend fun getBook(bookId: String, versionId: String? = null): BookDetailDto {
+        val path = if (!versionId.isNullOrBlank()) {
+            "/api/books/$bookId?versionId=${enc(versionId)}"
+        } else {
+            "/api/books/$bookId"
+        }
+        return getJson(path)
+    }
 
     suspend fun listBooks(
         libraryId: String? = null,
@@ -457,11 +504,17 @@ class ApiClient(
         sort: String? = null,
         limit: Int = 100,
         offset: Int = 0,
+        inProgress: Boolean? = null,
+        compact: Boolean = false,
+        includeOrgStatus: Boolean = true,
     ): BooksPageResponse {
         val params = mutableListOf("limit=$limit", "offset=$offset")
         if (!libraryId.isNullOrBlank()) params.add("libraryId=${enc(libraryId)}")
         if (!search.isNullOrBlank()) params.add("search=${enc(search)}")
         if (!sort.isNullOrBlank()) params.add("sort=${enc(sort)}")
+        if (inProgress == true) params.add("inProgress=true")
+        if (compact) params.add("compact=true")
+        if (!includeOrgStatus) params.add("includeOrgStatus=false")
         return getJson("/api/books?${params.joinToString("&")}")
     }
 

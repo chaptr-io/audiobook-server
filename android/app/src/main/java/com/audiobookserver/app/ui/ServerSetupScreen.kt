@@ -568,7 +568,11 @@ fun ServerSetupScreen(
 
     val pendingRemove = removingServer
     if (pendingRemove != null) {
-        val count = remember(pendingRemove.id) { serverDownloadCountProvider(pendingRemove.id) }
+        val count by androidx.compose.runtime.produceState(initialValue = 0, key1 = pendingRemove.id) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                serverDownloadCountProvider(pendingRemove.id)
+            }
+        }
         val title = ServerRegistryHelper.displayTitle(pendingRemove)
         AlertDialog(
             onDismissRequest = { removingServer = null },

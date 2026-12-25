@@ -386,10 +386,10 @@ class VisualThemeTest {
         assertEquals("glass", custom.playerChromeStyle)
         assertEquals("classic", custom.bottomChromeStyle)
         assertEquals(100, custom.headerGlassOpacity)
-        assertEquals(32, custom.headerGlassBlur)
+        assertEquals(56, custom.headerGlassBlur)
         assertEquals(0, custom.headerGlassBorder)
         assertEquals(150, custom.headerGlassSheen)
-        assertEquals(100, custom.headerGlassSaturation)
+        assertEquals(80, custom.headerGlassSaturation)
         assertFalse(custom.headerGlassPill)
 
         val invalid = VisualThemes.parseStyleJson("""{"chromeStyle":"neon"}""")

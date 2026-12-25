@@ -2146,11 +2146,29 @@ object VisualThemes {
                 allowHidden = true,
             ),
             headerGlassOpacity = payload.headerGlassOpacity.coerceIn(0, 100),
-            headerGlassBlur = payload.headerGlassBlur.coerceIn(0, 32),
+            headerGlassBlur = payload.headerGlassBlur.coerceIn(0, 56),
             headerGlassBorder = payload.headerGlassBorder.coerceIn(0, 100),
             headerGlassSheen = payload.headerGlassSheen.coerceIn(0, 150),
-            headerGlassSaturation = payload.headerGlassSaturation.coerceIn(100, 240),
+            headerGlassSaturation = payload.headerGlassSaturation.coerceIn(40, 240),
             headerGlassPill = payload.headerGlassPill,
+            bottomGlassOpacity = (payload.bottomGlassOpacity ?: payload.headerGlassOpacity).coerceIn(0, 100),
+            bottomGlassBlur = (payload.bottomGlassBlur ?: payload.headerGlassBlur).coerceIn(0, 56),
+            bottomGlassBorder = (payload.bottomGlassBorder ?: payload.headerGlassBorder).coerceIn(0, 100),
+            bottomGlassSheen = (payload.bottomGlassSheen ?: payload.headerGlassSheen).coerceIn(0, 150),
+            bottomGlassSaturation = (payload.bottomGlassSaturation ?: payload.headerGlassSaturation).coerceIn(40, 240),
+            playerGlassOpacity = (payload.playerGlassOpacity ?: payload.headerGlassOpacity).coerceIn(0, 100),
+            playerGlassBlur = (payload.playerGlassBlur ?: payload.headerGlassBlur).coerceIn(0, 56),
+            playerGlassBorder = (payload.playerGlassBorder ?: payload.headerGlassBorder).coerceIn(0, 100),
+            playerGlassSheen = (payload.playerGlassSheen ?: payload.headerGlassSheen).coerceIn(0, 150),
+            playerGlassSaturation = (payload.playerGlassSaturation ?: payload.headerGlassSaturation).coerceIn(40, 240),
+            floatingMobileChrome = payload.floatingMobileChrome,
+            floatingMobileChromeShape = when (payload.floatingMobileChromeShape.trim().lowercase()) {
+                "squircle" -> "squircle"
+                else -> "pill"
+            },
+            floatingMobileChromeCompact = payload.floatingMobileChromeCompact,
+            navMenuBorder = payload.navMenuBorder,
+            playerShadow = payload.playerShadow,
             surfaceEffect = surfaceEffect,
             surfaceEffectStrength = payload.surfaceEffectStrength.coerceIn(0, 150),
             chameleonMode = chameleonMode,
@@ -2184,6 +2202,8 @@ object VisualThemes {
         palette: CoverAmbientPalette?,
     ): AppVisualTheme {
         if (palette == null || base.style.chameleonMode == "off") return base
+        // Custom themes synced from Web already carry Web's Chameleon palette; avoid double-tinting.
+        if (base.id == "custom") return base
         val accent = palette.accent
         val onAccent = if (accent.luminance() > 0.42f) Color(0xFF0C0A09) else Color(0xFFFFFFFF)
         if (base.style.chameleonMode == "accent") {
@@ -2196,10 +2216,16 @@ object VisualThemes {
         val bgRatio = if (base.isLight) 0.1f else 0.24f
         val surfaceRatio = if (base.isLight) 0.12f else 0.26f
         val borderRatio = if (base.isLight) 0.16f else 0.3f
+        val tintedSurface = lerp(base.surface, palette.secondary, surfaceRatio)
+        val tintedElevated = lerp(base.surfaceElevated, palette.secondary, surfaceRatio * 0.85f)
+        val tintedBorder = lerp(base.border, palette.primary, borderRatio)
+        val tintedTrack = lerp(base.trackColor, palette.primary, borderRatio)
         return base.copy(
             bg = lerp(base.bg, palette.primary, bgRatio),
-            surface = lerp(base.surface, palette.secondary, surfaceRatio),
-            border = lerp(base.border, palette.primary, borderRatio),
+            surface = tintedSurface,
+            surfaceElevated = tintedElevated,
+            border = tintedBorder,
+            trackColor = tintedTrack,
             accent = accent,
             onAccent = onAccent,
             accentSecondary = palette.secondary,
@@ -2207,16 +2233,23 @@ object VisualThemes {
     }
 
     fun applyStyle(base: AppVisualTheme, style: VisualThemeStyle): AppVisualTheme {
+        val rawBorder = base.trackColor.takeIf { it != Color.Transparent } ?: base.border
         val effectiveBorder = when {
             style.borders == "none" || style.borderStrength <= 0 -> Color.Transparent
             style.borders == "minimal" -> Color.Transparent
             style.borderStrength < 100 ->
-                base.border.copy(alpha = (style.borderStrength / 100f).coerceIn(0.1f, 1f))
+                rawBorder.copy(alpha = (style.borderStrength / 100f).coerceIn(0.1f, 1f))
             style.borderStrength > 100 ->
-                lerp(base.border, base.muted, ((style.borderStrength - 100) / 100f).coerceIn(0f, 0.6f))
-            else -> base.border
+                lerp(rawBorder, base.muted, ((style.borderStrength - 100) / 100f).coerceIn(0f, 0.6f))
+            else -> rawBorder
         }
-        return base.copy(border = effectiveBorder, style = style)
+        val onDanger = if (base.danger.luminance() > 0.42f) Color(0xFF0C0A09) else Color(0xFFFFFFFF)
+        return base.copy(
+            border = effectiveBorder,
+            trackColor = rawBorder,
+            onDanger = onDanger,
+            style = style,
+        )
     }
 
     fun fromId(id: String?): AppVisualTheme =
@@ -2228,9 +2261,15 @@ object VisualThemes {
         styleJson: String? = null,
         hourOfDay: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
     ): AppVisualTheme {
-        val style = parseStyleJson(styleJson)
+        var style = parseStyleJson(styleJson)
         val effectiveId = resolveCircadianThemeId(id, style, hourOfDay)
         val base = if (effectiveId == "custom") {
+            val customPayload = customJson?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+                runCatching { customJsonParser.decodeFromString<CustomVisualThemePayload>(raw) }.getOrNull()
+            }
+            if (customPayload?.style != null && styleJson.isNullOrBlank()) {
+                style = parseStyleJson(customJsonParser.encodeToString(VisualThemeStylePayload.serializer(), customPayload.style))
+            }
             fromCustomJson(customJson) ?: WarmStone
         } else {
             fromId(effectiveId)

@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.11',
+    date: '2026-12-25',
+    title: 'Android Auto, Software EQ & Parity Hardening',
+    changes: [
+      'Replaced hardware AudioTrack Equalizer with a deterministic pre-limiter 5-band biquad EQ inside SpeechAudioProcessor (with 24/32-bit PCM support, lookahead limiter fix, and Vocal Clarity parity)',
+      'Hardened Android Auto (4-tab Browse layout, onGetItem, cover URI grants, inProgress Continue Listening, pagination, voice queries, MediaButtonReceiver), playback resumption, and home-screen widget FGS/ANR & logout cleanup',
+      'Fixed online media-notification expand, offline last-bookmark deletion, per-book override scoping/resets, EoC sleep timer, shake WakeLock, HTTP-to-HTTPS & multi-account isolation, minimal-border slider visibility, Controls Lock Back blocking, and TalkBack semantics',
+    ],
+  },
+  {
     version: '1.16.10',
     date: '2026-12-25',
     title: 'Download & Sync Reliability Fixes',

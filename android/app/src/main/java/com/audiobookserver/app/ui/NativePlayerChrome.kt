@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -69,9 +70,6 @@ import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.NativeNavItemDto
 import com.audiobookserver.app.data.NativeNavStateDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
-import com.audiobookserver.app.ui.player.PlayerSheetMotionState
-import com.audiobookserver.app.ui.player.PlayerSheetVisuals
-import com.audiobookserver.app.ui.player.unclippedBoundsInWindow
 import kotlin.math.ceil
 
 internal const val NATIVE_CHROME_GLASS_ALPHA = 0.80f
@@ -123,19 +121,31 @@ internal fun resolveNativeChromeGlassTokens(
         )
     }
 
-    val sheenScale = (style.headerGlassSheen / 100f).coerceIn(0f, 1.5f)
+    val glassOpacity = when (surface) {
+        NativeChromeSurface.PLAYER -> style.playerGlassOpacity
+        NativeChromeSurface.NAVIGATION -> style.bottomGlassOpacity
+    }
+    val glassBorder = when (surface) {
+        NativeChromeSurface.PLAYER -> style.playerGlassBorder
+        NativeChromeSurface.NAVIGATION -> style.bottomGlassBorder
+    }
+    val glassSheen = when (surface) {
+        NativeChromeSurface.PLAYER -> style.playerGlassSheen
+        NativeChromeSurface.NAVIGATION -> style.bottomGlassSheen
+    }
+    val sheenScale = (glassSheen / 100f).coerceIn(0f, 1.5f)
     val barOpacity = if (theme.isLight) {
-        ((style.headerGlassOpacity + 44) / 100f).coerceIn(0.32f, 0.96f)
+        ((glassOpacity + 24) / 100f).coerceIn(0.24f, 0.94f)
     } else {
-        ((style.headerGlassOpacity + 42) / 100f).coerceIn(0.32f, 0.96f)
+        ((glassOpacity + 22) / 100f).coerceIn(0.24f, 0.94f)
     }
     val barBaseTint = if (theme.isLight) {
-        Color.White
+        lerp(theme.surface, Color.White, 0.45f)
     } else {
         lerp(theme.bg, theme.surface, 0.16f)
     }
     val topBorderAlpha = (
-        ((style.headerGlassBorder + 6) / 100f).coerceIn(0f, 1f) * 0.65f *
+        ((glassBorder + 6) / 100f).coerceIn(0f, 1f) * 0.65f *
             if (theme.isLight) 0.95f else 0.45f
         ).coerceIn(0f, 1f)
     val sheenTopAlpha = (
@@ -147,10 +157,10 @@ internal fun resolveNativeChromeGlassTokens(
         lerp(theme.surface, theme.surfaceElevated, 0.14f)
     }
     val buttonFillAlpha = (
-        (style.headerGlassOpacity + if (theme.isLight) 16 else 0) / 100f
+        (glassOpacity + if (theme.isLight) 16 else 0) / 100f
         ).coerceIn(0f, 1f)
     val buttonBorderAlpha = (
-        (style.headerGlassBorder / 100f).coerceIn(0f, 1f) * 0.65f *
+        (glassBorder / 100f).coerceIn(0f, 1f) * 0.65f *
             if (theme.isLight) 0.9f else 0.45f
         ).coerceIn(0f, 1f)
     val playSheenAlpha = (
@@ -312,24 +322,27 @@ fun NativeMiniPlayer(
 
     val theme = LocalVisualTheme.current
     val glass = remember(theme) { resolveNativeChromeGlassTokens(theme, NativeChromeSurface.PLAYER) }
+    val currentOnDragStart by androidx.compose.runtime.rememberUpdatedState(onDragStart)
+    val currentOnDragDelta by androidx.compose.runtime.rememberUpdatedState(onDragDelta)
+    val currentOnDragEnd by androidx.compose.runtime.rememberUpdatedState(onDragEnd)
     val dragModifier = if (onDragDelta != null && onDragEnd != null) {
-        Modifier.pointerInput(onDragStart, onDragDelta, onDragEnd) {
+        Modifier.pointerInput(Unit) {
             val velocityTracker = VelocityTracker()
             detectVerticalDragGestures(
                 onDragStart = {
                     velocityTracker.resetTracking()
-                    onDragStart?.invoke()
+                    currentOnDragStart?.invoke()
                 },
                 onDragEnd = {
                     val velocityY = velocityTracker.calculateVelocity().y
-                    onDragEnd(velocityY)
+                    currentOnDragEnd?.invoke(velocityY)
                 },
                 onDragCancel = {
-                    onDragEnd(0f)
+                    currentOnDragEnd?.invoke(0f)
                 },
                 onVerticalDrag = { change, dragAmount ->
                     velocityTracker.addPosition(change.uptimeMillis, change.position)
-                    onDragDelta(dragAmount)
+                    currentOnDragDelta?.invoke(dragAmount)
                 },
             )
         }
@@ -783,7 +796,7 @@ fun NativeMoreSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xAA000000))
+            .background(Color.Black.copy(alpha = 0.67f))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -792,6 +805,7 @@ fun NativeMoreSheet(
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .clickable(enabled = false, onClick = {}),
         ) {
             Column(
@@ -811,7 +825,7 @@ fun NativeMoreSheet(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = onDismiss) {
                         Icon(
                             painter = painterResource(R.drawable.ic_lucide_x),
                             contentDescription = "Close",

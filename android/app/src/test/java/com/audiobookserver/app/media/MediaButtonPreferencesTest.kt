@@ -94,11 +94,11 @@ class MediaButtonPreferencesTest {
             AudiobookMediaService.resolveMediaKeyAction(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE),
         )
         assertEquals(
-            AudiobookMediaService.MediaKeyAction.PLAY_PAUSE,
+            AudiobookMediaService.MediaKeyAction.PLAY,
             AudiobookMediaService.resolveMediaKeyAction(KeyEvent.KEYCODE_MEDIA_PLAY),
         )
         assertEquals(
-            AudiobookMediaService.MediaKeyAction.PLAY_PAUSE,
+            AudiobookMediaService.MediaKeyAction.PAUSE,
             AudiobookMediaService.resolveMediaKeyAction(KeyEvent.KEYCODE_MEDIA_PAUSE),
         )
         assertEquals(

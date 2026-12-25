@@ -12,6 +12,7 @@ import {
   nativeApplyRemoteProgress,
   nativeDismissBooksWithoutSync,
   nativeNotifyBookMetadataUpdated,
+  nativePlayBook,
 } from '../../lib/native-bridge';
 import { mergeActiveBookMetadata } from '../../lib/player-metadata';
 import { clearCachedPlayerStandby } from '../../lib/player-standby-cache';
@@ -227,11 +228,12 @@ export function useBookLifecycle({
           const target = applyNativeBookSelection(offlineBook, 'local');
           pendingNativeBookRef.current = { bookId, untilMs: Date.now() + 8000 };
           // Let native service reconcile server + offline progress unless caller specified an explicit target
-          nativeBridge.playBook(
+          nativePlayBook(
             bookId,
             target.hasExplicitTarget ? target.trackId : '',
             target.hasExplicitTarget ? target.startSec : 0,
-            options.autoplay ?? true
+            options.autoplay ?? true,
+            options.versionId
           );
 
           if (typeof navigator === 'undefined' || navigator.onLine !== false) {
@@ -276,11 +278,12 @@ export function useBookLifecycle({
               applyNativeBookSelection(offlineBook, 'local');
             }
             pendingNativeBookRef.current = { bookId, untilMs: Date.now() + 8000 };
-            nativeBridge.playBook(
+            nativePlayBook(
               bookId,
               options.trackId ?? '',
               options.positionSec ?? 0,
-              options.autoplay ?? true
+              options.autoplay ?? true,
+              options.versionId
             );
             return;
           }
@@ -291,11 +294,12 @@ export function useBookLifecycle({
         const target = applyNativeBookSelection(freshBook, null);
         pendingNativeBookRef.current = { bookId, untilMs: Date.now() + 8000 };
         // When no explicit position was requested, let native service reconcile server + offline progress
-        nativeBridge.playBook(
+        nativePlayBook(
           bookId,
           target.hasExplicitTarget ? target.trackId : '',
           target.hasExplicitTarget ? target.startSec : 0,
-          options.autoplay ?? true
+          options.autoplay ?? true,
+          options.versionId
         );
         return;
       }

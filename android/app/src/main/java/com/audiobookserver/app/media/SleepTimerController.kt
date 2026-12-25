@@ -169,6 +169,17 @@ class SleepTimerController(
     }
 
     /**
+     * Updates the tracked chapter for End-of-Chapter mode without firing expiry
+     * (used on manual chapter skip, manual seek across chapters, or book switch).
+     */
+    fun syncActiveChapter(chapterId: String?) {
+        if (state is SleepTimerState.EndOfChapter) {
+            warningFiredForKey = null
+            state = SleepTimerState.EndOfChapter(activeChapterId = chapterId)
+        }
+    }
+
+    /**
      * Returns true if the timer just expired and playback should pause.
      * Keeps the configured sleep timer armed for the next play session.
      */

@@ -35,6 +35,7 @@ data class ResolvedBookAudioSettings(
 class BookAudioOverrideStore(
     private val prefsProvider: () -> SharedPreferences,
     private val jsonProvider: () -> Json,
+    private val activeServerIdProvider: () -> String = { ServerConfigStore.DEFAULT_SERVER_ID },
 ) {
     private val prefs: SharedPreferences
         get() = prefsProvider()
@@ -43,12 +44,27 @@ class BookAudioOverrideStore(
         get() = jsonProvider()
 
     private val lock = Any()
+    private var cachedKey: String? = null
     private var cachedRaw: String? = null
     private var cachedMap: MutableMap<String, BookAudioOverride>? = null
 
-    private fun readAll(): MutableMap<String, BookAudioOverride> {
-        val raw = prefs.getString(KEY_BOOK_AUDIO_OVERRIDES, null)
-        if (raw == cachedRaw && cachedMap != null) {
+    private fun keyForServer(serverId: String): String {
+        val safeId = ServerRegistryHelper.sanitizeServerId(serverId)
+        return "srv_${safeId}_$KEY_BOOK_AUDIO_OVERRIDES"
+    }
+
+    private fun currentServerId(): String =
+        ServerRegistryHelper.sanitizeServerId(activeServerIdProvider())
+
+    private fun readAllForServer(serverId: String): MutableMap<String, BookAudioOverride> {
+        val scopedKey = keyForServer(serverId)
+        val raw = prefs.getString(scopedKey, null)
+            ?: if (serverId == ServerConfigStore.DEFAULT_SERVER_ID) {
+                prefs.getString(KEY_BOOK_AUDIO_OVERRIDES, null)
+            } else {
+                null
+            }
+        if (scopedKey == cachedKey && raw == cachedRaw && cachedMap != null) {
             return cachedMap!!
         }
         val decoded = if (raw == null) {
@@ -58,25 +74,28 @@ class BookAudioOverrideStore(
                 json.decodeFromString<Map<String, BookAudioOverride>>(raw).toMutableMap()
             }.getOrElse { linkedMapOf() }
         }
+        cachedKey = scopedKey
         cachedRaw = raw
         cachedMap = decoded
         return decoded
     }
 
-    private fun writeAll(map: MutableMap<String, BookAudioOverride>) {
+    private fun writeAllForServer(serverId: String, map: MutableMap<String, BookAudioOverride>) {
         while (map.size > MAX_STORED_BOOK_AUDIO_OVERRIDES) {
             val firstKey = map.keys.firstOrNull() ?: break
             map.remove(firstKey)
         }
+        val scopedKey = keyForServer(serverId)
         val encoded = json.encodeToString(map)
+        cachedKey = scopedKey
         cachedRaw = encoded
         cachedMap = map
-        prefs.edit().putString(KEY_BOOK_AUDIO_OVERRIDES, encoded).apply()
+        prefs.edit().putString(scopedKey, encoded).apply()
     }
 
     fun get(bookId: String): BookAudioOverride = synchronized(lock) {
         if (bookId.isBlank()) return BookAudioOverride()
-        return readAll()[bookId] ?: BookAudioOverride()
+        return readAllForServer(currentServerId())[bookId] ?: BookAudioOverride()
     }
 
     fun update(
@@ -84,16 +103,36 @@ class BookAudioOverrideStore(
         transform: (BookAudioOverride) -> BookAudioOverride,
     ): BookAudioOverride = synchronized(lock) {
         if (bookId.isBlank()) return BookAudioOverride()
-        val map = readAll()
+        val serverId = currentServerId()
+        val map = readAllForServer(serverId)
         val current = map[bookId] ?: BookAudioOverride()
-        val next = transform(current)
+        val rawNext = transform(current)
+        val next = rawNext.copy(
+            playbackRate = rawNext.playbackRate?.takeIf { it.isFinite() },
+        )
         if (next.isEmpty()) {
             map.remove(bookId)
         } else {
             map[bookId] = next
         }
-        writeAll(map)
+        writeAllForServer(serverId, map)
         return next
+    }
+
+    fun clearForServer(serverId: String) = synchronized(lock) {
+        val safeId = ServerRegistryHelper.sanitizeServerId(serverId)
+        val scopedKey = keyForServer(safeId)
+        if (cachedKey == scopedKey) {
+            cachedKey = null
+            cachedRaw = null
+            cachedMap = null
+        }
+        prefs.edit().apply {
+            remove(scopedKey)
+            if (safeId == ServerConfigStore.DEFAULT_SERVER_ID) {
+                remove(KEY_BOOK_AUDIO_OVERRIDES)
+            }
+        }.apply()
     }
 
     fun resolve(
@@ -101,8 +140,10 @@ class BookAudioOverrideStore(
         defaults: PlayerPreferencesStore,
     ): ResolvedBookAudioSettings {
         val override = get(bookId)
+        val rawRate = override.playbackRate ?: defaults.defaultPlaybackRate
+        val safeRate = if (rawRate.isFinite()) rawRate.coerceIn(0.5f, 3.0f) else 1.0f
         return ResolvedBookAudioSettings(
-            playbackRate = (override.playbackRate ?: defaults.defaultPlaybackRate).coerceIn(0.5f, 3.0f),
+            playbackRate = safeRate,
             volumeBoostDb = (override.volumeBoostDb ?: defaults.defaultVolumeBoostDb).coerceIn(0, 12),
             autoNormalizeEnabled = override.autoNormalizeEnabled ?: defaults.defaultAutoNormalizeEnabled,
             drcEnabled = override.drcEnabled ?: defaults.defaultDrcEnabled,

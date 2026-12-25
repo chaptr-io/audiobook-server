@@ -22,10 +22,10 @@ internal fun formatSkipDurationShort(seconds: Int): String {
 
 internal val SHAKE_WINDOWS: List<Pair<Int, String>> = listOf(
     0 to "Anytime",
-    15 to "15s",
     30 to "30s",
     60 to "1m",
     120 to "2m",
+    300 to "5m",
 )
 
 internal val TONE_PRESET_OPTIONS: List<Pair<String, String>> = listOf(

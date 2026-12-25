@@ -24,6 +24,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,6 +99,13 @@ internal fun PlayerControlsLockOverlay(
                         color = theme.accent.copy(alpha = 0.6f),
                         shape = RoundedCornerShape(999.dp),
                     )
+                    .semantics {
+                        contentDescription = "Hold to unlock player controls"
+                        onLongClick(label = "Unlock player controls") {
+                            onUnlock()
+                            true
+                        }
+                    }
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
@@ -106,7 +116,12 @@ internal fun PlayerControlsLockOverlay(
                                     while (true) {
                                         val ev = awaitPointerEvent()
                                         ev.changes.forEach { it.consume() }
-                                        if (ev.changes.none { it.pressed }) {
+                                        val stillInside = ev.changes.any { change ->
+                                            change.pressed &&
+                                                change.position.x in 0f..size.width.toFloat() &&
+                                                change.position.y in 0f..size.height.toFloat()
+                                        }
+                                        if (!stillInside) {
                                             unlockHolding = false
                                             break
                                         }

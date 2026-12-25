@@ -120,13 +120,14 @@ data class ChapterDto(
 @Serializable
 data class BookSummaryDto(
     val id: String,
-    val libraryId: String,
+    val libraryId: String? = null,
     val title: String,
     val subtitle: String? = null,
     val author: String? = null,
     val authors: List<AuthorRefDto> = emptyList(),
     val series: String? = null,
     val seriesIndex: String? = null,
+    @kotlinx.serialization.SerialName("seriesList")
     val seriesItems: List<BookSeriesRefDto> = emptyList(),
     val durationSec: Double = 0.0,
     val coverUrl: String? = null,
@@ -243,7 +244,7 @@ data class BookVersionDto(
 @Serializable
 data class BookDetailDto(
     val id: String,
-    val libraryId: String,
+    val libraryId: String? = null,
     val title: String,
     val subtitle: String? = null,
     val author: String? = null,

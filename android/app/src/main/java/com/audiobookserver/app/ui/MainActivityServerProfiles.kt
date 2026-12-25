@@ -2,6 +2,7 @@ package com.audiobookserver.app.ui
 
 
 import android.os.Bundle
+import android.webkit.WebStorage
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,11 @@ internal fun MainActivity.activateServerAndReload(
     if (profileChanged) {
         forceRecreateWebView = true
         webViewLoadTracker = WebViewLoadTracker()
+        val prevUrl = savedServerUrl
+        if (!prevUrl.isNullOrBlank() && isTrustedServerOrigin(targetUrl, prevUrl)) {
+            runCatching { WebStorage.getInstance().deleteOrigin(prevUrl) }
+            runCatching { WebStorage.getInstance().deleteOrigin(targetUrl) }
+        }
     }
     savedServerUrl = targetUrl
     webErrorMessage = null

@@ -126,8 +126,10 @@ class SleepTimerTonePlayer {
 
             var didInvokeBefore = false
             try {
-                onBeforePlay?.invoke()
-                didInvokeBefore = true
+                if (onBeforePlay != null) {
+                    didInvokeBefore = true
+                    onBeforePlay.invoke()
+                }
 
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(

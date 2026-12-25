@@ -1,22 +1,18 @@
 package com.audiobookserver.app.media
 
-import androidx.media3.common.C
-import io.mockk.every
-import io.mockk.just
+import androidx.media3.common.util.UnstableApi
 import io.mockk.mockk
-import io.mockk.runs
 import io.mockk.verify
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
+@UnstableApi
 class AudioEffectsCoordinatorTest {
 
     @Test
     fun `clampVolumeBoostDb bounds values to 0 to 12`() {
         val coordinator = AudioEffectsCoordinator(
             speechAudioProcessor = mockk(relaxed = true),
-            audioEqualizerController = mockk(relaxed = true),
         )
         assertEquals(0, coordinator.clampVolumeBoostDb(-5))
         assertEquals(6, coordinator.clampVolumeBoostDb(6))
@@ -28,7 +24,6 @@ class AudioEffectsCoordinatorTest {
         val processor = mockk<SpeechAudioProcessor>(relaxed = true)
         val coordinator = AudioEffectsCoordinator(
             speechAudioProcessor = processor,
-            audioEqualizerController = mockk(relaxed = true),
         )
         coordinator.activeBookLoudnessLufs = Double.NaN
 
@@ -50,19 +45,17 @@ class AudioEffectsCoordinatorTest {
     }
 
     @Test
-    fun `releaseAll releases equalizer and resets loudness enhancer state`() {
-        val eq = mockk<AudioEqualizerController>(relaxed = true)
-        every { eq.release() } just runs
+    fun `applyEq forwards preset and bands to SpeechAudioProcessor`() {
+        val processor = mockk<SpeechAudioProcessor>(relaxed = true)
         val coordinator = AudioEffectsCoordinator(
-            speechAudioProcessor = mockk(relaxed = true),
-            audioEqualizerController = eq,
+            speechAudioProcessor = processor,
         )
-        coordinator.loudnessEnhancerSessionId = 42
+        val bands = listOf(-2f, 0f, 2f, 1f, -1f)
 
-        coordinator.releaseAll()
+        coordinator.applyEq("vocal_clarity", bands)
 
-        assertNull(coordinator.loudnessEnhancer)
-        assertEquals(C.AUDIO_SESSION_ID_UNSET, coordinator.loudnessEnhancerSessionId)
-        verify { eq.release() }
+        verify {
+            processor.configureEq("vocal_clarity", bands)
+        }
     }
 }

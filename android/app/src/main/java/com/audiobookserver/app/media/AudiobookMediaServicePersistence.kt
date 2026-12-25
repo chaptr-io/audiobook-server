@@ -24,6 +24,7 @@ internal fun AudiobookMediaService.flushProgressAndSession(
     forceSession: Boolean,
     clearSession: Boolean,
     isFinished: Boolean = false,
+    creditDuration: Boolean? = null,
     overrideTrackIndex: Int? = null,
     overridePositionSec: Double? = null,
     requireActiveOrDirty: Boolean = false,
@@ -78,6 +79,7 @@ internal fun AudiobookMediaService.flushProgressAndSession(
             positionSec = posSec,
             overallPositionSec = overallPos,
             isFinished = isFinished,
+            creditDuration = creditDuration,
             updatedAt = nowIso,
         )
         localProgressDto = ProgressDto(

@@ -49,17 +49,11 @@ class PlaybackRecoveryManager(
             positionMs = safePositionMs,
             shouldPlay = preservedShouldPlay,
         )
+        waitingForNetwork = true
+
         if (!hasNetwork) {
-            waitingForNetwork = true
             return null
         }
-
-        savedTarget = RecoveryTarget(
-            trackIndex = safeTrackIndex,
-            positionMs = safePositionMs,
-            shouldPlay = preservedShouldPlay,
-        )
-        waitingForNetwork = true
 
         if (attemptCount < backoffMs.size) {
             val delay = backoffMs[attemptCount]
@@ -73,6 +67,7 @@ class PlaybackRecoveryManager(
     fun consumeNetworkRecovery(): RecoveryTarget? {
         if (!waitingForNetwork) return null
         val target = savedTarget ?: return null
+        waitingForNetwork = false
         attemptCount = 0
         return target
     }
@@ -88,6 +83,9 @@ class PlaybackRecoveryManager(
     }
 }
 
-fun isRecoverableErrorCode(errorCode: Int): Boolean {
+fun isRecoverableErrorCode(errorCode: Int, httpStatusCode: Int? = null): Boolean {
+    if (httpStatusCode != null) {
+        return httpStatusCode == 408 || httpStatusCode == 429 || httpStatusCode >= 500
+    }
     return errorCode in 2000..2999 || errorCode == 1002
 }

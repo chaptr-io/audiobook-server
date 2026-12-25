@@ -278,6 +278,7 @@ class PlaybackHistoryStore internal constructor(
             "sleep_timer_shake_reset" -> "Sleep timer (Shake)"
             "sleep_timer_warning" -> "Sleep timer (Warning)"
             "history_jump" -> "Undo"
+            "remote_sync" -> "Remote sync"
             else -> "Seek"
         }
 

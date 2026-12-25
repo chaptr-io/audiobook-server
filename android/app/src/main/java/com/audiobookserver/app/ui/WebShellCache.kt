@@ -84,15 +84,8 @@ class WebShellCache(
 
         fun isSpaNavigationUrl(requestUrl: String?, serverUrl: String?): Boolean {
             if (requestUrl.isNullOrBlank() || serverUrl.isNullOrBlank()) return false
+            if (!isTrustedServerOrigin(requestUrl, serverUrl)) return false
             val req = runCatching { URI(requestUrl) }.getOrNull() ?: return false
-            val base = runCatching { URI(serverUrl) }.getOrNull() ?: return false
-            val reqScheme = req.scheme?.lowercase() ?: return false
-            val baseScheme = base.scheme?.lowercase() ?: return false
-            if (reqScheme != baseScheme) return false
-            val reqHost = req.host?.lowercase() ?: return false
-            val baseHost = base.host?.lowercase() ?: return false
-            if (reqHost != baseHost) return false
-            if (effectivePort(req) != effectivePort(base)) return false
 
             val path = req.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
             if (

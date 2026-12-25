@@ -148,6 +148,11 @@ internal class ApkDownloadTracker {
     }
 
     @Synchronized
+    fun peek(downloadId: Long): TrackedApkDownload? {
+        return tracked[downloadId]
+    }
+
+    @Synchronized
     fun consume(downloadId: Long): TrackedApkDownload? {
         return tracked.remove(downloadId)
     }

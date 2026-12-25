@@ -1,10 +1,10 @@
 package com.audiobookserver.app.ui
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -67,8 +66,6 @@ import com.audiobookserver.app.data.DownloadsSnapshotDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
 import com.audiobookserver.app.data.PlayerPreferencesDto
-import com.audiobookserver.app.ui.player.BindPlayerSheetMotion
-import com.audiobookserver.app.ui.player.PlayerSheetMotionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -371,7 +368,7 @@ fun OfflineLibraryScreen(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = theme.danger,
-                        contentColor = if (theme.isLight) Color.White else theme.bg,
+                        contentColor = theme.onDanger,
                     ),
                 ) {
                     Text("Delete")
@@ -513,7 +510,11 @@ private fun OfflineBookRow(
     Surface(
         color = theme.surface,
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                if (isCurrent) onTogglePlay() else onPlayBook(item.bookId)
+            },
     ) {
         Row(
             modifier = Modifier
@@ -662,25 +663,8 @@ internal object OfflineCoverCache {
         return decoded
     }
 
-    private fun decodeSampledBitmap(path: String, maxSizePx: Int): Bitmap? {
-        val targetPx = maxSizePx.coerceAtLeast(1)
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching { BitmapFactory.decodeFile(path, bounds) }.getOrNull()
-        val srcWidth = bounds.outWidth
-        val srcHeight = bounds.outHeight
-        if (srcWidth <= 0 || srcHeight <= 0) {
-            return runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
-        }
-        var sampleSize = 1
-        while (srcWidth / (sampleSize * 2) >= targetPx && srcHeight / (sampleSize * 2) >= targetPx) {
-            sampleSize *= 2
-        }
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }
-        return runCatching { BitmapFactory.decodeFile(path, decodeOpts) }.getOrNull()
-    }
+    private fun decodeSampledBitmap(path: String, maxSizePx: Int): Bitmap? =
+        CoverBitmapDecoder.decodeDownsampledFile(path, maxSizePx)
 }
 
 @Composable
@@ -749,9 +733,9 @@ internal fun computeOfflineBookProgress(item: BookDownloadStateDto): Float {
 private fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 MB"
     val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1024.0) {
-        String.format("%.1f GB", mb / 1024.0)
-    } else {
-        "${mb.roundToInt()} MB"
+    return when {
+        mb >= 1024.0 -> String.format(java.util.Locale.US, "%.1f GB", mb / 1024.0)
+        mb < 1.0 -> "< 1 MB"
+        else -> "${mb.roundToInt()} MB"
     }
 }

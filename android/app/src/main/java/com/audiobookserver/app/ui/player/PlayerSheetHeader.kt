@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.res.painterResource
@@ -64,26 +63,29 @@ internal fun PlayerSheetHeader(
     onDownloadChipClick: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
+    val currentOnDragStart by androidx.compose.runtime.rememberUpdatedState(onDragStart)
+    val currentOnDragDelta by androidx.compose.runtime.rememberUpdatedState(onDragDelta)
+    val currentOnDragEnd by androidx.compose.runtime.rememberUpdatedState(onDragEnd)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(onDragStart, onDragDelta, onDragEnd) {
+            .pointerInput(Unit) {
                 val velocityTracker = VelocityTracker()
                 detectVerticalDragGestures(
                     onDragStart = {
                         velocityTracker.resetTracking()
-                        onDragStart()
+                        currentOnDragStart()
                     },
                     onDragEnd = {
                         val velocityY = velocityTracker.calculateVelocity().y
-                        onDragEnd(velocityY)
+                        currentOnDragEnd(velocityY)
                     },
                     onDragCancel = {
-                        onDragEnd(0f)
+                        currentOnDragEnd(0f)
                     },
                     onVerticalDrag = { change, dragAmount ->
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        onDragDelta(dragAmount)
+                        currentOnDragDelta(dragAmount)
                     },
                 )
             },
@@ -360,7 +362,7 @@ internal fun PlayerDownloadCancelDialog(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = theme.danger,
-                    contentColor = if (theme.isLight) Color.White else theme.bg,
+                    contentColor = theme.onDanger,
                 ),
             ) {
                 Text("Cancel Download")
@@ -392,7 +394,7 @@ internal fun PlayerDownloadRemoveDialog(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = theme.danger,
-                    contentColor = if (theme.isLight) Color.White else theme.bg,
+                    contentColor = theme.onDanger,
                 ),
             ) {
                 Text("Remove")

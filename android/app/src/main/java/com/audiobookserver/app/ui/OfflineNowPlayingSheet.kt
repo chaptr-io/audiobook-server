@@ -79,9 +79,6 @@ import com.audiobookserver.app.data.BookmarkDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
 import com.audiobookserver.app.data.PlayerPreferencesDto
-import com.audiobookserver.app.ui.player.PlayerSheetMotionState
-import com.audiobookserver.app.ui.player.PlayerSheetVisuals
-import com.audiobookserver.app.ui.player.unclippedBoundsInWindow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -178,7 +175,11 @@ fun OfflineNowPlayingSheet(
     }
     val glowScale = (theme.style.ambientGlow / 100f).coerceIn(0f, 1.5f)
 
-    BackHandler(enabled = activePanel != null) {
+    BackHandler(enabled = controlsLocked) {
+        // Block back navigation while player controls are locked (parity with Web).
+    }
+
+    BackHandler(enabled = activePanel != null && !controlsLocked) {
         activePanel = null
     }
 

@@ -310,10 +310,11 @@ object ChapterTimelineHelper {
         for (i in tracks.indices) {
             val dur = max(0.0, tracks[i].durationSec)
             if (target < acc + dur || i == tracks.lastIndex) {
+                val localPos = if (dur > 0.0) (target - acc).coerceIn(0.0, dur) else max(0.0, target - acc)
                 return ResolvedBookPosition(
                     trackIndex = i,
                     trackId = tracks[i].id,
-                    trackPositionSec = (target - acc).coerceIn(0.0, dur),
+                    trackPositionSec = localPos,
                     overallSec = target,
                 )
             }

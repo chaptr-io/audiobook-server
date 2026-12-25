@@ -1,4 +1,4 @@
-package com.audiobookserver.app.ui.player
+package com.audiobookserver.app.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring

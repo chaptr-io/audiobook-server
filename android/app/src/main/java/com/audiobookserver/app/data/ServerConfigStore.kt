@@ -17,7 +17,11 @@ class ServerConfigStore(context: Context) {
     }
     private val json by lazy { Json { ignoreUnknownKeys = true; encodeDefaults = true } }
     private val playerPrefs = PlayerPreferencesStore { prefs }
-    private val bookAudioOverrides = BookAudioOverrideStore({ prefs }, { json })
+    private val bookAudioOverrides = BookAudioOverrideStore(
+        prefsProvider = { prefs },
+        jsonProvider = { json },
+        activeServerIdProvider = { activeServerId ?: DEFAULT_SERVER_ID },
+    )
 
     private val registryLock = Any()
     @Volatile
@@ -219,6 +223,7 @@ class ServerConfigStore(context: Context) {
                     remove(KEY_ACTIVE_SERVER_ID)
                 }
             }.apply()
+            bookAudioOverrides.clearForServer(serverId)
             publishRegistryFlows(nextServers, nextActive?.id)
             return nextActive
         }

@@ -18,7 +18,11 @@ import {
   getBookPlaybackOverride,
   setBookPlaybackOverride,
 } from '../../lib/book-playback-overrides';
-import { getNativeBridge } from '../../lib/native-bridge';
+import {
+  getNativeBridge,
+  nativeResetBookAudioOverride,
+  syncNativeAudioLeveling,
+} from '../../lib/native-bridge';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import { clampVolumeBoostDb } from '../../lib/volume-boost';
 import type { BookDetail } from '../../types/api';
@@ -169,9 +173,7 @@ export function useAudioSettings({
       if (!hasBookRateOverride) {
         setPlaybackRateState(snapped);
         const nativeBridge = getNativeBridge();
-        if (nativeBridge) {
-          nativeBridge.setPlaybackRate(snapped);
-        } else if (audioRef.current) {
+        if (!nativeBridge && audioRef.current) {
           audioRef.current.playbackRate = snapped;
         }
       }
@@ -184,7 +186,10 @@ export function useAudioSettings({
     setPlaybackRateState(rate);
     const nativeBridge = getNativeBridge();
     if (nativeBridge) {
-      nativeBridge.setPlaybackRate(rate);
+      if (!nativeResetBookAudioOverride('rate')) {
+        // COMPAT(android < 1.16.11): fall back to setPlaybackRate when resetBookAudioOverride is absent.
+        nativeBridge.setPlaybackRate(rate);
+      }
     } else if (audioRef.current) {
       audioRef.current.playbackRate = rate;
     }
@@ -239,6 +244,11 @@ export function useAudioSettings({
     (enabled: boolean) => {
       const next = Boolean(enabled);
       setAutoNormalizeEnabledState(next);
+      syncNativeAudioLeveling(
+        next,
+        bookRef.current?.loudness?.integratedLufs,
+        bookRef.current?.loudness?.truePeakDb
+      );
       const activeBookId = bookRef.current?.id;
       if (activeBookId) {
         setBookPlaybackOverride(activeBookId, { autoNormalizeEnabled: next });
@@ -253,6 +263,7 @@ export function useAudioSettings({
   const setDefaultAutoNormalizeEnabled = useCallback(
     (enabled: boolean) => {
       const next = Boolean(enabled);
+      getNativeBridge()?.updatePreferences(JSON.stringify({ autoNormalizeEnabled: next }));
       updatePreferences({ autoNormalizeEnabled: next });
       if (!hasBookAutoNormalizeOverride) {
         setAutoNormalizeEnabledState(next);
@@ -264,6 +275,14 @@ export function useAudioSettings({
   const resetBookAutoNormalizeToDefault = useCallback(() => {
     const def = prefsRef.current.autoNormalizeEnabled;
     setAutoNormalizeEnabledState(def);
+    if (getNativeBridge() && !nativeResetBookAudioOverride('auto_normalize')) {
+      // COMPAT(android < 1.16.11): fall back to setAudioLeveling when resetBookAudioOverride is absent.
+      syncNativeAudioLeveling(
+        def,
+        bookRef.current?.loudness?.integratedLufs,
+        bookRef.current?.loudness?.truePeakDb
+      );
+    }
     const activeBookId = bookRef.current?.id;
     if (activeBookId) {
       setBookPlaybackOverride(activeBookId, { autoNormalizeEnabled: null });
@@ -275,6 +294,11 @@ export function useAudioSettings({
     (enabled: boolean) => {
       const next = Boolean(enabled);
       setDrcEnabledState(next);
+      try {
+        getNativeBridge()?.setDrcEnabled?.(next);
+      } catch {
+        // ignore native bridge errors
+      }
       const activeBookId = bookRef.current?.id;
       if (activeBookId) {
         setBookPlaybackOverride(activeBookId, { drcEnabled: next });
@@ -289,6 +313,7 @@ export function useAudioSettings({
   const setDefaultDrcEnabled = useCallback(
     (enabled: boolean) => {
       const next = Boolean(enabled);
+      getNativeBridge()?.updatePreferences(JSON.stringify({ drcEnabled: next }));
       updatePreferences({ drcEnabled: next });
       if (!hasBookDrcOverride) {
         setDrcEnabledState(next);
@@ -300,6 +325,15 @@ export function useAudioSettings({
   const resetBookDrcToDefault = useCallback(() => {
     const def = prefsRef.current.drcEnabled;
     setDrcEnabledState(def);
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && !nativeResetBookAudioOverride('drc')) {
+      // COMPAT(android < 1.16.11): fall back to setDrcEnabled when resetBookAudioOverride is absent.
+      try {
+        nativeBridge.setDrcEnabled?.(def);
+      } catch {
+        // ignore native bridge errors
+      }
+    }
     const activeBookId = bookRef.current?.id;
     if (activeBookId) {
       setBookPlaybackOverride(activeBookId, { drcEnabled: null });
@@ -338,7 +372,10 @@ export function useAudioSettings({
     setVolumeBoostDbState(db);
     const nativeBridge = getNativeBridge();
     if (nativeBridge) {
-      nativeBridge.setVolumeBoost?.(db);
+      if (!nativeResetBookAudioOverride('boost')) {
+        // COMPAT(android < 1.16.11): fall back to setVolumeBoost when resetBookAudioOverride is absent.
+        nativeBridge.setVolumeBoost?.(db);
+      }
     } else {
       applyWebAudioEffects(db, eqPreset, eqBands);
     }
@@ -362,10 +399,7 @@ export function useAudioSettings({
       updatePreferences({ defaultVolumeBoostDb: clamped });
       if (!hasBookBoostOverride) {
         setVolumeBoostDbState(clamped);
-        const nativeBridge = getNativeBridge();
-        if (nativeBridge) {
-          nativeBridge.setVolumeBoost?.(clamped);
-        } else {
+        if (!getNativeBridge()) {
           applyWebAudioEffects(clamped, eqPreset, eqBands);
         }
       }
@@ -454,10 +488,12 @@ export function useAudioSettings({
       if (!hasBookEqOverride) {
         setEqPresetState(normalized);
         setEqBandsState(nextBands);
-        applyActiveEq(normalized, nextBands);
+        if (!getNativeBridge()) {
+          applyWebAudioEffects(volumeBoostDb, normalized, nextBands);
+        }
       }
     },
-    [applyActiveEq, defaultEqBands, hasBookEqOverride, syncDefaultEqToServer]
+    [applyWebAudioEffects, defaultEqBands, hasBookEqOverride, syncDefaultEqToServer, volumeBoostDb]
   );
 
   const setDefaultEqBand = useCallback(
@@ -471,10 +507,12 @@ export function useAudioSettings({
       if (!hasBookEqOverride) {
         setEqPresetState('custom');
         setEqBandsState(nextBands);
-        applyActiveEq('custom', nextBands);
+        if (!getNativeBridge()) {
+          applyWebAudioEffects(volumeBoostDb, 'custom', nextBands);
+        }
       }
     },
-    [applyActiveEq, defaultEqBands, hasBookEqOverride, syncDefaultEqToServer]
+    [applyWebAudioEffects, defaultEqBands, hasBookEqOverride, syncDefaultEqToServer, volumeBoostDb]
   );
 
   const eqDiffersFromDefault = useCallback(
@@ -536,13 +574,20 @@ export function useAudioSettings({
     const nextBands = getPresetBands(defaultEqPreset, defaultEqBands);
     setEqPresetState(nextPreset);
     setEqBandsState(nextBands);
-    applyActiveEq(nextPreset, nextBands);
+    if (getNativeBridge()) {
+      if (!nativeResetBookAudioOverride('eq')) {
+        // COMPAT(android < 1.16.11): fall back to setAudioEq when resetBookAudioOverride is absent.
+        applyActiveEq(nextPreset, nextBands);
+      }
+    } else {
+      applyWebAudioEffects(volumeBoostDb, nextPreset, nextBands);
+    }
     const activeBookId = bookRef.current?.id;
     if (activeBookId) {
       setBookPlaybackOverride(activeBookId, { eqPreset: null, eqBands: null });
       setHasBookEqOverride(false);
     }
-  }, [applyActiveEq, defaultEqBands, defaultEqPreset]);
+  }, [applyActiveEq, applyWebAudioEffects, defaultEqBands, defaultEqPreset, volumeBoostDb]);
 
   // Load per-book, per-client overrides whenever the active book changes;
   // books without saved local audio settings fall back to /settings defaults.

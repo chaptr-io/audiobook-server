@@ -62,6 +62,7 @@ internal fun PlayerSheetPanelHost(
                     currentRate = playerState.playbackRate,
                     defaultRate = playerState.defaultPlaybackRate,
                     onSetRate = controls.onSetPlaybackRate,
+                    onResetToDefault = { controls.onResetBookAudioOverride("rate") },
                     onDismiss = { onPanelChange(null) },
                 )
             }
@@ -190,6 +191,7 @@ internal fun PlayerSheetPanelHost(
                 onSetDrcEnabled = controls.onSetDrcEnabled,
                 onSetBoostDb = controls.onSetVolumeBoostDb,
                 onSetAudioEq = controls.onSetAudioEq,
+                onResetOverride = controls.onResetBookAudioOverride,
                 onDismiss = { onPanelChange(null) },
             )
         }

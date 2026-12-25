@@ -128,7 +128,7 @@ class AudiobookJsBridgeTest {
             expectedServerUrlProvider = null,
         )
         assertTrue(!bridge.isCurrentOriginTrusted())
-        assertEquals("{}", bridge.getDownloadsJson())
+        assertEquals("", bridge.getDownloadsJson())
         assertEquals("", bridge.getDownloadedBookJson("book-1"))
     }
 

@@ -202,7 +202,8 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
           if (tl.chapters.length > 0) {
             const { chapter } = findActiveTimelineChapter(tl, track.id, t);
             if (chapter) {
-              remAudioSec = Math.max(0, chapter.trackEndSec - t);
+              const overallSec = (tl.trackOffsets[trackIndexRef.current] ?? 0) + t;
+              remAudioSec = Math.max(0, chapter.bookEndSec - overallSec);
               chapterKey = `eoc:${activeBook.id}:${chapter.id}`;
             }
           } else {

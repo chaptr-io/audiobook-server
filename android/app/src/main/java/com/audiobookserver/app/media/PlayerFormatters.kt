@@ -19,17 +19,21 @@ internal fun isSoundEffectActive(
     eqPreset: String,
     eqBands: List<Float>,
 ): Boolean {
+    val safeLufs = SpeechAudioProcessor.sanitizeNullableBookLoudnessLufs(bookLoudnessLufs)
     val hasNormalizeGain = autoNormalizeEnabled &&
-        bookLoudnessLufs != null &&
-        bookLoudnessLufs.isFinite() &&
-        abs(-16.0 - bookLoudnessLufs) >= 0.25
+        safeLufs != null &&
+        abs(-16.0 - safeLufs) >= 0.25
     return volumeBoostDb > 0 || hasNormalizeGain || drcEnabled || isEqEffectActive(eqPreset, eqBands)
 }
 
 internal fun parseEqBands(bandsJson: String): List<Float> = runCatching {
     val trimmed = bandsJson.trim().removePrefix("[").removeSuffix("]")
     val parts = trimmed.split(",").mapNotNull { it.trim().toFloatOrNull() }
-    if (parts.size == 5) parts.map { it.coerceIn(-12f, 12f) } else listOf(0f, 0f, 0f, 0f, 0f)
+    if (parts.size == 5) {
+        parts.map { if (it.isFinite()) it.coerceIn(-12f, 12f) else 0f }
+    } else {
+        listOf(0f, 0f, 0f, 0f, 0f)
+    }
 }.getOrDefault(listOf(0f, 0f, 0f, 0f, 0f))
 
 internal fun formatOfflineClock(seconds: Double): String {

@@ -551,7 +551,7 @@ class BookDownloadManager(
                 downloadedAt = rec.downloadedAt,
                 progress = rec.book.progress,
                 tracks = rec.book.tracks.map { it.toDownloadDigest() },
-                libraryId = rec.book.libraryId.takeIf { it.isNotBlank() },
+                libraryId = rec.book.libraryId?.takeIf { it.isNotBlank() },
                 series = resolvedSeries,
                 seriesId = resolvedSeriesId,
                 seriesIndex = resolvedSeriesIndex,

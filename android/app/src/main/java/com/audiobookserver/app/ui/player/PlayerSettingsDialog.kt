@@ -92,7 +92,7 @@ internal fun OfflinePlayerSettingsDialog(
 
             HorizontalDivider(color = theme.border)
 
-            // Tab selector: Playback | Sleep Timer
+            // Tab selector: Playback | Audio | Sleep Timer
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -100,7 +100,7 @@ internal fun OfflinePlayerSettingsDialog(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                listOf("playback" to "Playback", "sleep_timer" to "Sleep Timer").forEach { (tabId, label) ->
+                listOf("playback" to "Playback", "audio" to "Audio", "sleep_timer" to "Sleep Timer").forEach { (tabId, label) ->
                     val selected = activeTab == tabId
                     FilterChip(
                         selected = selected,
@@ -134,15 +134,19 @@ internal fun OfflinePlayerSettingsDialog(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (activeTab == "playback") {
-                    PlaybackSettingsTab(
+                when (activeTab) {
+                    "playback" -> PlaybackSettingsTab(
                         prefs = prefs,
                         onUpdate = ::update,
                         onPlayTonePreview = onPlayTonePreview,
                         modifier = Modifier.weight(1f),
                     )
-                } else {
-                    SleepTimerSettingsTab(
+                    "audio" -> AudioDefaultsSettingsTab(
+                        prefs = prefs,
+                        onUpdate = ::update,
+                        modifier = Modifier.weight(1f),
+                    )
+                    else -> SleepTimerSettingsTab(
                         prefs = prefs,
                         onUpdate = ::update,
                         onPlayTonePreview = onPlayTonePreview,

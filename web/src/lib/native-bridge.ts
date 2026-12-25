@@ -94,6 +94,13 @@ export interface AudiobookNativeBridge {
   refreshAuth(requestId: string): void;
   openServerSettings(): void;
   playBook(bookId: string, trackId: string, positionSec: number, autoplay: boolean): void;
+  playBookWithVersion?: (
+    bookId: string,
+    trackId: string,
+    positionSec: number,
+    autoplay: boolean,
+    versionId: string
+  ) => void;
   togglePlay(): void;
   seek(trackPositionSec: number): void;
   seekOverall(overallSec: number): void;
@@ -121,6 +128,7 @@ export interface AudiobookNativeBridge {
     bookTruePeakDb: number
   ) => void;
   setDrcEnabled?: (enabled: boolean) => void;
+  resetBookAudioOverride?: (field: string) => void;
   setSleepMinutes(minutes: number): void;
   setSleepSeconds?: (seconds: number) => void;
   setSleepEndOfChapter(): void;
@@ -606,7 +614,9 @@ export function getNativeDownloadsSnapshot(): NativeDownloadsSnapshot | null {
   try {
     const raw = bridge.getDownloadsJson();
     if (!raw) return null;
-    return JSON.parse(raw) as NativeDownloadsSnapshot;
+    const parsed = JSON.parse(raw) as Partial<NativeDownloadsSnapshot> | null;
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+    return parsed as NativeDownloadsSnapshot;
   } catch {
     return null;
   }
@@ -888,6 +898,39 @@ export function nativeRefreshAuthDetailed(timeoutMs = 15_000): Promise<NativeAut
       resolve('transient_error');
     }
   });
+}
+
+export function nativePlayBook(
+  bookId: string,
+  trackId: string,
+  positionSec: number,
+  autoplay: boolean,
+  versionId?: string | null
+): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge) return false;
+  try {
+    if (versionId && typeof bridge.playBookWithVersion === 'function') {
+      bridge.playBookWithVersion(bookId, trackId, positionSec, autoplay, versionId);
+    } else {
+      // COMPAT(android < 1.16.11): fall back to 4-arg playBook when playBookWithVersion is absent.
+      bridge.playBook(bookId, trackId, positionSec, autoplay);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function nativeResetBookAudioOverride(field: string): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.resetBookAudioOverride !== 'function') return false;
+  try {
+    bridge.resetBookAudioOverride(field);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function syncNativeAudioLeveling(

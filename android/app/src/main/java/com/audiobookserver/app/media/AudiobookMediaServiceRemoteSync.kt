@@ -114,7 +114,13 @@ internal fun AudiobookMediaService.applyRemoteSeek(
         }
     }
     val track = book.tracks[targetIdx]
-    val clampedSec = resolvedPositionSec.coerceIn(0.0, max(0.0, track.durationSec))
+    val effectiveDur = when {
+        track.durationSec > 0.0 -> track.durationSec
+        targetIdx == player.currentMediaItemIndex && player.duration > 0L -> player.duration / 1000.0
+        else -> 0.0
+    }
+    val safePos = if (resolvedPositionSec.isFinite()) max(0.0, resolvedPositionSec) else 0.0
+    val clampedSec = if (effectiveDur > 0.0) safePos.coerceIn(0.0, effectiveDur) else safePos
     val clampedPosMs = (clampedSec * 1000.0).toLong()
 
     val updatedBook = when {

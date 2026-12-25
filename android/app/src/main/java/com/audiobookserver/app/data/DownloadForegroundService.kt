@@ -39,12 +39,18 @@ class DownloadForegroundService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         }.isSuccess
-        startRequested = false
-        isForegroundActive = started
+        val shouldStopImmediately = synchronized(stateLock) {
+            isForegroundActive = started
+            startRequested = false
+            val stopNow = action == ACTION_STOP || pendingStopAfterStart
+            if (stopNow) {
+                pendingStopAfterStart = false
+                isForegroundActive = false
+            }
+            stopNow
+        }
 
-        if (action == ACTION_STOP || pendingStopAfterStart) {
-            pendingStopAfterStart = false
-            isForegroundActive = false
+        if (shouldStopImmediately) {
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf(startId)
         }
@@ -60,9 +66,11 @@ class DownloadForegroundService : Service() {
     }
 
     private fun handleForegroundTimeout(startId: Int) {
-        isForegroundActive = false
-        startRequested = false
-        pendingStopAfterStart = false
+        synchronized(stateLock) {
+            isForegroundActive = false
+            startRequested = false
+            pendingStopAfterStart = false
+        }
         runCatching {
             (applicationContext as? AudiobookApplication)?.downloadManager?.onForegroundServiceTimeout()
         }
@@ -71,9 +79,11 @@ class DownloadForegroundService : Service() {
     }
 
     override fun onDestroy() {
-        isForegroundActive = false
-        startRequested = false
-        pendingStopAfterStart = false
+        synchronized(stateLock) {
+            isForegroundActive = false
+            startRequested = false
+            pendingStopAfterStart = false
+        }
         super.onDestroy()
     }
 
@@ -86,6 +96,8 @@ class DownloadForegroundService : Service() {
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_DETAIL = "detail"
         private const val EXTRA_PROGRESS_PCT = "progressPct"
+
+        private val stateLock = Any()
 
         @Volatile
         private var isForegroundActive = false
@@ -146,8 +158,17 @@ class DownloadForegroundService : Service() {
         }
 
         fun showProgress(context: Context, title: String, detail: String, progressPct: Int) {
-            pendingStopAfterStart = false
-            if (isForegroundActive) {
+            val activeNow: Boolean
+            val alreadyStarting: Boolean
+            synchronized(stateLock) {
+                pendingStopAfterStart = false
+                activeNow = isForegroundActive
+                alreadyStarting = !activeNow && startRequested
+                if (!activeNow && !alreadyStarting) {
+                    startRequested = true
+                }
+            }
+            if (activeNow) {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 if (nm != null) {
                     ensureChannel(context)
@@ -155,7 +176,7 @@ class DownloadForegroundService : Service() {
                     return
                 }
             }
-            if (startRequested) return
+            if (alreadyStarting) return
 
             val intent = Intent(context, DownloadForegroundService::class.java).apply {
                 action = ACTION_UPDATE
@@ -163,7 +184,6 @@ class DownloadForegroundService : Service() {
                 putExtra(EXTRA_DETAIL, detail)
                 putExtra(EXTRA_PROGRESS_PCT, progressPct)
             }
-            startRequested = true
             val launched = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
@@ -172,22 +192,28 @@ class DownloadForegroundService : Service() {
                 }
             }.isSuccess
             if (!launched) {
-                startRequested = false
+                synchronized(stateLock) {
+                    startRequested = false
+                }
             }
         }
 
         fun stop(context: Context) {
-            val wasActive = isForegroundActive
-            val wasPendingStart = startRequested
-            isForegroundActive = false
-            if (wasPendingStart && !wasActive) {
-                // Let onStartCommand call startForeground() first to satisfy Android FGS contract, then stop immediately.
-                pendingStopAfterStart = true
-                return
+            val shouldStopService: Boolean
+            synchronized(stateLock) {
+                val wasActive = isForegroundActive
+                val wasPendingStart = startRequested
+                isForegroundActive = false
+                if (wasPendingStart && !wasActive) {
+                    // Let onStartCommand call startForeground() first to satisfy Android FGS contract, then stop immediately.
+                    pendingStopAfterStart = true
+                    return
+                }
+                pendingStopAfterStart = false
+                startRequested = false
+                shouldStopService = wasActive
             }
-            pendingStopAfterStart = false
-            startRequested = false
-            if (wasActive) {
+            if (shouldStopService) {
                 runCatching {
                     context.stopService(Intent(context, DownloadForegroundService::class.java))
                 }

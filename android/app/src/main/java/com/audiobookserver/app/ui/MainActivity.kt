@@ -86,8 +86,6 @@ import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.BookmarkDto
 import com.audiobookserver.app.data.DownloadsSnapshotDto
 import com.audiobookserver.app.data.NativeNavStateDto
-import com.audiobookserver.app.ui.player.BindPlayerSheetMotion
-import com.audiobookserver.app.ui.player.PlayerSheetMotionState
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
 import com.audiobookserver.app.data.PlayerPreferencesDto
@@ -117,6 +115,7 @@ class MainActivity : ComponentActivity() {
     internal lateinit var jsBridge: AudiobookJsBridge
     internal fun isJsBridgeInitialized(): Boolean = ::jsBridge.isInitialized
 
+    @Volatile
     internal var savedServerUrl: String? = null
     internal var showServerSetup = false
     internal var webErrorMessage: String? = null
@@ -163,6 +162,7 @@ class MainActivity : ComponentActivity() {
     internal var webLoadTimeoutRunnable: Runnable? = null
     internal var hasStartedSessionWork = false
     internal var hasStartedDownloadCollection = false
+    internal var pendingNativeExpandPlayer = false
     internal var forceRecreateWebView = false
     internal var returnToServerIdOnBack: String? = null
     internal var pendingSsoCodeVerifier: String? = null
@@ -184,6 +184,7 @@ class MainActivity : ComponentActivity() {
         var activeBook by mutableStateOf<BookDetailDto?>(null)
         var activeCoverBitmap by mutableStateOf<Bitmap?>(null)
         var bookmarks by mutableStateOf<List<BookmarkDto>>(emptyList())
+        var bookmarksBookId by mutableStateOf<String?>(null)
         var bookmarksError by mutableStateOf<String?>(null)
         var bookmarksBusy by mutableStateOf(false)
         var playbackHistory by mutableStateOf<List<PlaybackPositionHistoryEntryDto>>(emptyList())
@@ -264,8 +265,10 @@ class MainActivity : ComponentActivity() {
             if (intent?.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
             val downloadId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
             if (downloadId < 0L) return
-            val tracked = apkDownloadTracker.consume(downloadId) ?: return
-            handleApkDownloadComplete(downloadId, tracked)
+            val tracked = apkDownloadTracker.peek(downloadId) ?: return
+            if (handleApkDownloadComplete(downloadId, tracked)) {
+                apkDownloadTracker.consume(downloadId)
+            }
         }
     }
 
@@ -398,6 +401,9 @@ class MainActivity : ComponentActivity() {
             },
             onAuthTokensSaved = {
                 returnToServerIdOnBack = null
+            },
+            onAuthCleared = {
+                handleExplicitLogout()
             },
             onSyncNavState = { rawJson ->
                 val parsed = runCatching { navJson.decodeFromString<NativeNavStateDto>(rawJson) }.getOrNull()
@@ -903,8 +909,17 @@ class MainActivity : ComponentActivity() {
                         nativeChromeState.playerExpanded = false
                         nativeChromeState.playerSheetMotion.requestSnapTo(false)
                     }
-                    syncOnlineOverlayVisibility()
                     val effectiveSnapshot = if (preserveTransient) nativeChromeState.playerSnapshot else snapshot
+                    if (
+                        pendingNativeExpandPlayer &&
+                        effectiveSnapshot.bookId != null &&
+                        !showOfflineLibrary &&
+                        !showServerSetup
+                    ) {
+                        pendingNativeExpandPlayer = false
+                        expandOnlinePlayer()
+                    }
+                    syncOnlineOverlayVisibility()
                     if (isWebViewVisible()) {
                         pendingWebViewStatePush = null
                         val nowElapsedMs = SystemClock.elapsedRealtime()
@@ -938,6 +953,7 @@ class MainActivity : ComponentActivity() {
                     if (!preserveTransient) {
                         nativeChromeState.activeBook = book
                         nativeChromeState.bookmarks = book?.bookmarks.orEmpty()
+                        nativeChromeState.bookmarksBookId = book?.id
                         nativeChromeState.bookmarksError = null
                         nativeChromeState.playbackHistory = if (book != null) {
                             app.playbackHistoryStore.read(book.id)
@@ -963,6 +979,7 @@ class MainActivity : ComponentActivity() {
                         nativeChromeState.playerSnapshot = empty
                         nativeChromeState.activeBook = null
                         nativeChromeState.bookmarks = emptyList()
+                        nativeChromeState.bookmarksBookId = null
                         nativeChromeState.bookmarksError = null
                         nativeChromeState.playbackHistory = emptyList()
                         loadActiveCoverBitmap(null)
@@ -1033,7 +1050,8 @@ class MainActivity : ComponentActivity() {
             nativeChromeState.activeCoverBitmap = null
             return
         }
-        if (bookId == activeCoverLoadedBookId && nativeChromeState.activeCoverBitmap != null) return
+        val coverKey = "$bookId|${book.coverUrl.orEmpty()}"
+        if (coverKey == activeCoverLoadedBookId && nativeChromeState.activeCoverBitmap != null) return
         activeCoverLoadJob?.cancel()
         activeCoverLoadJob = lifecycleScope.launch(Dispatchers.IO) {
             val localFile = app.downloadStore.getLocalCoverFile(bookId)
@@ -1048,7 +1066,7 @@ class MainActivity : ComponentActivity() {
                 CoverPaletteExtractor.extractAndCache(bookId, bitmap)
             }
             withContext(Dispatchers.Main) {
-                activeCoverLoadedBookId = bookId
+                activeCoverLoadedBookId = coverKey
                 nativeChromeState.activeCoverBitmap = bitmap
             }
         }
@@ -1125,6 +1143,7 @@ class MainActivity : ComponentActivity() {
         },
         onSetDrcEnabled = { enabled -> jsBridge.setDrcEnabledNative(enabled) },
         onSetAudioEq = { preset, bandsJson -> jsBridge.setAudioEqNative(preset, bandsJson) },
+        onResetBookAudioOverride = { field -> jsBridge.resetBookAudioOverrideNative(field) },
         onSetSleepMinutes = { mins -> jsBridge.setSleepMinutesNative(mins) },
         onSetSleepSeconds = { secs -> jsBridge.setSleepSecondsNative(secs) },
         onSetSleepEndOfChapter = { jsBridge.setSleepEndOfChapterNative() },
@@ -1275,7 +1294,10 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             onJumpToBookmark = { detail, bm -> jumpToNativeBookmark(detail, bm) },
-                            bookmarks = nativeChromeState.bookmarks.takeIf { it.isNotEmpty() },
+                            bookmarks = nativeChromeState.bookmarks.takeIf {
+                                val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
+                                activeId != null && nativeChromeState.bookmarksBookId == activeId
+                            },
                             playbackHistory = nativeChromeState.playbackHistory,
                             onClosePlayer = {
                                 offlinePlayerExpanded = false
@@ -1518,14 +1540,34 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val readyToPush = synchronized(expandLock) {
-            pendingExpandPlayer = true
-            pendingExpandBookId = resolvedBookId
-            webPageLoaded && !showOfflineLibrary
+        if (playerSnapshot.bookId != null || nativeChromeState.playerSnapshot.bookId != null) {
+            pendingNativeExpandPlayer = false
+            expandOnlinePlayer()
+        } else {
+            pendingNativeExpandPlayer = true
         }
-        if (readyToPush) {
-            jsBridge.pushOpenExpandedPlayer(resolvedBookId)
-        }
+    }
+
+    internal fun handleExplicitLogout() {
+        pendingNativeExpandPlayer = false
+        offlinePlayerExpanded = false
+        app.serverConfigStore.lastPlayed = null
+        app.serverConfigStore.miniPlayerOpen = false
+        jsBridge.closePlayerNative()
+        val empty = NativePlayerStateSnapshot()
+        playerSnapshot = empty
+        overlayComposeState?.playerSnapshot = empty
+        nativeChromeState.playerSnapshot = empty
+        nativeChromeState.activeBook = null
+        nativeChromeState.bookmarks = emptyList()
+        nativeChromeState.bookmarksBookId = null
+        nativeChromeState.bookmarksError = null
+        nativeChromeState.playbackHistory = emptyList()
+        nativeChromeState.playerExpanded = false
+        nativeChromeState.playerSheetMotion.requestSnapTo(false)
+        loadActiveCoverBitmap(null)
+        syncOnlineOverlayVisibility()
+        WidgetUpdater.requestUpdate(this)
     }
 
     internal fun attemptReconnectToServer(userInitiated: Boolean) {
@@ -2101,9 +2143,8 @@ class MainActivity : ComponentActivity() {
         ApkUpdateController(this, unknownSourcesPermissionLauncher)
     }
 
-    internal fun handleApkDownloadComplete(downloadId: Long, tracked: TrackedApkDownload) {
+    internal fun handleApkDownloadComplete(downloadId: Long, tracked: TrackedApkDownload): Boolean =
         apkUpdateController.handleApkDownloadComplete(downloadId, tracked.localFile, tracked.filename)
-    }
 
     internal fun openExternalUrl(uri: Uri): Boolean =
         ExternalContentHelper.openExternalUrl(

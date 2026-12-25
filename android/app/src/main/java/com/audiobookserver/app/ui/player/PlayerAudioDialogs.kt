@@ -53,6 +53,7 @@ internal fun OfflineSpeedDialog(
     currentRate: Float,
     defaultRate: Float,
     onSetRate: (Double) -> Unit,
+    onResetToDefault: () -> Unit = { onSetRate(defaultRate.toDouble()) },
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
@@ -96,10 +97,11 @@ internal fun OfflineSpeedDialog(
                             val next = ((currentRate - 0.025f).coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40.0
                             onSetRate(next)
                         },
+                        enabled = currentRate > 0.501f,
                         border = BorderStroke(1.dp, theme.border),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text("-0.025x", color = theme.text)
+                        Text("-0.025x", color = if (currentRate > 0.501f) theme.text else theme.muted)
                     }
                     Text(
                         text = OfflineChapterTimeline.formatPlaybackRate(currentRate),
@@ -112,10 +114,11 @@ internal fun OfflineSpeedDialog(
                             val next = ((currentRate + 0.025f).coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40.0
                             onSetRate(next)
                         },
+                        enabled = currentRate < 2.999f,
                         border = BorderStroke(1.dp, theme.border),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text("+0.025x", color = theme.text)
+                        Text("+0.025x", color = if (currentRate < 2.999f) theme.text else theme.muted)
                     }
                 }
                 PlayerSlider(
@@ -128,7 +131,7 @@ internal fun OfflineSpeedDialog(
                     colors = SliderDefaults.colors(
                         thumbColor = theme.accent,
                         activeTrackColor = theme.accent,
-                        inactiveTrackColor = theme.border,
+                        inactiveTrackColor = theme.trackColor,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -150,7 +153,7 @@ internal fun OfflineSpeedDialog(
                         horizontalArrangement = Arrangement.Start,
                     ) {
                         TextButton(
-                            onClick = { onSetRate(defaultRate.toDouble()) },
+                            onClick = onResetToDefault,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         ) {
                             Text("Reset to default", color = theme.textSecondary)
@@ -185,6 +188,7 @@ internal fun OfflineVolumeBoostDialog(
     onSetDrcEnabled: (Boolean) -> Unit,
     onSetBoostDb: (Int) -> Unit,
     onSetAudioEq: (String, String) -> Unit,
+    onResetOverride: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
@@ -196,11 +200,11 @@ internal fun OfflineVolumeBoostDialog(
         12 to "+12 dB",
     )
     val eqPresets = listOf(
-        Triple("off", "Off", listOf(0f, 0f, 0f, 0f, 0f)),
-        Triple("vocal_clarity", "Vocal", listOf(-3f, -1f, 3f, 4f, 1f)),
-        Triple("reduce_bass", "De-boom", listOf(-6f, -3f, 0f, 1f, 0f)),
-        Triple("treble_boost", "Crisp", listOf(0f, 0f, 1f, 3f, 5f)),
-        Triple("warm", "Warm", listOf(2f, 2f, 0f, -1f, -2f)),
+        Triple("off", "Off", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["off"]!!),
+        Triple("vocal_clarity", "Vocal", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["vocal_clarity"]!!),
+        Triple("reduce_bass", "De-boom", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["reduce_bass"]!!),
+        Triple("treble_boost", "Crisp", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["treble_boost"]!!),
+        Triple("warm", "Warm", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["warm"]!!),
     )
     val bandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
     val activeBands = remember(currentEqPreset, currentEqBands) {
@@ -278,8 +282,9 @@ internal fun OfflineVolumeBoostDialog(
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                val autoNormalizeSubtitle = if (bookLoudnessLufs != null && bookLoudnessLufs.isFinite()) {
-                    val gainDb = (-16.0 - bookLoudnessLufs).coerceIn(-6.0, 18.0)
+                val safeLufs = com.audiobookserver.app.media.SpeechAudioProcessor.sanitizeNullableBookLoudnessLufs(bookLoudnessLufs)
+                val autoNormalizeSubtitle = if (safeLufs != null) {
+                    val gainDb = (-16.0 - safeLufs).coerceIn(-6.0, 18.0)
                     val formatted = if (gainDb >= 0.0) {
                         String.format(java.util.Locale.US, "+%.1f dB", gainDb)
                     } else {
@@ -382,10 +387,7 @@ internal fun OfflineVolumeBoostDialog(
                                 )
                             }
                             TextButton(
-                                onClick = {
-                                    onSetAudioLeveling(defaultAutoNormalizeEnabled)
-                                    onSetDrcEnabled(defaultDrcEnabled)
-                                },
+                                onClick = { onResetOverride("leveling") },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             ) {
                                 Text("Reset", style = MaterialTheme.typography.labelMedium, color = theme.textSecondary)
@@ -429,7 +431,7 @@ internal fun OfflineVolumeBoostDialog(
                     }
                     if (hasBoostOverride) {
                         TextButton(
-                            onClick = { onSetBoostDb(defaultBoostDb) },
+                            onClick = { onResetOverride("boost") },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         ) {
                             Text("Reset", style = MaterialTheme.typography.labelMedium, color = theme.textSecondary)
@@ -495,7 +497,7 @@ internal fun OfflineVolumeBoostDialog(
                     }
                     if (hasBookEqOverride) {
                         TextButton(
-                            onClick = { onSetAudioEq(defaultEqPreset, encodeBands(resolvedDefaultBands)) },
+                            onClick = { onResetOverride("eq") },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         ) {
                             Text(

@@ -8,7 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import com.audiobookserver.app.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 internal class ApkUpdateController(
@@ -24,13 +28,16 @@ internal class ApkUpdateController(
         Toast.makeText(activity, message, duration)?.show()
     }
 
-    fun handleApkDownloadComplete(downloadId: Long, localFile: File?, filename: String) {
-        val dm = activity.getSystemService(DownloadManager::class.java) ?: return
+    fun handleApkDownloadComplete(downloadId: Long, localFile: File?, filename: String): Boolean {
+        val dm = activity.getSystemService(DownloadManager::class.java) ?: return false
+        var resolvedLocalUri: String? = null
         val status = runCatching {
             val query = DownloadManager.Query().setFilterById(downloadId)
             dm.query(query)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val idx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                    val uriIdx = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+                    if (uriIdx >= 0) resolvedLocalUri = cursor.getString(uriIdx)
                     if (idx >= 0) cursor.getInt(idx) else null
                 } else {
                     null
@@ -38,24 +45,29 @@ internal class ApkUpdateController(
             }
         }.getOrNull()
 
-        when (status) {
+        return when (status) {
             DownloadManager.STATUS_SUCCESSFUL -> {
-                val validFile = localFile?.takeIf { it.exists() && it.length() > 0L }
-                val fallbackUri = if (validFile == null) {
-                    runCatching { dm.getUriForDownloadedFile(downloadId) }.getOrNull()
-                } else {
-                    null
-                }
-                if (validFile != null || fallbackUri != null) {
-                    requestApkInstall(validFile, fallbackUri)
+                val fromLocalUri = resolvedLocalUri
+                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    ?.takeIf { it.scheme == "file" }
+                    ?.path
+                    ?.let { File(it) }
+                    ?.takeIf { it.exists() && it.length() > 0L }
+                val validFile = localFile?.takeIf { it.exists() && it.length() > 0L } ?: fromLocalUri
+                if (validFile != null) {
+                    requestApkInstall(validFile, null)
                 } else {
                     showToast("Downloaded $filename, but could not locate APK file")
                 }
+                true
             }
 
             DownloadManager.STATUS_FAILED -> {
                 showToast("Failed to download $filename")
+                true
             }
+
+            else -> false
         }
     }
 
@@ -142,7 +154,22 @@ internal class ApkUpdateController(
             showToast("Unable to verify downloaded APK")
             return
         }
-        if (!isDownloadedApkTrusted(activity.packageManager, apkFile, BuildConfig.APPLICATION_ID)) {
+        val scope = runCatching { activity.lifecycleScope }.getOrNull()
+        if (scope != null) {
+            scope.launch {
+                val trusted = withContext(Dispatchers.IO) {
+                    isDownloadedApkTrusted(activity.packageManager, apkFile, BuildConfig.APPLICATION_ID)
+                }
+                finishApkInstallAfterTrustCheck(apkFile, trusted)
+            }
+        } else {
+            val trusted = isDownloadedApkTrusted(activity.packageManager, apkFile, BuildConfig.APPLICATION_ID)
+            finishApkInstallAfterTrustCheck(apkFile, trusted)
+        }
+    }
+
+    private fun finishApkInstallAfterTrustCheck(apkFile: File, trusted: Boolean) {
+        if (!trusted) {
             runCatching { apkFile.delete() }
             showToast("Blocked APK install: package or signature verification failed", Toast.LENGTH_LONG)
             return

@@ -33,7 +33,8 @@ export type PlaybackPositionHistoryReason =
   | 'resume_keyboard'
   | 'sleep_timer_shake_reset'
   | 'sleep_timer_warning'
-  | 'history_jump';
+  | 'history_jump'
+  | 'remote_sync';
 
 export interface PlaybackPositionHistoryEntry {
   id: string;

@@ -14,7 +14,9 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import com.audiobookserver.app.data.AuthExpiredException
 import com.audiobookserver.app.data.ProgressDto
+import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.widget.WidgetUpdater
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -26,8 +28,25 @@ import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 
 internal fun AudiobookMediaService.handleMediaKeyEvent(keyEvent: KeyEvent): Boolean {
-    val action = AudiobookMediaService.resolveMediaKeyAction(keyEvent.keyCode)
-    if (action == null || activeBook == null) {
+    val action = AudiobookMediaService.resolveMediaKeyAction(keyEvent.keyCode) ?: return false
+    if (activeBook == null) {
+        if (action == AudiobookMediaService.MediaKeyAction.PLAY ||
+            action == AudiobookMediaService.MediaKeyAction.PLAY_PAUSE ||
+            action == AudiobookMediaService.MediaKeyAction.REWIND
+        ) {
+            if (keyEvent.action == KeyEvent.ACTION_UP) return true
+            if (keyEvent.action != KeyEvent.ACTION_DOWN || keyEvent.repeatCount > 0) return true
+            val last = app.serverConfigStore.lastPlayed ?: return false
+            serviceScope.launch {
+                loadAndPlayBook(
+                    bookId = last.bookId,
+                    autoplay = true,
+                    fallbackTrackId = last.trackId,
+                    fallbackPositionSec = last.positionSec,
+                )
+            }
+            return true
+        }
         return false
     }
     if (keyEvent.action == KeyEvent.ACTION_UP) {
@@ -63,10 +82,29 @@ internal fun AudiobookMediaService.handleMediaKeyEvent(keyEvent: KeyEvent): Bool
                 }
             }
         }
-        AudiobookMediaService.MediaKeyAction.NEXT_CHAPTER -> nextChapter()
+        AudiobookMediaService.MediaKeyAction.PLAY -> {
+            mediaButtonDetector.reset()
+            if (!shouldPauseOnTogglePlay(true, isResuming, player.isPlaying, player.playWhenReady, player.playbackState)) {
+                resumePlayback(historyReason = "resume_media_button")
+            }
+        }
+        AudiobookMediaService.MediaKeyAction.PAUSE -> {
+            mediaButtonDetector.reset()
+            if (shouldPauseOnTogglePlay(true, isResuming, player.isPlaying, player.playWhenReady, player.playbackState)) {
+                pausePlayback("pause_media_button")
+            }
+        }
+        AudiobookMediaService.MediaKeyAction.NEXT_CHAPTER -> {
+            if (!nextChapter()) {
+                skipBy(app.serverConfigStore.forwardSec.toDouble())
+            }
+        }
         AudiobookMediaService.MediaKeyAction.FORWARD -> skipBy(app.serverConfigStore.forwardSec.toDouble())
         AudiobookMediaService.MediaKeyAction.REWIND -> skipBy(-app.serverConfigStore.rewindSec.toDouble())
-        AudiobookMediaService.MediaKeyAction.STOP -> pausePlayback("pause_media_button")
+        AudiobookMediaService.MediaKeyAction.STOP -> {
+            mediaButtonDetector.reset()
+            pausePlayback("pause_media_button")
+        }
     }
     return true
 }
@@ -96,7 +134,8 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         session: MediaSession,
         controller: MediaSession.ControllerInfo,
     ): MediaSession.ConnectionResult {
-        val isInternalController = controller.packageName == packageName
+        val isInternalController = controller.packageName == packageName &&
+            (controller.uid == android.os.Process.myUid() || controller.uid == MediaSession.ControllerInfo.LEGACY_CONTROLLER_INTERFACE_VERSION)
         val sessionCommandsBuilder = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
             .buildUpon()
             .add(SessionCommand(AudiobookMediaService.CMD_REWIND, Bundle.EMPTY))
@@ -122,6 +161,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                 .add(SessionCommand(AudiobookMediaService.CMD_SET_AUDIO_LEVELING, Bundle.EMPTY))
                 .add(SessionCommand(AudiobookMediaService.CMD_SET_DRC_ENABLED, Bundle.EMPTY))
                 .add(SessionCommand(AudiobookMediaService.CMD_SET_AUDIO_EQ, Bundle.EMPTY))
+                .add(SessionCommand(AudiobookMediaService.CMD_RESET_BOOK_AUDIO_OVERRIDE, Bundle.EMPTY))
                 .add(SessionCommand(AudiobookMediaService.CMD_SET_SLEEP_MINUTES, Bundle.EMPTY))
                 .add(SessionCommand(AudiobookMediaService.CMD_SET_SLEEP_SECONDS, Bundle.EMPTY))
                 .add(SessionCommand(AudiobookMediaService.CMD_SET_SLEEP_EOC, Bundle.EMPTY))
@@ -152,7 +192,8 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         customCommand: SessionCommand,
         args: Bundle,
     ): ListenableFuture<SessionResult> {
-        val isInternalController = controller.packageName == packageName
+        val isInternalController = controller.packageName == packageName &&
+            (controller.uid == android.os.Process.myUid() || controller.uid == MediaSession.ControllerInfo.LEGACY_CONTROLLER_INTERFACE_VERSION)
         if (!isCustomCommandAllowedForController(customCommand.customAction, isInternalController)) {
             return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
         }
@@ -233,6 +274,12 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                 args.getString(AudiobookMediaService.ARG_EQ_PRESET, "off") ?: "off",
                 args.getString(AudiobookMediaService.ARG_EQ_BANDS_JSON, "[0,0,0,0,0]") ?: "[0,0,0,0,0]",
             )
+            AudiobookMediaService.CMD_RESET_BOOK_AUDIO_OVERRIDE -> {
+                val field = args.getString(AudiobookMediaService.ARG_OVERRIDE_FIELD)?.takeIf { it.isNotBlank() }
+                if (field != null) {
+                    resetBookAudioOverride(field)
+                }
+            }
             AudiobookMediaService.CMD_SET_SLEEP_MINUTES -> {
                 val mins = args.getInt(AudiobookMediaService.ARG_MINUTES, 0)
                 if (mins > 0) {
@@ -248,6 +295,10 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                     app.serverConfigStore.sleepTimerDurationSec = null
                     sleepTimer.setOff()
                     reportPlaybackEvent("sleep_timer_cancelled")
+                }
+                if (sleepFadeMultiplier != 1.0f) {
+                    sleepFadeMultiplier = 1.0f
+                    applyEffectivePlayerVolume()
                 }
                 updateShakeDetectorState()
                 emitSnapshot()
@@ -271,6 +322,10 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                     sleepTimer.setOff()
                     reportPlaybackEvent("sleep_timer_cancelled")
                 }
+                if (sleepFadeMultiplier != 1.0f) {
+                    sleepFadeMultiplier = 1.0f
+                    applyEffectivePlayerVolume()
+                }
                 updateShakeDetectorState()
                 emitSnapshot()
             }
@@ -280,14 +335,24 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                 app.serverConfigStore.sleepTimerDurationSec = null
                 sleepTimer.setEndOfChapter(currentActiveChapterId())
                 reportPlaybackEvent("sleep_timer_set", sleepTimerLabel = "End of chapter")
+                if (sleepFadeMultiplier != 1.0f) {
+                    sleepFadeMultiplier = 1.0f
+                    applyEffectivePlayerVolume()
+                }
                 updateShakeDetectorState()
                 emitSnapshot()
             }
             AudiobookMediaService.CMD_UPDATE_PREFS -> {
+                activeBook?.id?.let { applyResolvedBookAudioSettings(it) }
+                if (!app.serverConfigStore.sleepTimerFadeOutEnabled && sleepFadeMultiplier != 1.0f) {
+                    sleepFadeMultiplier = 1.0f
+                    applyEffectivePlayerVolume()
+                }
                 shakeDetector.setIntensity(app.serverConfigStore.shakeToResetIntensity)
                 updateShakeDetectorState()
                 session.setMediaButtonPreferences(buildMediaButtonPreferences())
                 emitSnapshot()
+                notifyBrowseTreeChanged()
                 WidgetUpdater.requestUpdate(service)
             }
             AudiobookMediaService.CMD_PLAY_TONE_PREVIEW -> {
@@ -312,6 +377,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                 cancelRecovery()
                 flushProgressAndSession(forceSession = true, clearSession = true, requireActiveOrDirty = true)
                 searchCache.clear()
+                bookmarkReturnState = null
                 activeBook = null
                 timeline = BookTimeline(emptyList(), emptyList(), 0.0, emptyList())
                 lastValidTrackIndex = null
@@ -322,11 +388,13 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                 manualSeekSincePause = false
                 player.stop()
                 player.clearMediaItems()
+                sleepTimer.syncActiveChapter(null)
                 sleepTimer.onPlayStateChanged(false)
                 sleepFadeMultiplier = 1.0f
                 applyEffectivePlayerVolume()
                 updateShakeDetectorState()
                 emitSnapshot()
+                notifyBrowseTreeChanged()
                 WidgetUpdater.requestUpdate(service)
             }
             AudiobookMediaService.CMD_DISMISS_BOOKS_WITHOUT_SYNC -> {
@@ -381,8 +449,9 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                 val trackId = args.getString(AudiobookMediaService.ARG_TRACK_ID)
                 val pos = if (args.containsKey(AudiobookMediaService.ARG_POSITION_SEC)) args.getDouble(AudiobookMediaService.ARG_POSITION_SEC) else null
                 val autoplay = args.getBoolean(AudiobookMediaService.ARG_AUTOPLAY, true)
+                val versionId = args.getString(AudiobookMediaService.ARG_VERSION_ID)?.takeIf { it.isNotBlank() }
                 if (!bookId.isNullOrBlank()) {
-                    serviceScope.launch { loadAndPlayBook(bookId, trackId, pos, autoplay) }
+                    serviceScope.launch { loadAndPlayBook(bookId, trackId, pos, autoplay, versionId = versionId) }
                 }
             }
             AudiobookMediaService.CMD_RESUME_LAST -> {
@@ -390,7 +459,11 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                     if (isResuming || computeWidgetIsPlaying(true, player.isPlaying, player.playWhenReady, player.playbackState)) {
                         pausePlayback()
                     } else {
-                        resumePlayback()
+                        return serviceScope.future {
+                            resumePlayback()
+                            resumeJob?.join()
+                            SessionResult(SessionResult.RESULT_SUCCESS)
+                        }
                     }
                 } else {
                     val last = app.serverConfigStore.lastPlayed
@@ -438,12 +511,55 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         return super.onMediaButtonEvent(session, controllerInfo, intent)
     }
 
+    private fun grantCoverPermissions(
+        controller: MediaSession.ControllerInfo,
+        items: List<MediaItem>,
+    ) {
+        val targetPackage = controller.packageName
+        if (targetPackage.isBlank() || targetPackage == packageName) return
+        for (item in items) {
+            val uri = item.mediaMetadata.artworkUri ?: continue
+            if (uri.scheme == "content") {
+                runCatching {
+                    grantUriPermission(targetPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+        }
+    }
+
+    private fun scopedSearchKey(query: String): String {
+        val serverId = app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
+        return "$serverId|$query"
+    }
+
     override fun onGetLibraryRoot(
         session: MediaLibrarySession,
         browser: MediaSession.ControllerInfo,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<MediaItem>> {
-        return Futures.immediateFuture(LibraryResult.ofItem(browseTree.getRootItem(), params))
+        val mergedParams = LibraryParams.Builder()
+            .setOffline(params?.isOffline == true)
+            .setRecent(params?.isRecent == true)
+            .setSuggested(params?.isSuggested == true)
+            .setExtras(browseTree.buildRootExtras(params?.extras))
+            .build()
+        return Futures.immediateFuture(LibraryResult.ofItem(browseTree.getRootItem(), mergedParams))
+    }
+
+    override fun onGetItem(
+        session: MediaLibrarySession,
+        browser: MediaSession.ControllerInfo,
+        mediaId: String,
+    ): ListenableFuture<LibraryResult<MediaItem>> {
+        return serviceScope.future {
+            val item = suspendRunCatching { browseTree.getItem(mediaId) }.getOrNull()
+            if (item != null) {
+                grantCoverPermissions(browser, listOf(item))
+                LibraryResult.ofItem(item, null)
+            } else {
+                LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+            }
+        }
     }
 
     override fun onGetChildren(
@@ -455,8 +571,21 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
         return serviceScope.future {
-            val items = suspendRunCatching { browseTree.getChildren(parentId) }.getOrDefault(emptyList())
-            LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            val result = suspendRunCatching { browseTree.getChildren(parentId, page, pageSize) }
+            result.fold(
+                onSuccess = { items ->
+                    grantCoverPermissions(browser, items)
+                    LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+                },
+                onFailure = { err ->
+                    val code = if (err is AuthExpiredException) {
+                        SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED
+                    } else {
+                        SessionError.ERROR_IO
+                    }
+                    LibraryResult.ofError(code)
+                },
+            )
         }
     }
 
@@ -468,7 +597,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
     ): ListenableFuture<LibraryResult<Void>> {
         return serviceScope.future {
             val results = suspendRunCatching { browseTree.search(query) }.getOrDefault(emptyList())
-            searchCache[query] = results
+            searchCache[scopedSearchKey(query)] = results
             session.notifySearchResultChanged(browser, query, results.size, params)
             LibraryResult.ofVoid()
         }
@@ -482,13 +611,17 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         pageSize: Int,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-        val cached = searchCache[query]
+        val cached = searchCache[scopedSearchKey(query)]
         if (cached != null) {
-            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(cached), params))
+            val paged = AutoBrowseTree.slicePage(cached, page, pageSize)
+            grantCoverPermissions(browser, paged)
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(paged), params))
         }
         return serviceScope.future {
             val results = suspendRunCatching { browseTree.search(query) }.getOrDefault(emptyList())
-            LibraryResult.ofItemList(ImmutableList.copyOf(results), params)
+            val paged = AutoBrowseTree.slicePage(results, page, pageSize)
+            grantCoverPermissions(browser, paged)
+            LibraryResult.ofItemList(ImmutableList.copyOf(paged), params)
         }
     }
 
@@ -502,10 +635,25 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         val first = mediaItems.firstOrNull() ?: return super.onSetMediaItems(
             mediaSession, controller, mediaItems, startIndex, startPositionMs
         )
-        val bookId = AutoBrowseTree.extractBookId(first.mediaId)
         return serviceScope.future {
+            val rawId = first.mediaId
+            val bookId = if (rawId.isNotBlank()) {
+                AutoBrowseTree.extractBookId(rawId)
+            } else {
+                val voiceQuery = first.requestMetadata.searchQuery?.trim().orEmpty()
+                if (voiceQuery.isNotEmpty()) {
+                    val match = suspendRunCatching { browseTree.search(voiceQuery).firstOrNull() }.getOrNull()
+                    match?.mediaId?.let { AutoBrowseTree.extractBookId(it) }.orEmpty()
+                } else {
+                    ""
+                }
+            }
+            if (bookId.isBlank()) {
+                throw IllegalStateException("Unable to resolve audiobook for request")
+            }
             val plan = prepareAndLoadBook(bookId, autoplay = true, applyToPlayer = false)
                 ?: throw IllegalStateException("Unable to load audiobook $bookId")
+            grantCoverPermissions(controller, plan.mediaItems)
             MediaSession.MediaItemsWithStartPosition(
                 plan.mediaItems,
                 plan.startIndex,
@@ -522,13 +670,22 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         val last = app.serverConfigStore.lastPlayed
             ?: return Futures.immediateFailedFuture(IllegalStateException("No last played book"))
         return serviceScope.future {
-            val plan = prepareAndLoadBook(
-                bookId = last.bookId,
-                autoplay = isForPlayback,
-                fallbackTrackId = last.trackId,
-                fallbackPositionSec = last.positionSec,
-                applyToPlayer = false,
-            ) ?: throw IllegalStateException("Unable to resume audiobook ${last.bookId}")
+            val plan = if (isForPlayback) {
+                prepareAndLoadBook(
+                    bookId = last.bookId,
+                    autoplay = true,
+                    fallbackTrackId = last.trackId,
+                    fallbackPositionSec = last.positionSec,
+                    applyToPlayer = false,
+                )
+            } else {
+                buildResumptionPreviewPlan(
+                    bookId = last.bookId,
+                    fallbackTrackId = last.trackId,
+                    fallbackPositionSec = last.positionSec,
+                )
+            } ?: throw IllegalStateException("Unable to resume audiobook ${last.bookId}")
+            grantCoverPermissions(controller, plan.mediaItems)
             MediaSession.MediaItemsWithStartPosition(
                 plan.mediaItems,
                 plan.startIndex,

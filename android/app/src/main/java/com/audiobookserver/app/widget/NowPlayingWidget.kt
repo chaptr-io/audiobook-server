@@ -108,14 +108,14 @@ object NowPlayingWidget {
             }
 
             setTextViewText(R.id.widget_rewind_label, "$rewindSec s")
-            setContentDescription(R.id.widget_rewind_icon, "Rewind ${rewindSec}s")
+            setContentDescription(R.id.widget_rewind_button, "Rewind ${rewindSec}s")
 
             setImageViewResource(
                 R.id.widget_play_pause_icon,
                 if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
             )
             setContentDescription(
-                R.id.widget_play_pause_icon,
+                R.id.widget_play_pause_button,
                 if (isPlaying) "Pause" else "Play",
             )
         }
@@ -244,7 +244,7 @@ internal fun computeSampleSize(
     var sampleSize = 1
     var halfW = srcWidth / 2
     var halfH = srcHeight / 2
-    while (halfW >= maxDimension && halfH >= maxDimension) {
+    while (halfW >= maxDimension || halfH >= maxDimension) {
         sampleSize *= 2
         halfW /= 2
         halfH /= 2

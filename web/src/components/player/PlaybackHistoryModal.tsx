@@ -38,6 +38,7 @@ const REASON_LABELS: Record<PlaybackPositionHistoryReason, string> = {
   sleep_timer_shake_reset: 'Sleep timer (Shake)',
   sleep_timer_warning: 'Sleep timer (Warning)',
   history_jump: 'Undo',
+  remote_sync: 'Remote sync',
 };
 
 function formatChapterLabel(title: string): string {

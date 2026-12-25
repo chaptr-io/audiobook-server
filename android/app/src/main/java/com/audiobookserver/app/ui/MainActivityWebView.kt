@@ -187,9 +187,15 @@ internal fun MainActivity.createConfiguredWebView(
                     } else if (!request.isForMainFrame && reqUrl != null && WebAssetCache.isCacheableAssetUrl(reqUrl, serverUrl)) {
                         val cachedAsset = webAssetCache.readCachedAsset(serverUrl, reqUrl)
                         if (cachedAsset != null) {
+                            val mime = WebAssetCache.mimeTypeFor(reqUrl)
+                            val encoding = if (mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json")) {
+                                "utf-8"
+                            } else {
+                                null
+                            }
                             return WebResourceResponse(
-                                WebAssetCache.mimeTypeFor(reqUrl),
-                                "utf-8",
+                                mime,
+                                encoding,
                                 200,
                                 "OK",
                                 mapOf("Cache-Control" to "public, max-age=31536000, immutable"),
@@ -199,9 +205,10 @@ internal fun MainActivity.createConfiguredWebView(
                     } else if (!request.isForMainFrame) {
                         val coverBookId = WebCoverCache.extractSameOriginCoverBookId(reqUrl, serverUrl)
                         if (coverBookId != null && reqUrl != null) {
+                            val activeServerId = app.serverConfigStore.activeServerId
                             val cacheable = WebCoverCache.isCacheableCoverUrl(reqUrl, serverUrl)
                             if (cacheable) {
-                                val cachedCover = webCoverCache.readCachedCover(serverUrl, reqUrl)
+                                val cachedCover = webCoverCache.readCachedCover(serverUrl, reqUrl, serverId = activeServerId)
                                 if (cachedCover != null) {
                                     return WebResourceResponse(
                                         WebCoverCache.detectImageMimeType(cachedCover),
@@ -210,6 +217,30 @@ internal fun MainActivity.createConfiguredWebView(
                                         "OK",
                                         mapOf("Cache-Control" to "public, max-age=31536000, immutable"),
                                         ByteArrayInputStream(cachedCover),
+                                    )
+                                }
+                            }
+                            if (hasActiveNetwork()) {
+                                val cookie = runCatching { CookieManager.getInstance().getCookie(reqUrl) }.getOrNull()
+                                val fetchedCover = app.apiClient.fetchImageBytesBlocking(reqUrl, cookie)
+                                if (fetchedCover != null) {
+                                    if (cacheable) {
+                                        runCatching {
+                                            webCoverCache.writeCachedCover(serverUrl, reqUrl, fetchedCover, serverId = activeServerId)
+                                        }
+                                    }
+                                    val cacheControl = if (cacheable) {
+                                        "public, max-age=31536000, immutable"
+                                    } else {
+                                        "private, no-cache"
+                                    }
+                                    return WebResourceResponse(
+                                        WebCoverCache.detectImageMimeType(fetchedCover),
+                                        null,
+                                        200,
+                                        "OK",
+                                        mapOf("Cache-Control" to cacheControl),
+                                        ByteArrayInputStream(fetchedCover),
                                     )
                                 }
                             }
@@ -225,23 +256,6 @@ internal fun MainActivity.createConfiguredWebView(
                                     mapOf("Cache-Control" to "public, max-age=3600"),
                                     ByteArrayInputStream(localCoverBytes),
                                 )
-                            }
-                            if (hasActiveNetwork()) {
-                                val cookie = runCatching { CookieManager.getInstance().getCookie(reqUrl) }.getOrNull()
-                                val fetchedCover = app.apiClient.fetchImageBytesBlocking(reqUrl, cookie)
-                                if (fetchedCover != null) {
-                                    if (cacheable) {
-                                        webCoverCache.writeCachedCover(serverUrl, reqUrl, fetchedCover)
-                                    }
-                                    return WebResourceResponse(
-                                        WebCoverCache.detectImageMimeType(fetchedCover),
-                                        null,
-                                        200,
-                                        "OK",
-                                        mapOf("Cache-Control" to "public, max-age=31536000, immutable"),
-                                        ByteArrayInputStream(fetchedCover),
-                                    )
-                                }
                             }
                         }
                     }
@@ -395,6 +409,11 @@ internal fun MainActivity.createConfiguredWebView(
                 view: WebView?,
                 detail: RenderProcessGoneDetail?,
             ): Boolean {
+                if (webView !== view) {
+                    (view?.parent as? ViewGroup)?.removeView(view)
+                    view?.destroy()
+                    return true
+                }
                 val didCrash = detail?.didCrash() == true
                 recordPendingReloadDiagnostic(
                     cause = "WebView renderer killed by OS",
@@ -405,15 +424,20 @@ internal fun MainActivity.createConfiguredWebView(
                     },
                 )
                 pendingRestoreUrl = lastWebUrl ?: view?.url ?: savedServerUrl
-                if (webView === view) {
-                    webView = null
-                }
+                webView = null
+                pendingWebBackCheck = false
+                pendingWebForwardCheck = false
+                cancelPendingFileChooser()
                 (view?.parent as? ViewGroup)?.removeView(view)
                 view?.destroy()
                 webContentReady = false
                 hasAppliedInsets = false
                 bypassShellCacheOnce = true
                 webViewLoadTracker = WebViewLoadTracker()
+                if (isActivityStopped) {
+                    forceRecreateWebView = true
+                    return true
+                }
                 if (shouldStartInOfflineLibrary(showServerSetup, savedServerUrl, hasActiveNetwork())) {
                     clearResumeSnapshot()
                     showOfflineLibrary = true

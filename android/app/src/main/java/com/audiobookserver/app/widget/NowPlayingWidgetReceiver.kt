@@ -6,12 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import com.audiobookserver.app.data.suspendRunCatching
 import com.audiobookserver.app.media.AudiobookMediaService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class NowPlayingWidgetReceiver : AppWidgetProvider() {
 
@@ -20,7 +22,7 @@ class NowPlayingWidgetReceiver : AppWidgetProvider() {
             ACTION_TOGGLE_PLAY -> {
                 runAsyncBroadcast(context, "toggle play") { appContext ->
                     sendWidgetServiceCommand(appContext, AudiobookMediaService.CMD_RESUME_LAST)
-                    NowPlayingWidget.updateAllWidgets(appContext)
+                    WidgetUpdater.requestUpdate(appContext)
                 }
                 return
             }
@@ -70,8 +72,11 @@ class NowPlayingWidgetReceiver : AppWidgetProvider() {
         val appContext = context.applicationContext
         broadcastScope.launch {
             try {
-                runCatching { block(appContext) }
-                    .onFailure { Log.w(TAG, "Widget $label failed", it) }
+                suspendRunCatching {
+                    withTimeoutOrNull(8_000L) {
+                        block(appContext)
+                    }
+                }.onFailure { Log.w(TAG, "Widget $label failed", it) }
             } finally {
                 pendingResult.finish()
             }

@@ -14,9 +14,9 @@ class WebCoverCache(
     private val originDirCache = ConcurrentHashMap<String, File>()
     private val estimatedCounts = ConcurrentHashMap<String, AtomicInteger>()
 
-    fun readCachedCover(serverUrl: String, requestUrl: String): ByteArray? {
+    fun readCachedCover(serverUrl: String, requestUrl: String, serverId: String? = null): ByteArray? {
         val key = cacheKey(requestUrl, serverUrl) ?: return null
-        val file = File(originDirFor(serverUrl), key)
+        val file = File(originDirFor(serverUrl, serverId), key)
         if (!file.exists() || file.length() <= 0L) return null
         val bytes = runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
         runCatching { file.setLastModified(System.currentTimeMillis()) }
@@ -28,10 +28,11 @@ class WebCoverCache(
         requestUrl: String,
         bytes: ByteArray,
         maxFiles: Int = DEFAULT_MAX_FILES_PER_ORIGIN,
+        serverId: String? = null,
     ) {
         if (bytes.isEmpty() || bytes.size > MAX_COVER_BYTES) return
         val key = cacheKey(requestUrl, serverUrl) ?: return
-        val originDir = originDirFor(serverUrl)
+        val originDir = originDirFor(serverUrl, serverId)
         originDir.mkdirs()
         val file = File(originDir, key)
         val existedBefore = file.exists()
@@ -61,14 +62,14 @@ class WebCoverCache(
         }
     }
 
-    fun clear(serverUrl: String? = null) {
+    fun clear(serverUrl: String? = null, serverId: String? = null) {
         synchronized(pruneLock) {
             if (serverUrl == null) {
                 dir.deleteRecursively()
                 originDirCache.clear()
                 estimatedCounts.clear()
             } else {
-                val originDir = originDirFor(serverUrl)
+                val originDir = originDirFor(serverUrl, serverId)
                 originDir.deleteRecursively()
                 estimatedCounts.remove(originDir.name)
             }
@@ -93,10 +94,12 @@ class WebCoverCache(
         counter.set((files.size - deleted).coerceAtLeast(0))
     }
 
-    private fun originDirFor(serverUrl: String): File {
-        return originDirCache.computeIfAbsent(serverUrl) { url ->
-            val originKey = normalizeOriginKey(url)
-            File(dir, sha256Hex(originKey.toByteArray(Charsets.UTF_8)))
+    private fun originDirFor(serverUrl: String, serverId: String? = null): File {
+        val scopedKey = if (serverId.isNullOrBlank()) serverUrl else "$serverUrl|$serverId"
+        return originDirCache.computeIfAbsent(scopedKey) {
+            val originKey = normalizeOriginKey(serverUrl)
+            val fullKey = if (serverId.isNullOrBlank()) originKey else "$originKey|${serverId.trim()}"
+            File(dir, sha256Hex(fullKey.toByteArray(Charsets.UTF_8)))
         }
     }
 
@@ -138,16 +141,8 @@ class WebCoverCache(
 
         fun extractSameOriginCoverBookId(requestUrl: String?, serverUrl: String?): String? {
             if (requestUrl.isNullOrBlank() || serverUrl.isNullOrBlank()) return null
+            if (!isTrustedServerOrigin(requestUrl, serverUrl)) return null
             val req = runCatching { URI(requestUrl) }.getOrNull() ?: return null
-            val base = runCatching { URI(serverUrl) }.getOrNull() ?: return null
-            val reqScheme = req.scheme?.lowercase() ?: return null
-            val baseScheme = base.scheme?.lowercase() ?: return null
-            if (reqScheme != baseScheme) return null
-            val reqHost = req.host?.lowercase() ?: return null
-            val baseHost = base.host?.lowercase() ?: return null
-            if (reqHost != baseHost) return null
-            if (effectivePort(req) != effectivePort(base)) return null
-
             val path = req.rawPath ?: return null
             if (path.contains("..")) return null
             val match = COVER_PATH_REGEX.matchEntire(path) ?: return null

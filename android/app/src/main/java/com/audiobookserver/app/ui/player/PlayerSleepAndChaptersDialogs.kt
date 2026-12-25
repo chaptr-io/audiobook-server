@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -81,7 +83,10 @@ internal fun OfflineSleepTimerDialog(
         titleContentColor = theme.text,
         title = { Text("Sleep Timer") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 if (activeLabel != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
@@ -250,7 +255,7 @@ internal fun OfflineSleepTimerDialog(
                                 colors = SliderDefaults.colors(
                                     thumbColor = theme.accent,
                                     activeTrackColor = theme.accent,
-                                    inactiveTrackColor = theme.border,
+                                    inactiveTrackColor = theme.trackColor,
                                 ),
                             )
                             Row(

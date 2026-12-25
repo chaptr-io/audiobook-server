@@ -91,8 +91,9 @@ internal fun PlayerScrubberSection(
                         contentDescription = "Dismiss undo seek",
                         tint = theme.muted,
                         modifier = Modifier
-                            .size(14.dp)
-                            .clickable(onClick = onDismissUndoSeek),
+                            .clickable(onClick = onDismissUndoSeek)
+                            .padding(8.dp)
+                            .size(16.dp),
                     )
                 }
             }
@@ -112,7 +113,7 @@ internal fun PlayerScrubberSection(
             locked = scrubberLocked,
             isPlaying = isPlaying,
             accentColor = theme.accent,
-            trackColor = theme.border,
+            trackColor = theme.trackColor,
             thumbRingColor = theme.surface,
             onPreviewChange = onPreviewChange,
             onCommit = onCommitSeek,

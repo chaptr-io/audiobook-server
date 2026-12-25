@@ -2,6 +2,8 @@ package com.audiobookserver.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -10,6 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -418,7 +422,7 @@ internal fun SleepTimerSettingsTab(
                     colors = SliderDefaults.colors(
                         thumbColor = theme.accent,
                         activeTrackColor = theme.accent,
-                        inactiveTrackColor = theme.border,
+                        inactiveTrackColor = theme.trackColor,
                     ),
                 )
                 Row(
@@ -621,7 +625,7 @@ internal fun SleepTimerSettingsTab(
                         colors = SliderDefaults.colors(
                             thumbColor = theme.accent,
                             activeTrackColor = theme.accent,
-                            inactiveTrackColor = theme.border,
+                            inactiveTrackColor = theme.trackColor,
                         ),
                     )
                     OutlinedTextField(
@@ -656,6 +660,164 @@ internal fun SleepTimerSettingsTab(
                             cursorColor = theme.accent,
                         ),
                         modifier = Modifier.width(84.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AudioDefaultsSettingsTab(
+    prefs: PlayerPreferencesDto,
+    onUpdate: ((PlayerPreferencesDto) -> PlayerPreferencesDto) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val theme = LocalVisualTheme.current
+    val boostPresets = listOf(0 to "Off", 3 to "+3 dB", 6 to "+6 dB", 9 to "+9 dB", 12 to "+12 dB")
+    val eqPresets = listOf(
+        Triple("off", "Off", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["off"]!!),
+        Triple("vocal_clarity", "Vocal", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["vocal_clarity"]!!),
+        Triple("reduce_bass", "De-boom", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["reduce_bass"]!!),
+        Triple("treble_boost", "Crisp", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["treble_boost"]!!),
+        Triple("warm", "Warm", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["warm"]!!),
+    )
+    val bandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
+    val activeBands = remember(prefs.eqPreset, prefs.eqBands) {
+        com.audiobookserver.app.media.SpeechAudioProcessor.resolveEqPresetBands(prefs.eqPreset, prefs.eqBands)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Default audio settings apply to all books unless overridden per book in the Sound menu.",
+            style = MaterialTheme.typography.bodySmall,
+            color = theme.muted,
+        )
+
+        SettingsToggleRow(
+            title = "Auto-normalize loudness",
+            subtitle = "Levels audiobooks to -16 LUFS using analyzed loudness",
+            checked = prefs.autoNormalizeEnabled,
+            onCheckedChange = { enabled -> onUpdate { it.copy(autoNormalizeEnabled = enabled) } },
+        )
+
+        SettingsToggleRow(
+            title = "Spoken-word dynamic range compression",
+            subtitle = "Raises quiet whispers and tames loud peaks",
+            checked = prefs.drcEnabled,
+            onCheckedChange = { enabled -> onUpdate { it.copy(drcEnabled = enabled) } },
+        )
+
+        HorizontalDivider(color = theme.border)
+
+        Text(
+            text = "Default volume boost: ${if (prefs.defaultVolumeBoostDb > 0) "+${prefs.defaultVolumeBoostDb} dB" else "Off"}",
+            style = MaterialTheme.typography.labelLarge,
+            color = theme.text,
+            fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            boostPresets.forEach { (db, label) ->
+                val selected = prefs.defaultVolumeBoostDb == db
+                FilterChip(
+                    selected = selected,
+                    onClick = { onUpdate { it.copy(defaultVolumeBoostDb = db) } },
+                    label = { Text(label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = theme.accent,
+                        selectedLabelColor = theme.onAccent,
+                        labelColor = theme.textSecondary,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = theme.border,
+                        selectedBorderColor = theme.accent,
+                    ),
+                )
+            }
+        }
+
+        HorizontalDivider(color = theme.border)
+
+        Text(
+            text = "Default vocal EQ",
+            style = MaterialTheme.typography.labelLarge,
+            color = theme.text,
+            fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            eqPresets.forEach { (id, label, bands) ->
+                val selected = prefs.eqPreset == id
+                FilterChip(
+                    selected = selected,
+                    onClick = { onUpdate { it.copy(eqPreset = id, eqBands = bands) } },
+                    label = { Text(label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = theme.accent,
+                        selectedLabelColor = theme.onAccent,
+                        labelColor = theme.textSecondary,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = theme.border,
+                        selectedBorderColor = theme.accent,
+                    ),
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            bandLabels.forEachIndexed { idx, label ->
+                val bandVal = activeBands.getOrElse(idx) { 0f }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.muted,
+                        modifier = Modifier.width(50.dp),
+                    )
+                    PlayerSlider(
+                        value = bandVal,
+                        onValueChange = { raw ->
+                            val snapped = (raw.coerceIn(-12f, 12f) * 2f).roundToInt() / 2f
+                            val next = activeBands.toMutableList().apply { set(idx, snapped) }
+                            onUpdate { it.copy(eqPreset = "custom", eqBands = next) }
+                        },
+                        valueRange = -12f..12f,
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = theme.accent,
+                            activeTrackColor = theme.accent,
+                            inactiveTrackColor = theme.surfaceElevated,
+                        ),
+                    )
+                    Text(
+                        text = if (bandVal >= 0f) {
+                            String.format(java.util.Locale.US, "+%.1f", bandVal)
+                        } else {
+                            String.format(java.util.Locale.US, "%.1f", bandVal)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.textSecondary,
+                        modifier = Modifier.width(40.dp),
                     )
                 }
             }

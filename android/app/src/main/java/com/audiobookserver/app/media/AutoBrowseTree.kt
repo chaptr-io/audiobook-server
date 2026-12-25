@@ -9,26 +9,33 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaConstants
 import com.audiobookserver.app.data.ApiClient
+import com.audiobookserver.app.data.AuthExpiredException
 import com.audiobookserver.app.data.BookSummaryDto
 import com.audiobookserver.app.data.CoverContentProvider
 import com.audiobookserver.app.data.DownloadStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(UnstableApi::class)
 class AutoBrowseTree(
     private val apiClient: ApiClient,
     private val downloadStore: DownloadStore? = null,
 ) {
+    fun buildRootExtras(existing: Bundle? = null): Bundle {
+        val bundle = if (existing != null) Bundle(existing) else Bundle()
+        bundle.putInt(
+            MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+        )
+        bundle.putInt(
+            MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+        )
+        return bundle
+    }
+
     fun getRootItem(): MediaItem {
-        val extras = Bundle().apply {
-            putInt(
-                MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
-                MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
-            )
-            putInt(
-                MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
-                MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
-            )
-        }
+        val extras = buildRootExtras()
         return MediaItem.Builder()
             .setMediaId(ROOT_ID)
             .setMediaMetadata(
@@ -43,28 +50,103 @@ class AutoBrowseTree(
             .build()
     }
 
-    suspend fun getChildren(parentId: String): List<MediaItem> {
+    suspend fun getItem(mediaId: String): MediaItem? {
         return when {
-            parentId == ROOT_ID -> rootTabs()
+            mediaId == ROOT_ID -> getRootItem()
+            mediaId == TAB_CONTINUE -> browsableItem(TAB_CONTINUE, "Continue Listening", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            mediaId == TAB_DOWNLOADS -> browsableItem(TAB_DOWNLOADS, "Downloads", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            mediaId == TAB_LIBRARIES -> browsableItem(TAB_LIBRARIES, "Libraries", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            mediaId == TAB_BROWSE -> browsableItem(TAB_BROWSE, "Browse", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            mediaId == TAB_SERIES -> browsableItem(TAB_SERIES, "Series", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            mediaId == TAB_AUTHORS -> browsableItem(TAB_AUTHORS, "Authors", null, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
+            mediaId.startsWith(PREFIX_LIBRARY) -> {
+                val libId = mediaId.removePrefix(PREFIX_LIBRARY)
+                val lib = suspendRunCatching { apiClient.listLibraries().firstOrNull { it.id == libId } }.getOrNull()
+                browsableItem(mediaId, lib?.name ?: "Library", lib?.let { "${it.bookCount} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            }
+            mediaId.startsWith(PREFIX_SERIES) -> {
+                val seriesId = mediaId.removePrefix(PREFIX_SERIES)
+                val series = suspendRunCatching { apiClient.getSeries(seriesId) }.getOrNull()
+                browsableItem(mediaId, series?.name ?: "Series", series?.let { "${it.books.size} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            }
+            mediaId.startsWith(PREFIX_AUTHOR) -> {
+                val authorId = mediaId.removePrefix(PREFIX_AUTHOR)
+                val author = suspendRunCatching { apiClient.getAuthor(authorId) }.getOrNull()
+                browsableItem(mediaId, author?.name ?: "Author", author?.let { "${it.books.size} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
+            }
+            mediaId.startsWith(PREFIX_BOOK) -> {
+                val bookId = extractBookId(mediaId)
+                val local = withContext(Dispatchers.IO) { downloadStore?.getDownloadedBook(bookId) }
+                if (local != null) {
+                    bookToPlayableItem(downloadedBookToSummary(local))
+                } else {
+                    val detail = suspendRunCatching { apiClient.getBook(bookId) }.getOrNull() ?: return null
+                    bookToPlayableItem(
+                        BookSummaryDto(
+                            id = detail.id,
+                            libraryId = detail.libraryId,
+                            title = detail.title,
+                            subtitle = detail.subtitle,
+                            author = detail.author,
+                            authors = detail.authors,
+                            series = detail.series,
+                            seriesIndex = detail.seriesIndex,
+                            durationSec = detail.durationSec,
+                            coverUrl = detail.coverUrl,
+                            progress = detail.progress,
+                        )
+                    )
+                }
+            }
+            else -> null
+        }
+    }
+
+    suspend fun getChildren(
+        parentId: String,
+        page: Int = 0,
+        pageSize: Int = DEFAULT_PAGE_SIZE,
+    ): List<MediaItem> {
+        val safePage = page.coerceAtLeast(0)
+        val safePageSize = pageSize.coerceIn(1, MAX_PAGE_SIZE)
+        return when {
+            parentId == ROOT_ID -> slicePage(rootTabs(), safePage, safePageSize)
+            parentId == TAB_BROWSE -> slicePage(browseTabs(), safePage, safePageSize)
             parentId == TAB_CONTINUE -> {
-                val books = suspendRunCatching { apiClient.listBooks(sort = "recent", limit = 100).items }
-                    .getOrElse {
+                val books = suspendRunCatching {
+                    apiClient.listBooks(
+                        inProgress = true,
+                        limit = safePageSize,
+                        offset = safePage * safePageSize,
+                        compact = true,
+                        includeOrgStatus = false,
+                    ).items
+                }.getOrElse { err ->
+                    if (err is AuthExpiredException) throw err
+                    val local = withContext(Dispatchers.IO) {
                         downloadStore?.listDownloadedBooks()?.map { downloadedBookToSummary(it) }.orEmpty()
                     }
-                books.filter { b ->
-                    val p = b.progress
-                    p != null && !p.isFinished && (p.positionSec > 0.0 || p.trackId != null)
+                    slicePage(
+                        local.filter { b ->
+                            val p = b.progress
+                            p != null && !p.isFinished && (p.positionSec > 0.0 || p.trackId != null)
+                        }.sortedByDescending { it.progress?.serverUpdatedAt ?: "" },
+                        safePage,
+                        safePageSize,
+                    )
                 }
-                    .sortedByDescending { it.progress?.serverUpdatedAt ?: "" }
-                    .map { bookToPlayableItem(it) }
+                books.map { bookToPlayableItem(it) }
             }
             parentId == TAB_DOWNLOADS -> {
-                downloadStore?.listDownloadedBooks()
-                    ?.map { bookToPlayableItem(downloadedBookToSummary(it)) }
-                    .orEmpty()
+                val all = withContext(Dispatchers.IO) {
+                    downloadStore?.listDownloadedBooks()
+                        ?.map { bookToPlayableItem(downloadedBookToSummary(it)) }
+                        .orEmpty()
+                }
+                slicePage(all, safePage, safePageSize)
             }
             parentId == TAB_LIBRARIES -> {
-                apiClient.listLibraries().map { lib ->
+                val all = apiClient.listLibraries().map { lib ->
                     browsableItem(
                         id = "$PREFIX_LIBRARY${lib.id}",
                         title = lib.name,
@@ -72,9 +154,10 @@ class AutoBrowseTree(
                         mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
                     )
                 }
+                slicePage(all, safePage, safePageSize)
             }
             parentId == TAB_SERIES -> {
-                apiClient.listSeries().map { series ->
+                val all = apiClient.listSeries().map { series ->
                     browsableItem(
                         id = "$PREFIX_SERIES${series.id}",
                         title = series.name,
@@ -82,9 +165,10 @@ class AutoBrowseTree(
                         mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
                     )
                 }
+                slicePage(all, safePage, safePageSize)
             }
             parentId == TAB_AUTHORS -> {
-                apiClient.listAuthors().map { author ->
+                val all = apiClient.listAuthors().map { author ->
                     browsableItem(
                         id = "$PREFIX_AUTHOR${author.id}",
                         title = author.name,
@@ -92,19 +176,28 @@ class AutoBrowseTree(
                         mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
                     )
                 }
+                slicePage(all, safePage, safePageSize)
             }
             parentId.startsWith(PREFIX_LIBRARY) -> {
                 val libId = parentId.removePrefix(PREFIX_LIBRARY)
-                apiClient.listBooks(libraryId = libId, sort = "title", limit = 150).items
-                    .map { bookToPlayableItem(it) }
+                apiClient.listBooks(
+                    libraryId = libId,
+                    sort = "title",
+                    limit = safePageSize,
+                    offset = safePage * safePageSize,
+                    compact = true,
+                    includeOrgStatus = false,
+                ).items.map { bookToPlayableItem(it) }
             }
             parentId.startsWith(PREFIX_SERIES) -> {
                 val seriesId = parentId.removePrefix(PREFIX_SERIES)
-                apiClient.getSeries(seriesId).books.map { bookToPlayableItem(it) }
+                val all = apiClient.getSeries(seriesId).books.map { bookToPlayableItem(it) }
+                slicePage(all, safePage, safePageSize)
             }
             parentId.startsWith(PREFIX_AUTHOR) -> {
                 val authorId = parentId.removePrefix(PREFIX_AUTHOR)
-                apiClient.getAuthor(authorId).books.map { bookToPlayableItem(it) }
+                val all = apiClient.getAuthor(authorId).books.map { bookToPlayableItem(it) }
+                slicePage(all, safePage, safePageSize)
             }
             else -> emptyList()
         }
@@ -113,19 +206,22 @@ class AutoBrowseTree(
     suspend fun search(query: String): List<MediaItem> {
         val clean = query.trim()
         if (clean.isEmpty()) return emptyList()
-        val books = suspendRunCatching { apiClient.listBooks(search = clean, limit = 25).items }
-            .getOrElse {
+        val books = suspendRunCatching { apiClient.listBooks(search = clean, limit = 25, compact = true, includeOrgStatus = false).items }
+            .getOrElse { err ->
+                if (err is AuthExpiredException) throw err
                 val needle = clean.lowercase()
-                downloadStore?.listDownloadedBooks()
-                    ?.map { downloadedBookToSummary(it) }
-                    ?.filter { book ->
-                        book.title.lowercase().contains(needle) ||
-                            (book.author?.lowercase()?.contains(needle) == true) ||
-                            book.authors.any { it.name.lowercase().contains(needle) } ||
-                            (book.series?.lowercase()?.contains(needle) == true)
-                    }
-                    ?.take(25)
-                    .orEmpty()
+                withContext(Dispatchers.IO) {
+                    downloadStore?.listDownloadedBooks()
+                        ?.map { downloadedBookToSummary(it) }
+                        ?.filter { book ->
+                            book.title.lowercase().contains(needle) ||
+                                (book.author?.lowercase()?.contains(needle) == true) ||
+                                book.authors.any { it.name.lowercase().contains(needle) } ||
+                                (book.series?.lowercase()?.contains(needle) == true)
+                        }
+                        ?.take(25)
+                        .orEmpty()
+                }
             }
         return books.map { bookToPlayableItem(it) }
     }
@@ -149,6 +245,10 @@ class AutoBrowseTree(
         browsableItem(TAB_CONTINUE, "Continue Listening", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
         browsableItem(TAB_DOWNLOADS, "Downloads", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
         browsableItem(TAB_LIBRARIES, "Libraries", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+        browsableItem(TAB_BROWSE, "Browse", "Series & Authors", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+    )
+
+    private fun browseTabs(): List<MediaItem> = listOf(
         browsableItem(TAB_SERIES, "Series", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
         browsableItem(TAB_AUTHORS, "Authors", null, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS),
     )
@@ -207,6 +307,7 @@ class AutoBrowseTree(
         const val TAB_CONTINUE = "TAB_CONTINUE"
         const val TAB_DOWNLOADS = "TAB_DOWNLOADS"
         const val TAB_LIBRARIES = "TAB_LIBRARIES"
+        const val TAB_BROWSE = "TAB_BROWSE"
         const val TAB_SERIES = "TAB_SERIES"
         const val TAB_AUTHORS = "TAB_AUTHORS"
 
@@ -215,7 +316,21 @@ class AutoBrowseTree(
         const val PREFIX_AUTHOR = "AUTHOR:"
         const val PREFIX_BOOK = "BOOK:"
 
-        fun extractBookId(mediaId: String): String =
-            if (mediaId.startsWith(PREFIX_BOOK)) mediaId.removePrefix(PREFIX_BOOK) else mediaId
+        const val DEFAULT_PAGE_SIZE = 100
+        const val MAX_PAGE_SIZE = 150
+
+        fun <T> slicePage(items: List<T>, page: Int, pageSize: Int): List<T> {
+            val safePage = page.coerceAtLeast(0)
+            val safeSize = pageSize.coerceIn(1, MAX_PAGE_SIZE)
+            val from = safePage * safeSize
+            if (from >= items.size) return emptyList()
+            val to = (from + safeSize).coerceAtMost(items.size)
+            return items.subList(from, to)
+        }
+
+        fun extractBookId(mediaId: String): String {
+            val stripped = if (mediaId.startsWith(PREFIX_BOOK)) mediaId.removePrefix(PREFIX_BOOK) else mediaId
+            return stripped.substringBefore(':')
+        }
     }
 }

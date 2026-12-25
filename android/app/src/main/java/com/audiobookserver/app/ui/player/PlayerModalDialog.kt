@@ -28,6 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -64,18 +66,19 @@ internal fun PlayerModalBackdrop(
                 .fillMaxSize()
                 .semantics { isTraversalGroup = true },
         ) {
+            val currentOnDismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = MODAL_SCRIM_ALPHA))
-                    .pointerInput(onDismiss) {
+                    .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             down.consume()
                             val up = waitForUpOrCancellation()
                             if (up != null) {
                                 up.consume()
-                                onDismiss()
+                                currentOnDismiss()
                             }
                         }
                     },

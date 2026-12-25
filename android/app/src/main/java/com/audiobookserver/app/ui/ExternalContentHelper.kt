@@ -90,14 +90,17 @@ internal object ExternalContentHelper {
         }
 
         val serverUrl = activeServerUrl ?: return
+        val activeServerId = app.serverConfigStore.activeServerId
         activity.lifecycleScope.launch(Dispatchers.IO) {
-            var bytes = webCoverCache.readCachedCover(serverUrl, targetUrl)
+            var bytes = webCoverCache.readCachedCover(serverUrl, targetUrl, serverId = activeServerId)
             if (bytes == null && hasActiveNetwork()) {
                 val cookie = runCatching { CookieManager.getInstance().getCookie(targetUrl) }.getOrNull()
                 val fetched = app.apiClient.fetchImageBytesBlocking(targetUrl, cookie)
                 if (fetched != null) {
                     if (WebCoverCache.isCacheableCoverUrl(targetUrl, serverUrl)) {
-                        webCoverCache.writeCachedCover(serverUrl, targetUrl, fetched)
+                        runCatching {
+                            webCoverCache.writeCachedCover(serverUrl, targetUrl, fetched, serverId = activeServerId)
+                        }
                     }
                     bytes = fetched
                 }

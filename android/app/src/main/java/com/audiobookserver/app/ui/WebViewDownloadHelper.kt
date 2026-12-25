@@ -10,9 +10,8 @@ internal const val APK_MIME_TYPE = "application/vnd.android.package-archive"
  * so session cookies can be safely attached to a DownloadManager request.
  */
 internal fun isSameOriginHttpDownload(url: String?, serverUrl: String?): Boolean {
-    val target = parseHttpEndpoint(url) ?: return false
-    val server = parseHttpEndpoint(serverUrl) ?: return false
-    return target == server
+    if (url.isNullOrBlank() || serverUrl.isNullOrBlank()) return false
+    return isTrustedServerOrigin(url, serverUrl)
 }
 
 /**

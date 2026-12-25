@@ -20,8 +20,9 @@ internal fun MainActivity.refreshNativeBookmarks(bookId: String) {
         if (localBookmarks != null) {
             withContext(Dispatchers.Main) {
                 if (nativeChromeState.activeBook?.id == bookId || playerSnapshot.bookId == bookId) {
-                    if (!nativeChromeState.isOnline || nativeChromeState.bookmarks.isEmpty()) {
+                    if (!nativeChromeState.isOnline || nativeChromeState.bookmarksBookId != bookId) {
                         nativeChromeState.bookmarks = localBookmarks
+                        nativeChromeState.bookmarksBookId = bookId
                     }
                 }
             }
@@ -40,6 +41,7 @@ internal fun MainActivity.refreshNativeBookmarks(bookId: String) {
             withContext(Dispatchers.Main) {
                 if (nativeChromeState.activeBook?.id == bookId || playerSnapshot.bookId == bookId) {
                     nativeChromeState.bookmarks = updated
+                    nativeChromeState.bookmarksBookId = bookId
                     nativeChromeState.bookmarksError = null
                 }
             }
@@ -138,6 +140,7 @@ internal fun MainActivity.createNativeBookmark(bookId: String, title: String?) {
             app.downloadStore.updateLocalBookBookmarks(bookId, updated)
             withContext(Dispatchers.Main) {
                 nativeChromeState.bookmarks = updated
+                nativeChromeState.bookmarksBookId = bookId
                 nativeChromeState.bookmarksBusy = false
                 nativeChromeState.bookmarksError = null
             }
@@ -175,6 +178,7 @@ internal fun MainActivity.createNativeBookmark(bookId: String, title: String?) {
             android.util.Log.d("MainActivity", "Queued offline bookmark create for $bookId (${err.message})")
             withContext(Dispatchers.Main) {
                 nativeChromeState.bookmarks = nextList
+                nativeChromeState.bookmarksBookId = bookId
                 nativeChromeState.bookmarksBusy = false
                 nativeChromeState.bookmarksError = null
             }
@@ -203,6 +207,7 @@ internal fun MainActivity.updateNativeBookmark(bookId: String, bookmarkId: Strin
             app.downloadStore.updateLocalBookBookmarks(bookId, updated)
             withContext(Dispatchers.Main) {
                 nativeChromeState.bookmarks = updated
+                nativeChromeState.bookmarksBookId = bookId
                 nativeChromeState.bookmarksBusy = false
                 nativeChromeState.bookmarksError = null
             }
@@ -228,6 +233,7 @@ internal fun MainActivity.updateNativeBookmark(bookId: String, bookmarkId: Strin
             android.util.Log.d("MainActivity", "Queued offline bookmark update $bookmarkId (${err.message})")
             withContext(Dispatchers.Main) {
                 nativeChromeState.bookmarks = nextList
+                nativeChromeState.bookmarksBookId = bookId
                 nativeChromeState.bookmarksBusy = false
                 nativeChromeState.bookmarksError = null
             }
@@ -254,6 +260,7 @@ internal fun MainActivity.deleteNativeBookmark(bookId: String, bookmarkId: Strin
             app.downloadStore.updateLocalBookBookmarks(bookId, updated)
             withContext(Dispatchers.Main) {
                 nativeChromeState.bookmarks = updated
+                nativeChromeState.bookmarksBookId = bookId
                 nativeChromeState.bookmarksBusy = false
                 nativeChromeState.bookmarksError = null
             }
@@ -276,6 +283,7 @@ internal fun MainActivity.deleteNativeBookmark(bookId: String, bookmarkId: Strin
             android.util.Log.d("MainActivity", "Queued offline bookmark delete $bookmarkId (${err.message})")
             withContext(Dispatchers.Main) {
                 nativeChromeState.bookmarks = nextList
+                nativeChromeState.bookmarksBookId = bookId
                 nativeChromeState.bookmarksBusy = false
                 nativeChromeState.bookmarksError = null
             }

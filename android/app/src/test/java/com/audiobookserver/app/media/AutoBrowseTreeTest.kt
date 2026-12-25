@@ -24,15 +24,23 @@ class AutoBrowseTreeTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun `root returns 5 tabs including Downloads and continue listening filters and sorts in-progress books`() = runTest {
+    fun `root returns 4 tabs including Browse and continue listening queries inProgress=true`() = runTest {
         val api = mockk<ApiClient>()
-        coEvery { api.listBooks(sort = "recent", limit = 100) } returns BooksPageResponse(
+        coEvery {
+            api.listBooks(
+                inProgress = true,
+                limit = 100,
+                offset = 0,
+                compact = true,
+                includeOrgStatus = false,
+            )
+        } returns BooksPageResponse(
             items = listOf(
                 BookSummaryDto(
-                    id = "b-finished",
+                    id = "b-newer",
                     libraryId = "l1",
-                    title = "Done",
-                    progress = ProgressDto(bookId = "b-finished", positionSec = 100.0, isFinished = true, serverUpdatedAt = "2026-01-03T00:00:00Z"),
+                    title = "Newer",
+                    progress = ProgressDto(bookId = "b-newer", positionSec = 50.0, isFinished = false, serverUpdatedAt = "2026-01-02T00:00:00Z"),
                 ),
                 BookSummaryDto(
                     id = "b-older",
@@ -40,16 +48,12 @@ class AutoBrowseTreeTest {
                     title = "Older",
                     progress = ProgressDto(bookId = "b-older", positionSec = 20.0, isFinished = false, serverUpdatedAt = "2026-01-01T00:00:00Z"),
                 ),
-                BookSummaryDto(
-                    id = "b-newer",
-                    libraryId = "l1",
-                    title = "Newer",
-                    progress = ProgressDto(bookId = "b-newer", positionSec = 50.0, isFinished = false, serverUpdatedAt = "2026-01-02T00:00:00Z"),
-                ),
             )
         )
         coEvery { api.listLibraries() } returns listOf(LibrarySummaryDto(id = "l1", name = "Fiction", bookCount = 10))
-        coEvery { api.listBooks(search = "dune", limit = 25) } returns BooksPageResponse(
+        coEvery {
+            api.listBooks(search = "dune", limit = 25, compact = true, includeOrgStatus = false)
+        } returns BooksPageResponse(
             items = listOf(BookSummaryDto(id = "b-dune", libraryId = "l1", title = "Dune"))
         )
 
@@ -69,16 +73,21 @@ class AutoBrowseTreeTest {
 
         val tree = AutoBrowseTree(api, downloadStore)
         val tabs = tree.getChildren(AutoBrowseTree.ROOT_ID)
-        assertEquals(5, tabs.size)
+        assertEquals(4, tabs.size)
         assertEquals(
             listOf(
                 AutoBrowseTree.TAB_CONTINUE,
                 AutoBrowseTree.TAB_DOWNLOADS,
                 AutoBrowseTree.TAB_LIBRARIES,
-                AutoBrowseTree.TAB_SERIES,
-                AutoBrowseTree.TAB_AUTHORS,
+                AutoBrowseTree.TAB_BROWSE,
             ),
             tabs.map { it.mediaId },
+        )
+
+        val browseSubTabs = tree.getChildren(AutoBrowseTree.TAB_BROWSE)
+        assertEquals(
+            listOf(AutoBrowseTree.TAB_SERIES, AutoBrowseTree.TAB_AUTHORS),
+            browseSubTabs.map { it.mediaId },
         )
 
         val downloadItems = tree.getChildren(AutoBrowseTree.TAB_DOWNLOADS)
@@ -92,12 +101,23 @@ class AutoBrowseTreeTest {
 
         val searchResults = tree.search("dune")
         assertTrue(searchResults.single().mediaId == "BOOK:b-dune")
+
+        val item = tree.getItem("BOOK:b-offline")
+        assertEquals("BOOK:b-offline", item?.mediaId)
     }
 
     @Test
     fun `continue listening falls back to downloaded books when offline`() = runTest {
         val api = mockk<ApiClient>()
-        coEvery { api.listBooks(sort = "recent", limit = 100) } throws IOException("Offline")
+        coEvery {
+            api.listBooks(
+                inProgress = true,
+                limit = 100,
+                offset = 0,
+                compact = true,
+                includeOrgStatus = false,
+            )
+        } throws IOException("Offline")
 
         val downloadStore = DownloadStore(tempFolder.newFolder("downloads-offline"))
         downloadStore.saveDownloadedBook(
@@ -121,7 +141,7 @@ class AutoBrowseTreeTest {
     @Test
     fun `search falls back to downloaded books when offline (M19)`() = runTest {
         val api = mockk<ApiClient>()
-        coEvery { api.listBooks(search = any(), limit = 25) } throws IOException("Offline")
+        coEvery { api.listBooks(search = any(), limit = 25, compact = true, includeOrgStatus = false) } throws IOException("Offline")
 
         val downloadStore = DownloadStore(tempFolder.newFolder("downloads-search-offline"))
         downloadStore.saveDownloadedBook(

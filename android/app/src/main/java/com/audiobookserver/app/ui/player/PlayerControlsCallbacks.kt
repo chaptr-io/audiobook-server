@@ -25,6 +25,7 @@ data class PlayerControlsCallbacks(
     val onSetAudioLeveling: (Boolean) -> Unit = { _ -> },
     val onSetDrcEnabled: (Boolean) -> Unit = { _ -> },
     val onSetAudioEq: (String, String) -> Unit = { _, _ -> },
+    val onResetBookAudioOverride: (String) -> Unit = {},
     val onSetSleepMinutes: (Int) -> Unit = {},
     val onSetSleepSeconds: (Int) -> Unit = { secs -> onSetSleepMinutes(((secs + 30) / 60).coerceAtLeast(1)) },
     val onSetSleepEndOfChapter: () -> Unit = {},

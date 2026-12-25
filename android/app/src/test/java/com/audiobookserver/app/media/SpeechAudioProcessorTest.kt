@@ -228,6 +228,81 @@ class SpeechAudioProcessorTest {
         assertEquals("Stereo L/R ratio should remain 2.0", 2.0, ratio, 0.05)
     }
 
+    @Test
+    fun `5-band pre-limiter EQ boosts target band and limits peaks without clipping`() {
+        val sampleRate = 44100
+        val totalFrames = sampleRate / 10 // 100 ms
+        val processor = SpeechAudioProcessor()
+        processor.configure(AudioProcessor.AudioFormat(sampleRate, 1, C.ENCODING_PCM_FLOAT))
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        // Boost 910 Hz by +12 dB on a 0.5 amplitude 910 Hz sine -> must be limited below ceiling
+        processor.configureEq("custom", listOf(0f, 0f, 12f, 0f, 0f))
+
+        val input = FloatArray(totalFrames) { i ->
+            (0.5 * sin(2.0 * PI * 910.0 * i / sampleRate)).toFloat()
+        }
+        val output = processFloatMono(processor, input)
+        assertEquals(totalFrames, output.size)
+        val peak = output.maxOf { abs(it) }
+        assertTrue(
+            "Pre-limiter EQ peak ($peak) should stay at or below ceiling (${SpeechAudioProcessor.LIMITER_CEILING})",
+            peak <= SpeechAudioProcessor.LIMITER_CEILING.toFloat() + 0.01f,
+        )
+        assertEquals(listOf(-2f, 0f, 2f, 1f, -1f), SpeechAudioProcessor.EQ_PRESET_BANDS["vocal_clarity"])
+    }
+
+    @Test
+    fun `24-bit PCM input is converted to float and processed instead of bypassed`() {
+        val sampleRate = 44100
+        val processor = SpeechAudioProcessor()
+        val outFmt = processor.configure(AudioProcessor.AudioFormat(sampleRate, 1, C.ENCODING_PCM_24BIT))
+        assertEquals(C.ENCODING_PCM_FLOAT, outFmt.encoding)
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        processor.configureLeveling(manualBoostDb = 6, autoNormalizeEnabled = false, bookLoudnessLufs = null)
+
+        val totalFrames = 256
+        val input = ByteBuffer.allocateDirect(totalFrames * 3).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until totalFrames) {
+            val v = (0.05 * sin(2.0 * PI * 1000.0 * i / sampleRate) * 8388607.0).toInt()
+            input.put((v and 0xFF).toByte())
+            input.put(((v shr 8) and 0xFF).toByte())
+            input.put(((v shr 16) and 0xFF).toByte())
+        }
+        input.flip()
+
+        val out = ArrayList<Float>(totalFrames)
+        processor.queueInput(input)
+        val b1 = processor.output.order(ByteOrder.LITTLE_ENDIAN)
+        while (b1.hasRemaining()) out.add(b1.float)
+        processor.queueEndOfStream()
+        val b2 = processor.output.order(ByteOrder.LITTLE_ENDIAN)
+        while (b2.hasRemaining()) out.add(b2.float)
+
+        assertEquals(totalFrames, out.size)
+        assertTrue("24-bit PCM signal should be boosted", out.maxOf { abs(it) } > 0.07f)
+    }
+
+    @Test
+    fun `non-finite float input samples are sanitized without poisoning HPF`() {
+        val sampleRate = 44100
+        val processor = SpeechAudioProcessor()
+        processor.configure(AudioProcessor.AudioFormat(sampleRate, 1, C.ENCODING_PCM_FLOAT))
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        processor.configureLeveling(manualBoostDb = 3, autoNormalizeEnabled = false, bookLoudnessLufs = null)
+
+        val samples = FloatArray(512) { i ->
+            when (i) {
+                10 -> Float.NaN
+                20 -> Float.POSITIVE_INFINITY
+                30 -> Float.NEGATIVE_INFINITY
+                else -> (0.1 * sin(2.0 * PI * 1000.0 * i / sampleRate)).toFloat()
+            }
+        }
+        val output = processFloatMono(processor, samples)
+        assertEquals(samples.size, output.size)
+        assertTrue("No NaN/Infinite samples should be emitted", output.all { it.isFinite() })
+    }
+
     private fun rms(samples: FloatArray, startIndex: Int): Double {
         var sumSq = 0.0
         val count = samples.size - startIndex

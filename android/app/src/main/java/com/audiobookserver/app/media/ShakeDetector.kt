@@ -90,8 +90,11 @@ class ShakeDetectorLogic(
         peakThresholdG = ShakeIntensity.thresholdGFor(intensity)
     }
 
+        private var lastSampleMs: Long = Long.MIN_VALUE
+
     fun reset() {
         initialized = false
+        lastSampleMs = Long.MIN_VALUE
         gx = 0f
         gy = 0f
         gz = 0f
@@ -106,11 +109,18 @@ class ShakeDetectorLogic(
             gx = ax
             gy = ay
             gz = az
+            lastSampleMs = timestampMs
             initialized = true
             return false
         }
 
-        val alpha = 0.8f
+        val dtSec = if (lastSampleMs != Long.MIN_VALUE && timestampMs > lastSampleMs) {
+            (timestampMs - lastSampleMs).coerceIn(1L, 500L) / 1000f
+        } else {
+            0.06f
+        }
+        lastSampleMs = timestampMs
+        val alpha = GRAVITY_FILTER_TAU_SEC / (GRAVITY_FILTER_TAU_SEC + dtSec)
         gx = alpha * gx + (1f - alpha) * ax
         gy = alpha * gy + (1f - alpha) * ay
         gz = alpha * gz + (1f - alpha) * az
@@ -153,6 +163,7 @@ class ShakeDetectorLogic(
 
     companion object {
         private const val GRAVITY_EARTH = 9.80665f
+        private const val GRAVITY_FILTER_TAU_SEC = 0.25f
     }
 }
 
@@ -183,22 +194,39 @@ class AndroidShakeDetector(
     }
 
     fun start(timeoutMs: Long = DEFAULT_WAKE_LOCK_TIMEOUT_MS) {
-        if (running || accelerometer == null || sensorManager == null) return
-        running = true
+        val sensor = accelerometer ?: return
+        val sm = sensorManager ?: return
+        val safeTimeoutMs = timeoutMs.coerceIn(MIN_WAKE_LOCK_TIMEOUT_MS, MAX_WAKE_LOCK_TIMEOUT_MS)
+        if (running) {
+            // Non-reference-counted WakeLock: refresh timeout when timer is extended/reset.
+            runCatching { wakeLock?.acquire(safeTimeoutMs) }
+            return
+        }
         logic.reset()
-        val safeTimeoutMs = timeoutMs.coerceIn(MIN_WAKE_LOCK_TIMEOUT_MS, DEFAULT_WAKE_LOCK_TIMEOUT_MS)
         runCatching { wakeLock?.acquire(safeTimeoutMs) }
-        sensorManager.registerListener(
-            this,
-            accelerometer,
-            SensorManager.SENSOR_DELAY_UI,
-            SENSOR_BATCH_LATENCY_US,
-        )
+        val registered = runCatching {
+            sm.registerListener(
+                this,
+                sensor,
+                SensorManager.SENSOR_DELAY_UI,
+                SENSOR_BATCH_LATENCY_US,
+            )
+        }.getOrDefault(false)
+        if (!registered) {
+            runCatching {
+                if (wakeLock?.isHeld == true) {
+                    wakeLock.release()
+                }
+            }
+            return
+        }
+        running = true
     }
 
     companion object {
         internal const val MIN_WAKE_LOCK_TIMEOUT_MS = 60_000L
         internal const val DEFAULT_WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
+        internal const val MAX_WAKE_LOCK_TIMEOUT_MS = 12L * 60L * 60L * 1000L
         private const val SENSOR_BATCH_LATENCY_US = 100_000
     }
 

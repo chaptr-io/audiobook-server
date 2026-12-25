@@ -15,9 +15,14 @@ class CoverContentProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
+        if (mode != "r") {
+            throw SecurityException("CoverContentProvider only supports read-only mode")
+        }
         val ctx = context ?: return null
         val app = ctx.applicationContext as? AudiobookApplication ?: return null
-        val bookId = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: return null
+        val rawBookId = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: return null
+        if (!VALID_BOOK_ID_REGEX.matches(rawBookId)) return null
+        val bookId = rawBookId
         val width = uri.getQueryParameter("w")?.toIntOrNull()?.coerceIn(64, 1024) ?: 512
         val version = sanitizeVersionToken(uri.getQueryParameter("v"))
 
@@ -29,33 +34,52 @@ class CoverContentProvider : ContentProvider() {
         }
 
         val cacheFile = cacheFileFor(ctx.cacheDir, bookId, width, version, serverId = activeServerId)
-        if (!cacheFile.exists() || cacheFile.length() == 0L) {
-            val bytes = runBlocking {
-                withTimeoutOrNull(COVER_FETCH_TIMEOUT_MS) {
-                    app.apiClient.fetchCoverBytes(bookId, width)
-                }
-            } ?: return null
-            FileAtomics.writeBytesAtomically(cacheFile, bytes)
-            pruneOtherVersions(
-                cacheDir = ctx.cacheDir,
-                bookId = bookId,
-                width = width,
-                keepFileName = cacheFile.name,
-                serverId = activeServerId,
-            )
-            enforceCacheLimits(
-                cacheDir = ctx.cacheDir,
-                serverId = activeServerId,
-                keepFileName = cacheFile.name,
-            )
-        } else {
-            cacheFile.setLastModified(System.currentTimeMillis())
+        synchronized(cacheLock) {
+            if (!cacheFile.exists() || cacheFile.length() == 0L) {
+                val bytes = runBlocking {
+                    withTimeoutOrNull(COVER_FETCH_TIMEOUT_MS) {
+                        app.apiClient.fetchCoverBytes(bookId, width)
+                    }
+                }?.takeIf { it.isNotEmpty() } ?: return null
+                FileAtomics.writeBytesAtomically(cacheFile, bytes)
+                pruneOtherVersions(
+                    cacheDir = ctx.cacheDir,
+                    bookId = bookId,
+                    width = width,
+                    keepFileName = cacheFile.name,
+                    serverId = activeServerId,
+                )
+                enforceCacheLimits(
+                    cacheDir = ctx.cacheDir,
+                    serverId = activeServerId,
+                    keepFileName = cacheFile.name,
+                )
+            } else {
+                cacheFile.setLastModified(System.currentTimeMillis())
+            }
+            return ParcelFileDescriptor.open(cacheFile, ParcelFileDescriptor.MODE_READ_ONLY)
         }
-
-        return ParcelFileDescriptor.open(cacheFile, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
-    override fun getType(uri: Uri): String = "image/jpeg"
+    override fun getType(uri: Uri): String {
+        val ctx = context ?: return "image/jpeg"
+        val app = ctx.applicationContext as? AudiobookApplication ?: return "image/jpeg"
+        val bookId = uri.lastPathSegment?.takeIf { VALID_BOOK_ID_REGEX.matches(it) } ?: return "image/jpeg"
+        val width = uri.getQueryParameter("w")?.toIntOrNull()?.coerceIn(64, 1024) ?: 512
+        val version = sanitizeVersionToken(uri.getQueryParameter("v"))
+        val activeServerId = app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
+        val file = app.downloadStore.getLocalCoverFile(bookId)
+            ?: cacheFileFor(ctx.cacheDir, bookId, width, version, serverId = activeServerId)
+        if (!file.exists() || file.length() < 12L) return "image/jpeg"
+        val header = runCatching {
+            file.inputStream().use { stream ->
+                val buf = ByteArray(12)
+                val read = stream.read(buf)
+                if (read >= 12) buf else null
+            }
+        }.getOrNull() ?: return "image/jpeg"
+        return com.audiobookserver.app.ui.WebCoverCache.detectImageMimeType(header)
+    }
     override fun query(
         uri: Uri,
         projection: Array<out String>?,
@@ -78,6 +102,8 @@ class CoverContentProvider : ContentProvider() {
         internal const val MAX_CACHE_FILES = 200
         internal const val MAX_CACHE_BYTES = 50L * 1024L * 1024L
 
+        private val cacheLock = Any()
+        private val VALID_BOOK_ID_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
         private val bookIdSanitizeRegex = Regex("[^a-zA-Z0-9_-]")
         private val versionTokenSanitizeRegex = Regex("[^a-zA-Z0-9._-]")
 
@@ -110,8 +136,9 @@ class CoverContentProvider : ContentProvider() {
         }
 
         fun uriForBook(bookId: String, width: Int = 512, version: String? = null): Uri {
+            val safeBookId = sanitizeBookId(bookId)
             val safeVersion = sanitizeVersionToken(version)
-            val base = "content://$AUTHORITY/$bookId?w=$width"
+            val base = "content://$AUTHORITY/$safeBookId?w=$width"
             return Uri.parse(if (safeVersion != null) "$base&v=$safeVersion" else base)
         }
 

@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.62.11',
+    date: '2026-12-25',
+    title: 'Android Bridge & Audio Parity Fixes',
+    changes: [
+      'Wired Auto-Normalize, DRC, per-book override reset, and version-aware playback through the native Android bridge with older-APK fallbacks',
+      'Fixed End-of-Chapter fade/warning math for multi-track chapters and added remote_sync playback history support',
+    ],
+  },
+  {
     version: '1.62.10',
     date: '2026-12-25',
     title: 'Remove inbox auto-disambiguation',

@@ -130,15 +130,8 @@ class WebAssetCache(
 
         private fun assetFilename(requestUrl: String?, serverUrl: String?): String? {
             if (requestUrl.isNullOrBlank() || serverUrl.isNullOrBlank()) return null
+            if (!isTrustedServerOrigin(requestUrl, serverUrl)) return null
             val req = runCatching { URI(requestUrl) }.getOrNull() ?: return null
-            val base = runCatching { URI(serverUrl) }.getOrNull() ?: return null
-            val reqScheme = req.scheme?.lowercase() ?: return null
-            val baseScheme = base.scheme?.lowercase() ?: return null
-            if (reqScheme != baseScheme) return null
-            val reqHost = req.host?.lowercase() ?: return null
-            val baseHost = base.host?.lowercase() ?: return null
-            if (reqHost != baseHost) return null
-            if (effectivePort(req) != effectivePort(base)) return null
 
             val path = req.rawPath ?: return null
             if (path.contains("..") || !ASSET_PATH_REGEX.matches(path)) return null
