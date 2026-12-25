@@ -40,7 +40,10 @@ import { PaginationBar } from '../components/ui/PaginationBar';
 import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { usePlayerState } from '../context/PlayerContext';
-import { ApiError, api } from '../lib/api';
+import { adminApi } from '../lib/api/admin';
+import { ApiError } from '../lib/api/client';
+import { inboxApi } from '../lib/api/inbox';
+import { librariesApi } from '../lib/api/libraries';
 import { useAppRefresh } from '../lib/app-refresh';
 import { writeStoredAudibleRegion } from '../lib/external-links';
 import {
@@ -110,13 +113,13 @@ function readStoredInboxGroupMode(): InboxGroupMode {
   return 'author_series';
 }
 
-interface CachedInboxViewState {
-  items: InboxStagedItem[];
-  scannedAt: string | null;
-  config: InboxConfigResponse | null;
-}
+import {
+  clearInboxViewCache,
+  getCachedInboxViewState,
+  setCachedInboxViewState,
+} from '../lib/inbox-view-cache';
 
-let cachedInboxViewState: CachedInboxViewState | null = null;
+export { clearInboxViewCache };
 
 interface InboxPageProps {
   libraries: LibrarySummary[];
@@ -156,9 +159,11 @@ export function InboxPage({
   }, []);
 
   const [config, setConfig] = useState<InboxConfigResponse | null>(
-    () => cachedInboxViewState?.config ?? null
+    () => getCachedInboxViewState()?.config ?? null
   );
-  const [loadingConfig, setLoadingConfig] = useState(() => cachedInboxViewState?.config == null);
+  const [loadingConfig, setLoadingConfig] = useState(
+    () => getCachedInboxViewState()?.config == null
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
 
@@ -181,9 +186,11 @@ export function InboxPage({
   const [browseError, setBrowseError] = useState<string | null>(null);
 
   // Staged inbox items & scan state
-  const [items, setItems] = useState<InboxStagedItem[]>(() => cachedInboxViewState?.items ?? []);
+  const [items, setItems] = useState<InboxStagedItem[]>(
+    () => getCachedInboxViewState()?.items ?? []
+  );
   const [scannedAt, setScannedAt] = useState<string | null>(
-    () => cachedInboxViewState?.scannedAt ?? null
+    () => getCachedInboxViewState()?.scannedAt ?? null
   );
   const [scanning, setScanning] = useState(false);
   const [scanConfirmOpen, setScanConfirmOpen] = useState(false);
@@ -433,16 +440,16 @@ export function InboxPage({
   const showLockBanner = isImporting || isDeletingJob || (isScanning && items.length > 0);
 
   useEffect(() => {
-    cachedInboxViewState = { items, scannedAt, config };
+    setCachedInboxViewState({ items, scannedAt, config });
   }, [items, scannedAt, config]);
 
   const loadConfig = useCallback(async () => {
-    if (!cachedInboxViewState?.config) {
+    if (!getCachedInboxViewState()?.config) {
       setLoadingConfig(true);
     }
     setConfigError(null);
     try {
-      const res = await api.getInboxConfig();
+      const res = await inboxApi.getInboxConfig();
       setConfig(res);
       setInboxPathInput(res.inboxPath ?? '');
       setDefaultLibraryIdInput(res.defaultLibraryId ?? '');
@@ -466,7 +473,7 @@ export function InboxPage({
   // Kick off cached scan result fetch in parallel with config on mount to avoid a waterfall
   const initialScanResultPromiseRef = useRef<Promise<InboxScanResponse | null> | null>(null);
   if (initialScanResultPromiseRef.current === null) {
-    initialScanResultPromiseRef.current = api.getInboxScanResult().catch(() => null);
+    initialScanResultPromiseRef.current = inboxApi.getInboxScanResult().catch(() => null);
   }
 
   useEffect(() => {
@@ -486,7 +493,9 @@ export function InboxPage({
 
       let cachedScan: InboxScanResponse | null = null;
       try {
-        cachedScan = pendingScanPromise ? await pendingScanPromise : await api.getInboxScanResult();
+        cachedScan = pendingScanPromise
+          ? await pendingScanPromise
+          : await inboxApi.getInboxScanResult();
       } catch {
         cachedScan = null;
       }
@@ -501,7 +510,7 @@ export function InboxPage({
 
       let detectedCount = inboxCount ?? 0;
       try {
-        const countRes = await api.getInboxCount();
+        const countRes = await inboxApi.getInboxCount();
         detectedCount = countRes.count;
         setLiveInboxCount(detectedCount);
         onInboxCountChanged?.(detectedCount);
@@ -519,7 +528,7 @@ export function InboxPage({
         setScanning(true);
         setScanError(null);
         try {
-          const job = await api.startInboxScan({
+          const job = await inboxApi.startInboxScan({
             region: config.audibleRegion,
             autoQuickMatch: config.autoQuickMatch,
           });
@@ -665,7 +674,7 @@ export function InboxPage({
     partialFetchInFlightRef.current = true;
     const jobId = activeScanJob.jobId;
 
-    void api
+    void inboxApi
       .getInboxScanResult(jobId)
       .then((res) => {
         if (!res || res.items.length === 0) return;
@@ -704,7 +713,7 @@ export function InboxPage({
           scanGenerationRef.current += 1;
           void (async () => {
             try {
-              const res = await api.getInboxScanResult(job.jobId);
+              const res = await inboxApi.getInboxScanResult(job.jobId);
               if (!res) {
                 setScanError('Inbox scan result not found');
                 return;
@@ -774,7 +783,7 @@ export function InboxPage({
       const pending = pendingPreviewItemsRef.current;
       if (pending && pending.length > 0) {
         pendingPreviewItemsRef.current = null;
-        void api.previewInbox(pending).catch(() => {});
+        void inboxApi.previewInbox(pending).catch(() => {});
       }
     };
   }, []);
@@ -783,7 +792,7 @@ export function InboxPage({
     setBrowseLoading(true);
     setBrowseError(null);
     try {
-      const res = await api.browseFilesystem(path);
+      const res = await librariesApi.browseFilesystem(path);
       setBrowseData(res);
     } catch (err) {
       setBrowseError(err instanceof ApiError ? err.message : 'Unable to browse directory');
@@ -805,7 +814,7 @@ export function InboxPage({
       const sanitizedRules = routingRulesInput
         .map((r) => ({ ...r, pattern: r.pattern.trim() }))
         .filter((r) => r.pattern.length > 0 && r.libraryId.length > 0);
-      const updated = await api.updateInboxConfig({
+      const updated = await inboxApi.updateInboxConfig({
         inboxPath: inboxPathInput.trim() || null,
         defaultLibraryId: defaultLibraryIdInput || null,
         audibleRegion: regionInput,
@@ -850,12 +859,12 @@ export function InboxPage({
     const pendingPreview = pendingPreviewItemsRef.current;
     pendingPreviewItemsRef.current = null;
     if (pendingPreview && pendingPreview.length > 0) {
-      await api.previewInbox(pendingPreview).catch(() => {});
+      await inboxApi.previewInbox(pendingPreview).catch(() => {});
     }
     clearItemsForScan(true);
     setScanning(true);
     try {
-      const job = await api.startInboxScan({
+      const job = await inboxApi.startInboxScan({
         region: regionInput,
         autoQuickMatch: autoQuickMatchInput,
         force: true,
@@ -889,7 +898,7 @@ export function InboxPage({
       }, 150);
 
       try {
-        const res = await api.previewInbox(nextItems, { signal: controller.signal });
+        const res = await inboxApi.previewInbox(nextItems, { signal: controller.signal });
         if (
           controller.signal.aborted ||
           scanGenerationRef.current !== gen ||
@@ -994,7 +1003,7 @@ export function InboxPage({
         stopItemPreview();
         await new Promise((r) => window.setTimeout(r, 150));
       }
-      const job = await api.executeInboxImport(
+      const job = await inboxApi.executeInboxImport(
         selectedReadyItems,
         writeSidecarInput,
         analyzeLoudnessInput
@@ -1021,7 +1030,7 @@ export function InboxPage({
     setMatchConfidences({});
     setMatchHasSearched(false);
     setMatchSearchError(null);
-    void api
+    void adminApi
       .getAutoMatchSettings()
       .then((res) => {
         setMatchProviderOptions(buildQuickMatchProviderOptions(res.providers));
@@ -1053,7 +1062,7 @@ export function InboxPage({
       .map((n) => n.trim())
       .filter(Boolean);
     try {
-      const res = await api.searchInboxAudible(
+      const res = await inboxApi.searchInboxAudible(
         {
           title: title.trim() || undefined,
           author: author.trim() || undefined,
@@ -1149,7 +1158,7 @@ export function InboxPage({
         stopItemPreview();
         await new Promise((r) => window.setTimeout(r, 150));
       }
-      const job = await api.startInboxDelete(
+      const job = await inboxApi.startInboxDelete(
         deleteTargets.map((it) => ({
           sourceRelativePath: it.sourceRelativePath,
           sourceKind: it.sourceKind,

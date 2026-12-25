@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { api } from '../../lib/api';
+import { playerApi } from '../../lib/api/player';
 import {
   DEFAULT_EQ_BANDS,
   type EqBands,
@@ -47,7 +47,7 @@ import {
   clampWarningLeadSec,
   normalizeSingleTonePreset,
   normalizeTonePreset,
-} from '../../lib/tones';
+} from '../../lib/tones-config';
 import { clampVolumeBoostDb } from '../../lib/volume-boost';
 import type { PlayerPreferences } from '../../types/api';
 import {
@@ -214,7 +214,7 @@ export function usePlayerPreferences({
     const versionAtStart = prefsVersionRef.current;
     const timer = window.setTimeout(() => {
       if (!active) return;
-      api
+      playerApi
         .getPreferences()
         .then((serverPrefs) => {
           if (!active || prefsVersionRef.current !== versionAtStart) return;
@@ -461,7 +461,7 @@ export function usePlayerPreferences({
       if (Object.keys(networkPatch).length === 0) return;
       getNativeBridge()?.updatePreferences(JSON.stringify(toNativeBridgePreferencesPayload(next)));
 
-      void api
+      void playerApi
         .updatePreferences(networkPatch)
         .then((saved) => {
           setRemotePreferencesSnapshot(saved);
@@ -610,7 +610,7 @@ export function usePlayerPreferences({
           mode
         );
         if (Object.keys(networkPatch).length === 0) return;
-        void api
+        void playerApi
           .updatePreferences(networkPatch)
           .then((saved) => {
             setRemotePreferencesSnapshot(saved);
@@ -633,7 +633,7 @@ export function usePlayerPreferences({
 
       // Pull remote appearance for the selected mode
       const versionAtStart = prefsVersionRef.current;
-      void api
+      void playerApi
         .getPreferences()
         .then((serverPrefs) => {
           setRemotePreferencesSnapshot(serverPrefs);

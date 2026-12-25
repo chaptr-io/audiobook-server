@@ -369,6 +369,7 @@ export function writeSyncBookCoverBytes(
       coverHash,
       coverPaletteJson: null,
       coverUpdatedAt,
+      updatedAt: coverUpdatedAt,
     })
     .where(eq(books.id, bookId))
     .run();
@@ -424,11 +425,13 @@ export function writeSyncAuthorImageBytes(
     }
   }
 
+  const updatedAt = new Date().toISOString();
   deps.db
     .update(authors)
     .set({
       imagePath: relPath,
       imageHash,
+      updatedAt,
     })
     .where(eq(authors.id, authorId))
     .run();

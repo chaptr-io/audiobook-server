@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, count, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import { libraryFolders, sessions, ssoProviders, users } from '../db/schema';
-import { resolveAndroidApkInfo } from '../lib/android-apk';
+import { DEFAULT_ANDROID_APK_MOUNT_DIR, resolveAndroidApkInfo } from '../lib/android-apk';
 import { compareSemver } from '../lib/android-client-version';
 import {
   getAllowRegistration,
@@ -929,7 +929,10 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
   router.openapi(getAndroidClientsRoute, (c) => {
     const nowIso = new Date().toISOString();
-    const apkInfo = resolveAndroidApkInfo(deps.config.ANDROID_APK_PATH);
+    const apkInfo = resolveAndroidApkInfo(
+      deps.config.ANDROID_APK_PATH,
+      deps.config.NODE_ENV === 'test' ? [] : [DEFAULT_ANDROID_APK_MOUNT_DIR]
+    );
     const latestApkVersion = apkInfo.version;
 
     const rows = deps.db

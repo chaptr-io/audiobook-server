@@ -54,6 +54,8 @@ class AudiobookJsBridgeTest {
         onPreferencesUpdated: () -> Unit = {},
         onOpenServerSettings: () -> Unit = {},
         onStartSsoLogin: (String) -> Unit = {},
+        onCrossUserSignIn: (String) -> Unit = {},
+        onAuthCleared: () -> Unit = {},
         currentPageUrlProvider: (() -> String?)? = { "https://books.example.com/" },
         expectedServerUrlProvider: (() -> String?)? = { "https://books.example.com" },
     ): AudiobookJsBridge {
@@ -71,6 +73,8 @@ class AudiobookJsBridgeTest {
             onConsumePendingExpandPlayer = { null },
             activeServerIdProvider = { "server-1" },
             onStartSsoLogin = onStartSsoLogin,
+            onCrossUserSignIn = onCrossUserSignIn,
+            onAuthCleared = onAuthCleared,
             onPreferencesUpdated = onPreferencesUpdated,
             serverConfigStoreProvider = serverConfigStore?.let { { it } },
             currentPageUrlProvider = currentPageUrlProvider,
@@ -101,24 +105,79 @@ class AudiobookJsBridgeTest {
                 sessionId = "sess-1",
                 username = "alice",
                 role = "admin",
+                serverId = "server-1",
             )
         }
 
         // Malformed JSON should not throw or invoke saveTokens again
         bridge.setAuthTokens("{not-valid-json")
         verify(exactly = 1) {
-            authStore.saveTokens(any(), any(), any(), any(), any())
+            authStore.saveTokens(any(), any(), any(), any(), any(), any())
         }
     }
 
     @Test
-    fun `clearAuth clears authTokenStore`() {
+    fun `clearAuth clears authTokenStore, cancels active downloads, and preserves last signed-in owner`() {
         val authStore = mockk<AuthTokenStore>(relaxed = true)
-        val bridge = createBridge(authTokenStore = authStore)
+        every { authStore.usernameForServer("server-1") } returns "alice"
+        val downloadManager = mockk<BookDownloadManager>(relaxed = true)
+        val serverConfigStore = mockk<ServerConfigStore>(relaxed = true)
+        every { serverConfigStore.getLastSignedInUsername("server-1") } returns null
+        var clearedCalls = 0
+        val bridge = createBridge(
+            authTokenStore = authStore,
+            downloadManager = downloadManager,
+            serverConfigStore = serverConfigStore,
+            onAuthCleared = { clearedCalls++ },
+        )
 
         bridge.clearAuth()
 
+        verify(exactly = 1) { serverConfigStore.setLastSignedInUsername("server-1", "alice") }
+        verify(exactly = 1) { downloadManager.cancelAllActiveDownloads() }
         verify(exactly = 1) { authStore.clear() }
+        assertEquals(1, clearedCalls)
+    }
+
+    @Test
+    fun `setAuthTokens wipes offlineSyncStore and triggers onCrossUserSignIn when user changes on same serverId`() {
+        val authStore = mockk<AuthTokenStore>(relaxed = true)
+        every { authStore.usernameForServer("server-1") } returns null
+        val offlineSyncStore = mockk<OfflineSyncStore>(relaxed = true)
+        val serverConfigStore = mockk<ServerConfigStore>(relaxed = true)
+        every {
+            serverConfigStore.reconcileSignedInUsername("server-1", "bob", null)
+        } returns true
+
+        val events = mutableListOf<String>()
+        every { offlineSyncStore.deleteForServer("server-1") } answers {
+            events.add("wipeQueue")
+        }
+        every {
+            authStore.saveTokens(any(), any(), any(), any(), any(), any())
+        } answers {
+            events.add("saveTokens")
+        }
+        var crossUserServerId: String? = null
+
+        val bridge = createBridge(
+            authTokenStore = authStore,
+            offlineSyncStore = offlineSyncStore,
+            serverConfigStore = serverConfigStore,
+            onCrossUserSignIn = {
+                crossUserServerId = it
+                events.add("onCrossUserSignIn:$it")
+            },
+        )
+
+        bridge.setAuthTokens(
+            """{"accessToken":"bob-acc","refreshToken":"bob-ref","sessionId":"s2","username":"bob","role":"user"}"""
+        )
+
+        assertEquals(listOf("wipeQueue", "saveTokens", "onCrossUserSignIn:server-1"), events)
+        assertEquals("server-1", crossUserServerId)
+        verify(exactly = 1) { serverConfigStore.clearBookAudioOverridesForServer("server-1") }
+        verify(exactly = 1) { serverConfigStore.clearPlaybackStateForServer("server-1") }
     }
 
     @Test
@@ -193,7 +252,7 @@ class AudiobookJsBridgeTest {
             """{"accessToken":"acc-1","refreshToken":"ref-1","sessionId":"s1","username":"alice","role":"admin"}"""
         )
         bridge.clearAuth()
-        verify(exactly = 0) { authStore.saveTokens(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { authStore.saveTokens(any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { authStore.clear() }
 
         // Trusted same-origin URL succeeds
@@ -202,7 +261,7 @@ class AudiobookJsBridgeTest {
         bridge.setAuthTokens(
             """{"accessToken":"acc-1","refreshToken":"ref-1","sessionId":"s1","username":"alice","role":"admin"}"""
         )
-        verify(exactly = 1) { authStore.saveTokens("acc-1", "ref-1", "s1", "alice", "admin") }
+        verify(exactly = 1) { authStore.saveTokens("acc-1", "ref-1", "s1", "alice", "admin", "server-1") }
     }
 
     @Test
@@ -415,5 +474,17 @@ class AudiobookJsBridgeTest {
             ),
             actions.map { it.customAction }
         )
+    }
+
+    @Test
+    fun `closePlayerNative with skipSync true dispatches CMD_CLOSE_PLAYER`() {
+        val controller = mockk<MediaController>(relaxed = true)
+        val bridge = createBridge(controller = controller)
+
+        bridge.closePlayerNative(skipSync = true)
+
+        val cmdSlot = slot<SessionCommand>()
+        verify(exactly = 1) { controller.sendCustomCommand(capture(cmdSlot), any()) }
+        assertEquals(AudiobookMediaService.CMD_CLOSE_PLAYER, cmdSlot.captured.customAction)
     }
 }

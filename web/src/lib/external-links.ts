@@ -113,6 +113,13 @@ export function isValidAudibleRegion(value: unknown): value is AudibleRegion {
   return typeof value === 'string' && Object.hasOwn(AUDIBLE_REGION_TLD, value);
 }
 
+export function getAudibleTldForRegion(region: string | null | undefined): string {
+  if (isValidAudibleRegion(region)) {
+    return AUDIBLE_REGION_TLD[region];
+  }
+  return 'com';
+}
+
 export function readStoredAudibleRegion(): AudibleRegion {
   try {
     const raw = localStorage.getItem(AUDIBLE_REGION_STORAGE_KEY);

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import { books, type Progress, progress, tracks } from '../../db/schema';
+import { books, bookVersions, type Progress, progress, tracks } from '../../db/schema';
 import {
   normalizeStringList,
   parsePublishedDateString,
@@ -18,7 +18,7 @@ import { evaluateBooksOrganizationStatus } from '../../services/organizer';
 import {
   cleanupOrphanedEntities,
   loadBookRelationsMap,
-  reconcileBookSeriesAudibleMissing,
+  reconcileDeferredBookRelations,
   type SeriesEntryInput,
   splitNames,
   syncBookRelations,
@@ -91,6 +91,15 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     }
 
     const foundIds = foundBooks.map((b) => b.id);
+    const nonPrimaryVersionRows = queryInChunks(foundIds, (chunk) =>
+      deps.db
+        .select({ id: bookVersions.id })
+        .from(bookVersions)
+        .where(and(inArray(bookVersions.bookId, chunk), eq(bookVersions.isPrimary, false)))
+        .all()
+    );
+    const nonPrimaryVersionIds = new Set(nonPrimaryVersionRows.map((v) => v.id));
+
     const allTracks = queryInChunks(foundIds, (chunk) =>
       deps.db
         .select()
@@ -100,11 +109,20 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
         .all()
     );
 
-    const tracksByBook = new Map<string, typeof allTracks>();
+    const primaryTracksByBook = new Map<string, typeof allTracks>();
+    const tracksByBookAndVersion = new Map<string, typeof allTracks>();
     for (const t of allTracks) {
-      const list = tracksByBook.get(t.bookId) ?? [];
-      list.push(t);
-      tracksByBook.set(t.bookId, list);
+      if (t.versionId) {
+        const vk = `${t.bookId}:${t.versionId}`;
+        const vList = tracksByBookAndVersion.get(vk) ?? [];
+        vList.push(t);
+        tracksByBookAndVersion.set(vk, vList);
+      }
+      if (!t.versionId || !nonPrimaryVersionIds.has(t.versionId)) {
+        const list = primaryTracksByBook.get(t.bookId) ?? [];
+        list.push(t);
+        primaryTracksByBook.set(t.bookId, list);
+      }
     }
 
     const existingRows = queryInChunks(foundIds, (chunk) =>
@@ -125,7 +143,13 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const tx = deps.sqlite.transaction(() => {
       for (const b of foundBooks) {
         const existing = existingByBook.get(b.id);
-        const bookTracks = tracksByBook.get(b.id) ?? [];
+        const preferredTracks = existing?.preferredVersionId
+          ? tracksByBookAndVersion.get(`${b.id}:${existing.preferredVersionId}`)
+          : undefined;
+        const bookTracks =
+          preferredTracks && preferredTracks.length > 0
+            ? preferredTracks
+            : (primaryTracksByBook.get(b.id) ?? []);
         const lastTrack = bookTracks[bookTracks.length - 1];
 
         const parsedBatchFinishedAt =
@@ -207,6 +231,8 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const existingRelMap = loadBookRelationsMap(deps.db, foundIds);
     const nowIso = new Date().toISOString();
     const siblingBookIds = new Set<string>();
+    const deferredAuthorIds = new Set<string>();
+    const deferredSeriesIds = new Set<string>();
 
     const tx = deps.sqlite.transaction(() => {
       for (const existing of existingBooks) {
@@ -266,11 +292,13 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
             series: nextSeries,
           },
           nowIso,
-          { updateEntityCasing: true }
+          { updateEntityCasing: true, deferReconcile: true }
         );
         for (const sid of summaries.siblingBookIds) {
           siblingBookIds.add(sid);
         }
+        for (const aid of summaries.touchedAuthorIds) deferredAuthorIds.add(aid);
+        for (const sid of summaries.touchedSeriesIds) deferredSeriesIds.add(sid);
 
         deps.db
           .update(books)
@@ -287,6 +315,7 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
             language: fields.language !== undefined ? fields.language : existing.language,
             explicit: fields.explicit !== undefined ? fields.explicit : existing.explicit,
             abridged: fields.abridged !== undefined ? fields.abridged : existing.abridged,
+            metadataUpdatedAt: nowIso,
             updatedAt: nowIso,
           })
           .where(eq(books.id, existing.id))
@@ -294,9 +323,11 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       }
 
       cleanupOrphanedEntities(deps.db);
-      for (const updatedId of foundIds) {
-        reconcileBookSeriesAudibleMissing(deps.db, updatedId);
-      }
+      reconcileDeferredBookRelations(deps.db, {
+        authorIds: deferredAuthorIds,
+        seriesIds: deferredSeriesIds,
+        bookIds: foundIds,
+      });
     });
     tx();
 
@@ -449,12 +480,14 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
               matchedSource: 'manual',
               matchedMethod: 'manual',
               matchedAt: nowIso,
+              metadataUpdatedAt: nowIso,
               updatedAt: nowIso,
             }
           : {
               matchedSource: null,
               matchedMethod: null,
               matchedAt: null,
+              metadataUpdatedAt: nowIso,
               updatedAt: nowIso,
             };
 

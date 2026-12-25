@@ -135,4 +135,103 @@ class CoverContentProviderTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `cache hit does not block on concurrent slow network fetch and duplicate fetches coalesce`() {
+        val tempDir = createTempDirectory("cover-concurrency-test").toFile()
+        try {
+            val cachedFile = CoverContentProvider.cacheFileFor(tempDir, "book-cached", 512, "v1", serverId = "srv")
+            cachedFile.parentFile?.mkdirs()
+            cachedFile.writeBytes(byteArrayOf(10, 20, 30))
+
+            val slowFetchEntered = java.util.concurrent.CountDownLatch(1)
+            val releaseSlowFetch = java.util.concurrent.CountDownLatch(1)
+            val slowFetchCalls = java.util.concurrent.atomic.AtomicInteger(0)
+            val cachedFetchCalls = java.util.concurrent.atomic.AtomicInteger(0)
+
+            val executor = java.util.concurrent.Executors.newFixedThreadPool(4)
+            try {
+                // Start a slow uncached cover fetch for book-slow
+                val slowFuture1 = executor.submit<File?> {
+                    CoverContentProvider.resolveOrFetchCachedCoverFile(
+                        cacheDir = tempDir,
+                        bookId = "book-slow",
+                        width = 512,
+                        version = "v1",
+                        serverId = "srv",
+                    ) {
+                        slowFetchCalls.incrementAndGet()
+                        slowFetchEntered.countDown()
+                        releaseSlowFetch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                        byteArrayOf(1, 2, 3, 4)
+                    }
+                }
+
+                assertTrue(
+                    "Slow fetch should enter network callback",
+                    slowFetchEntered.await(2, java.util.concurrent.TimeUnit.SECONDS),
+                )
+
+                // A duplicate request for the SAME uncached book must coalesce without starting a second fetch
+                val slowFuture2 = executor.submit<File?> {
+                    CoverContentProvider.resolveOrFetchCachedCoverFile(
+                        cacheDir = tempDir,
+                        bookId = "book-slow",
+                        width = 512,
+                        version = "v1",
+                        serverId = "srv",
+                    ) {
+                        slowFetchCalls.incrementAndGet()
+                        byteArrayOf(9, 9, 9)
+                    }
+                }
+
+                // A cached book hit must return immediately while book-slow is still blocked on network
+                val hitFuture = executor.submit<File?> {
+                    CoverContentProvider.resolveOrFetchCachedCoverFile(
+                        cacheDir = tempDir,
+                        bookId = "book-cached",
+                        width = 512,
+                        version = "v1",
+                        serverId = "srv",
+                    ) {
+                        cachedFetchCalls.incrementAndGet()
+                        byteArrayOf(8, 8)
+                    }
+                }
+
+                val hitFile = hitFuture.get(1, java.util.concurrent.TimeUnit.SECONDS)
+                assertEquals(cachedFile.absolutePath, hitFile?.absolutePath)
+                assertEquals(0, cachedFetchCalls.get())
+
+                // A DIFFERENT uncached book must also be able to fetch without waiting on book-slow
+                val fastUncachedFuture = executor.submit<File?> {
+                    CoverContentProvider.resolveOrFetchCachedCoverFile(
+                        cacheDir = tempDir,
+                        bookId = "book-fast",
+                        width = 512,
+                        version = "v1",
+                        serverId = "srv",
+                    ) {
+                        byteArrayOf(5, 6, 7)
+                    }
+                }
+                val fastFile = fastUncachedFuture.get(1, java.util.concurrent.TimeUnit.SECONDS)
+                assertTrue(fastFile != null && fastFile.exists() && fastFile.length() == 3L)
+
+                // Release slow fetch and verify both coalesced callers get the written file from a single fetch
+                releaseSlowFetch.countDown()
+                val slowFile1 = slowFuture1.get(2, java.util.concurrent.TimeUnit.SECONDS)
+                val slowFile2 = slowFuture2.get(2, java.util.concurrent.TimeUnit.SECONDS)
+                assertTrue(slowFile1 != null && slowFile1.exists() && slowFile1.length() == 4L)
+                assertEquals(slowFile1?.absolutePath, slowFile2?.absolutePath)
+                assertEquals(1, slowFetchCalls.get())
+            } finally {
+                releaseSlowFetch.countDown()
+                executor.shutdownNow()
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

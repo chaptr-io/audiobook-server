@@ -1,3 +1,7 @@
+import { formatRate } from '../../lib/format';
+
+export { formatRate };
+
 export const MOBILE_COMPACT_VIEWPORT_HEIGHT = 780;
 const MOBILE_MIN_COVER_PX = 136;
 const MOBILE_MAX_COVER_PX = 340;
@@ -22,10 +26,6 @@ export function computeMobilePlayerLayout(viewportHeight: number): MobilePlayerL
     Math.min(MOBILE_MAX_COVER_PX, availableForCoverPx, ratioCapPx)
   );
   return { isCompact, coverMaxWidthPx };
-}
-
-export function formatRate(rate: number): string {
-  return `${rate.toFixed(3).replace(/\.?0+$/, '')}x`;
 }
 
 export function isMobilePlayerExpandedState(state: unknown): boolean {

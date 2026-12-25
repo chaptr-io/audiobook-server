@@ -231,6 +231,10 @@ class ProgressSyncManager(
         commitDelta(pauseAfter = true)
     }
 
+    fun discardSession() {
+        activeSession = null
+    }
+
     fun commitDelta(pauseAfter: Boolean = false) {
         val s = activeSession ?: return
         val now = nowMs()

@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.12',
+    date: '2026-12-25',
+    title: 'Sync Integrity, Multi-Account Isolation & Cover Concurrency Fixes',
+    changes: [
+      'Stopped Android progress sync from clearing server-side per-book audio overrides (speed, boost, leveling, DRC, EQ)',
+      'Hardened in-flight token refresh/SSO against mid-flight server switches and logouts, added cross-user offline cache isolation on account switch/logout, and fixed scoped cover cache cleanup on server removal',
+      'Removed global network lock contention in CoverContentProvider for Android Auto, throttled sleep-timer ShakeDetector WakeLock updates, fixed MediaSession internal-controller UID checks, and awaited download cancellation before deletion',
+    ],
+  },
+  {
     version: '1.16.11',
     date: '2026-12-25',
     title: 'Android Auto, Software EQ & Parity Hardening',

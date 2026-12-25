@@ -11,6 +11,7 @@ import {
   resolveBookOwnedFile,
 } from '../lib/library-files';
 import { canAccessBook, canUserDownload } from '../lib/permissions';
+import { buildAttachmentDisposition } from '../lib/range';
 import { isStandaloneAudioRelativePath } from '../lib/series-folder';
 import { requireAdmin } from '../middleware/auth';
 import {
@@ -188,14 +189,13 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     }
 
     const file = Bun.file(resolved.absPath);
-    const safeName = basename(resolved.absPath).replace(/["\r\n]/g, '_');
 
     return new Response(file, {
       status: 200,
       headers: {
         'Content-Type': file.type || 'application/octet-stream',
         'Content-Length': String(resolved.item.sizeBytes),
-        'Content-Disposition': `attachment; filename="${safeName}"`,
+        'Content-Disposition': buildAttachmentDisposition(basename(resolved.absPath)),
       },
     });
   });

@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
-import { basename, extname, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, posix, relative, resolve, sep } from 'node:path';
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import {
@@ -169,6 +169,94 @@ export function formatVersionLabel(opts: {
 }
 
 /**
+ * Attaches any unlinked (`versionId IS NULL`) active tracks on a book to its
+ * existing Primary `book_versions` row and refreshes the Primary version's
+ * format/codec/bitrate/trackCount/totalSizeBytes/durationSec stats.
+ * Returns the Primary version ID if one exists, or null otherwise.
+ */
+export function syncPrimaryVersionForBook(db: AppDatabase, bookId: string): string | null {
+  const existingPrimary = db
+    .select()
+    .from(bookVersions)
+    .where(
+      and(
+        eq(bookVersions.bookId, bookId),
+        eq(bookVersions.isPrimary, true),
+        isNull(bookVersions.trashedAt)
+      )
+    )
+    .get();
+  if (!existingPrimary) return null;
+
+  const now = new Date().toISOString();
+  const unlinkedTrack = db
+    .select({ id: tracks.id })
+    .from(tracks)
+    .where(and(eq(tracks.bookId, bookId), isNull(tracks.versionId), isNull(tracks.missingAt)))
+    .limit(1)
+    .get();
+  if (unlinkedTrack) {
+    db.update(tracks)
+      .set({ versionId: existingPrimary.id })
+      .where(and(eq(tracks.bookId, bookId), isNull(tracks.versionId), isNull(tracks.missingAt)))
+      .run();
+  }
+
+  const primaryTracks = db
+    .select()
+    .from(tracks)
+    .where(
+      and(
+        eq(tracks.bookId, bookId),
+        eq(tracks.versionId, existingPrimary.id),
+        isNull(tracks.missingAt)
+      )
+    )
+    .orderBy(asc(tracks.trackIndex))
+    .all();
+
+  if (primaryTracks.length === 0) return existingPrimary.id;
+
+  const format = inferVersionFormat(primaryTracks.map((t) => t.filename));
+  const totalSizeBytes = primaryTracks.reduce((sum, t) => sum + t.sizeBytes, 0);
+  const durationSec = primaryTracks.reduce((sum, t) => sum + t.durationSec, 0);
+  const first = primaryTracks[0]!;
+  const nextCodec = first.codec ?? null;
+  const nextBitrate = first.bitrate ?? null;
+  const nextLabel =
+    existingPrimary.createdFrom === 'scan'
+      ? formatVersionLabel({ format, isOriginal: true })
+      : existingPrimary.label;
+
+  const statsChanged =
+    existingPrimary.format !== format ||
+    existingPrimary.codec !== nextCodec ||
+    existingPrimary.bitrate !== nextBitrate ||
+    existingPrimary.trackCount !== primaryTracks.length ||
+    existingPrimary.totalSizeBytes !== totalSizeBytes ||
+    existingPrimary.durationSec !== durationSec ||
+    existingPrimary.label !== nextLabel;
+
+  if (statsChanged) {
+    db.update(bookVersions)
+      .set({
+        label: nextLabel,
+        format,
+        codec: nextCodec,
+        bitrate: nextBitrate,
+        trackCount: primaryTracks.length,
+        totalSizeBytes,
+        durationSec,
+        updatedAt: now,
+      })
+      .where(eq(bookVersions.id, existingPrimary.id))
+      .run();
+  }
+
+  return existingPrimary.id;
+}
+
+/**
  * Ensures a book has a Primary `book_versions` row and that any unlinked tracks
  * are attached to it. Returns the Primary version ID (or null if the book has no tracks).
  */
@@ -198,6 +286,7 @@ export function ensurePrimaryVersionForBook(db: AppDatabase, bookId: string): st
         .set({ versionId: existingPrimary.id })
         .where(and(eq(tracks.bookId, bookId), isNull(tracks.versionId)))
         .run();
+      syncPrimaryVersionForBook(db, bookId);
     }
     return existingPrimary.id;
   }
@@ -763,24 +852,78 @@ export async function trashBookVersion(
   mkdirSync(recycleAbsDir, { recursive: true });
 
   const trackUpdates: Array<{ trackId: string; newRelPath: string }> = [];
+  const movedFiles: Array<{ from: string; to: string }> = [];
   const sourceSubdir = refreshedTarget.storageSubdir;
 
-  for (const t of versionTracks) {
-    const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
-    if (!srcAbs || !existsSync(srcAbs)) continue;
-    const subRel = sourceSubdir
-      ? posix.relative(sourceSubdir, t.relativePath)
-      : basename(t.relativePath);
-    const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
-    const destAbs = resolvePathInsideRoot(recycleAbsDir, safeSubRel);
-    if (!destAbs) throw new Error(`Unsafe recycle path: ${safeSubRel}`);
-    await moveFileSafe(srcAbs, destAbs);
-    trackUpdates.push({
-      trackId: t.id,
-      newRelPath: toPosixRel(folder.fullPath, destAbs),
+  try {
+    for (const t of versionTracks) {
+      const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
+      if (!srcAbs || !existsSync(srcAbs)) continue;
+      const subRel = sourceSubdir
+        ? posix.relative(sourceSubdir, t.relativePath)
+        : basename(t.relativePath);
+      const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+      const destAbs = resolvePathInsideRoot(recycleAbsDir, safeSubRel);
+      if (!destAbs) throw new Error(`Unsafe recycle path: ${safeSubRel}`);
+      await moveFileSafe(srcAbs, destAbs);
+      movedFiles.push({ from: srcAbs, to: destAbs });
+      trackUpdates.push({
+        trackId: t.id,
+        newRelPath: toPosixRel(folder.fullPath, destAbs),
+      });
+    }
+
+    const now = new Date().toISOString();
+    db.transaction((tx) => {
+      tx.update(bookVersions)
+        .set({
+          isPrimary: false,
+          storageSubdir: null,
+          trashedAt: now,
+          trashedRecycleDir: recycleRelDir,
+          trashedByUserId: actor?.userId ?? null,
+          updatedAt: now,
+        })
+        .where(eq(bookVersions.id, versionId))
+        .run();
+
+      for (const u of trackUpdates) {
+        tx.update(tracks)
+          .set({ relativePath: u.newRelPath, updatedAt: now })
+          .where(eq(tracks.id, u.trackId))
+          .run();
+      }
+
+      // Clear preferredVersionId for users who had selected this version
+      tx.update(progress)
+        .set({ preferredVersionId: null })
+        .where(eq(progress.preferredVersionId, versionId))
+        .run();
     });
+  } catch (err) {
+    for (let i = movedFiles.length - 1; i >= 0; i--) {
+      const m = movedFiles[i]!;
+      try {
+        if (existsSync(m.to)) {
+          mkdirSync(dirname(m.from), { recursive: true });
+          await moveFileSafe(m.to, m.from);
+        }
+      } catch {
+        // best-effort rollback
+      }
+    }
+    if (isSafeRecycleBinVersionDir(folder.fullPath, recycleAbsDir) && existsSync(recycleAbsDir)) {
+      try {
+        rmSync(recycleAbsDir, { recursive: true, force: true });
+        cleanupEmptyRecycleBinDir(folder.fullPath);
+      } catch {
+        // ignore rollback cleanup error
+      }
+    }
+    throw err;
   }
 
+  // Clean up now-empty alternate dir only after DB commit succeeds
   if (sourceSubdir) {
     const oldAltAbs = resolvePathInsideRoot(folder.fullPath, sourceSubdir);
     if (
@@ -788,37 +931,13 @@ export async function trashBookVersion(
       isSafeAlternateVersionDir(folder.fullPath, oldAltAbs) &&
       existsSync(oldAltAbs)
     ) {
-      rmSync(oldAltAbs, { recursive: true, force: true });
+      try {
+        rmSync(oldAltAbs, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup failure after successful commit
+      }
     }
   }
-
-  const now = new Date().toISOString();
-  db.transaction((tx) => {
-    tx.update(bookVersions)
-      .set({
-        isPrimary: false,
-        storageSubdir: null,
-        trashedAt: now,
-        trashedRecycleDir: recycleRelDir,
-        trashedByUserId: actor?.userId ?? null,
-        updatedAt: now,
-      })
-      .where(eq(bookVersions.id, versionId))
-      .run();
-
-    for (const u of trackUpdates) {
-      tx.update(tracks)
-        .set({ relativePath: u.newRelPath, updatedAt: now })
-        .where(eq(tracks.id, u.trackId))
-        .run();
-    }
-
-    // Clear preferredVersionId for users who had selected this version
-    tx.update(progress)
-      .set({ preferredVersionId: null })
-      .where(eq(progress.preferredVersionId, versionId))
-      .run();
-  });
 
   recordActivity(db, {
     category: 'book',
@@ -892,49 +1011,78 @@ export async function restoreBookVersion(
     .all();
 
   const trackUpdates: Array<{ trackId: string; newRelPath: string }> = [];
-  for (const t of versionTracks) {
-    const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
-    if (!srcAbs || !existsSync(srcAbs)) {
-      throw new Error(`Recycled track file missing: ${t.filename}`);
+  const movedFiles: Array<{ from: string; to: string }> = [];
+
+  try {
+    for (const t of versionTracks) {
+      const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
+      if (!srcAbs || !existsSync(srcAbs)) {
+        throw new Error(`Recycled track file missing: ${t.filename}`);
+      }
+      const subRel = posix.relative(version.trashedRecycleDir, t.relativePath);
+      const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+      const destAbs = resolvePathInsideRoot(altDest.absDir, safeSubRel);
+      if (!destAbs) throw new Error(`Unsafe restore destination: ${safeSubRel}`);
+      await moveFileSafe(srcAbs, destAbs);
+      movedFiles.push({ from: srcAbs, to: destAbs });
+      trackUpdates.push({
+        trackId: t.id,
+        newRelPath: toPosixRel(folder.fullPath, destAbs),
+      });
     }
-    const subRel = posix.relative(version.trashedRecycleDir, t.relativePath);
-    const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
-    const destAbs = resolvePathInsideRoot(altDest.absDir, safeSubRel);
-    if (!destAbs) throw new Error(`Unsafe restore destination: ${safeSubRel}`);
-    await moveFileSafe(srcAbs, destAbs);
-    trackUpdates.push({
-      trackId: t.id,
-      newRelPath: toPosixRel(folder.fullPath, destAbs),
-    });
-  }
 
-  // Clean up empty recycle bin folder
-  if (isSafeRecycleBinVersionDir(folder.fullPath, recycleAbsDir) && existsSync(recycleAbsDir)) {
-    rmSync(recycleAbsDir, { recursive: true, force: true });
-    cleanupEmptyRecycleBinDir(folder.fullPath);
-  }
-
-  const now = new Date().toISOString();
-  db.transaction((tx) => {
-    tx.update(bookVersions)
-      .set({
-        isPrimary: false,
-        storageSubdir: altDest.relDir,
-        trashedAt: null,
-        trashedRecycleDir: null,
-        trashedByUserId: null,
-        updatedAt: now,
-      })
-      .where(eq(bookVersions.id, versionId))
-      .run();
-
-    for (const u of trackUpdates) {
-      tx.update(tracks)
-        .set({ relativePath: u.newRelPath, missingAt: null, updatedAt: now })
-        .where(eq(tracks.id, u.trackId))
+    const now = new Date().toISOString();
+    db.transaction((tx) => {
+      tx.update(bookVersions)
+        .set({
+          isPrimary: false,
+          storageSubdir: altDest.relDir,
+          trashedAt: null,
+          trashedRecycleDir: null,
+          trashedByUserId: null,
+          updatedAt: now,
+        })
+        .where(eq(bookVersions.id, versionId))
         .run();
+
+      for (const u of trackUpdates) {
+        tx.update(tracks)
+          .set({ relativePath: u.newRelPath, missingAt: null, updatedAt: now })
+          .where(eq(tracks.id, u.trackId))
+          .run();
+      }
+    });
+  } catch (err) {
+    for (let i = movedFiles.length - 1; i >= 0; i--) {
+      const m = movedFiles[i]!;
+      try {
+        if (existsSync(m.to)) {
+          mkdirSync(dirname(m.from), { recursive: true });
+          await moveFileSafe(m.to, m.from);
+        }
+      } catch {
+        // best-effort rollback
+      }
     }
-  });
+    if (isSafeAlternateVersionDir(folder.fullPath, altDest.absDir) && existsSync(altDest.absDir)) {
+      try {
+        rmSync(altDest.absDir, { recursive: true, force: true });
+      } catch {
+        // ignore rollback cleanup error
+      }
+    }
+    throw err;
+  }
+
+  // Clean up empty recycle bin folder only after DB commit succeeds
+  if (isSafeRecycleBinVersionDir(folder.fullPath, recycleAbsDir) && existsSync(recycleAbsDir)) {
+    try {
+      rmSync(recycleAbsDir, { recursive: true, force: true });
+      cleanupEmptyRecycleBinDir(folder.fullPath);
+    } catch {
+      // ignore cleanup failure after successful commit
+    }
+  }
 
   if (actor) {
     recordBookHistory(db, {

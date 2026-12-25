@@ -1,7 +1,12 @@
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import type { usePlayerState } from '../context/PlayerContext';
-import { ApiError, api } from '../lib/api';
+import { booksApi } from '../lib/api/books';
+import { browseApi } from '../lib/api/browse';
+import { ApiError } from '../lib/api/client';
+import { librariesApi } from '../lib/api/libraries';
+import { playerApi } from '../lib/api/player';
+import { scansApi } from '../lib/api/scans';
 import { clearApiRouteCache } from '../lib/api/route-cache';
 import { useAppRefresh } from '../lib/app-refresh';
 import { scheduleCoverPreload } from '../lib/cover-preload';
@@ -304,7 +309,7 @@ export function useLibraryWorkspaceData({
   const loadLibraries = useCallback(async () => {
     const requestId = ++loadLibrariesRequestIdRef.current;
     try {
-      const res = await api.listLibraries();
+      const res = await librariesApi.listLibraries();
       if (requestId !== loadLibrariesRequestIdRef.current) return;
       setLibraries(res.items);
       writeCachedLibraries(res.items);
@@ -435,7 +440,7 @@ export function useLibraryWorkspaceData({
     };
 
     const startAuthorsFetch = () => {
-      api
+      browseApi
         .listAuthors(undefined, targetLibraryId, controller.signal)
         .then((authorsRes) => {
           if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
@@ -447,7 +452,7 @@ export function useLibraryWorkspaceData({
     };
 
     const startNarratorsFetch = () => {
-      api
+      browseApi
         .listNarrators(undefined, targetLibraryId, controller.signal)
         .then((narratorsRes) => {
           if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
@@ -463,7 +468,7 @@ export function useLibraryWorkspaceData({
 
     try {
       const [booksRes, seriesRes] = await Promise.all([
-        api.listAllBooks(
+        booksApi.listAllBooks(
           {
             libraryId: targetLibraryId,
             ...(isAdmin ? { includeOrgStatus: false } : {}),
@@ -482,7 +487,7 @@ export function useLibraryWorkspaceData({
             setStartupReady(true);
           }
         ),
-        api.listSeries(undefined, targetLibraryId, controller.signal),
+        browseApi.listSeries(undefined, targetLibraryId, controller.signal),
       ]);
       if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
         return;
@@ -538,7 +543,7 @@ export function useLibraryWorkspaceData({
       if (!prioritizeAuthors) startAuthorsFetch();
       if (!prioritizeNarrators) startNarratorsFetch();
 
-      api
+      browseApi
         .listTrackedBooks(targetLibraryId, controller.signal)
         .then((trackedRes) => {
           if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
@@ -553,7 +558,7 @@ export function useLibraryWorkspaceData({
         .catch(() => {});
 
       if (isAdmin) {
-        api
+        scansApi
           .listMissingBooks(targetLibraryId, controller.signal)
           .then((missingRes) => {
             if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
@@ -617,7 +622,7 @@ export function useLibraryWorkspaceData({
     }
     const controller = new AbortController();
     const targetLibId = activeLibraryId;
-    api
+    booksApi
       .getBooksOrgStatus({ libraryId: targetLibId }, controller.signal)
       .then(({ statuses }) => {
         if (controller.signal.aborted || loadedLibraryIdRef.current !== targetLibId) return;
@@ -671,7 +676,7 @@ export function useLibraryWorkspaceData({
 
   const pullProgressDelta = useCallback(async () => {
     try {
-      const res = await api.getProgressDelta(lastSyncRef.current);
+      const res = await playerApi.getProgressDelta(lastSyncRef.current);
       hasServerSyncTimeRef.current = true;
       lastSyncRef.current = res.serverTime;
       if (res.items.length > 0) {

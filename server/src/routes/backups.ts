@@ -623,7 +623,7 @@ export function createBackupRoutes(deps: AppDependencies) {
       return c.json(job, 202);
     } catch (err) {
       rmSync(uploaded.tmpUploadPath, { force: true });
-      if (err instanceof BackupAlreadyRunningError) {
+      if (err instanceof BackupAlreadyRunningError || err instanceof BatchJobConflictError) {
         return c.json({ error: err.message }, 409);
       }
       return c.json(

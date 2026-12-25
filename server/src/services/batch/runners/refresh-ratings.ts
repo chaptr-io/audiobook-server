@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { books } from '../../../db/schema';
+import { getGoogleBooksApiKey } from '../../../lib/app-settings';
 import {
   type AudibleRegion,
   cleanString,
@@ -123,7 +124,11 @@ export function startBatchRefreshRatings(
         const resolved = await lookupBookRating(book, {
           region: itemOpts.region ?? region,
           hardcoverToken: itemOpts.hardcoverToken ?? options.hardcoverToken,
-          googleBooksApiKey: itemOpts.googleBooksApiKey ?? options.googleBooksApiKey,
+          googleBooksApiKey:
+            itemOpts.googleBooksApiKey ??
+            options.googleBooksApiKey ??
+            getGoogleBooksApiKey(host.db, host.config).apiKey ??
+            undefined,
           fetchFn: host.getFetchFn(),
           signal: workerSignal,
         });

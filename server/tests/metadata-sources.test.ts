@@ -3,12 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseMetadataFromTags, probeAudioFile } from '../src/lib/ffprobe';
-import {
-  readId3v2CoverBytes,
-  readId3v2CoverBytesAsync,
-  readId3v2Metadata,
-  readId3v2MetadataAsync,
-} from '../src/lib/id3v2';
+import { readId3v2CoverBytesAsync, readId3v2MetadataAsync } from '../src/lib/id3v2';
 import type { CoverImageInfo } from '../src/lib/image-info';
 import type { MetadataSnapshot } from '../src/lib/metadata-sources';
 import {
@@ -769,7 +764,7 @@ function applyUnsync(bytes: Uint8Array): Uint8Array {
 }
 
 describe('ID3v2 single-pass metadata & APIC cover parser', () => {
-  it('parses ID3v2.4 frames, COMM, CHAP chapters, numeric TCON, and prefers Front Cover APIC', () => {
+  it('parses ID3v2.4 frames, COMM, CHAP chapters, numeric TCON, and prefers Front Cover APIC', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'id3v2-full-'));
     try {
       const mp3Path = join(dir, 'v24.mp3');
@@ -869,7 +864,7 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       ]);
       writeFileSync(mp3Path, Buffer.concat([header, body]));
 
-      const parsed = readId3v2Metadata(mp3Path, { includeCover: true });
+      const parsed = await readId3v2MetadataAsync(mp3Path, { includeCover: true });
       expect(parsed).not.toBeNull();
       expect(parsed!.hasUnsupportedFrame).toBe(false);
       expect(parsed!.rawTags['title']).toBe('Test Book');
@@ -881,7 +876,7 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       expect(parsed!.hasEmbeddedCover).toBe(true);
       expect(Array.from(parsed!.coverBytes!)).toEqual(Array.from(frontCoverImg));
 
-      const coverRes = readId3v2CoverBytes(mp3Path);
+      const coverRes = await readId3v2CoverBytesAsync(mp3Path);
       expect(coverRes.status).toBe('found');
       if (coverRes.status === 'found') {
         expect(Array.from(coverRes.bytes)).toEqual(Array.from(frontCoverImg));
@@ -891,7 +886,7 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
     }
   });
 
-  it('handles ID3v2.3 TYER+TDAT, tag-level unsync APIC, no-cover detection, and compressed fallback', () => {
+  it('handles ID3v2.3 TYER+TDAT, tag-level unsync APIC, no-cover detection, and compressed fallback', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'id3v2-v23-'));
     try {
       // 1. ID3v2.3 with TYER + TDAT and tag-level unsynchronised APIC JPEG bytes (0xFF 0xD8 0xFF 0xE0)
@@ -929,7 +924,7 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       ]);
       writeFileSync(v23Path, Buffer.concat([v23Header, unsyncedBody]));
 
-      const parsedV23 = readId3v2Metadata(v23Path, { includeCover: true });
+      const parsedV23 = await readId3v2MetadataAsync(v23Path, { includeCover: true });
       expect(parsedV23).not.toBeNull();
       expect(parsedV23!.rawTags['date']).toBe('2021-08-15');
       expect(Array.from(parsedV23!.coverBytes!)).toEqual(Array.from(jpegBytes));
@@ -950,7 +945,7 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
         ...encodeSynchsafe32(onlyTitle.length),
       ]);
       writeFileSync(noCoverPath, Buffer.concat([ncHeader, onlyTitle]));
-      expect(readId3v2CoverBytes(noCoverPath)).toEqual({ status: 'none' });
+      expect(await readId3v2CoverBytesAsync(noCoverPath)).toEqual({ status: 'none' });
 
       // 3. Compressed frame flags trigger fallback so ffprobe/ffmpeg handles it safely
       const compressedPath = join(dir, 'compressed.mp3');
@@ -968,8 +963,8 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
         ...encodeSynchsafe32(compFrame.length),
       ]);
       writeFileSync(compressedPath, Buffer.concat([cHeader, compFrame]));
-      expect(readId3v2Metadata(compressedPath)?.hasUnsupportedFrame).toBe(true);
-      expect(readId3v2CoverBytes(compressedPath)).toEqual({ status: 'fallback' });
+      expect((await readId3v2MetadataAsync(compressedPath))?.hasUnsupportedFrame).toBe(true);
+      expect(await readId3v2CoverBytesAsync(compressedPath)).toEqual({ status: 'fallback' });
 
       // 4. Non-ID3v2 file returns null / fallback
       const rawPath = join(dir, 'noid3.mp3');
@@ -977,8 +972,8 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
         rawPath,
         new Uint8Array([0xff, 0xfb, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
       );
-      expect(readId3v2Metadata(rawPath)).toBeNull();
-      expect(readId3v2CoverBytes(rawPath)).toEqual({ status: 'fallback' });
+      expect(await readId3v2MetadataAsync(rawPath)).toBeNull();
+      expect(await readId3v2CoverBytesAsync(rawPath)).toEqual({ status: 'fallback' });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1073,7 +1068,7 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       ]);
       writeFileSync(v22Path, Buffer.concat([v22Header, frames]));
 
-      const parsed = readId3v2Metadata(v22Path, { includeCover: true });
+      const parsed = await readId3v2MetadataAsync(v22Path, { includeCover: true });
       expect(parsed).not.toBeNull();
       expect(parsed!.hasUnsupportedFrame).toBe(false);
       expect(parsed!.rawTags['title']).toBe('March to the Stars');
@@ -1086,8 +1081,6 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       expect(parsed!.hasEmbeddedCover).toBe(true);
       expect(Array.from(parsed!.coverBytes!)).toEqual(Array.from(frontImg));
 
-      const parsedAsync = await readId3v2MetadataAsync(v22Path, { includeCover: true });
-      expect(parsedAsync).toEqual(parsed);
       const coverAsync = await readId3v2CoverBytesAsync(v22Path);
       expect(coverAsync.status).toBe('found');
       if (coverAsync.status === 'found') {
@@ -1134,7 +1127,7 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
         ...encodeSynchsafe32(frames.length),
       ]);
       writeFileSync(compPath, Buffer.concat([compHeader, frames]));
-      expect(readId3v2Metadata(compPath)).toBeNull();
+      expect(await readId3v2MetadataAsync(compPath)).toBeNull();
       expect(await readId3v2CoverBytesAsync(compPath)).toEqual({ status: 'fallback' });
     } finally {
       rmSync(dir, { recursive: true, force: true });

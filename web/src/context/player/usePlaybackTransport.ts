@@ -6,7 +6,8 @@ import {
   useEffect,
   useRef,
 } from 'react';
-import { api, ensureFreshSession } from '../../lib/api';
+import { booksApi } from '../../lib/api/books';
+import { ensureFreshSession } from '../../lib/api/client';
 import {
   type BookTimeline,
   findActiveTimelineChapter,
@@ -31,7 +32,7 @@ import type {
   PlaybackPositionHistoryReason,
   Progress,
 } from '../../types/api';
-import type { StoredPlayerPreferences } from './preferences';
+import { getEffectiveTrackPositionSec, type StoredPlayerPreferences } from './preferences';
 import type { PlayBookOptions } from './types';
 
 export interface UsePlaybackTransportParams {
@@ -200,9 +201,11 @@ export function usePlaybackTransport({
       const resumeGen = ++resumeGenRef.current;
       const activeBook = bookRef.current;
       const preResumeTrackId = activeBook.tracks[trackIndexRef.current]?.id ?? null;
-      const preResumePos =
-        pendingSeekRef.current ??
-        (audio.readyState >= 1 && !audio.error ? audio.currentTime : currentTimeRef.current);
+      const preResumePos = getEffectiveTrackPositionSec({
+        audio,
+        pendingSeekSec: pendingSeekRef.current,
+        fallbackCurrentTime: currentTimeRef.current,
+      });
       const preResumeHasUnsynced = hasUnsyncedLocalChangeRef.current;
       const preResumeLocalMs = lastLocalProgressMsRef.current;
 
@@ -218,7 +221,7 @@ export function usePlaybackTransport({
             await ensureFreshSession();
             const { getPendingProgress, reconcileBookProgress } = await loadOfflineDb();
             const [fresh, pendingProg] = await Promise.all([
-              api.getBook(activeBook.id),
+              booksApi.getBook(activeBook.id),
               getPendingProgress(activeBook.id),
             ]);
             return { fresh, pendingProg, reconcileBookProgress };
@@ -552,7 +555,12 @@ export function usePlaybackTransport({
       if (activeBook.tracks.length > 1) {
         seekOverall(getCurrentOverallPos() + deltaSeconds, { skipHistory: true });
       } else {
-        seek(audio.currentTime + deltaSeconds, { skipHistory: true });
+        const posSec = getEffectiveTrackPositionSec({
+          audio,
+          pendingSeekSec: pendingSeekRef.current,
+          fallbackCurrentTime: currentTimeRef.current,
+        });
+        seek(posSec + deltaSeconds, { skipHistory: true });
       }
     },
     [getCurrentOverallPos, seek, seekOverall]
@@ -617,7 +625,12 @@ export function usePlaybackTransport({
     }
     const audio = audioRef.current;
     if (!audio || !bookRef.current) return;
-    if (audio.currentTime > 5 || trackIndexRef.current === 0) {
+    const posSec = getEffectiveTrackPositionSec({
+      audio,
+      pendingSeekSec: pendingSeekRef.current,
+      fallbackCurrentTime: currentTimeRef.current,
+    });
+    if (posSec > 5 || trackIndexRef.current === 0) {
       seek(0);
     } else {
       await selectTrack(trackIndexRef.current - 1, 0, true);
@@ -646,7 +659,12 @@ export function usePlaybackTransport({
     if (!activeBook || !audio) return;
     const tl = timelineRef.current;
     const track = activeBook.tracks[trackIndexRef.current];
-    const { index: activeIdx } = findActiveTimelineChapter(tl, track?.id, audio.currentTime || 0);
+    const posSec = getEffectiveTrackPositionSec({
+      audio,
+      pendingSeekSec: pendingSeekRef.current,
+      fallbackCurrentTime: currentTimeRef.current,
+    });
+    const { index: activeIdx } = findActiveTimelineChapter(tl, track?.id, posSec);
     const target = getNextChapterTarget(tl, activeIdx);
     if (!target) return;
 
@@ -688,7 +706,12 @@ export function usePlaybackTransport({
       return;
     }
     const track = activeBook.tracks[trackIndexRef.current];
-    const { index: activeIdx } = findActiveTimelineChapter(tl, track?.id, audio.currentTime || 0);
+    const posSec = getEffectiveTrackPositionSec({
+      audio,
+      pendingSeekSec: pendingSeekRef.current,
+      fallbackCurrentTime: currentTimeRef.current,
+    });
+    const { index: activeIdx } = findActiveTimelineChapter(tl, track?.id, posSec);
     const target = getPrevChapterTarget(tl, activeIdx, getCurrentOverallPos());
     if (!target) return;
 

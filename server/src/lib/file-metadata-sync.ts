@@ -1,16 +1,10 @@
 import { existsSync } from 'node:fs';
-import { extname } from 'node:path';
 import type { Book, Track } from '../db/schema';
 import type { BookRelationsDTO } from '../services/relations';
 import { splitNames } from '../services/relations';
-import {
-  createAbortError,
-  type ProbeResult,
-  parseMetadataFromTags,
-  probeAudioFile,
-} from './ffprobe';
-import { readId3v2MetadataAsync } from './id3v2';
-import { extractEmbeddedCoverBytes, inspectImageBytes } from './image-info';
+import { probeTrackWithId3FastPath } from './fast-probe';
+import { createAbortError, type ProbeResult } from './ffprobe';
+import { inspectImageBytes } from './image-info';
 import { parseStringListJson } from './metadata-utils';
 
 export interface MetadataSnapshot {
@@ -317,47 +311,12 @@ export async function probeTrackFileMetadataSnapshot(params: {
     throw new Error('Audio file not found on disk');
   }
 
-  const isMp3 =
-    extname(absTrackPath).toLowerCase() === '.mp3' || track.codec?.toLowerCase() === 'mp3';
-  let probed: ProbeResult | null = null;
-  let embeddedBytes: Uint8Array | null = null;
-
-  if (isMp3) {
-    const id3 = await readId3v2MetadataAsync(absTrackPath, { includeCover: true });
-    if (signal?.aborted) {
-      throw createAbortError('File metadata check cancelled');
-    }
-    const hasMeaningfulId3 =
-      id3 !== null &&
-      !id3.hasUnsupportedFrame &&
-      (id3.hasEmbeddedCover ||
-        id3.chapters.length > 0 ||
-        Object.keys(id3.rawTags).some((k) => k.toLowerCase() !== 'encoder'));
-
-    if (hasMeaningfulId3 && id3) {
-      const parsedMeta = parseMetadataFromTags(id3.rawTags);
-      probed = {
-        durationSec: track.durationSec,
-        codec: track.codec ?? 'mp3',
-        bitrate: track.bitrate ?? null,
-        ...parsedMeta,
-        hasEmbeddedCover: id3.hasEmbeddedCover,
-        chapters: id3.chapters,
-        rawTags: id3.rawTags,
-      };
-      embeddedBytes = id3.coverBytes;
-    }
-  }
-
-  if (!probed) {
-    probed = await probeAudioFile(absTrackPath, signal);
-    if (signal?.aborted) {
-      throw createAbortError('File metadata check cancelled');
-    }
-    if (probed.hasEmbeddedCover) {
-      embeddedBytes = await extractEmbeddedCoverBytes(absTrackPath, signal);
-    }
-  }
+  const { probed, embeddedCoverBytes: embeddedBytes } = await probeTrackWithId3FastPath({
+    absTrackPath,
+    track,
+    includeCover: true,
+    signal,
+  });
 
   return buildCachedFileMetadataSnapshotFromProbe({
     probed,

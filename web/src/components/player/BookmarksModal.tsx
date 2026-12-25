@@ -1,7 +1,7 @@
 import { Loader2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useDownloadsOptional } from '../../context/DownloadsContext';
-import { ApiError } from '../../lib/api';
+import { ApiError } from '../../lib/api/client';
 import type { BookTimeline } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import type { Bookmark } from '../../types/api';

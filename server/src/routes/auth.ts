@@ -18,6 +18,7 @@ import {
   getClientIp,
   setRateLimitHeaders,
 } from '../lib/rate-limit';
+import { rotateRefreshTokenSession } from '../lib/refresh-rotation';
 import { isRequestSecure } from '../lib/request-security';
 import {
   ACCESS_COOKIE_NAME,
@@ -486,13 +487,19 @@ export function getDummyPasswordHash(): Promise<string> {
   return dummyPasswordHashPromise;
 }
 
-export function createAuthRoutes(deps: AppDependencies) {
+export interface SharedAuthProtection {
+  loginLimiter: ReturnType<typeof createRateLimiter>;
+  accountLockout: ReturnType<typeof createAccountLockoutTracker>;
+}
+
+export function createAuthRoutes(deps: AppDependencies, sharedProtection?: SharedAuthProtection) {
   const router = new OpenAPIHono<HonoEnv>();
   const requireAuth = createAuthMiddleware(deps);
 
   const WINDOW_MS = 15 * 60 * 1000;
-  const loginLimiter = createRateLimiter({ windowMs: WINDOW_MS, max: 20 });
-  const accountLockout = createAccountLockoutTracker();
+  const loginLimiter =
+    sharedProtection?.loginLimiter ?? createRateLimiter({ windowMs: WINDOW_MS, max: 20 });
+  const accountLockout = sharedProtection?.accountLockout ?? createAccountLockoutTracker();
   const registerLimiter = createRateLimiter({ windowMs: WINDOW_MS, max: 10 });
   const refreshLimiter = createRateLimiter({ windowMs: WINDOW_MS, max: 60 });
   const changePasswordLimiter = createRateLimiter({ windowMs: WINDOW_MS, max: 10 });
@@ -736,262 +743,44 @@ export function createAuthRoutes(deps: AppDependencies) {
       return c.json({ error: 'Refresh token required' }, 401);
     }
 
-    pruneExpiredGraceEntries(deps);
+    const result = await rotateRefreshTokenSession(deps, {
+      audience: 'native',
+      rawRefreshToken,
+      accessTokenTtlSec: deps.config.ACCESS_TOKEN_TTL_SEC,
+      inactiveActiveStatus: 403,
+    });
 
-    const tokenHash = sha256Hex(rawRefreshToken);
-    const now = new Date();
-    const nowIso = now.toISOString();
-
-    // 1. Primary lookup: current active refresh token (native sessions only)
-    const currentSession = deps.db
-      .select()
-      .from(sessions)
-      .where(and(eq(sessions.refreshTokenHash, tokenHash), eq(sessions.audience, 'native')))
-      .get();
-
-    if (currentSession) {
-      if (currentSession.revokedAt !== null || currentSession.expiresAt <= nowIso) {
-        clearAuthCookies(c, deps);
-        return c.json({ error: 'Session revoked or expired' }, 401);
-      }
-
-      const user = deps.db.select().from(users).where(eq(users.id, currentSession.userId)).get();
-      if (!user) {
-        return c.json({ error: 'User not found' }, 401);
-      }
-      if (!user.isActive) {
-        clearAuthCookies(c, deps);
-        return c.json({ error: 'Account is disabled' }, 403);
-      }
-
-      const newRefreshToken = generateRefreshToken();
-      const newRefreshHash = sha256Hex(newRefreshToken);
-      const newExpiresAt = new Date(
-        now.getTime() + deps.config.REFRESH_TOKEN_TTL_DAYS * 86400 * 1000
-      ).toISOString();
-      const graceMs = deps.config.REFRESH_GRACE_SEC * 1000;
-      const graceUntilIso = graceMs > 0 ? new Date(now.getTime() + graceMs).toISOString() : null;
-
-      const accessToken = await signAccessToken(
-        {
-          userId: user.id,
-          sessionId: currentSession.id,
-          username: user.username,
-          role: user.role,
-        },
-        deps.config.JWT_SECRET,
-        deps.config.ACCESS_TOKEN_TTL_SEC
-      );
-
-      const updatedRows = deps.db
-        .update(sessions)
-        .set({
-          refreshTokenHash: newRefreshHash,
-          prevRefreshTokenHash: tokenHash,
-          prevTokenGraceUntil: graceUntilIso,
-          lastUsedAt: nowIso,
-          expiresAt: newExpiresAt,
-        })
-        .where(
-          and(
-            eq(sessions.id, currentSession.id),
-            eq(sessions.refreshTokenHash, tokenHash),
-            isNull(sessions.revokedAt)
-          )
-        )
-        .returning({ id: sessions.id })
-        .all();
-
-      if (updatedRows.length === 0) {
-        const cached = deps.refreshGraceCache.get(tokenHash);
-        if (cached && cached.expiresAtMs > Date.now()) {
-          if (shouldSetCookies) {
-            setAuthCookies(c, deps, cached.accessToken, cached.refreshToken);
-            upsertSavedAccountInJar(c, deps, user.id, {
-              sessionId: currentSession.id,
-              refreshToken: cached.refreshToken,
-            });
-          }
-          const allowedLibraryIds =
-            user.role !== 'admin' && !user.canAccessAllLibraries
-              ? loadUserAllowedLibraryIds(deps.db, user.id)
-              : [];
-          // Only return raw tokens in JSON when authenticated via explicit body refreshToken
-          // (never leak tokens on HttpOnly cookie-authenticated refreshes).
-          const includeTokens = Boolean(bodyToken);
-          return c.json(
-            {
-              ...(includeTokens
-                ? { accessToken: cached.accessToken, refreshToken: cached.refreshToken }
-                : {}),
-              expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
-              sessionId: currentSession.id,
-              user: serializeUser(user, allowedLibraryIds),
-            },
-            200
-          );
-        }
-        clearAuthCookies(c, deps);
-        return c.json({ error: 'Invalid refresh token' }, 401);
-      }
-
-      if (graceMs > 0) {
-        pruneExpiredGraceEntries(deps);
-        deps.refreshGraceCache.set(tokenHash, {
-          accessToken,
-          refreshToken: newRefreshToken,
-          expiresAtMs: now.getTime() + graceMs,
-        });
-      }
-
-      if (shouldSetCookies) {
-        setAuthCookies(c, deps, accessToken, newRefreshToken);
-        upsertSavedAccountInJar(c, deps, user.id, {
-          sessionId: currentSession.id,
-          refreshToken: newRefreshToken,
-        });
-      }
-
-      const allowedLibraryIds =
-        user.role !== 'admin' && !user.canAccessAllLibraries
-          ? loadUserAllowedLibraryIds(deps.db, user.id)
-          : [];
-
-      const includeTokens = Boolean(bodyToken);
-      return c.json(
-        {
-          ...(includeTokens ? { accessToken, refreshToken: newRefreshToken } : {}),
-          expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
-          sessionId: currentSession.id,
-          user: serializeUser(user, allowedLibraryIds),
-        },
-        200
-      );
+    if (!result.ok) {
+      if (result.clearCookies) clearAuthCookies(c, deps);
+      return c.json({ error: result.error }, result.status);
     }
 
-    // 2. Grace-window / reuse detection lookup: previous refresh token (native sessions only)
-    const prevSession = deps.db
-      .select()
-      .from(sessions)
-      .where(and(eq(sessions.prevRefreshTokenHash, tokenHash), eq(sessions.audience, 'native')))
-      .get();
-
-    if (prevSession) {
-      if (prevSession.revokedAt !== null || prevSession.expiresAt <= nowIso) {
-        clearAuthCookies(c, deps);
-        return c.json({ error: 'Session revoked or expired' }, 401);
-      }
-
-      const withinGrace =
-        prevSession.prevTokenGraceUntil !== null && prevSession.prevTokenGraceUntil >= nowIso;
-
-      if (!withinGrace) {
-        // Token reuse outside grace window -> compromise detected, revoke session immediately
-        deps.db
-          .update(sessions)
-          .set({ revokedAt: nowIso })
-          .where(eq(sessions.id, prevSession.id))
-          .run();
-        invalidateAuthCacheForSession(prevSession.id);
-        deps.events.emitSessionRevoked(prevSession.userId, { sessionId: prevSession.id });
-        clearAuthCookies(c, deps);
-        return c.json({ error: 'Refresh token reuse detected; session revoked' }, 401);
-      }
-
-      const user = deps.db.select().from(users).where(eq(users.id, prevSession.userId)).get();
-      if (!user) {
-        return c.json({ error: 'User not found' }, 401);
-      }
-      if (!user.isActive) {
-        clearAuthCookies(c, deps);
-        return c.json({ error: 'Account is disabled' }, 403);
-      }
-
-      const allowedLibraryIds =
-        user.role !== 'admin' && !user.canAccessAllLibraries
-          ? loadUserAllowedLibraryIds(deps.db, user.id)
-          : [];
-
-      // Return identical rotated tokens from in-memory grace cache so parallel mobile requests never diverge
-      const cached = deps.refreshGraceCache.get(tokenHash);
-      if (cached && cached.expiresAtMs > Date.now()) {
-        if (shouldSetCookies) {
-          setAuthCookies(c, deps, cached.accessToken, cached.refreshToken);
-          upsertSavedAccountInJar(c, deps, user.id, {
-            sessionId: prevSession.id,
-            refreshToken: cached.refreshToken,
-          });
-        }
-        const includeTokens = Boolean(bodyToken);
-        return c.json(
-          {
-            ...(includeTokens
-              ? { accessToken: cached.accessToken, refreshToken: cached.refreshToken }
-              : {}),
-            expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
-            sessionId: prevSession.id,
-            user: serializeUser(user, allowedLibraryIds),
-          },
-          200
-        );
-      }
-
-      // Fallback if server restarted during grace window: rotate cleanly without revoking
-      const fallbackRefresh = generateRefreshToken();
-      const fallbackHash = sha256Hex(fallbackRefresh);
-      deps.db
-        .update(sessions)
-        .set({
-          refreshTokenHash: fallbackHash,
-          lastUsedAt: nowIso,
-        })
-        .where(eq(sessions.id, prevSession.id))
-        .run();
-
-      const accessToken = await signAccessToken(
-        {
-          userId: user.id,
-          sessionId: prevSession.id,
-          username: user.username,
-          role: user.role,
-        },
-        deps.config.JWT_SECRET,
-        deps.config.ACCESS_TOKEN_TTL_SEC
-      );
-
-      // Repopulate grace cache so concurrent retries hitting this cache-miss fallback
-      // receive the same rotated token pair instead of overwriting each other.
-      const graceExpiresMs = prevSession.prevTokenGraceUntil
-        ? Math.max(Date.now() + 5_000, Date.parse(prevSession.prevTokenGraceUntil))
-        : Date.now() + 60_000;
-      deps.refreshGraceCache.set(tokenHash, {
-        accessToken,
-        refreshToken: fallbackRefresh,
-        expiresAtMs: graceExpiresMs,
+    const { sessionId, user, accessToken, refreshToken } = result;
+    if (shouldSetCookies) {
+      setAuthCookies(c, deps, accessToken, refreshToken);
+      upsertSavedAccountInJar(c, deps, user.id, {
+        sessionId,
+        refreshToken,
       });
-
-      if (shouldSetCookies) {
-        setAuthCookies(c, deps, accessToken, fallbackRefresh);
-        upsertSavedAccountInJar(c, deps, user.id, {
-          sessionId: prevSession.id,
-          refreshToken: fallbackRefresh,
-        });
-      }
-
-      const includeTokens = Boolean(bodyToken);
-      return c.json(
-        {
-          ...(includeTokens ? { accessToken, refreshToken: fallbackRefresh } : {}),
-          expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
-          sessionId: prevSession.id,
-          user: serializeUser(user, allowedLibraryIds),
-        },
-        200
-      );
     }
 
-    clearAuthCookies(c, deps);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    const allowedLibraryIds =
+      user.role !== 'admin' && !user.canAccessAllLibraries
+        ? loadUserAllowedLibraryIds(deps.db, user.id)
+        : [];
+
+    // Only return raw tokens in JSON when authenticated via explicit body refreshToken
+    // (never leak tokens on HttpOnly cookie-authenticated refreshes).
+    const includeTokens = Boolean(bodyToken);
+    return c.json(
+      {
+        ...(includeTokens ? { accessToken, refreshToken } : {}),
+        expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
+        sessionId,
+        user: serializeUser(user, allowedLibraryIds),
+      },
+      200
+    );
   });
 
   router.openapi(logoutRoute, async (c) => {

@@ -100,6 +100,10 @@ internal fun AudiobookMediaService.flushProgressAndSession(
         val localDtoToRecord = localProgressDto
         val payloadToRecord = sessionPayload
         app.applicationScope.launch(Dispatchers.IO) {
+            // Do not re-queue progress or listening sessions after explicit logout cleared tokens.
+            if (!app.authTokenStore.hasTokensForServer(capturedServerId)) {
+                return@launch
+            }
             if (reqToRecord != null && localDtoToRecord != null) {
                 app.offlineSyncStore.recordProgress(
                     bookId = bookIdToRecord,

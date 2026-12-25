@@ -26,7 +26,6 @@ const triggerScanRoute = createRoute({
       libraryId: z.string().uuid().optional(),
       force: z.enum(['true', 'false']).optional().default('false'),
       async: z.enum(['true', 'false']).optional().default('false'),
-      mode: z.enum(['quick', 'full']).optional().default('full'),
     }),
   },
   responses: {
@@ -508,31 +507,25 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       .all();
 
     const missingBookIds = new Set(missingBooks.map((b) => b.id));
-    const nonTrashedBookIds = deps.db
-      .select({ id: books.id })
-      .from(books)
+    const missingTracks = deps.db
+      .select({
+        id: tracks.id,
+        bookId: tracks.bookId,
+        relativePath: tracks.relativePath,
+        durationSec: tracks.durationSec,
+        missingAt: tracks.missingAt,
+      })
+      .from(tracks)
+      .innerJoin(books, eq(tracks.bookId, books.id))
       .where(
-        libraryId
-          ? and(eq(books.libraryId, libraryId), isNull(books.trashedAt))
-          : isNull(books.trashedAt)
+        and(
+          libraryId ? eq(books.libraryId, libraryId) : undefined,
+          isNull(books.trashedAt),
+          isNotNull(tracks.missingAt)
+        )
       )
-      .all()
-      .map((b) => b.id);
-    const missingTracks =
-      nonTrashedBookIds.length > 0
-        ? deps.db
-            .select({
-              id: tracks.id,
-              bookId: tracks.bookId,
-              relativePath: tracks.relativePath,
-              durationSec: tracks.durationSec,
-              missingAt: tracks.missingAt,
-            })
-            .from(tracks)
-            .where(and(inArray(tracks.bookId, nonTrashedBookIds), isNotNull(tracks.missingAt)))
-            .orderBy(asc(tracks.relativePath))
-            .all()
-        : [];
+      .orderBy(asc(tracks.relativePath))
+      .all();
 
     const missingTrackCountByBook = new Map<string, number>();
     const orphanedTracksByBook = new Map<

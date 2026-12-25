@@ -25,6 +25,8 @@ class ApiClientTest {
     ) : TokenStorage {
         var savedCount = 0
         var cleared = false
+        var lastSavedServerId: String? = null
+        var onSave: (() -> Unit)? = null
 
         override fun saveTokens(
             accessToken: String,
@@ -32,12 +34,15 @@ class ApiClientTest {
             sessionId: String?,
             username: String?,
             role: String?,
+            serverId: String?,
         ) {
+            onSave?.invoke()
             this.accessToken = accessToken
             this.refreshToken = refreshToken
             this.sessionId = sessionId
             this.username = username
             savedCount += 1
+            lastSavedServerId = serverId
         }
 
         override fun clear() {
@@ -268,5 +273,112 @@ class ApiClientTest {
                 now,
             )
         )
+    }
+
+    private fun createInMemoryServerConfig(vararg servers: SavedServer, activeId: String): ServerConfigStore {
+        val backing = mutableMapOf<String, String>()
+        val editor = mockk<android.content.SharedPreferences.Editor>(relaxed = true)
+        io.mockk.every { editor.putString(any(), any()) } answers {
+            backing[firstArg()] = secondArg()
+            editor
+        }
+        io.mockk.every { editor.remove(any()) } answers {
+            backing.remove(firstArg())
+            editor
+        }
+        val prefs = mockk<android.content.SharedPreferences>(relaxed = true)
+        io.mockk.every { prefs.getString(any(), any()) } answers { backing[firstArg()] ?: secondArg() }
+        io.mockk.every { prefs.edit() } returns editor
+        val ctx = mockk<android.content.Context>(relaxed = true)
+        io.mockk.every { ctx.applicationContext } returns ctx
+        io.mockk.every { ctx.getSharedPreferences(any(), any()) } returns prefs
+
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        backing["saved_servers"] = json.encodeToString(
+            kotlinx.serialization.builtins.ListSerializer(SavedServer.serializer()),
+            servers.toList(),
+        )
+        backing["active_server_id"] = activeId
+        return ServerConfigStore(ctx)
+    }
+
+    @Test
+    fun `exchangeSsoTicket aborts token save and cookie sync when active server switches mid-flight`() = runTest {
+        val serverConfig = createInMemoryServerConfig(
+            SavedServer(id = "srv-a", url = "https://a.example.com"),
+            SavedServer(id = "srv-b", url = "https://b.example.com"),
+            activeId = "srv-a",
+        )
+        val tokens = FakeTokenStorage(accessToken = null, refreshToken = null, sessionId = null, username = null)
+        val cookieSyncer = NoopCookieSyncer()
+        val okHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                serverConfig.setActiveServer("srv-b")
+                jsonResponse(
+                    chain.request(),
+                    200,
+                    """{"accessToken":"sso-acc","refreshToken":"sso-ref","sessionId":"sess-sso","user":{"id":"u1","username":"alice","role":"user","createdAt":"2026-01-01T00:00:00Z"}}""",
+                )
+            }
+            .build()
+
+        val client = ApiClient(
+            serverConfigStore = serverConfig,
+            authTokenStore = tokens,
+            cookieSyncer = cookieSyncer,
+            httpClient = okHttp,
+        )
+
+        val result = client.exchangeSsoTicket(ticket = "t1", deviceName = "Pixel", codeVerifier = "v1")
+
+        assertTrue(result.isFailure)
+        assertEquals(0, tokens.savedCount)
+        assertEquals(0, cookieSyncer.syncCount)
+        assertEquals(null, tokens.accessToken)
+    }
+
+    @Test
+    fun `exchangeSsoTicket triggers cross-user wipe before saving tokens when username changes`() = runTest {
+        val serverConfig = createInMemoryServerConfig(
+            SavedServer(id = "srv-a", url = "https://a.example.com"),
+            activeId = "srv-a",
+        )
+        serverConfig.setLastSignedInUsername("srv-a", "alice")
+
+        val events = mutableListOf<String>()
+        val tokens = FakeTokenStorage(accessToken = null, refreshToken = null, sessionId = null, username = null).apply {
+            onSave = { events.add("saveTokens") }
+        }
+        val cookieSyncer = NoopCookieSyncer()
+        val okHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                jsonResponse(
+                    chain.request(),
+                    200,
+                    """{"accessToken":"bob-acc","refreshToken":"bob-ref","sessionId":"sess-bob","user":{"id":"u2","username":"bob","role":"user","createdAt":"2026-01-01T00:00:00Z"}}""",
+                )
+            }
+            .build()
+
+        val client = ApiClient(
+            serverConfigStore = serverConfig,
+            authTokenStore = tokens,
+            cookieSyncer = cookieSyncer,
+            httpClient = okHttp,
+            onBeforeCrossUserTokenSave = { serverId -> events.add("wipe:$serverId") },
+        )
+
+        val result = client.exchangeSsoTicket(ticket = "t-bob", deviceName = "Pixel", codeVerifier = "v1")
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("wipe:srv-a", "saveTokens"), events)
+        assertEquals("srv-a", tokens.lastSavedServerId)
+        assertEquals("bob", serverConfig.getLastSignedInUsername("srv-a"))
+
+        // Re-signing in as the same user (bob) must NOT trigger another cross-user wipe
+        events.clear()
+        val sameUserResult = client.exchangeSsoTicket(ticket = "t-bob-2", deviceName = "Pixel", codeVerifier = "v2")
+        assertTrue(sameUserResult.isSuccess)
+        assertEquals(listOf("saveTokens"), events)
     }
 }

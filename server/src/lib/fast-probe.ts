@@ -7,7 +7,62 @@ import {
   parseMetadataFromTags,
   probeAudioFile,
 } from './ffprobe';
-import { readId3v2MetadataAsync, readId3v2MultiValueTagsAsync } from './id3v2';
+import { readId3v2MetadataAsync } from './id3v2';
+import { extractEmbeddedCoverBytes } from './image-info';
+
+/**
+ * Shared async MP3 ID3v2 fast-path + `probeAudioFile` fallback used when inspecting or
+ * importing metadata from an existing scanned track.
+ */
+export async function probeTrackWithId3FastPath(params: {
+  absTrackPath: string;
+  track: { durationSec: number; codec: string | null; bitrate: number | null };
+  includeCover: boolean;
+  signal?: AbortSignal;
+}): Promise<{ probed: ProbeResult; embeddedCoverBytes: Uint8Array | null }> {
+  const { absTrackPath, track, includeCover, signal } = params;
+  const isMp3 =
+    extname(absTrackPath).toLowerCase() === '.mp3' || track.codec?.toLowerCase() === 'mp3';
+
+  if (isMp3) {
+    const id3 = await readId3v2MetadataAsync(absTrackPath, { includeCover });
+    if (signal?.aborted) {
+      throw createAbortError('Audio probe cancelled');
+    }
+    const hasMeaningfulId3 =
+      id3 !== null &&
+      !id3.hasUnsupportedFrame &&
+      (id3.hasEmbeddedCover ||
+        id3.chapters.length > 0 ||
+        Object.keys(id3.rawTags).some((k) => k.toLowerCase() !== 'encoder'));
+
+    if (hasMeaningfulId3 && id3) {
+      const parsedMeta = parseMetadataFromTags(id3.rawTags);
+      return {
+        probed: {
+          durationSec: track.durationSec,
+          codec: track.codec ?? 'mp3',
+          bitrate: track.bitrate ?? null,
+          ...parsedMeta,
+          hasEmbeddedCover: id3.hasEmbeddedCover,
+          chapters: id3.chapters,
+          rawTags: id3.rawTags,
+        },
+        embeddedCoverBytes: includeCover ? id3.coverBytes : null,
+      };
+    }
+  }
+
+  const probed = await probeAudioFile(absTrackPath, signal);
+  if (signal?.aborted) {
+    throw createAbortError('Audio probe cancelled');
+  }
+  const embeddedCoverBytes =
+    includeCover && probed.hasEmbeddedCover
+      ? await extractEmbeddedCoverBytes(absTrackPath, signal)
+      : null;
+  return { probed, embeddedCoverBytes };
+}
 
 function stringifyNativeValue(value: unknown): string | null {
   if (typeof value === 'string') {
@@ -193,12 +248,12 @@ export async function probeMp3InProcess(
         if (id3Meta.chapters.length > 0) {
           id3Chapters = id3Meta.chapters;
         }
-      }
-      if ('ID3v2.3' in meta.native || 'ID3v2.4' in meta.native) {
-        const id3Multi = await readId3v2MultiValueTagsAsync(filePath).catch(() => []);
-        for (const entry of id3Multi) {
-          if (entry.values.length > 0 && entry.defaultKey) {
-            rawTags[entry.defaultKey.toLowerCase()] = entry.values.join('; ');
+        // Merge full ID3v2.3/2.4 multi-value tags (already genre-resolved) without re-opening the file.
+        for (const [k, v] of Object.entries(id3Meta.rawTags)) {
+          if (!v) continue;
+          const lower = k.toLowerCase();
+          if (v.includes('; ') || !rawTags[lower]) {
+            rawTags[lower] = v;
           }
         }
       }

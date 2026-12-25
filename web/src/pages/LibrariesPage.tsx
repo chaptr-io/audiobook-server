@@ -465,7 +465,7 @@ export function LibrariesPage({
                                 className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
                               >
                                 <FileText className="h-3.5 w-3.5 text-amber-400" />
-                                Sync Sidecars…
+                                Sync Sidecars
                               </button>
                             )}
                             <button
@@ -478,7 +478,7 @@ export function LibrariesPage({
                               className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
                             >
                               <FolderSync className="h-3.5 w-3.5 text-amber-400" />
-                              Organize Files…
+                              Organize Files
                             </button>
 
                             {libraries.length > 1 && (

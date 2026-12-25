@@ -1,5 +1,5 @@
 import type { BookHistoryChange, BookHistoryEntry } from '../types/api';
-import { formatDuration } from './format';
+import { formatDuration, formatShortDate } from './format';
 import { formatMatchSourceLabel } from './match-sources';
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -105,17 +105,6 @@ export function getHistorySourceBadge(
     default:
       return null;
   }
-}
-
-function formatShortDate(iso: unknown): string | null {
-  if (typeof iso !== 'string' || !iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
 }
 
 export function formatHistoryFieldValue(field: string, value: unknown): string {

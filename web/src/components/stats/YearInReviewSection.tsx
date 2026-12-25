@@ -24,6 +24,7 @@ import {
   formatDaysHoursMinutes,
   formatDuration,
   formatDurationLong,
+  formatShortDate,
   formatStorageSize,
 } from '../../lib/format';
 import type {
@@ -54,16 +55,6 @@ interface YearInReviewSectionProps {
 }
 
 const INITIAL_SHELF_LIMIT = 20;
-
-function formatShortDate(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return '';
-  return new Date(ts).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
 
 function RankedListeningCard({
   title,

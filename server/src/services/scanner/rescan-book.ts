@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
-import { books, chapters, libraries, type Track, tracks } from '../../db/schema';
+import { books, libraries, type Track, tracks } from '../../db/schema';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
 import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
@@ -30,7 +30,7 @@ import {
   chaptersSnapshotsEqual,
   recordBookDiff,
 } from '../book-history';
-import { getNonPrimaryVersionIds } from '../book-versions';
+import { getNonPrimaryVersionIds, syncPrimaryVersionForBook } from '../book-versions';
 import { getBookRootDir } from '../libraries';
 import {
   cleanupOrphanedEntities,
@@ -41,6 +41,7 @@ import {
 import { refreshBookCover } from './cover-refresh';
 import { resolveBookMetadata, resolveEffectiveChaptersForBook } from './metadata-resolver';
 import { reconcileUnseenTracks } from './reconcile-unseen-tracks';
+import { upsertBookTracksAndChapters } from './track-chapter-upsert';
 import type { RescanBookProgressUpdate, RescanBookResult } from './types';
 import {
   AUDIO_EXTENSIONS,
@@ -647,84 +648,14 @@ export async function rescanSingleBook(
       nowIso
     );
 
-    for (let idx = 0; idx < trackPayloads.length; idx++) {
-      const tp = trackPayloads[idx]!;
-      if (tp.prep.existingTrack) {
-        ctx.db
-          .update(tracks)
-          .set({
-            bookId: book.id,
-            folderId: book.folderId,
-            relativePath: tp.relativePath,
-            filename: tp.filename,
-            title: tp.title,
-            trackIndex: idx,
-            discNumber: tp.discNumber,
-            trackNumber: tp.trackNumber,
-            durationSec: tp.durationSec,
-            sizeBytes: tp.sizeBytes,
-            mtimeMs: tp.mtimeMs,
-            fingerprint: tp.fingerprint,
-            mimeType: tp.mimeType,
-            codec: tp.codec,
-            bitrate: tp.bitrate,
-            sampleRate: tp.sampleRate,
-            channels: tp.channels,
-            missingAt: null,
-            updatedAt: nowIso,
-          })
-          .where(eq(tracks.id, tp.id))
-          .run();
-      } else {
-        ctx.db
-          .insert(tracks)
-          .values({
-            id: tp.id,
-            bookId: book.id,
-            folderId: book.folderId,
-            relativePath: tp.relativePath,
-            filename: tp.filename,
-            title: tp.title,
-            trackIndex: idx,
-            discNumber: tp.discNumber,
-            trackNumber: tp.trackNumber,
-            durationSec: tp.durationSec,
-            sizeBytes: tp.sizeBytes,
-            mtimeMs: tp.mtimeMs,
-            fingerprint: tp.fingerprint,
-            mimeType: tp.mimeType,
-            codec: tp.codec,
-            bitrate: tp.bitrate,
-            sampleRate: tp.sampleRate,
-            channels: tp.channels,
-            missingAt: null,
-            createdAt: nowIso,
-            updatedAt: nowIso,
-          })
-          .run();
-      }
-
-      const nextChapters = chaptersToWriteByTrackId.get(tp.id);
-      if (nextChapters !== undefined) {
-        ctx.db.delete(chapters).where(eq(chapters.trackId, tp.id)).run();
-        if (nextChapters.length > 0) {
-          ctx.db
-            .insert(chapters)
-            .values(
-              nextChapters.map((ch) => ({
-                id: generateId(),
-                bookId: book.id,
-                trackId: tp.id,
-                chapterIndex: ch.index,
-                title: ch.title,
-                startSec: ch.startSec,
-                endSec: ch.endSec,
-              }))
-            )
-            .run();
-        }
-      }
-    }
+    upsertBookTracksAndChapters({
+      db: ctx.db,
+      bookId: book.id,
+      folderId: book.folderId,
+      trackPayloads,
+      chaptersToWriteByTrackId,
+      nowIso,
+    });
 
     const nonPrimaryVersionIds = getNonPrimaryVersionIds(ctx.db, book.id);
     reconcileUnseenTracks({
@@ -735,6 +666,8 @@ export async function rescanSingleBook(
       nonPrimaryVersionIds,
       nowIso,
     });
+
+    syncPrimaryVersionForBook(ctx.db, book.id);
 
     cleanupOrphanedEntities(ctx.db);
   });

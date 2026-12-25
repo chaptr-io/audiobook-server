@@ -420,7 +420,7 @@ export function InboxConfigPanel({
               onChange={(e) => onAutoQuickMatchChange(e.target.checked)}
               className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
             />
-            Auto-run Audible Quick Match on scan
+            Auto-run Quick Match on scan
           </label>
           <label className="flex cursor-pointer items-center gap-2 text-sm text-stone-300">
             <input

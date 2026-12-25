@@ -172,24 +172,6 @@ export function parseTimestampToSec(raw: string): number | null {
   return null;
 }
 
-/**
- * Formats seconds as `HH:MM:SS` (or `HH:MM:SS.mmm` if sub-second precision is non-zero).
- */
-export function formatSecToTimestamp(sec: number): string {
-  const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
-  const totalMs = Math.round(safe * 1000);
-  const ms = totalMs % 1000;
-  const wholeSec = Math.floor(totalMs / 1000);
-  const h = Math.floor(wholeSec / 3600);
-  const m = Math.floor((wholeSec % 3600) / 60);
-  const s = wholeSec % 60;
-  const base = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  return ms > 0 ? `${base}.${String(ms).padStart(3, '0')}` : base;
-}
-
-/**
- * Parses a plain-text chapter list (one chapter per line, e.g. `00:00:00 Prologue` or `12:34 - Chapter 2`).
- */
 export function parsePlainTextChapters(
   rawText: string,
   totalDurationSec: number
@@ -256,47 +238,6 @@ export function parsePlainTextChapters(
   });
 }
 
-export function formatChaptersAsText(chapters: SidecarChapterEntry[]): string {
-  return chapters.map((ch) => `${formatSecToTimestamp(ch.startSec)} ${ch.title}`).join('\n');
-}
-
-function escapeCueQuotes(value: string): string {
-  return value
-    .replace(/[\r\n]+/g, ' ')
-    .replace(/\\/g, '\\\\')
-    .replace(/"/g, '\\"');
-}
-
-function formatCueTime(sec: number): string {
-  const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
-  const totalFrames = Math.round(safe * 75);
-  const frames = totalFrames % 75;
-  const totalSeconds = Math.floor(totalFrames / 75);
-  const seconds = totalSeconds % 60;
-  const minutes = Math.floor(totalSeconds / 60);
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}:${String(frames).padStart(2, '0')}`;
-}
-
-export function formatChaptersAsCue(
-  chapters: SidecarChapterEntry[],
-  audioFilename: string,
-  bookTitle?: string
-): string {
-  const ext = audioFilename.toLowerCase().endsWith('.mp3') ? 'MP3' : 'WAVE';
-  const lines: string[] = [];
-  if (bookTitle?.trim()) {
-    lines.push(`TITLE "${escapeCueQuotes(bookTitle.trim())}"`);
-  }
-  lines.push(`FILE "${escapeCueQuotes(audioFilename)}" ${ext}`);
-  chapters.forEach((ch, idx) => {
-    const num = String(idx + 1).padStart(2, '0');
-    lines.push(`  TRACK ${num} AUDIO`);
-    lines.push(`    TITLE "${escapeCueQuotes(ch.title)}"`);
-    lines.push(`    INDEX 01 ${formatCueTime(ch.startSec)}`);
-  });
-  return `${lines.join('\n')}\n`;
-}
-
 export function escapeFfmetadataValue(value: string): string {
   return value
     .replace(/\\/g, '\\\\')
@@ -325,40 +266,55 @@ export function generateFfmetadataChapters(
   return `${lines.join('\n')}\n`;
 }
 
+const SILENCE_NUM_PATTERN = '([+-]?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)';
+const SILENCE_START_RE = new RegExp(`silence_start:\\s*${SILENCE_NUM_PATTERN}`);
+const SILENCE_END_RE = new RegExp(
+  `silence_end:\\s*${SILENCE_NUM_PATTERN}(?:\\s*\\|\\s*silence_duration:\\s*${SILENCE_NUM_PATTERN})?`
+);
+
 /**
- * Parses `ffmpeg -af silencedetect` stderr output into silence intervals.
+ * Parses a single line of `ffmpeg -af silencedetect` stderr, updating `pendingStart`
+ * and returning a completed silence interval when `silence_end:` is encountered.
+ * Supports FFmpeg scientific notation (e.g. `1.5e-05`).
  */
-export function parseSilenceDetectStderr(
-  stderr: string
-): Array<{ startSec: number; endSec: number; durationSec: number }> {
-  const intervals: Array<{ startSec: number; endSec: number; durationSec: number }> = [];
-  let pendingStart: number | null = null;
-
-  for (const line of stderr.split(/\r?\n/)) {
-    const startMatch = line.match(/silence_start:\s*([0-9.eE+-]+)/);
-    if (startMatch) {
-      const val = Number.parseFloat(startMatch[1]!);
-      if (Number.isFinite(val) && val >= 0) {
-        pendingStart = val;
-      }
-      continue;
-    }
-
-    const endMatch = line.match(
-      /silence_end:\s*([0-9.eE+-]+)\s*\|\s*silence_duration:\s*([0-9.eE+-]+)/
-    );
-    if (endMatch) {
-      const endSec = Number.parseFloat(endMatch[1]!);
-      const durationSec = Number.parseFloat(endMatch[2]!);
-      if (Number.isFinite(endSec) && Number.isFinite(durationSec)) {
-        const startSec = pendingStart !== null ? pendingStart : Math.max(0, endSec - durationSec);
-        intervals.push({ startSec, endSec, durationSec });
-      }
-      pendingStart = null;
+export function parseSilenceDetectLine(
+  line: string,
+  pendingStart: number | null
+): {
+  pendingStart: number | null;
+  interval: { startSec: number; endSec: number; durationSec: number } | null;
+} {
+  let nextPendingStart = pendingStart;
+  const startMatch = line.match(SILENCE_START_RE);
+  if (startMatch) {
+    const val = Number.parseFloat(startMatch[1]!);
+    if (Number.isFinite(val)) {
+      nextPendingStart = Math.max(0, val);
     }
   }
-
-  return intervals;
+  const endMatch = line.match(SILENCE_END_RE);
+  if (endMatch) {
+    const endVal = Number.parseFloat(endMatch[1]!);
+    const durVal = endMatch[2] ? Number.parseFloat(endMatch[2]) : Number.NaN;
+    if (Number.isFinite(endVal)) {
+      const startVal =
+        nextPendingStart !== null
+          ? nextPendingStart
+          : Number.isFinite(durVal)
+            ? Math.max(0, endVal - durVal)
+            : Math.max(0, endVal);
+      const duration = Number.isFinite(durVal) ? durVal : Math.max(0, endVal - startVal);
+      return {
+        pendingStart: null,
+        interval: {
+          startSec: roundMs(startVal),
+          endSec: roundMs(endVal),
+          durationSec: roundMs(duration),
+        },
+      };
+    }
+  }
+  return { pendingStart: nextPendingStart, interval: null };
 }
 
 /**
@@ -504,36 +460,12 @@ export async function detectSilenceChapters(
 
       const processLine = (line: string): boolean => {
         let sawEvent = false;
-        const startMatch = line.match(/silence_start:\s*(-?\d+(?:\.\d+)?)/);
-        if (startMatch) {
-          const val = Number.parseFloat(startMatch[1]!);
-          if (Number.isFinite(val)) {
-            pendingStart = Math.max(0, val);
-          }
-        }
-        const endMatch = line.match(
-          /silence_end:\s*(-?\d+(?:\.\d+)?)(?:\s*\|\s*silence_duration:\s*(-?\d+(?:\.\d+)?))?/
-        );
-        if (endMatch) {
-          const endVal = Number.parseFloat(endMatch[1]!);
-          const durVal = endMatch[2] ? Number.parseFloat(endMatch[2]) : Number.NaN;
-          if (Number.isFinite(endVal)) {
-            const startVal =
-              pendingStart !== null
-                ? pendingStart
-                : Number.isFinite(durVal)
-                  ? Math.max(0, endVal - durVal)
-                  : Math.max(0, endVal);
-            const duration = Number.isFinite(durVal) ? durVal : Math.max(0, endVal - startVal);
-            intervals.push({
-              startSec: roundMs(startVal),
-              endSec: roundMs(endVal),
-              durationSec: roundMs(duration),
-            });
-            pendingStart = null;
-            trackLiveSilences++;
-            sawEvent = true;
-          }
+        const parsed = parseSilenceDetectLine(line, pendingStart);
+        pendingStart = parsed.pendingStart;
+        if (parsed.interval) {
+          intervals.push(parsed.interval);
+          trackLiveSilences++;
+          sawEvent = true;
         }
         const timeSec = parseFfmpegTimeSec(line);
         if (timeSec !== null) {

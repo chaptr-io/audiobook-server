@@ -6,7 +6,8 @@ import type {
   NarratorSummary,
   SeriesSummary,
 } from '../types/api';
-import { api } from './api';
+import { booksApi } from './api/books';
+import { browseApi } from './api/browse';
 
 export interface AllLibrariesSearchCatalog {
   books: BookSummary[];
@@ -45,10 +46,10 @@ async function fetchAllLibrariesCatalog(cacheKey: string): Promise<AllLibrariesS
   }
 
   const promise = Promise.all([
-    api.listAllBooks({}),
-    api.listSeries(),
-    api.listAuthors(),
-    api.listNarrators(),
+    booksApi.listAllBooks({}),
+    browseApi.listSeries(),
+    browseApi.listAuthors(),
+    browseApi.listNarrators(),
   ])
     .then(([booksRes, seriesRes, authorsRes, narratorsRes]): AllLibrariesSearchCatalog => {
       const data: AllLibrariesSearchCatalog = {

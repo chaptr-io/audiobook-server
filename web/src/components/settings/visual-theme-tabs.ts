@@ -1,11 +1,14 @@
+import { VISUAL_THEMES } from '../../lib/theme-presets';
 import {
   getVisualThemeDefinition,
   isCustomThemeId,
+  registerVisualThemePresets,
   type SavedCustomVisualTheme,
-  VISUAL_THEMES,
   type VisualThemeDefinition,
   type VisualThemeId,
 } from '../../lib/themes';
+
+registerVisualThemePresets(VISUAL_THEMES);
 
 export type VisualThemeTab = 'dark' | 'light' | 'custom';
 

@@ -262,7 +262,6 @@ const scanLibraryRoute = createRoute({
     query: z.object({
       force: z.enum(['true', 'false']).optional().default('false'),
       async: z.enum(['true', 'false']).optional().default('false'),
-      mode: z.enum(['quick', 'full']).optional().default('full'),
     }),
   },
   responses: {

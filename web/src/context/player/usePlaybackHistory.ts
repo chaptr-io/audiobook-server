@@ -1,5 +1,5 @@
 import { type MutableRefObject, useCallback, useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import { playerApi } from '../../lib/api/player';
 import { getNativeBridge } from '../../lib/native-bridge';
 import {
   appendLocalPlaybackHistory,
@@ -43,7 +43,7 @@ export function usePlaybackHistory({
     if (!activeBookId || isPreviewOnlyRef.current) return;
     const localHistory = readLocalPlaybackHistory(activeBookId);
     setPlaybackHistory(localHistory);
-    void api
+    void playerApi
       .listPlaybackHistory(activeBookId)
       .then((res) => {
         if (bookRef.current?.id !== activeBookId) return;
@@ -65,7 +65,7 @@ export function usePlaybackHistory({
     const localHistory = readLocalPlaybackHistory(bookId);
     setPlaybackHistory(localHistory);
     let cancelled = false;
-    void api
+    void playerApi
       .listPlaybackHistory(bookId)
       .then((res) => {
         if (cancelled) return;
@@ -112,7 +112,7 @@ export function usePlaybackHistory({
       });
       setPlaybackHistory(list);
       if (!deduplicated) {
-        void api
+        void playerApi
           .recordPlaybackHistory(activeBook.id, {
             trackId: entry.trackId,
             positionSec: entry.positionSec,
@@ -142,7 +142,7 @@ export function usePlaybackHistory({
     clearLocalPlaybackHistory(activeBook.id);
     setPlaybackHistory([]);
     try {
-      await api.clearPlaybackHistory(activeBook.id);
+      await playerApi.clearPlaybackHistory(activeBook.id);
     } catch {
       // Offline: local already cleared
     }

@@ -5,7 +5,6 @@ import type {
   AudioIdentifySettings,
   AdminSsoProvider,
   AdminSystemDiagnostics,
-  AndroidApkInfo,
   BatchJob,
   BookDetail,
   BookHistoryResponse,
@@ -14,56 +13,19 @@ import type {
   CreateSsoProviderPayload,
   DiscoverSsoProviderResponse,
   InboxHistoryResponse,
-  MissingLibraryResponse,
   RecycleBinListResponse,
   RecycleBinSource,
   RevertBookHistoryResponse,
-  ScanBookAction,
   ScanHistoryResponse,
-  ScanRun,
-  ScanRunItemsResponse,
   UpdateAdminUserPayload,
   UpdateSsoProviderPayload,
   User,
 } from '../../types/api';
 import { apiRequest } from './client';
+import { scansApi } from './scans';
 
 export const adminApi = {
-  triggerScan: (force = false, libraryId?: string, async = false) => {
-    const qs = new URLSearchParams({
-      force: force ? 'true' : 'false',
-      async: async ? 'true' : 'false',
-    });
-    if (libraryId) qs.set('libraryId', libraryId);
-    return apiRequest<ScanRun>(`/api/admin/scan?${qs.toString()}`, {
-      method: 'POST',
-    });
-  },
-  getScanStatus: (libraryId?: string) => {
-    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
-    return apiRequest<{
-      isRunning: boolean;
-      runningLibraryIds: string[];
-      latestRun: ScanRun | null;
-    }>(`/api/admin/scan${qs}`);
-  },
-  getScanRunItems: (runId: string, action?: ScanBookAction) => {
-    const qs = action ? `?action=${encodeURIComponent(action)}` : '';
-    return apiRequest<ScanRunItemsResponse>(
-      `/api/admin/scan/${encodeURIComponent(runId)}/items${qs}`
-    );
-  },
-  cancelScan: (runId: string) =>
-    apiRequest<ScanRun>(`/api/admin/scan/${encodeURIComponent(runId)}/cancel`, {
-      method: 'POST',
-    }),
-  listMissingBooks: (libraryId?: string, signal?: AbortSignal) => {
-    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
-    return apiRequest<MissingLibraryResponse>(
-      `/api/admin/library/missing${qs}`,
-      signal ? { signal } : {}
-    );
-  },
+  ...scansApi,
   startPruneMissing: (libraryId?: string) => {
     const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
     return apiRequest<BatchJob>(`/api/admin/library/missing/prune/start${qs}`, {
@@ -355,7 +317,6 @@ export const adminApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ retentionDays }),
     }),
-  androidApkInfo: () => apiRequest<AndroidApkInfo>('/api/mobile/android', { cache: 'no-store' }),
   getServerLogs: (params?: {
     level?: 'debug' | 'info' | 'warn' | 'error';
     scope?: string;

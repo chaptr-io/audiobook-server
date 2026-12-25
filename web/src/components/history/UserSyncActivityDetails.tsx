@@ -12,6 +12,7 @@ import {
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ActivityLogEntry } from '../../lib/api/activity';
+import { formatDurationMs } from '../../lib/format';
 import type { BookMatchSummary, CategorySyncStats, UserDataSyncCategory } from '../../types/api';
 import { SYNC_CATEGORIES } from '../settings/SyncSummaryCard';
 
@@ -77,14 +78,9 @@ function readNum(val: unknown): number | null {
   return typeof val === 'number' && Number.isFinite(val) ? val : null;
 }
 
-function formatDurationMs(ms: number | null): string | null {
+function formatSyncDurationMs(ms: number | null): string | null {
   if (ms === null || ms < 0) return null;
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  const sec = ms / 1000;
-  if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)}s`;
-  const mins = Math.floor(sec / 60);
-  const remSec = Math.round(sec % 60);
-  return remSec > 0 ? `${mins}m ${remSec}s` : `${mins}m`;
+  return formatDurationMs(ms, { style: 'minutes' });
 }
 
 function parsePhase(raw: unknown): SyncPhasePayload | null {
@@ -375,7 +371,7 @@ export function UserSyncActivityDetails({ entry }: { entry: ActivityLogEntry }) 
   const remoteUsername = readStr(details.remoteUsername);
   const sourceLabel = readStr(details.sourceLabel);
   const errorText = readStr(details.error);
-  const durationLabel = formatDurationMs(readNum(details.durationMs));
+  const durationLabel = formatSyncDurationMs(readNum(details.durationMs));
   const categories = Array.isArray(details.categories)
     ? details.categories.filter((c: unknown): c is string => typeof c === 'string')
     : [];

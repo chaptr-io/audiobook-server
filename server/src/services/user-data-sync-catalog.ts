@@ -33,7 +33,11 @@ import { buildTitleAuthorKey, normalizeAsinKey, normalizeIsbnKey } from '../lib/
 import { generateId } from '../lib/crypto';
 import { queryInChunks } from '../lib/sql-chunks';
 import type { AppDependencies } from '../types';
-import { loadBookRelationsMap, syncBookRelations } from './relations';
+import {
+  loadBookRelationsMap,
+  reconcileDeferredBookRelations,
+  syncBookRelations,
+} from './relations';
 import {
   inspectLocalAuthorImage,
   inspectLocalBookCover,
@@ -1166,6 +1170,9 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
   if (categorySet.has('bookMetadata') && snapshot.bookMetadata) {
     const targetIds = Array.from(targetBookRowById.keys());
     const targetRelMap = loadBookRelationsMap(deps.db, targetIds, { includeMediaStats: false });
+    const deferredAuthorIds = new Set<string>();
+    const deferredSeriesIds = new Set<string>();
+    const deferredBookIds = new Set<string>();
 
     for (const entry of snapshot.bookMetadata) {
       const matched = bookMap.get(entry.bookKey);
@@ -1259,8 +1266,11 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             })),
           },
           preservedUpdatedAt,
-          { updateEntityCasing: true }
+          { updateEntityCasing: true, deferReconcile: true }
         );
+        for (const aid of syncedRel.touchedAuthorIds) deferredAuthorIds.add(aid);
+        for (const sid of syncedRel.touchedSeriesIds) deferredSeriesIds.add(sid);
+        deferredBookIds.add(target.id);
 
         deps.db
           .update(books)
@@ -1298,6 +1308,16 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
           .where(eq(books.id, target.id))
           .run();
       }
+    }
+    if (
+      !dryRun &&
+      (deferredAuthorIds.size > 0 || deferredSeriesIds.size > 0 || deferredBookIds.size > 0)
+    ) {
+      reconcileDeferredBookRelations(deps.db, {
+        authorIds: deferredAuthorIds,
+        seriesIds: deferredSeriesIds,
+        bookIds: deferredBookIds,
+      });
     }
   }
 

@@ -1,18 +1,12 @@
 import { Activity, Clock } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { formatClock } from '../../../lib/format';
+import { formatClock, formatDurationMs } from '../../../lib/format';
 import type { BatchConvertTelemetry } from '../../../types/api';
+
+export { formatDurationMs };
 
 export function getToastCardClassName(): string {
   return 'shrink-0 overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95';
-}
-
-export function formatDurationMs(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '0ms';
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  const sec = ms / 1000;
-  if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)}s`;
-  return formatClock(Math.floor(sec));
 }
 
 export function computeByteEtaSec(

@@ -1,7 +1,7 @@
 import { ChevronDown, ExternalLink, Globe, Link2, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useOptionalPlayerState } from '../../context/PlayerContext';
+import { useOptionalPlayerPreferences } from '../../context/PlayerContext';
 import {
   AUDIBLE_REGION_OPTIONS,
   buildBookExternalLinks,
@@ -407,7 +407,7 @@ export function BookExternalLinksMenu({
   hideLabel = false,
   disabled = false,
 }: BookExternalLinksMenuProps) {
-  const playerState = useOptionalPlayerState();
+  const playerState = useOptionalPlayerPreferences();
   const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
 
   const customSearchLinks =
@@ -467,7 +467,7 @@ export function SeriesExternalLinksMenu({
   responsiveCompact = false,
   iconOnlyOnMobile = false,
 }: SeriesExternalLinksMenuProps) {
-  const playerState = useOptionalPlayerState();
+  const playerState = useOptionalPlayerPreferences();
   const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
 
   const customSearchLinks =

@@ -262,16 +262,6 @@ export function parseProcIoCounters(content: string): { rchar: number; wchar: nu
 }
 
 /**
- * Parses the `wchar:` byte count from Linux `/proc/<pid>/io` content.
- */
-export function parseProcIoWchar(content: string): number | null {
-  const match = content.match(/^wchar:\s*(\d+)\s*$/m);
-  if (!match?.[1]) return null;
-  const parsed = Number.parseInt(match[1], 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-}
-
-/**
  * Combines `/proc/<pid>/io` read (`rchar`) and write (`wchar`) counters into a
  * monotonic progress estimate for tagging: reading advances 0% -> 50%
  * and writing advances 50% -> 95% (while still advancing smoothly if the tagger

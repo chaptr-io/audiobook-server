@@ -2,7 +2,7 @@ import { Eye, EyeOff, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDownloads } from '../../context/DownloadsContext';
-import { usePlayerState } from '../../context/PlayerContext';
+import { usePlayerPreferences } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import { buildMissingBookExternalLinks, readStoredAudibleRegion } from '../../lib/external-links';
 import { libraryPaths } from '../../lib/library-routes';
@@ -32,7 +32,7 @@ export function TrackedBookDetailView({
 }: TrackedBookDetailViewProps) {
   const navigate = useNavigate();
   const downloads = useDownloads();
-  const { customSearchLinks, searchLinksLayout } = usePlayerState();
+  const { customSearchLinks, searchLinksLayout } = usePlayerPreferences();
 
   const targetLibraryId = book.libraryId ?? activeLibraryId;
   const paths = useMemo(() => libraryPaths(targetLibraryId), [targetLibraryId]);

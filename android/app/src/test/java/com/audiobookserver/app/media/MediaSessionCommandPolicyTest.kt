@@ -38,4 +38,53 @@ class MediaSessionCommandPolicyTest {
             assertTrue("Expected $cmd to be allowed for internal controller", isCustomCommandAllowedForController(cmd, isInternalController = true))
         }
     }
+
+    @Test
+    fun `isInternalMediaController accepts only matching app package and UID and rejects root uid 0`() {
+        val appPackage = "com.audiobookserver.app"
+        val appUid = 10234
+
+        assertTrue(
+            isInternalMediaController(
+                controllerPackage = appPackage,
+                controllerUid = appUid,
+                appPackage = appPackage,
+                appUid = appUid,
+            )
+        )
+
+        // Regression for Finding #19: LEGACY_CONTROLLER_INTERFACE_VERSION == 0 (Linux root UID) must NOT be trusted
+        assertFalse(
+            isInternalMediaController(
+                controllerPackage = appPackage,
+                controllerUid = 0,
+                appPackage = appPackage,
+                appUid = appUid,
+            )
+        )
+        assertFalse(
+            isInternalMediaController(
+                controllerPackage = appPackage,
+                controllerUid = -1,
+                appPackage = appPackage,
+                appUid = appUid,
+            )
+        )
+        assertFalse(
+            isInternalMediaController(
+                controllerPackage = appPackage,
+                controllerUid = appUid + 1,
+                appPackage = appPackage,
+                appUid = appUid,
+            )
+        )
+        assertFalse(
+            isInternalMediaController(
+                controllerPackage = "com.google.android.projection.gearhead",
+                controllerUid = appUid,
+                appPackage = appPackage,
+                appUid = appUid,
+            )
+        )
+    }
 }

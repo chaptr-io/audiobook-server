@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../lib/api';
+import { apiRequest } from '../lib/api/client';
+import { scansApi } from '../lib/api/scans';
 import { compareAppVersions, WEB_APP_VERSION } from '../lib/app-version';
 import { getNativeAppVersion } from '../lib/native-bridge';
 import type { AndroidApkInfo, User } from '../types/api';
@@ -95,7 +96,7 @@ export function useAppVersionAndInbox({
       }
       lastAndroidApkFetchAtRef.current = now;
       const requestId = ++androidApkRequestIdRef.current;
-      api
+      scansApi
         .androidApkInfo()
         .then((info) => {
           if (androidApkRequestIdRef.current === requestId) {
@@ -142,8 +143,7 @@ export function useAppVersionAndInbox({
       inboxCountAbortRef.current = controller;
       const requestId = ++inboxCountRequestIdRef.current;
 
-      api
-        .getInboxCount(controller.signal)
+      apiRequest<{ count: number }>('/api/admin/inbox/count', { signal: controller.signal })
         .then((res) => {
           if (inboxCountRequestIdRef.current === requestId && !controller.signal.aborted) {
             setInboxCount(Math.max(0, res.count));

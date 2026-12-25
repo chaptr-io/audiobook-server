@@ -5,7 +5,7 @@ import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
-import { usePlayerState } from '../context/PlayerContext';
+import { usePlayerPreferences } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
@@ -16,7 +16,7 @@ interface CollectionsPageProps {
 }
 
 export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
-  const { homeLayout, updatePreferences } = usePlayerState();
+  const { homeLayout, updatePreferences } = usePlayerPreferences();
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

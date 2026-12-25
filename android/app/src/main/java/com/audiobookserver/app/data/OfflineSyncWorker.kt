@@ -40,6 +40,7 @@ class OfflineSyncWorker(
                     cookieSyncer = NoOpCookieSyncer,
                     httpClient = app.apiClient.sharedHttpClient,
                     overrideBaseUrl = server.url,
+                    fixedServerId = server.id,
                 )
             },
         )

@@ -1,7 +1,9 @@
 import {
   type AudibleBookMatch,
   type AudibleRegion,
+  AudibleUpstreamError,
   cleanString,
+  fetchJsonWithTimeout,
   normalizeRating,
   normalizeRatingCount,
 } from '../audible';
@@ -129,22 +131,15 @@ export async function searchOpenLibrary(opts: ProviderSearchOptions): Promise<Au
 
   if (!isbn && !title && !author) return [];
 
-  const controller = new AbortController();
-  const onAbort = () => controller.abort();
-  opts.signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => controller.abort(), 12000);
-
   try {
-    const res = await fetchFn(`https://openlibrary.org/search.json?${params.toString()}`, {
-      method: 'GET',
-      headers: { Accept: 'application/json', 'User-Agent': 'AudiobookServer/1.0' },
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`Open Library search failed (HTTP ${res.status})`);
-    }
-    const data = (await res.json()) as OpenLibrarySearchResponse;
-    const docs = Array.isArray(data.docs) ? data.docs : [];
+    const data = await fetchJsonWithTimeout<OpenLibrarySearchResponse>(
+      `https://openlibrary.org/search.json?${params.toString()}`,
+      12000,
+      fetchFn,
+      opts.signal,
+      { throwOnError: true }
+    );
+    const docs = Array.isArray(data?.docs) ? data.docs : [];
     const seen = new Set<string>();
     const items: AudibleBookMatch[] = [];
     for (const doc of docs) {
@@ -156,8 +151,14 @@ export async function searchOpenLibrary(opts: ProviderSearchOptions): Promise<Au
       items.push(parsed);
     }
     return items;
-  } finally {
-    clearTimeout(timer);
-    opts.signal?.removeEventListener('abort', onAbort);
+  } catch (err) {
+    if (err instanceof AudibleUpstreamError) {
+      throw new Error(
+        err.status
+          ? `Open Library search failed (HTTP ${err.status})`
+          : `Open Library search failed: ${err.message}`
+      );
+    }
+    throw err;
   }
 }

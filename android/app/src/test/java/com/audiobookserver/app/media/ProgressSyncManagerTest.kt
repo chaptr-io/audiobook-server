@@ -504,4 +504,19 @@ class ProgressSyncManagerTest {
         assertEquals("mp3-3", seek.trackId)
         assertEquals(2000.0 - (653.58 + 1214.56), seek.positionSec, 0.05)
     }
+
+    @Test
+    fun `discardSession drops active listening session without building a flush payload`() {
+        var now = 10_000L
+        val mgr = ProgressSyncManager { now }
+
+        mgr.onPlayStarted("book-1", 100.0)
+        now += 30_000L
+        assertNotNull(mgr.activeSession)
+
+        mgr.discardSession()
+
+        assertNull(mgr.activeSession)
+        assertNull(mgr.buildFlushPayload(130.0, force = true, clearAfter = true))
+    }
 }

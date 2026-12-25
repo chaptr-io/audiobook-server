@@ -95,4 +95,56 @@ class ShakeDetectorTest {
         assertEquals(10L * 60L * 1000L, computeShakeWakeLockTimeoutMs(remainingSleepSec = null))
         assertEquals((300L + 120L) * 1000L, computeShakeWakeLockTimeoutMs(remainingSleepSec = 300))
     }
+
+    @Test
+    fun `AndroidShakeDetector throttles WakeLock re-acquires on shrinking ticks and re-acquires on extension over 30s`() {
+        val sensorManager = io.mockk.mockk<android.hardware.SensorManager>(relaxed = true)
+        val sensor = io.mockk.mockk<android.hardware.Sensor>(relaxed = true)
+        val wakeLock = io.mockk.mockk<android.os.PowerManager.WakeLock>(relaxed = true)
+        io.mockk.every {
+            sensorManager.registerListener(any<android.hardware.SensorEventListener>(), sensor, any<Int>(), any<Int>())
+        } returns true
+        io.mockk.every { wakeLock.isHeld } returns true
+
+        var nowMs = 1_000L
+        val detector = AndroidShakeDetector(
+            sensorManager = sensorManager,
+            accelerometer = sensor,
+            wakeLock = wakeLock,
+            onShake = {},
+            nowElapsedMs = { nowMs },
+        )
+
+        // Initial start with 5 min remaining (+2 min buffer = 420s -> expires at 421_000ms)
+        detector.start(timeoutMs = 420_000L)
+        io.mockk.verify(exactly = 1) { wakeLock.acquire(420_000L) }
+
+        // Simulate 20 ticker ticks (500ms each) as sleep timer counts down: deadline stays <= 421_000ms
+        var remainingMs = 420_000L
+        repeat(20) {
+            nowMs += 500L
+            remainingMs -= 500L
+            detector.start(timeoutMs = remainingMs)
+        }
+        io.mockk.verify(exactly = 1) { wakeLock.acquire(any<Long>()) }
+
+        // A small jitter/bump under 30s must NOT re-acquire WakeLock
+        detector.start(timeoutMs = remainingMs + 25_000L)
+        io.mockk.verify(exactly = 1) { wakeLock.acquire(any<Long>()) }
+
+        // Extending/resetting sleep timer by >30s DOES re-acquire WakeLock once
+        detector.start(timeoutMs = remainingMs + 60_000L)
+        io.mockk.verify(exactly = 2) { wakeLock.acquire(any<Long>()) }
+
+        // Further shrinking ticks after extension stay throttled
+        nowMs += 1_000L
+        detector.start(timeoutMs = remainingMs + 59_000L)
+        io.mockk.verify(exactly = 2) { wakeLock.acquire(any<Long>()) }
+
+        // Stopping resets deadline so a fresh start acquires again
+        detector.stop()
+        io.mockk.verify(exactly = 1) { wakeLock.release() }
+        detector.start(timeoutMs = 300_000L)
+        io.mockk.verify(exactly = 3) { wakeLock.acquire(any<Long>()) }
+    }
 }

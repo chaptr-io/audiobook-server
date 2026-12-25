@@ -9,7 +9,11 @@ import { logger } from 'hono/logger';
 import serverPkg from '../package.json';
 import { createAbsCompatApp } from './compat/abs';
 import { resolvePathInsideRoot } from './lib/path-safety';
-import { createRateLimiter, createRateLimitMiddleware } from './lib/rate-limit';
+import {
+  createAccountLockoutTracker,
+  createRateLimiter,
+  createRateLimitMiddleware,
+} from './lib/rate-limit';
 import { BodyTooLargeError } from './lib/read-body';
 import { createBodyLimitMiddleware } from './middleware/body-limit';
 import { createCsrfMiddleware } from './middleware/csrf';
@@ -338,10 +342,17 @@ export function createApp(deps: AppDependencies) {
     );
   }
 
+  const sharedLoginLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
+  const sharedAccountLockout = createAccountLockoutTracker();
+  const sharedAuthProtection = {
+    loginLimiter: sharedLoginLimiter,
+    accountLockout: sharedAccountLockout,
+  };
+
   app.route('/', createHealthRoutes(deps));
   app.route('/api/changelog', createChangelogRoutes(deps));
   app.route('/api/auth/sso', createSsoRoutes(deps));
-  app.route('/api/auth', createAuthRoutes(deps));
+  app.route('/api/auth', createAuthRoutes(deps, sharedAuthProtection));
   app.route('/api/libraries', createLibraryRoutes(deps));
   app.route('/api/inbox', createInboxRoutes(deps));
   app.route('/api/mobile', createMobileRoutes(deps));
@@ -369,7 +380,7 @@ export function createApp(deps: AppDependencies) {
   app.route('/api/admin', createAdminRoutes(deps));
 
   if (deps.config.ENABLE_ABS_COMPAT) {
-    app.route('/abs', createAbsCompatApp(deps));
+    app.route('/abs', createAbsCompatApp(deps, sharedAuthProtection));
   }
 
   attachActivityEventRecorder(deps.db, deps.events);

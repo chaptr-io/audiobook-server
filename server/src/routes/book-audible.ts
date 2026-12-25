@@ -22,6 +22,7 @@ import {
   enrichAudibleCandidate,
   fetchAudibleBookReviews,
   fetchAudibleCoverImage,
+  type FetchLike,
   fetchRemoteImage,
   searchAudibleBooksWithMeta,
   searchAudibleCatalog,
@@ -44,7 +45,7 @@ import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { extractAndResizeCover } from '../lib/ffprobe';
-import { HardcoverClient } from '../lib/hardcover';
+import { HardcoverClient, scoreBookMatch } from '../lib/hardcover';
 import { inspectImageFile } from '../lib/image-info';
 import {
   type ExternalMetadataProvider,
@@ -331,10 +332,35 @@ const getBookReviewsRoute = createRoute({
 
 const REVIEWS_CACHE_TTL_MS = 15 * 60 * 1000;
 const REVIEWS_CACHE_MAX_ENTRIES = 100;
+const HARDCOVER_ID_CACHE_TTL_MS = 15 * 60 * 1000;
+const HARDCOVER_ID_CACHE_MAX_ENTRIES = 200;
+const HARDCOVER_REVIEW_MIN_MATCH_SCORE = 0.65;
 const reviewsCache = new Map<
   string,
   { expiresAt: number; data: Omit<z.infer<typeof BookReviewsResponseSchema>, 'availableProviders'> }
 >();
+const hardcoverBookIdCache = new Map<
+  string,
+  { expiresAt: number; hardcoverBookId: number | null }
+>();
+const sharedHardcoverReviewClients = new Map<
+  string,
+  { client: HardcoverClient; fetchFn: FetchLike }
+>();
+
+function getSharedHardcoverReviewClient(token: string, fetchFn: FetchLike): HardcoverClient {
+  const existing = sharedHardcoverReviewClients.get(token);
+  if (existing && existing.fetchFn === fetchFn) {
+    return existing.client;
+  }
+  if (sharedHardcoverReviewClients.size >= 32) {
+    const oldest = sharedHardcoverReviewClients.keys().next().value;
+    if (oldest) sharedHardcoverReviewClients.delete(oldest);
+  }
+  const client = new HardcoverClient({ token, fetchFn });
+  sharedHardcoverReviewClients.set(token, { client, fetchFn });
+  return client;
+}
 
 const clearBookMatchRoute = createRoute({
   method: 'delete',
@@ -1647,8 +1673,9 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     });
 
     if (activeProvider === 'hardcover' && hardcoverToken) {
-      const client = new HardcoverClient({ token: hardcoverToken, fetchFn });
+      const client = getSharedHardcoverReviewClient(hardcoverToken, fetchFn);
       try {
+        const now = Date.now();
         let hardcoverBookId: number | null =
           deps.db
             .select({ hardcoverBookId: userHardcoverBooks.hardcoverBookId })
@@ -1658,7 +1685,17 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             )
             .get()?.hardcoverBookId ?? null;
 
+        const idCacheKey = `${id}:${asin ?? ''}:${cleanString(book.isbn) ?? ''}:${book.title}:${book.author ?? ''}`;
+        let resolvedFromIdCache = false;
         if (!hardcoverBookId) {
+          const cachedId = hardcoverBookIdCache.get(idCacheKey);
+          if (cachedId && cachedId.expiresAt > now) {
+            hardcoverBookId = cachedId.hardcoverBookId;
+            resolvedFromIdCache = true;
+          }
+        }
+
+        if (!hardcoverBookId && !resolvedFromIdCache) {
           const byIds = await client.findEditionsByIdentifiers(
             {
               asin: asin ?? undefined,
@@ -1667,11 +1704,40 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             { signal }
           );
           hardcoverBookId = byIds[0]?.id ?? null;
-        }
-        if (!hardcoverBookId) {
-          const query = [book.title, book.author].filter(Boolean).join(' ');
-          const hits = await client.searchBooks(query, 3, { signal });
-          hardcoverBookId = hits[0]?.id ?? null;
+
+          if (!hardcoverBookId) {
+            const query = [book.title, book.author].filter(Boolean).join(' ');
+            if (query) {
+              const hits = await client.searchBooks(query, 5, {
+                signal,
+                includeEditions: false,
+              });
+              let bestScore = 0;
+              let bestId: number | null = null;
+              for (const hit of hits) {
+                const score = scoreBookMatch(
+                  { title: book.title, author: book.author },
+                  { title: hit.title, authors: hit.authors }
+                );
+                if (score > bestScore) {
+                  bestScore = score;
+                  bestId = hit.id;
+                }
+              }
+              if (bestId !== null && bestScore >= HARDCOVER_REVIEW_MIN_MATCH_SCORE) {
+                hardcoverBookId = bestId;
+              }
+            }
+          }
+
+          if (hardcoverBookIdCache.size >= HARDCOVER_ID_CACHE_MAX_ENTRIES) {
+            const oldestKey = hardcoverBookIdCache.keys().next().value;
+            if (oldestKey) hardcoverBookIdCache.delete(oldestKey);
+          }
+          hardcoverBookIdCache.set(idCacheKey, {
+            expiresAt: now + HARDCOVER_ID_CACHE_TTL_MS,
+            hardcoverBookId,
+          });
         }
 
         if (!hardcoverBookId) {
@@ -1679,7 +1745,6 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         }
 
         const cacheKey = `hc:${hardcoverBookId}:${sort}:${star ?? 0}:${page}`;
-        const now = Date.now();
         const cached = reviewsCache.get(cacheKey);
         if (cached && cached.expiresAt > now) {
           return c.json({ ...cached.data, availableProviders }, 200);

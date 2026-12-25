@@ -1,5 +1,7 @@
 package com.audiobookserver.app.data
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -65,6 +67,7 @@ data class ProgressDto(
     val serverUpdatedAt: String = "",
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class UpsertProgressRequest(
     val trackId: String? = null,
@@ -72,11 +75,17 @@ data class UpsertProgressRequest(
     val overallPositionSec: Double? = null,
     val isFinished: Boolean = false,
     val creditDuration: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val playbackRate: Float? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val volumeBoostDb: Int? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val autoNormalizeEnabled: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val drcEnabled: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val eqPreset: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val eqBands: List<Float>? = null,
     val updatedAt: String,
 )

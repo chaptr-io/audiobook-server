@@ -194,18 +194,197 @@ export const DEFAULT_CUSTOM_VISUAL_THEME: CustomVisualTheme = {
   accent: '#f59e0b',
 };
 
-import {
-  VISUAL_THEMES,
-  type VisualThemeDefinition,
-  type VisualThemeGroup,
-  type VisualThemeSwatch,
-} from './theme-presets';
+import type { VisualThemeDefinition } from './theme-presets';
 
-export { VISUAL_THEMES, type VisualThemeDefinition, type VisualThemeGroup, type VisualThemeSwatch };
+export type { VisualThemeDefinition, VisualThemeGroup, VisualThemeSwatch } from './theme-presets';
 
-const THEME_BY_ID = new Map<VisualThemeId, VisualThemeDefinition>(
-  VISUAL_THEMES.map((theme) => [theme.id, theme])
-);
+const BUILTIN_VISUAL_THEME_ID_SET = new Set<string>(VISUAL_THEME_IDS);
+const LIGHT_VISUAL_THEME_IDS = new Set<string>([
+  'overcast',
+  'sandstone',
+  'warm-paper',
+  'clean-light',
+  'sage-mist',
+  'rose-quartz',
+  'lavender-cloud',
+  'coastal-breeze',
+  'solarized-cream',
+  'nordic-snow',
+  'catppuccin-latte',
+  'gruvbox-light',
+  'github-light',
+  'rose-pine-dawn',
+  'gameboy-dmg',
+  'vaporwave',
+  'autumn-library',
+  'matcha',
+  'desert-mirage',
+  'everforest-light',
+  'flexoki-light',
+  'walkman-sport',
+  'teenage-op1',
+  'eink-paper',
+  'risograph',
+  'manuscript',
+  'ghibli-meadow',
+  'high-contrast-light',
+  'cupertino-light',
+  'mac-aqua',
+  'ipod-classic',
+  'mac-classic',
+  'paperback',
+  'bauhaus',
+  'braun',
+  'win95',
+  'tokyo-night-day',
+  'fog',
+  'concrete',
+  'oat-milk',
+  'caramel-latte',
+  'kraft-paper',
+  'sepia',
+  'mushroom',
+  'chai-cream',
+  'biscuit',
+  'adobe-clay',
+  'safari-khaki',
+  'raw-linen',
+  'toffee',
+  'almond-milk',
+  'starlight',
+  'natural-titanium',
+  'desert-titanium',
+  'bondi-blue',
+]);
+
+const INLINE_VISUAL_THEMES: Readonly<Record<string, VisualThemeDefinition>> = {
+  'oled-black': {
+    id: 'oled-black',
+    name: 'OLED Black',
+    description: 'True pitch-black canvas with crisp contrast',
+    mode: 'dark',
+    themeColor: '#000000',
+    swatch: {
+      bg: '#000000',
+      surface: '#0e0e10',
+      border: '#232327',
+      text: '#fafafa',
+      muted: '#a1a1aa',
+      accent: '#fbbf24',
+    },
+  },
+  'warm-stone': {
+    id: 'warm-stone',
+    name: 'Warm Stone',
+    description: 'Cozy charcoal stone with warm amber accents',
+    mode: 'dark',
+    themeColor: '#0c0a09',
+    swatch: {
+      bg: '#0c0a09',
+      surface: '#1c1917',
+      border: '#292524',
+      text: '#f5f5f4',
+      muted: '#a8a29e',
+      accent: '#f59e0b',
+    },
+  },
+  'teenage-op1': {
+    id: 'teenage-op1',
+    name: 'Industrial OP-1',
+    description: 'Braun-inspired matte off-white, graphite dials & signal orange',
+    mode: 'light',
+    group: 'hardware',
+    defaultSurfaceEffect: 'dot-matrix',
+    themeColor: '#f0f0ec',
+    swatch: {
+      bg: '#f0f0ec',
+      surface: '#fafaf7',
+      border: '#d4d4ce',
+      text: '#1b1c1e',
+      muted: '#66686e',
+      accent: '#ff5500',
+    },
+  },
+};
+
+export const BUILTIN_THEME_DEF_STORAGE_KEY = 'audiobook_builtin_visual_theme_def';
+
+let loadedBuiltinThemeMap: Map<VisualThemeId, VisualThemeDefinition> | null = null;
+let loadBuiltinThemesPromise: Promise<Map<VisualThemeId, VisualThemeDefinition>> | null = null;
+
+export function registerVisualThemePresets(presets: readonly VisualThemeDefinition[]): void {
+  if (!loadedBuiltinThemeMap) {
+    loadedBuiltinThemeMap = new Map(presets.map((t) => [t.id, t]));
+  }
+}
+
+export function loadVisualThemePresets(): Promise<Map<VisualThemeId, VisualThemeDefinition>> {
+  if (loadedBuiltinThemeMap) {
+    return Promise.resolve(loadedBuiltinThemeMap);
+  }
+  if (!loadBuiltinThemesPromise) {
+    loadBuiltinThemesPromise = import('./theme-presets').then((mod) => {
+      loadedBuiltinThemeMap = new Map(mod.VISUAL_THEMES.map((t) => [t.id, t]));
+      return loadedBuiltinThemeMap;
+    });
+  }
+  return loadBuiltinThemesPromise;
+}
+
+function formatFallbackThemeName(themeId: string): string {
+  return themeId
+    .split('-')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function readCachedBuiltinThemeDefinition(
+  themeId: VisualThemeId,
+  storage: Partial<Pick<Storage, 'getItem'>> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
+): VisualThemeDefinition | null {
+  if (!storage?.getItem) return null;
+  try {
+    const raw = storage.getItem(BUILTIN_THEME_DEF_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<VisualThemeDefinition> | null;
+    if (
+      !parsed ||
+      parsed.id !== themeId ||
+      (parsed.mode !== 'dark' && parsed.mode !== 'light') ||
+      typeof parsed.themeColor !== 'string' ||
+      !parsed.swatch ||
+      typeof parsed.swatch.bg !== 'string' ||
+      typeof parsed.swatch.text !== 'string' ||
+      typeof parsed.swatch.accent !== 'string'
+    ) {
+      return null;
+    }
+    return parsed as VisualThemeDefinition;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedBuiltinThemeDefinition(
+  def: VisualThemeDefinition,
+  storage: Partial<Pick<Storage, 'setItem' | 'removeItem'>> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
+): void {
+  if (!storage) return;
+  try {
+    if (INLINE_BUILTIN_THEMES.has(def.id)) {
+      storage.removeItem?.(BUILTIN_THEME_DEF_STORAGE_KEY);
+    } else {
+      storage.setItem?.(BUILTIN_THEME_DEF_STORAGE_KEY, JSON.stringify(def));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const CUSTOM_THEME_SLUG_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -332,7 +511,7 @@ export function resolveCustomVisualTheme(
 
 export function isValidVisualTheme(value: unknown): value is VisualThemeId {
   return (
-    typeof value === 'string' && (isCustomThemeId(value) || THEME_BY_ID.has(value as VisualThemeId))
+    typeof value === 'string' && (isCustomThemeId(value) || BUILTIN_VISUAL_THEME_ID_SET.has(value))
   );
 }
 
@@ -345,7 +524,10 @@ export function normalizeVisualTheme(
 
 export function getVisualThemeDefinition(
   themeId: VisualThemeId,
-  customThemes?: readonly SavedCustomVisualTheme[] | null
+  customThemes?: readonly SavedCustomVisualTheme[] | null,
+  storage: Partial<Pick<Storage, 'getItem'>> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
 ): VisualThemeDefinition {
   if (isCustomThemeId(themeId)) {
     const matched = resolveCustomVisualTheme(themeId, customThemes);
@@ -366,7 +548,25 @@ export function getVisualThemeDefinition(
       },
     };
   }
-  return THEME_BY_ID.get(themeId) ?? THEME_BY_ID.get(DEFAULT_VISUAL_THEME)!;
+  const fromLoaded = loadedBuiltinThemeMap?.get(themeId);
+  if (fromLoaded) return fromLoaded;
+  const fromInline = INLINE_VISUAL_THEMES[themeId];
+  if (fromInline) return fromInline;
+  const fromCache = readCachedBuiltinThemeDefinition(themeId, storage);
+  if (fromCache) return fromCache;
+  if (!BUILTIN_VISUAL_THEME_ID_SET.has(themeId)) {
+    return INLINE_VISUAL_THEMES[DEFAULT_VISUAL_THEME]!;
+  }
+  const isLight = LIGHT_VISUAL_THEME_IDS.has(themeId);
+  const base = isLight ? INLINE_VISUAL_THEMES['teenage-op1']! : INLINE_VISUAL_THEMES['warm-stone']!;
+  return {
+    id: themeId,
+    name: formatFallbackThemeName(themeId),
+    description: '',
+    mode: isLight ? 'light' : 'dark',
+    themeColor: base.themeColor,
+    swatch: base.swatch,
+  };
 }
 
 export function readStoredVisualTheme(
@@ -882,9 +1082,9 @@ function syncBuiltinThemeCss(
 export function applyVisualTheme(
   themeId: VisualThemeId,
   doc: Document | null = typeof document !== 'undefined' ? document : null,
-  storage: Pick<Storage, 'setItem' | 'removeItem'> | null = typeof window !== 'undefined'
-    ? window.localStorage
-    : null,
+  storage:
+    | (Pick<Storage, 'setItem' | 'removeItem'> & Partial<Pick<Storage, 'getItem'>>)
+    | null = typeof window !== 'undefined' ? window.localStorage : null,
   customThemes?: readonly SavedCustomVisualTheme[] | null,
   themeStyle?: ThemeStyleSettings | null,
   chameleonPalette?: CoverAmbientPalette | null
@@ -909,7 +1109,26 @@ export function applyVisualTheme(
         }
       : DEFAULT_CUSTOM_VISUAL_THEME
     : null;
-  const def = getVisualThemeDefinition(normalizedId, customThemes);
+  const hasExactBuiltinDef =
+    isCustom ||
+    INLINE_BUILTIN_THEMES.has(normalizedId) ||
+    Boolean(loadedBuiltinThemeMap?.has(normalizedId)) ||
+    Boolean(readCachedBuiltinThemeDefinition(normalizedId, storage));
+  const def = getVisualThemeDefinition(normalizedId, customThemes, storage);
+  if (!isCustom) {
+    if (hasExactBuiltinDef) {
+      writeCachedBuiltinThemeDefinition(def, storage);
+    } else {
+      void loadVisualThemePresets().then((presets) => {
+        const resolvedDef = presets.get(normalizedId);
+        if (!resolvedDef) return;
+        writeCachedBuiltinThemeDefinition(resolvedDef, storage);
+        if (doc && doc.documentElement.dataset.theme === normalizedId) {
+          applyVisualTheme(normalizedId, doc, storage, customThemes, themeStyle, chameleonPalette);
+        }
+      });
+    }
+  }
   const effectiveStyle = resolveEffectiveThemeStyle(themeStyle, resolvedCustom?.style);
   const chameleonCustom =
     effectiveStyle.chameleonMode !== 'off' && chameleonPalette

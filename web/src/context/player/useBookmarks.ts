@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { api } from '../../lib/api';
+import { playerApi } from '../../lib/api/player';
 import {
   type BookmarkReturnPosition,
   captureBookmarkReturnPosition,
@@ -16,7 +16,11 @@ import { resolveBookPosition } from '../../lib/chapters';
 import { getNativeBridge, isNativeAndroid } from '../../lib/native-bridge';
 import type { BookDetail, Bookmark } from '../../types/api';
 import { PENDING_SYNC_CHANGED_EVENT } from '../DownloadsContext';
-import { resolveActivePositionSec, sortBookmarksChronologically } from './preferences';
+import {
+  getEffectiveTrackPositionSec,
+  resolveActivePositionSec,
+  sortBookmarksChronologically,
+} from './preferences';
 
 interface BookmarkPlayerActions {
   getCurrentOverallPos: () => number;
@@ -28,6 +32,7 @@ interface UseBookmarksParams {
   bookRef: MutableRefObject<BookDetail | null>;
   setBook: Dispatch<SetStateAction<BookDetail | null>>;
   audioRef: MutableRefObject<HTMLAudioElement | null>;
+  pendingSeekRef?: MutableRefObject<number | null>;
   trackIndexRef: MutableRefObject<number>;
   currentTimeRef: MutableRefObject<number>;
   isPlayingRef: MutableRefObject<boolean>;
@@ -43,6 +48,7 @@ export function useBookmarks({
   bookRef,
   setBook,
   audioRef,
+  pendingSeekRef,
   trackIndexRef,
   currentTimeRef,
   isPlayingRef,
@@ -125,7 +131,11 @@ export function useBookmarks({
       const activePosSec = resolveActivePositionSec({
         useNativeBridge: isNativeAndroid() && !isPreviewOnlyRef.current,
         isStandbyBook: isStandbyBookRef.current,
-        audioCurrentTime: audio?.currentTime,
+        audioCurrentTime: getEffectiveTrackPositionSec({
+          audio,
+          pendingSeekSec: pendingSeekRef?.current,
+          fallbackCurrentTime: currentTimeRef.current,
+        }),
         fallbackCurrentTime: currentTimeRef.current,
       });
       const posSec = Math.max(0, Number(activePosSec.toFixed(2)));
@@ -133,7 +143,7 @@ export function useBookmarks({
       const trimmedTitle = title?.trim() || undefined;
 
       try {
-        const res = await api.createBookmark(activeBook.id, {
+        const res = await playerApi.createBookmark(activeBook.id, {
           trackId: track?.id ?? null,
           positionSec: posSec,
           timeSec,
@@ -186,6 +196,7 @@ export function useBookmarks({
       isPreviewOnlyRef,
       isStandbyBookRef,
       loadOfflineDb,
+      pendingSeekRef,
       syncBookmarksForBook,
       trackIndexRef,
     ]
@@ -203,7 +214,7 @@ export function useBookmarks({
         if (bookmarkId.startsWith('local-bm-')) {
           throw new Error('offline_local_bookmark');
         }
-        const res = await api.updateBookmark(activeBook.id, bookmarkId, { title: cleaned });
+        const res = await playerApi.updateBookmark(activeBook.id, bookmarkId, { title: cleaned });
         const nextItems = currentItems.map((bm) => (bm.id === bookmarkId ? res.bookmark : bm));
         syncBookmarksForBook(activeBook.id, nextItems);
         void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
@@ -258,7 +269,7 @@ export function useBookmarks({
           window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
           return;
         }
-        await api.deleteBookmark(activeBook.id, bookmarkId);
+        await playerApi.deleteBookmark(activeBook.id, bookmarkId);
         syncBookmarksForBook(activeBook.id, nextItems);
         void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
           updateOfflineBookBookmarks(activeBook.id, nextItems)
@@ -386,7 +397,7 @@ export function useBookmarks({
         return;
       }
       try {
-        const res = await api.listBookmarks(bookId);
+        const res = await playerApi.listBookmarks(bookId);
         syncBookmarksForBook(bookId, res.items);
       } catch {
         // Ignore transient fetch errors

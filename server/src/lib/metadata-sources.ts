@@ -1,18 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, extname, relative, resolve, sep } from 'node:path';
+import { basename, relative, resolve, sep } from 'node:path';
 import type { Book, Track } from '../db/schema';
 import type { BookRelationsDTO } from '../services/relations';
 import { splitNames } from '../services/relations';
-import { type ProbeResult, parseMetadataFromTags, probeAudioFile } from './ffprobe';
+import { probeTrackWithId3FastPath } from './fast-probe';
 import {
   buildDatabaseMetadataSnapshot,
   buildFileMetadataSnapshotFromProbe,
   type MetadataSnapshot,
 } from './file-metadata-sync';
-import { readId3v2Metadata } from './id3v2';
 import {
   type CoverImageInfo,
-  extractEmbeddedCoverBytes,
   findExistingSidecarCoverPath,
   inspectImageBytes,
   inspectImageFile,
@@ -240,43 +238,11 @@ export async function inspectBookMetadataSources(params: {
     if (isInsideRoot(effectiveTrackRootDir, absTrackPath) && existsSync(absTrackPath)) {
       file.exists = true;
       try {
-        // Fast path for MP3: read tags, chapters, and APIC cover art in a single buffered
-        // ID3v2 header read without spawning ffprobe/ffmpeg or scanning MPEG audio frames.
-        const isMp3 =
-          extname(absTrackPath).toLowerCase() === '.mp3' || track.codec?.toLowerCase() === 'mp3';
-        let probed: ProbeResult | null = null;
-        let embeddedBytes: Uint8Array | null = null;
-
-        if (isMp3) {
-          const id3 = readId3v2Metadata(absTrackPath, { includeCover: true });
-          const hasMeaningfulId3 =
-            id3 !== null &&
-            !id3.hasUnsupportedFrame &&
-            (id3.hasEmbeddedCover ||
-              id3.chapters.length > 0 ||
-              Object.keys(id3.rawTags).some((k) => k.toLowerCase() !== 'encoder'));
-
-          if (hasMeaningfulId3 && id3) {
-            const parsedMeta = parseMetadataFromTags(id3.rawTags);
-            probed = {
-              durationSec: track.durationSec,
-              codec: track.codec ?? 'mp3',
-              bitrate: track.bitrate ?? null,
-              ...parsedMeta,
-              hasEmbeddedCover: id3.hasEmbeddedCover,
-              chapters: id3.chapters,
-              rawTags: id3.rawTags,
-            };
-            embeddedBytes = id3.coverBytes;
-          }
-        }
-
-        if (!probed) {
-          probed = await probeAudioFile(absTrackPath);
-          if (probed.hasEmbeddedCover) {
-            embeddedBytes = await extractEmbeddedCoverBytes(absTrackPath);
-          }
-        }
+        const { probed, embeddedCoverBytes: embeddedBytes } = await probeTrackWithId3FastPath({
+          absTrackPath,
+          track,
+          includeCover: true,
+        });
 
         let fileCover: CoverImageInfo | null = null;
         if (embeddedBytes && embeddedBytes.byteLength > 0) {

@@ -1,7 +1,9 @@
 import {
   type AudibleBookMatch,
   type AudibleRegion,
+  AudibleUpstreamError,
   cleanString,
+  fetchJsonWithTimeout,
   normalizeRating,
   normalizeRatingCount,
   sanitizeAudibleHtml,
@@ -170,27 +172,15 @@ export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<Au
     params.set('key', apiKey);
   }
 
-  const controller = new AbortController();
-  const onAbort = () => controller.abort();
-  opts.signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => controller.abort(), 12000);
-
   try {
-    const res = await fetchFn(`https://www.googleapis.com/books/v1/volumes?${params.toString()}`, {
-      method: 'GET',
-      headers: { Accept: 'application/json', 'User-Agent': 'AudiobookServer/1.0' },
-      signal: controller.signal,
-    });
-    if (res.status === 429) {
-      throw new Error(
-        'Google Books rate-limited this request (HTTP 429). Try Open Library or Apple Books, or set GOOGLE_BOOKS_API_KEY in your environment.'
-      );
-    }
-    if (!res.ok) {
-      throw new Error(`Google Books search failed (HTTP ${res.status})`);
-    }
-    const data = (await res.json()) as GoogleBooksResponse;
-    const volumes = Array.isArray(data.items) ? data.items : [];
+    const data = await fetchJsonWithTimeout<GoogleBooksResponse>(
+      `https://www.googleapis.com/books/v1/volumes?${params.toString()}`,
+      12000,
+      fetchFn,
+      opts.signal,
+      { throwOnError: true }
+    );
+    const volumes = Array.isArray(data?.items) ? data.items : [];
     const seen = new Set<string>();
     const items: AudibleBookMatch[] = [];
     for (const vol of volumes) {
@@ -202,8 +192,19 @@ export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<Au
       items.push(parsed);
     }
     return items;
-  } finally {
-    clearTimeout(timer);
-    opts.signal?.removeEventListener('abort', onAbort);
+  } catch (err) {
+    if (err instanceof AudibleUpstreamError) {
+      if (err.status === 429) {
+        throw new Error(
+          'Google Books rate-limited this request (HTTP 429). Try Open Library or Apple Books, or set GOOGLE_BOOKS_API_KEY in your environment.'
+        );
+      }
+      throw new Error(
+        err.status
+          ? `Google Books search failed (HTTP ${err.status})`
+          : `Google Books search failed: ${err.message}`
+      );
+    }
+    throw err;
   }
 }

@@ -34,20 +34,9 @@ export function imageExtFromMime(
   return null;
 }
 
+import { AUDIO_EXTENSIONS } from './audio-formats';
 import { isStandaloneFileBook } from './series-folder';
 
-const AUDIO_EXTENSIONS = new Set([
-  '.mp3',
-  '.m4b',
-  '.m4a',
-  '.mp4',
-  '.flac',
-  '.ogg',
-  '.opus',
-  '.aac',
-  '.wav',
-  '.wma',
-]);
 const COVER_CANDIDATE_NAMES = [
   'cover.jpg',
   'cover.jpeg',

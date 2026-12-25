@@ -20,14 +20,11 @@ import {
   restoreRecycledBooks,
 } from '../services/recycle-bin';
 import type { AppDependencies, HonoEnv } from '../types';
-import { ErrorSchema } from './schemas';
+import { BookVersionIdSchema, ErrorSchema } from './schemas';
 
 // Recycled items can be books/inbox items (UUID), newly created book versions (UUID),
 // or backfilled primary book versions from migration 0070 (`ver-<uuid>`).
-const RECYCLE_ITEM_ID_REGEX =
-  /^(?:ver-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const RecycleItemIdSchema = z.string().regex(RECYCLE_ITEM_ID_REGEX, 'Invalid recycle bin item ID');
+const RecycleItemIdSchema = BookVersionIdSchema.describe('Recycle bin item ID');
 
 const RecycledBookItemSchema = z.object({
   id: RecycleItemIdSchema,
@@ -693,7 +690,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     tags: ['Admin', 'Recycle Bin'],
     summary: 'Restore a recycled book audio version (admin only)',
     security: [{ BearerAuth: [] }],
-    request: { params: z.object({ versionId: z.string().uuid() }) },
+    request: { params: z.object({ versionId: BookVersionIdSchema }) },
     responses: {
       200: { description: 'Version restored' },
       400: {
@@ -739,7 +736,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     tags: ['Admin', 'Recycle Bin'],
     summary: 'Permanently purge a recycled book audio version (admin only)',
     security: [{ BearerAuth: [] }],
-    request: { params: z.object({ versionId: z.string().uuid() }) },
+    request: { params: z.object({ versionId: BookVersionIdSchema }) },
     responses: {
       200: { description: 'Version purged' },
       400: {

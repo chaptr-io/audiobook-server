@@ -4,6 +4,7 @@ import {
   readStoredCustomSearchLinks,
   readStoredSearchLinksLayout,
 } from '../../lib/external-links';
+import { findActiveChapter } from '../../lib/format';
 import { HOME_ALL_LIBRARIES_SECTION_IDS } from '../../lib/home-layout';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
@@ -39,8 +40,9 @@ import {
   DEFAULT_TONE_DUCK_PERCENT,
   normalizeSingleTonePreset,
   normalizeTonePreset,
-} from '../../lib/tones';
+} from '../../lib/tones-config';
 import type {
+  BookDetail,
   Bookmark,
   CustomSearchLink,
   HomeSectionItem,
@@ -585,6 +587,19 @@ export function readStoredNumber(key: string, fallback: number, min: number, max
   return fallback;
 }
 
+export function getEffectiveTrackPositionSec(params: {
+  audio: Pick<HTMLAudioElement, 'currentTime' | 'readyState' | 'error'> | null | undefined;
+  pendingSeekSec: number | null | undefined;
+  fallbackCurrentTime: number;
+}): number {
+  const raw =
+    params.pendingSeekSec ??
+    (params.audio && params.audio.readyState >= 1 && !params.audio.error
+      ? params.audio.currentTime
+      : params.fallbackCurrentTime);
+  return Number.isFinite(raw) ? Math.max(0, raw) : 0;
+}
+
 export function resolveActivePositionSec(params: {
   useNativeBridge: boolean;
   isStandbyBook: boolean;
@@ -596,4 +611,73 @@ export function resolveActivePositionSec(params: {
       ? params.fallbackCurrentTime
       : (params.audioCurrentTime ?? params.fallbackCurrentTime);
   return Number.isFinite(raw) ? Math.max(0, raw) : 0;
+}
+
+export function resolvePlaybackActivityPosition(params: {
+  book: BookDetail;
+  trackIndex: number;
+  audio: Pick<HTMLAudioElement, 'currentTime' | 'readyState' | 'error'> | null | undefined;
+  pendingSeekSec: number | null | undefined;
+  fallbackCurrentTime: number;
+}): {
+  trackId: string | null;
+  positionSec: number;
+  overallPositionSec: number;
+  chapterTitle: string | null;
+} {
+  const tracks = params.book.tracks ?? [];
+  const tIdx = params.trackIndex;
+  const track = tracks[tIdx] ?? null;
+  const posSec = getEffectiveTrackPositionSec({
+    audio: params.audio,
+    pendingSeekSec: params.pendingSeekSec,
+    fallbackCurrentTime: params.fallbackCurrentTime,
+  });
+  let trackOffset = 0;
+  for (let i = 0; i < tIdx && i < tracks.length; i++) {
+    trackOffset += Math.max(0, tracks[i]?.durationSec ?? 0);
+  }
+  const overallSec = trackOffset + posSec;
+  const chapter = track ? findActiveChapter(params.book, track.id, posSec) : null;
+  return {
+    trackId: track?.id ?? null,
+    positionSec: Math.round(posSec),
+    overallPositionSec: Math.round(overallSec),
+    chapterTitle: chapter?.title ?? null,
+  };
+}
+
+export function buildPageHideProgressPayload(params: {
+  book: Pick<BookDetail, 'tracks' | 'progress'>;
+  trackIndex: number;
+  positionSec: number;
+  updatedAt?: string;
+}): {
+  trackId: string | null;
+  positionSec: number;
+  overallPositionSec?: number;
+  isFinished: boolean;
+  updatedAt: string;
+} {
+  const track = params.book.tracks[params.trackIndex];
+  const trackId = track?.id ?? null;
+  const roundedPos = Number(Math.max(0, params.positionSec).toFixed(2));
+  let overallPositionSec: number | undefined;
+  if (trackId) {
+    const idx = params.book.tracks.findIndex((t) => t.id === trackId);
+    if (idx >= 0) {
+      let priorDur = 0;
+      for (let i = 0; i < idx; i++) {
+        priorDur += Math.max(0, params.book.tracks[i]?.durationSec ?? 0);
+      }
+      overallPositionSec = Number((priorDur + roundedPos).toFixed(2));
+    }
+  }
+  return {
+    trackId,
+    positionSec: roundedPos,
+    ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
+    isFinished: params.book.progress?.isFinished ?? false,
+    updatedAt: params.updatedAt ?? new Date().toISOString(),
+  };
 }

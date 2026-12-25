@@ -121,6 +121,20 @@ export interface UseLibraryFilteringOptions {
 }
 
 const EMPTY_TRACKED_BOOKS: TrackedBookSummary[] = [];
+const SECONDARY_FILTER_QUERY_KEYS = [
+  'type',
+  'rating',
+  'myRating',
+  'author',
+  'genre',
+  'tag',
+  'narrator',
+  'matched',
+  'organized',
+  'file_meta',
+  'codec',
+  'issue',
+] as const;
 
 export function useLibraryFiltering({
   books,
@@ -485,18 +499,11 @@ export function useLibraryFiltering({
 
   const applyExclusiveManageFilters = (updates: Record<string, string>) => {
     const next = new URLSearchParams(searchParams);
-    next.delete('type');
     next.delete('filter');
-    next.delete('author');
-    next.delete('genre');
-    next.delete('tag');
-    next.delete('narrator');
-    next.delete('matched');
-    next.delete('organized');
-    next.delete('file_meta');
-    next.delete('codec');
-    next.delete('issue');
     next.delete('q');
+    for (const key of SECONDARY_FILTER_QUERY_KEYS) {
+      next.delete(key);
+    }
     for (const [key, value] of Object.entries(updates)) {
       next.set(key, value);
     }
@@ -508,16 +515,21 @@ export function useLibraryFiltering({
 
   const handleClearSecondaryFilters = () => {
     const next = new URLSearchParams(searchParams);
-    next.delete('type');
-    next.delete('author');
-    next.delete('genre');
-    next.delete('tag');
-    next.delete('narrator');
-    next.delete('matched');
-    next.delete('organized');
-    next.delete('file_meta');
-    next.delete('codec');
-    next.delete('issue');
+    for (const key of SECONDARY_FILTER_QUERY_KEYS) {
+      next.delete(key);
+    }
+    if (persistFilters) {
+      savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
+    }
+    setSearchParams(next);
+  };
+
+  const clearAllFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('filter');
+    for (const key of SECONDARY_FILTER_QUERY_KEYS) {
+      next.delete(key);
+    }
     if (persistFilters) {
       savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
     }
@@ -1397,8 +1409,10 @@ export function useLibraryFiltering({
     clearCodecFilters,
     applyExclusiveManageFilters,
     handleClearSecondaryFilters,
+    clearAllFilters,
     handleSortChange,
     handleColumnSort,
+    deferredSearch,
     // Facet options & counts
     seriesIssueSets,
     typeOptions,

@@ -55,17 +55,131 @@ export function formatClock(seconds: number): string {
   return `${mins}:${pad(secs)}`;
 }
 
+export interface FormatRelativeTimeOptions {
+  /** When true, displays `<N>s ago` for durations under 60 seconds instead of `just now`. */
+  secondsPrecision?: boolean;
+  /** Label used for durations under 60 seconds when `secondsPrecision` is false (default `'just now'`). */
+  justNowLabel?: string;
+  /** Returned when `iso` is null/undefined/empty (default `''`). */
+  emptyLabel?: string;
+  /** When true, returns the raw `iso` string if it cannot be parsed instead of `''`. */
+  fallbackRaw?: boolean;
+  /** Days threshold after which a locale date is shown (`null` disables the cutoff; default `30`). */
+  maxDaysBeforeDate?: number | null;
+  /** Use `Math.round` instead of `Math.floor` for minute/hour/day buckets. */
+  roundUnits?: boolean;
+}
+
 /**
  * Formats an ISO date string into a concise relative label ("just now", "5m ago", etc.).
  */
-export function formatRelativeTime(iso: string): string {
-  const diffSec = Math.floor((Date.now() - Date.parse(iso)) / 1000);
-  if (!Number.isFinite(diffSec)) return '';
-  if (diffSec < 60) return 'just now';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  if (diffSec < 86400 * 30) return `${Math.floor(diffSec / 86400)}d ago`;
-  return new Date(iso).toLocaleDateString();
+export function formatRelativeTime(
+  iso: string | null | undefined,
+  options?: FormatRelativeTimeOptions
+): string {
+  if (!iso) return options?.emptyLabel ?? '';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return options?.fallbackRaw ? iso : '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) {
+    if (options?.secondsPrecision) {
+      return `${Math.max(0, Math.round((Date.now() - ts) / 1000))}s ago`;
+    }
+    return options?.justNowLabel ?? 'just now';
+  }
+  const toUnit = options?.roundUnits ? Math.round : Math.floor;
+  const diffMin = toUnit(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = toUnit(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = toUnit(diffHr / 24);
+  const maxDays = options?.maxDaysBeforeDate === undefined ? 30 : options.maxDaysBeforeDate;
+  if (maxDays === null || diffDay < maxDays) {
+    return `${diffDay}d ago`;
+  }
+  return new Date(ts).toLocaleDateString();
+}
+
+/**
+ * Formats an ISO date string into a short localized date ("Jan 5, 2026"), or `''` if invalid.
+ */
+export function formatShortDate(iso: unknown): string {
+  if (typeof iso !== 'string' || !iso) return '';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  return new Date(ts).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+/**
+ * Formats an ISO timestamp into a short localized date + time ("Jan 5, 3:45 PM").
+ */
+export function formatDateTime(
+  iso: string | null | undefined,
+  options?: { includeYear?: boolean; emptyLabel?: string }
+): string {
+  if (!iso) return options?.emptyLabel ?? '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(options?.includeYear ? { year: 'numeric' } : {}),
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+/**
+ * Formats a playback speed multiplier like "1x", "1.25x", "1.5x".
+ */
+export function formatRate(rate: number): string {
+  return `${rate.toFixed(3).replace(/\.?0+$/, '')}x`;
+}
+
+/**
+ * Formats a processing throughput rate like "12.4 books/s" or "150 tracks/s".
+ */
+export function formatThroughputRate(
+  count: number,
+  durationMs: number,
+  unit: string
+): string | null {
+  if (count <= 0 || durationMs <= 0) return null;
+  const perSec = count / (durationMs / 1000);
+  if (!Number.isFinite(perSec) || perSec <= 0) return null;
+  if (perSec >= 100) return `${Math.round(perSec).toLocaleString()} ${unit}/s`;
+  if (perSec >= 10) return `${perSec.toFixed(1)} ${unit}/s`;
+  return `${perSec.toFixed(2)} ${unit}/s`;
+}
+
+/**
+ * Formats a millisecond duration into compact telemetry strings ("420ms", "2.5s", "1:35", or "1m 35s").
+ */
+export function formatDurationMs(
+  ms: number,
+  options?: { style?: 'clock' | 'minutes' | 'minutes_full' }
+): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0ms';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  const sec = ms / 1000;
+  const style = options?.style ?? 'clock';
+  if (sec < 60) {
+    if (style === 'minutes_full') return `${sec.toFixed(1)}s`;
+    return `${sec.toFixed(sec < 10 ? 1 : 0)}s`;
+  }
+  if (style === 'clock') {
+    return formatClock(Math.floor(sec));
+  }
+  const mins = Math.floor(sec / 60);
+  const remSec = Math.round(sec % 60);
+  if (style === 'minutes') {
+    return remSec > 0 ? `${mins}m ${remSec}s` : `${mins}m`;
+  }
+  return `${mins}m ${remSec}s`;
 }
 
 export function computeOverallPosition(

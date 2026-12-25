@@ -1,5 +1,5 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react';
-import { api } from '../../lib/api';
+import { booksApi } from '../../lib/api/books';
 import type { BookmarkReturnPosition } from '../../lib/bookmark-return';
 import { remapProgressToTracks, resolveProgressForTracks } from '../../lib/chapters';
 import { fetchServerBookWithTimeout, resolvePlaybackBookDetail } from '../../lib/download-sync';
@@ -237,7 +237,7 @@ export function useBookLifecycle({
           );
 
           if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-            void api
+            void booksApi
               .getBook(bookId, options.versionId)
               .then((freshBook) => {
                 if (playGen !== playBookGenRef.current || bookRef.current?.id !== bookId) {
@@ -259,7 +259,7 @@ export function useBookLifecycle({
         let freshBook: BookDetail | null = null;
         if (typeof navigator === 'undefined' || navigator.onLine !== false) {
           try {
-            freshBook = await api.getBook(bookId, options.versionId);
+            freshBook = await booksApi.getBook(bookId, options.versionId);
           } catch {
             freshBook = null;
           }
@@ -342,7 +342,7 @@ export function useBookLifecycle({
         serverBook = await fetchServerBookWithTimeout({
           isOnline: typeof navigator === 'undefined' || navigator.onLine !== false,
           timeoutMs: 1500,
-          fetchBook: () => api.getBook(bookId, options.versionId),
+          fetchBook: () => booksApi.getBook(bookId, options.versionId),
           onLateSuccess: (fresh) => {
             const { usingOfflineTimeline: freshOfflineTimeline } = resolvePlaybackBookDetail(
               fresh,
@@ -357,7 +357,7 @@ export function useBookLifecycle({
         });
       } else {
         try {
-          serverBook = await api.getBook(bookId, options.versionId);
+          serverBook = await booksApi.getBook(bookId, options.versionId);
         } catch (err) {
           if (!offlineMatchesVersion) throw err;
         }
@@ -740,7 +740,7 @@ export function useBookLifecycle({
       }
       const reqId = ++metadataRefreshReqIdRef.current;
       try {
-        const fresh = await api.getBook(active.id);
+        const fresh = await booksApi.getBook(active.id);
         if (reqId !== metadataRefreshReqIdRef.current) return;
         if (bookRef.current?.id !== fresh.id) return;
         updateActiveBookMetadata(fresh, forceCoverBump, { includeChapters: true });

@@ -33,7 +33,8 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import type { AppearanceSyncMode } from '../context/player/preferences';
-import { ApiError, api } from '../lib/api';
+import { authApi } from '../lib/api/auth';
+import { ApiError } from '../lib/api/client';
 import { useFormAriaInvalid } from '../lib/form-validation';
 import { formatRelativeTime } from '../lib/format';
 import { isNativeAndroid } from '../lib/native-bridge';
@@ -43,6 +44,7 @@ import {
 } from '../lib/reload-diagnostics';
 import {
   getVisualThemeDefinition,
+  loadVisualThemePresets,
   type SavedCustomVisualTheme,
   type VisualThemeId,
 } from '../lib/themes';
@@ -204,6 +206,17 @@ export function SettingsPage({
   // Devices / sessions state
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
+  const [, setThemePresetsReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void loadVisualThemePresets().then(() => {
+      if (active) setThemePresetsReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
 
@@ -238,7 +251,7 @@ export function SettingsPage({
 
   useEffect(() => {
     let active = true;
-    api
+    authApi
       .listSessions()
       .then((res) => {
         if (active) setSessions(sortSessionsByLastActive(res.sessions));
@@ -260,7 +273,7 @@ export function SettingsPage({
     setRevokingId(session.id);
     setSessionsError(null);
     try {
-      await api.revokeSession(session.id);
+      await authApi.revokeSession(session.id);
       if (session.isCurrent) {
         await logout();
         return;
@@ -293,7 +306,7 @@ export function SettingsPage({
 
     setChangingPassword(true);
     try {
-      const res = await api.changePassword(currentPassword, newPassword);
+      const res = await authApi.changePassword(currentPassword, newPassword);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');

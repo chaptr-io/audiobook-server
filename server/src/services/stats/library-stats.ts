@@ -1,8 +1,9 @@
-import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import {
   bookSeries,
   books,
+  bookVersions,
   listeningSessions,
   progress,
   series,
@@ -192,6 +193,10 @@ export function buildLibraryStats(
   let serverHealth: ServerMediaHealth | null = null;
   if (auth.role === 'admin') {
     const codecExpr = sql<string>`UPPER(COALESCE(NULLIF(TRIM(${tracks.codec}), ''), 'unknown'))`;
+    const primaryTrackCond = or(
+      isNull(tracks.versionId),
+      and(eq(bookVersions.isPrimary, true), isNull(bookVersions.trashedAt))
+    );
     const codecRows =
       bookIds.length === 0
         ? []
@@ -205,11 +210,13 @@ export function buildLibraryStats(
             })
             .from(tracks)
             .innerJoin(books, eq(tracks.bookId, books.id))
+            .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
             .where(
               and(
                 isNull(tracks.missingAt),
                 isNull(books.missingAt),
                 isNull(books.trashedAt),
+                primaryTrackCond,
                 ...scope.conditions
               )
             )

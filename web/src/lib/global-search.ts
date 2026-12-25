@@ -11,12 +11,16 @@ import {
   buildCustomSearchUrl,
   cleanSeriesSearchName,
   cleanShortBookTitle,
+  getAudibleTldForRegion,
   readStoredCustomSearchLinks,
 } from './external-links';
 import {
   isUpcomingRelease,
   type MissingBookCustomLink,
   type MissingSeriesBookItem,
+  normalizePublishedDateForSort,
+  parsePublishedYear,
+  parseSequenceSortNumber,
 } from './series-missing';
 import { naturalCompare } from './sort';
 
@@ -99,60 +103,6 @@ function matchesAllTokens(haystack: string, tokens: string[]): boolean {
     if (!haystack.includes(token)) return false;
   }
   return true;
-}
-
-function parseSequenceSortNumber(sequence: string | null | undefined): number {
-  if (!sequence) return Number.POSITIVE_INFINITY;
-  const cleaned = sequence
-    .trim()
-    .replace(/^#/, '')
-    .replace(/^book\s*/i, '')
-    .trim();
-  if (!cleaned) return Number.POSITIVE_INFINITY;
-  const match = cleaned.match(/^(\d+(?:\.\d+)?)/);
-  if (!match) return Number.POSITIVE_INFINITY;
-  const num = Number.parseFloat(match[1]!);
-  return Number.isFinite(num) ? num : Number.POSITIVE_INFINITY;
-}
-
-function parsePublishedYear(publishedDate: string | null | undefined): number | null {
-  if (!publishedDate) return null;
-  const m = publishedDate.match(/^(\d{4})/);
-  if (!m) return null;
-  const year = Number.parseInt(m[1]!, 10);
-  return Number.isFinite(year) ? year : null;
-}
-
-function getAudibleTldForRegion(region: string | null | undefined): string {
-  switch (region) {
-    case 'uk':
-      return 'co.uk';
-    case 'ca':
-      return 'ca';
-    case 'au':
-      return 'com.au';
-    case 'de':
-      return 'de';
-    case 'fr':
-      return 'fr';
-    case 'jp':
-      return 'co.jp';
-    case 'it':
-      return 'it';
-    case 'es':
-      return 'es';
-    case 'in':
-      return 'in';
-    default:
-      return 'com';
-  }
-}
-
-function normalizeDateForSort(publishedDate: string | null | undefined): string {
-  if (!publishedDate) return '9999-12-31';
-  const match = publishedDate.trim().match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?/);
-  if (!match) return '9999-12-31';
-  return `${match[1]!}-${match[2] ?? '12'}-${match[3] ?? '31'}`;
 }
 
 export function buildMissingSearchItem(
@@ -505,8 +455,8 @@ export function searchLibraryEntities(
 
   matchedUpcoming.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
-    const dateA = normalizeDateForSort(a.entry.item.publishedDate);
-    const dateB = normalizeDateForSort(b.entry.item.publishedDate);
+    const dateA = normalizePublishedDateForSort(a.entry.item.publishedDate);
+    const dateB = normalizePublishedDateForSort(b.entry.item.publishedDate);
     if (dateA !== dateB) return dateA.localeCompare(dateB);
     return naturalCompare(a.entry.item.title, b.entry.item.title);
   });

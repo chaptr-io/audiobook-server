@@ -70,8 +70,17 @@ export function parseRangeHeader(
   return { start, end };
 }
 
-function sanitizeFilenameForHeader(name: string): string {
-  return name.replace(/["\\\r\n]/g, '_');
+export function buildAttachmentDisposition(filename: string): string {
+  const asciiSafe =
+    filename
+      .replace(/[^\x20-\x7e]/g, '_')
+      .replace(/["\\]/g, '_')
+      .trim() || 'download';
+  const encodedName = encodeURIComponent(filename).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${asciiSafe}"; filename*=UTF-8''${encodedName}`;
 }
 
 export async function serveAudioFile(
@@ -101,10 +110,7 @@ export async function serveAudioFile(
   };
 
   if (options.download) {
-    const safeName = sanitizeFilenameForHeader(options.filename);
-    const encodedName = encodeURIComponent(options.filename);
-    baseHeaders['Content-Disposition'] =
-      `attachment; filename="${safeName}"; filename*=UTF-8''${encodedName}`;
+    baseHeaders['Content-Disposition'] = buildAttachmentDisposition(options.filename);
   }
 
   const ifNoneMatch = c.req.header('if-none-match');

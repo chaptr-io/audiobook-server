@@ -4,11 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createConcurrencyLimiter } from '../src/lib/concurrency';
 import { computeFileFingerprint, sha256Hex } from '../src/lib/crypto';
-import {
-  readId3v2CoverBytesAsync,
-  readId3v2MultiValueTags,
-  readId3v2MultiValueTagsAsync,
-} from '../src/lib/id3v2';
+import { readId3v2CoverBytesAsync, readId3v2MultiValueTagsAsync } from '../src/lib/id3v2';
 import { extractEmbeddedCoverBytes, inspectImageBytes } from '../src/lib/image-info';
 import { extractCoverFromMetaPayload, readMp4CoverBytes } from '../src/lib/mp4';
 import { createM4bWithChaptersAndCover } from './helpers/fixtures';
@@ -282,9 +278,7 @@ describe('Buffered sync & async ID3v2 multi-value tag reader', () => {
       const mp3Path = join(dir, 'big-apic.mp3');
       writeFileSync(mp3Path, Buffer.concat([header, body]));
 
-      const syncTags = readId3v2MultiValueTags(mp3Path);
       const asyncTags = await readId3v2MultiValueTagsAsync(mp3Path);
-      expect(syncTags).toEqual(asyncTags);
       expect(asyncTags).toHaveLength(1);
       expect(asyncTags[0]!.values).toEqual(['Fantasy', 'Progression', 'LitRPG']);
 

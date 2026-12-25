@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { VISUAL_THEMES } from '../src/lib/theme-presets';
 import {
   applyVisualTheme,
   CUSTOM_VISUAL_THEME_STORAGE_KEY,
   VISUAL_THEME_STORAGE_KEY,
-  VISUAL_THEMES,
 } from '../src/lib/themes';
 
 const THEME_INIT_SOURCE = readFileSync(resolve(import.meta.dir, '../public/theme-init.js'), 'utf8');

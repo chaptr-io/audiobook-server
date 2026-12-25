@@ -114,6 +114,8 @@ class ApiClient(
         }
         .build(),
     private val overrideBaseUrl: String? = null,
+    private val fixedServerId: String? = null,
+    private val onBeforeCrossUserTokenSave: ((serverId: String) -> Unit)? = null,
 ) {
     internal val sharedHttpClient: OkHttpClient
         get() = httpClient
@@ -142,13 +144,15 @@ class ApiClient(
             }
         )
         .build()
-    private val json = Json {
+    internal val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val refreshMutex = Mutex()
     private var lastRefreshTimeMs: Long = 0L
+
+    private fun resolvedServerId(): String? = fixedServerId ?: serverConfigStore.activeServerId
 
     fun baseUrl(): String? = (overrideBaseUrl ?: serverConfigStore.serverUrl)?.takeIf { it.isNotBlank() }
 
@@ -190,8 +194,13 @@ class ApiClient(
         force: Boolean = false,
         failedAccessToken: String? = null,
     ): TokenRefreshResult = withContext(Dispatchers.IO) {
+        val serverIdBeforeLock = resolvedServerId()
         val tokenBeforeLock = authTokenStore.refreshToken
         refreshMutex.withLock {
+            val expectedServerId = resolvedServerId()
+            if (expectedServerId != serverIdBeforeLock) {
+                return@withLock TokenRefreshResult.TRANSIENT_ERROR
+            }
             val base = baseUrl() ?: return@withLock TokenRefreshResult.TRANSIENT_ERROR
             val currentRefresh = authTokenStore.refreshToken
                 ?: return@withLock TokenRefreshResult.UNAUTHORIZED
@@ -242,12 +251,23 @@ class ApiClient(
 
             val parsed = result.second ?: return@withLock result.first
 
+            // Guard against server switches or logout occurring while refresh was in flight.
+            if (resolvedServerId() != expectedServerId) {
+                Log.w("ApiClient", "Aborting token refresh save: active server changed mid-flight")
+                return@withLock TokenRefreshResult.TRANSIENT_ERROR
+            }
+            if (authTokenStore.refreshToken != currentRefresh) {
+                Log.w("ApiClient", "Aborting token refresh save: refresh token changed or cleared mid-flight")
+                return@withLock TokenRefreshResult.UNAUTHORIZED
+            }
+
             authTokenStore.saveTokens(
                 accessToken = parsed.accessToken,
                 refreshToken = parsed.refreshToken,
                 sessionId = parsed.sessionId,
                 username = parsed.user.username,
                 role = parsed.user.role,
+                serverId = expectedServerId,
             )
             lastRefreshTimeMs = System.currentTimeMillis()
             cookieSyncer.syncCookies(base, parsed.accessToken, parsed.refreshToken)
@@ -265,6 +285,7 @@ class ApiClient(
         deviceName: String? = null,
         codeVerifier: String? = null,
     ): Result<AuthTokensResponse> = withContext(Dispatchers.IO) {
+        val expectedServerId = resolvedServerId()
         val base = baseUrl() ?: return@withContext Result.failure(IOException("No server configured"))
         val bodyJson = json.encodeToString(
             SsoExchangeRequest(
@@ -288,12 +309,30 @@ class ApiClient(
                     )
                 }
                 val parsed = json.decodeFromString<AuthTokensResponse>(body)
+                if (resolvedServerId() != expectedServerId) {
+                    Log.w("ApiClient", "Aborting SSO token save: active server changed mid-flight")
+                    return@withContext Result.failure(
+                        IOException("Active server changed during SSO exchange")
+                    )
+                }
+                val targetServerId = expectedServerId?.takeIf { it.isNotBlank() }
+                    ?: ServerConfigStore.DEFAULT_SERVER_ID
+                val priorAuthUsername = authTokenStore.username
+                val userChanged = serverConfigStore.reconcileSignedInUsername(
+                    serverId = targetServerId,
+                    nextUsername = parsed.user.username,
+                    fallbackPreviousUsername = priorAuthUsername,
+                )
+                if (userChanged) {
+                    onBeforeCrossUserTokenSave?.invoke(targetServerId)
+                }
                 authTokenStore.saveTokens(
                     accessToken = parsed.accessToken,
                     refreshToken = parsed.refreshToken,
                     sessionId = parsed.sessionId,
                     username = parsed.user.username,
                     role = parsed.user.role,
+                    serverId = expectedServerId,
                 )
                 lastRefreshTimeMs = System.currentTimeMillis()
                 cookieSyncer.syncCookies(base, parsed.accessToken, parsed.refreshToken)

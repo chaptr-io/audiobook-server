@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { books, libraries, libraryFolders, progress } from '../../db/schema';
 import { canAccessLibrary } from '../../lib/permissions';
@@ -14,6 +14,7 @@ import {
 } from './mappers';
 import {
   filterAccessibleBooks,
+  loadBookCounts,
   loadBookRelations,
   loadPrimaryTracksByBookIds,
   MAX_ABS_ITEMS_LIMIT,
@@ -139,11 +140,23 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
     const isDesc = c.req.query('desc') === '1' || c.req.query('desc') === 'true';
     const filterParam = c.req.query('filter')?.trim() ?? '';
 
+    const {
+      fileMetadataJson: _dropFileMetadata,
+      scanCacheJson: _dropScanCache,
+      audioTranscript: _dropTranscript,
+      ...lightBookColumns
+    } = getTableColumns(books);
     const rawBooks = deps.db
-      .select()
+      .select(lightBookColumns)
       .from(books)
       .where(and(eq(books.libraryId, libId), isNull(books.trashedAt)))
-      .all();
+      .all()
+      .map((b) => ({
+        ...b,
+        fileMetadataJson: null,
+        scanCacheJson: null,
+        audioTranscript: null,
+      }));
 
     let accessible = filterAccessibleBooks(auth, rawBooks);
 
@@ -275,18 +288,24 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
     const total = accessible.length;
     const paged = accessible.slice(page * limit, (page + 1) * limit);
     const bookIds = paged.map((b) => b.id);
-    const rels = loadBookRelations(deps, bookIds);
+    const rels = loadBookRelations(deps, bookIds, { includeTracksAndChapters: false });
+    const counts = loadBookCounts(deps, bookIds);
 
-    const results = paged.map((b) =>
-      mapAbsLibraryItem({
+    const results = paged.map((b) => {
+      const cStats = counts.get(b.id);
+      return mapAbsLibraryItem({
         book: b,
-        tracks: rels.tracksByBook.get(b.id) ?? [],
-        chapters: rels.chaptersByBook.get(b.id) ?? [],
+        tracks: [],
+        chapters: [],
         authors: rels.authorsByBook.get(b.id),
         narrators: rels.narratorsByBook.get(b.id),
         series: rels.seriesByBook.get(b.id),
-      })
-    );
+        trackCount: cStats?.trackCount ?? 0,
+        chapterCount: cStats?.chapterCount ?? 0,
+        sizeBytes: cStats?.sizeBytes ?? 0,
+        durationSec: cStats?.durationSec ?? 0,
+      });
+    });
 
     return c.json({
       results,

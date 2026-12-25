@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.PowerManager
+import android.os.SystemClock
 import kotlin.math.sqrt
 
 enum class ShakeIntensity(val key: String, val sliderValue: Int, val thresholdG: Float) {
@@ -171,23 +172,34 @@ class ShakeDetectorLogic(
  * Monitors the accelerometer even while the screen is off (via PARTIAL_WAKE_LOCK and
  * zero-latency sensor reporting) while active playback + timed sleep timer are running.
  */
-class AndroidShakeDetector(
-    context: Context,
+class AndroidShakeDetector internal constructor(
+    private val sensorManager: SensorManager?,
+    private val accelerometer: Sensor?,
+    private val wakeLock: PowerManager.WakeLock?,
     private val onShake: () -> Unit,
+    private val nowElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
 ) : SensorEventListener {
 
-    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-    private val accelerometer: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    private val wakeLock: PowerManager.WakeLock? = powerManager?.newWakeLock(
-        PowerManager.PARTIAL_WAKE_LOCK,
-        "AudiobookServer:ShakeSleepTimer",
-    )?.apply {
-        setReferenceCounted(false)
-    }
+    constructor(
+        context: Context,
+        onShake: () -> Unit,
+    ) : this(
+        sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager,
+        accelerometer = (context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager)
+            ?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),
+        wakeLock = (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+            ?.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "AudiobookServer:ShakeSleepTimer",
+            )?.apply {
+                setReferenceCounted(false)
+            },
+        onShake = onShake,
+    )
 
     private val logic = ShakeDetectorLogic()
     private var running = false
+    private var wakeLockExpiresAtElapsedMs: Long = Long.MIN_VALUE
 
     fun setIntensity(intensity: Int) {
         logic.setIntensity(intensity)
@@ -197,9 +209,14 @@ class AndroidShakeDetector(
         val sensor = accelerometer ?: return
         val sm = sensorManager ?: return
         val safeTimeoutMs = timeoutMs.coerceIn(MIN_WAKE_LOCK_TIMEOUT_MS, MAX_WAKE_LOCK_TIMEOUT_MS)
+        val desiredDeadlineMs = nowElapsedMs() + safeTimeoutMs
         if (running) {
-            // Non-reference-counted WakeLock: refresh timeout when timer is extended/reset.
-            runCatching { wakeLock?.acquire(safeTimeoutMs) }
+            // Non-reference-counted WakeLock: only re-acquire when the sleep timer deadline is
+            // actually extended (e.g., reset/increased by >30s), avoiding redundant IPC every 500ms tick.
+            if (shouldReacquireWakeLock(desiredDeadlineMs, wakeLockExpiresAtElapsedMs)) {
+                runCatching { wakeLock?.acquire(safeTimeoutMs) }
+                wakeLockExpiresAtElapsedMs = desiredDeadlineMs
+            }
             return
         }
         logic.reset()
@@ -218,8 +235,10 @@ class AndroidShakeDetector(
                     wakeLock.release()
                 }
             }
+            wakeLockExpiresAtElapsedMs = Long.MIN_VALUE
             return
         }
+        wakeLockExpiresAtElapsedMs = desiredDeadlineMs
         running = true
     }
 
@@ -227,12 +246,21 @@ class AndroidShakeDetector(
         internal const val MIN_WAKE_LOCK_TIMEOUT_MS = 60_000L
         internal const val DEFAULT_WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
         internal const val MAX_WAKE_LOCK_TIMEOUT_MS = 12L * 60L * 60L * 1000L
+        internal const val WAKE_LOCK_EXTEND_THRESHOLD_MS = 30_000L
         private const val SENSOR_BATCH_LATENCY_US = 100_000
+
+        internal fun shouldReacquireWakeLock(
+            desiredDeadlineElapsedMs: Long,
+            currentExpiresAtElapsedMs: Long,
+        ): Boolean =
+            currentExpiresAtElapsedMs == Long.MIN_VALUE ||
+                desiredDeadlineElapsedMs > currentExpiresAtElapsedMs + WAKE_LOCK_EXTEND_THRESHOLD_MS
     }
 
     fun stop() {
         if (!running) return
         running = false
+        wakeLockExpiresAtElapsedMs = Long.MIN_VALUE
         sensorManager?.unregisterListener(this)
         runCatching {
             if (wakeLock?.isHeld == true) {

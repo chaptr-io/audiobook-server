@@ -3,7 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useBookLifecycle } from '../src/context/player/useBookLifecycle';
 import { useNativeAndroidSync } from '../src/context/player/useNativeAndroidSync';
-import { api } from '../src/lib/api';
+import { booksApi } from '../src/lib/api/books';
 import { NATIVE_STATE_EVENT, type NativePlayerStateSnapshot } from '../src/lib/native-bridge';
 import type { TimeUpdateGate } from '../src/lib/player-time-gate';
 import type { BookDetail, PlaybackSource } from '../src/types/api';
@@ -197,7 +197,7 @@ describe('useBookLifecycle native playback fast-path (H14)', () => {
     };
 
     let resolveGetBook!: (book: BookDetail) => void;
-    const getBookSpy = spyOn(api, 'getBook').mockImplementation(
+    const getBookSpy = spyOn(booksApi, 'getBook').mockImplementation(
       () =>
         new Promise<BookDetail>((resolve) => {
           resolveGetBook = resolve;
@@ -241,7 +241,7 @@ describe('useBookLifecycle native playback fast-path (H14)', () => {
     };
 
     let resolveBook1!: (book: BookDetail) => void;
-    const getBookSpy = spyOn(api, 'getBook').mockImplementation((id: string) => {
+    const getBookSpy = spyOn(booksApi, 'getBook').mockImplementation((id: string) => {
       if (id === 'book-1') {
         return new Promise<BookDetail>((resolve) => {
           resolveBook1 = resolve;
@@ -288,7 +288,7 @@ describe('useBookLifecycle native playback fast-path (H14)', () => {
       },
     };
 
-    const getBookSpy = spyOn(api, 'getBook').mockResolvedValue(libraryBook);
+    const getBookSpy = spyOn(booksApi, 'getBook').mockResolvedValue(libraryBook);
     spies.push(getBookSpy);
 
     let controls: HarnessControls | null = null;
@@ -359,7 +359,7 @@ describe('useNativeAndroidSync preview isolation', () => {
     try {
       const libraryBook = makeBook('book-lib', 'A Darker Magic');
       const opusPreview = makeBook('version-opus-1', 'Beginnings (OPUS · 48k · Mono)');
-      const getBookSpy = spyOn(api, 'getBook').mockResolvedValue(libraryBook);
+      const getBookSpy = spyOn(booksApi, 'getBook').mockResolvedValue(libraryBook);
       spies.push(getBookSpy);
 
       (window as unknown as { AudiobookNative: Record<string, unknown> }).AudiobookNative = {

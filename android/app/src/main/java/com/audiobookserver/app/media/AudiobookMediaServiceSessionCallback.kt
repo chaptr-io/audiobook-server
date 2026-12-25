@@ -126,6 +126,13 @@ internal fun isCustomCommandAllowedForController(
     return action in EXTERNAL_ALLOWED_CUSTOM_COMMANDS
 }
 
+internal fun isInternalMediaController(
+    controllerPackage: String,
+    controllerUid: Int,
+    appPackage: String,
+    appUid: Int,
+): Boolean = controllerPackage == appPackage && controllerUid == appUid
+
 internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.Callback {
     val service = this
     return object : MediaLibrarySession.Callback {
@@ -134,8 +141,12 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         session: MediaSession,
         controller: MediaSession.ControllerInfo,
     ): MediaSession.ConnectionResult {
-        val isInternalController = controller.packageName == packageName &&
-            (controller.uid == android.os.Process.myUid() || controller.uid == MediaSession.ControllerInfo.LEGACY_CONTROLLER_INTERFACE_VERSION)
+        val isInternalController = isInternalMediaController(
+            controllerPackage = controller.packageName,
+            controllerUid = controller.uid,
+            appPackage = packageName,
+            appUid = android.os.Process.myUid(),
+        )
         val sessionCommandsBuilder = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
             .buildUpon()
             .add(SessionCommand(AudiobookMediaService.CMD_REWIND, Bundle.EMPTY))
@@ -192,8 +203,12 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         customCommand: SessionCommand,
         args: Bundle,
     ): ListenableFuture<SessionResult> {
-        val isInternalController = controller.packageName == packageName &&
-            (controller.uid == android.os.Process.myUid() || controller.uid == MediaSession.ControllerInfo.LEGACY_CONTROLLER_INTERFACE_VERSION)
+        val isInternalController = isInternalMediaController(
+            controllerPackage = controller.packageName,
+            controllerUid = controller.uid,
+            appPackage = packageName,
+            appUid = android.os.Process.myUid(),
+        )
         if (!isCustomCommandAllowedForController(customCommand.customAction, isInternalController)) {
             return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
         }
@@ -369,13 +384,18 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
             }
             AudiobookMediaService.CMD_CLOSE_PLAYER -> {
                 val preserveMiniPlayerState = args.getBoolean(AudiobookMediaService.ARG_PRESERVE_MINI_PLAYER_STATE, false)
+                val skipSync = args.getBoolean(AudiobookMediaService.ARG_SKIP_SYNC, false)
                 if (!preserveMiniPlayerState) {
                     app.serverConfigStore.miniPlayerOpen = false
                 }
                 loadBookGeneration.incrementAndGet()
                 cancelPendingSyncAndResume()
                 cancelRecovery()
-                flushProgressAndSession(forceSession = true, clearSession = true, requireActiveOrDirty = true)
+                if (skipSync) {
+                    progressSync.discardSession()
+                } else {
+                    flushProgressAndSession(forceSession = true, clearSession = true, requireActiveOrDirty = true)
+                }
                 searchCache.clear()
                 bookmarkReturnState = null
                 activeBook = null

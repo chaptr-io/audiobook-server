@@ -7,6 +7,48 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.62.16',
+    date: '2026-12-25',
+    title: 'Remove Trailing Ellipses from Manage Menus',
+    changes: [
+      'Removed trailing ellipses (...) from idle action item titles in the Series, Selection, and Libraries manage menus for consistency.',
+    ],
+  },
+  {
+    version: '1.62.15',
+    date: '2026-12-25',
+    title: 'Compact Browse Sort Indicator',
+    changes: [
+      "Right-align the active sort indicator in the browse summary bar and remove the 'Sorted by' prefix.",
+    ],
+  },
+  {
+    version: '1.62.14',
+    date: '2026-12-25',
+    title: 'Rename rating-only Check Audible action to Refresh Ratings',
+    changes: [
+      'Renamed the rating-only "Check Audible" action to "Refresh Ratings" in the single-book and multi-select manage menus (keeping "Check Audible" when grouped series are selected).',
+    ],
+  },
+  {
+    version: '1.62.13',
+    date: '2026-12-25',
+    title: 'Quick Match Menu Copy',
+    changes: [
+      'Updated series Quick Match subtext and Inbox auto-Quick Match checkbox label to reflect multi-provider matching instead of Audible only',
+    ],
+  },
+  {
+    version: '1.62.12',
+    date: '2026-12-25',
+    title: 'Whole-Repo Reliability, Security & Performance Hardening',
+    changes: [
+      'Fixed book version ID validation for pre-migration libraries, Unicode download filenames, scanner primary-version track linking, transactional version recycling/restoring, organizer alternate-version moves, Smart Merge sync timestamps, SSE connection cleanup, and Mutagen tag deletion when clearing optional metadata fields',
+      'Hardened Audiobookshelf (/abs) compatibility (multi-track chapter offsets, restricted/trashed book filtering, shared login lockout, live progress/bookmark events, and lighter library listings) and Audible HTML sanitization',
+      'Fixed web player loading-state skip/bookmark position resets, multi-track activity/pagehide sync, Library Clear-all and My Rating filter bugs, shared-browser logout cache cleanup, and reduced cold-boot bundle size and Library re-renders',
+    ],
+  },
+  {
     version: '1.62.11',
     date: '2026-12-25',
     title: 'Android Bridge & Audio Parity Fixes',

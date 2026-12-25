@@ -4,14 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   detectSilenceChapters,
-  formatChaptersAsCue,
-  formatChaptersAsText,
-  formatSecToTimestamp,
   generateFfmetadataChapters,
   mapBookChaptersToTracks,
   parseFfmpegTimeSec,
   parsePlainTextChapters,
-  parseSilenceDetectStderr,
+  parseSilenceDetectLine,
   parseTimestampToSec,
 } from './chapters';
 
@@ -54,7 +51,7 @@ describe('chapters helpers', () => {
     expect(byTrackId.get('t2')?.length).toBe(2);
   });
 
-  test('parsePlainTextChapters and formatChaptersAsText round-trip', () => {
+  test('parsePlainTextChapters parses common formats', () => {
     const raw = `
       # Comment line
       00:00:00 Prologue
@@ -67,21 +64,13 @@ describe('chapters helpers', () => {
       { title: 'Chapter 1', startSec: 330, endSec: 720 },
       { title: 'Chapter 2', startSec: 720, endSec: 1200 },
     ]);
-    expect(formatChaptersAsText(parsed)).toBe(
-      '00:00:00 Prologue\n00:05:30 Chapter 1\n00:12:00 Chapter 2'
-    );
   });
 
-  test('formatChaptersAsCue and generateFfmetadataChapters produce valid formats', () => {
+  test('generateFfmetadataChapters escapes special characters and produces valid metadata', () => {
     const chs = [
       { title: 'Intro = #1', startSec: 0, endSec: 60 },
       { title: 'Part 2', startSec: 60, endSec: 120 },
     ];
-    const cue = formatChaptersAsCue(chs, 'book.m4b', 'My Book');
-    expect(cue).toContain('FILE "book.m4b" WAVE');
-    expect(cue).toContain('TRACK 01 AUDIO');
-    expect(cue).toContain('INDEX 01 01:00:00');
-
     const ffmeta = generateFfmetadataChapters(chs);
     expect(ffmeta).toContain(';FFMETADATA1');
     expect(ffmeta).toContain('START=0');
@@ -89,12 +78,22 @@ describe('chapters helpers', () => {
     expect(ffmeta).toContain('title=Intro \\= \\#1');
   });
 
-  test('parseSilenceDetectStderr extracts silence intervals', () => {
-    const stderr = [
+  test('parseSilenceDetectLine extracts standard and scientific-notation silence intervals', () => {
+    const lines = [
+      '[silencedetect @ 0x1] silence_start: 1.5e-05',
+      '[silencedetect @ 0x1] silence_end: 2.5e-05 | silence_duration: 1.0e-05',
       '[silencedetect @ 0x1] silence_start: 10.5',
       '[silencedetect @ 0x1] silence_end: 13.0 | silence_duration: 2.5',
-    ].join('\n');
-    expect(parseSilenceDetectStderr(stderr)).toEqual([
+    ];
+    let pending: number | null = null;
+    const intervals = [];
+    for (const line of lines) {
+      const res = parseSilenceDetectLine(line, pending);
+      pending = res.pendingStart;
+      if (res.interval) intervals.push(res.interval);
+    }
+    expect(intervals).toEqual([
+      { startSec: 0, endSec: 0, durationSec: 0 },
       { startSec: 10.5, endSec: 13.0, durationSec: 2.5 },
     ]);
   });
@@ -173,10 +172,7 @@ describe('chapters helpers', () => {
     expect(performance.now() - start).toBeLessThan(20);
   });
 
-  test('formatSecToTimestamp rolls over 59.9999 cleanly and parsePlainTextChapters/mapBookChaptersToTracks handle NaN and sub-ms boundaries', () => {
-    expect(formatSecToTimestamp(59.9999)).toBe('00:01:00');
-    expect(formatSecToTimestamp(1.9995)).toBe('00:00:02');
-
+  test('parsePlainTextChapters and mapBookChaptersToTracks handle NaN and sub-ms boundaries', () => {
     expect(parsePlainTextChapters('00:00:00 Start\n05:00:00 Past', 60)).toEqual([
       { title: 'Start', startSec: 0, endSec: 60 },
     ]);
@@ -202,18 +198,5 @@ describe('chapters helpers', () => {
     );
     expect(subMs.mapped[1]!.trackId).toBe('t2');
     expect(subMs.mapped[1]!.startSec).toBe(0);
-  });
-
-  test('formatChaptersAsCue collapses newlines to prevent directive injection', async () => {
-    const cue = formatChaptersAsCue(
-      [{ title: 'Line1\nFILE "evil.mp3" MP3\r\nLine2', startSec: 0, endSec: 60 }],
-      'safe.mp3',
-      'My\nBook'
-    );
-    const { parseCueSheet } = await import('./cue');
-    const parsed = parseCueSheet(cue);
-    expect(parsed).toHaveLength(1);
-    expect(parsed[0]!.filename).toBe('safe.mp3');
-    expect(parsed[0]!.tracks[0]!.title).toBe('Line1 FILE "evil.mp3" MP3 Line2');
   });
 });

@@ -39,7 +39,8 @@ describe('BrowseSummaryBar', () => {
     const sortButton = getByRole('button', {
       name: 'Sorted by Added At (descending). Click to reverse sort order.',
     });
-    expect(sortButton.textContent).toContain('Sorted by Added At');
+    expect(sortButton.textContent).toBe('Added At');
+    expect(sortButton.className).toContain('ml-auto');
 
     fireEvent.click(sortButton);
     expect(onToggleDirection).toHaveBeenCalledTimes(1);
@@ -79,7 +80,7 @@ describe('BrowseSummaryBar', () => {
     const sortButton = getByRole('button', {
       name: 'Sorted by custom_sort (ascending). Click to reverse sort order.',
     });
-    expect(sortButton.textContent).toContain('Sorted by custom_sort');
+    expect(sortButton.textContent).toBe('custom_sort');
   });
 
   it('renders only the summary when sort info is omitted', () => {

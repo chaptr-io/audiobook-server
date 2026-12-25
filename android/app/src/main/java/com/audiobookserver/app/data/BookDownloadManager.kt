@@ -178,12 +178,18 @@ class BookDownloadManager(
         retryableFailedBooks.remove(bookId)
         timeoutStoppedBooks.remove(bookId)
         activeForceRedownload.remove(bookId)
-        activeJobs.remove(bookId)?.cancel()
+        val cancelledJob = activeJobs.remove(bookId)
+        cancelledJob?.cancel()
         activeStates.remove(bookId)
         if (activeJobs.isEmpty()) {
             DownloadForegroundService.stop(context)
         }
+        emitSnapshot()
         scope.launch {
+            cancelledJob?.join()
+            if (activeJobs.containsKey(bookId)) {
+                return@launch
+            }
             downloadStore.deleteBook(bookId)
             reloadDownloadedCache()
             emitSnapshot()
@@ -253,12 +259,18 @@ class BookDownloadManager(
         if (allIds.isNotEmpty()) {
             val serverIdAtCancel = activeServerIdProvider()
             scope.launch {
+                for ((_, job) in jobEntries) {
+                    job.join()
+                }
                 if (activeServerIdProvider() != serverIdAtCancel) {
                     return@launch
                 }
                 for (bookId in allIds) {
                     if (activeServerIdProvider() != serverIdAtCancel) {
                         break
+                    }
+                    if (activeJobs.containsKey(bookId)) {
+                        continue
                     }
                     if (downloadStore.getDownloadedBook(bookId) != null) {
                         downloadStore.cleanupStagedUpdateFiles(bookId)

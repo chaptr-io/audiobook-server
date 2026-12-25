@@ -3,10 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  readId3v2CoverBytes,
-  readId3v2Metadata,
+  readId3v2CoverBytesAsync,
   readId3v2MetadataAsync,
-  readId3v2MultiValueTags,
   readId3v2MultiValueTagsAsync,
 } from './id3v2';
 
@@ -86,11 +84,9 @@ describe('id3v2 parser hardening', () => {
       0x00, 0x00, 0x00, 0x00, 0x00,
     ]);
     await withTempFile(header, async (path) => {
-      expect(readId3v2Metadata(path)).toBeNull();
       expect(await readId3v2MetadataAsync(path)).toBeNull();
-      expect(readId3v2MultiValueTags(path)).toEqual([]);
       expect(await readId3v2MultiValueTagsAsync(path)).toEqual([]);
-      expect(readId3v2CoverBytes(path)).toEqual({ status: 'fallback' });
+      expect(await readId3v2CoverBytesAsync(path)).toEqual({ status: 'fallback' });
     });
   });
 
@@ -99,9 +95,9 @@ describe('id3v2 parser hardening', () => {
     const badHeader = buildId3File(4, 0, [buildFrame(4, 'TIT2', new Uint8Array([0x03, 0x41]))], {
       declareSize: new Uint8Array([0x00, 0x00, 0x80, 0x0c]),
     });
-    await withTempFile(badHeader, (path) => {
-      expect(readId3v2Metadata(path)).toBeNull();
-      expect(readId3v2CoverBytes(path)).toEqual({ status: 'fallback' });
+    await withTempFile(badHeader, async (path) => {
+      expect(await readId3v2MetadataAsync(path)).toBeNull();
+      expect(await readId3v2CoverBytesAsync(path)).toEqual({ status: 'fallback' });
     });
 
     // 0-byte TIT3 followed by valid TIT2 and APIC
@@ -123,8 +119,8 @@ describe('id3v2 parser hardening', () => {
       ),
       buildFrame(4, 'APIC', apicPayload),
     ]);
-    await withTempFile(withZeroFrame, (path) => {
-      const parsed = readId3v2Metadata(path);
+    await withTempFile(withZeroFrame, async (path) => {
+      const parsed = await readId3v2MetadataAsync(path);
       expect(parsed?.rawTags.title).toBe('Hello');
       expect(parsed?.hasEmbeddedCover).toBe(true);
       expect(parsed?.coverBytes).toEqual(jpeg);
@@ -145,10 +141,10 @@ describe('id3v2 parser hardening', () => {
       ])
     );
     const bytes = buildId3File(4, 0, [validTit2, truncated]);
-    await withTempFile(bytes, (path) => {
-      const parsed = readId3v2Metadata(path);
+    await withTempFile(bytes, async (path) => {
+      const parsed = await readId3v2MetadataAsync(path);
       expect(parsed?.hasUnsupportedFrame).toBe(true);
-      expect(readId3v2CoverBytes(path)).toEqual({ status: 'fallback' });
+      expect(await readId3v2CoverBytesAsync(path)).toEqual({ status: 'fallback' });
     });
   });
 
@@ -195,8 +191,8 @@ describe('id3v2 parser hardening', () => {
     const chap2Inverted = buildChap('ch2', 10000, 5000);
 
     const file = buildId3File(4, 0, [chap2Inverted, chap1Unsynced]);
-    await withTempFile(file, (path) => {
-      const parsed = readId3v2Metadata(path);
+    await withTempFile(file, async (path) => {
+      const parsed = await readId3v2MetadataAsync(path);
       expect(parsed?.chapters).toEqual([
         { index: 0, title: 'ÿ Chapter', startSec: 0, endSec: 5 },
         { index: 1, title: 'Chapter 1', startSec: 10, endSec: 10 },
@@ -229,13 +225,16 @@ describe('id3v2 parser hardening', () => {
     ]);
 
     await withTempFile(file, async (path) => {
-      const parsed = readId3v2Metadata(path);
+      const parsed = await readId3v2MetadataAsync(path);
       expect(parsed?.rawTags.TAGS).toBe('Sci-Fi; LitRPG');
       expect(parsed?.coverBytes?.byteLength).toBe(apicLen - 14);
 
-      const multiSync = readId3v2MultiValueTags(path);
+      const parsedNoCover = await readId3v2MetadataAsync(path, { includeCover: false });
+      expect(parsedNoCover?.rawTags.TAGS).toBe('Sci-Fi; LitRPG');
+      expect(parsedNoCover?.hasEmbeddedCover).toBe(true);
+      expect(parsedNoCover?.coverBytes).toBeNull();
+
       const multiAsync = await readId3v2MultiValueTagsAsync(path);
-      expect(multiSync.find((t) => t.defaultKey === 'TAGS')?.values).toEqual(['Sci-Fi', 'LitRPG']);
       expect(multiAsync.find((t) => t.defaultKey === 'TAGS')?.values).toEqual(['Sci-Fi', 'LitRPG']);
     });
   });
@@ -273,11 +272,22 @@ describe('id3v2 parser hardening', () => {
       groupedTit2,
     ]);
 
-    await withTempFile(file, (path) => {
-      const parsed = readId3v2Metadata(path);
+    await withTempFile(file, async (path) => {
+      const parsed = await readId3v2MetadataAsync(path);
       expect(parsed?.rawTags.SERIES).toBe('Dune');
       expect(parsed?.rawTags.genre).toBe('Speech; Audiobook');
       expect(parsed?.rawTags.title).toBe('Hi');
+    });
+  });
+
+  it('resolves numeric ID3 genres in readId3v2MultiValueTagsAsync', async () => {
+    const tcon = new Uint8Array(
+      Buffer.concat([new Uint8Array([3]), Buffer.from('(101)\0(183)', 'utf8')])
+    );
+    const file = buildId3File(4, 0, [buildFrame(4, 'TCON', tcon)]);
+    await withTempFile(file, async (path) => {
+      const multi = await readId3v2MultiValueTagsAsync(path);
+      expect(multi.find((t) => t.defaultKey === 'genre')?.values).toEqual(['Speech', 'Audiobook']);
     });
   });
 });

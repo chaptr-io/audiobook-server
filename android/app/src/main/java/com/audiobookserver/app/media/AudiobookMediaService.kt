@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1223,6 +1224,7 @@ class AudiobookMediaService : MediaLibraryService() {
         loadBookGeneration.incrementAndGet()
         cancelPendingSyncAndResume()
         cancelRecovery()
+        progressSync.discardSession()
         searchCache.clear()
         bookmarkReturnState = null
         activeBook = null
@@ -1485,11 +1487,14 @@ class AudiobookMediaService : MediaLibraryService() {
 
             if (hasLocalTracks && hasActiveNetwork()) {
                 val downloadedBook = localRecord.book
+                val downloadedVersionId = downloadedBook.activeVersionId?.takeIf { it.isNotBlank() }
                 val bgJob = serviceScope.launch {
                     try {
                         val fresh = withTimeoutOrNull(BACKGROUND_RESUME_SYNC_TIMEOUT_MS) {
                             withContext(Dispatchers.IO) {
-                                suspendRunCatching { app.apiClient.getBook(bookId) }.getOrNull()
+                                suspendRunCatching {
+                                    app.apiClient.getBook(bookId, versionId = downloadedVersionId)
+                                }.getOrNull()
                             }
                         }
                         if (fresh == null) {
@@ -1584,15 +1589,21 @@ class AudiobookMediaService : MediaLibraryService() {
                     } catch (e: Throwable) {
                         Log.w(TAG, "Background remote sync after local loadAndPlayBook failed", e)
                     } finally {
-                        if (gen == playbackGeneration) {
+                        val selfJob = currentCoroutineContext()[Job]
+                        if (resumeJob === selfJob) {
                             resumeJob = null
+                        }
+                        if (remoteSyncJob === selfJob) {
+                            remoteSyncJob = null
                         }
                     }
                 }
-                if (autoplay && trackId.isNullOrBlank()) {
-                    resumeJob = bgJob
-                } else {
-                    remoteSyncJob = bgJob
+                if (bgJob.isActive) {
+                    if (autoplay && trackId.isNullOrBlank()) {
+                        resumeJob = bgJob
+                    } else {
+                        remoteSyncJob = bgJob
+                    }
                 }
             }
 
@@ -1605,11 +1616,6 @@ class AudiobookMediaService : MediaLibraryService() {
     }
 
     private inner class PlayerListener : Player.Listener {
-        override fun onAudioSessionIdChanged(audioSessionId: Int) {
-            applyVolumeBoost(app.serverConfigStore.volumeBoostDb)
-            applyAudioEq(app.serverConfigStore.eqPreset, app.serverConfigStore.eqBandsJson)
-        }
-
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val book = activeBook
             val trackIdx = player.currentMediaItemIndex
@@ -1987,6 +1993,7 @@ class AudiobookMediaService : MediaLibraryService() {
         const val ARG_DELTA_SEC = "deltaSec"
         const val ARG_AUTOPLAY = "autoplay"
         const val ARG_PRESERVE_MINI_PLAYER_STATE = "preserveMiniPlayerState"
+        const val ARG_SKIP_SYNC = "skipSync"
         const val ARG_SPEED = "speed"
         const val ARG_VOLUME_BOOST_DB = "volumeBoostDb"
         const val ARG_AUTO_NORMALIZE = "autoNormalizeEnabled"

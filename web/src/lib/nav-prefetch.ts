@@ -1,4 +1,4 @@
-import { api } from './api';
+import { browseApi } from './api/browse';
 import type { NavPageKey } from './library-routes';
 
 /**
@@ -12,13 +12,13 @@ export function prefetchNavData(key: NavPageKey, libraryId?: string | null): voi
   const libId = libraryId ?? undefined;
   switch (key) {
     case 'library':
-      void api.listSeries(undefined, libId).catch(() => {});
+      void browseApi.listSeries(undefined, libId).catch(() => {});
       return;
     case 'authors':
-      void api.listAuthors(undefined, libId).catch(() => {});
+      void browseApi.listAuthors(undefined, libId).catch(() => {});
       return;
     case 'narrators':
-      void api.listNarrators(undefined, libId).catch(() => {});
+      void browseApi.listNarrators(undefined, libId).catch(() => {});
       return;
     default:
       return;

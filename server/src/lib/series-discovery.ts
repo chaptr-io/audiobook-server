@@ -16,6 +16,7 @@ import {
 } from './audible';
 import { createAbortError } from './ffprobe';
 import { searchHardcoverMetadata } from './metadata-providers';
+import { normalizeEntityTypography } from '../services/relations';
 
 export const SERIES_DISCOVERY_PROVIDERS = ['audible', 'hardcover'] as const;
 export type SeriesDiscoveryProvider = (typeof SERIES_DISCOVERY_PROVIDERS)[number];
@@ -84,13 +85,6 @@ interface MutableCluster {
   providers: Set<SeriesDiscoveryProvider>;
   description: string | null;
   hits: RawSeriesHit[];
-}
-
-function normalizeTypography(raw: string): string {
-  return raw
-    .replace(/[\u2018\u2019\u02BC\u2032`]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .trim();
 }
 
 function normalizeTextKey(raw: string | null | undefined): string {
@@ -461,7 +455,7 @@ async function fetchAudibleSeriesHits(params: {
     if (itemLang && itemLang !== targetLanguage) continue;
 
     for (const entry of parsed.seriesList) {
-      const seriesName = normalizeTypography(entry.name);
+      const seriesName = normalizeEntityTypography(entry.name);
       if (!seriesName) continue;
       const isUpcoming = !isReleasedAudibleBook(parsed.publishedDate, params.todayIso);
       hits.push({
@@ -515,7 +509,7 @@ async function fetchHardcoverSeriesHits(params: {
   for (const match of matches) {
     if (!match.seriesList || match.seriesList.length === 0) continue;
     for (const entry of match.seriesList) {
-      const seriesName = normalizeTypography(entry.name);
+      const seriesName = normalizeEntityTypography(entry.name);
       if (!seriesName) continue;
       const isUpcoming = !isReleasedAudibleBook(match.publishedDate, params.todayIso);
       const cleanAsin = match.asin?.trim() || null;

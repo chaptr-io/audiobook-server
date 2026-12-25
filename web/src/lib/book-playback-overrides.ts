@@ -137,3 +137,11 @@ export function setBookPlaybackOverride(
   writeAllOverrides(map);
   return next;
 }
+
+export function clearBookPlaybackOverrides(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}

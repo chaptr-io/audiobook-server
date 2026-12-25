@@ -19,20 +19,32 @@ interface TokenStorage {
         sessionId: String?,
         username: String?,
         role: String? = null,
+        serverId: String? = null,
     )
     fun clear()
 }
 
-class AuthTokenStore(
-    context: Context,
-    private val activeServerIdProvider: () -> String = { ServerConfigStore.DEFAULT_SERVER_ID },
+class AuthTokenStore internal constructor(
+    private val prefsProvider: () -> SharedPreferences,
+    private val activeServerIdProvider: () -> String,
+    private val secretKeyProvider: () -> SecretKey,
+    private val secretKeyResetter: () -> Unit,
 ) : TokenStorage {
-    private val appContext = context.applicationContext
-    private val prefs: SharedPreferences by lazy { openPrefs(appContext) }
+    constructor(
+        context: Context,
+        activeServerIdProvider: () -> String = { ServerConfigStore.DEFAULT_SERVER_ID },
+    ) : this(
+        prefsProvider = { openPrefs(context.applicationContext) },
+        activeServerIdProvider = activeServerIdProvider,
+        secretKeyProvider = { getOrCreateSecretKey() },
+        secretKeyResetter = { resetSecretKey() },
+    )
+
+    private val prefs: SharedPreferences by lazy { prefsProvider() }
 
     fun warmUp() {
         prefs
-        runCatching { getOrCreateSecretKey() }
+        runCatching { secretKeyProvider() }
     }
 
     private fun sanitizeServerId(serverId: String): String =
@@ -53,7 +65,7 @@ class AuthTokenStore(
         decryptedCache[key]?.let { (cachedRaw, cachedPlain) ->
             if (cachedRaw == raw) return cachedPlain
         }
-        val secretKey = runCatching { getOrCreateSecretKey() }.getOrNull() ?: return null
+        val secretKey = runCatching { secretKeyProvider() }.getOrNull() ?: return null
         val plain = AesGcmTokenCipher.decrypt(secretKey, raw, associatedData = key) ?: return null
         decryptedCache[key] = raw to plain
         return plain
@@ -88,17 +100,17 @@ class AuthTokenStore(
 
     private fun encryptWithRecovery(key: String, value: String): String? = synchronized(lock) {
         return runCatching {
-            AesGcmTokenCipher.encrypt(getOrCreateSecretKey(), value, associatedData = key)
+            AesGcmTokenCipher.encrypt(secretKeyProvider(), value, associatedData = key)
         }.getOrElse { err ->
             if (!isPermanentKeystoreInvalidation(err)) {
                 return@synchronized null
             }
             // Recover from permanent Keystore invalidation by resetting the key and clearing stale entries.
                 runCatching {
-                    resetSecretKey()
+                    secretKeyResetter()
                     decryptedCache.clear()
                     prefs.edit().clear().apply()
-                    AesGcmTokenCipher.encrypt(getOrCreateSecretKey(), value, associatedData = key)
+                    AesGcmTokenCipher.encrypt(secretKeyProvider(), value, associatedData = key)
                 }.getOrNull()
         }
     }
@@ -125,28 +137,30 @@ class AuthTokenStore(
         sessionId: String?,
         username: String?,
         role: String?,
+        serverId: String?,
     ) {
-        val serverId = currentServerId()
+        val resolvedServerId = serverId?.takeIf { it.isNotBlank() }?.let(::sanitizeServerId)
+            ?: currentServerId()
         val entries = buildList {
-            add(scopedKey(serverId, KEY_ACCESS_TOKEN) to accessToken)
-            add(scopedKey(serverId, KEY_REFRESH_TOKEN) to refreshToken)
-            if (sessionId != null) add(scopedKey(serverId, KEY_SESSION_ID) to sessionId)
-            if (username != null) add(scopedKey(serverId, KEY_USERNAME) to username)
-            if (role != null) add(scopedKey(serverId, KEY_ROLE) to role)
+            add(scopedKey(resolvedServerId, KEY_ACCESS_TOKEN) to accessToken)
+            add(scopedKey(resolvedServerId, KEY_REFRESH_TOKEN) to refreshToken)
+            if (sessionId != null) add(scopedKey(resolvedServerId, KEY_SESSION_ID) to sessionId)
+            if (username != null) add(scopedKey(resolvedServerId, KEY_USERNAME) to username)
+            if (role != null) add(scopedKey(resolvedServerId, KEY_ROLE) to role)
         }
         val encrypted = synchronized(lock) {
             runCatching {
-                val secretKey = getOrCreateSecretKey()
+                val secretKey = secretKeyProvider()
                 entries.map { (k, v) -> k to AesGcmTokenCipher.encrypt(secretKey, v, associatedData = k) }
             }.getOrElse { err ->
                 if (!isPermanentKeystoreInvalidation(err)) {
                     return@synchronized null
                 }
                 runCatching {
-                    resetSecretKey()
+                    secretKeyResetter()
                     decryptedCache.clear()
                     prefs.edit().clear().apply()
-                    val secretKey = getOrCreateSecretKey()
+                    val secretKey = secretKeyProvider()
                     entries.map { (k, v) -> k to AesGcmTokenCipher.encrypt(secretKey, v, associatedData = k) }
                 }.getOrNull()
             }

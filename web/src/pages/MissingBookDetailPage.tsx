@@ -5,7 +5,7 @@ import { MissingBookDetailShell } from '../components/book-detail/MissingBookDet
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
-import { usePlayerState } from '../context/PlayerContext';
+import { usePlayerPreferences } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
 import {
@@ -13,6 +13,7 @@ import {
   buildMissingBookExternalLinks,
   cleanSeriesSearchName,
   cleanShortBookTitle,
+  getAudibleTldForRegion,
   readStoredAudibleRegion,
 } from '../lib/external-links';
 import { libraryPaths } from '../lib/library-routes';
@@ -29,31 +30,6 @@ interface MissingBookDetailPageProps {
   activeLibraryId: string | null;
   libraries: LibrarySummary[];
   onEntityUpdated?: () => void;
-}
-
-function getAudibleTld(region: AudibleRegion): string {
-  switch (region) {
-    case 'uk':
-      return 'co.uk';
-    case 'ca':
-      return 'ca';
-    case 'au':
-      return 'com.au';
-    case 'de':
-      return 'de';
-    case 'fr':
-      return 'fr';
-    case 'jp':
-      return 'co.jp';
-    case 'it':
-      return 'it';
-    case 'es':
-      return 'es';
-    case 'in':
-      return 'in';
-    default:
-      return 'com';
-  }
 }
 
 export function MissingBookDetailPage({
@@ -76,7 +52,7 @@ export function MissingBookDetailPage({
   const navigate = useNavigate();
   const { user } = useAuth();
   const downloads = useDownloads();
-  const { customSearchLinks, searchLinksLayout } = usePlayerState();
+  const { customSearchLinks, searchLinksLayout } = usePlayerPreferences();
   const isAdmin = user?.role === 'admin';
 
   const querySeriesId = searchParams.get('seriesId');
@@ -207,8 +183,8 @@ export function MissingBookDetailPage({
     detail?.audibleUrl ??
     preview?.audibleUrl ??
     (effectiveAsin
-      ? `https://www.audible.${getAudibleTld(effectiveRegion)}/pd/${encodeURIComponent(effectiveAsin)}`
-      : `https://www.audible.${getAudibleTld(effectiveRegion)}/search?keywords=${encodeURIComponent(effectiveTitle)}`);
+      ? `https://www.audible.${getAudibleTldForRegion(effectiveRegion)}/pd/${encodeURIComponent(effectiveAsin)}`
+      : `https://www.audible.${getAudibleTldForRegion(effectiveRegion)}/search?keywords=${encodeURIComponent(effectiveTitle)}`);
 
   const isUpcoming = detail?.isUpcoming ?? Boolean(preview?.isUpcoming);
   const isUnmonitored = detail?.isUnmonitored ?? Boolean(preview?.isUnmonitored);
@@ -231,7 +207,7 @@ export function MissingBookDetailPage({
       rating: detail?.rating ?? preview?.rating ?? null,
       ratingCount: detail?.ratingCount ?? preview?.ratingCount ?? null,
       audibleUrl: effectiveAudibleUrl,
-      audibleTld: getAudibleTld(effectiveRegion),
+      audibleTld: getAudibleTldForRegion(effectiveRegion),
       customSearchLinks: customSearchLinks.map((custom) => ({
         id: custom.id,
         label: custom.label,

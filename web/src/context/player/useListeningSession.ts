@@ -1,5 +1,5 @@
 import { type MutableRefObject, useCallback } from 'react';
-import { api } from '../../lib/api';
+import { playerApi } from '../../lib/api/player';
 import {
   generateUuid,
   MAX_SINGLE_DELTA_SEC,
@@ -108,7 +108,7 @@ export function useListeningSession({
           }
         } else {
           try {
-            await api.upsertListeningSession(s.id, payload);
+            await playerApi.upsertListeningSession(s.id, payload);
           } catch {
             const { savePendingSession } = await loadOfflineDb();
             await savePendingSession({ id: s.id, ...payload });

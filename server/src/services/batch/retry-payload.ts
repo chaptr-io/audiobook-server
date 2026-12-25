@@ -1,12 +1,14 @@
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, tracks } from '../../db/schema';
+import { getGoogleBooksApiKey } from '../../lib/app-settings';
 import type { AudibleRegion } from '../../lib/audible';
 import type { SilenceDetectOptions } from '../../lib/chapters';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import type { CreateBackupOptions } from '../backup';
 import type { BookHistoryActor } from '../book-history';
+import { getNonPrimaryVersionIds } from '../book-versions';
 import type { BatchJobItemResult, BatchJobState } from '../events';
 import { getUserHardcoverToken, type HardcoverSyncService } from '../hardcover-sync';
 import { getTrackRootDir } from '../libraries';
@@ -506,6 +508,7 @@ export function dispatchRetryPayload(
       return launcher.startBatchRefreshRatings(filterIdsForRetry(payload.bookIds, previousJob), {
         ...payload.options,
         hardcoverToken: resolveHardcoverToken(),
+        googleBooksApiKey: getGoogleBooksApiKey(ctx.db, ctx.config).apiKey ?? undefined,
       });
     case 'check_series_audible':
       return launcher.startBatchCheckSeriesAudible(
@@ -564,12 +567,14 @@ export function dispatchRetryPayload(
       if (!book) {
         throw new Error('Book no longer exists');
       }
+      const nonPrimaryVersionIds = getNonPrimaryVersionIds(ctx.db, payload.bookId);
       const bookTracks = ctx.db
         .select()
         .from(tracks)
-        .where(eq(tracks.bookId, payload.bookId))
-        .orderBy(tracks.discNumber, tracks.trackNumber)
-        .all();
+        .where(and(eq(tracks.bookId, payload.bookId), isNull(tracks.missingAt)))
+        .orderBy(asc(tracks.trackIndex))
+        .all()
+        .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId));
       const trackInputs: Array<{ absPath: string; durationSec: number }> = [];
       for (const t of bookTracks) {
         const rootDir = getTrackRootDir(ctx.db, ctx.config, t);

@@ -23,7 +23,7 @@ import { RatingBadge } from '../components/shared/RatingBadge';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select, type SelectOption } from '../components/ui/Select';
-import { useDownloads } from '../context/DownloadsContext';
+import { useIsOnline } from '../context/DownloadsContext';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { ApiError, api } from '../lib/api';
 import {
@@ -110,7 +110,7 @@ export function AddSeriesPage({
   onSeriesChanged,
 }: AddSeriesPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const downloads = useDownloads();
+  const isOnline = useIsOnline();
 
   const tabParam = searchParams.get('tab');
   const initialType: AddNewTab =
@@ -349,7 +349,7 @@ export function AddSeriesPage({
 
   // Auto-search when navigating with ?q=... or changing region/providers
   useEffect(() => {
-    if (urlQ && downloads.isOnline) {
+    if (urlQ && isOnline) {
       void runSearch(urlQ, region, enabledProviders);
     } else {
       abortRef.current?.abort();
@@ -367,7 +367,7 @@ export function AddSeriesPage({
     return () => {
       abortRef.current?.abort();
     };
-  }, [urlQ, region, enabledProviders, downloads.isOnline, runSearch]);
+  }, [urlQ, region, enabledProviders, isOnline, runSearch]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -437,7 +437,7 @@ export function AddSeriesPage({
     candidate: DiscoverSeriesCandidate,
     targetLibraryId: string
   ) => {
-    if (!downloads.isOnline || trackingSeriesKey) return;
+    if (!isOnline || trackingSeriesKey) return;
     setTrackingSeriesKey(candidate.key);
     setTrackSeriesErrors((prev) => {
       const next = { ...prev };
@@ -479,7 +479,7 @@ export function AddSeriesPage({
     candidate: DiscoverBookCandidate,
     targetLibraryId: string
   ) => {
-    if (!downloads.isOnline || trackingBookKey) return;
+    if (!isOnline || trackingBookKey) return;
     setTrackingBookKey(candidate.key);
     setTrackBookErrors((prev) => {
       const next = { ...prev };
@@ -529,7 +529,7 @@ export function AddSeriesPage({
   };
 
   const handleRemoveTrackedBookCandidate = async (candidateKey: string, trackedId: string) => {
-    if (!downloads.isOnline || removingBookKey) return;
+    if (!isOnline || removingBookKey) return;
     setRemovingBookKey(candidateKey);
     setTrackBookErrors((prev) => {
       const next = { ...prev };
@@ -556,7 +556,7 @@ export function AddSeriesPage({
   const handleManualSeriesTrack = async (e: FormEvent) => {
     e.preventDefault();
     const trimmedName = manualSeriesName.trim();
-    if (!trimmedName || !downloads.isOnline || manualSeriesSubmitting) return;
+    if (!trimmedName || !isOnline || manualSeriesSubmitting) return;
     setManualSeriesSubmitting(true);
     setManualSeriesError(null);
     setManualSeriesSuccess(null);
@@ -587,7 +587,7 @@ export function AddSeriesPage({
   const handleManualBookTrack = async (e: FormEvent) => {
     e.preventDefault();
     const trimmedTitle = manualBookTitle.trim();
-    if (!trimmedTitle || !downloads.isOnline || manualBookSubmitting) return;
+    if (!trimmedTitle || !isOnline || manualBookSubmitting) return;
     setManualBookSubmitting(true);
     setManualBookError(null);
     setManualBookSuccess(null);
@@ -724,7 +724,7 @@ export function AddSeriesPage({
           </div>
           <button
             type="submit"
-            disabled={!downloads.isOnline || loading || !queryInput.trim()}
+            disabled={!isOnline || loading || !queryInput.trim()}
             className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? (
@@ -793,7 +793,7 @@ export function AddSeriesPage({
           </div>
         </div>
 
-        {!downloads.isOnline && (
+        {!isOnline && (
           <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
             <AlertCircle className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
             <span>
@@ -912,9 +912,7 @@ export function AddSeriesPage({
                   )}
                   <button
                     type="submit"
-                    disabled={
-                      !downloads.isOnline || manualSeriesSubmitting || !manualSeriesName.trim()
-                    }
+                    disabled={!isOnline || manualSeriesSubmitting || !manualSeriesName.trim()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {manualSeriesSubmitting ? (
@@ -1028,9 +1026,7 @@ export function AddSeriesPage({
                   )}
                   <button
                     type="submit"
-                    disabled={
-                      !downloads.isOnline || manualBookSubmitting || !manualBookTitle.trim()
-                    }
+                    disabled={!isOnline || manualBookSubmitting || !manualBookTitle.trim()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {manualBookSubmitting ? (
@@ -1349,7 +1345,7 @@ export function AddSeriesPage({
                               </Link>
                               <button
                                 type="button"
-                                disabled={!downloads.isOnline || isRemoving}
+                                disabled={!isOnline || isRemoving}
                                 onClick={() =>
                                   void handleRemoveTrackedBookCandidate(candidate.key, trackedId)
                                 }
@@ -1387,9 +1383,7 @@ export function AddSeriesPage({
                               )}
                               <button
                                 type="button"
-                                disabled={
-                                  !downloads.isOnline || isTracking || Boolean(trackingBookKey)
-                                }
+                                disabled={!isOnline || isTracking || Boolean(trackingBookKey)}
                                 onClick={() =>
                                   void handleTrackBookCandidate(candidate, resolvedTarget.libraryId)
                                 }
@@ -1666,9 +1660,7 @@ export function AddSeriesPage({
                               )}
                               <button
                                 type="button"
-                                disabled={
-                                  !downloads.isOnline || isTracking || Boolean(trackingSeriesKey)
-                                }
+                                disabled={!isOnline || isTracking || Boolean(trackingSeriesKey)}
                                 onClick={() =>
                                   void handleTrackSeriesCandidate(
                                     candidate,

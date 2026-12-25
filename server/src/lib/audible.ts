@@ -1597,21 +1597,7 @@ export async function fetchAudibleChapters(
   }
 
   const url = `https://api.audnex.us/books/${encodeURIComponent(cleanAsin)}/chapters?region=${encodeURIComponent(region)}`;
-  const timeoutSignal = AbortSignal.timeout(15_000);
-  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
-  const res = await fetchFn(url, {
-    headers: { Accept: 'application/json' },
-    signal: combinedSignal,
-  });
-
-  if (res.status === 404) {
-    return null;
-  }
-  if (!res.ok) {
-    throw new Error(`Audnexus chapters request failed (${res.status})`);
-  }
-
-  const raw = (await res.json()) as {
+  let raw: {
     runtimeLengthSec?: number;
     runtimeLengthMs?: number;
     chapters?: Array<{
@@ -1620,7 +1606,22 @@ export async function fetchAudibleChapters(
       startOffsetSec?: number;
       lengthMs?: number;
     }>;
-  };
+  } | null;
+  try {
+    raw = await fetchJsonWithTimeout(url, 15_000, fetchFn, signal, { throwOnError: true });
+  } catch (err) {
+    if (err instanceof AudibleUpstreamError) {
+      throw new Error(
+        err.status
+          ? `Audnexus chapters request failed (${err.status})`
+          : `Audnexus chapters request failed: ${err.message}`
+      );
+    }
+    throw err;
+  }
+  if (!raw) {
+    return null;
+  }
 
   const rawChapters = Array.isArray(raw?.chapters) ? raw.chapters : [];
   const chapters: AudibleChapterItem[] = [];

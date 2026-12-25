@@ -72,7 +72,9 @@ export function selectPrimaryTracksForBook(
 ) {
   const active = allBookTracks.filter((t) => !t.missingAt);
   if (primaryVersionId) {
-    const versionTracks = active.filter((t) => t.versionId === primaryVersionId);
+    const versionTracks = active.filter(
+      (t) => t.versionId === primaryVersionId || t.versionId === null
+    );
     if (versionTracks.length > 0) {
       return versionTracks.sort((a, b) => a.trackIndex - b.trackIndex);
     }

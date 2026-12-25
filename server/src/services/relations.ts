@@ -127,6 +127,13 @@ export interface SyncBookRelationsOptions {
         narrators?: boolean;
         series?: boolean;
       };
+  /**
+   * When true (bulk scans, catalog imports, batch edits), skip per-book missing-books
+   * and tracked-books reconciliation inside `syncBookRelations`; callers should collect
+   * `touchedAuthorIds` / `touchedSeriesIds` / `bookId` and call
+   * `reconcileDeferredBookRelations(...)` once after the loop.
+   */
+  deferReconcile?: boolean;
 }
 
 function upsertAuthor(
@@ -370,6 +377,8 @@ export function syncBookRelations(
   seriesSummary: string | null;
   seriesIndexSummary: string | null;
   siblingBookIds: string[];
+  touchedAuthorIds: string[];
+  touchedSeriesIds: string[];
 } {
   const updateAuthorCasing =
     typeof options.updateEntityCasing === 'boolean'
@@ -427,13 +436,15 @@ export function syncBookRelations(
       .run();
   });
 
-  if (insertedSeriesIds.length > 0) {
-    reconcileSeriesAudibleMissing(db, insertedSeriesIds);
+  if (!options.deferReconcile) {
+    if (insertedSeriesIds.length > 0) {
+      reconcileSeriesAudibleMissing(db, insertedSeriesIds);
+    }
+    if (insertedAuthorIds.length > 0) {
+      reconcileAuthorAudibleMissing(db, insertedAuthorIds);
+    }
+    reconcileTrackedBooksForOwnedBook(db, bookId);
   }
-  if (insertedAuthorIds.length > 0) {
-    reconcileAuthorAudibleMissing(db, insertedAuthorIds);
-  }
-  reconcileTrackedBooksForOwnedBook(db, bookId);
 
   // If any shared entity's casing changed, keep sibling books' denormalized summaries in sync
   const updatedSiblingBookIds: string[] = [];
@@ -487,7 +498,35 @@ export function syncBookRelations(
     seriesSummary,
     seriesIndexSummary,
     siblingBookIds: updatedSiblingBookIds,
+    touchedAuthorIds: insertedAuthorIds,
+    touchedSeriesIds: insertedSeriesIds,
   };
+}
+
+/**
+ * Runs batched Audible missing-books & tracked-books reconciliation once after a bulk loop
+ * that invoked `syncBookRelations(..., { deferReconcile: true })`.
+ */
+export function reconcileDeferredBookRelations(
+  db: AppDatabase,
+  touched: {
+    seriesIds?: Iterable<string>;
+    authorIds?: Iterable<string>;
+    bookIds?: Iterable<string>;
+  }
+): void {
+  const seriesIds = touched.seriesIds ? Array.from(new Set(touched.seriesIds)) : [];
+  const authorIds = touched.authorIds ? Array.from(new Set(touched.authorIds)) : [];
+  const bookIds = touched.bookIds ? Array.from(new Set(touched.bookIds)) : [];
+  if (seriesIds.length > 0) {
+    reconcileSeriesAudibleMissing(db, seriesIds);
+  }
+  if (authorIds.length > 0) {
+    reconcileAuthorAudibleMissing(db, authorIds);
+  }
+  if (bookIds.length > 0) {
+    reconcileTrackedBooksForOwnedBooks(db, bookIds);
+  }
 }
 
 /**
@@ -654,74 +693,95 @@ export function reconcileBookSeriesAudibleMissing(db: AppDatabase, bookId: strin
 }
 
 /**
- * Removes any `tracked_books` entries fulfilled by the owned (non-missing, non-trashed) book `bookId`.
+ * Removes any `tracked_books` entries fulfilled by one or more owned (non-missing, non-trashed) books,
+ * scanning `tracked_books` only once for the entire batch.
  */
-export function reconcileTrackedBooksForOwnedBook(db: AppDatabase, bookId: string): void {
-  const owned = db
-    .select({
-      id: books.id,
-      asin: books.asin,
-      isbn: books.isbn,
-      title: books.title,
-      author: books.author,
-      seriesIndex: books.seriesIndex,
-    })
-    .from(books)
-    .where(and(eq(books.id, bookId), isNull(books.missingAt), isNull(books.trashedAt)))
-    .get();
-  if (!owned) return;
+export function reconcileTrackedBooksForOwnedBooks(db: AppDatabase, bookIds: string[]): void {
+  const uniqueIds = Array.from(new Set(bookIds));
+  if (uniqueIds.length === 0) return;
 
   const trackedRows = db.select().from(trackedBooks).all();
   if (trackedRows.length === 0) return;
 
-  const ownedAsin = normalizeAsinKey(owned.asin);
-  const ownedIsbn = normalizeIsbnKey(owned.isbn);
-  const ownedFirstAuthor = owned.author?.split(/[,;]+/)[0]?.trim() || null;
-  const ownedTaKey = buildTitleAuthorKey(owned.title, ownedFirstAuthor);
-  const ownedSeq = owned.seriesIndex?.trim().toLowerCase() || '';
+  const ownedRows = queryInChunks(uniqueIds, (chunk) =>
+    db
+      .select({
+        id: books.id,
+        asin: books.asin,
+        isbn: books.isbn,
+        title: books.title,
+        author: books.author,
+        seriesIndex: books.seriesIndex,
+      })
+      .from(books)
+      .where(and(inArray(books.id, chunk), isNull(books.missingAt), isNull(books.trashedAt)))
+      .all()
+  );
+  if (ownedRows.length === 0) return;
 
-  const idsToDelete: string[] = [];
-  for (const row of trackedRows) {
-    const rowAsin = normalizeAsinKey(row.asin);
-    const rowIsbn = normalizeIsbnKey(row.isbn);
-    const rowSeq = row.seriesSequence?.trim().toLowerCase() || '';
-
-    if (ownedAsin && rowAsin && ownedAsin === rowAsin) {
-      idsToDelete.push(row.id);
-      continue;
-    }
-    if (ownedIsbn && rowIsbn && ownedIsbn === rowIsbn) {
-      if (!(ownedAsin && rowAsin && ownedAsin !== rowAsin)) {
-        idsToDelete.push(row.id);
+  const parsedTracked = trackedRows.map((row) => {
+    let rowFirstAuthor: string | null = null;
+    try {
+      const parsed = JSON.parse(row.authorsJson);
+      if (Array.isArray(parsed) && typeof parsed[0] === 'string') {
+        rowFirstAuthor = parsed[0];
       }
-      continue;
+    } catch {
+      // ignore malformed json
     }
-    if (ownedAsin && rowAsin && ownedAsin !== rowAsin) {
-      continue;
-    }
-    if (ownedTaKey) {
-      let rowFirstAuthor: string | null = null;
-      try {
-        const parsed = JSON.parse(row.authorsJson);
-        if (Array.isArray(parsed) && typeof parsed[0] === 'string') {
-          rowFirstAuthor = parsed[0];
+    return {
+      id: row.id,
+      asin: normalizeAsinKey(row.asin),
+      isbn: normalizeIsbnKey(row.isbn),
+      seq: row.seriesSequence?.trim().toLowerCase() || '',
+      taKey: buildTitleAuthorKey(row.title, rowFirstAuthor),
+    };
+  });
+
+  const idsToDelete = new Set<string>();
+  for (const owned of ownedRows) {
+    const ownedAsin = normalizeAsinKey(owned.asin);
+    const ownedIsbn = normalizeIsbnKey(owned.isbn);
+    const ownedFirstAuthor = owned.author?.split(/[,;]+/)[0]?.trim() || null;
+    const ownedTaKey = buildTitleAuthorKey(owned.title, ownedFirstAuthor);
+    const ownedSeq = owned.seriesIndex?.trim().toLowerCase() || '';
+
+    for (const row of parsedTracked) {
+      if (idsToDelete.has(row.id)) continue;
+      if (ownedAsin && row.asin && ownedAsin === row.asin) {
+        idsToDelete.add(row.id);
+        continue;
+      }
+      if (ownedIsbn && row.isbn && ownedIsbn === row.isbn) {
+        if (!(ownedAsin && row.asin && ownedAsin !== row.asin)) {
+          idsToDelete.add(row.id);
         }
-      } catch {
-        // ignore malformed json
+        continue;
       }
-      const rowTaKey = buildTitleAuthorKey(row.title, rowFirstAuthor);
-      if (rowTaKey && rowTaKey === ownedTaKey) {
-        if (ownedSeq && rowSeq && ownedSeq !== rowSeq) {
+      if (ownedAsin && row.asin && ownedAsin !== row.asin) {
+        continue;
+      }
+      if (ownedTaKey && row.taKey && row.taKey === ownedTaKey) {
+        if (ownedSeq && row.seq && ownedSeq !== row.seq) {
           continue;
         }
-        idsToDelete.push(row.id);
+        idsToDelete.add(row.id);
       }
     }
   }
 
-  if (idsToDelete.length > 0) {
-    db.delete(trackedBooks).where(inArray(trackedBooks.id, idsToDelete)).run();
+  if (idsToDelete.size > 0) {
+    for (const chunk of chunkArray(Array.from(idsToDelete))) {
+      db.delete(trackedBooks).where(inArray(trackedBooks.id, chunk)).run();
+    }
   }
+}
+
+/**
+ * Removes any `tracked_books` entries fulfilled by the owned (non-missing, non-trashed) book `bookId`.
+ */
+export function reconcileTrackedBooksForOwnedBook(db: AppDatabase, bookId: string): void {
+  reconcileTrackedBooksForOwnedBooks(db, [bookId]);
 }
 
 /**
@@ -990,7 +1050,9 @@ export function loadBookRelationsMap(
             chapterCount: sql<number>`count(*)`,
           })
           .from(chapters)
-          .where(inArray(chapters.bookId, chunk))
+          .innerJoin(tracks, eq(chapters.trackId, tracks.id))
+          .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
+          .where(and(inArray(chapters.bookId, chunk), isNull(tracks.missingAt), primaryTrackCond))
           .groupBy(chapters.bookId)
           .all()
       )
@@ -1000,6 +1062,9 @@ export function loadBookRelationsMap(
           chapterCount: sql<number>`count(*)`,
         })
         .from(chapters)
+        .innerJoin(tracks, eq(chapters.trackId, tracks.id))
+        .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
+        .where(and(isNull(tracks.missingAt), primaryTrackCond))
         .groupBy(chapters.bookId)
         .all();
 
@@ -1064,6 +1129,7 @@ export function refreshBookSummaries(
         narrator: nextNarrator,
         series: nextSeries,
         seriesIndex: nextSeriesIndex,
+        metadataUpdatedAt: nowIso,
         updatedAt: nowIso,
       })
       .where(eq(books.id, bookId))
@@ -1309,6 +1375,7 @@ export function dedupeTypographicEntities(
         bookCountByAuthor.set(ba.authorId, (bookCountByAuthor.get(ba.authorId) ?? 0) + 1);
       }
 
+      const mergedAuthorWinnerIds: string[] = [];
       for (const [normLower, group] of authorGroups) {
         const needsWork =
           group.length > 1 || group.some((a) => normalizeEntityTypography(a.name) !== a.name);
@@ -1379,6 +1446,12 @@ export function dedupeTypographicEntities(
           })
           .where(eq(authors.id, winner.id))
           .run();
+        if (group.length > 1) {
+          mergedAuthorWinnerIds.push(winner.id);
+        }
+      }
+      if (mergedAuthorWinnerIds.length > 0) {
+        reconcileAuthorAudibleMissing(db, mergedAuthorWinnerIds);
       }
     }
 

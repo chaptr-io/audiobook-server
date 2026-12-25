@@ -6,6 +6,7 @@ import { books, bookVersions, tracks } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import { canAccessBook, canUserDownload } from '../../lib/permissions';
+import { buildAttachmentDisposition } from '../../lib/range';
 import { queryInChunks } from '../../lib/sql-chunks';
 import {
   createStoreZipStream,
@@ -238,7 +239,7 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="${zipFilename.replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(zipFilename)}`,
+        'Content-Disposition': buildAttachmentDisposition(zipFilename),
         'Cache-Control': 'no-store',
       },
     });

@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { PreparedInboxUploadFile } from '../components/admin/InboxUploadModal';
 import type { AudibleRegion, BatchJob } from '../types/api';
-import { api } from './api';
 import { DownloadSpeedTracker } from './download-speed';
 import type { PersistedUploadToastState } from './toast-persistence';
 import { buildUploadToastSummary, type InboxUploadFileEntry } from './upload-toast';
@@ -80,6 +79,7 @@ export function useInboxUpload({
 
       let uploadedCount = 0;
       let cancelled = false;
+      const { inboxApi } = await import('./api/inbox');
 
       for (let i = 0; i < files.length; i++) {
         const prepared = files[i]!;
@@ -104,7 +104,7 @@ export function useInboxUpload({
         );
 
         try {
-          await api.uploadInboxFile(prepared.file, prepared.relativePath, {
+          await inboxApi.uploadInboxFile(prepared.file, prepared.relativePath, {
             signal: controller.signal,
             onProgress: (loaded, total) => {
               const speed = inboxUploadSpeedRef.current.record(entryId, loaded);
@@ -167,7 +167,7 @@ export function useInboxUpload({
 
       if (uploadedCount > 0) {
         try {
-          const countRes = await api.getInboxCount();
+          const countRes = await inboxApi.getInboxCount();
           onInboxCountChanged(countRes.count);
         } catch {
           // ignore count refresh error
@@ -175,7 +175,7 @@ export function useInboxUpload({
 
         if (options.autoScan && !cancelled) {
           try {
-            const job = await api.startInboxScan({
+            const job = await inboxApi.startInboxScan({
               region: options.region,
               autoQuickMatch: options.autoQuickMatch,
             });

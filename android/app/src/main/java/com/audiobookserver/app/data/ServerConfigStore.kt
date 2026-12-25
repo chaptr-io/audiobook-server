@@ -55,6 +55,9 @@ class ServerConfigStore(context: Context) {
     private fun miniPlayerOpenKeyFor(serverId: String): String =
         "$KEY_MINI_PLAYER_OPEN_PREFIX${ServerRegistryHelper.sanitizeServerId(serverId)}"
 
+    private fun lastSignedInUsernameKeyFor(serverId: String): String =
+        "$KEY_LAST_SIGNED_IN_USER_PREFIX${ServerRegistryHelper.sanitizeServerId(serverId)}"
+
     private fun readSavedServersLocked(): List<SavedServer> {
         ensureLoaded()
         return cachedServers
@@ -217,6 +220,7 @@ class ServerConfigStore(context: Context) {
                 putString(KEY_SAVED_SERVERS, json.encodeToString(nextServers))
                 remove(lastPlayedKeyFor(serverId))
                 remove(miniPlayerOpenKeyFor(serverId))
+                remove(lastSignedInUsernameKeyFor(serverId))
                 if (nextActive != null) {
                     putString(KEY_ACTIVE_SERVER_ID, nextActive.id)
                 } else {
@@ -282,6 +286,58 @@ class ServerConfigStore(context: Context) {
 
     fun resolveBookAudioSettings(bookId: String): ResolvedBookAudioSettings =
         bookAudioOverrides.resolve(bookId, playerPrefs)
+
+    fun clearBookAudioOverridesForServer(serverId: String) {
+        bookAudioOverrides.clearForServer(serverId)
+    }
+
+    fun getLastSignedInUsername(serverId: String): String? {
+        val safeId = ServerRegistryHelper.sanitizeServerId(serverId)
+        return prefs.getString(lastSignedInUsernameKeyFor(safeId), null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    fun setLastSignedInUsername(serverId: String, username: String?) {
+        val safeId = ServerRegistryHelper.sanitizeServerId(serverId)
+        val normalized = username?.trim()?.takeIf { it.isNotEmpty() }
+        val key = lastSignedInUsernameKeyFor(safeId)
+        if (normalized == null) {
+            prefs.edit().remove(key).apply()
+        } else {
+            prefs.edit().putString(key, normalized).apply()
+        }
+    }
+
+    /**
+     * Records [nextUsername] as the offline data owner for [serverId] and returns `true`
+     * when [serverId] previously belonged to a different user, signalling that per-server
+     * offline caches, downloads, queues, history, and audio overrides must be wiped.
+     */
+    fun reconcileSignedInUsername(
+        serverId: String,
+        nextUsername: String?,
+        fallbackPreviousUsername: String? = null,
+    ): Boolean {
+        val next = nextUsername?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val prev = getLastSignedInUsername(serverId)
+            ?: fallbackPreviousUsername?.trim()?.takeIf { it.isNotEmpty() }
+        val changed = isDifferentSignedInUser(prev, next)
+        setLastSignedInUsername(serverId, next)
+        return changed
+    }
+
+    fun clearPlaybackStateForServer(serverId: String) {
+        val safeId = ServerRegistryHelper.sanitizeServerId(serverId)
+        prefs.edit()
+            .remove(lastPlayedKeyFor(safeId))
+            .remove(miniPlayerOpenKeyFor(safeId))
+            .apply()
+        val currentActiveSafeId = activeServerId?.let { ServerRegistryHelper.sanitizeServerId(it) }
+        if (currentActiveSafeId == safeId && lastPlayedFlowLazy.isInitialized()) {
+            lastPlayedFlowLazy.value.value = null
+        }
+    }
 
     fun writeSyncedPlayerPreferences(prefsDto: PlayerPreferencesDto) =
         playerPrefs.writeSyncedPlayerPreferences(prefsDto)
@@ -383,7 +439,14 @@ class ServerConfigStore(context: Context) {
         private const val KEY_VISUAL_THEME_STYLE_JSON = "visual_theme_style_json"
         private const val KEY_LAST_PLAYED_PREFIX = "last_played_"
         private const val KEY_MINI_PLAYER_OPEN_PREFIX = "mini_player_open_"
+        private const val KEY_LAST_SIGNED_IN_USER_PREFIX = "last_signed_in_user_"
 
         fun normalizeUrl(raw: String): String = com.audiobookserver.app.data.normalizeUrl(raw)
+
+        fun isDifferentSignedInUser(previousUsername: String?, nextUsername: String?): Boolean {
+            val prev = previousUsername?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            val next = nextUsername?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            return !prev.equals(next, ignoreCase = true)
+        }
     }
 }

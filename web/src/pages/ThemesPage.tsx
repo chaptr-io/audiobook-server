@@ -28,6 +28,7 @@ import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import type { AppearanceSyncMode } from '../context/player/preferences';
 import { isNativeAndroid } from '../lib/native-bridge';
 import { resolveEffectiveThemeStyle, type ThemeStyleSettings } from '../lib/theme-style';
+import { VISUAL_THEMES } from '../lib/theme-presets';
 import {
   type CustomVisualTheme,
   DEFAULT_CUSTOM_VISUAL_THEME,
@@ -41,7 +42,6 @@ import {
   makeCustomThemeId,
   resolveCustomVisualTheme,
   type SavedCustomVisualTheme,
-  VISUAL_THEMES,
   type VisualThemeDefinition,
   type VisualThemeId,
 } from '../lib/themes';

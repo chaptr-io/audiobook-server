@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { usePlayerState } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import type { BatchJob, BookSummary, Progress } from '../types/api';
-import { api } from './api';
+import { batchApi } from './api/batch';
 import { clearApiRouteCache } from './api/route-cache';
 import type { SelectionProgressState } from './progress';
 
@@ -120,7 +120,7 @@ export function useBatchActions({
     setBatchBusyAction(markFinished ? 'mark-finished' : 'reset-progress');
     setBatchError(null);
     try {
-      const res = await api.batchProgress(ids, markFinished);
+      const res = await batchApi.batchProgress(ids, markFinished);
       clearApiRouteCache();
       dismissBooksWithoutSync(ids);
       for (const item of res.items) {
@@ -144,7 +144,7 @@ export function useBatchActions({
     try {
       const targetBookIds = selectedBooks.map((b) => b.id);
       await releasePlayerIfTargetingBooks(player, targetBookIds);
-      const job = await api.batchEmbed(targetBookIds, true);
+      const job = await batchApi.batchEmbed(targetBookIds, true);
       upsertBatchJob(job);
       clearSelection();
     } catch (err) {
@@ -170,7 +170,7 @@ export function useBatchActions({
     async (targetLibraryId: string, onlyUnchecked: boolean) => {
       setBatchError(null);
       try {
-        const job = await api.batchCheckFileMetadata({
+        const job = await batchApi.batchCheckFileMetadata({
           libraryId: targetLibraryId,
           onlyUnchecked,
         });
@@ -189,7 +189,7 @@ export function useBatchActions({
       targetLibraryId: string,
       options: { scope: 'matched_or_analyzed' | 'matched' | 'all'; skipUpToDate: boolean }
     ): Promise<void> => {
-      const job = await api.batchSyncSidecars({
+      const job = await batchApi.batchSyncSidecars({
         libraryId: targetLibraryId,
         scope: options.scope,
         skipUpToDate: options.skipUpToDate,
@@ -204,7 +204,7 @@ export function useBatchActions({
     setBatchBusyAction('rescan');
     setBatchError(null);
     try {
-      const job = await api.batchRescan(
+      const job = await batchApi.batchRescan(
         selectedBooks.map((b) => b.id),
         true
       );
@@ -224,7 +224,7 @@ export function useBatchActions({
     setBatchBusyAction('download');
     setBatchError(null);
     try {
-      await api.downloadBatchZip(selectedBooks.map((b) => b.id));
+      await batchApi.downloadBatchZip(selectedBooks.map((b) => b.id));
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to download batch archive';
       console.error('[batch] download failed:', err);

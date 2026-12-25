@@ -42,7 +42,7 @@ import { CardSizeStepper } from '../components/ui/CardSizeStepper';
 import { HorizontalShelf } from '../components/ui/HorizontalShelf';
 import { PageHeader } from '../components/ui/PageHeader';
 import { usePageAmbientCover } from '../context/PageAmbientContext';
-import { usePlayerState } from '../context/PlayerContext';
+import { usePlayerActions, usePlayerPreferences } from '../context/PlayerContext';
 import { api } from '../lib/api';
 import { buildCoverUrl } from '../lib/cover-url';
 import { readStoredAudibleRegion } from '../lib/external-links';
@@ -252,7 +252,8 @@ export function HomePage({
 }: HomePageProps) {
   const navigate = useNavigate();
   const navigationType = useNavigationType();
-  const { homeLayout, updatePreferences, subscribeProgress, customSearchLinks } = usePlayerState();
+  const { homeLayout, customSearchLinks, updatePreferences } = usePlayerPreferences();
+  const { subscribeProgress } = usePlayerActions();
   const audibleRegion = useMemo(() => readStoredAudibleRegion(), []);
   const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
   const {

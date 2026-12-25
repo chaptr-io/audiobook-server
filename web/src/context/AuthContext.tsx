@@ -8,21 +8,25 @@ import {
   useRef,
   useState,
 } from 'react';
+import { authApi } from '../lib/api/auth';
 import {
   ApiError,
   type AuthRefreshResult,
-  api,
   markSessionFresh,
   refreshAuthCookieDetailed,
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,
-} from '../lib/api';
+} from '../lib/api/client';
+import { clearBookPlaybackOverrides } from '../lib/book-playback-overrides';
 import { clearDetailCache } from '../lib/detail-cache';
 import { SERVER_RECONNECTED_EVENT } from '../lib/events';
 import { detectDeviceName } from '../lib/format';
 import { clearHomeCaches } from '../lib/home-cache';
+import { clearInboxViewCache } from '../lib/inbox-view-cache';
 import { clearCachedLibraries } from '../lib/library-cache';
+import { clearAllLocalPlaybackHistory } from '../lib/playback-history';
 import { clearCachedPlayerStandby } from '../lib/player-standby-cache';
+import { clearUnmonitoredMissingBooksCache } from '../lib/useUnmonitoredMissingBooks';
 import {
   clearNativeAuth,
   getNativeActiveServerId,
@@ -78,11 +82,15 @@ function clearOfflineOwnerUserId(): void {
   }
 }
 
-async function clearCrossUserOfflineCaches(): Promise<void> {
+export async function clearCrossUserOfflineCaches(): Promise<void> {
   clearDetailCache();
   clearCachedLibraries();
   clearHomeCaches();
   clearCachedPlayerStandby();
+  clearAllLocalPlaybackHistory();
+  clearBookPlaybackOverrides();
+  clearInboxViewCache();
+  clearUnmonitoredMissingBooksCache();
   await Promise.all([
     import('../lib/offline-db')
       .then(({ clearAllOfflineData }) => clearAllOfflineData())
@@ -266,7 +274,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async function hydrate() {
       const gen = authGenRef.current;
       try {
-        const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
+        const outcome = await resolveRefreshUserSession(
+          () => authApi.me(),
+          refreshAuthCookieDetailed
+        );
         if (!active || authGenRef.current !== gen) return;
         if (outcome.status === 'ok') {
           await reconcileOfflineOwner(outcome.user.id);
@@ -321,7 +332,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       verifying = true;
       const gen = authGenRef.current;
       try {
-        const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
+        const outcome = await resolveRefreshUserSession(
+          () => authApi.me(),
+          refreshAuthCookieDetailed
+        );
         if (!active || authGenRef.current !== gen) return;
         if (outcome.status === 'ok') {
           await reconcileOfflineOwner(outcome.user.id);
@@ -375,7 +389,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (username: string, password: string, deviceName?: string) => {
     const gen = ++authGenRef.current;
     const resolvedDevice = deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
-    const res = await api.login(username, password, resolvedDevice);
+    const res = await authApi.login(username, password, resolvedDevice);
     if (authGenRef.current !== gen) return;
     await reconcileOfflineOwner(res.user.id);
     if (authGenRef.current !== gen) return;
@@ -405,7 +419,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(async (username: string, password: string, deviceName?: string) => {
     const gen = ++authGenRef.current;
     const resolvedDevice = deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
-    const res = await api.register(username, password, resolvedDevice);
+    const res = await authApi.register(username, password, resolvedDevice);
     if (authGenRef.current !== gen) return;
     await reconcileOfflineOwner(res.user.id);
     if (authGenRef.current !== gen) return;
@@ -436,7 +450,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     authGenRef.current += 1;
     const currentUserId = user?.id;
     try {
-      await api.logout();
+      await authApi.logout();
     } catch {
       // Clear local state regardless
     } finally {
@@ -482,7 +496,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new ApiError(401, 'Saved session not found. Please sign in again.');
       }
 
-      const applySwitchedSession = async (res: Awaited<ReturnType<typeof api.switchAccount>>) => {
+      const applySwitchedSession = async (
+        res: Awaited<ReturnType<typeof authApi.switchAccount>>
+      ) => {
         authGenRef.current += 1;
         await clearCrossUserOfflineCaches();
         writeOfflineOwnerUserId(res.user.id);
@@ -500,7 +516,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
 
       try {
-        const res = await api.switchAccount(userId);
+        const res = await authApi.switchAccount(userId);
         await applySwitchedSession(res);
       } catch (err) {
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
@@ -522,7 +538,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (isNativeAndroid()) return;
       await syncOutgoingAccountBeforeSwitch();
       const resolvedDevice = deviceName?.trim() || detectDeviceName();
-      const res = await api.login(username, password, resolvedDevice);
+      const res = await authApi.login(username, password, resolvedDevice);
       authGenRef.current += 1;
       await clearCrossUserOfflineCaches();
       writeOfflineOwnerUserId(res.user.id);
@@ -548,12 +564,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const removeSavedAccount = useCallback((userId: string) => {
     if (isNativeAndroid()) return;
     setSavedAccounts(removeSavedWebAccount(userId));
-    void api.removeSavedAccount(userId).catch(() => {});
+    void authApi.removeSavedAccount(userId).catch(() => {});
   }, []);
 
   const refreshUser = useCallback(async () => {
     const gen = authGenRef.current;
-    const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
+    const outcome = await resolveRefreshUserSession(() => authApi.me(), refreshAuthCookieDetailed);
     if (authGenRef.current !== gen) return;
     if (outcome.status === 'ok') {
       await reconcileOfflineOwner(outcome.user.id);

@@ -36,13 +36,14 @@ import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { usePlayerState } from '../context/PlayerContext';
-import { api } from '../lib/api';
-import type {
-  ActivityCategory,
-  ActivityLogEntry,
-  ActivityStatus,
-  AdminHistoryResponse,
+import {
+  activityApi,
+  type ActivityCategory,
+  type ActivityLogEntry,
+  type ActivityStatus,
+  type AdminHistoryResponse,
 } from '../lib/api/activity';
+import { formatRelativeTime } from '../lib/format';
 import { useAppRefresh } from '../lib/app-refresh';
 import { ACTIVITY_LOGGED_EVENT } from '../lib/events';
 import { getHistoryEntryTargetHref } from '../lib/history-links';
@@ -68,20 +69,6 @@ const CATEGORY_META: Array<{
 ];
 
 const CATEGORY_MAP = new Map(CATEGORY_META.map((c) => [c.key, c]));
-
-function formatRelativeTime(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return iso;
-  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  if (diffDay < 30) return `${diffDay}d ago`;
-  return new Date(ts).toLocaleDateString();
-}
 
 function StatusBadge({ status }: { status: ActivityStatus }) {
   if (status === 'failed') {
@@ -185,7 +172,7 @@ export function HistoryPage() {
       else if (!silent) setLoading(true);
       if (!silent) setError(null);
       try {
-        const res = await api.getAdminHistory({
+        const res = await activityApi.getAdminHistory({
           category: (category || undefined) as ActivityCategory | undefined,
           status: (status || undefined) as ActivityStatus | undefined,
           userId: userId || undefined,
@@ -260,7 +247,7 @@ export function HistoryPage() {
   const handlePrune = async () => {
     setIsPruning(true);
     try {
-      await api.pruneAdminHistory(pruneDays === 'all' ? undefined : pruneDays);
+      await activityApi.pruneAdminHistory(pruneDays === 'all' ? undefined : pruneDays);
       setShowPruneModal(false);
       await fetchPage(0, false);
     } catch (err) {
@@ -542,7 +529,10 @@ export function HistoryPage() {
                               title={new Date(entry.createdAt).toLocaleString()}
                             >
                               <Clock className="h-3 w-3" />
-                              {formatRelativeTime(entry.createdAt)}
+                              {formatRelativeTime(entry.createdAt, {
+                                secondsPrecision: true,
+                                fallbackRaw: true,
+                              })}
                             </span>
                           </div>
                         </div>

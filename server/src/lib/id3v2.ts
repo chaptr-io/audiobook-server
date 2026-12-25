@@ -1,4 +1,3 @@
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 
 const MAX_TAG_BUFFER_BYTES = 32 * 1024 * 1024;
@@ -641,16 +640,6 @@ function resolveId3GenreValues(parts: string[]): string[] {
   return out;
 }
 
-function readExact(fd: number, buf: Uint8Array, length: number, position: number): number {
-  let total = 0;
-  while (total < length) {
-    const n = readSync(fd, buf, total, length - total, position + total);
-    if (n <= 0) break;
-    total += n;
-  }
-  return total;
-}
-
 async function readExactAsync(
   fh: FileHandle,
   buf: Uint8Array,
@@ -904,76 +893,8 @@ function finalizeLoadedId3TagBuffer(
 }
 
 /**
- * Reads an ID3v2.2/v2.3/v2.4 header + body in 1–2 contiguous sequential reads (never touching
- * the MPEG audio payload). Returns null if no supported ID3v2 header exists or tag exceeds limit.
- */
-function loadId3TagBuffer(filePath: string): LoadedId3TagBuffer | null {
-  let fd: number | null = null;
-  try {
-    fd = openSync(filePath, 'r');
-
-    // Read up to 64 KB upfront so small/medium headers finish in a single read syscall
-    const initial = new Uint8Array(INITIAL_READ_BYTES);
-    const initialRead = readExact(fd, initial, INITIAL_READ_BYTES, 0);
-    if (initialRead < 10) return null;
-
-    // Check "ID3" magic
-    if (initial[0] !== 0x49 || initial[1] !== 0x44 || initial[2] !== 0x33) {
-      return null;
-    }
-
-    const major = initial[3]!;
-    if (major !== 2 && major !== 3 && major !== 4) {
-      return null;
-    }
-    if (initial[4] === 0xff || !isValidSynchsafe32(initial, 6)) {
-      return null;
-    }
-
-    const flags = initial[5]!;
-    const tagSize = readSynchsafe32(initial, 6);
-    if (tagSize <= 0 || tagSize > MAX_TAG_BUFFER_BYTES) {
-      return null;
-    }
-
-    const totalNeeded = 10 + tagSize;
-    let rawBody: Uint8Array;
-
-    if (initialRead >= totalNeeded) {
-      rawBody = initial.subarray(10, totalNeeded);
-    } else if (initialRead < INITIAL_READ_BYTES) {
-      // Already hit EOF during initial read: do not allocate tagSize bytes (prevents DoS).
-      return null;
-    } else {
-      const fileSize = fstatSync(fd).size;
-      if (totalNeeded > fileSize) return null;
-      rawBody = new Uint8Array(tagSize);
-      const alreadyHave = Math.max(0, initialRead - 10);
-      if (alreadyHave > 0) {
-        rawBody.set(initial.subarray(10, 10 + alreadyHave), 0);
-      }
-      const remaining = tagSize - alreadyHave;
-      const moreRead = readExact(fd, rawBody.subarray(alreadyHave), remaining, 10 + alreadyHave);
-      const totalBodyRead = alreadyHave + moreRead;
-      if (totalBodyRead < tagSize) return null;
-    }
-
-    return finalizeLoadedId3TagBuffer(major, flags, rawBody);
-  } catch {
-    return null;
-  } finally {
-    if (fd !== null) {
-      try {
-        closeSync(fd);
-      } catch {
-        // ignore
-      }
-    }
-  }
-}
-
-/**
- * Async variant of `loadId3TagBuffer` so concurrent SMB scans do not block the event loop.
+ * Reads an ID3v2.2/v2.3/v2.4 header + body asynchronously so concurrent SMB scans do not block
+ * the event loop. Returns null if no supported ID3v2 header exists or tag exceeds limit.
  */
 async function loadId3TagBufferAsync(filePath: string): Promise<LoadedId3TagBuffer | null> {
   let fh: FileHandle | null = null;
@@ -1078,6 +999,7 @@ function processMultiValueFramePayload(
 
   const std = STANDARD_TEXT_FRAME_KEYS[frameId];
   if (!std) return;
+  const resolvedParts = frameId === 'TCON' ? resolveId3GenreValues(parts) : parts;
   const mapKey = `std:${frameId}`;
   let entry = accum.get(mapKey);
   if (!entry) {
@@ -1088,7 +1010,7 @@ function processMultiValueFramePayload(
     };
     accum.set(mapKey, entry);
   }
-  appendUniqueValues(entry.values, parts);
+  appendUniqueValues(entry.values, resolvedParts);
 }
 
 function parseId3TagMetadata(
@@ -1341,28 +1263,396 @@ function parseId3TagMetadata(
 }
 
 /**
- * Parses an ID3v2.3/ID3v2.4 header in a single pass, returning all raw tags (with full
- * multi-value ID3v2.4 support), chapters (`CHAP`), and optionally embedded cover art bytes
- * (`APIC`), without spawning ffprobe/ffmpeg or reading past the ID3v2 header.
- *
- * Returns null if the file has no ID3v2.3/v2.4 header at offset 0 or exceeds safety limits.
+ * Windowed async metadata parser used when `includeCover: false` and the ID3 tag exceeds 64 KB
+ * (typically due to a large embedded APIC cover image). Reads frames through a 64 KB sliding
+ * window and seeks past APIC/PIC binary payloads without allocating or reading megabytes over SMB.
  */
-export function readId3v2Metadata(
-  filePath: string,
-  opts: { includeCover?: boolean } = {}
-): Id3ParsedMetadata | null {
-  const loaded = loadId3TagBuffer(filePath);
-  if (!loaded) return null;
-  return parseId3TagMetadata(loaded, opts);
+async function readId3v2MetadataWithoutCoverAsync(
+  filePath: string
+): Promise<Id3ParsedMetadata | null> {
+  let fh: FileHandle | null = null;
+  try {
+    fh = await open(filePath, 'r');
+
+    const winBuf = new Uint8Array(INITIAL_READ_BYTES);
+    let winStart = 0;
+    let winLen = await readExactAsync(fh, winBuf, INITIAL_READ_BYTES, 0);
+    if (winLen < 10) return null;
+
+    if (winBuf[0] !== 0x49 || winBuf[1] !== 0x44 || winBuf[2] !== 0x33) {
+      return null;
+    }
+
+    const major = winBuf[3]!;
+    if (major !== 2 && major !== 3 && major !== 4) return null;
+    if (winBuf[4] === 0xff || !isValidSynchsafe32(winBuf, 6)) return null;
+
+    const flags = winBuf[5]!;
+    if (major === 2 && (flags & 0x40) !== 0) return null;
+    const tagSize = readSynchsafe32(winBuf, 6);
+    if (tagSize <= 0 || tagSize > MAX_TAG_BUFFER_BYTES) return null;
+
+    const totalNeeded = 10 + tagSize;
+    // Small tags already fit in the initial 64 KB read, and whole-tag unsync v2.2/v2.3 must be
+    // unsynchronised as one buffer before frame offsets can be trusted.
+    const isWholeUnsync = (major === 2 || major === 3) && (flags & 0x80) !== 0;
+    if (winLen >= totalNeeded) {
+      const loaded = finalizeLoadedId3TagBuffer(major, flags, winBuf.subarray(10, totalNeeded));
+      return loaded ? parseId3TagMetadata(loaded, { includeCover: false }) : null;
+    }
+    if (winLen < INITIAL_READ_BYTES) {
+      return null;
+    }
+    if (isWholeUnsync) {
+      await fh.close();
+      fh = null;
+      const loaded = await loadId3TagBufferAsync(filePath);
+      return loaded ? parseId3TagMetadata(loaded, { includeCover: false }) : null;
+    }
+
+    const fileSize = (await fh.stat()).size;
+    const tagEnd = totalNeeded;
+    if (tagEnd > fileSize) return null;
+
+    const activeFh = fh;
+    const forceUnsync = major === 4 && (flags & 0x80) !== 0;
+
+    const readWindowSlice = async (pos: number, len: number): Promise<Uint8Array | null> => {
+      if (pos >= winStart && pos + len <= winStart + winLen) {
+        return winBuf.subarray(pos - winStart, pos - winStart + len);
+      }
+      if (len <= INITIAL_READ_BYTES) {
+        const toRead = Math.min(INITIAL_READ_BYTES, Math.max(len, tagEnd - pos));
+        const got = await readExactAsync(activeFh, winBuf, toRead, pos);
+        winStart = pos;
+        winLen = got;
+        if (got < len) return null;
+        return winBuf.subarray(0, len);
+      }
+      const big = new Uint8Array(len);
+      const got = await readExactAsync(activeFh, big, len, pos);
+      return got === len ? big : null;
+    };
+
+    const peekBoundary = async (pos: number): Promise<Uint8Array | null> => {
+      const need = Math.min(10, Math.max(0, tagEnd - pos));
+      if (need === 0) return new Uint8Array(0);
+      if (pos >= winStart && pos + need <= winStart + winLen) {
+        return winBuf.subarray(pos - winStart, pos - winStart + need);
+      }
+      const tmp = new Uint8Array(need);
+      const got = await readExactAsync(activeFh, tmp, need, pos);
+      return got === need ? tmp : null;
+    };
+
+    let offset = 10;
+    if (major !== 2 && (flags & 0x40) !== 0 && offset + 4 <= tagEnd) {
+      const extBuf = await readWindowSlice(offset, 4);
+      if (!extBuf) return null;
+      if (major === 4) {
+        if (!isValidSynchsafe32(extBuf, 0)) return null;
+        const extSize = readSynchsafe32(extBuf, 0);
+        if (extSize < 6 || offset + extSize > tagEnd) return null;
+        offset += extSize;
+      } else {
+        const extSize = readUint32BE(extBuf, 0);
+        if (offset + 4 + extSize > tagEnd) return null;
+        offset += 4 + extSize;
+      }
+    }
+
+    const textAccum = new Map<string, { key: string; values: string[] }>();
+    const chapters: Id3Chapter[] = [];
+    let hasEmbeddedCover = false;
+    let hasUnsupportedFrame = false;
+    let tyerVal: string | null = null;
+    let tdatVal: string | null = null;
+    let hasTdrc = false;
+    let primaryComment: string | null = null;
+    let fallbackComment: string | null = null;
+    const namedComments: Array<{ key: string; text: string }> = [];
+
+    const addAccumValue = (mapKey: string, displayKey: string, values: string[]) => {
+      let entry = textAccum.get(mapKey);
+      if (!entry) {
+        entry = { key: displayKey, values: [] };
+        textAccum.set(mapKey, entry);
+      }
+      appendUniqueValues(entry.values, values);
+    };
+
+    const frameHeaderBytes = major === 2 ? 6 : 10;
+    while (offset + frameHeaderBytes <= tagEnd) {
+      const frameHeader = await readWindowSlice(offset, frameHeaderBytes);
+      if (!frameHeader) break;
+      if (frameHeader[0] === 0x00) break;
+
+      let frameId: string;
+      let frameSize: number;
+      let flagByte1: number;
+      if (major === 2) {
+        if (!isAsciiFrameId3(frameHeader, 0)) {
+          hasUnsupportedFrame = true;
+          break;
+        }
+        const rawId = String.fromCharCode(frameHeader[0]!, frameHeader[1]!, frameHeader[2]!);
+        frameId = ID3V22_TO_V23_FRAME_ID[rawId] ?? rawId;
+        frameSize = readUint24BE(frameHeader, 3);
+        flagByte1 = 0;
+        offset += 6;
+      } else {
+        if (!isAsciiFrameId(frameHeader, 0)) {
+          hasUnsupportedFrame = true;
+          break;
+        }
+        frameId = String.fromCharCode(
+          frameHeader[0]!,
+          frameHeader[1]!,
+          frameHeader[2]!,
+          frameHeader[3]!
+        );
+        const { primary, alt } = getFrameSizeCandidates(frameHeader, major);
+        flagByte1 = frameHeader[9]!;
+        offset += 10;
+        frameSize = primary;
+        if (alt !== null) {
+          const sPos = offset + primary;
+          const rPos = offset + alt;
+          const sRank =
+            sPos <= tagEnd ? checkSimpleBoundary(await peekBoundary(sPos), sPos, tagEnd) : 'no';
+          if (sRank !== 'strict') {
+            const rRank =
+              rPos <= tagEnd ? checkSimpleBoundary(await peekBoundary(rPos), rPos, tagEnd) : 'no';
+            if (rRank === 'strict' || (sRank === 'no' && rRank === 'weak')) {
+              frameSize = alt;
+            }
+          }
+        }
+      }
+
+      if (frameSize === 0) continue;
+      if (frameSize < 0 || offset + frameSize > tagEnd) {
+        hasUnsupportedFrame = true;
+        break;
+      }
+
+      const frameStart = offset;
+      offset += frameSize;
+
+      if (frameId === 'APIC') {
+        // Check flags/header without reading megabytes of JPEG/PNG bytes
+        if (major === 4 && (flagByte1 & 0x0c) !== 0) {
+          hasUnsupportedFrame = true;
+          continue;
+        }
+        if (major === 3 && (flagByte1 & 0xc0) !== 0) {
+          hasUnsupportedFrame = true;
+          continue;
+        }
+        const peekLen = Math.min(frameSize, 512);
+        const prefix = await readWindowSlice(frameStart, peekLen);
+        if (prefix && prefix.length > 8) {
+          // Verify non-empty image data after APIC/PIC header (encoding + mime + picType + desc)
+          const parsedPrefix = major === 2 ? parsePicFrame(prefix) : parseApicFrame(prefix);
+          if (parsedPrefix && (parsedPrefix.bytes.byteLength > 0 || frameSize > peekLen)) {
+            hasEmbeddedCover = true;
+          } else if (frameSize > peekLen) {
+            hasEmbeddedCover = true;
+          }
+        }
+        continue;
+      }
+
+      if (frameId === 'CHAP') {
+        if (frameSize > MAX_TEXT_FRAME_BYTES) {
+          hasUnsupportedFrame = true;
+          continue;
+        }
+        const rawPayload = await readWindowSlice(frameStart, frameSize);
+        if (!rawPayload) break;
+        const unwrapped = unwrapFramePayload(rawPayload, major, flagByte1, forceUnsync);
+        if (unwrapped.unsupported) {
+          hasUnsupportedFrame = true;
+          continue;
+        }
+        const outerAlreadyUnsynced = major === 4 && (forceUnsync || (flagByte1 & 0x02) !== 0);
+        const ch = parseChapFrame(unwrapped.payload, major, outerAlreadyUnsynced, chapters.length);
+        if (ch) chapters.push(ch);
+        continue;
+      }
+
+      if (frameId === 'COMM' || frameId === 'USLT') {
+        if (frameSize > MAX_TEXT_FRAME_BYTES) {
+          hasUnsupportedFrame = true;
+          continue;
+        }
+        const rawPayload = await readWindowSlice(frameStart, frameSize);
+        if (!rawPayload) break;
+        const unwrapped = unwrapFramePayload(rawPayload, major, flagByte1, forceUnsync);
+        if (unwrapped.unsupported) {
+          hasUnsupportedFrame = true;
+          continue;
+        }
+        const payload = unwrapped.payload;
+        if (payload.length < 5) continue;
+        const encoding = payload[0]!;
+        const { first: descRaw, rest: textRaw } = splitFirstNullEncoded(
+          encoding,
+          payload.subarray(4)
+        );
+        const desc = descRaw.trim();
+        const text = textRaw.trim();
+        if (!text) continue;
+        if (frameId === 'COMM') {
+          const descLower = desc.toLowerCase();
+          if (!desc) {
+            if (!primaryComment) primaryComment = text;
+          } else if (descLower === 'description' || descLower === 'synopsis') {
+            namedComments.push({ key: descLower, text });
+          } else if (!IGNORED_PRIMARY_COMMENT_DESCS.has(descLower)) {
+            if (!fallbackComment) fallbackComment = text;
+            namedComments.push({ key: desc, text });
+          }
+        } else {
+          namedComments.push({ key: desc ? `lyrics-${desc}` : 'lyrics', text });
+        }
+        continue;
+      }
+
+      if (frameId === 'TXXX') {
+        if (frameSize > MAX_TEXT_FRAME_BYTES) {
+          hasUnsupportedFrame = true;
+          continue;
+        }
+        const rawPayload = await readWindowSlice(frameStart, frameSize);
+        if (!rawPayload) break;
+        const unwrapped = unwrapFramePayload(rawPayload, major, flagByte1, forceUnsync);
+        if (unwrapped.unsupported) {
+          hasUnsupportedFrame = true;
+          continue;
+        }
+        const parts = splitAndDecodeTextPayload(unwrapped.payload);
+        if (parts.length < 2) continue;
+        const desc = (parts[0] ?? '').trim();
+        if (!desc) continue;
+        addAccumValue(`txxx:${desc.toLowerCase()}`, desc, parts.slice(1));
+        continue;
+      }
+
+      if (
+        frameId.startsWith('T') ||
+        frameId === 'MVNM' ||
+        frameId === 'MVIN' ||
+        frameId === 'GRP1'
+      ) {
+        if (frameSize > MAX_TEXT_FRAME_BYTES) {
+          hasUnsupportedFrame = true;
+          continue;
+        }
+        const rawPayload = await readWindowSlice(frameStart, frameSize);
+        if (!rawPayload) break;
+        const unwrapped = unwrapFramePayload(rawPayload, major, flagByte1, forceUnsync);
+        if (unwrapped.unsupported) {
+          hasUnsupportedFrame = true;
+          continue;
+        }
+        let parts = splitAndDecodeTextPayload(unwrapped.payload);
+        if (parts.length === 0) continue;
+
+        if (frameId === 'TCON') {
+          parts = resolveId3GenreValues(parts);
+        } else if (frameId === 'TDRC') {
+          const cleaned = parts.map((p) => p.trim()).find(Boolean);
+          if (cleaned) {
+            hasTdrc = true;
+            addAccumValue('std:date', 'date', [cleaned]);
+          }
+          continue;
+        } else if (frameId === 'TYER') {
+          const cleaned = parts.map((p) => p.trim()).find(Boolean);
+          if (cleaned) tyerVal = cleaned;
+          continue;
+        } else if (frameId === 'TDAT') {
+          const cleaned = parts.map((p) => p.trim()).find(Boolean);
+          if (cleaned) tdatVal = cleaned;
+          continue;
+        }
+
+        const displayKey = ID3V2_FRAME_TO_FFPROBE_KEY[frameId] ?? frameId;
+        addAccumValue(`std:${frameId}`, displayKey, parts);
+      }
+    }
+
+    if (!hasTdrc && tyerVal) {
+      let dateStr = tyerVal;
+      if (tdatVal && /^\d{4}$/.test(tyerVal) && /^\d{4}$/.test(tdatVal)) {
+        const dd = tdatVal.slice(0, 2);
+        const mm = tdatVal.slice(2, 4);
+        const monthNum = Number.parseInt(mm, 10);
+        const dayNum = Number.parseInt(dd, 10);
+        if (monthNum >= 1 && monthNum <= 12 && dayNum >= 1 && dayNum <= 31) {
+          dateStr = `${tyerVal}-${mm}-${dd}`;
+        }
+      }
+      addAccumValue('std:date', 'date', [dateStr]);
+    }
+
+    const rawTags: Record<string, string> = {};
+    for (const entry of textAccum.values()) {
+      if (entry.values.length > 0) {
+        rawTags[entry.key] = entry.values.join('; ');
+      }
+    }
+    const resolvedComment = primaryComment ?? fallbackComment;
+    if (resolvedComment && !('comment' in rawTags)) {
+      rawTags['comment'] = resolvedComment;
+    }
+    for (const nc of namedComments) {
+      if (!(nc.key in rawTags)) {
+        rawTags[nc.key] = nc.text;
+      }
+    }
+    if (chapters.length > 1) {
+      chapters.sort((a, b) => a.startSec - b.startSec);
+      for (let i = 0; i < chapters.length; i++) {
+        chapters[i]!.index = i;
+      }
+    }
+
+    return {
+      rawTags,
+      chapters,
+      hasEmbeddedCover,
+      coverBytes: null,
+      hasUnsupportedFrame,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (fh !== null) {
+      try {
+        await fh.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
 }
 
 /**
- * Async variant of `readId3v2Metadata`.
+ * Parses an ID3v2.2/v2.3/v2.4 header asynchronously, returning all raw tags (with full
+ * multi-value ID3v2.4 support), chapters (`CHAP`), and optionally embedded cover art bytes
+ * (`APIC`), without spawning ffprobe/ffmpeg or reading past the ID3v2 header.
+ *
+ * When `includeCover` is `false`, large `APIC` frames are skipped on disk rather than read into RAM.
  */
 export async function readId3v2MetadataAsync(
   filePath: string,
   opts: { includeCover?: boolean } = {}
 ): Promise<Id3ParsedMetadata | null> {
+  if (opts.includeCover === false) {
+    return readId3v2MetadataWithoutCoverAsync(filePath);
+  }
   const loaded = await loadId3TagBufferAsync(filePath);
   if (!loaded) return null;
   return parseId3TagMetadata(loaded, opts);
@@ -1382,18 +1672,8 @@ function toCoverExtractionResult(parsed: Id3ParsedMetadata | null): Id3CoverExtr
 }
 
 /**
- * Extracts raw untouched embedded cover bytes directly from an MP3's ID3v2.3/v2.4 APIC frame.
- * Distinguishes between:
- * - `found`: embedded cover bytes extracted directly (no ffmpeg needed)
- * - `none`: valid ID3v2 header parsed completely with no APIC frame (no ffmpeg needed)
- * - `fallback`: no ID3v2.3/v2.4 header or unsupported frame (caller should fall back to ffmpeg)
- */
-export function readId3v2CoverBytes(filePath: string): Id3CoverExtractionResult {
-  return toCoverExtractionResult(readId3v2Metadata(filePath, { includeCover: true }));
-}
-
-/**
- * Async variant of `readId3v2CoverBytes` for non-blocking SMB cover extraction.
+ * Extracts raw untouched embedded cover bytes directly from an MP3's ID3v2.3/v2.4 APIC frame
+ * asynchronously for non-blocking SMB cover extraction.
  */
 export async function readId3v2CoverBytesAsync(
   filePath: string
@@ -1496,181 +1776,7 @@ function finalizeMultiValueAccum(
 }
 
 /**
- * Parses an ID3v2.3/ID3v2.4 header from an audio file and returns ONLY text frames
- * (`TXXX` and standard `T*` frames) that contain multiple values (e.g. ID3v2.4 null-byte
- * separated lists or repeated `TXXX` frames with the same description).
- *
- * Uses a 64 KB buffered read window so small/medium headers finish in a single read syscall
- * while still seeking past large binary frames such as `APIC` cover art without reading them.
- */
-export function readId3v2MultiValueTags(filePath: string): Id3MultiValueTag[] {
-  let fd: number | null = null;
-  try {
-    fd = openSync(filePath, 'r');
-
-    const winBuf = new Uint8Array(INITIAL_READ_BYTES);
-    let winStart = 0;
-    let winLen = readExact(fd, winBuf, INITIAL_READ_BYTES, 0);
-    if (winLen < 10) return [];
-
-    if (winBuf[0] !== 0x49 || winBuf[1] !== 0x44 || winBuf[2] !== 0x33) {
-      return [];
-    }
-
-    const major = winBuf[3]!;
-    if (major !== 3 && major !== 4) {
-      return [];
-    }
-    if (winBuf[4] === 0xff || !isValidSynchsafe32(winBuf, 6)) {
-      return [];
-    }
-
-    const flags = winBuf[5]!;
-    const tagSize = readSynchsafe32(winBuf, 6);
-    if (tagSize <= 0 || tagSize > MAX_TAG_BUFFER_BYTES) return [];
-
-    const accum = new Map<
-      string,
-      { defaultKey: string; candidateLowerKeys: string[]; values: string[] }
-    >();
-
-    // ID3v2.3 tag-level unsynchronisation applies across the whole tag body
-    if (major === 3 && (flags & 0x80) !== 0) {
-      const totalNeeded = 10 + tagSize;
-      let rawBody: Uint8Array;
-      if (winLen >= totalNeeded) {
-        rawBody = winBuf.subarray(10, totalNeeded);
-      } else if (winLen < INITIAL_READ_BYTES) {
-        return [];
-      } else {
-        if (totalNeeded > fstatSync(fd).size) return [];
-        rawBody = new Uint8Array(tagSize);
-        const alreadyHave = Math.max(0, winLen - 10);
-        if (alreadyHave > 0) {
-          rawBody.set(winBuf.subarray(10, 10 + alreadyHave), 0);
-        }
-        const moreRead = readExact(
-          fd,
-          rawBody.subarray(alreadyHave),
-          tagSize - alreadyHave,
-          10 + alreadyHave
-        );
-        if (alreadyHave + moreRead < tagSize) return [];
-      }
-      parseWholeUnsyncV23MultiValue(rawBody, flags, accum);
-      return finalizeMultiValueAccum(accum);
-    }
-
-    const forceUnsync = major === 4 && (flags & 0x80) !== 0;
-    const fileSize = winLen < INITIAL_READ_BYTES ? winLen : fstatSync(fd).size;
-    const tagEnd = 10 + tagSize;
-    if (tagEnd > fileSize) return [];
-    const activeFd = fd;
-
-    const readWindowSlice = (pos: number, len: number): Uint8Array | null => {
-      if (pos >= winStart && pos + len <= winStart + winLen) {
-        return winBuf.subarray(pos - winStart, pos - winStart + len);
-      }
-      if (len <= INITIAL_READ_BYTES) {
-        const toRead = Math.min(INITIAL_READ_BYTES, Math.max(len, tagEnd - pos));
-        const got = readExact(activeFd, winBuf, toRead, pos);
-        winStart = pos;
-        winLen = got;
-        if (got < len) return null;
-        return winBuf.subarray(0, len);
-      }
-      const big = new Uint8Array(len);
-      const got = readExact(activeFd, big, len, pos);
-      return got === len ? big : null;
-    };
-
-    const peekBoundary = (pos: number): Uint8Array | null => {
-      const need = Math.min(10, Math.max(0, tagEnd - pos));
-      if (need === 0) return new Uint8Array(0);
-      if (pos >= winStart && pos + need <= winStart + winLen) {
-        return winBuf.subarray(pos - winStart, pos - winStart + need);
-      }
-      const tmp = new Uint8Array(need);
-      const got = readExact(activeFd, tmp, need, pos);
-      return got === need ? tmp : null;
-    };
-
-    let offset = 10;
-    if ((flags & 0x40) !== 0 && offset + 4 <= tagEnd) {
-      const extBuf = readWindowSlice(offset, 4);
-      if (!extBuf) return [];
-      if (major === 4) {
-        if (!isValidSynchsafe32(extBuf, 0)) return [];
-        const extSize = readSynchsafe32(extBuf, 0);
-        if (extSize < 6) return [];
-        offset += extSize;
-      } else {
-        offset += 4 + readUint32BE(extBuf, 0);
-      }
-    }
-
-    while (offset + 10 <= tagEnd) {
-      const frameHeader = readWindowSlice(offset, 10);
-      if (!frameHeader) break;
-      if (frameHeader[0] === 0x00) break;
-      if (!isAsciiFrameId(frameHeader, 0)) break;
-
-      const frameId = String.fromCharCode(
-        frameHeader[0]!,
-        frameHeader[1]!,
-        frameHeader[2]!,
-        frameHeader[3]!
-      );
-      const { primary, alt } = getFrameSizeCandidates(frameHeader, major);
-      const flagByte1 = frameHeader[9]!;
-      offset += 10;
-
-      let frameSize = primary;
-      if (alt !== null) {
-        const sPos = offset + primary;
-        const rPos = offset + alt;
-        const sRank = sPos <= tagEnd ? checkSimpleBoundary(peekBoundary(sPos), sPos, tagEnd) : 'no';
-        if (sRank !== 'strict') {
-          const rRank =
-            rPos <= tagEnd ? checkSimpleBoundary(peekBoundary(rPos), rPos, tagEnd) : 'no';
-          if (rRank === 'strict' || (sRank === 'no' && rRank === 'weak')) {
-            frameSize = alt;
-          }
-        }
-      }
-
-      if (frameSize === 0) continue;
-      if (frameSize < 0 || offset + frameSize > tagEnd) break;
-
-      if (
-        (frameId === 'TXXX' || frameId in STANDARD_TEXT_FRAME_KEYS) &&
-        frameSize <= MAX_TEXT_FRAME_BYTES
-      ) {
-        const payload = readWindowSlice(offset, frameSize);
-        if (payload) {
-          processMultiValueFramePayload(frameId, payload, major, flagByte1, forceUnsync, accum);
-        }
-      }
-
-      offset += frameSize;
-    }
-
-    return finalizeMultiValueAccum(accum);
-  } catch {
-    return [];
-  } finally {
-    if (fd !== null) {
-      try {
-        closeSync(fd);
-      } catch {
-        // ignore
-      }
-    }
-  }
-}
-
-/**
- * Async buffered variant of `readId3v2MultiValueTags` for non-blocking SMB scans.
+ * Async buffered ID3v2.3/ID3v2.4 multi-value text-frame parser for non-blocking SMB scans.
  * Reads in 64 KB chunks while seeking directly past large binary frames such as `APIC`.
  */
 export async function readId3v2MultiValueTagsAsync(filePath: string): Promise<Id3MultiValueTag[]> {

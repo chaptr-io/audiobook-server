@@ -23,7 +23,8 @@ import { DataSyncSettingsTab } from '../components/settings/DataSyncSettingsTab'
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { PageHeader } from '../components/ui/PageHeader';
-import { ApiError, api } from '../lib/api';
+import { adminApi } from '../lib/api/admin';
+import { ApiError } from '../lib/api/client';
 import type { BatchJob, LibrarySummary, User } from '../types/api';
 
 export type AdminTab =
@@ -139,7 +140,7 @@ export function AdminPage({
   useEffect(() => {
     let active = true;
     setLoadingAdminData(true);
-    Promise.all([api.listUsers(), api.getAdminSettings()])
+    Promise.all([adminApi.listUsers(), adminApi.getAdminSettings()])
       .then(([usersRes, settingsRes]) => {
         if (!active) return;
         setUsers(usersRes.users);
@@ -165,7 +166,7 @@ export function AdminPage({
     setError(null);
     setMessage(null);
     try {
-      const updated = await api.updateAdminSettings({ allowRegistration: nextValue });
+      const updated = await adminApi.updateAdminSettings({ allowRegistration: nextValue });
       setAllowRegistration(updated.allowRegistration);
       setMessage(
         updated.allowRegistration
@@ -184,7 +185,7 @@ export function AdminPage({
     setError(null);
     setMessage(null);
     try {
-      const updated = await api.updateAdminSettings({ disableLocalLogin: nextValue });
+      const updated = await adminApi.updateAdminSettings({ disableLocalLogin: nextValue });
       setDisableLocalLogin(updated.disableLocalLogin);
       setMessage(
         updated.disableLocalLogin
@@ -204,7 +205,7 @@ export function AdminPage({
     setError(null);
     setMessage(null);
     try {
-      const updated = await api.updateAdminSettings({ bookHistoryEnabled: nextValue });
+      const updated = await adminApi.updateAdminSettings({ bookHistoryEnabled: nextValue });
       setBookHistoryEnabled(updated.bookHistoryEnabled);
       setBookHistoryStats(updated.bookHistoryStats);
       setMessage(
@@ -224,7 +225,7 @@ export function AdminPage({
     setError(null);
     setMessage(null);
     try {
-      const res = await api.clearAllBookHistory();
+      const res = await adminApi.clearAllBookHistory();
       setBookHistoryStats({ totalEntries: 0, booksWithHistory: 0 });
       setMessage(`Cleared ${res.deletedCount} book history entries.`);
       setConfirmClearBookHistoryOpen(false);

@@ -1,6 +1,10 @@
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DownloadEntry } from '../context/DownloadsContext';
-import { ApiError, api } from '../lib/api';
+import { activityApi } from '../lib/api/activity';
+import { batchApi } from '../lib/api/batch';
+import { booksApi } from '../lib/api/books';
+import { ApiError } from '../lib/api/client';
+import { scansApi } from '../lib/api/scans';
 import { clearDetailCache } from '../lib/detail-cache';
 import { buildDownloadToastSummary, syncTrackedDownloadIds } from '../lib/download-toast';
 import { requestServerEventsReconnect } from '../lib/events';
@@ -233,7 +237,7 @@ export function useJobToastTracker({
       if (batchPollInFlightRef.current) return;
       batchPollInFlightRef.current = true;
 
-      void api
+      void batchApi
         .listBatchJobs()
         .then((res) => {
           const serverDismissedIds = res.dismissedJobIds ?? [];
@@ -374,7 +378,7 @@ export function useJobToastTracker({
     if (scanPollInFlightRef.current) return;
     scanPollInFlightRef.current = true;
 
-    void api
+    void scansApi
       .getScanStatus()
       .then(async (status) => {
         const runningSet = new Set(status.runningLibraryIds);
@@ -393,7 +397,7 @@ export function useJobToastTracker({
         const updates = await Promise.all(
           staleScans.map(async (scan) => {
             try {
-              const libStatus = await api.getScanStatus(scan.libraryId ?? undefined);
+              const libStatus = await scansApi.getScanStatus(scan.libraryId ?? undefined);
               const latest = libStatus.latestRun;
               if (latest && latest.id === scan.runId) {
                 const phase: ScanProgress['phase'] =
@@ -530,7 +534,7 @@ export function useJobToastTracker({
     embedRefreshInFlightRef.current = true;
     void Promise.allSettled(
       ids.map((id) =>
-        api
+        booksApi
           .getEmbedStatus(id)
           .then((res) => {
             if (res.job) upsertEmbedJob(res.job);
@@ -703,7 +707,7 @@ export function useJobToastTracker({
           ? (firstItem?.title ?? 'Audiobook')
           : `${downloadToastSummary.totalCount} audiobooks`;
       const status = downloadToastSummary.hasFailures ? 'failed' : 'completed';
-      api.reportClientActivity({
+      activityApi.reportClientActivity({
         kind: 'download',
         status,
         title,
@@ -731,7 +735,7 @@ export function useJobToastTracker({
         uploadToastSummary.totalCount === 1
           ? (uploadToastSummary.items[0]?.filename ?? 'Inbox upload')
           : `${uploadToastSummary.totalCount} files`;
-      api.reportClientActivity({
+      activityApi.reportClientActivity({
         kind: 'upload',
         status: uploadToastSummary.isCancelled ? 'cancelled' : 'failed',
         title,
@@ -759,7 +763,7 @@ export function useJobToastTracker({
       prev.filter((j) => isBatchJobRunning(j.status) || isBatchJobPaused(j.status))
     );
     if (finishedServerJobIds.length > 0) {
-      void api.dismissFinishedBatchJobs(finishedServerJobIds).catch(() => {
+      void batchApi.dismissFinishedBatchJobs(finishedServerJobIds).catch(() => {
         // Offline or transient error: local dismissal still persists
       });
     }
@@ -829,7 +833,7 @@ export function useJobToastTracker({
   }, [cancellingScanRunIds, directCancellingLibraryIds, libraries, scanProgressList]);
 
   const handleLoadScanItems = useCallback(async (runId: string): Promise<ScanChangedBook[]> => {
-    const res = await api.getScanRunItems(runId);
+    const res = await scansApi.getScanRunItems(runId);
     setScanProgressList((prev) =>
       prev.map((s) =>
         s.runId === runId ? { ...s, changedBooks: res.items, changedBooksTruncated: false } : s
@@ -847,7 +851,7 @@ export function useJobToastTracker({
         return next;
       });
       try {
-        const res = await api.cancelEmbed(bookId);
+        const res = await booksApi.cancelEmbed(bookId);
         upsertEmbedJob(res.job);
       } catch {
         setCancellingEmbedBookIds((prev) => {
@@ -870,7 +874,7 @@ export function useJobToastTracker({
         return next;
       });
       try {
-        const job = await api.cancelBatchJob(jobId);
+        const job = await batchApi.cancelBatchJob(jobId);
         upsertBatchJob(job);
         if (job.status === 'cancelled') {
           if (job.succeededCount > 0 || (job.kind === 'rescan' && job.completedBooks > 0)) {
@@ -886,7 +890,7 @@ export function useJobToastTracker({
           return next;
         });
         if (err instanceof ApiError && err.status === 409) {
-          void api
+          void batchApi
             .getBatchJob(jobId)
             .then((latest) => upsertBatchJob(latest))
             .catch(() => {});
@@ -903,7 +907,7 @@ export function useJobToastTracker({
       recordDismissedBatchJobIds([jobId]);
       setBatchJobs((prev) => prev.filter((j) => j.jobId !== jobId));
       if (!target || isServerBackedBatchJob(target.kind, target.jobId)) {
-        void api.dismissBatchJob(jobId).catch(() => {
+        void batchApi.dismissBatchJob(jobId).catch(() => {
           // Offline or transient error: local dismissal still persists
         });
       }
@@ -934,13 +938,13 @@ export function useJobToastTracker({
             await onReleasePlayerForBookIds(affectedBookIds);
           }
         }
-        const nextJob = await api.retryBatchJob(jobId);
+        const nextJob = await batchApi.retryBatchJob(jobId);
         recordDismissedBatchJobIds([jobId]);
         setBatchJobs((prev) => prev.filter((j) => j.jobId !== jobId));
         upsertBatchJob(nextJob);
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
-          void api
+          void batchApi
             .getBatchJob(jobId)
             .then((latest) => upsertBatchJob(latest))
             .catch(() => {});
@@ -966,11 +970,11 @@ export function useJobToastTracker({
         return next;
       });
       try {
-        const updated = await api.pauseBatchJob(jobId);
+        const updated = await batchApi.pauseBatchJob(jobId);
         upsertBatchJob(updated);
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
-          void api
+          void batchApi
             .getBatchJob(jobId)
             .then((latest) => upsertBatchJob(latest))
             .catch(() => {});
@@ -996,11 +1000,11 @@ export function useJobToastTracker({
         return next;
       });
       try {
-        const updated = await api.resumeBatchJob(jobId);
+        const updated = await batchApi.resumeBatchJob(jobId);
         upsertBatchJob(updated);
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
-          void api
+          void batchApi
             .getBatchJob(jobId)
             .then((latest) => upsertBatchJob(latest))
             .catch(() => {});
@@ -1025,7 +1029,7 @@ export function useJobToastTracker({
       return next;
     });
     try {
-      await api.triggerScan(Boolean(scan.force), scan.libraryId ?? undefined, true);
+      await scansApi.triggerScan(Boolean(scan.force), scan.libraryId ?? undefined, true);
       setScanProgressList((prev) => prev.filter((s) => s.runId !== scan.runId));
     } catch {
       // Ignore transient errors; user can retry again
@@ -1051,7 +1055,7 @@ export function useJobToastTracker({
         if (onReleasePlayerForBookIds) {
           await onReleasePlayerForBookIds([embed.bookId]);
         }
-        const nextEmbed = await api.startEmbed(embed.bookId);
+        const nextEmbed = await booksApi.startEmbed(embed.bookId);
         setDismissedEmbedJobIds((prev) => {
           const next = new Set(prev);
           next.add(embed.jobId);

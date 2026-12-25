@@ -1,4 +1,3 @@
-import { FilterOptionList } from './FilterOptionList';
 import {
   ArrowDown,
   ArrowUp,
@@ -13,7 +12,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isValidLibraryFileMetadataFilter,
   LIBRARY_FILE_METADATA_LABELS,
@@ -50,7 +49,12 @@ import type { BrowseDisplayConfig } from '../ui/BrowseViewMenu';
 import { ClearableInput } from '../ui/ClearableInput';
 import type { SortDropdownOption } from '../ui/SortDropdown';
 import { ToolbarDisplaySection } from '../ui/ToolbarDisplaySection';
-import { type FilterSearchCategoryInput, searchFilterCategories } from './libraryFilterSearch';
+import { FilterOptionList } from './FilterOptionList';
+import {
+  type FilterSearchCategoryInput,
+  type FilterSearchOption,
+  searchFilterCategories,
+} from './libraryFilterSearch';
 
 export {
   isValidLibraryFileMetadataFilter,
@@ -175,12 +179,26 @@ type FilterCategory =
 
 type PopoverSubView = FilterCategory | 'sort' | 'filters';
 
-interface CategoryMeta {
+interface CategoryDescriptor {
   key: FilterCategory;
   label: string;
   pluralLabel: string;
+  prefix?: string;
+  searchableSubmenu?: boolean;
+  multiSelect?: boolean;
+  emptySearchText?: string;
+  emptyMultiSelectText?: string;
   activeValue: string | null;
+  activeChips: Array<{ label: string; onClear: () => void }>;
+  onClearCategory: () => void;
   count: number;
+  options: FilterSearchOption[];
+  showInCategories: boolean;
+  /** Raw selected value for single-select FilterOptionList rendering */
+  selectedSingleValue?: string | null;
+  /** Single-select callback for FilterOptionList rendering */
+  onSelectSingle?: (value: string, isSelected: boolean) => void;
+  renderFooter?: (close: () => void) => ReactNode;
 }
 
 export function LibraryFilterPopover({
@@ -241,116 +259,295 @@ export function LibraryFilterPopover({
   const searchInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const filterSearchInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
-  const categories = useMemo<CategoryMeta[]>(() => {
-    const list: CategoryMeta[] = [];
-    if (typeOptions && typeOptions.length > 0 && onSelectType) {
+  const descriptors = useMemo<CategoryDescriptor[]>(() => {
+    const list: CategoryDescriptor[] = [];
+
+    const addSingleBucket = <T extends string>(config: {
+      key: FilterCategory;
+      label: string;
+      pluralLabel: string;
+      options: ReadonlyArray<{ value: T; label: string; count: number }> | undefined;
+      selected: string | undefined;
+      inactiveValue?: string;
+      activeLabel: string | null;
+      chipLabel?: string | null;
+      countAllOptions?: boolean;
+      showInCategories?: boolean;
+      onSelect: ((value: T | null) => void) | undefined;
+      onClear: () => void;
+      renderFooter?: (close: () => void) => ReactNode;
+    }) => {
+      if (!config.onSelect) return;
+      const opts = config.options ?? [];
+      const show = config.showInCategories ?? opts.length > 0;
+      const activeVal = config.activeLabel;
+      const chipText = config.chipLabel ?? activeVal;
+      const onSelectFn = config.onSelect;
+      const inactive = config.inactiveValue ?? '';
       list.push({
+        key: config.key,
+        label: config.label,
+        pluralLabel: config.pluralLabel,
+        activeValue: activeVal,
+        activeChips: chipText ? [{ label: chipText, onClear: config.onClear }] : [],
+        onClearCategory: config.onClear,
+        count: config.countAllOptions ? opts.length : opts.filter((o) => o.count > 0).length,
+        showInCategories: show,
+        selectedSingleValue:
+          config.selected && config.selected !== inactive ? config.selected : null,
+        onSelectSingle: (value, isSelected) => onSelectFn(isSelected ? null : (value as T)),
+        options: opts.map((item) => {
+          const isSelected = config.selected === item.value;
+          return {
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected,
+            onSelect: () => onSelectFn(isSelected ? null : item.value),
+          };
+        }),
+        renderFooter: config.renderFooter,
+      });
+    };
+
+    const addSearchable = (config: {
+      key: FilterCategory;
+      label: string;
+      pluralLabel: string;
+      items: FilterOptionCount[];
+      selected: string;
+      onSelect: (value: string | null) => void;
+      prefix?: string;
+      emptySearchText: string;
+    }) => {
+      const prefix = config.prefix ?? '';
+      const activeValue = config.selected ? `${prefix}${config.selected}` : null;
+      list.push({
+        key: config.key,
+        label: config.label,
+        pluralLabel: config.pluralLabel,
+        prefix: config.prefix,
+        searchableSubmenu: true,
+        emptySearchText: config.emptySearchText,
+        activeValue,
+        activeChips: activeValue
+          ? [{ label: `${config.label}: ${activeValue}`, onClear: () => config.onSelect(null) }]
+          : [],
+        onClearCategory: () => config.onSelect(null),
+        count: config.items.length,
+        showInCategories: config.items.length > 0 || Boolean(config.selected),
+        options: config.items.map((item) => {
+          const isSelected = config.selected.toLowerCase() === item.value.toLowerCase();
+          return {
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected,
+            onSelect: () => config.onSelect(isSelected ? null : item.value),
+          };
+        }),
+      });
+    };
+
+    // Type
+    if (typeOptions && typeOptions.length > 0 && onSelectType) {
+      const activeLabel = selectedType !== 'all' ? LIBRARY_TYPE_LABELS[selectedType] : null;
+      addSingleBucket({
         key: 'type',
         label: 'Type',
         pluralLabel: 'types',
-        activeValue: selectedType !== 'all' ? LIBRARY_TYPE_LABELS[selectedType] : null,
-        count: typeOptions.filter((t) => t.count > 0).length,
+        options: typeOptions,
+        selected: selectedType,
+        inactiveValue: 'all',
+        activeLabel,
+        onSelect: (val) => onSelectType(val ?? 'all'),
+        onClear: () => onSelectType('all'),
       });
     }
+
+    // Status
     if (statusOptions && statusOptions.length > 0 && onSelectStatus) {
       const activeStatusOpt =
         selectedStatus && selectedStatus !== 'all'
           ? statusOptions.find((o) => o.value === selectedStatus)
           : null;
-      list.push({
+      const activeLabel =
+        activeStatusOpt?.label ??
+        (selectedStatus && selectedStatus !== 'all' ? selectedStatus : null);
+      addSingleBucket({
         key: 'status',
         label: 'Status',
         pluralLabel: 'statuses',
-        activeValue:
-          activeStatusOpt?.label ??
-          (selectedStatus && selectedStatus !== 'all' ? selectedStatus : null),
-        count: statusOptions.length,
+        options: statusOptions,
+        selected: selectedStatus,
+        inactiveValue: 'all',
+        activeLabel,
+        countAllOptions: true,
+        onSelect: (val) => onSelectStatus(val ?? 'all'),
+        onClear: () => onSelectStatus('all'),
       });
     }
+
+    // Rating
     if (ratingOptions && ratingOptions.length > 0 && onSelectRating) {
-      list.push({
+      const activeLabel = selectedRating ? LIBRARY_RATING_LABELS[selectedRating] : null;
+      addSingleBucket({
         key: 'rating',
         label: 'Rating',
         pluralLabel: 'ratings',
-        activeValue: selectedRating ? LIBRARY_RATING_LABELS[selectedRating] : null,
-        count: ratingOptions.filter((r) => r.count > 0).length,
+        options: ratingOptions,
+        selected: selectedRating,
+        activeLabel,
+        chipLabel: activeLabel ? `Rating: ${activeLabel}` : null,
+        onSelect: (val) => onSelectRating(val),
+        onClear: () => onSelectRating(null),
       });
     }
+
+    // My Rating
     if (myRatingOptions && myRatingOptions.length > 0 && onSelectMyRating) {
-      list.push({
+      const activeLabel = selectedMyRating ? LIBRARY_MY_RATING_LABELS[selectedMyRating] : null;
+      addSingleBucket({
         key: 'myRating',
         label: 'My Rating',
         pluralLabel: 'my ratings',
-        activeValue: selectedMyRating ? LIBRARY_MY_RATING_LABELS[selectedMyRating] : null,
-        count: myRatingOptions.filter((r) => r.count > 0).length,
+        options: myRatingOptions,
+        selected: selectedMyRating,
+        activeLabel,
+        chipLabel: activeLabel ? `My Rating: ${activeLabel}` : null,
+        onSelect: (val) => onSelectMyRating(val),
+        onClear: () => onSelectMyRating(null),
       });
     }
-    if (authors.length > 0 || selectedAuthor) {
-      list.push({
-        key: 'author',
-        label: 'Author',
-        pluralLabel: 'authors',
-        activeValue: selectedAuthor || null,
-        count: authors.length,
-      });
-    }
-    if (narrators.length > 0 || selectedNarrator) {
-      list.push({
-        key: 'narrator',
-        label: 'Narrator',
-        pluralLabel: 'narrators',
-        activeValue: selectedNarrator || null,
-        count: narrators.length,
-      });
-    }
-    if (genres.length > 0 || selectedGenre) {
-      list.push({
-        key: 'genre',
-        label: 'Genre',
-        pluralLabel: 'genres',
-        activeValue: selectedGenre || null,
-        count: genres.length,
-      });
-    }
-    if (tags.length > 0 || selectedTag) {
-      list.push({
-        key: 'tag',
-        label: 'Tag',
-        pluralLabel: 'tags',
-        activeValue: selectedTag ? `#${selectedTag}` : null,
-        count: tags.length,
-      });
-    }
+
+    // Searchable facets
+    addSearchable({
+      key: 'author',
+      label: 'Author',
+      pluralLabel: 'authors',
+      items: authors,
+      selected: selectedAuthor,
+      onSelect: onSelectAuthor,
+      emptySearchText: 'No matching authors.',
+    });
+    addSearchable({
+      key: 'narrator',
+      label: 'Narrator',
+      pluralLabel: 'narrators',
+      items: narrators,
+      selected: selectedNarrator,
+      onSelect: onSelectNarrator,
+      emptySearchText: 'No matching narrators.',
+    });
+    addSearchable({
+      key: 'genre',
+      label: 'Genre',
+      pluralLabel: 'genres',
+      items: genres,
+      selected: selectedGenre,
+      onSelect: onSelectGenre,
+      emptySearchText: 'No matching genres.',
+    });
+    addSearchable({
+      key: 'tag',
+      label: 'Tag',
+      pluralLabel: 'tags',
+      items: tags,
+      selected: selectedTag,
+      onSelect: onSelectTag,
+      prefix: '#',
+      emptySearchText: 'No matching tags.',
+    });
+
     if (isAdmin) {
-      const matchOptionCount = matchOptions.filter((m) => m.count > 0).length;
-      list.push({
+      addSingleBucket({
         key: 'match',
         label: 'Match Status',
         pluralLabel: 'statuses',
-        activeValue: selectedMatch ? LIBRARY_MATCH_LABELS[selectedMatch] : null,
-        count: matchOptionCount,
+        options: matchOptions,
+        selected: selectedMatch,
+        activeLabel: selectedMatch ? LIBRARY_MATCH_LABELS[selectedMatch] : null,
+        showInCategories: true,
+        onSelect: (val) => onSelectMatch(val),
+        onClear: () => onSelectMatch(null),
       });
 
-      const orgOptionCount = organizationOptions.filter((o) => o.count > 0).length;
-      list.push({
+      addSingleBucket({
         key: 'organization',
         label: 'Organization',
         pluralLabel: 'statuses',
-        activeValue: selectedOrganization
+        options: organizationOptions,
+        selected: selectedOrganization,
+        activeLabel: selectedOrganization
           ? LIBRARY_ORGANIZATION_LABELS[selectedOrganization]
           : null,
-        count: orgOptionCount,
+        showInCategories: true,
+        onSelect: (val) => onSelectOrganization(val),
+        onClear: () => onSelectOrganization(null),
       });
 
-      const fileMetaOptionCount = fileMetadataOptions.filter((f) => f.count > 0).length;
-      list.push({
+      const uncheckedCount = fileMetadataOptions.find((o) => o.value === 'unchecked')?.count ?? 0;
+      const totalFileMetaCount = fileMetadataOptions.reduce((sum, o) => sum + o.count, 0);
+      addSingleBucket({
         key: 'fileMetadata',
         label: 'File Metadata',
         pluralLabel: 'statuses',
-        activeValue: selectedFileMetadata
+        options: fileMetadataOptions,
+        selected: selectedFileMetadata,
+        activeLabel: selectedFileMetadata
           ? LIBRARY_FILE_METADATA_LABELS[selectedFileMetadata]
           : null,
-        count: fileMetaOptionCount,
+        chipLabel: selectedFileMetadata
+          ? `File: ${LIBRARY_FILE_METADATA_LABELS[selectedFileMetadata]}`
+          : null,
+        showInCategories: true,
+        onSelect: (val) => onSelectFileMetadata(val),
+        onClear: () => onSelectFileMetadata(null),
+        renderFooter:
+          onCheckFileMetadata && totalFileMetaCount > 0
+            ? (close) => (
+                <div className="space-y-1.5 border-t border-stone-800/80 bg-stone-950/40 p-2.5">
+                  {uncheckedCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={isCheckingFileMetadata}
+                      onClick={() => {
+                        onCheckFileMetadata(true);
+                        close();
+                      }}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {isCheckingFileMetadata ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3 w-3" />
+                      )}
+                      <span>
+                        {isCheckingFileMetadata
+                          ? 'Checking files…'
+                          : `Check ${uncheckedCount} unchecked ${uncheckedCount === 1 ? 'book' : 'books'}`}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isCheckingFileMetadata}
+                    onClick={() => {
+                      onCheckFileMetadata(false);
+                      close();
+                    }}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isCheckingFileMetadata ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3 w-3" />
+                    )}
+                    <span>{isCheckingFileMetadata ? 'Checking files…' : 'Re-check all files'}</span>
+                  </button>
+                </div>
+              )
+            : undefined,
       });
 
       if (onToggleCodec && (codecOptions.length > 0 || selectedCodecs.length > 0)) {
@@ -365,160 +562,74 @@ export function LibraryFilterPopover({
           key: 'codec',
           label: 'Audio Encoding',
           pluralLabel: 'codecs',
+          multiSelect: true,
+          emptyMultiSelectText: 'No audio encoding metadata available',
           activeValue: codecActiveValue,
+          activeChips: selectedCodecs.map((codec) => ({
+            label: `Encoding: ${formatAudioCodecLabel(codec)}`,
+            onClear: () => onToggleCodec(codec),
+          })),
+          onClearCategory: () => onClearCodecs?.(),
           count: codecOptions.filter((c) => c.count > 0).length,
+          showInCategories: true,
+          options: codecOptions.map((item) => ({
+            value: item.value,
+            label: item.label,
+            count: item.count,
+            isSelected: selectedCodecs.includes(item.value),
+            onSelect: () => onToggleCodec(item.value),
+          })),
         });
       }
 
-      const issueCount = issues.filter((i) => i.count > 0).length;
+      addSingleBucket({
+        key: 'issue',
+        label: 'Metadata',
+        pluralLabel: 'issues',
+        options: issues,
+        selected: selectedIssue,
+        activeLabel: selectedIssue ? LIBRARY_ISSUE_LABELS[selectedIssue] : null,
+        showInCategories: true,
+        onSelect: (val) => onSelectIssue(val),
+        onClear: () => onSelectIssue(null),
+      });
+    } else if (selectedIssue) {
+      // Non-admins can still have 'recent_upcoming' active as an issue chip
       list.push({
         key: 'issue',
         label: 'Metadata',
         pluralLabel: 'issues',
-        activeValue: selectedIssue ? LIBRARY_ISSUE_LABELS[selectedIssue] : null,
-        count: issueCount,
+        activeValue: LIBRARY_ISSUE_LABELS[selectedIssue],
+        activeChips: [
+          { label: LIBRARY_ISSUE_LABELS[selectedIssue], onClear: () => onSelectIssue(null) },
+        ],
+        onClearCategory: () => onSelectIssue(null),
+        count: 0,
+        showInCategories: false,
+        options: [],
       });
     }
+
     return list;
   }, [
-    authors.length,
+    authors,
     codecOptions,
     fileMetadataOptions,
-    genres.length,
+    genres,
     isAdmin,
+    isCheckingFileMetadata,
     issues,
     matchOptions,
-    narrators.length,
-    onToggleCodec,
-    organizationOptions,
-    selectedAuthor,
-    selectedCodecs,
-    selectedFileMetadata,
-    selectedGenre,
-    selectedIssue,
-    selectedMatch,
-    selectedStatus,
-    selectedType,
-    selectedRating,
-    selectedMyRating,
-    statusOptions,
-    typeOptions,
-    ratingOptions,
     myRatingOptions,
-    onSelectStatus,
-    onSelectType,
-    onSelectRating,
-    onSelectMyRating,
-    selectedNarrator,
-    selectedOrganization,
-    selectedTag,
-    tags.length,
-  ]);
-
-  const activeFilters = useMemo(() => {
-    const items: Array<{ category: FilterCategory; label: string; onClear: () => void }> = [];
-    if (selectedType && selectedType !== 'all' && onSelectType) {
-      items.push({
-        category: 'type',
-        label: LIBRARY_TYPE_LABELS[selectedType],
-        onClear: () => onSelectType('all'),
-      });
-    }
-    if (selectedStatus && selectedStatus !== 'all' && onSelectStatus) {
-      const statusOpt = statusOptions?.find((o) => o.value === selectedStatus);
-      items.push({
-        category: 'status',
-        label: statusOpt?.label ?? selectedStatus,
-        onClear: () => onSelectStatus('all'),
-      });
-    }
-    if (selectedRating && onSelectRating) {
-      items.push({
-        category: 'rating',
-        label: `Rating: ${LIBRARY_RATING_LABELS[selectedRating]}`,
-        onClear: () => onSelectRating(null),
-      });
-    }
-    if (selectedMyRating && onSelectMyRating) {
-      items.push({
-        category: 'myRating',
-        label: `My Rating: ${LIBRARY_MY_RATING_LABELS[selectedMyRating]}`,
-        onClear: () => onSelectMyRating(null),
-      });
-    }
-    if (selectedAuthor) {
-      items.push({
-        category: 'author',
-        label: `Author: ${selectedAuthor}`,
-        onClear: () => onSelectAuthor(null),
-      });
-    }
-    if (selectedGenre) {
-      items.push({
-        category: 'genre',
-        label: `Genre: ${selectedGenre}`,
-        onClear: () => onSelectGenre(null),
-      });
-    }
-    if (selectedTag) {
-      items.push({
-        category: 'tag',
-        label: `Tag: #${selectedTag}`,
-        onClear: () => onSelectTag(null),
-      });
-    }
-    if (selectedNarrator) {
-      items.push({
-        category: 'narrator',
-        label: `Narrator: ${selectedNarrator}`,
-        onClear: () => onSelectNarrator(null),
-      });
-    }
-    if (selectedMatch) {
-      items.push({
-        category: 'match',
-        label: LIBRARY_MATCH_LABELS[selectedMatch],
-        onClear: () => onSelectMatch(null),
-      });
-    }
-    if (selectedOrganization) {
-      items.push({
-        category: 'organization',
-        label: LIBRARY_ORGANIZATION_LABELS[selectedOrganization],
-        onClear: () => onSelectOrganization(null),
-      });
-    }
-    if (selectedFileMetadata) {
-      items.push({
-        category: 'fileMetadata',
-        label: `File: ${LIBRARY_FILE_METADATA_LABELS[selectedFileMetadata]}`,
-        onClear: () => onSelectFileMetadata(null),
-      });
-    }
-    if (isAdmin && onToggleCodec && selectedCodecs.length > 0) {
-      for (const codec of selectedCodecs) {
-        items.push({
-          category: 'codec',
-          label: `Encoding: ${formatAudioCodecLabel(codec)}`,
-          onClear: () => onToggleCodec(codec),
-        });
-      }
-    }
-    if (selectedIssue) {
-      items.push({
-        category: 'issue',
-        label: LIBRARY_ISSUE_LABELS[selectedIssue],
-        onClear: () => onSelectIssue(null),
-      });
-    }
-    return items;
-  }, [
-    isAdmin,
+    narrators,
+    onCheckFileMetadata,
+    onClearCodecs,
     onSelectAuthor,
     onSelectFileMetadata,
     onSelectGenre,
     onSelectIssue,
     onSelectMatch,
+    onSelectMyRating,
     onSelectNarrator,
     onSelectOrganization,
     onSelectRating,
@@ -526,22 +637,44 @@ export function LibraryFilterPopover({
     onSelectTag,
     onSelectType,
     onToggleCodec,
+    organizationOptions,
+    ratingOptions,
     selectedAuthor,
     selectedCodecs,
     selectedFileMetadata,
     selectedGenre,
     selectedIssue,
     selectedMatch,
+    selectedMyRating,
     selectedNarrator,
     selectedOrganization,
     selectedRating,
-    selectedMyRating,
-    onSelectMyRating,
     selectedStatus,
     selectedTag,
     selectedType,
     statusOptions,
+    tags,
+    typeOptions,
   ]);
+
+  const categories = useMemo(() => descriptors.filter((d) => d.showInCategories), [descriptors]);
+
+  const descriptorByKey = useMemo(
+    () => new Map<FilterCategory, CategoryDescriptor>(descriptors.map((d) => [d.key, d])),
+    [descriptors]
+  );
+
+  const activeFilters = useMemo(
+    () =>
+      descriptors.flatMap((d) =>
+        d.activeChips.map((chip) => ({
+          category: d.key,
+          label: chip.label,
+          onClear: chip.onClear,
+        }))
+      ),
+    [descriptors]
+  );
 
   const activeCount = activeFilters.length;
   const singleActiveFilter = activeCount === 1 ? activeFilters[0]! : null;
@@ -560,11 +693,12 @@ export function LibraryFilterPopover({
     (activeCategory === 'filters' ||
       (!hasViewControls && activeCategory === null && categories.length > 0));
 
-  const isSearchableCategory =
-    activeCategory === 'author' ||
-    activeCategory === 'genre' ||
-    activeCategory === 'tag' ||
-    activeCategory === 'narrator';
+  const activeDescriptor =
+    activeCategory && activeCategory !== 'sort' && activeCategory !== 'filters'
+      ? (descriptorByKey.get(activeCategory) ?? null)
+      : null;
+
+  const isSearchableCategory = Boolean(activeDescriptor?.searchableSubmenu);
 
   // Prevent mobile browser / Android WebView IME auto-scroll from shifting the page body
   // behind the popover whenever a filter search input opens the virtual keyboard.
@@ -624,279 +758,18 @@ export function LibraryFilterPopover({
 
   const searchableCategories = useMemo<FilterSearchCategoryInput<FilterCategory>[]>(() => {
     if (!open) return [];
-    const list: FilterSearchCategoryInput<FilterCategory>[] = [];
-    if (typeOptions && typeOptions.length > 0 && onSelectType) {
-      list.push({
-        key: 'type',
-        label: 'Type',
-        pluralLabel: 'types',
-        options: typeOptions.map((item) => {
-          const isSelected = selectedType === item.value;
-          return {
-            value: item.value,
-            label: item.label,
-            count: item.count,
-            isSelected,
-            onSelect: () => onSelectType(isSelected ? 'all' : item.value),
-          };
-        }),
-      });
-    }
-    if (statusOptions && statusOptions.length > 0 && onSelectStatus) {
-      list.push({
-        key: 'status',
-        label: 'Status',
-        pluralLabel: 'statuses',
-        options: statusOptions.map((item) => {
-          const isSelected = selectedStatus === item.value;
-          return {
-            value: item.value,
-            label: item.label,
-            count: item.count,
-            isSelected,
-            onSelect: () => onSelectStatus(isSelected ? 'all' : item.value),
-          };
-        }),
-      });
-    }
-    if (ratingOptions && ratingOptions.length > 0 && onSelectRating) {
-      list.push({
-        key: 'rating',
-        label: 'Rating',
-        pluralLabel: 'ratings',
-        options: ratingOptions.map((item) => {
-          const isSelected = selectedRating === item.value;
-          return {
-            value: item.value,
-            label: item.label,
-            count: item.count,
-            isSelected,
-            onSelect: () => onSelectRating(isSelected ? null : item.value),
-          };
-        }),
-      });
-    }
-    if (myRatingOptions && myRatingOptions.length > 0 && onSelectMyRating) {
-      list.push({
-        key: 'myRating',
-        label: 'My Rating',
-        pluralLabel: 'my ratings',
-        options: myRatingOptions.map((item) => {
-          const isSelected = selectedMyRating === item.value;
-          return {
-            value: item.value,
-            label: item.label,
-            count: item.count,
-            isSelected,
-            onSelect: () => onSelectMyRating(isSelected ? null : item.value),
-          };
-        }),
-      });
-    }
-    if (authors.length > 0) {
-      list.push({
-        key: 'author',
-        label: 'Author',
-        pluralLabel: 'authors',
-        searchableSubmenu: true,
-        options: authors.map((item) => {
-          const isSelected = selectedAuthor.toLowerCase() === item.value.toLowerCase();
-          return {
-            value: item.value,
-            label: item.label,
-            count: item.count,
-            isSelected,
-            onSelect: () => onSelectAuthor(isSelected ? null : item.value),
-          };
-        }),
-      });
-    }
-    if (narrators.length > 0) {
-      list.push({
-        key: 'narrator',
-        label: 'Narrator',
-        pluralLabel: 'narrators',
-        searchableSubmenu: true,
-        options: narrators.map((item) => {
-          const isSelected = selectedNarrator.toLowerCase() === item.value.toLowerCase();
-          return {
-            value: item.value,
-            label: item.label,
-            count: item.count,
-            isSelected,
-            onSelect: () => onSelectNarrator(isSelected ? null : item.value),
-          };
-        }),
-      });
-    }
-    if (genres.length > 0) {
-      list.push({
-        key: 'genre',
-        label: 'Genre',
-        pluralLabel: 'genres',
-        searchableSubmenu: true,
-        options: genres.map((item) => {
-          const isSelected = selectedGenre.toLowerCase() === item.value.toLowerCase();
-          return {
-            value: item.value,
-            label: item.label,
-            count: item.count,
-            isSelected,
-            onSelect: () => onSelectGenre(isSelected ? null : item.value),
-          };
-        }),
-      });
-    }
-    if (tags.length > 0) {
-      list.push({
-        key: 'tag',
-        label: 'Tag',
-        pluralLabel: 'tags',
-        prefix: '#',
-        searchableSubmenu: true,
-        options: tags.map((item) => {
-          const isSelected = selectedTag.toLowerCase() === item.value.toLowerCase();
-          return {
-            value: item.value,
-            label: item.label,
-            count: item.count,
-            isSelected,
-            onSelect: () => onSelectTag(isSelected ? null : item.value),
-          };
-        }),
-      });
-    }
-    if (isAdmin) {
-      if (matchOptions.length > 0) {
-        list.push({
-          key: 'match',
-          label: 'Match Status',
-          pluralLabel: 'statuses',
-          options: matchOptions.map((item) => {
-            const isSelected = selectedMatch === item.value;
-            return {
-              value: item.value,
-              label: item.label,
-              count: item.count,
-              isSelected,
-              onSelect: () => onSelectMatch(isSelected ? null : item.value),
-            };
-          }),
-        });
-      }
-      if (organizationOptions.length > 0) {
-        list.push({
-          key: 'organization',
-          label: 'Organization',
-          pluralLabel: 'statuses',
-          options: organizationOptions.map((item) => {
-            const isSelected = selectedOrganization === item.value;
-            return {
-              value: item.value,
-              label: item.label,
-              count: item.count,
-              isSelected,
-              onSelect: () => onSelectOrganization(isSelected ? null : item.value),
-            };
-          }),
-        });
-      }
-      if (fileMetadataOptions.length > 0) {
-        list.push({
-          key: 'fileMetadata',
-          label: 'File Metadata',
-          pluralLabel: 'statuses',
-          options: fileMetadataOptions.map((item) => {
-            const isSelected = selectedFileMetadata === item.value;
-            return {
-              value: item.value,
-              label: item.label,
-              count: item.count,
-              isSelected,
-              onSelect: () => onSelectFileMetadata(isSelected ? null : item.value),
-            };
-          }),
-        });
-      }
-      if (onToggleCodec && codecOptions.length > 0) {
-        list.push({
-          key: 'codec',
-          label: 'Audio Encoding',
-          pluralLabel: 'codecs',
-          multiSelect: true,
-          options: codecOptions.map((item) => {
-            const isSelected = selectedCodecs.includes(item.value);
-            return {
-              value: item.value,
-              label: item.label,
-              count: item.count,
-              isSelected,
-              onSelect: () => onToggleCodec(item.value),
-            };
-          }),
-        });
-      }
-      if (issues.length > 0) {
-        list.push({
-          key: 'issue',
-          label: 'Metadata',
-          pluralLabel: 'issues',
-          options: issues.map((item) => {
-            const isSelected = selectedIssue === item.value;
-            return {
-              value: item.value,
-              label: item.label,
-              count: item.count,
-              isSelected,
-              onSelect: () => onSelectIssue(isSelected ? null : item.value),
-            };
-          }),
-        });
-      }
-    }
-    return list;
-  }, [
-    authors,
-    codecOptions,
-    fileMetadataOptions,
-    genres,
-    isAdmin,
-    issues,
-    matchOptions,
-    narrators,
-    onSelectAuthor,
-    onSelectFileMetadata,
-    onSelectGenre,
-    onSelectIssue,
-    onSelectMatch,
-    onSelectNarrator,
-    onSelectOrganization,
-    onSelectRating,
-    onSelectStatus,
-    onSelectTag,
-    onSelectType,
-    onToggleCodec,
-    open,
-    organizationOptions,
-    ratingOptions,
-    selectedAuthor,
-    selectedCodecs,
-    selectedFileMetadata,
-    selectedGenre,
-    selectedIssue,
-    selectedMatch,
-    selectedNarrator,
-    selectedOrganization,
-    selectedRating,
-    selectedMyRating,
-    onSelectMyRating,
-    selectedStatus,
-    selectedTag,
-    selectedType,
-    statusOptions,
-    tags,
-    typeOptions,
-  ]);
+    return descriptors
+      .filter((d) => d.options.length > 0)
+      .map((d) => ({
+        key: d.key,
+        label: d.label,
+        pluralLabel: d.pluralLabel,
+        prefix: d.prefix,
+        multiSelect: d.multiSelect,
+        searchableSubmenu: d.searchableSubmenu,
+        options: d.options,
+      }));
+  }, [descriptors, open]);
 
   const filterSearchGroups = useMemo(
     () =>
@@ -934,66 +807,107 @@ export function LibraryFilterPopover({
   };
 
   const normalizedQuery = query.trim().toLowerCase();
-  const activeCategoryMeta =
-    activeCategory && activeCategory !== 'sort' && activeCategory !== 'filters'
-      ? (categories.find((c) => c.key === activeCategory) ?? null)
-      : null;
 
-  const renderValueList = (
-    items: FilterOptionCount[],
-    selectedValue: string,
-    onSelect: (val: string | null) => void,
-    emptyText: string,
-    prefix = ''
-  ) => {
+  const renderSearchableValueList = (descriptor: CategoryDescriptor) => {
     const filtered = normalizedQuery
-      ? items.filter((item) => item.label.toLowerCase().includes(normalizedQuery))
-      : items;
+      ? descriptor.options.filter((item) => item.label.toLowerCase().includes(normalizedQuery))
+      : descriptor.options;
 
     if (filtered.length === 0) {
-      return <p className="px-3 py-6 text-center text-xs text-stone-500">{emptyText}</p>;
+      return (
+        <p className="px-3 py-6 text-center text-xs text-stone-500">
+          {descriptor.emptySearchText ?? 'No matching items.'}
+        </p>
+      );
     }
 
+    const prefix = descriptor.prefix ?? '';
     return (
       <div className="min-h-0 max-h-72 overflow-y-auto overscroll-contain py-1">
-        {filtered.map((item) => {
-          const isSelected = selectedValue.toLowerCase() === item.value.toLowerCase();
-          return (
-            <button
-              key={item.value}
-              type="button"
-              onClick={() => {
-                onSelect(isSelected ? null : item.value);
-                setOpen(false);
-              }}
-              className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
-                isSelected
-                  ? 'bg-amber-500/12 font-medium text-amber-300'
-                  : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+        {filtered.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            onClick={() => {
+              item.onSelect();
+              setOpen(false);
+            }}
+            className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
+              item.isSelected
+                ? 'bg-amber-500/12 font-medium text-amber-300'
+                : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                {item.isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+              </span>
+              <span className="truncate">
+                {prefix}
+                {item.label}
+              </span>
+            </span>
+            <span
+              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
+                item.isSelected ? 'bg-amber-500/20 text-amber-300' : 'bg-stone-800 text-stone-400'
               }`}
             >
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                  {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                </span>
-                <span className="truncate">
-                  {prefix}
-                  {item.label}
-                </span>
-              </span>
-              <span
-                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
-                  isSelected ? 'bg-amber-500/20 text-amber-300' : 'bg-stone-800 text-stone-400'
-                }`}
-              >
-                {item.count}
-              </span>
-            </button>
-          );
-        })}
+              {item.count}
+            </span>
+          </button>
+        ))}
       </div>
     );
   };
+
+  const renderMultiSelectList = (descriptor: CategoryDescriptor) => (
+    <div className="py-1" role="group" aria-label={descriptor.label}>
+      {descriptor.options.length === 0 ? (
+        <div className="px-3 py-4 text-center text-xs text-stone-500">
+          {descriptor.emptyMultiSelectText ?? 'No options available'}
+        </div>
+      ) : (
+        descriptor.options.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            role="checkbox"
+            aria-checked={item.isSelected}
+            onClick={() => item.onSelect()}
+            className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+              item.isSelected
+                ? 'bg-amber-500/12 font-medium text-amber-300'
+                : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <span
+                className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border transition ${
+                  item.isSelected
+                    ? 'border-amber-400 bg-amber-500/20 text-amber-300'
+                    : 'border-stone-600 bg-stone-900/60'
+                }`}
+              >
+                {item.isSelected && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+              </span>
+              <span>{item.label}</span>
+            </span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                item.isSelected
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : item.count > 0
+                    ? 'bg-stone-800 text-stone-300'
+                    : 'bg-stone-900 text-stone-600'
+              }`}
+            >
+              {item.count}
+            </span>
+          </button>
+        ))
+      )}
+    </div>
+  );
 
   const renderFilterCategoriesList = () => {
     const hasFilterQuery = filterQuery.trim().length > 0;
@@ -1405,7 +1319,7 @@ export function LibraryFilterPopover({
                     ? 'Sort'
                     : activeCategory === 'filters'
                       ? 'Filter'
-                      : activeCategoryMeta?.label}
+                      : activeDescriptor?.label}
                 </span>
                 <div className="min-w-[44px] text-right">
                   {activeCategory === 'sort' && sort ? (
@@ -1445,23 +1359,10 @@ export function LibraryFilterPopover({
                       </button>
                     )
                   ) : (
-                    activeCategoryMeta?.activeValue && (
+                    activeDescriptor?.activeValue && (
                       <button
                         type="button"
-                        onClick={() => {
-                          if (activeCategory === 'type') onSelectType?.('all');
-                          else if (activeCategory === 'status') onSelectStatus?.('all');
-                          else if (activeCategory === 'rating') onSelectRating?.(null);
-                          else if (activeCategory === 'author') onSelectAuthor(null);
-                          else if (activeCategory === 'genre') onSelectGenre(null);
-                          else if (activeCategory === 'tag') onSelectTag(null);
-                          else if (activeCategory === 'narrator') onSelectNarrator(null);
-                          else if (activeCategory === 'match') onSelectMatch(null);
-                          else if (activeCategory === 'organization') onSelectOrganization(null);
-                          else if (activeCategory === 'fileMetadata') onSelectFileMetadata(null);
-                          else if (activeCategory === 'codec') onClearCodecs?.();
-                          else if (activeCategory === 'issue') onSelectIssue(null);
-                        }}
+                        onClick={() => activeDescriptor.onClearCategory()}
                         className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
                       >
                         Clear
@@ -1471,39 +1372,30 @@ export function LibraryFilterPopover({
                 </div>
               </div>
 
-              {/* Search input for Author / Genre / Tag / Narrator */}
-              {activeCategory !== 'sort' &&
-                activeCategory !== 'filters' &&
-                activeCategory !== 'type' &&
-                activeCategory !== 'status' &&
-                activeCategory !== 'rating' &&
-                activeCategory !== 'issue' &&
-                activeCategory !== 'match' &&
-                activeCategory !== 'organization' &&
-                activeCategory !== 'fileMetadata' &&
-                activeCategory !== 'codec' && (
-                  <div className="shrink-0 border-b border-stone-800/80 p-2">
-                    <ClearableInput
-                      ref={searchInputRef}
-                      type="text"
-                      clearSize="sm"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      onClear={() => setQuery('')}
-                      clearLabel="Clear filter search"
-                      placeholder={`Search ${activeCategoryMeta?.pluralLabel ?? 'items'}…`}
-                      leftAdornment={
-                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-                      }
-                      className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
-                    />
-                  </div>
-                )}
+              {/* Search input only for searchable facet categories */}
+              {activeDescriptor?.searchableSubmenu && (
+                <div className="shrink-0 border-b border-stone-800/80 p-2">
+                  <ClearableInput
+                    ref={searchInputRef}
+                    type="text"
+                    clearSize="sm"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onClear={() => setQuery('')}
+                    clearLabel="Clear filter search"
+                    placeholder={`Search ${activeDescriptor.pluralLabel}…`}
+                    leftAdornment={
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+                    }
+                    className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
+                  />
+                </div>
+              )}
 
               {/* Filter categories submenu */}
               {activeCategory === 'filters' && renderFilterCategoriesList()}
 
-              {/* Options list */}
+              {/* Sort options list */}
               {activeCategory === 'sort' && sort && (
                 <div role="listbox" aria-label="Sort books" className="py-1">
                   {sort.options.map((opt) => {
@@ -1546,204 +1438,25 @@ export function LibraryFilterPopover({
                 </div>
               )}
 
-              {activeCategory === 'rating' && ratingOptions && onSelectRating && (
-                <FilterOptionList
-                  options={ratingOptions}
-                  selectedValue={selectedRating}
-                  onSelect={(value, isSelected) => {
-                    onSelectRating(isSelected ? null : value);
-                    setOpen(false);
-                  }}
-                />
-              )}
-
-              {activeCategory === 'myRating' && myRatingOptions && onSelectMyRating && (
-                <FilterOptionList
-                  options={myRatingOptions}
-                  selectedValue={selectedMyRating}
-                  onSelect={(value, isSelected) => {
-                    onSelectMyRating(isSelected ? null : value);
-                    setOpen(false);
-                  }}
-                />
-              )}
-
-              {activeCategory === 'type' && typeOptions && onSelectType && (
-                <FilterOptionList
-                  options={typeOptions}
-                  selectedValue={selectedType === 'all' ? null : selectedType}
-                  onSelect={(value, isSelected) => {
-                    onSelectType(isSelected ? 'all' : value);
-                    setOpen(false);
-                  }}
-                />
-              )}
-              {activeCategory === 'status' && statusOptions && onSelectStatus && (
-                <FilterOptionList
-                  options={statusOptions}
-                  selectedValue={selectedStatus === 'all' ? null : selectedStatus}
-                  onSelect={(value, isSelected) => {
-                    onSelectStatus(isSelected ? 'all' : value);
-                    setOpen(false);
-                  }}
-                />
-              )}
-              {activeCategory === 'author' &&
-                renderValueList(authors, selectedAuthor, onSelectAuthor, 'No matching authors.')}
-              {activeCategory === 'genre' &&
-                renderValueList(genres, selectedGenre, onSelectGenre, 'No matching genres.')}
-              {activeCategory === 'tag' &&
-                renderValueList(tags, selectedTag, onSelectTag, 'No matching tags.', '#')}
-              {activeCategory === 'narrator' &&
-                renderValueList(
-                  narrators,
-                  selectedNarrator,
-                  onSelectNarrator,
-                  'No matching narrators.'
-                )}
-              {activeCategory === 'match' && (
-                <FilterOptionList
-                  options={matchOptions}
-                  selectedValue={selectedMatch}
-                  onSelect={(value, isSelected) => {
-                    onSelectMatch(isSelected ? null : value);
-                    setOpen(false);
-                  }}
-                />
-              )}
-              {activeCategory === 'organization' && (
-                <FilterOptionList
-                  options={organizationOptions}
-                  selectedValue={selectedOrganization}
-                  onSelect={(value, isSelected) => {
-                    onSelectOrganization(isSelected ? null : value);
-                    setOpen(false);
-                  }}
-                />
-              )}
-              {activeCategory === 'fileMetadata' &&
-                (() => {
-                  const uncheckedOpt = fileMetadataOptions.find((o) => o.value === 'unchecked');
-                  const uncheckedCount = uncheckedOpt?.count ?? 0;
-                  const totalBooksCount = fileMetadataOptions.reduce((sum, o) => sum + o.count, 0);
-                  return (
-                    <div>
-                      <FilterOptionList
-                        options={fileMetadataOptions}
-                        selectedValue={selectedFileMetadata}
-                        onSelect={(value, isSelected) => {
-                          onSelectFileMetadata(isSelected ? null : value);
-                          setOpen(false);
-                        }}
-                      />
-                      {onCheckFileMetadata && totalBooksCount > 0 && (
-                        <div className="space-y-1.5 border-t border-stone-800/80 bg-stone-950/40 p-2.5">
-                          {uncheckedCount > 0 && (
-                            <button
-                              type="button"
-                              disabled={isCheckingFileMetadata}
-                              onClick={() => {
-                                onCheckFileMetadata(true);
-                                setOpen(false);
-                              }}
-                              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              {isCheckingFileMetadata ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <RefreshCw className="h-3 w-3" />
-                              )}
-                              <span>
-                                {isCheckingFileMetadata
-                                  ? 'Checking files…'
-                                  : `Check ${uncheckedCount} unchecked ${uncheckedCount === 1 ? 'book' : 'books'}`}
-                              </span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={isCheckingFileMetadata}
-                            onClick={() => {
-                              onCheckFileMetadata(false);
-                              setOpen(false);
-                            }}
-                            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            {isCheckingFileMetadata ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <RefreshCw className="h-3 w-3" />
-                            )}
-                            <span>
-                              {isCheckingFileMetadata ? 'Checking files…' : 'Re-check all files'}
-                            </span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-              {activeCategory === 'codec' && onToggleCodec && (
-                <div className="py-1" role="group" aria-label="Audio Encoding">
-                  {codecOptions.length === 0 ? (
-                    <div className="px-3 py-4 text-center text-xs text-stone-500">
-                      No audio encoding metadata available
-                    </div>
-                  ) : (
-                    codecOptions.map((item) => {
-                      const isSelected = selectedCodecs.includes(item.value);
-                      return (
-                        <button
-                          key={item.value}
-                          type="button"
-                          role="checkbox"
-                          aria-checked={isSelected}
-                          onClick={() => onToggleCodec(item.value)}
-                          className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                            isSelected
-                              ? 'bg-amber-500/12 font-medium text-amber-300'
-                              : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <span
-                              className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border transition ${
-                                isSelected
-                                  ? 'border-amber-400 bg-amber-500/20 text-amber-300'
-                                  : 'border-stone-600 bg-stone-900/60'
-                              }`}
-                            >
-                              {isSelected && <Check className="h-2.5 w-2.5 stroke-[3]" />}
-                            </span>
-                            <span>{item.label}</span>
-                          </span>
-                          <span
-                            className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                              isSelected
-                                ? 'bg-amber-500/20 text-amber-300'
-                                : item.count > 0
-                                  ? 'bg-stone-800 text-stone-300'
-                                  : 'bg-stone-900 text-stone-600'
-                            }`}
-                          >
-                            {item.count}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-              {activeCategory === 'issue' && (
-                <FilterOptionList
-                  options={issues}
-                  selectedValue={selectedIssue}
-                  onSelect={(value, isSelected) => {
-                    onSelectIssue(isSelected ? null : value);
-                    setOpen(false);
-                  }}
-                />
-              )}
+              {/* Active category options body */}
+              {activeDescriptor &&
+                (activeDescriptor.searchableSubmenu ? (
+                  renderSearchableValueList(activeDescriptor)
+                ) : activeDescriptor.multiSelect ? (
+                  renderMultiSelectList(activeDescriptor)
+                ) : (
+                  <div>
+                    <FilterOptionList
+                      options={activeDescriptor.options}
+                      selectedValue={activeDescriptor.selectedSingleValue}
+                      onSelect={(value, isSelected) => {
+                        activeDescriptor.onSelectSingle?.(value, isSelected);
+                        setOpen(false);
+                      }}
+                    />
+                    {activeDescriptor.renderFooter?.(() => setOpen(false))}
+                  </div>
+                ))}
             </>
           )}
 

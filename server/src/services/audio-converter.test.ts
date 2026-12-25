@@ -16,7 +16,6 @@ import {
   convertBookAudio,
   createFfmpegProgressParser,
   type ParallelOpusProgressUpdate,
-  parseFfmpegProgressLine,
   planOpusEncodingChunks,
   resolveOpusEncodeConcurrency,
   runParallelOpusEncode,
@@ -65,12 +64,6 @@ describe('audio-converter helpers', () => {
     const list = buildConcatList(["/audiobooks/Ender's Game/01.mp3", '/audiobooks/02.mp3']);
     expect(list).toContain("file '/audiobooks/Ender'\\''s Game/01.mp3'");
     expect(list).toContain("file '/audiobooks/02.mp3'");
-  });
-
-  test('parseFfmpegProgressLine computes 0..0.99 fraction', () => {
-    expect(parseFfmpegProgressLine('out_time_us=30000000', 60)).toBeCloseTo(0.5, 4);
-    expect(parseFfmpegProgressLine('out_time_us=999000000', 60)).toBe(0.99);
-    expect(parseFfmpegProgressLine('bitrate=64kbits/s', 60)).toBeNull();
   });
 
   test('createFfmpegProgressParser parses speed, total_size, out_time_us, and N/A values', () => {

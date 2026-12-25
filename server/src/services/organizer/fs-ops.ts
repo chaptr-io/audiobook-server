@@ -10,9 +10,9 @@ import {
   unlinkSync,
 } from 'node:fs';
 import { basename, dirname, extname, join, posix, resolve, sep } from 'node:path';
-import { eq, isNull } from 'drizzle-orm';
+import { eq, inArray, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
-import { books, tracks } from '../../db/schema';
+import { books, bookVersions, tracks } from '../../db/schema';
 import { generateId } from '../../lib/crypto';
 import { rewriteCueFileReferences } from '../../lib/cue';
 import { copyPathRecursiveWithProgress, type FileTransferProgress } from '../../lib/file-transfer';
@@ -427,6 +427,27 @@ export async function ensureAncestorDirCasing(opts: {
               .set({ relativePath: updatedRel, updatedAt: nowIso })
               .where(eq(tracks.id, t.id))
               .run();
+          }
+        }
+
+        const folderBookIds = folderBooks.map((b) => b.id);
+        if (folderBookIds.length > 0) {
+          const folderVersions = db
+            .select({ id: bookVersions.id, storageSubdir: bookVersions.storageSubdir })
+            .from(bookVersions)
+            .where(inArray(bookVersions.bookId, folderBookIds))
+            .all();
+          for (const v of folderVersions) {
+            if (
+              v.storageSubdir &&
+              (v.storageSubdir === oldPrefix || v.storageSubdir.startsWith(prefixSlash))
+            ) {
+              const updatedSubdir = newPrefix + v.storageSubdir.slice(oldPrefix.length);
+              db.update(bookVersions)
+                .set({ storageSubdir: updatedSubdir, updatedAt: nowIso })
+                .where(eq(bookVersions.id, v.id))
+                .run();
+            }
           }
         }
       }

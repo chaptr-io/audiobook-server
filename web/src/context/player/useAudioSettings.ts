@@ -6,7 +6,7 @@ import {
   useEffect,
   useRef,
 } from 'react';
-import { api } from '../../lib/api';
+import { playerApi } from '../../lib/api/player';
 import {
   clampEqDb,
   type EqBands,
@@ -424,7 +424,7 @@ export function useAudioSettings({
     } catch {
       // ignore
     }
-    void api
+    void playerApi
       .updatePreferences({ eqPreset: pending.preset, eqBands: pending.bands })
       .catch(() => {});
     getNativeBridge()?.updatePreferences(

@@ -10,6 +10,9 @@ import com.audiobookserver.app.BuildConfig
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 class CoverContentProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
@@ -33,32 +36,22 @@ class CoverContentProvider : ContentProvider() {
             return ParcelFileDescriptor.open(localCover, ParcelFileDescriptor.MODE_READ_ONLY)
         }
 
-        val cacheFile = cacheFileFor(ctx.cacheDir, bookId, width, version, serverId = activeServerId)
-        synchronized(cacheLock) {
-            if (!cacheFile.exists() || cacheFile.length() == 0L) {
-                val bytes = runBlocking {
-                    withTimeoutOrNull(COVER_FETCH_TIMEOUT_MS) {
-                        app.apiClient.fetchCoverBytes(bookId, width)
-                    }
-                }?.takeIf { it.isNotEmpty() } ?: return null
-                FileAtomics.writeBytesAtomically(cacheFile, bytes)
-                pruneOtherVersions(
-                    cacheDir = ctx.cacheDir,
-                    bookId = bookId,
-                    width = width,
-                    keepFileName = cacheFile.name,
-                    serverId = activeServerId,
-                )
-                enforceCacheLimits(
-                    cacheDir = ctx.cacheDir,
-                    serverId = activeServerId,
-                    keepFileName = cacheFile.name,
-                )
-            } else {
-                cacheFile.setLastModified(System.currentTimeMillis())
+        val cacheFile = resolveOrFetchCachedCoverFile(
+            cacheDir = ctx.cacheDir,
+            bookId = bookId,
+            width = width,
+            version = version,
+            serverId = activeServerId,
+        ) {
+            runBlocking {
+                withTimeoutOrNull(COVER_FETCH_TIMEOUT_MS) {
+                    app.apiClient.fetchCoverBytes(bookId, width)
+                }
             }
-            return ParcelFileDescriptor.open(cacheFile, ParcelFileDescriptor.MODE_READ_ONLY)
-        }
+        } ?: return null
+        return runCatching {
+            ParcelFileDescriptor.open(cacheFile, ParcelFileDescriptor.MODE_READ_ONLY)
+        }.getOrNull()
     }
 
     override fun getType(uri: Uri): String {
@@ -103,7 +96,71 @@ class CoverContentProvider : ContentProvider() {
         internal const val MAX_CACHE_BYTES = 50L * 1024L * 1024L
 
         private val cacheLock = Any()
+        private val inFlightFetches = ConcurrentHashMap<String, CompletableFuture<ByteArray?>>()
         private val VALID_BOOK_ID_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
+
+        internal fun resolveOrFetchCachedCoverFile(
+            cacheDir: File,
+            bookId: String,
+            width: Int,
+            version: String?,
+            serverId: String,
+            fetchBytes: () -> ByteArray?,
+        ): File? {
+            val cacheFile = cacheFileFor(cacheDir, bookId, width, version, serverId = serverId)
+
+            // 1. Check disk cache under a brief lock; never hold cacheLock across network I/O.
+            synchronized(cacheLock) {
+                if (cacheFile.exists() && cacheFile.length() > 0L) {
+                    cacheFile.setLastModified(System.currentTimeMillis())
+                    return cacheFile
+                }
+            }
+
+            // 2. Fetch outside cacheLock, coalescing duplicate concurrent requests for the same key.
+            val fetchKey = cacheFile.absolutePath
+            val myFuture = CompletableFuture<ByteArray?>()
+            val existingFuture = inFlightFetches.putIfAbsent(fetchKey, myFuture)
+            val bytes = if (existingFuture != null) {
+                runCatching {
+                    existingFuture.get(COVER_FETCH_TIMEOUT_MS + 1_000L, TimeUnit.MILLISECONDS)
+                }.getOrNull()
+            } else {
+                try {
+                    val fetched = fetchBytes()?.takeIf { it.isNotEmpty() }
+                    myFuture.complete(fetched)
+                    fetched
+                } catch (_: Throwable) {
+                    myFuture.complete(null)
+                    null
+                } finally {
+                    inFlightFetches.remove(fetchKey, myFuture)
+                }
+            }
+
+            // 3. Re-acquire cacheLock briefly only for atomic write, version pruning, and LRU limits.
+            synchronized(cacheLock) {
+                if (cacheFile.exists() && cacheFile.length() > 0L) {
+                    cacheFile.setLastModified(System.currentTimeMillis())
+                    return cacheFile
+                }
+                val validBytes = bytes?.takeIf { it.isNotEmpty() } ?: return null
+                FileAtomics.writeBytesAtomically(cacheFile, validBytes)
+                pruneOtherVersions(
+                    cacheDir = cacheDir,
+                    bookId = bookId,
+                    width = width,
+                    keepFileName = cacheFile.name,
+                    serverId = serverId,
+                )
+                enforceCacheLimits(
+                    cacheDir = cacheDir,
+                    serverId = serverId,
+                    keepFileName = cacheFile.name,
+                )
+                return cacheFile
+            }
+        }
         private val bookIdSanitizeRegex = Regex("[^a-zA-Z0-9_-]")
         private val versionTokenSanitizeRegex = Regex("[^a-zA-Z0-9._-]")
 

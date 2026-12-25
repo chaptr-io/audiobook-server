@@ -42,6 +42,7 @@ export interface SelectionBatchActions {
   onOpenQuickMatch: () => void;
   onOpenManualMatch?: () => void;
   onRefreshRatings?: () => void;
+  refreshRatingsLabel?: string;
   refreshRatingsTitle?: string;
   onOpenOrganize: () => void;
   onOpenConvert?: () => void;
@@ -84,6 +85,7 @@ export function SelectionManageMenu({
     onOpenQuickMatch,
     onOpenManualMatch,
     onRefreshRatings,
+    refreshRatingsLabel,
     refreshRatingsTitle,
     onOpenOrganize,
     onOpenConvert,
@@ -355,7 +357,7 @@ export function SelectionManageMenu({
                 className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Pencil className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <span>Edit Metadata…</span>
+                <span>Edit Metadata</span>
               </button>
 
               <button
@@ -378,7 +380,7 @@ export function SelectionManageMenu({
                   className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  <span>Manual Match…</span>
+                  <span>Manual Match</span>
                 </button>
               )}
 
@@ -394,7 +396,7 @@ export function SelectionManageMenu({
                   className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Star className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                  <span>Check Audible</span>
+                  <span>{refreshRatingsLabel ?? 'Refresh Ratings'}</span>
                 </button>
               )}
 
@@ -419,7 +421,7 @@ export function SelectionManageMenu({
                 className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <FolderSync className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <span>Organize Files…</span>
+                <span>Organize Files</span>
               </button>
 
               {onOpenConvert && (
@@ -431,7 +433,7 @@ export function SelectionManageMenu({
                   className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                  <span>Merge / Convert Audio…</span>
+                  <span>Merge / Convert Audio</span>
                 </button>
               )}
 
@@ -455,7 +457,7 @@ export function SelectionManageMenu({
                 className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-950/50 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-                <span>Delete Selected…</span>
+                <span>Delete Selected</span>
               </button>
             </>
           )}

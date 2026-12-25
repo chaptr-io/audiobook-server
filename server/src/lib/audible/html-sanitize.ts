@@ -220,6 +220,7 @@ function parseTagToken(input: string, ltIndex: number): ParsedTagToken | null {
 
   const attrsStart = i;
   let quote: '"' | "'" | null = null;
+  let expectingAttrValue = false;
   let sawSlashAttrDelim = false;
   if (afterName === '/' && i + 1 < len && input[i + 1] !== '>') {
     sawSlashAttrDelim = true;
@@ -228,12 +229,25 @@ function parseTagToken(input: string, ltIndex: number): ParsedTagToken | null {
   while (i < len) {
     const ch = input[i]!;
     if (quote) {
-      if (ch === quote) quote = null;
+      if (ch === quote) {
+        quote = null;
+        expectingAttrValue = false;
+      }
       i++;
       continue;
     }
-    if (ch === '"' || ch === "'") {
+    if (ch === '=') {
+      expectingAttrValue = true;
+      i++;
+      continue;
+    }
+    if (expectingAttrValue && isWhitespaceChar(ch)) {
+      i++;
+      continue;
+    }
+    if (expectingAttrValue && (ch === '"' || ch === "'")) {
       quote = ch;
+      expectingAttrValue = false;
       i++;
       continue;
     }
@@ -255,6 +269,7 @@ function parseTagToken(input: string, ltIndex: number): ParsedTagToken | null {
         hasAttributeAssignmentOrSlash,
       };
     }
+    expectingAttrValue = false;
     i++;
   }
 
@@ -432,6 +447,11 @@ export function sanitizeAudibleHtml(html: string | null | undefined): string | n
     // Strip known HTML tags or unknown tags carrying attributes/slash-delimiters,
     // while preserving plain-text angle brackets like "<System Alert>".
     if (KNOWN_HTML_TAGS.has(token.tag) || token.hasAttributeAssignmentOrSlash) {
+      continue;
+    }
+    if (/[<>"']/.test(token.rawAttrs)) {
+      const rawText = trimmed.slice(lt, token.end);
+      out.push(rawText.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
       continue;
     }
     out.push(trimmed.slice(lt, token.end));

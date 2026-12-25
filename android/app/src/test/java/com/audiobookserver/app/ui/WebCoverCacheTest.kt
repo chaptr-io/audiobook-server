@@ -115,4 +115,55 @@ class WebCoverCacheTest {
         cache.clear()
         assertNull(cache.readCachedCover(serverB, "$serverB/api/books/b1/cover?size=thumb&v=1"))
     }
+
+    @Test
+    fun `clearWebCachesForRemovedServer always clears scoped serverId covers even when another profile shares origin`() {
+        val root = tempFolder.newFolder("remove-server-cache")
+        val shellCache = WebShellCache(root)
+        val assetCache = WebAssetCache(root)
+        val coverCache = WebCoverCache(root)
+
+        val origin = "https://books.example.com"
+        val coverUrl = "$origin/api/books/b1/cover?size=thumb&v=1"
+        val assetUrl = "$origin/assets/index-abc123.js"
+
+        shellCache.writeCachedHtml(origin, "<!doctype html><html></html>".toByteArray())
+        assetCache.writeCachedAsset(origin, assetUrl, "console.log(1);".toByteArray())
+        coverCache.writeCachedCover(origin, coverUrl, byteArrayOf(1, 1), serverId = "srv-a")
+        coverCache.writeCachedCover(origin, coverUrl, byteArrayOf(2, 2), serverId = "srv-b")
+        // Legacy pre-v1.16.11 unscoped entry
+        coverCache.writeCachedCover(origin, coverUrl, byteArrayOf(3, 3), serverId = null)
+
+        // Removing srv-a while srv-b still shares the origin must wipe srv-a's scoped covers
+        // without touching srv-b's covers, legacy unscoped covers, shell cache, or asset cache.
+        clearWebCachesForRemovedServer(
+            serverUrl = origin,
+            serverId = "srv-a",
+            otherProfileSharesOrigin = true,
+            webShellCache = shellCache,
+            webAssetCache = assetCache,
+            webCoverCache = coverCache,
+        )
+
+        assertNull(coverCache.readCachedCover(origin, coverUrl, serverId = "srv-a"))
+        assertArrayEquals(byteArrayOf(2, 2), coverCache.readCachedCover(origin, coverUrl, serverId = "srv-b"))
+        assertArrayEquals(byteArrayOf(3, 3), coverCache.readCachedCover(origin, coverUrl, serverId = null))
+        assertTrue(shellCache.readCachedHtml(origin) != null)
+        assertTrue(assetCache.hasCachedAsset(origin, assetUrl))
+
+        // Removing srv-b (last profile for origin) wipes srv-b's scoped covers AND shared/legacy caches.
+        clearWebCachesForRemovedServer(
+            serverUrl = origin,
+            serverId = "srv-b",
+            otherProfileSharesOrigin = false,
+            webShellCache = shellCache,
+            webAssetCache = assetCache,
+            webCoverCache = coverCache,
+        )
+
+        assertNull(coverCache.readCachedCover(origin, coverUrl, serverId = "srv-b"))
+        assertNull(coverCache.readCachedCover(origin, coverUrl, serverId = null))
+        assertNull(shellCache.readCachedHtml(origin))
+        assertFalse(assetCache.hasCachedAsset(origin, assetUrl))
+    }
 }

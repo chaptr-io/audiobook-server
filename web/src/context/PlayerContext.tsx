@@ -8,7 +8,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import { api, ensureFreshSession } from '../lib/api';
+import { activityApi } from '../lib/api/activity';
+import { booksApi } from '../lib/api/books';
+import { ensureFreshSession } from '../lib/api/client';
+import { playerApi } from '../lib/api/player';
 import {
   DEFAULT_EQ_BANDS,
   type EqBands,
@@ -61,15 +64,7 @@ import {
   WebStreamRecoveryManager,
   type WebStreamRecoveryTarget,
 } from '../lib/stream-recovery';
-import {
-  type AnyTonePreset,
-  clampToneDuckPercent,
-  duckAudioElement,
-  duckPercentToVolumeRatio,
-  getToneDurationMs,
-  playTone,
-  type ToneEvent,
-} from '../lib/tones';
+import { type AnyTonePreset, playToneLazy, type ToneEvent } from '../lib/tones-config';
 import { clampVolumeBoostDb, MAX_VOLUME_BOOST_DB, MIN_VOLUME_BOOST_DB } from '../lib/volume-boost';
 import {
   DOWNLOAD_COMPLETED_EVENT,
@@ -85,7 +80,7 @@ import { useMediaSessionAndHotkeys } from './player/useMediaSessionAndHotkeys';
 import { useNativeAndroidSync } from './player/useNativeAndroidSync';
 import { usePlaybackHistory } from './player/usePlaybackHistory';
 import { usePlaybackTransport } from './player/usePlaybackTransport';
-import { usePlayerPreferences } from './player/usePlayerPreferences';
+import { usePlayerPreferences as usePlayerPreferencesState } from './player/usePlayerPreferences';
 import { useSleepTimer } from './player/useSleepTimer';
 
 let offlineDbPromise: Promise<typeof import('../lib/offline-db')> | null = null;
@@ -105,11 +100,14 @@ import type {
 export type { PlayerPreferencesPatch, SleepTimerMode };
 
 import {
+  buildPageHideProgressPayload,
   clampPageTransitionMs,
+  getEffectiveTrackPositionSec,
   pickMostRecentProgress,
   RATE_STORAGE_KEY,
   readStoredNumber,
   resolveActivePositionSec,
+  resolvePlaybackActivityPosition,
   resolveServerPreferencesForClient,
   type StoredPlayerPreferences,
   toNativeBridgePreferencesPayload,
@@ -119,19 +117,25 @@ import {
 } from './player/preferences';
 import type {
   PlaybackSource,
+  PlayerPreferencesContextValue,
   PlayerStateContextValue,
   PlayerTimeContextValue,
 } from './player/types';
 
 export {
+  buildPageHideProgressPayload,
   clampPageTransitionMs,
+  getEffectiveTrackPositionSec,
   type PlaybackSource,
+  type PlayerPreferencesContextValue,
   type PlayerStateContextValue,
   type PlayerTimeContextValue,
   resolveActivePositionSec,
+  resolvePlaybackActivityPosition,
 };
 
 const PlayerStateContext = createContext<PlayerStateContextValue | null>(null);
+const PlayerPreferencesContext = createContext<PlayerPreferencesContextValue | null>(null);
 const PlayerTimeContext = createContext<PlayerTimeContextValue | null>(null);
 const EMPTY_BOOKMARKS: Bookmark[] = [];
 
@@ -267,7 +271,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setRewindSec,
     setForwardSec,
     applyRemotePreferences,
-  } = usePlayerPreferences({
+  } = usePlayerPreferencesState({
     audioRef,
     sleepWarningFiredKeyRef,
     hasBookRateOverrideRef,
@@ -462,6 +466,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     bookRef,
     setBook,
     audioRef,
+    pendingSeekRef,
     trackIndexRef,
     currentTimeRef,
     isPlayingRef,
@@ -532,9 +537,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const activeBook = bookRef.current;
     if (!activeBook) return 0;
     const posSec = resolveActivePositionSec({
-      useNativeBridge: Boolean(getNativeBridge()),
+      useNativeBridge: Boolean(getNativeBridge()) && !isPreviewOnlyRef.current,
       isStandbyBook: isStandbyBookRef.current,
-      audioCurrentTime: audioRef.current?.currentTime,
+      audioCurrentTime: getEffectiveTrackPositionSec({
+        audio: audioRef.current,
+        pendingSeekSec: pendingSeekRef.current,
+        fallbackCurrentTime: currentTimeRef.current,
+      }),
       fallbackCurrentTime: currentTimeRef.current,
     });
     return computeOverallPosition(activeBook.tracks, trackIndexRef.current, posSec);
@@ -695,7 +704,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       );
 
       try {
-        const res = await api.putProgress(activeBook.id, {
+        const res = await playerApi.putProgress(activeBook.id, {
           trackId,
           positionSec: roundedPos,
           ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
@@ -1202,30 +1211,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (event === 'sleep_timer_warning' && !isPreviewOnlyRef.current) {
         recordPositionHistoryRef.current('sleep_timer_warning');
       }
-      const tracks = b.tracks ?? [];
-      const tIdx = trackIndexRef.current;
-      const track = tracks[tIdx] ?? null;
-      const rawAudioTime = audioRef.current?.currentTime ?? 0;
-      const posSec = Math.max(
-        0,
-        pendingSeekRef.current ?? (rawAudioTime > 0 ? rawAudioTime : (currentTimeRef.current ?? 0))
-      );
-      let trackOffset = 0;
-      for (let i = 0; i < tIdx && i < tracks.length; i++) {
-        trackOffset += Math.max(0, tracks[i]?.durationSec ?? 0);
-      }
-      const overallSec = trackOffset + posSec;
-      const chapter = (b.chapters ?? []).find(
-        (ch) => overallSec >= ch.startSec && overallSec < ch.endSec
-      );
-      api.reportPlaybackEvent({
+      const { trackId, positionSec, overallPositionSec, chapterTitle } =
+        resolvePlaybackActivityPosition({
+          book: b,
+          trackIndex: trackIndexRef.current,
+          audio: audioRef.current,
+          pendingSeekSec: pendingSeekRef.current,
+          fallbackCurrentTime: currentTimeRef.current ?? 0,
+        });
+      activityApi.reportPlaybackEvent({
         event,
         bookId: b.id,
         bookTitle: b.title,
-        trackId: track?.id ?? null,
-        positionSec: Math.round(posSec),
-        overallPositionSec: Math.round(overallSec),
-        chapterTitle: chapter?.title ?? null,
+        trackId,
+        positionSec,
+        overallPositionSec,
+        chapterTitle,
         sleepTimerLabel: extra?.sleepTimerLabel ?? null,
         remainingSecBeforeReset: extra?.remainingSecBeforeReset ?? null,
         pauseReason: extra?.pauseReason ?? null,
@@ -1249,7 +1250,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       void (async () => {
         let nextBook: { id: string; isFinished: boolean } | null = null;
         try {
-          const res = await api.getNextInSeries(finishedBook.id, includeDecimals);
+          const res = await playerApi.getNextInSeries(finishedBook.id, includeDecimals);
           if (res.book) {
             nextBook = { id: res.book.id, isFinished: res.book.isFinished };
           }
@@ -1389,7 +1390,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
         lastVisibilityRefreshMs = now;
         const versionAtStart = prefsVersionRef.current;
-        void api
+        void playerApi
           .getPreferences()
           .then((serverPrefs) => {
             setRemotePreferencesSnapshot(serverPrefs);
@@ -1419,7 +1420,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             void (async () => {
               try {
                 await ensureFreshSession();
-                const fresh = await api.getBook(activeBook.id);
+                const fresh = await booksApi.getBook(activeBook.id);
                 if (bookRef.current?.id !== activeBook.id || !isStandbyBookRef.current) return;
                 syncBookmarksForBook(activeBook.id, fresh.bookmarks);
                 if (fresh.progress) {
@@ -1432,7 +1433,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             })();
           } else if (activeBook && !isPlayingRef.current) {
             nativeSyncRemoteProgress();
-            void api
+            void playerApi
               .listBookmarks(activeBook.id)
               .then((res) => {
                 if (bookRef.current?.id === activeBook.id) {
@@ -1453,7 +1454,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               await ensureFreshSession();
               const { getPendingProgress, reconcileBookProgress } = await loadOfflineDb();
               const [fresh, pendingProg] = await Promise.all([
-                api.getBook(activeBook.id),
+                booksApi.getBook(activeBook.id),
                 getPendingProgress(activeBook.id),
               ]);
               if (bookRef.current?.id !== activeBook.id || !audio.paused) return;
@@ -1497,13 +1498,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (audio.paused) {
         hasUnsyncedLocalChangeRef.current = false;
       }
-      const track = activeBook.tracks[trackIndexRef.current];
-      const payload = {
-        trackId: track?.id ?? null,
-        positionSec: Number(pos.toFixed(2)),
-        isFinished: false,
-        updatedAt: new Date().toISOString(),
-      };
+      const payload = buildPageHideProgressPayload({
+        book: activeBook,
+        trackIndex: trackIndexRef.current,
+        positionSec: pos,
+      });
       const queueOfflineFallback = () => {
         void loadOfflineDb()
           .then(({ savePendingProgress }) =>
@@ -1633,7 +1632,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (!bookId || (bookRef.current && !isCachedStandbyRef.current)) return;
       setUserClosed(false);
       try {
-        const freshBook = await api.getBook(bookId);
+        const freshBook = await booksApi.getBook(bookId);
         if ((bookRef.current && !isCachedStandbyRef.current) || freshBook.tracks.length === 0)
           return;
         const resolvedBook = await resolveStandbyBookDetail(freshBook);
@@ -1658,7 +1657,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (!cancelled) setInitialBookHydrated(true);
         return;
       }
-      void api
+      void playerApi
         .getProgressDelta()
         .then(async (res) => {
           if (
@@ -1684,7 +1683,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             }
             return;
           }
-          const freshBook = await api.getBook(latest.bookId);
+          const freshBook = await booksApi.getBook(latest.bookId);
           if (
             cancelled ||
             userClosedRef.current ||
@@ -1789,7 +1788,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (resolvedTrackIndex !== trackIndexRef.current) {
         await selectTrack(resolvedTrackIndex, entry.positionSec, isPlaying);
       } else {
-        seek(entry.positionSec);
+        seek(entry.positionSec, { skipHistory: true });
       }
     },
     [isPlaying, recordPositionHistory, seek, selectTrack]
@@ -1797,15 +1796,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const previewTone = useCallback(
     (event: ToneEvent, preset: AnyTonePreset, loudnessPercent: number, duckPercent: number) => {
-      const clampedLoudness = Math.max(0, Math.min(100, Math.round(loudnessPercent)));
-      if (clampedLoudness <= 0) return;
-      const clampedDuck = clampToneDuckPercent(duckPercent);
-      if (!isNativeAndroid() && clampedDuck > 0) {
-        duckAudioElement(audioRef.current, getToneDurationMs(event, preset), {
-          duckRatio: duckPercentToVolumeRatio(clampedDuck),
-        });
-      }
-      playTone(event, preset, clampedLoudness, clampedDuck);
+      playToneLazy(
+        event,
+        preset,
+        loudnessPercent,
+        duckPercent,
+        isNativeAndroid() ? null : audioRef.current
+      );
     },
     []
   );
@@ -2183,6 +2180,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       nextChapter,
       prevChapter,
       selectTrack,
+      subscribeProgress,
     }),
     [
       playBook,
@@ -2194,14 +2192,78 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       nextChapter,
       prevChapter,
       selectTrack,
+      subscribeProgress,
+    ]
+  );
+
+  const preferencesValue = useMemo<PlayerPreferencesContextValue>(
+    () => ({
+      useChapterTrack: prefs.useChapterTrack,
+      showChapterSkipButtons: prefs.showChapterSkipButtons,
+      rewindSec: prefs.rewindSec,
+      forwardSec: prefs.forwardSec,
+      longRewindSec: prefs.longRewindSec,
+      longForwardSec: prefs.longForwardSec,
+      smartRewindEnabled: prefs.smartRewindEnabled,
+      smartRewindMaxSec: prefs.smartRewindMaxSec,
+      autoPlayNextInSeries: prefs.autoPlayNextInSeries,
+      autoPlayNextIncludeDecimals: prefs.autoPlayNextIncludeDecimals,
+      shakeToResetSleepTimer: prefs.shakeToResetSleepTimer,
+      shakeToResetIntensity: prefs.shakeToResetIntensity,
+      shakeToResetWindowSec: prefs.shakeToResetWindowSec,
+      sleepTimerResetToneEnabled: prefs.sleepTimerResetToneEnabled,
+      sleepTimerResetTonePreset: prefs.sleepTimerResetTonePreset,
+      sleepTimerResetToneLoudness: prefs.sleepTimerResetToneLoudness,
+      sleepTimerResetToneDuckPercent: prefs.sleepTimerResetToneDuckPercent,
+      sleepTimerWarningToneEnabled: prefs.sleepTimerWarningToneEnabled,
+      sleepTimerWarningLeadSec: prefs.sleepTimerWarningLeadSec,
+      sleepTimerWarningTonePreset: prefs.sleepTimerWarningTonePreset,
+      sleepTimerWarningToneLoudness: prefs.sleepTimerWarningToneLoudness,
+      sleepTimerWarningToneDuckPercent: prefs.sleepTimerWarningToneDuckPercent,
+      sleepTimerFadeOutEnabled: prefs.sleepTimerFadeOutEnabled,
+      sleepTimerFadeOutSec: prefs.sleepTimerFadeOutSec,
+      headsetRewindToneEnabled: prefs.headsetRewindToneEnabled,
+      headsetRewindTonePreset: prefs.headsetRewindTonePreset,
+      headsetRewindToneLoudness: prefs.headsetRewindToneLoudness,
+      headsetRewindToneDuckPercent: prefs.headsetRewindToneDuckPercent,
+      pageTransitionMs: prefs.pageTransitionMs,
+      theme: prefs.theme,
+      customThemes: prefs.customThemes,
+      favoriteThemes: prefs.favoriteThemes,
+      themeStyle: prefs.themeStyle,
+      appearanceSyncMode,
+      remotePreferencesSnapshot,
+      customSearchLinks: prefs.customSearchLinks,
+      searchLinksLayout: prefs.searchLinksLayout,
+      searchAllLibraries: prefs.searchAllLibraries,
+      homeLayout: prefs.homeLayout,
+      setUseChapterTrack,
+      setRewindSec,
+      setForwardSec,
+      updatePreferences,
+      setAppearanceSyncMode,
+      applyRemotePreferences,
+    }),
+    [
+      appearanceSyncMode,
+      applyRemotePreferences,
+      prefs,
+      remotePreferencesSnapshot,
+      setAppearanceSyncMode,
+      setForwardSec,
+      setRewindSec,
+      setUseChapterTrack,
+      updatePreferences,
     ]
   );
 
   return (
     <PlayerActionsContext.Provider value={actionsValue}>
-      <PlayerStateContext.Provider value={stateValue}>
-        <PlayerTimeContext.Provider value={timeValue}>{children}</PlayerTimeContext.Provider>
-      </PlayerStateContext.Provider>
+      <PlayerPreferencesContext.Provider value={preferencesValue}>
+        <PlayerStateContext.Provider value={stateValue}>
+          <PlayerTimeContext.Provider value={timeValue}>{children}</PlayerTimeContext.Provider>
+        </PlayerStateContext.Provider>
+      </PlayerPreferencesContext.Provider>
     </PlayerActionsContext.Provider>
   );
 }
@@ -2217,6 +2279,7 @@ export type PlayerActionsContextValue = Pick<
   | 'nextChapter'
   | 'prevChapter'
   | 'selectTrack'
+  | 'subscribeProgress'
 >;
 
 const PlayerActionsContext = createContext<PlayerActionsContextValue | null>(null);
@@ -2225,6 +2288,16 @@ export function usePlayerActions(): PlayerActionsContextValue {
   const ctx = useContext(PlayerActionsContext);
   if (!ctx) throw new Error('usePlayerActions must be used within PlayerProvider');
   return ctx;
+}
+
+export function usePlayerPreferences(): PlayerPreferencesContextValue {
+  const ctx = useContext(PlayerPreferencesContext);
+  if (!ctx) throw new Error('usePlayerPreferences must be used within PlayerProvider');
+  return ctx;
+}
+
+export function useOptionalPlayerPreferences(): PlayerPreferencesContextValue | null {
+  return useContext(PlayerPreferencesContext);
 }
 
 export function usePlayerState(): PlayerStateContextValue {

@@ -14,8 +14,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../../lib/api';
+import { schedulesApi } from '../../lib/api/schedules';
 import { SCHEDULED_TASK_UPDATED_EVENT } from '../../lib/events';
+import { formatDateTime } from '../../lib/format';
 import type {
   BatchJob,
   LibrarySummary,
@@ -86,18 +87,6 @@ function StatusBadge({ status }: { status: ScheduledTaskRunStatus | null }) {
   );
 }
 
-function formatDateTime(iso: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
 function formatDuration(startedAt: string, finishedAt: string | null): string {
   if (!finishedAt) return 'in progress';
   const ms = Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt));
@@ -163,7 +152,7 @@ export function SchedulesTab({
   const loadTasks = useCallback(async (silent = false): Promise<ScheduledTask[] | null> => {
     if (!silent) setLoading(true);
     try {
-      const res = await api.getSchedules();
+      const res = await schedulesApi.getSchedules();
       setTasks(res.tasks);
       setError(null);
       return res.tasks;
@@ -178,7 +167,7 @@ export function SchedulesTab({
   const loadRuns = useCallback(async (taskId: string) => {
     setLoadingRunsId(taskId);
     try {
-      const res = await api.getScheduleRuns(taskId, 20);
+      const res = await schedulesApi.getScheduleRuns(taskId, 20);
       setRunsByTask((prev) => ({ ...prev, [taskId]: res.runs }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load schedule run history');
@@ -218,7 +207,7 @@ export function SchedulesTab({
   const handleToggleEnabled = async (task: ScheduledTask) => {
     setTogglingId(task.id);
     try {
-      const res = await api.updateSchedule(task.id, { enabled: !task.enabled });
+      const res = await schedulesApi.updateSchedule(task.id, { enabled: !task.enabled });
       setTasks((prev) => prev.map((t) => (t.id === task.id ? res.task : t)));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update schedule');
@@ -233,7 +222,7 @@ export function SchedulesTab({
     const toastJobId = `client-schedule-${task.id}-${Date.now()}`;
     const startedAt = new Date().toISOString();
     try {
-      await api.runScheduleNow(task.id);
+      await schedulesApi.runScheduleNow(task.id);
       const updatedTasks = await loadTasks(true);
       if (expandedTaskId === task.id) {
         await loadRuns(task.id);
@@ -389,7 +378,7 @@ export function SchedulesTab({
     const task = deletingTask;
     setDeletingId(task.id);
     try {
-      await api.deleteSchedule(task.id);
+      await schedulesApi.deleteSchedule(task.id);
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
       if (expandedTaskId === task.id) setExpandedTaskId(null);
       setDeletingTask(null);

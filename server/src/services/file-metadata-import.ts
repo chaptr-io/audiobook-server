@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
@@ -9,19 +9,17 @@ import { getBookHistoryEnabled } from '../lib/app-settings';
 import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
+import { probeTrackWithId3FastPath } from '../lib/fast-probe';
 import {
   createAbortError,
   extractAndResizeCover,
   isAbortError,
   type ProbeResult,
-  parseMetadataFromTags,
-  probeAudioFile,
 } from '../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshotFromProbe,
   serializeCachedFileMetadataSnapshot,
 } from '../lib/file-metadata-sync';
-import { readId3v2MetadataAsync } from '../lib/id3v2';
 import { extractEmbeddedCoverBytes, inspectImageFile } from '../lib/image-info';
 import {
   normalizeStringList,
@@ -176,46 +174,14 @@ export async function importFileMetadataForBook(params: {
   });
 
   try {
-    const isMp3 =
-      extname(absTrackPath).toLowerCase() === '.mp3' || targetTrack.codec?.toLowerCase() === 'mp3';
-
-    if (isMp3) {
-      const id3 = await readId3v2MetadataAsync(absTrackPath, {
-        includeCover: importCover || isPrimaryTrack,
-      });
-      const hasMeaningfulId3 =
-        id3 !== null &&
-        !id3.hasUnsupportedFrame &&
-        (id3.hasEmbeddedCover ||
-          id3.chapters.length > 0 ||
-          Object.keys(id3.rawTags).some((k) => k.toLowerCase() !== 'encoder'));
-
-      if (hasMeaningfulId3 && id3) {
-        const parsedMeta = parseMetadataFromTags(id3.rawTags);
-        probed = {
-          durationSec: targetTrack.durationSec,
-          codec: targetTrack.codec ?? 'mp3',
-          bitrate: targetTrack.bitrate ?? null,
-          ...parsedMeta,
-          hasEmbeddedCover: id3.hasEmbeddedCover,
-          chapters: id3.chapters,
-          rawTags: id3.rawTags,
-        };
-        embeddedCoverBytes = id3.coverBytes;
-      }
-    }
-
-    if (!probed) {
-      probed = await probeAudioFile(absTrackPath, signal);
-      if ((importCover || isPrimaryTrack) && probed.hasEmbeddedCover) {
-        onProgress?.({
-          stage: 'Extracting embedded cover',
-          currentFile: targetTrack.filename,
-          bookFraction: 0.6,
-        });
-        embeddedCoverBytes = await extractEmbeddedCoverBytes(absTrackPath, signal);
-      }
-    }
+    const probeRes = await probeTrackWithId3FastPath({
+      absTrackPath,
+      track: targetTrack,
+      includeCover: importCover || isPrimaryTrack,
+      signal,
+    });
+    probed = probeRes.probed;
+    embeddedCoverBytes = probeRes.embeddedCoverBytes;
   } catch (err) {
     if (isAbortError(err) || signal?.aborted) {
       throw err;

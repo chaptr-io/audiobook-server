@@ -2,6 +2,7 @@ import { readCssBundle } from './helpers/read-css-bundle';
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { VISUAL_THEMES } from '../src/lib/theme-presets';
 import {
   applyVisualTheme,
   DEFAULT_VISUAL_THEME,
@@ -10,7 +11,6 @@ import {
   normalizeVisualTheme,
   readStoredVisualTheme,
   VISUAL_THEME_STORAGE_KEY,
-  VISUAL_THEMES,
   writeStoredVisualTheme,
 } from '../src/lib/themes';
 

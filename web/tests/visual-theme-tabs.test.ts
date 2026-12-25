@@ -7,7 +7,8 @@ import {
   LIGHT_VISUAL_THEMES,
   parseVisualThemeTab,
 } from '../src/components/settings/visual-theme-tabs';
-import { type SavedCustomVisualTheme, VISUAL_THEMES } from '../src/lib/themes';
+import { VISUAL_THEMES } from '../src/lib/theme-presets';
+import type { SavedCustomVisualTheme } from '../src/lib/themes';
 
 describe('visual-theme-tabs', () => {
   it('partitions all built-in presets into dark and light lists without overlap', () => {

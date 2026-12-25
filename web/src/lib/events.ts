@@ -8,7 +8,7 @@ import type {
   ScanProgress,
   ScanRun,
 } from '../types/api';
-import { ensureFreshSessionDetailed } from './api';
+import { ensureFreshSessionDetailed } from './api/client';
 
 export const SERVER_RECONNECTED_EVENT = 'audiobook:server-reconnected';
 export const ACTIVITY_LOGGED_EVENT = 'audiobook:activity-logged';

@@ -1,6 +1,8 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react';
 import type { LibrarySummary, ScanChangedBook, ScanProgress } from '../types/api';
-import { ApiError, api } from './api';
+import { ApiError } from './api/client';
+import { librariesApi } from './api/libraries';
+import { scansApi } from './api/scans';
 
 export interface UseScanActionsOptions {
   activeLibrary: LibrarySummary | null;
@@ -38,7 +40,7 @@ export function useScanActions({
         return next;
       });
       try {
-        const run = await api.scanLibrary(library.id, false, useAsync);
+        const run = await librariesApi.scanLibrary(library.id, false, useAsync);
         if (useAsync && run.status === 'running') {
           return;
         }
@@ -51,7 +53,7 @@ export function useScanActions({
         let changedBooks: ScanChangedBook[] | undefined;
         if (totalChanges > 0) {
           try {
-            const itemsRes = await api.getScanRunItems(run.id);
+            const itemsRes = await scansApi.getScanRunItems(run.id);
             changedBooks = itemsRes.items;
           } catch {
             // Fall back to loading lazily on expand
@@ -132,7 +134,7 @@ export function useScanActions({
         return next;
       });
       try {
-        const run = await api.triggerScan(false, undefined, useAsync);
+        const run = await scansApi.triggerScan(false, undefined, useAsync);
         if (useAsync && run.status === 'running') {
           return;
         }
@@ -143,7 +145,7 @@ export function useScanActions({
         let changedBooks: ScanChangedBook[] | undefined;
         if (totalChanges > 0) {
           try {
-            const itemsRes = await api.getScanRunItems(run.id);
+            const itemsRes = await scansApi.getScanRunItems(run.id);
             changedBooks = itemsRes.items;
           } catch {
             // Fall back to loading lazily on expand
@@ -215,7 +217,7 @@ export function useScanActions({
         return next;
       });
       try {
-        const run = await api.cancelScan(runId);
+        const run = await scansApi.cancelScan(runId);
         if (run.status === 'cancelled') {
           setScanProgressList((prev) =>
             prev.map((s) =>
@@ -305,7 +307,7 @@ export function useScanActions({
         return next;
       });
       try {
-        const run = await api.cancelLibraryScan(library.id);
+        const run = await librariesApi.cancelLibraryScan(library.id);
         if (run.status === 'cancelled') {
           setScanningLibraryIds((prev) => {
             if (prev.size === 0) return prev;

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import type { ActivityLogEntry } from '../../lib/api/activity';
 import { formatHistoryChangeDisplay, getHistoryFieldLabel } from '../../lib/book-history-format';
+import { formatDurationMs, formatThroughputRate } from '../../lib/format';
 import type { ScanBookAction, ScanChangedBook } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 
@@ -46,23 +47,9 @@ function readStr(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
-function formatDurationMs(ms: number | null): string | null {
+function formatScanDurationMs(ms: number | null): string | null {
   if (ms === null || ms < 0) return null;
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  const sec = ms / 1000;
-  if (sec < 60) return `${sec.toFixed(1)}s`;
-  const min = Math.floor(sec / 60);
-  const rem = Math.round(sec % 60);
-  return `${min}m ${rem}s`;
-}
-
-function formatRate(count: number, durationMs: number, unit: string): string | null {
-  if (count <= 0 || durationMs <= 0) return null;
-  const perSec = count / (durationMs / 1000);
-  if (!Number.isFinite(perSec) || perSec <= 0) return null;
-  if (perSec >= 100) return `${Math.round(perSec).toLocaleString()} ${unit}/s`;
-  if (perSec >= 10) return `${perSec.toFixed(1)} ${unit}/s`;
-  return `${perSec.toFixed(2)} ${unit}/s`;
+  return formatDurationMs(ms, { style: 'minutes_full' });
 }
 
 function parseInlineChangedBooks(raw: unknown): ScanChangedBook[] {
@@ -486,7 +473,7 @@ export function ScanActivityDetails({ entry }: { entry: ActivityLogEntry }) {
 
   const booksRate =
     processedBooks !== null && durationMs !== null
-      ? formatRate(processedBooks, durationMs, 'books')
+      ? formatThroughputRate(processedBooks, durationMs, 'books')
       : null;
   const totalProcessedTracks =
     (tracksScanned ?? 0) + (tracksSkipped ?? 0) > 0
@@ -494,7 +481,7 @@ export function ScanActivityDetails({ entry }: { entry: ActivityLogEntry }) {
       : totalTracks;
   const tracksRate =
     totalProcessedTracks !== null && durationMs !== null
-      ? formatRate(totalProcessedTracks, durationMs, 'tracks')
+      ? formatThroughputRate(totalProcessedTracks, durationMs, 'tracks')
       : null;
 
   const hasBookStats =
@@ -597,21 +584,22 @@ export function ScanActivityDetails({ entry }: { entry: ActivityLogEntry }) {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-stone-950/50 px-3 py-2 text-[11px] text-stone-400">
           <span className="inline-flex items-center gap-1.5 font-medium text-stone-200">
             <Clock className="h-3.5 w-3.5 text-amber-400" />
-            Total: {formatDurationMs(durationMs) ?? '—'}
+            Total: {formatScanDurationMs(durationMs) ?? '—'}
           </span>
           {discoveryMs !== null && (
             <span>
-              Discovery: <span className="text-stone-200">{formatDurationMs(discoveryMs)}</span>
+              Discovery: <span className="text-stone-200">{formatScanDurationMs(discoveryMs)}</span>
             </span>
           )}
           {scanningMs !== null && (
             <span>
-              Scanning: <span className="text-stone-200">{formatDurationMs(scanningMs)}</span>
+              Scanning: <span className="text-stone-200">{formatScanDurationMs(scanningMs)}</span>
             </span>
           )}
           {finalizingMs !== null && finalizingMs >= 50 && (
             <span>
-              Finalizing: <span className="text-stone-200">{formatDurationMs(finalizingMs)}</span>
+              Finalizing:{' '}
+              <span className="text-stone-200">{formatScanDurationMs(finalizingMs)}</span>
             </span>
           )}
           {booksRate && (
@@ -836,7 +824,7 @@ export function ScanActivityDetails({ entry }: { entry: ActivityLogEntry }) {
                       {lib.tracksScanned} probed, {lib.tracksSkipped} skipped
                     </td>
                     <td className="px-2.5 py-1.5 text-right text-stone-300">
-                      {formatDurationMs(lib.durationMs) ?? '—'}
+                      {formatScanDurationMs(lib.durationMs) ?? '—'}
                     </td>
                   </tr>
                 ))}

@@ -2,7 +2,8 @@ import { readCssBundle } from './helpers/read-css-bundle';
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { VISUAL_THEME_IDS, VISUAL_THEMES } from '../src/lib/themes';
+import { VISUAL_THEMES } from '../src/lib/theme-presets';
+import { VISUAL_THEME_IDS } from '../src/lib/themes';
 
 const ANDROID_PRESETS_PATH = resolve(
   import.meta.dir,

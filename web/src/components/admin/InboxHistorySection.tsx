@@ -1,7 +1,9 @@
 import { ChevronDown, ChevronRight, History, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ApiError, api } from '../../lib/api';
+import { adminApi } from '../../lib/api/admin';
+import { ApiError } from '../../lib/api/client';
+import { formatDateTime } from '../../lib/format';
 import type { InboxHistoryEntry } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Select } from '../ui/Select';
@@ -11,17 +13,6 @@ const ACTION_BADGES: Record<string, string> = {
   uploaded: 'theme-accent-2-pill',
   failed: 'bg-red-500/15 text-red-300 ring-red-500/25',
 };
-
-function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
 
 export function InboxHistorySection() {
   const [expanded, setExpanded] = useState(false);
@@ -39,7 +30,7 @@ export function InboxHistorySection() {
       else setLoading(true);
       setError(null);
       try {
-        const res = await api.getInboxHistory({
+        const res = await adminApi.getInboxHistory({
           ...(actionFilter ? { action: actionFilter } : {}),
           limit: 20,
           offset,
@@ -71,7 +62,7 @@ export function InboxHistorySection() {
     setClearing(true);
     setError(null);
     try {
-      await api.clearInboxHistory();
+      await adminApi.clearInboxHistory();
       setEntries([]);
       setTotal(0);
       setConfirmClearOpen(false);

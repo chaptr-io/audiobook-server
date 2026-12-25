@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 import { Link } from 'react-router-dom';
-import { useOptionalPlayerState } from '../../context/PlayerContext';
+import { useOptionalPlayerPreferences } from '../../context/PlayerContext';
 import {
   buildMissingBookExternalLinks,
   type ExternalLinkSiteId,
@@ -43,7 +43,7 @@ export function MissingBookSearchLinksMenu({
   className,
   align = 'right',
 }: MissingBookSearchLinksMenuProps) {
-  const playerState = useOptionalPlayerState();
+  const playerState = useOptionalPlayerPreferences();
   const [menuOpen, setMenuOpen] = useState(false);
   const focusFirstOnOpenRef = useRef(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -250,7 +250,7 @@ export function MissingBookInlineLinks({
   searchLinksLayout: controlledLayout,
   audibleRegion,
 }: MissingBookInlineLinksProps) {
-  const playerState = useOptionalPlayerState();
+  const playerState = useOptionalPlayerPreferences();
   const effectiveLayout =
     controlledLayout !== undefined
       ? controlledLayout

@@ -41,6 +41,17 @@ describe('audible html-sanitize', () => {
     expect(sanitizeAudibleHtml('<p title="x><svg/onload=alert(1)>">hi</p>')).toBe('<p>hi</p>');
   });
 
+  test('sanitizeAudibleHtml blocks quote-without-= breakout carrying script/style tags (Finding #12)', () => {
+    const scriptVector = '<foo "><script>alert(1)</script>">';
+    const styleVector = '<foo "><style>body{display:none}</style>">';
+    const cleanScript = sanitizeAudibleHtml(scriptVector) ?? '';
+    const cleanStyle = sanitizeAudibleHtml(styleVector) ?? '';
+    expect(cleanScript).not.toMatch(/<script/i);
+    expect(cleanScript).not.toContain('alert(1)');
+    expect(cleanStyle).not.toMatch(/<style/i);
+    expect(cleanStyle).not.toContain('display:none');
+  });
+
   test('sanitizeAudibleHtml preserves plain-text LitRPG angle-bracket expressions', () => {
     expect(sanitizeAudibleHtml('You gained <System Alert> level 2!')).toBe(
       'You gained <System Alert> level 2!'

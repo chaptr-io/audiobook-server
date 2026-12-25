@@ -1,6 +1,6 @@
 import { History } from 'lucide-react';
 import { useState } from 'react';
-import { formatClock } from '../../lib/format';
+import { formatClock, formatRelativeTime } from '../../lib/format';
 import type { PlaybackPositionHistoryEntry, PlaybackPositionHistoryReason } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Modal } from '../ui/Modal';
@@ -47,19 +47,6 @@ function formatChapterLabel(title: string): string {
     return `Chapter ${Number.parseInt(trimmed, 10)}`;
   }
   return trimmed;
-}
-
-function formatRelativeTime(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  const diffSec = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const diffMin = Math.round(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.round(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDays = Math.round(diffHr / 24);
-  return `${diffDays}d ago`;
 }
 
 export function PlaybackHistoryModal({
@@ -149,7 +136,13 @@ export function PlaybackHistoryModal({
                     )}
                   </div>
                   <div className="shrink-0 text-[11px] text-stone-400">
-                    <span>{formatRelativeTime(entry.createdAt)}</span>
+                    <span>
+                      {formatRelativeTime(entry.createdAt, {
+                        secondsPrecision: true,
+                        roundUnits: true,
+                        maxDaysBeforeDate: null,
+                      })}
+                    </span>
                   </div>
                 </button>
               </li>

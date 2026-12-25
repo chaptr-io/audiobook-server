@@ -12,7 +12,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadsContext';
 import { usePageAmbientCover } from '../../context/PageAmbientContext';
-import { usePlayerState } from '../../context/PlayerContext';
+import { usePlayerPreferences } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import {
   CARD_SIZE_STEPS,
@@ -372,7 +372,7 @@ export function SeriesDetailView({
   const [audibleRegion, setAudibleRegion] = useState<AudibleRegion>(() =>
     readStoredAudibleRegion()
   );
-  const { customSearchLinks, searchLinksLayout, updatePreferences } = usePlayerState();
+  const { customSearchLinks, searchLinksLayout, updatePreferences } = usePlayerPreferences();
   const handleCustomSearchLinksChange = useCallback(
     (links: CustomSearchLink[]) => {
       updatePreferences({ customSearchLinks: links });

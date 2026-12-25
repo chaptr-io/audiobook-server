@@ -4,6 +4,7 @@ import {
   AudibleRegionSchema,
   BatchJobSchema,
   BookSummarySchema,
+  BookVersionIdSchema,
   ErrorSchema,
   ProgressSchema,
   QuickMatchProviderSchema,
@@ -582,7 +583,7 @@ export const BatchConvertBodySchema = z.object({
   format: z.enum(['m4b', 'opus']),
   bitrate: ConvertBitrateSchema.optional(),
   mono: z.boolean().optional(),
-  sourceVersionId: z.string().uuid().optional(),
+  sourceVersionId: BookVersionIdSchema.optional(),
   originalHandling: z.enum(['keep', 'recycle']).optional().default('keep'),
   perBookOptions: z
     .record(

@@ -7,7 +7,9 @@ import {
   useLibraryWorkspaceData,
   type WorkspaceExternalBridge,
 } from '../src/hooks/useLibraryWorkspaceData';
-import { api } from '../src/lib/api';
+import { booksApi } from '../src/lib/api/books';
+import { browseApi } from '../src/lib/api/browse';
+import { librariesApi } from '../src/lib/api/libraries';
 import * as eventsModule from '../src/lib/events';
 import * as librarySnapshotIdb from '../src/lib/library-snapshot-idb';
 import type { BookSummary, LibrarySummary, SeriesSummary } from '../src/types/api';
@@ -103,20 +105,26 @@ describe('useLibraryWorkspaceData initial load', () => {
     const bookSignals: Array<AbortSignal | undefined> = [];
     const seriesSignals: Array<AbortSignal | undefined> = [];
 
-    const listLibrariesSpy = spyOn(api, 'listLibraries').mockImplementation(
+    const listLibrariesSpy = spyOn(librariesApi, 'listLibraries').mockImplementation(
       () => librariesDeferred.promise
     );
-    const listAllBooksSpy = spyOn(api, 'listAllBooks').mockImplementation((_params, signal) => {
-      bookSignals.push(signal);
-      return booksDeferred.promise;
+    const listAllBooksSpy = spyOn(booksApi, 'listAllBooks').mockImplementation(
+      (_params, signal) => {
+        bookSignals.push(signal);
+        return booksDeferred.promise;
+      }
+    );
+    const listSeriesSpy = spyOn(browseApi, 'listSeries').mockImplementation(
+      (_search, _libId, signal) => {
+        seriesSignals.push(signal);
+        return seriesDeferred.promise;
+      }
+    );
+    const listAuthorsSpy = spyOn(browseApi, 'listAuthors').mockResolvedValue({ items: [] });
+    const listNarratorsSpy = spyOn(browseApi, 'listNarrators').mockResolvedValue({ items: [] });
+    const listTrackedBooksSpy = spyOn(browseApi, 'listTrackedBooks').mockResolvedValue({
+      items: [],
     });
-    const listSeriesSpy = spyOn(api, 'listSeries').mockImplementation((_search, _libId, signal) => {
-      seriesSignals.push(signal);
-      return seriesDeferred.promise;
-    });
-    const listAuthorsSpy = spyOn(api, 'listAuthors').mockResolvedValue({ items: [] });
-    const listNarratorsSpy = spyOn(api, 'listNarrators').mockResolvedValue({ items: [] });
-    const listTrackedBooksSpy = spyOn(api, 'listTrackedBooks').mockResolvedValue({ items: [] });
     spies.push(
       listLibrariesSpy,
       listAllBooksSpy,
@@ -173,11 +181,14 @@ describe('useLibraryWorkspaceData initial load', () => {
   it('clears loading state on cold visit to / when server has no libraries', async () => {
     const librariesDeferred = createDeferred<{ items: LibrarySummary[] }>();
 
-    const listLibrariesSpy = spyOn(api, 'listLibraries').mockImplementation(
+    const listLibrariesSpy = spyOn(librariesApi, 'listLibraries').mockImplementation(
       () => librariesDeferred.promise
     );
-    const listAllBooksSpy = spyOn(api, 'listAllBooks').mockResolvedValue({ total: 0, items: [] });
-    const listSeriesSpy = spyOn(api, 'listSeries').mockResolvedValue({ items: [] });
+    const listAllBooksSpy = spyOn(booksApi, 'listAllBooks').mockResolvedValue({
+      total: 0,
+      items: [],
+    });
+    const listSeriesSpy = spyOn(browseApi, 'listSeries').mockResolvedValue({ items: [] });
     spies.push(listLibrariesSpy, listAllBooksSpy, listSeriesSpy);
 
     const { getByTestId } = render(<WorkspaceProbe pathname="/" />);
@@ -210,16 +221,20 @@ describe('useLibraryWorkspaceData initial load', () => {
       librarySnapshotIdb,
       'writeCachedFullLibrarySnapshot'
     ).mockResolvedValue();
-    const listLibrariesSpy = spyOn(api, 'listLibraries').mockResolvedValue({
+    const listLibrariesSpy = spyOn(librariesApi, 'listLibraries').mockResolvedValue({
       items: [{ id: 'lib-1', name: 'litrpg' } as unknown as LibrarySummary],
     });
-    const listAllBooksSpy = spyOn(api, 'listAllBooks').mockImplementation(
+    const listAllBooksSpy = spyOn(booksApi, 'listAllBooks').mockImplementation(
       () => booksDeferred.promise
     );
-    const listSeriesSpy = spyOn(api, 'listSeries').mockImplementation(() => seriesDeferred.promise);
-    const listAuthorsSpy = spyOn(api, 'listAuthors').mockResolvedValue({ items: [] });
-    const listNarratorsSpy = spyOn(api, 'listNarrators').mockResolvedValue({ items: [] });
-    const listTrackedBooksSpy = spyOn(api, 'listTrackedBooks').mockResolvedValue({ items: [] });
+    const listSeriesSpy = spyOn(browseApi, 'listSeries').mockImplementation(
+      () => seriesDeferred.promise
+    );
+    const listAuthorsSpy = spyOn(browseApi, 'listAuthors').mockResolvedValue({ items: [] });
+    const listNarratorsSpy = spyOn(browseApi, 'listNarrators').mockResolvedValue({ items: [] });
+    const listTrackedBooksSpy = spyOn(browseApi, 'listTrackedBooks').mockResolvedValue({
+      items: [],
+    });
     spies.push(
       readIdbSpy,
       writeIdbSpy,
@@ -285,16 +300,20 @@ describe('useLibraryWorkspaceData initial load', () => {
       librarySnapshotIdb,
       'writeCachedFullLibrarySnapshot'
     ).mockResolvedValue();
-    const listLibrariesSpy = spyOn(api, 'listLibraries').mockResolvedValue({
+    const listLibrariesSpy = spyOn(librariesApi, 'listLibraries').mockResolvedValue({
       items: [{ id: 'lib-1', name: 'litrpg' } as unknown as LibrarySummary],
     });
-    const listAllBooksSpy = spyOn(api, 'listAllBooks').mockImplementation(
+    const listAllBooksSpy = spyOn(booksApi, 'listAllBooks').mockImplementation(
       () => booksDeferred.promise
     );
-    const listSeriesSpy = spyOn(api, 'listSeries').mockImplementation(() => seriesDeferred.promise);
-    const listAuthorsSpy = spyOn(api, 'listAuthors').mockResolvedValue({ items: [] });
-    const listNarratorsSpy = spyOn(api, 'listNarrators').mockResolvedValue({ items: [] });
-    const listTrackedBooksSpy = spyOn(api, 'listTrackedBooks').mockResolvedValue({ items: [] });
+    const listSeriesSpy = spyOn(browseApi, 'listSeries').mockImplementation(
+      () => seriesDeferred.promise
+    );
+    const listAuthorsSpy = spyOn(browseApi, 'listAuthors').mockResolvedValue({ items: [] });
+    const listNarratorsSpy = spyOn(browseApi, 'listNarrators').mockResolvedValue({ items: [] });
+    const listTrackedBooksSpy = spyOn(browseApi, 'listTrackedBooks').mockResolvedValue({
+      items: [],
+    });
     spies.push(
       readIdbSpy,
       writeIdbSpy,

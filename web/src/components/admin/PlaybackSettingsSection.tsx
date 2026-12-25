@@ -11,6 +11,7 @@ import {
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { type PlayerPreferencesPatch, usePlayerState } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
+import { formatRate } from '../../lib/format';
 import {
   canToggleNativeAndroidPlayer,
   isNativeAndroid,
@@ -37,10 +38,6 @@ const SKIP_PRESETS = [5, 10, 15, 30, 45, 60];
 const LONG_SKIP_PRESETS = [60, 120, 300, 600, 900, 1800];
 const SMART_REWIND_PRESETS = [15, 30, 45, 60];
 const SPEED_PRESETS = [1, 1.25, 1.5, 1.75, 2];
-
-function formatRate(rate: number): string {
-  return `${Number(rate.toFixed(3))}x`;
-}
 
 export interface PlaybackSettingsSectionProps {
   useChapterTrack: boolean;

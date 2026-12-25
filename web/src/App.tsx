@@ -53,7 +53,9 @@ import {
   useLibraryWorkspaceData,
   type WorkspaceExternalBridge,
 } from './hooks/useLibraryWorkspaceData';
-import { ApiError, api } from './lib/api';
+import { batchApi } from './lib/api/batch';
+import { browseApi } from './lib/api/browse';
+import { ApiError } from './lib/api/client';
 import { buildConvertUrl, type ConvertTarget } from './lib/convert-route';
 import { clearDetailCache } from './lib/detail-cache';
 import { applyDownloadProgressMap, type DownloadToastSummary } from './lib/download-toast';
@@ -734,7 +736,7 @@ function LibraryWorkspace() {
       onOpenManualMatch: () => setManualMatchTarget({ mode: 'selection' }),
       onRefreshRatings: () => {
         if (selectedIds.size === 0) return;
-        void api
+        void batchApi
           .batchRefreshRatings({
             bookIds: Array.from(selectedIds),
             region: readStoredAudibleRegion(),
@@ -944,7 +946,7 @@ function LibraryWorkspace() {
 
   const handleRemoveTrackedBook = useCallback(
     async (trackedBookId: string) => {
-      await api.deleteTrackedBook(trackedBookId);
+      await browseApi.deleteTrackedBook(trackedBookId);
       setTrackedBooks((prev) => prev.filter((item) => item.id !== trackedBookId));
       bumpRefreshKey();
     },

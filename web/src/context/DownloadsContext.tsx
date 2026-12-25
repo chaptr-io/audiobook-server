@@ -11,7 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { api } from '../lib/api';
+import { booksApi } from '../lib/api/books';
 import { DownloadSpeedTracker } from '../lib/download-speed';
 import {
   compareTracksForUpdate,
@@ -39,7 +39,7 @@ import {
   nativeRefreshDownloadedMetadata,
   nativeSyncOfflineProgress,
 } from '../lib/native-bridge';
-import type { StorageUnavailableReason } from '../lib/offline-db';
+import type { OfflineBookRecord, StorageUnavailableReason } from '../lib/offline-db';
 import { getBookPrimarySeries } from '../lib/sort';
 import type { BookDetail, Progress } from '../types/api';
 
@@ -142,6 +142,55 @@ interface DownloadsStore {
   subscribeBook: (bookId: string, listener: () => void) => () => void;
 }
 
+export interface CachedCoverObjectUrl {
+  blob: Blob;
+  signature: string;
+  url: string;
+}
+
+export function buildOfflineCoverSignature(
+  rec: Pick<OfflineBookRecord, 'downloadedAt' | 'coverUpdatedAt' | 'coverBlob'> & {
+    detail: Pick<BookDetail, 'coverUrl' | 'updatedAt'>;
+  }
+): string {
+  const blob = rec.coverBlob;
+  return `${rec.downloadedAt}|${rec.coverUpdatedAt ?? ''}|${rec.detail.coverUrl ?? ''}|${rec.detail.updatedAt ?? ''}|${blob?.size ?? 0}|${blob?.type ?? ''}`;
+}
+
+export function reconcileCoverObjectUrls(
+  prevMap: Map<string, CachedCoverObjectUrl>,
+  books: ReadonlyArray<
+    Pick<OfflineBookRecord, 'bookId' | 'downloadedAt' | 'coverUpdatedAt' | 'coverBlob'> & {
+      detail: Pick<BookDetail, 'coverUrl' | 'updatedAt'>;
+    }
+  >,
+  urlApi: Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'> = URL
+): Map<string, CachedCoverObjectUrl> {
+  const nextMap = new Map<string, CachedCoverObjectUrl>();
+  const retainedUrls = new Set<string>();
+
+  for (const rec of books) {
+    if (!rec.coverBlob) continue;
+    const signature = buildOfflineCoverSignature(rec);
+    const existing = prevMap.get(rec.bookId);
+    if (existing && existing.signature === signature) {
+      nextMap.set(rec.bookId, existing);
+      retainedUrls.add(existing.url);
+    } else {
+      const url = urlApi.createObjectURL(rec.coverBlob);
+      nextMap.set(rec.bookId, { blob: rec.coverBlob, signature, url });
+    }
+  }
+
+  for (const entry of prevMap.values()) {
+    if (!retainedUrls.has(entry.url)) {
+      urlApi.revokeObjectURL(entry.url);
+    }
+  }
+
+  return nextMap;
+}
+
 export const DownloadsContext = createContext<DownloadsContextValue | null>(null);
 const DownloadProgressContext = createContext<DownloadProgressMap>({});
 const DownloadsStoreContext = createContext<DownloadsStore | null>(null);
@@ -160,7 +209,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   );
 
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
-  const coverObjectUrlsRef = useRef<Map<string, string>>(new Map());
+  const coverObjectUrlsRef = useRef<Map<string, CachedCoverObjectUrl>>(new Map());
   const webQueueRef = useRef<BatchDownloadBookInput[]>([]);
   const webQueueRunningRef = useRef(false);
   const itemsMapRef = useRef<Record<string, DownloadEntry>>({});
@@ -311,17 +360,12 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       getStorageEstimate(),
     ]);
 
-    const nextCoverUrls = new Map<string, string>();
+    const nextCoverUrls = reconcileCoverObjectUrls(coverObjectUrlsRef.current, books);
+    coverObjectUrlsRef.current = nextCoverUrls;
     const downloadedEntries: Record<string, DownloadEntry> = {};
 
     for (const rec of books) {
-      let coverObjectUrl = coverObjectUrlsRef.current.get(rec.bookId) ?? null;
-      if (!coverObjectUrl && rec.coverBlob) {
-        coverObjectUrl = URL.createObjectURL(rec.coverBlob);
-      }
-      if (coverObjectUrl) {
-        nextCoverUrls.set(rec.bookId, coverObjectUrl);
-      }
+      const coverObjectUrl = nextCoverUrls.get(rec.bookId)?.url ?? null;
       const primarySeries = getBookPrimarySeries({
         ...rec.detail,
         seriesList: rec.detail.seriesList ?? [],
@@ -346,14 +390,6 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         seriesIndex: primarySeries.sequence,
       };
     }
-
-    // Revoke stale cover object URLs
-    for (const [bookId, url] of coverObjectUrlsRef.current.entries()) {
-      if (!nextCoverUrls.has(bookId)) {
-        URL.revokeObjectURL(url);
-      }
-    }
-    coverObjectUrlsRef.current = nextCoverUrls;
 
     setItemsMap((prev) => {
       const merged: Record<string, DownloadEntry> = { ...downloadedEntries };
@@ -477,8 +513,8 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     window.addEventListener(PENDING_SYNC_CHANGED_EVENT, handlePendingChanged);
     return () => {
       window.removeEventListener(PENDING_SYNC_CHANGED_EVENT, handlePendingChanged);
-      for (const url of coverObjectUrlsRef.current.values()) {
-        URL.revokeObjectURL(url);
+      for (const entry of coverObjectUrlsRef.current.values()) {
+        URL.revokeObjectURL(entry.url);
       }
       coverObjectUrlsRef.current.clear();
     };
@@ -752,7 +788,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       checkingUpdatesRef.current = true;
       lastUpdateCheckMsRef.current = now;
       try {
-        const res = await api.checkDownloads(downloaded.map((d) => d.bookId));
+        const res = await booksApi.checkDownloads(downloaded.map((d) => d.bookId));
         const nextStatuses: Record<string, DownloadSyncStatus> = {};
         const booksToRefresh: string[] = [];
 
@@ -792,7 +828,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
             let anyRefreshed = false;
             for (const id of booksToRefresh) {
               try {
-                const fresh = await api.getBook(id);
+                const fresh = await booksApi.getBook(id);
                 if (await refreshOfflineBookMetadata(id, fresh)) {
                   anyRefreshed = true;
                 }
@@ -1001,9 +1037,9 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       }
       const { deleteOfflineBook } = await loadOfflineDb();
       await deleteOfflineBook(bookId);
-      const url = coverObjectUrlsRef.current.get(bookId);
-      if (url) {
-        URL.revokeObjectURL(url);
+      const entry = coverObjectUrlsRef.current.get(bookId);
+      if (entry) {
+        URL.revokeObjectURL(entry.url);
         coverObjectUrlsRef.current.delete(bookId);
       }
       setItemsMap((prev) => {
@@ -1048,9 +1084,9 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
           abortControllersRef.current.delete(bookId);
         }
         await deleteOfflineBook(bookId);
-        const url = coverObjectUrlsRef.current.get(bookId);
-        if (url) {
-          URL.revokeObjectURL(url);
+        const entry = coverObjectUrlsRef.current.get(bookId);
+        if (entry) {
+          URL.revokeObjectURL(entry.url);
           coverObjectUrlsRef.current.delete(bookId);
         }
       }

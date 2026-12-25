@@ -1,0 +1,105 @@
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { cleanup, render, waitFor } from '@testing-library/react';
+import { clearCrossUserOfflineCaches } from '../src/context/AuthContext';
+import { browseApi } from '../src/lib/api/browse';
+import {
+  getBookPlaybackOverride,
+  setBookPlaybackOverride,
+} from '../src/lib/book-playback-overrides';
+import { getCachedInboxViewState, setCachedInboxViewState } from '../src/lib/inbox-view-cache';
+import { appendLocalPlaybackHistory, readLocalPlaybackHistory } from '../src/lib/playback-history';
+import {
+  clearUnmonitoredMissingBooksCache,
+  useUnmonitoredMissingBooks,
+} from '../src/lib/useUnmonitoredMissingBooks';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
+
+function UnmonitoredProbe({ onKeys }: { onKeys: (keys: string[]) => void }) {
+  const { unmonitoredKeys } = useUnmonitoredMissingBooks(true);
+  onKeys(Array.from(unmonitoredKeys));
+  return null;
+}
+
+describe('clearCrossUserOfflineCaches (Finding S12)', () => {
+  let dom: DomTestEnvironment;
+  const spies: Array<{ mockRestore: () => void }> = [];
+
+  beforeEach(() => {
+    dom = setupDomEnvironment();
+    localStorage.clear();
+    clearUnmonitoredMissingBooksCache();
+  });
+
+  afterEach(() => {
+    for (const spy of spies.splice(0)) {
+      spy.mockRestore();
+    }
+    clearUnmonitoredMissingBooksCache();
+    cleanup();
+    dom.cleanup();
+  });
+
+  it('clears playback history, per-book overrides, inbox view cache, and unmonitored missing books cache', async () => {
+    // 1. Seed local playback history
+    appendLocalPlaybackHistory('book-1', {
+      trackId: 'track-1',
+      positionSec: 125,
+      chapterTitle: 'Chapter 1',
+      reason: 'pause',
+    });
+    expect(readLocalPlaybackHistory('book-1')).toHaveLength(1);
+
+    // 2. Seed per-book playback override
+    setBookPlaybackOverride('book-1', { playbackRate: 1.5, volumeBoostDb: 3 });
+    expect(getBookPlaybackOverride('book-1').playbackRate).toBe(1.5);
+
+    // 3. Seed in-memory inbox view cache
+    setCachedInboxViewState({
+      items: [],
+      scannedAt: '2026-01-01T00:00:00.000Z',
+      config: null,
+    });
+    expect(getCachedInboxViewState()).not.toBeNull();
+
+    // 4. Prime unmonitored missing books in-memory cache
+    let callCount = 0;
+    const unmonitoredSpy = spyOn(browseApi, 'getUnmonitoredMissingBooks').mockImplementation(
+      async () => {
+        callCount += 1;
+        return { keys: callCount === 1 ? ['user-a-key'] : ['user-b-key'] };
+      }
+    );
+    spies.push(unmonitoredSpy);
+
+    let observedKeys: string[] = [];
+    const firstRender = render(<UnmonitoredProbe onKeys={(keys) => (observedKeys = keys)} />);
+    await waitFor(() => {
+      expect(observedKeys).toEqual(['user-a-key']);
+    });
+    firstRender.unmount();
+    expect(unmonitoredSpy).toHaveBeenCalledTimes(1);
+
+    // Act: clear all cross-user caches (called on logout / user switch)
+    await clearCrossUserOfflineCaches();
+
+    // Assert all four caches are wiped
+    expect(readLocalPlaybackHistory('book-1')).toEqual([]);
+    expect(getBookPlaybackOverride('book-1')).toEqual({
+      playbackRate: null,
+      volumeBoostDb: null,
+      autoNormalizeEnabled: null,
+      drcEnabled: null,
+      eqPreset: null,
+      eqBands: null,
+    });
+    expect(getCachedInboxViewState()).toBeNull();
+
+    // Subsequent mount must re-fetch rather than serving User A's cached unmonitored keys
+    observedKeys = [];
+    render(<UnmonitoredProbe onKeys={(keys) => (observedKeys = keys)} />);
+    await waitFor(() => {
+      expect(observedKeys).toEqual(['user-b-key']);
+    });
+    expect(unmonitoredSpy).toHaveBeenCalledTimes(2);
+  });
+});

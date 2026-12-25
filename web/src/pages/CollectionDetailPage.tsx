@@ -18,7 +18,7 @@ import { ToolbarDisplaySection } from '../components/ui/ToolbarDisplaySection';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePageAmbientCover } from '../context/PageAmbientContext';
-import { usePlayerState } from '../context/PlayerContext';
+import { usePlayerPreferences } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import {
@@ -42,7 +42,7 @@ interface CollectionDetailPageProps {
 export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps) {
   const { collectionId } = useParams<{ collectionId: string }>();
   const navigate = useNavigate();
-  const { homeLayout, updatePreferences } = usePlayerState();
+  const { homeLayout, updatePreferences } = usePlayerPreferences();
 
   const [collection, setCollection] = useState<CollectionDetail | null>(null);
   const [loading, setLoading] = useState(true);

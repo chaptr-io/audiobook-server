@@ -1,21 +1,9 @@
 import { RefreshCw, Smartphone } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import { adminApi } from '../../lib/api/admin';
+import { formatRelativeTime } from '../../lib/format';
 import type { AdminAndroidClientsResponse } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
-
-function formatRelativeTime(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return iso;
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 60) return 'just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDays = Math.floor(diffHr / 24);
-  return `${diffDays}d ago`;
-}
 
 export function AndroidClientsCard() {
   const [data, setData] = useState<AdminAndroidClientsResponse | null>(null);
@@ -26,7 +14,7 @@ export function AndroidClientsCard() {
   const load = useCallback(async (isManual = false) => {
     if (isManual) setRefreshing(true);
     try {
-      const res = await api.getAdminAndroidClients();
+      const res = await adminApi.getAdminAndroidClients();
       setData(res);
       setError(null);
     } catch (err) {
@@ -143,7 +131,10 @@ export function AndroidClientsCard() {
                       className="px-3 py-2 text-right text-stone-400"
                       title={new Date(client.lastSeenAt).toLocaleString()}
                     >
-                      {formatRelativeTime(client.lastSeenAt)}
+                      {formatRelativeTime(client.lastSeenAt, {
+                        fallbackRaw: true,
+                        maxDaysBeforeDate: null,
+                      })}
                     </td>
                   </tr>
                 ))}

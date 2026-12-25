@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, readdirSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import { bookPathHistory, books, bookVersions, listeningSessions, tracks } from '../../db/schema';
 import { generateId } from '../../lib/crypto';
@@ -147,7 +147,14 @@ function updateBookAndTracksInDb(
     libraryChanged: boolean;
     folderChanged: boolean;
   },
-  options?: { rewriteNonPrimaryVersions?: boolean }
+  options?: {
+    rewriteNonPrimaryVersions?: boolean;
+    explicitAlternateVersionMoves?: ReadonlyArray<{
+      versionId: string;
+      oldSubdir: string;
+      newSubdir: string;
+    }>;
+  }
 ): void {
   const nowIso = new Date().toISOString();
 
@@ -212,8 +219,45 @@ function updateBookAndTracksInDb(
     }
 
     // Rewrite relativePath (and folderId) for any non-primary tracks (e.g. `.versions/<versionId>/...`)
-    // that moved on disk along with the book folder.
-    if (
+    // that moved on disk along with the book folder or via explicit alternate-version moves.
+    const explicitAltMoves = options?.explicitAlternateVersionMoves ?? [];
+    if (explicitAltMoves.length > 0) {
+      const updatedTrackIds = new Set(trackUpdates.map((u) => u.trackId));
+      const altByVersionId = new Map(explicitAltMoves.map((m) => [m.versionId, m]));
+      const otherBookTracks = db
+        .select({
+          id: tracks.id,
+          versionId: tracks.versionId,
+          relativePath: tracks.relativePath,
+        })
+        .from(tracks)
+        .where(eq(tracks.bookId, bookId))
+        .all();
+      for (const t of otherBookTracks) {
+        if (updatedTrackIds.has(t.id) || !t.versionId) continue;
+        const move = altByVersionId.get(t.versionId);
+        if (!move) continue;
+        const oldAltPrefix = `${move.oldSubdir}/`;
+        const relInside = t.relativePath.startsWith(oldAltPrefix)
+          ? t.relativePath.slice(oldAltPrefix.length)
+          : basename(t.relativePath);
+        const rewrittenRel = `${move.newSubdir}/${relInside}`;
+        db.update(tracks)
+          .set({
+            relativePath: rewrittenRel,
+            ...(targetLocation?.folderChanged ? { folderId: targetLocation.folderId } : {}),
+            updatedAt: nowIso,
+          })
+          .where(eq(tracks.id, t.id))
+          .run();
+      }
+      for (const move of explicitAltMoves) {
+        db.update(bookVersions)
+          .set({ storageSubdir: move.newSubdir, updatedAt: nowIso })
+          .where(eq(bookVersions.id, move.versionId))
+          .run();
+      }
+    } else if (
       options?.rewriteNonPrimaryVersions !== false &&
       beforeBook &&
       (beforeBook.relativePath !== targetBookRelPath || targetLocation?.folderChanged)
@@ -399,7 +443,48 @@ async function stageBookFolderToTemp(
         }
       }
 
-      updateBookAndTracksInDb(db, sqlite, item.bookId, tempRel, dbUpdates);
+      const explicitAltMoves: Array<{ versionId: string; oldSubdir: string; newSubdir: string }> =
+        [];
+      if (item.currentPathKind === 'file') {
+        const activeAltVersions = db
+          .select({ id: bookVersions.id, storageSubdir: bookVersions.storageSubdir })
+          .from(bookVersions)
+          .where(
+            and(
+              eq(bookVersions.bookId, item.bookId),
+              eq(bookVersions.isPrimary, false),
+              isNull(bookVersions.trashedAt)
+            )
+          )
+          .all();
+        for (const alt of activeAltVersions) {
+          if (!alt.storageSubdir) continue;
+          const altSrcAbs = resolve(folderRoot, alt.storageSubdir);
+          if (!existsSync(altSrcAbs)) continue;
+          const altNewSubdir = `${tempRel}/.versions/${alt.id}`;
+          const altDstAbs = resolve(folderRoot, altNewSubdir);
+          mkdirSync(dirname(altDstAbs), { recursive: true });
+          await movePathSafe(altSrcAbs, altDstAbs, moveOptions);
+          movedToTemp.push({ from: altSrcAbs, to: altDstAbs });
+          explicitAltMoves.push({
+            versionId: alt.id,
+            oldSubdir: alt.storageSubdir,
+            newSubdir: altNewSubdir,
+          });
+        }
+      }
+
+      updateBookAndTracksInDb(
+        db,
+        sqlite,
+        item.bookId,
+        tempRel,
+        dbUpdates,
+        undefined,
+        explicitAltMoves.length > 0
+          ? { explicitAlternateVersionMoves: explicitAltMoves }
+          : undefined
+      );
     } catch (err) {
       for (let i = movedToTemp.length - 1; i >= 0; i--) {
         const m = movedToTemp[i]!;
@@ -425,6 +510,7 @@ async function stageBookFolderToTemp(
   }
 
   // Normal folder book: instant atomic directory rename to temp sibling in root
+  const rollbackOpts = moveOptions ? { ...moveOptions, signal: undefined } : undefined;
   await movePathSafe(srcAbs, tempAbs, moveOptions);
   const stagedTracks: Array<{
     trackId: string;
@@ -459,7 +545,19 @@ async function stageBookFolderToTemp(
     });
   }
 
-  updateBookAndTracksInDb(db, sqlite, item.bookId, tempRel, dbUpdates);
+  try {
+    updateBookAndTracksInDb(db, sqlite, item.bookId, tempRel, dbUpdates);
+  } catch (err) {
+    try {
+      if (existsSync(tempAbs) && !existsSync(srcAbs)) {
+        mkdirSync(dirname(srcAbs), { recursive: true });
+        await movePathSafe(tempAbs, srcAbs, rollbackOpts);
+      }
+    } catch {
+      // best-effort rollback
+    }
+    throw err;
+  }
 
   return {
     stagedBookRel: tempRel,
@@ -641,6 +739,55 @@ export async function executeSingleBookMove(deps: {
           }
         }
       }
+
+      // Move any active non-primary alternate versions stored alongside the standalone book
+      const case1AltMoves: Array<{ versionId: string; oldSubdir: string; newSubdir: string }> = [];
+      const activeAltVersions = db
+        .select({ id: bookVersions.id, storageSubdir: bookVersions.storageSubdir })
+        .from(bookVersions)
+        .where(
+          and(
+            eq(bookVersions.bookId, item.bookId),
+            eq(bookVersions.isPrimary, false),
+            isNull(bookVersions.trashedAt)
+          )
+        )
+        .all();
+      for (const alt of activeAltVersions) {
+        if (!alt.storageSubdir) continue;
+        const altSrcAbs = resolve(srcFolderRoot, alt.storageSubdir);
+        if (!existsSync(altSrcAbs)) continue;
+        const altNewSubdir = `${targetRel}/.versions/${alt.id}`;
+        const altDstAbs = resolve(dstFolderRoot, altNewSubdir);
+        if (altSrcAbs !== altDstAbs && !existsSync(altDstAbs)) {
+          mkdirSync(dirname(altDstAbs), { recursive: true });
+          await movePathSafe(altSrcAbs, altDstAbs, effectiveMoveOptions);
+          case1Moved.push({ from: altSrcAbs, to: altDstAbs });
+        }
+        case1AltMoves.push({
+          versionId: alt.id,
+          oldSubdir: alt.storageSubdir,
+          newSubdir: altNewSubdir,
+        });
+      }
+
+      updateBookAndTracksInDb(
+        db,
+        sqlite,
+        item.bookId,
+        targetRel,
+        [
+          {
+            trackId: onlyTrack.trackId,
+            oldRelPath: curTrack.currentRelativePath,
+            newRelPath: onlyTrack.targetRelativePath,
+            newFilename: onlyTrack.targetFilename,
+            absPath: dstTrackAbs,
+          },
+        ],
+        targetLocation,
+        case1AltMoves.length > 0 ? { explicitAlternateVersionMoves: case1AltMoves } : undefined
+      );
     } catch (err) {
       for (let i = case1Moved.length - 1; i >= 0; i--) {
         const m = case1Moved[i]!;
@@ -656,23 +803,6 @@ export async function executeSingleBookMove(deps: {
       cleanupEmptyAncestorDirs(dstAbs, dstFolderRoot);
       throw err;
     }
-
-    updateBookAndTracksInDb(
-      db,
-      sqlite,
-      item.bookId,
-      targetRel,
-      [
-        {
-          trackId: onlyTrack.trackId,
-          oldRelPath: curTrack.currentRelativePath,
-          newRelPath: onlyTrack.targetRelativePath,
-          newFilename: onlyTrack.targetFilename,
-          absPath: dstTrackAbs,
-        },
-      ],
-      targetLocation
-    );
 
     if (cleanEmptyFolders) {
       cleanupEmptyAncestorDirs(oldParentDir, srcFolderRoot);

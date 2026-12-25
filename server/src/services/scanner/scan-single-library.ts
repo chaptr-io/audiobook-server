@@ -10,7 +10,6 @@ import {
   type Book,
   bookmarks,
   books,
-  chapters,
   type Library,
   libraryFolders,
   progress,
@@ -47,7 +46,7 @@ import {
   recordBookDiff,
   recordBookHistory,
 } from '../book-history';
-import { getNonPrimaryVersionIds } from '../book-versions';
+import { getNonPrimaryVersionIds, syncPrimaryVersionForBook } from '../book-versions';
 import type {
   EventBus,
   ScanActiveBookStage,
@@ -63,12 +62,14 @@ import {
   cleanupOrphanedEntities,
   loadBookRelationsMap,
   loadCanonicalEntityCache,
+  reconcileDeferredBookRelations,
   resolveCanonicalBookEntities,
   syncBookRelations,
 } from '../relations';
 import { refreshBookCover } from './cover-refresh';
 import { resolveBookMetadata, resolveEffectiveChaptersForBook } from './metadata-resolver';
 import { reconcileUnseenTracks } from './reconcile-unseen-tracks';
+import { upsertBookTracksAndChapters } from './track-chapter-upsert';
 import {
   type ActiveScanEntry,
   ALL_LIBRARIES_LOCK,
@@ -502,6 +503,9 @@ export async function runScanSingleLibrary(
         ? loadBookRelationsMap(deps.db, existingBookIds, { includeMediaStats: false })
         : new Map<string, BookRelationsDTO>();
     const canonicalEntityCache = loadCanonicalEntityCache(deps.db);
+    const deferredReconcileAuthorIds = new Set<string>();
+    const deferredReconcileSeriesIds = new Set<string>();
+    const deferredReconcileBookIds = new Set<string>();
 
     const totalBooks = bookGroups.length;
     const totalTracks = allAudioFiles.length;
@@ -1387,7 +1391,7 @@ export async function runScanSingleLibrary(
         }
 
         if (isNewBook || anyProbed || metadataChanged || relationsMissing) {
-          syncBookRelations(
+          const syncedRel = syncBookRelations(
             deps.db,
             bookId,
             {
@@ -1395,8 +1399,12 @@ export async function runScanSingleLibrary(
               narrators: finalNarrators,
               series: finalSeriesList,
             },
-            bookNowIso
+            bookNowIso,
+            { deferReconcile: true }
           );
+          for (const aid of syncedRel.touchedAuthorIds) deferredReconcileAuthorIds.add(aid);
+          for (const sid of syncedRel.touchedSeriesIds) deferredReconcileSeriesIds.add(sid);
+          deferredReconcileBookIds.add(bookId);
           for (const authorName of finalAuthors) {
             const key = authorName.toLowerCase();
             if (!canonicalEntityCache.authors.has(key)) {
@@ -1417,96 +1425,17 @@ export async function runScanSingleLibrary(
           }
         }
 
-        for (let idx = 0; idx < trackPayloads.length; idx++) {
-          const tp = trackPayloads[idx]!;
-          const trackBookChanged =
-            tp.prep.existingTrack !== null && tp.prep.existingTrack.bookId !== bookId;
-          if (tp.prep.existingTrack) {
-            deps.db
-              .update(tracks)
-              .set({
-                bookId,
-                folderId: group.folderId,
-                relativePath: tp.relativePath,
-                filename: tp.filename,
-                title: tp.title,
-                trackIndex: idx,
-                discNumber: tp.discNumber,
-                trackNumber: tp.trackNumber,
-                durationSec: tp.durationSec,
-                sizeBytes: tp.sizeBytes,
-                mtimeMs: tp.mtimeMs,
-                fingerprint: tp.fingerprint,
-                mimeType: tp.mimeType,
-                codec: tp.codec,
-                bitrate: tp.bitrate,
-                sampleRate: tp.sampleRate,
-                channels: tp.channels,
-                missingAt: null,
-                updatedAt:
-                  tp.prep.wasSkipped &&
-                  !tp.prep.wasMoved &&
-                  !trackBookChanged &&
-                  tp.prep.existingTrack.trackIndex === idx &&
-                  tp.prep.existingTrack.missingAt === null
-                    ? tp.prep.existingTrack.updatedAt
-                    : bookNowIso,
-              })
-              .where(eq(tracks.id, tp.id))
-              .run();
-          } else {
-            deps.db
-              .insert(tracks)
-              .values({
-                id: tp.id,
-                bookId,
-                folderId: group.folderId,
-                relativePath: tp.relativePath,
-                filename: tp.filename,
-                title: tp.title,
-                trackIndex: idx,
-                discNumber: tp.discNumber,
-                trackNumber: tp.trackNumber,
-                durationSec: tp.durationSec,
-                sizeBytes: tp.sizeBytes,
-                mtimeMs: tp.mtimeMs,
-                fingerprint: tp.fingerprint,
-                mimeType: tp.mimeType,
-                codec: tp.codec,
-                bitrate: tp.bitrate,
-                sampleRate: tp.sampleRate,
-                channels: tp.channels,
-                missingAt: null,
-                createdAt: bookNowIso,
-                updatedAt: bookNowIso,
-              })
-              .run();
-          }
+        upsertBookTracksAndChapters({
+          db: deps.db,
+          bookId,
+          folderId: group.folderId,
+          trackPayloads,
+          chaptersToWriteByTrackId,
+          nowIso: bookNowIso,
+          preserveUnchangedUpdatedAt: true,
+        });
 
-          // Replace chapters whenever a track was probed or updated from .cue, or re-parent them if the track moved books
-          const nextChapters = chaptersToWriteByTrackId.get(tp.id);
-          if (nextChapters !== undefined) {
-            deps.db.delete(chapters).where(eq(chapters.trackId, tp.id)).run();
-            if (nextChapters.length > 0) {
-              deps.db
-                .insert(chapters)
-                .values(
-                  nextChapters.map((ch) => ({
-                    id: generateId(),
-                    bookId,
-                    trackId: tp.id,
-                    chapterIndex: ch.index,
-                    title: ch.title,
-                    startSec: ch.startSec,
-                    endSec: ch.endSec,
-                  }))
-                )
-                .run();
-            }
-          } else if (trackBookChanged) {
-            deps.db.update(chapters).set({ bookId }).where(eq(chapters.trackId, tp.id)).run();
-          }
-        }
+        syncPrimaryVersionForBook(deps.db, bookId);
 
         if (isNewBook) {
           restoreArchivedUserDataForBook(
@@ -1834,6 +1763,11 @@ export async function runScanSingleLibrary(
         nowIso,
       });
       tracksMissing += reconciled.tracksMarkedMissing;
+      if (reconciled.tracksMarkedMissing > 0) {
+        for (const seenId of seenBookIds) {
+          syncPrimaryVersionForBook(deps.db, seenId);
+        }
+      }
       for (const b of existingBooks) {
         if (
           !seenBookIds.has(b.id) &&
@@ -1878,6 +1812,17 @@ export async function runScanSingleLibrary(
       }
       if (absorbedBookIds.size > 0 || booksUpdated > 0) {
         cleanupOrphanedEntities(deps.db);
+      }
+      if (
+        deferredReconcileAuthorIds.size > 0 ||
+        deferredReconcileSeriesIds.size > 0 ||
+        deferredReconcileBookIds.size > 0
+      ) {
+        reconcileDeferredBookRelations(deps.db, {
+          authorIds: deferredReconcileAuthorIds,
+          seriesIds: deferredReconcileSeriesIds,
+          bookIds: deferredReconcileBookIds,
+        });
       }
     });
     markMissingTx();

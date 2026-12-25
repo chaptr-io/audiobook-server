@@ -12,9 +12,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, api } from '../../lib/api';
+import { backupsApi } from '../../lib/api/backups';
+import { ApiError } from '../../lib/api/client';
 import { DownloadSpeedTracker } from '../../lib/download-speed';
-import { formatBytes, formatRelativeTime } from '../../lib/format';
+import { formatBytes, formatDateTime, formatRelativeTime } from '../../lib/format';
 import { isBatchJobRunning } from '../../lib/toast-stack';
 import type { BackupItem, BackupTrigger, BatchJob, LiveBackupBreakdown } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
@@ -36,18 +37,6 @@ const TRIGGER_BADGE: Record<BackupTrigger, { label: string; className: string }>
     className: 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30',
   },
 };
-
-function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
 
 export interface BackupsTabProps {
   batchJobs?: BatchJob[];
@@ -109,7 +98,7 @@ export function BackupsTab({
     setLoading(true);
     setError(null);
     try {
-      const res = await api.getBackups();
+      const res = await backupsApi.getBackups();
       setBackups(res.backups);
       setTotalSizeBytes(res.totalSizeBytes);
       setCurrentBreakdown(res.currentBreakdown ?? null);
@@ -172,7 +161,7 @@ export function BackupsTab({
       if (job.jobId.startsWith('client-restore-upload-')) continue;
       if (handledCompletedRestoreIdsRef.current.has(job.jobId)) continue;
       handledCompletedRestoreIdsRef.current.add(job.jobId);
-      void api
+      void backupsApi
         .getRestoreBackupResult(job.jobId)
         .then((res) => {
           if (res.restarting) {
@@ -196,7 +185,7 @@ export function BackupsTab({
     setError(null);
     setMessage(null);
     try {
-      const job = await api.createBackup({ includeCovers });
+      const job = await backupsApi.createBackup({ includeCovers });
       onBatchJobStarted?.(job);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to start backup');
@@ -211,7 +200,7 @@ export function BackupsTab({
     setError(null);
     setMessage(null);
     try {
-      await api.deleteBackup(deleteTarget.filename);
+      await backupsApi.deleteBackup(deleteTarget.filename);
       setMessage(`Deleted backup ${deleteTarget.filename}.`);
       setDeleteTarget(null);
       await loadBackups();
@@ -229,7 +218,7 @@ export function BackupsTab({
     setError(null);
     setMessage(null);
     try {
-      const job = await api.startRestoreBackup(restoreTarget.filename, { clearSessions });
+      const job = await backupsApi.startRestoreBackup(restoreTarget.filename, { clearSessions });
       onBatchJobStarted?.(job);
       setRestoreTarget(null);
     } catch (err) {
@@ -275,7 +264,7 @@ export function BackupsTab({
     });
 
     try {
-      const job = await api.startRestoreBackupUpload(file, {
+      const job = await backupsApi.startRestoreBackupUpload(file, {
         clearSessions,
         onProgress: ({ loadedBytes, totalBytes }) => {
           const now = Date.now();
@@ -583,8 +572,9 @@ export function BackupsTab({
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-400">
-                        <span title={formatDateTime(item.createdAt)}>
-                          {formatRelativeTime(item.createdAt)} ({formatDateTime(item.createdAt)})
+                        <span title={formatDateTime(item.createdAt, { includeYear: true })}>
+                          {formatRelativeTime(item.createdAt)} (
+                          {formatDateTime(item.createdAt, { includeYear: true })})
                         </span>
                         <span className="font-medium text-stone-300">
                           {formatBytes(item.sizeBytes)}
@@ -626,7 +616,7 @@ export function BackupsTab({
                         </button>
                       )}
                       <a
-                        href={api.getBackupDownloadUrl(item.filename)}
+                        href={backupsApi.getBackupDownloadUrl(item.filename)}
                         download={item.filename}
                         className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-[11px] font-medium text-stone-200 transition hover:bg-stone-800 sm:gap-1.5 sm:px-2.5 sm:text-xs"
                       >

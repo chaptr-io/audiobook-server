@@ -9,6 +9,13 @@ import {
   TrackSchema,
 } from './player-and-preferences';
 
+export const BOOK_VERSION_ID_REGEX =
+  /^(?:ver-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const BookVersionIdSchema = z
+  .string()
+  .regex(BOOK_VERSION_ID_REGEX, 'Invalid book version ID');
+
 export const AuthorRefSchema = z
   .object({
     id: z.string().uuid(),

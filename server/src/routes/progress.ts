@@ -11,7 +11,13 @@ import { createAuthMiddleware } from '../middleware/auth';
 import { recordActivity } from '../services/activity-log';
 import { mapOverallPositionToVersion, resolveBookVersion } from '../services/book-versions';
 import type { AppDependencies, HonoEnv } from '../types';
-import { EqBandsSchema, EqPresetSchema, ErrorSchema, ProgressSchema } from './schemas';
+import {
+  BookVersionIdSchema,
+  EqBandsSchema,
+  EqPresetSchema,
+  ErrorSchema,
+  ProgressSchema,
+} from './schemas';
 
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -43,7 +49,7 @@ function serializeProgress(p: Progress, trackOffsetSec = 0) {
 const UpsertProgressBodySchema = z
   .object({
     trackId: z.string().uuid().nullable().optional(),
-    preferredVersionId: z.string().uuid().nullable().optional(),
+    preferredVersionId: BookVersionIdSchema.nullable().optional(),
     positionSec: z.number().min(0),
     overallPositionSec: z.number().min(0).nullable().optional(),
     isFinished: z.boolean().optional().default(false),

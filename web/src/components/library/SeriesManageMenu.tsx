@@ -341,7 +341,7 @@ export function SeriesManageMenu({
                     {isQuickMatching ? 'Quick Matching…' : 'Quick Match'}
                   </span>
                   <span className="block truncate text-[11px] text-stone-400">
-                    Quick match all {bookCount} {bookCount === 1 ? 'book' : 'books'} with Audible
+                    Auto-match metadata for all {bookCount} {bookCount === 1 ? 'book' : 'books'}
                   </span>
                 </span>
               </button>
@@ -365,7 +365,7 @@ export function SeriesManageMenu({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                    Manual Match…
+                    Manual Match
                   </span>
                   <span className="block truncate text-[11px] text-stone-400">
                     Mark verified or clear match for {bookCount}{' '}
@@ -560,7 +560,7 @@ export function SeriesManageMenu({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                    Merge / Convert Audio…
+                    Merge / Convert Audio
                   </span>
                   <span className="block truncate text-[11px] text-stone-400">
                     {bookCount === 1
@@ -722,7 +722,7 @@ export function SeriesManageMenu({
                       className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-stone-400 transition hover:bg-stone-800/90 hover:text-amber-300 focus:outline-none"
                     >
                       <Monitor className="h-3 w-3" />
-                      Client Folder Setup…
+                      Client Folder Setup
                     </button>
                   </div>
                 )}

@@ -244,27 +244,6 @@ export function createFfmpegProgressParser(totalDurationSec: number): {
   };
 }
 
-/**
- * Parses a single line from FFmpeg `-progress pipe:1` output and returns a 0..1 fraction
- * when an `out_time_us` or `out_time_ms` line is encountered.
- */
-export function parseFfmpegProgressLine(line: string, totalDurationSec: number): number | null {
-  if (totalDurationSec <= 0) return null;
-  const trimmed = line.trim();
-  if (trimmed.startsWith('out_time_us=')) {
-    const us = Number(trimmed.slice('out_time_us='.length));
-    if (Number.isFinite(us) && us >= 0) {
-      return Math.min(0.99, us / 1_000_000 / totalDurationSec);
-    }
-  } else if (trimmed.startsWith('out_time_ms=')) {
-    const us = Number(trimmed.slice('out_time_ms='.length));
-    if (Number.isFinite(us) && us >= 0) {
-      return Math.min(0.99, us / 1_000_000 / totalDurationSec);
-    }
-  }
-  return null;
-}
-
 export function canStreamCopyToM4b(
   sourceTracks: Array<{ codec?: string | null; filename: string }>
 ): boolean {
@@ -1034,7 +1013,7 @@ export function getBatchConvertSourceInfo(
   const tracksByBook = new Map<string, typeof trackRows>();
   for (const t of trackRows) {
     const primaryVersionId = primaryVersionByBook.get(t.bookId);
-    if (primaryVersionId && t.versionId !== primaryVersionId) continue;
+    if (primaryVersionId && t.versionId !== null && t.versionId !== primaryVersionId) continue;
     const list = tracksByBook.get(t.bookId);
     if (list) list.push(t);
     else tracksByBook.set(t.bookId, [t]);
@@ -1704,11 +1683,88 @@ export async function convertBookAudio(
         }
       }
 
+      let demotedExistingPrimary: {
+        id: string;
+        storageSubdir: string;
+        trackUpdates: Array<{ trackId: string; newRelPath: string }>;
+      } | null = null;
+
+      if (makePrimary && !sourceVersion.isPrimary) {
+        // Converting an alternate version into the new primary: demote the current primary version
+        // into `.versions/<existingPrimary.id>/` so two primary rows never coexist.
+        const existingPrimary = db
+          .select()
+          .from(bookVersions)
+          .where(
+            and(
+              eq(bookVersions.bookId, bookId),
+              eq(bookVersions.isPrimary, true),
+              isNull(bookVersions.trashedAt)
+            )
+          )
+          .get();
+        if (existingPrimary && existingPrimary.id !== sourceVersion.id) {
+          const existingPrimaryTracks = db
+            .select()
+            .from(tracks)
+            .where(
+              and(
+                eq(tracks.bookId, bookId),
+                eq(tracks.versionId, existingPrimary.id),
+                isNull(tracks.missingAt)
+              )
+            )
+            .orderBy(asc(tracks.trackIndex))
+            .all();
+          const altExistingDir = getAlternateVersionDir(folder.fullPath, book, existingPrimary.id);
+          mkdirSync(altExistingDir.absDir, { recursive: true });
+          const existingUpdates: Array<{ trackId: string; newRelPath: string }> = [];
+          for (const t of existingPrimaryTracks) {
+            const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
+            if (!srcAbs || !existsSync(srcAbs)) continue;
+            const subRel = primaryDir.relDir
+              ? posix.relative(primaryDir.relDir, t.relativePath)
+              : basename(t.relativePath);
+            const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+            const destAlt = resolvePathInsideRoot(altExistingDir.absDir, safeSubRel);
+            if (!destAlt) throw new Error(`Unsafe alternate destination: ${safeSubRel}`);
+            await moveFileSafe(srcAbs, destAlt);
+            movedOriginals.push({ from: srcAbs, to: destAlt });
+            existingUpdates.push({
+              trackId: t.id,
+              newRelPath: toPosixRel(folder.fullPath, destAlt),
+            });
+          }
+          demotedExistingPrimary = {
+            id: existingPrimary.id,
+            storageSubdir: altExistingDir.relDir,
+            trackUpdates: existingUpdates,
+          };
+        }
+      }
+
       await rename(stagedDestAbs, destAbsPath);
       renamedStagedToDest = true;
 
       // Update DB atomically while preserving source version metadata & user progress
       db.transaction((tx) => {
+        if (demotedExistingPrimary) {
+          tx.update(bookVersions)
+            .set({
+              isPrimary: false,
+              storageSubdir: demotedExistingPrimary.storageSubdir,
+              updatedAt: nowIso,
+            })
+            .where(eq(bookVersions.id, demotedExistingPrimary.id))
+            .run();
+          for (const u of demotedExistingPrimary.trackUpdates) {
+            tx.update(tracks)
+              .set({ relativePath: u.newRelPath, updatedAt: nowIso })
+              .where(eq(tracks.id, u.trackId))
+              .run();
+          }
+        }
+
         // Update source version row (either demoted to alternate or soft-deleted to Recycle Bin)
         if (originalHandling === 'recycle') {
           tx.update(bookVersions)

@@ -1,16 +1,15 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { parseMetadataFromTags, probeAudioFile } from '../src/lib/ffprobe';
-import { readId3v2Metadata, readId3v2MultiValueTags } from '../src/lib/id3v2';
+import { readId3v2MetadataAsync, readId3v2MultiValueTagsAsync } from '../src/lib/id3v2';
 import {
   cleanupOrphanedTrackEmbedTemps,
   computeTagIoProgress,
   copyFileWithProgress,
   flushFileData,
   parseProcIoCounters,
-  parseProcIoWchar,
   removeFileWithRetry,
   remuxMp4Container,
   runMutagenTag,
@@ -495,10 +494,6 @@ describe('Embed Metadata into Audio Files (with Live Progress)', () => {
       expect(observedSpeeds[0]).toBeGreaterThan(0);
       expect(observedCopied[0]).toBe(32 * 1024);
 
-      expect(parseProcIoWchar('rchar: 1024\nwchar: 52428800\nwrite_bytes: 0\n')).toBe(52428800);
-      expect(parseProcIoWchar('rchar: 1024\nwchar: 0\n')).toBe(0);
-      expect(parseProcIoWchar('invalid')).toBeNull();
-
       expect(parseProcIoCounters('rchar: 1048576\nwchar: 85\nwrite_bytes: 0\n')).toEqual({
         rchar: 1048576,
         wchar: 85,
@@ -649,7 +644,7 @@ function buildId3v24Frame(id: string, payload: Uint8Array): Uint8Array {
 }
 
 describe('ID3v2 multi-value frame parser', () => {
-  it('parses UTF-8, UTF-16LE with BOM, and repeated TXXX frames while skipping APIC frames', () => {
+  it('parses UTF-8, UTF-16LE with BOM, and repeated TXXX frames while skipping APIC frames', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'id3v2-test-'));
     try {
       const mp3Path = join(dir, 'sample.mp3');
@@ -706,7 +701,7 @@ describe('ID3v2 multi-value frame parser', () => {
       ]);
       writeFileSync(mp3Path, Buffer.concat([header, body]));
 
-      const parsed = readId3v2MultiValueTags(mp3Path);
+      const parsed = await readId3v2MultiValueTagsAsync(mp3Path);
       const byKey = new Map(parsed.map((p) => [p.defaultKey.toLowerCase(), p.values]));
 
       expect(byKey.get('tags')).toEqual(['Science Fiction', 'Adventure', 'Cyberpunk']);
@@ -916,7 +911,7 @@ tags.save(path, v2_version=4)
       expect(second.unchanged).toBe(true);
 
       // Both fast ID3v2 reader and ffprobe must read back the new description & narrator
-      const id3 = readId3v2Metadata(mp3Path);
+      const id3 = await readId3v2MetadataAsync(mp3Path);
       expect(id3).not.toBeNull();
       const parsedId3 = parseMetadataFromTags(id3!.rawTags);
       expect(parsedId3.description).toBe('Fresh DB description.');
@@ -926,6 +921,88 @@ tags.save(path, v2_version=4)
       const probed = await probeAudioFile(mp3Path);
       expect(probed.description).toBe('Fresh DB description.');
       expect(probed.narrator).toBe('Updated Full Cast');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('removes optional embedded tags when cleared to null/empty in MP3 and M4B (Finding #11)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mutagen-clear-tags-'));
+    try {
+      const mp3Path = join(dir, 'clear-test.mp3');
+      const m4bPath = join(dir, 'clear-test.m4b');
+      await createMp3Fixture(mp3Path, { durationSec: 1.0, frequency: 440, title: 'Clear Test' });
+      await createM4bWithChaptersAndCover(m4bPath, dir, {
+        title: 'Clear Test M4B',
+        artist: 'Author One',
+        chapters: [{ title: 'Chapter 1', startMs: 0, endMs: 1000 }],
+        includeCover: false,
+      });
+
+      for (const filePath of [mp3Path, m4bPath]) {
+        const ext = extname(filePath);
+        const populated = await runMutagenTag({
+          filePath,
+          ext,
+          title: 'Clear Test',
+          album: 'Clear Test',
+          subtitle: 'Old Subtitle',
+          artist: 'Author One',
+          albumArtist: 'Author One',
+          narrator: 'Narrator One',
+          composer: 'Narrator One',
+          publisher: 'Old Publisher',
+          date: '2024',
+          genres: ['Fantasy', 'Sci-Fi'],
+          description: 'Old description text.',
+          seriesList: [],
+          tags: ['TagA', 'TagB'],
+          language: 'English',
+          asin: 'B0OLDASIN1',
+          isbn: '9780000000001',
+          explicit: false,
+          abridged: false,
+          coverPath: null,
+        });
+        expect(populated.exitCode).toBe(0);
+
+        const cleared = await runMutagenTag({
+          filePath,
+          ext,
+          title: 'Clear Test',
+          album: 'Clear Test',
+          subtitle: null,
+          artist: 'Author One',
+          albumArtist: 'Author One',
+          narrator: null,
+          composer: null,
+          publisher: null,
+          date: null,
+          genres: [],
+          description: null,
+          seriesList: [],
+          tags: [],
+          language: null,
+          asin: null,
+          isbn: null,
+          explicit: false,
+          abridged: false,
+          coverPath: null,
+        });
+        expect(cleared.exitCode).toBe(0);
+        expect(cleared.unchanged).toBe(false);
+
+        const probed = await probeAudioFile(filePath);
+        expect(probed.subtitle).toBeNull();
+        expect(probed.publisher).toBeNull();
+        expect(probed.description).toBeNull();
+        expect(probed.genres).toEqual([]);
+        expect(probed.tags).toEqual([]);
+        expect(probed.language).toBeNull();
+        expect(probed.asin).toBeNull();
+        expect(probed.isbn).toBeNull();
+        expect(probed.narrator).toBeNull();
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

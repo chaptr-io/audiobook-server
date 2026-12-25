@@ -87,14 +87,24 @@ def tag_mp4(payload: dict) -> bool:
             "----:com.apple.iTunes:SUBTITLE",
             [MP4FreeForm(payload["subtitle"].encode("utf-8"))],
         )
+    else:
+        changed |= del_mp4_tag(tags, "----:com.apple.iTunes:SUBTITLE")
     if payload.get("artist"):
         changed |= set_mp4_tag(tags, "\xa9ART", [payload["artist"]])
+    else:
+        changed |= del_mp4_tag(tags, "\xa9ART")
     if payload.get("albumArtist"):
         changed |= set_mp4_tag(tags, "aART", [payload["albumArtist"]])
+    else:
+        changed |= del_mp4_tag(tags, "aART")
     if payload.get("narrator"):
         changed |= set_mp4_tag(tags, "\xa9nrt", [payload["narrator"]])
+    else:
+        changed |= del_mp4_tag(tags, "\xa9nrt")
     if payload.get("composer"):
         changed |= set_mp4_tag(tags, "\xa9wrt", [payload["composer"]])
+    else:
+        changed |= del_mp4_tag(tags, "\xa9wrt")
     if payload.get("publisher"):
         changed |= set_mp4_tag(tags, "\xa9pub", [payload["publisher"]])
         changed |= set_mp4_tag(
@@ -102,17 +112,28 @@ def tag_mp4(payload: dict) -> bool:
             "----:com.apple.iTunes:PUBLISHER",
             [MP4FreeForm(payload["publisher"].encode("utf-8"))],
         )
+    else:
+        changed |= del_mp4_tag(tags, "\xa9pub")
+        changed |= del_mp4_tag(tags, "----:com.apple.iTunes:PUBLISHER")
     if payload.get("date"):
         changed |= set_mp4_tag(tags, "\xa9day", [payload["date"]])
+    else:
+        changed |= del_mp4_tag(tags, "\xa9day")
 
     genres = payload.get("genres") or []
     if genres:
         changed |= set_mp4_tag(tags, "\xa9gen", ["; ".join(genres)])
+    else:
+        changed |= del_mp4_tag(tags, "\xa9gen")
 
     if payload.get("description"):
         changed |= set_mp4_tag(tags, "desc", [payload["description"]])
         changed |= set_mp4_tag(tags, "ldes", [payload["description"]])
         changed |= set_mp4_tag(tags, "\xa9cmt", [payload["description"]])
+    else:
+        changed |= del_mp4_tag(tags, "desc")
+        changed |= del_mp4_tag(tags, "ldes")
+        changed |= del_mp4_tag(tags, "\xa9cmt")
 
     series_list = payload.get("seriesList") or []
     if series_list:
@@ -158,24 +179,32 @@ def tag_mp4(payload: dict) -> bool:
             "----:com.apple.iTunes:TAGS",
             [MP4FreeForm("; ".join(book_tags).encode("utf-8"))],
         )
+    else:
+        changed |= del_mp4_tag(tags, "----:com.apple.iTunes:TAGS")
     if payload.get("language"):
         changed |= set_mp4_tag(
             tags,
             "----:com.apple.iTunes:LANGUAGE",
             [MP4FreeForm(payload["language"].encode("utf-8"))],
         )
+    else:
+        changed |= del_mp4_tag(tags, "----:com.apple.iTunes:LANGUAGE")
     if payload.get("asin"):
         changed |= set_mp4_tag(
             tags,
             "----:com.apple.iTunes:ASIN",
             [MP4FreeForm(payload["asin"].encode("utf-8"))],
         )
+    else:
+        changed |= del_mp4_tag(tags, "----:com.apple.iTunes:ASIN")
     if payload.get("isbn"):
         changed |= set_mp4_tag(
             tags,
             "----:com.apple.iTunes:ISBN",
             [MP4FreeForm(payload["isbn"].encode("utf-8"))],
         )
+    else:
+        changed |= del_mp4_tag(tags, "----:com.apple.iTunes:ISBN")
 
     changed |= set_mp4_tag(
         tags,
@@ -300,16 +329,28 @@ def tag_mp3(payload: dict) -> bool:
 
     if payload.get("subtitle"):
         changed |= set_id3_text(tags, "TIT3", TIT3, [payload["subtitle"]])
+    else:
+        changed |= del_id3_frame(tags, "TIT3")
     if payload.get("artist"):
         changed |= set_id3_text(tags, "TPE1", TPE1, [payload["artist"]])
+    else:
+        changed |= del_id3_frame(tags, "TPE1")
     if payload.get("albumArtist"):
         changed |= set_id3_text(tags, "TPE2", TPE2, [payload["albumArtist"]])
+    else:
+        changed |= del_id3_frame(tags, "TPE2")
     if payload.get("narrator"):
         changed |= set_id3_txxx(tags, "NARRATOR", [payload["narrator"]])
+    else:
+        changed |= del_id3_txxx_ci(tags, "narrator")
     if payload.get("composer"):
         changed |= set_id3_text(tags, "TCOM", TCOM, [payload["composer"]])
+    else:
+        changed |= del_id3_frame(tags, "TCOM")
     if payload.get("publisher"):
         changed |= set_id3_text(tags, "TPUB", TPUB, [payload["publisher"]])
+    else:
+        changed |= del_id3_frame(tags, "TPUB")
     if payload.get("date"):
         # TDRC/TDRL store ID3TimeStamp objects; compare via str()
         date_str = payload["date"]
@@ -320,10 +361,15 @@ def tag_mp3(payload: dict) -> bool:
                 tags.delall(fid)
                 tags.add(cls(encoding=3, text=[date_str]))
                 changed = True
+    else:
+        changed |= del_id3_frame(tags, "TDRC")
+        changed |= del_id3_frame(tags, "TDRL")
 
     genres = payload.get("genres") or []
     if genres:
         changed |= set_id3_text(tags, "TCON", TCON, list(genres))
+    else:
+        changed |= del_id3_frame(tags, "TCON")
 
     if payload.get("description"):
         desc = payload["description"]
@@ -338,6 +384,11 @@ def tag_mp3(payload: dict) -> bool:
             tags.add(COMM(encoding=3, lang="eng", desc="", text=[desc]))
             changed = True
         changed |= set_id3_txxx(tags, "DESCRIPTION", [desc])
+        changed |= del_id3_txxx_ci(tags, "synopsis")
+        changed |= del_id3_txxx_ci(tags, "comment")
+    else:
+        changed |= del_id3_frame(tags, "COMM")
+        changed |= del_id3_txxx_ci(tags, "description")
         changed |= del_id3_txxx_ci(tags, "synopsis")
         changed |= del_id3_txxx_ci(tags, "comment")
 
@@ -373,12 +424,20 @@ def tag_mp3(payload: dict) -> bool:
     book_tags = payload.get("tags") or []
     if book_tags:
         changed |= set_id3_txxx(tags, "TAGS", list(book_tags))
+    else:
+        changed |= del_id3_txxx_ci(tags, "tags")
     if payload.get("language"):
         changed |= set_id3_txxx(tags, "LANGUAGE", [payload["language"]])
+    else:
+        changed |= del_id3_txxx_ci(tags, "language")
     if payload.get("asin"):
         changed |= set_id3_txxx(tags, "ASIN", [payload["asin"]])
+    else:
+        changed |= del_id3_txxx_ci(tags, "asin")
     if payload.get("isbn"):
         changed |= set_id3_txxx(tags, "ISBN", [payload["isbn"]])
+    else:
+        changed |= del_id3_txxx_ci(tags, "isbn")
 
     changed |= set_id3_txxx(tags, "EXPLICIT", ["true" if payload.get("explicit") else "false"])
     changed |= set_id3_txxx(tags, "ABRIDGED", ["true" if payload.get("abridged") else "false"])
@@ -430,26 +489,46 @@ def tag_vorbis(payload: dict, ext: str) -> bool:
 
     if payload.get("subtitle"):
         changed |= set_vorbis(audio, "SUBTITLE", [payload["subtitle"]])
+    else:
+        changed |= del_vorbis(audio, "SUBTITLE")
     if payload.get("artist"):
         changed |= set_vorbis(audio, "ARTIST", [payload["artist"]])
+    else:
+        changed |= del_vorbis(audio, "ARTIST")
     if payload.get("albumArtist"):
         changed |= set_vorbis(audio, "ALBUMARTIST", [payload["albumArtist"]])
+    else:
+        changed |= del_vorbis(audio, "ALBUMARTIST")
     if payload.get("narrator"):
         changed |= set_vorbis(audio, "NARRATOR", [payload["narrator"]])
+    else:
+        changed |= del_vorbis(audio, "NARRATOR")
     if payload.get("composer"):
         changed |= set_vorbis(audio, "COMPOSER", [payload["composer"]])
+    else:
+        changed |= del_vorbis(audio, "COMPOSER")
     if payload.get("publisher"):
         changed |= set_vorbis(audio, "PUBLISHER", [payload["publisher"]])
+    else:
+        changed |= del_vorbis(audio, "PUBLISHER")
     if payload.get("date"):
         changed |= set_vorbis(audio, "DATE", [payload["date"]])
+    else:
+        changed |= del_vorbis(audio, "DATE")
 
     genres = payload.get("genres") or []
     if genres:
         changed |= set_vorbis(audio, "GENRE", list(genres))
+    else:
+        changed |= del_vorbis(audio, "GENRE")
 
     if payload.get("description"):
         changed |= set_vorbis(audio, "DESCRIPTION", [payload["description"]])
         changed |= set_vorbis(audio, "COMMENT", [payload["description"]])
+        changed |= del_vorbis(audio, "SYNOPSIS")
+    else:
+        changed |= del_vorbis(audio, "DESCRIPTION")
+        changed |= del_vorbis(audio, "COMMENT")
         changed |= del_vorbis(audio, "SYNOPSIS")
 
     series_list = payload.get("seriesList") or []
@@ -484,12 +563,20 @@ def tag_vorbis(payload: dict, ext: str) -> bool:
     book_tags = payload.get("tags") or []
     if book_tags:
         changed |= set_vorbis(audio, "TAGS", list(book_tags))
+    else:
+        changed |= del_vorbis(audio, "TAGS")
     if payload.get("language"):
         changed |= set_vorbis(audio, "LANGUAGE", [payload["language"]])
+    else:
+        changed |= del_vorbis(audio, "LANGUAGE")
     if payload.get("asin"):
         changed |= set_vorbis(audio, "ASIN", [payload["asin"]])
+    else:
+        changed |= del_vorbis(audio, "ASIN")
     if payload.get("isbn"):
         changed |= set_vorbis(audio, "ISBN", [payload["isbn"]])
+    else:
+        changed |= del_vorbis(audio, "ISBN")
 
     changed |= set_vorbis(audio, "EXPLICIT", ["true" if payload.get("explicit") else "false"])
     changed |= set_vorbis(audio, "ABRIDGED", ["true" if payload.get("abridged") else "false"])
@@ -552,25 +639,43 @@ def tag_asf(payload: dict) -> bool:
 
     if payload.get("subtitle"):
         changed |= set_asf(tags, "WM/SubTitle", payload["subtitle"])
+    else:
+        changed |= del_asf(tags, "WM/SubTitle")
     if payload.get("artist"):
         changed |= set_asf(tags, "Author", payload["artist"])
+    else:
+        changed |= del_asf(tags, "Author")
     if payload.get("albumArtist"):
         changed |= set_asf(tags, "WM/AlbumArtist", payload["albumArtist"])
+    else:
+        changed |= del_asf(tags, "WM/AlbumArtist")
     if payload.get("composer"):
         changed |= set_asf(tags, "WM/Composer", payload["composer"])
+    else:
+        changed |= del_asf(tags, "WM/Composer")
     if payload.get("narrator"):
         changed |= set_asf(tags, "NARRATOR", payload["narrator"])
+    else:
+        changed |= del_asf(tags, "NARRATOR")
     if payload.get("publisher"):
         changed |= set_asf(tags, "WM/Publisher", payload["publisher"])
+    else:
+        changed |= del_asf(tags, "WM/Publisher")
     if payload.get("date"):
         changed |= set_asf(tags, "WM/Year", payload["date"])
+    else:
+        changed |= del_asf(tags, "WM/Year")
 
     genres = payload.get("genres") or []
     if genres:
         changed |= set_asf(tags, "WM/Genre", "; ".join(genres))
+    else:
+        changed |= del_asf(tags, "WM/Genre")
 
     if payload.get("description"):
         changed |= set_asf(tags, "Description", payload["description"])
+    else:
+        changed |= del_asf(tags, "Description")
 
     series_list = payload.get("seriesList") or []
     if series_list:
@@ -594,12 +699,20 @@ def tag_asf(payload: dict) -> bool:
     book_tags = payload.get("tags") or []
     if book_tags:
         changed |= set_asf(tags, "TAGS", "; ".join(book_tags))
+    else:
+        changed |= del_asf(tags, "TAGS")
     if payload.get("language"):
         changed |= set_asf(tags, "LANGUAGE", payload["language"])
+    else:
+        changed |= del_asf(tags, "LANGUAGE")
     if payload.get("asin"):
         changed |= set_asf(tags, "ASIN", payload["asin"])
+    else:
+        changed |= del_asf(tags, "ASIN")
     if payload.get("isbn"):
         changed |= set_asf(tags, "ISBN", payload["isbn"])
+    else:
+        changed |= del_asf(tags, "ISBN")
 
     changed |= set_asf(tags, "EXPLICIT", "true" if payload.get("explicit") else "false")
     changed |= set_asf(tags, "ABRIDGED", "true" if payload.get("abridged") else "false")

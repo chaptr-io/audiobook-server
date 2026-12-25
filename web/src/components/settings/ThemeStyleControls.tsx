@@ -23,7 +23,8 @@ import {
   type SurfaceEffectPreset,
   type ThemeStyleSettings,
 } from '../../lib/theme-style';
-import { isValidHexColor, VISUAL_THEMES } from '../../lib/themes';
+import { VISUAL_THEMES } from '../../lib/theme-presets';
+import { isValidHexColor } from '../../lib/themes';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Select } from '../ui/Select';
 import { LockableSlider } from './LockableSlider';

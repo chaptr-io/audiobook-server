@@ -207,4 +207,64 @@ class BookDownloadManagerTest {
         val failedItem = manager.getSnapshot().items.firstOrNull { it.bookId == "book-1" }
         assertEquals("failed", failedItem?.status)
     }
+
+    @Test
+    fun `deleteDownload awaits in-flight job cancellation before deleting book directory`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val context = mockk<Context>(relaxed = true)
+        val downloadStore = DownloadStore(tempFolder.newFolder("dl_delete_race"))
+        val syncStore = OfflineSyncStore(tempFolder.newFile("sync_delete_race.json"))
+        val apiClient = mockk<ApiClient>(relaxed = true)
+        val downloadStarted = CompletableDeferred<Unit>()
+        val allowFinishCleanup = CompletableDeferred<Unit>()
+        val book = sampleBook("book-1")
+
+        coEvery { apiClient.getBook("book-1") } returns book
+        coEvery { apiClient.downloadTrackToFile("track-1", any(), any(), any()) } coAnswers {
+            val dest = secondArg<File>()
+            dest.parentFile?.mkdirs()
+            val part = File(dest.parentFile, "${dest.name}.part")
+            part.writeBytes(ByteArray(32) { 5 })
+            downloadStarted.complete(Unit)
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                // Simulate in-flight writer flushing a final chunk on cancellation before exiting
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    allowFinishCleanup.await()
+                    File(dest.parentFile, "late_chunk.part").writeBytes(ByteArray(16) { 9 })
+                }
+            }
+        }
+
+        val manager = BookDownloadManager(
+            context = context,
+            apiClient = apiClient,
+            downloadStore = downloadStore,
+            offlineSyncStore = syncStore,
+            ioDispatcher = dispatcher,
+        )
+        advanceUntilIdle()
+
+        manager.enqueueDownload("book-1")
+        testScheduler.runCurrent()
+        assertTrue(downloadStarted.isCompleted)
+
+        var deletedCallbackBookId: String? = null
+        manager.onDownloadDeleted = { deletedCallbackBookId = it }
+
+        manager.deleteDownload("book-1")
+        testScheduler.runCurrent()
+
+        // Deletion must still be waiting for the cancelled job to finish cleanup
+        assertEquals(null, deletedCallbackBookId)
+
+        allowFinishCleanup.complete(Unit)
+        advanceUntilIdle()
+
+        // Once the cancelled job exits, deleteBook runs AFTER it so no late files survive
+        assertEquals("book-1", deletedCallbackBookId)
+        assertFalse(downloadStore.bookDir("book-1").exists())
+        assertFalse(downloadStore.isBookDownloaded("book-1"))
+    }
 }

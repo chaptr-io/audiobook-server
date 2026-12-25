@@ -86,6 +86,7 @@ import { syncBookSidecars } from './browse/shared';
 import {
   BookDetailSchema,
   BookSummarySchema,
+  BookVersionIdSchema,
   DownloadCheckRequestSchema,
   DownloadCheckResponseSchema,
   ErrorSchema,
@@ -258,7 +259,7 @@ const getBookRoute = createRoute({
       id: z.string().uuid(),
     }),
     query: z.object({
-      versionId: z.string().uuid().optional(),
+      versionId: BookVersionIdSchema.optional(),
     }),
   },
   responses: {
@@ -923,7 +924,7 @@ export function createBookRoutes(deps: AppDependencies) {
     >();
     for (const t of activeTrackRows) {
       const activeVersionId = activeVersionIdByBookId.get(t.bookId) ?? null;
-      if (activeVersionId && t.versionId !== activeVersionId) {
+      if (activeVersionId && t.versionId !== null && t.versionId !== activeVersionId) {
         continue;
       }
       const list = tracksByBookId.get(t.bookId) ?? [];
@@ -1569,7 +1570,7 @@ export function createBookRoutes(deps: AppDependencies) {
     middleware: [requireAdmin] as const,
     request: {
       params: z.object({ id: z.string().uuid() }),
-      query: z.object({ versionId: z.string().uuid().optional() }),
+      query: z.object({ versionId: BookVersionIdSchema.optional() }),
     },
     responses: {
       200: { description: 'Conversion source info' },
@@ -1611,7 +1612,7 @@ export function createBookRoutes(deps: AppDependencies) {
     format: z.enum(['m4b', 'opus']),
     bitrate: z.enum(['auto', '32k', '48k', '64k', '96k', '128k']).optional(),
     mono: z.boolean().optional(),
-    sourceVersionId: z.string().uuid().optional(),
+    sourceVersionId: BookVersionIdSchema.optional(),
   });
 
   const convertPreviewRoute = createRoute({
@@ -1729,8 +1730,38 @@ export function createBookRoutes(deps: AppDependencies) {
 
   const versionParamsSchema = z.object({
     id: z.string().uuid(),
-    versionId: z.string().uuid(),
+    versionId: BookVersionIdSchema,
   });
+
+  const activeVersionMutationsByBook = new Set<string>();
+  const VERSION_CONFLICTING_BATCH_TYPES = new Set([
+    'organize',
+    'move_library',
+    'convert',
+    'embed',
+    'backup_restore',
+    'batch_delete',
+    'recycle_restore',
+    'recycle_delete',
+  ]);
+  const checkVersionMutationConflict = (bookId: string): string | null => {
+    if (activeVersionMutationsByBook.has(bookId)) {
+      return 'Another version operation is already in progress for this book';
+    }
+    if (deps.scanner.isRunning()) {
+      return 'Cannot modify audio versions while a library scan is running';
+    }
+    if (deps.embedder.getActiveJobs().some((job) => job.bookId === bookId)) {
+      return 'Cannot modify audio versions while metadata embedding is running for this book';
+    }
+    const conflictingJob = deps.batchJobs
+      .getActiveJobs()
+      .find((job) => VERSION_CONFLICTING_BATCH_TYPES.has(job.kind));
+    if (conflictingJob) {
+      return `Cannot modify audio versions while a "${conflictingJob.kind}" job is running`;
+    }
+    return null;
+  };
 
   const promoteVersionRoute = createRoute({
     method: 'post',
@@ -1746,17 +1777,25 @@ export function createBookRoutes(deps: AppDependencies) {
         description: 'Promote failed',
         content: { 'application/json': { schema: ErrorSchema } },
       },
+      409: {
+        description: 'Conflicting operation in progress',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
   router.openapi(promoteVersionRoute, async (c) => {
     const auth = c.get('auth');
     const { id, versionId } = c.req.valid('param');
+    const conflict = checkVersionMutationConflict(id);
+    if (conflict) return c.json({ error: conflict }, 409);
+    activeVersionMutationsByBook.add(id);
     try {
       const version = await promoteVersionToPrimary(deps.db, id, versionId, {
         userId: auth.userId,
         username: auth.username,
       });
+      deps.events.emitLibraryUpdated('book_updated', id);
       return c.json({ version }, 200);
     } catch (err) {
       return c.json(
@@ -1768,6 +1807,8 @@ export function createBookRoutes(deps: AppDependencies) {
         },
         400
       );
+    } finally {
+      activeVersionMutationsByBook.delete(id);
     }
   });
 
@@ -1785,17 +1826,25 @@ export function createBookRoutes(deps: AppDependencies) {
         description: 'Delete failed',
         content: { 'application/json': { schema: ErrorSchema } },
       },
+      409: {
+        description: 'Conflicting operation in progress',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
   router.openapi(deleteVersionRoute, async (c) => {
     const auth = c.get('auth');
     const { id, versionId } = c.req.valid('param');
+    const conflict = checkVersionMutationConflict(id);
+    if (conflict) return c.json({ error: conflict }, 409);
+    activeVersionMutationsByBook.add(id);
     try {
       const version = await trashBookVersion(deps.db, id, versionId, {
         userId: auth.userId,
         username: auth.username,
       });
+      deps.events.emitLibraryUpdated('book_updated', id);
       return c.json({ version }, 200);
     } catch (err) {
       return c.json(
@@ -1807,6 +1856,8 @@ export function createBookRoutes(deps: AppDependencies) {
         },
         400
       );
+    } finally {
+      activeVersionMutationsByBook.delete(id);
     }
   });
 
@@ -1824,17 +1875,25 @@ export function createBookRoutes(deps: AppDependencies) {
         description: 'Restore failed',
         content: { 'application/json': { schema: ErrorSchema } },
       },
+      409: {
+        description: 'Conflicting operation in progress',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
   router.openapi(restoreVersionRoute, async (c) => {
     const auth = c.get('auth');
     const { id, versionId } = c.req.valid('param');
+    const conflict = checkVersionMutationConflict(id);
+    if (conflict) return c.json({ error: conflict }, 409);
+    activeVersionMutationsByBook.add(id);
     try {
       const version = await restoreBookVersion(deps.db, id, versionId, {
         userId: auth.userId,
         username: auth.username,
       });
+      deps.events.emitLibraryUpdated('book_updated', id);
       return c.json({ version }, 200);
     } catch (err) {
       return c.json(
@@ -1846,6 +1905,8 @@ export function createBookRoutes(deps: AppDependencies) {
         },
         400
       );
+    } finally {
+      activeVersionMutationsByBook.delete(id);
     }
   });
 
@@ -1867,12 +1928,19 @@ export function createBookRoutes(deps: AppDependencies) {
         description: 'Recycled version not found',
         content: { 'application/json': { schema: ErrorSchema } },
       },
+      409: {
+        description: 'Conflicting operation in progress',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
   router.openapi(purgeVersionRoute, (c) => {
     const auth = c.get('auth');
     const { id, versionId } = c.req.valid('param');
+    const conflict = checkVersionMutationConflict(id);
+    if (conflict) return c.json({ error: conflict }, 409);
+    activeVersionMutationsByBook.add(id);
     try {
       const result = purgeBookVersion(
         deps.db,
@@ -1883,6 +1951,7 @@ export function createBookRoutes(deps: AppDependencies) {
         },
         id
       );
+      deps.events.emitLibraryUpdated('book_updated', id);
       return c.json(result, 200);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -1898,6 +1967,8 @@ export function createBookRoutes(deps: AppDependencies) {
         },
         400
       );
+    } finally {
+      activeVersionMutationsByBook.delete(id);
     }
   });
 

@@ -275,21 +275,27 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
     );
 
     const allBookIds = Array.from(new Set(colBookRows.map((r) => r.book.id)));
-    const rels = loadBookRelations(deps, allBookIds);
+    const rels = loadBookRelations(deps, allBookIds, { includeTracksAndChapters: false });
+    const counts = loadBookCounts(deps, allBookIds);
 
     const results = userCols.map((col) => {
       const items = colBookRows
         .filter((r) => r.collectionId === col.id)
-        .map((r) =>
-          mapAbsLibraryItem({
+        .map((r) => {
+          const cStats = counts.get(r.book.id);
+          return mapAbsLibraryItem({
             book: r.book,
-            tracks: rels.tracksByBook.get(r.book.id) ?? [],
-            chapters: rels.chaptersByBook.get(r.book.id) ?? [],
+            tracks: [],
+            chapters: [],
             authors: rels.authorsByBook.get(r.book.id),
             narrators: rels.narratorsByBook.get(r.book.id),
             series: rels.seriesByBook.get(r.book.id),
-          })
-        );
+            trackCount: cStats?.trackCount ?? 0,
+            chapterCount: cStats?.chapterCount ?? 0,
+            sizeBytes: cStats?.sizeBytes ?? 0,
+            durationSec: cStats?.durationSec ?? 0,
+          });
+        });
       return {
         id: col.id,
         libraryId: libId,

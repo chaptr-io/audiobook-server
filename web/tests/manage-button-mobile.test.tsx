@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   type SelectionBatchActions,
@@ -7,6 +8,7 @@ import {
 import { BookManageMenu } from '../src/components/library/BookManageMenu';
 import { SeriesManageMenu } from '../src/components/library/SeriesManageMenu';
 import { ToolbarMenu } from '../src/components/ui/ToolbarMenu';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 function createSelectionActions(selectedCount: number): SelectionBatchActions {
   return {
@@ -24,11 +26,25 @@ function createSelectionActions(selectedCount: number): SelectionBatchActions {
     onOpenBatchEdit: () => {},
     onOpenBatchDelete: () => {},
     onOpenQuickMatch: () => {},
+    onOpenManualMatch: () => {},
+    onRefreshRatings: () => {},
     onOpenOrganize: () => {},
+    onOpenConvert: () => {},
     onQuickEmbed: () => {},
     onRescan: () => {},
     onDownload: () => {},
   };
+}
+
+function getMenuItemTitles(menu: HTMLElement): string[] {
+  return Array.from(
+    menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]')
+  )
+    .map((item) => {
+      const titleEl = item.querySelector('span.min-w-0 > span:first-child') ?? item;
+      return titleEl.textContent?.trim() ?? '';
+    })
+    .filter(Boolean);
 }
 
 describe('Manage button mobile icon-only collapse', () => {
@@ -99,5 +115,116 @@ describe('Manage button mobile icon-only collapse', () => {
 
     expect(html).toContain('<span class="hidden sm:inline">Manage (2)</span>');
     expect(html).toContain('hidden sm:inline h-3.5 w-3.5');
+  });
+});
+
+describe('Manage menu item labels', () => {
+  let dom: DomTestEnvironment;
+
+  beforeEach(() => {
+    dom = setupDomEnvironment();
+  });
+
+  afterEach(() => {
+    cleanup();
+    dom.cleanup();
+  });
+
+  it('omits trailing ellipses from idle SeriesManageMenu item titles', () => {
+    const { getByRole } = render(
+      <SeriesManageMenu
+        seriesId="series-1"
+        seriesName="The Locked Tomb Trilogy"
+        bookCount={3}
+        viewMode="grid"
+        onViewModeChange={() => {}}
+        cardSizePx={180}
+        canShrinkCardSize
+        canGrowCardSize
+        onShrinkCardSize={() => {}}
+        onGrowCardSize={() => {}}
+        editing={false}
+        onToggleEdit={() => {}}
+        onDelete={() => {}}
+        isQuickMatching={false}
+        isCancellingQuickMatch={false}
+        onQuickMatch={() => {}}
+        onManualMatch={() => {}}
+        onCheckAudible={() => {}}
+        onToggleIgnoreMissing={() => {}}
+        onEmbedMetadata={() => {}}
+        onOrganize={() => {}}
+        onConvert={() => {}}
+        protocolHandlerEnabled={false}
+        distinctFolders={[
+          {
+            target: { clientPath: '/books/locked-tomb', protocolUri: 'audiobook://open' },
+            bookCount: 3,
+          },
+        ]}
+        copiedFolderPath={null}
+        onOpenFolder={() => {}}
+        onCopyFolderPath={() => {}}
+        onOpenClientFolderSetup={() => {}}
+      />
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Manage series' }));
+    const titles = getMenuItemTitles(getByRole('menu'));
+
+    expect(titles).toContain('Manual Match');
+    expect(titles).toContain('Merge / Convert Audio');
+    expect(titles).toContain('Client Folder Setup');
+    for (const title of titles) {
+      expect(title).not.toMatch(/(?:…|\.\.\.)$/);
+    }
+  });
+
+  it('omits trailing ellipses from idle SelectionManageMenu item titles', () => {
+    const { getByRole } = render(<SelectionManageMenu actions={createSelectionActions(3)} />);
+
+    fireEvent.click(getByRole('button', { name: 'Manage 3 selected items' }));
+    const titles = getMenuItemTitles(getByRole('menu'));
+
+    expect(titles).toContain('Edit Metadata');
+    expect(titles).toContain('Manual Match');
+    expect(titles).toContain('Organize Files');
+    expect(titles).toContain('Merge / Convert Audio');
+    expect(titles).toContain('Delete Selected');
+    for (const title of titles) {
+      expect(title).not.toMatch(/(?:…|\.\.\.)$/);
+    }
+  });
+
+  it('omits trailing ellipses from idle BookManageMenu item titles', () => {
+    const { getByRole } = render(
+      <BookManageMenu
+        book={{ id: 'book-1', title: 'Gideon the Ninth', missingAt: null }}
+        editing={false}
+        onToggleEdit={() => {}}
+        onDelete={() => {}}
+        matchingAudible={false}
+        isQuickMatching={false}
+        canCancelQuickMatch={false}
+        isCancellingQuickMatch={false}
+        onQuickMatch={() => {}}
+        onToggleAudibleMatch={() => {}}
+        onEmbedMetadata={() => {}}
+        onAnalyzeLoudness={() => {}}
+        onRefreshRating={() => {}}
+        onOrganize={() => {}}
+        onConvert={() => {}}
+      />
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Manage book' }));
+    const titles = getMenuItemTitles(getByRole('menu'));
+
+    expect(titles).toContain('Edit Metadata');
+    expect(titles).toContain('Merge / Convert Audio');
+    expect(titles).toContain('Organize Files');
+    for (const title of titles) {
+      expect(title).not.toMatch(/(?:…|\.\.\.)$/);
+    }
   });
 });

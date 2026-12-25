@@ -50,6 +50,7 @@ class AudiobookJsBridge(
     private val onRemoveServerProfile: (String) -> Unit = {},
     private val onStartSsoLogin: (String) -> Unit = {},
     private val onAuthTokensSaved: () -> Unit = {},
+    private val onCrossUserSignIn: (String) -> Unit = {},
     private val onAuthCleared: () -> Unit = {},
     private val onSyncNavState: (String) -> Unit = {},
     private val onSetVisualTheme: (String) -> Unit = {},
@@ -171,14 +172,34 @@ class AudiobookJsBridge(
         if (!requireTrustedOrigin("setAuthTokens")) return
         runCatching {
             val payload = json.decodeFromString<AuthPayload>(payloadJson)
+            val targetServerId = activeServerIdProvider()
+            val priorAuthUsername = authTokenStore.usernameForServer(targetServerId)
+            val store = serverConfigStoreProvider?.invoke()
+            val userChanged = store?.reconcileSignedInUsername(
+                serverId = targetServerId,
+                nextUsername = payload.username,
+                fallbackPreviousUsername = priorAuthUsername,
+            ) == true
+            if (userChanged) {
+                // Wipe queued offline mutations & per-book audio overrides synchronously BEFORE
+                // saving the new user's tokens so background sync cannot flush the prior user's
+                // queue under the new user's credentials.
+                offlineSyncStore.deleteForServer(targetServerId)
+                store.clearBookAudioOverridesForServer(targetServerId)
+                store.clearPlaybackStateForServer(targetServerId)
+            }
             authTokenStore.saveTokens(
                 accessToken = payload.accessToken,
                 refreshToken = payload.refreshToken,
                 sessionId = payload.sessionId,
                 username = payload.username,
                 role = payload.role,
+                serverId = targetServerId,
             )
             scope.launch(Dispatchers.Main) {
+                if (userChanged) {
+                    onCrossUserSignIn(targetServerId)
+                }
                 onAuthTokensSaved()
             }
         }.onFailure { err ->
@@ -189,6 +210,14 @@ class AudiobookJsBridge(
     @JavascriptInterface
     fun clearAuth() {
         if (!requireTrustedOrigin("clearAuth")) return
+        val targetServerId = activeServerIdProvider()
+        val currentUsername = authTokenStore.usernameForServer(targetServerId)
+        serverConfigStoreProvider?.invoke()?.let { store ->
+            if (!currentUsername.isNullOrBlank() && store.getLastSignedInUsername(targetServerId) == null) {
+                store.setLastSignedInUsername(targetServerId, currentUsername)
+            }
+        }
+        downloadManager.cancelAllActiveDownloads()
         authTokenStore.clear()
         scope.launch(Dispatchers.Main) {
             onAuthCleared()
@@ -690,8 +719,13 @@ class AudiobookJsBridge(
         playTonePreviewWithDuckingNative(event, preset, loudnessPercent, duckPercent)
     }
 
-    internal fun closePlayerNative() {
-        sendCommand(AudiobookMediaService.CMD_CLOSE_PLAYER, emptyBundle())
+    internal fun closePlayerNative(skipSync: Boolean = false) {
+        val args = if (skipSync) {
+            Bundle().apply { putBoolean(AudiobookMediaService.ARG_SKIP_SYNC, true) }
+        } else {
+            emptyBundle()
+        }
+        sendCommand(AudiobookMediaService.CMD_CLOSE_PLAYER, args)
     }
 
     @JavascriptInterface

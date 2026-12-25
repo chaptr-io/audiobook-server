@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDatabase } from '../../db';
 import {
@@ -6,6 +6,7 @@ import {
   bookAuthors,
   bookNarrators,
   books,
+  bookVersions,
   type ListeningSession,
   listeningSessions,
   narrators,
@@ -427,13 +428,18 @@ export function buildServerYearInReview(
   const booksUpToYearIds = new Set(booksUpToYear.map((b) => b.id));
   const booksAddedInYearIds = new Set(booksAddedInYear.map((b) => b.id));
 
+  const primaryTrackCond = or(
+    isNull(tracks.versionId),
+    and(eq(bookVersions.isPrimary, true), isNull(bookVersions.trashedAt))
+  );
   const trackSizeRows = db
     .select({
       bookId: tracks.bookId,
       sizeBytes: sql<number>`COALESCE(SUM(${tracks.sizeBytes}), 0)`,
     })
     .from(tracks)
-    .where(isNull(tracks.missingAt))
+    .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
+    .where(and(isNull(tracks.missingAt), primaryTrackCond))
     .groupBy(tracks.bookId)
     .all();
 

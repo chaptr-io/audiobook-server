@@ -646,6 +646,26 @@ export function registerBookHistoryRoutes(
             })
             .run();
         }
+        patch.chaptersUpdatedAt = nowIso;
+      }
+
+      if (coverRevertTarget) {
+        patch.coverUpdatedAt = nowIso;
+      }
+      const revertedOnlyCoverOrChapters =
+        !relationsTouched &&
+        Object.keys(patch).every((k) =>
+          [
+            'coverPath',
+            'coverMime',
+            'coverHash',
+            'coverPaletteJson',
+            'coverUpdatedAt',
+            'chaptersUpdatedAt',
+          ].includes(k)
+        );
+      if (!revertedOnlyCoverOrChapters) {
+        patch.metadataUpdatedAt = nowIso;
       }
 
       patch.updatedAt = nowIso;

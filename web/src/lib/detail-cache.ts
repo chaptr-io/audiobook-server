@@ -1,4 +1,4 @@
-import { api } from './api';
+import { browseApi } from './api/browse';
 import { clearApiRouteCache } from './api/route-cache';
 import { loadBrowseViews } from './route-preload';
 import { clearAllLibrariesSearchCache } from './useAllLibrariesSearchData';
@@ -166,10 +166,6 @@ export function setCachedDetail<T>(key: string, value: T): void {
   defaultCache.set(key, value);
 }
 
-export function invalidateDetailCache(keyOrPrefix: string, options?: { prefix?: boolean }): void {
-  defaultCache.invalidate(keyOrPrefix, options);
-}
-
 const inFlightPrefetches = new Set<string>();
 
 export function prefetchSeriesDetail(seriesId: string, libraryId?: string | null): void {
@@ -180,7 +176,7 @@ export function prefetchSeriesDetail(seriesId: string, libraryId?: string | null
     return;
   }
   inFlightPrefetches.add(cacheKey);
-  api
+  browseApi
     .getSeries(seriesId, libraryId ?? undefined)
     .then((res) => {
       defaultCache.set(cacheKey, res);

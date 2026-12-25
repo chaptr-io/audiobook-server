@@ -13,6 +13,7 @@ export interface OfflineBookRecord {
   bookId: string;
   detail: BookDetail;
   downloadedAt: string;
+  coverUpdatedAt?: string;
   totalBytes: number;
   trackIds: string[];
   storageBackend: 'cache' | 'idb';
@@ -367,7 +368,7 @@ export async function updateOfflineBookDetail(
           ...detail,
           progress: detail.progress ?? existing.detail.progress,
         },
-        ...(coverBlob !== undefined ? { coverBlob } : {}),
+        ...(coverBlob !== undefined ? { coverBlob, coverUpdatedAt: new Date().toISOString() } : {}),
       });
     }
     await idbTxDone(tx);

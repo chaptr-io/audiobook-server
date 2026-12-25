@@ -5,7 +5,7 @@ import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
 import type { ThemeStyleSettings } from '../../lib/theme-style';
 import type { SavedCustomVisualTheme, VisualThemeId } from '../../lib/themes';
-import type { AnyTonePreset, ToneEvent } from '../../lib/tones';
+import type { AnyTonePreset, ToneEvent } from '../../lib/tones-config';
 import type {
   BookDetail,
   Bookmark,
@@ -196,5 +196,54 @@ export interface PlayerTimeContextValue {
   overallDuration: number;
   sleepRemainingSec: number | null;
 }
+
+export type PlayerPreferencesContextValue = Pick<
+  PlayerStateContextValue,
+  | 'useChapterTrack'
+  | 'showChapterSkipButtons'
+  | 'rewindSec'
+  | 'forwardSec'
+  | 'longRewindSec'
+  | 'longForwardSec'
+  | 'smartRewindEnabled'
+  | 'smartRewindMaxSec'
+  | 'autoPlayNextInSeries'
+  | 'autoPlayNextIncludeDecimals'
+  | 'shakeToResetSleepTimer'
+  | 'shakeToResetIntensity'
+  | 'shakeToResetWindowSec'
+  | 'sleepTimerResetToneEnabled'
+  | 'sleepTimerResetTonePreset'
+  | 'sleepTimerResetToneLoudness'
+  | 'sleepTimerResetToneDuckPercent'
+  | 'sleepTimerWarningToneEnabled'
+  | 'sleepTimerWarningLeadSec'
+  | 'sleepTimerWarningTonePreset'
+  | 'sleepTimerWarningToneLoudness'
+  | 'sleepTimerWarningToneDuckPercent'
+  | 'sleepTimerFadeOutEnabled'
+  | 'sleepTimerFadeOutSec'
+  | 'headsetRewindToneEnabled'
+  | 'headsetRewindTonePreset'
+  | 'headsetRewindToneLoudness'
+  | 'headsetRewindToneDuckPercent'
+  | 'pageTransitionMs'
+  | 'theme'
+  | 'customThemes'
+  | 'favoriteThemes'
+  | 'themeStyle'
+  | 'appearanceSyncMode'
+  | 'remotePreferencesSnapshot'
+  | 'customSearchLinks'
+  | 'searchLinksLayout'
+  | 'searchAllLibraries'
+  | 'homeLayout'
+  | 'setUseChapterTrack'
+  | 'setRewindSec'
+  | 'setForwardSec'
+  | 'updatePreferences'
+  | 'setAppearanceSyncMode'
+  | 'applyRemotePreferences'
+>;
 
 export type PlayerContextValue = PlayerStateContextValue & PlayerTimeContextValue;

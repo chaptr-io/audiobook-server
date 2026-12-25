@@ -253,14 +253,34 @@ export function mapAbsAudioFiles(book: Book, bookTracks: Track[]) {
   });
 }
 
-export function mapAbsChapters(bookChapters: Chapter[]) {
-  const sorted = [...bookChapters].sort((a, b) => a.chapterIndex - b.chapterIndex);
-  return sorted.map((ch, idx) => ({
-    id: idx,
-    start: ch.startSec,
-    end: ch.endSec,
-    title: ch.title || `Chapter ${idx + 1}`,
-  }));
+export function mapAbsChapters(bookChapters: Chapter[], bookTracks?: readonly Track[]) {
+  const trackOrderById = new Map<string, number>();
+  const trackOffsetById = new Map<string, number>();
+  if (bookTracks && bookTracks.length > 0) {
+    const sortedTracks = [...bookTracks].sort((a, b) => a.trackIndex - b.trackIndex);
+    let offset = 0;
+    for (let i = 0; i < sortedTracks.length; i++) {
+      const t = sortedTracks[i]!;
+      trackOrderById.set(t.id, i);
+      trackOffsetById.set(t.id, offset);
+      offset += Math.max(0, t.durationSec ?? 0);
+    }
+  }
+  const sorted = [...bookChapters].sort((a, b) => {
+    const orderA = trackOrderById.get(a.trackId) ?? 0;
+    const orderB = trackOrderById.get(b.trackId) ?? 0;
+    if (orderA !== orderB) return orderA - orderB;
+    return a.chapterIndex - b.chapterIndex;
+  });
+  return sorted.map((ch, idx) => {
+    const offset = trackOffsetById.get(ch.trackId) ?? 0;
+    return {
+      id: idx,
+      start: offset + ch.startSec,
+      end: offset + ch.endSec,
+      title: ch.title || `Chapter ${idx + 1}`,
+    };
+  });
 }
 
 export function mapAbsLibraryItem(params: {
@@ -275,6 +295,7 @@ export function mapAbsLibraryItem(params: {
   trackCount?: number;
   chapterCount?: number;
   sizeBytes?: number;
+  durationSec?: number;
   overallPositionSec?: number;
 }) {
   const { book, tracks: bookTracks, chapters: bookChapters, expanded = false } = params;
@@ -314,10 +335,10 @@ export function mapAbsLibraryItem(params: {
   const totalDuration =
     book.durationSec && book.durationSec > 0
       ? book.durationSec
-      : bookTracks.reduce((sum, t) => sum + (t.durationSec ?? 0), 0);
+      : (params.durationSec ?? bookTracks.reduce((sum, t) => sum + (t.durationSec ?? 0), 0));
 
   const audioFiles = expanded ? mapAbsAudioFiles(book, bookTracks) : [];
-  const chapters = expanded ? mapAbsChapters(bookChapters) : [];
+  const chapters = expanded ? mapAbsChapters(bookChapters, bookTracks) : [];
 
   const metadata = {
     title: book.title,
@@ -484,7 +505,7 @@ export function mapAbsPlaybackSession(params: {
     episodeId: null,
     mediaType: 'book',
     mediaMetadata: mediaObj.metadata,
-    chapters: mapAbsChapters(bookChapters),
+    chapters: mapAbsChapters(bookChapters, bookTracks),
     displayTitle: book.title,
     displayAuthor: book.author || 'Unknown Author',
     coverPath: book.coverPath ? `/abs/api/items/${book.id}/cover` : null,

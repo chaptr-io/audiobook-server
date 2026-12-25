@@ -10,22 +10,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, api } from '../../lib/api';
+import { ApiError } from '../../lib/api/client';
+import { hardcoverApi } from '../../lib/api/hardcover';
+import { formatRelativeTime } from '../../lib/format';
 import type { HardcoverSettings } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { SettingsPanel } from './SettingsPanel';
-
-function formatRelativeTime(iso: string | null): string {
-  if (!iso) return 'Never';
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return iso;
-  const diffSec = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (diffSec < 60) return 'Just now';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return new Date(ms).toLocaleDateString();
-}
 
 export function HardcoverSettingsTab() {
   const [settings, setSettings] = useState<HardcoverSettings | null>(null);
@@ -51,7 +42,7 @@ export function HardcoverSettingsTab() {
   const loadSettings = useCallback(async () => {
     setLoadError(null);
     try {
-      const data = await api.getHardcoverSettings();
+      const data = await hardcoverApi.getHardcoverSettings();
       setSettings(data);
       setMinProgressDraft(String(data.minProgressPercent));
       setMinConfidenceDraft(String(Math.round(data.minMatchConfidence * 100)));
@@ -70,7 +61,7 @@ export function HardcoverSettingsTab() {
     setTesting(true);
     setStatusMessage(null);
     try {
-      const res = await api.testHardcoverConnection(tokenInput.trim() || undefined);
+      const res = await hardcoverApi.testHardcoverConnection(tokenInput.trim() || undefined);
       if (res.ok && res.user) {
         setStatusMessage({
           type: 'success',
@@ -99,7 +90,7 @@ export function HardcoverSettingsTab() {
     setSaving(true);
     setStatusMessage(null);
     try {
-      const updated = await api.updateHardcoverSettings({
+      const updated = await hardcoverApi.updateHardcoverSettings({
         token: trimmed,
         enabled: true,
       });
@@ -130,7 +121,7 @@ export function HardcoverSettingsTab() {
     setSaving(true);
     setStatusMessage(null);
     try {
-      const updated = await api.updateHardcoverSettings(patch);
+      const updated = await hardcoverApi.updateHardcoverSettings(patch);
       setSettings(updated);
     } catch (err) {
       setStatusMessage({
@@ -151,7 +142,7 @@ export function HardcoverSettingsTab() {
     setSaving(true);
     setStatusMessage(null);
     try {
-      const updated = await api.updateHardcoverSettings({ minProgressPercent: clamped });
+      const updated = await hardcoverApi.updateHardcoverSettings({ minProgressPercent: clamped });
       setSettings(updated);
     } catch (err) {
       setStatusMessage({
@@ -175,7 +166,9 @@ export function HardcoverSettingsTab() {
     setSaving(true);
     setStatusMessage(null);
     try {
-      const updated = await api.updateHardcoverSettings({ minMatchConfidence: nextConfidence });
+      const updated = await hardcoverApi.updateHardcoverSettings({
+        minMatchConfidence: nextConfidence,
+      });
       setSettings(updated);
     } catch (err) {
       setStatusMessage({
@@ -191,7 +184,7 @@ export function HardcoverSettingsTab() {
     setSaving(true);
     setStatusMessage(null);
     try {
-      const updated = await api.updateHardcoverSettings({ clearToken: true });
+      const updated = await hardcoverApi.updateHardcoverSettings({ clearToken: true });
       setSettings(updated);
       setTokenInput('');
       setDisconnectModalOpen(false);
@@ -210,7 +203,7 @@ export function HardcoverSettingsTab() {
     setSyncingAll(true);
     setStatusMessage(null);
     try {
-      await api.startHardcoverSyncAll({ force: forceResyncAll });
+      await hardcoverApi.startHardcoverSyncAll({ force: forceResyncAll });
       setStatusMessage({
         type: 'success',
         text: forceResyncAll
@@ -530,7 +523,14 @@ export function HardcoverSettingsTab() {
                 Matched: <span className="text-stone-200">{settings.matchedBooksCount}</span> •
                 Synced: <span className="text-stone-200">{settings.syncedBooksCount}</span> • Last
                 sync:{' '}
-                <span className="text-stone-200">{formatRelativeTime(settings.lastSyncedAt)}</span>
+                <span className="text-stone-200">
+                  {formatRelativeTime(settings.lastSyncedAt, {
+                    emptyLabel: 'Never',
+                    justNowLabel: 'Just now',
+                    fallbackRaw: true,
+                    maxDaysBeforeDate: 1,
+                  })}
+                </span>
               </p>
             </div>
             <button

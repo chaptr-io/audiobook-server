@@ -4,7 +4,7 @@ import { basename, join, resolve } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
-import { books, chapters, libraries, libraryFolders, tracks } from '../../db/schema';
+import { books, libraries, libraryFolders } from '../../db/schema';
 import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
@@ -32,6 +32,7 @@ import {
   resolveBookMetadata,
   resolveEffectiveChaptersForBook,
 } from './metadata-resolver';
+import { upsertBookTracksAndChapters } from './track-chapter-upsert';
 import type { IndexBookFolderResult, RescanBookResult } from './types';
 import {
   type BookGroup,
@@ -345,53 +346,14 @@ export async function indexBookFolderEntry(
       nowIso
     );
 
-    for (let idx = 0; idx < trackPayloads.length; idx++) {
-      const tp = trackPayloads[idx]!;
-      ctx.db
-        .insert(tracks)
-        .values({
-          id: tp.id,
-          bookId,
-          folderId: group.folderId,
-          relativePath: tp.relativePath,
-          filename: tp.filename,
-          title: tp.title,
-          trackIndex: idx,
-          discNumber: tp.discNumber,
-          trackNumber: tp.trackNumber,
-          durationSec: tp.durationSec,
-          sizeBytes: tp.sizeBytes,
-          mtimeMs: tp.mtimeMs,
-          fingerprint: tp.fingerprint,
-          mimeType: tp.mimeType,
-          codec: tp.codec,
-          bitrate: tp.bitrate,
-          sampleRate: tp.sampleRate,
-          channels: tp.channels,
-          missingAt: null,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .run();
-
-      const nextChapters = chaptersToWriteByTrackId.get(tp.id);
-      if (nextChapters && nextChapters.length > 0) {
-        ctx.db
-          .insert(chapters)
-          .values(
-            nextChapters.map((ch) => ({
-              id: generateId(),
-              bookId,
-              trackId: tp.id,
-              chapterIndex: ch.index,
-              title: ch.title,
-              startSec: ch.startSec,
-              endSec: ch.endSec,
-            }))
-          )
-          .run();
-      }
-    }
+    upsertBookTracksAndChapters({
+      db: ctx.db,
+      bookId,
+      folderId: group.folderId,
+      trackPayloads,
+      chaptersToWriteByTrackId,
+      nowIso,
+    });
 
     restoreArchivedUserDataForBook(
       ctx.db,

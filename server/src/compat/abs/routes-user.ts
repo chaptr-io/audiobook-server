@@ -4,7 +4,7 @@ import type { Hono } from 'hono';
 import { bookmarks, books, listeningSessions, progress } from '../../db/schema';
 import { canAccessBook } from '../../lib/permissions';
 import { queryInChunks } from '../../lib/sql-chunks';
-import type { AppDependencies } from '../../types';
+import type { AppDependencies, AuthContext } from '../../types';
 import { type AbsEnv, buildAbsLoginResponse } from './auth';
 import {
   computeAbsOverallPositionSec,
@@ -215,7 +215,7 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     );
   });
 
-  function buildAbsYearStats(userId: string | null, yearNum: number) {
+  function buildAbsYearStats(auth: AuthContext, userId: string | null, yearNum: number) {
     const yearLike = `${yearNum}-%`;
     const yearSessions = userId
       ? deps.db
@@ -235,8 +235,12 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       new Set(yearSessions.map((s) => s.bookId).filter((id): id is string => Boolean(id)))
     );
     const yearBooks = queryInChunks(bookIds, (chunk) =>
-      deps.db.select().from(books).where(inArray(books.id, chunk)).all()
-    );
+      deps.db
+        .select()
+        .from(books)
+        .where(and(inArray(books.id, chunk), isNull(books.trashedAt)))
+        .all()
+    ).filter((b) => canAccessBook(auth, b));
     const bookMap = new Map(yearBooks.map((b) => [b.id, b]));
 
     const finishedThisYear = userId
@@ -258,8 +262,12 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
           .all();
     const finishedBookIds = Array.from(new Set(finishedThisYear.map((p) => p.bookId)));
     const finishedBooks = queryInChunks(finishedBookIds, (chunk) =>
-      deps.db.select().from(books).where(inArray(books.id, chunk)).all()
-    );
+      deps.db
+        .select()
+        .from(books)
+        .where(and(inArray(books.id, chunk), isNull(books.trashedAt)))
+        .all()
+    ).filter((b) => canAccessBook(auth, b));
 
     let totalListeningTime = 0;
     const authorTime = new Map<string, number>();
@@ -337,7 +345,7 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     if (!Number.isInteger(yearNum) || yearNum < 1970 || yearNum > 2100) {
       return c.json({ error: 'Invalid year' }, 400);
     }
-    return c.json(buildAbsYearStats(auth.userId, yearNum));
+    return c.json(buildAbsYearStats(auth, auth.userId, yearNum));
   });
 
   router.get('/api/stats/year/:year', (c) => {
@@ -346,7 +354,7 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     if (!Number.isInteger(yearNum) || yearNum < 1970 || yearNum > 2100) {
       return c.json({ error: 'Invalid year' }, 400);
     }
-    return c.json(buildAbsYearStats(auth.role === 'admin' ? null : auth.userId, yearNum));
+    return c.json(buildAbsYearStats(auth, auth.role === 'admin' ? null : auth.userId, yearNum));
   });
 
   router.patch('/api/me/progress/:id', async (c) => {
@@ -415,6 +423,7 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       .run();
 
     const created = deps.db.select().from(bookmarks).where(eq(bookmarks.id, bmId)).get();
+    deps.events.emitBookmarksUpdated(auth.userId, auth.sessionId, bookId);
     return c.json(
       created
         ? mapAbsBookmark(created)
@@ -451,6 +460,7 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       .run();
 
     const updated = deps.db.select().from(bookmarks).where(eq(bookmarks.id, existing.id)).get();
+    deps.events.emitBookmarksUpdated(auth.userId, auth.sessionId, bookId);
     return c.json(updated ? mapAbsBookmark(updated) : mapAbsBookmark(existing));
   });
 
@@ -467,6 +477,7 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
 
     if (existing) {
       deps.db.delete(bookmarks).where(eq(bookmarks.id, existing.id)).run();
+      deps.events.emitBookmarksUpdated(auth.userId, auth.sessionId, bookId);
     }
     return c.json({});
   });

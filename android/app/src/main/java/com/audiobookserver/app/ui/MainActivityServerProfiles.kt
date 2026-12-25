@@ -62,10 +62,62 @@ internal fun MainActivity.isEmptyProfile(serverId: String): Boolean =
     !app.authTokenStore.hasTokensForServer(serverId) &&
         app.downloadStore.listDownloadedBookCountForServer(serverId) == 0
 
-internal fun MainActivity.pruneAbandonedEmptyProfiles(keepServerId: String? = app.serverConfigStore.activeServerId) {
+internal fun clearWebCachesForRemovedServer(
+    serverUrl: String,
+    serverId: String,
+    otherProfileSharesOrigin: Boolean,
+    webShellCache: WebShellCache,
+    webAssetCache: WebAssetCache,
+    webCoverCache: WebCoverCache,
+) {
+    // Always clear the profile-scoped WebCoverCache directory for this serverId.
+    webCoverCache.clear(serverUrl, serverId = serverId)
+    if (!otherProfileSharesOrigin) {
+        webShellCache.clear(serverUrl)
+        webAssetCache.clear(serverUrl)
+        // COMPAT(android < 1.16.11): Sweep legacy unscoped WebCoverCache dir when the last profile for this origin is removed.
+        webCoverCache.clear(serverUrl)
+    }
+}
+
+internal fun MainActivity.wipeOfflineDataForUserSwitch(
+    serverId: String,
+    serverUrl: String? = null,
+) {
     val activity = this
+    val resolvedUrl = serverUrl?.takeIf { it.isNotBlank() }
+        ?: app.serverConfigStore.savedServers.firstOrNull { it.id == serverId }?.url
+        ?: savedServerUrl
+    val activeId = app.serverConfigStore.activeServerId
+        ?: com.audiobookserver.app.data.ServerConfigStore.DEFAULT_SERVER_ID
+    if (activeId == serverId) {
+        app.downloadManager.cancelAllActiveDownloads()
+        pendingNativeExpandPlayer = false
+        offlinePlayerExpanded = false
+        jsBridge.closePlayerNative(skipSync = true)
+    }
+    app.serverConfigStore.clearBookAudioOverridesForServer(serverId)
+    app.serverConfigStore.clearPlaybackStateForServer(serverId)
+    lifecycleScope.launch {
+        withContext(Dispatchers.IO) {
+            app.offlineSyncStore.deleteForServer(serverId)
+            app.downloadStore.deleteAllForServer(serverId)
+            app.playbackHistoryStore.clearForServer(serverId)
+            CoverContentProvider.clearCacheForServer(cacheDir, serverId)
+            if (!resolvedUrl.isNullOrBlank()) {
+                webCoverCache.clear(resolvedUrl, serverId = serverId)
+            }
+        }
+        app.downloadManager.onActiveServerChanged()
+        WidgetUpdater.requestUpdate(activity)
+    }
+}
+
+internal fun MainActivity.pruneAbandonedEmptyProfiles(keepServerId: String? = app.serverConfigStore.activeServerId) {
+    val servers = app.serverConfigStore.savedServers
+    val serversById = servers.associateBy { it.id }
     val toRemove = com.audiobookserver.app.data.ServerRegistryHelper.findAbandonedEmptyProfileIds(
-        servers = app.serverConfigStore.savedServers,
+        servers = servers,
         keepServerId = keepServerId,
         isEmptyProfile = { isEmptyProfile(it.id) },
     )
@@ -74,6 +126,9 @@ internal fun MainActivity.pruneAbandonedEmptyProfiles(keepServerId: String? = ap
         app.offlineSyncStore.deleteForServer(id)
         app.playbackHistoryStore.clearForServer(id)
         CoverContentProvider.clearCacheForServer(cacheDir, id)
+        serversById[id]?.url?.let { url ->
+            webCoverCache.clear(url, serverId = id)
+        }
         app.serverConfigStore.removeServer(id)
     }
 }
@@ -246,11 +301,14 @@ internal fun MainActivity.removeSavedServer(serverId: String) {
             app.offlineSyncStore.deleteForServer(serverId)
             app.playbackHistoryStore.clearForServer(serverId)
             CoverContentProvider.clearCacheForServer(cacheDir, serverId)
-            if (!otherProfileSharesOrigin) {
-                webShellCache.clear(target.url)
-                webAssetCache.clear(target.url)
-                webCoverCache.clear(target.url)
-            }
+            clearWebCachesForRemovedServer(
+                serverUrl = target.url,
+                serverId = serverId,
+                otherProfileSharesOrigin = otherProfileSharesOrigin,
+                webShellCache = webShellCache,
+                webAssetCache = webAssetCache,
+                webCoverCache = webCoverCache,
+            )
         }
 
         app.downloadManager.onActiveServerChanged()

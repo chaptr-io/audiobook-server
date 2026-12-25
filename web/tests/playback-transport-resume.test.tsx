@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { usePlaybackTransport } from '../src/context/player/usePlaybackTransport';
-import * as apiModule from '../src/lib/api';
+import { booksApi } from '../src/lib/api/books';
+import * as apiClientModule from '../src/lib/api/client';
 import type { BookDetail } from '../src/types/api';
 
 function createFakeBook(): BookDetail {
@@ -146,7 +147,7 @@ describe('usePlaybackTransport togglePlay', () => {
   });
 
   it('starts local audio.play() immediately without blocking on remote reconciliation and guards rapid double-taps', async () => {
-    const ensureSpy = spyOn(apiModule, 'ensureFreshSession').mockImplementation(
+    const ensureSpy = spyOn(apiClientModule, 'ensureFreshSession').mockImplementation(
       () => new Promise<void>(() => {})
     );
     spies.push(ensureSpy);
@@ -266,8 +267,8 @@ describe('usePlaybackTransport togglePlay', () => {
       },
     };
 
-    spies.push(spyOn(apiModule, 'ensureFreshSession').mockResolvedValue(undefined));
-    spies.push(spyOn(apiModule.api, 'getBook').mockResolvedValue(serverBook));
+    spies.push(spyOn(apiClientModule, 'ensureFreshSession').mockResolvedValue(undefined));
+    spies.push(spyOn(booksApi, 'getBook').mockResolvedValue(serverBook));
 
     const loadTrackCalls: Array<{ trackIndex: number; startSec: number; autoplay: boolean }> = [];
     let resolvePlay!: () => void;

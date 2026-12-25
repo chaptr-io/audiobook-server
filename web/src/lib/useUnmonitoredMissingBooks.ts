@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from './api';
+import { browseApi } from './api/browse';
 import { getMissingBookUnmonitorKey, type MissingSeriesBookItem } from './series-missing';
 
 const UNMONITORED_CHANGED_EVENT = 'audiobook-unmonitored-missing-changed';
@@ -20,7 +20,7 @@ async function fetchUnmonitoredKeysShared(force = false): Promise<Set<string>> {
     return inFlightUnmonitoredPromise;
   }
 
-  const promise = api
+  const promise = browseApi
     .getUnmonitoredMissingBooks()
     .then((res) => {
       const next = new Set(res.keys);
@@ -86,7 +86,7 @@ export function useUnmonitoredMissingBooks(enabled = true) {
       setTogglingKey(key);
       try {
         if (currentlyUnmonitored) {
-          await api.remonitorMissingBook(key);
+          await browseApi.remonitorMissingBook(key);
           setUnmonitoredKeys((prev) => {
             const next = new Set(prev);
             next.delete(key);
@@ -97,7 +97,7 @@ export function useUnmonitoredMissingBooks(enabled = true) {
             return next;
           });
         } else {
-          await api.unmonitorMissingBook({
+          await browseApi.unmonitorMissingBook({
             key,
             asin: item.asin,
             seriesId: context?.seriesId ?? null,

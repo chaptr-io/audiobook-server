@@ -8,7 +8,10 @@ import {
   formatPublishedDate,
   formatRatingCount,
   formatRelativeTime,
+  formatShortDate,
 } from './format';
+
+export { formatShortDate };
 import type { LibraryTypeFilter } from './library-filters';
 import {
   getBookOverallPositionSec,
@@ -257,16 +260,6 @@ export interface SingleBookEntry {
 
 export type LibraryDisplayEntry = SingleBookEntry | CollapsedSeriesGroup | MissingBookEntry;
 
-export function formatShortDate(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return '';
-  return new Date(ts).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
 export function getBookSortMetaLine(
   book: BookSummary,
   sort: LibrarySort,
@@ -369,18 +362,6 @@ export function getCollapsedSeriesMissingReleasedCount(
     if (byId !== undefined) return byId;
   }
   return seriesMissingReleasedCounts.get(`name:${group.name.trim().toLowerCase()}`) ?? 0;
-}
-
-export function getCollapsedSeriesUpcomingReleaseDate(
-  group: Pick<CollapsedSeriesGroup, 'seriesId' | 'name'>,
-  seriesUpcomingReleaseDates?: ReadonlyMap<string, string>
-): string | null {
-  if (!seriesUpcomingReleaseDates) return null;
-  if (group.seriesId) {
-    const byId = seriesUpcomingReleaseDates.get(group.seriesId);
-    if (byId) return byId;
-  }
-  return seriesUpcomingReleaseDates.get(`name:${group.name.trim().toLowerCase()}`) ?? null;
 }
 
 export function getSeriesSortMetaLine(

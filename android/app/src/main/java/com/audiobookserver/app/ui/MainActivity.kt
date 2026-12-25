@@ -14,9 +14,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -123,13 +120,11 @@ class MainActivity : ComponentActivity() {
     internal var showOfflineLibrary = false
     internal var offlinePlayerExpanded = false
     internal var isReconnectingToServer = false
-    internal var backgroundReconnectInFlight = false
     internal var offlineReconnectError: String? = null
     internal var reloadTrigger = 0
     internal var downloadsSnapshot = DownloadsSnapshotDto()
     internal var playerSnapshot = NativePlayerStateSnapshot()
-    internal var activityNetworkCallback: ConnectivityManager.NetworkCallback? = null
-    internal var reconnectProbeJob: Job? = null
+    internal val connectionController by lazy { MainActivityConnectionController(this) }
 
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal lateinit var rootLayout: FrameLayout
@@ -158,8 +153,6 @@ class MainActivity : ComponentActivity() {
     internal var visualStateRequestId = 0L
     internal var dismissSnapshotRunnable: Runnable? = null
     internal var deferredStartupRunnable: Runnable? = null
-    internal var pendingOfflineSwitchRunnable: Runnable? = null
-    internal var webLoadTimeoutRunnable: Runnable? = null
     internal var hasStartedSessionWork = false
     internal var hasStartedDownloadCollection = false
     internal var pendingNativeExpandPlayer = false
@@ -401,6 +394,9 @@ class MainActivity : ComponentActivity() {
             },
             onAuthTokensSaved = {
                 returnToServerIdOnBack = null
+            },
+            onCrossUserSignIn = { serverId ->
+                wipeOfflineDataForUserSwitch(serverId, savedServerUrl)
             },
             onAuthCleared = {
                 handleExplicitLogout()
@@ -1306,7 +1302,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onDeleteDownload = { bookId -> app.downloadManager.deleteDownload(bookId) },
                             onRetryConnection = {
-                                attemptReconnectToServer(userInitiated = true)
+                                connectionController.attemptReconnectToServer(userInitiated = true)
                             },
                             onChangeServer = {
                                 openServerSetupScreen()
@@ -1326,7 +1322,7 @@ class MainActivity : ComponentActivity() {
                             onRetry = {
                                 webErrorMessage = null
                                 syncUiState()
-                                attemptReconnectToServer(userInitiated = true)
+                                connectionController.attemptReconnectToServer(userInitiated = true)
                             },
                             onChangeServer = {
                                 openServerSetupScreen()
@@ -1382,42 +1378,14 @@ class MainActivity : ComponentActivity() {
         app.downloadManager.cancelAllActiveDownloads()
     }
 
-    internal fun cancelWebLoadTimeout() {
-        webLoadTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-        webLoadTimeoutRunnable = null
-    }
-
-    internal fun scheduleWebLoadTimeoutIfNeeded() {
-        if (webLoadTimeoutRunnable != null) return
-        val runnable = Runnable {
-            webLoadTimeoutRunnable = null
-            if (isFinishing || isDestroyed || webContentReady || needsComposeOverlay()) return@Runnable
-            val serverUrl = savedServerUrl ?: return@Runnable
-            webView?.stopLoading()
-            mainFrameLoadFailed = true
-            clearResumeSnapshot()
-            webContentReady = true
-            startMediaControllerAndSync()
-            val hasDownloads = app.downloadManager.getSnapshot().items.any { it.status == "downloaded" }
-            if (shouldFallbackToOfflineOnLoadTimeout(hasActiveNetwork(), hasDownloads)) {
-                showOfflineLibrary = true
-            } else {
-                webErrorMessage = "Unable to reach $serverUrl. Check your connection and try again."
-            }
-            syncUiState()
-        }
-        webLoadTimeoutRunnable = runnable
-        mainHandler.postDelayed(runnable, INITIAL_WEB_LOAD_TIMEOUT_MS)
-    }
-
     internal fun syncUiState() {
         val showOverlay = needsComposeOverlay()
         val showLoadingScrim = !showOverlay && !webContentReady
         loadingScrimView.visibility = if (showLoadingScrim) View.VISIBLE else View.GONE
         if (showLoadingScrim) {
-            scheduleWebLoadTimeoutIfNeeded()
+            connectionController.scheduleWebLoadTimeoutIfNeeded()
         } else {
-            cancelWebLoadTimeout()
+            connectionController.cancelWebLoadTimeout()
         }
         if (showOverlay) {
             val composeView = ensureOverlayComposeView()
@@ -1493,9 +1461,20 @@ class MainActivity : ComponentActivity() {
         }
         val ticket = data.getQueryParameter("ticket")?.takeIf { it.isNotBlank() } ?: return
         val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        val expectedServerId = app.serverConfigStore.activeServerId
+            ?: com.audiobookserver.app.data.ServerConfigStore.DEFAULT_SERVER_ID
+        val previousOwner = app.serverConfigStore.getLastSignedInUsername(expectedServerId)
+            ?: app.authTokenStore.usernameForServer(expectedServerId)
         lifecycleScope.launch {
             val result = app.apiClient.exchangeSsoTicket(ticket, deviceName, verifier)
+            val currentServerId = app.serverConfigStore.activeServerId
+                ?: com.audiobookserver.app.data.ServerConfigStore.DEFAULT_SERVER_ID
+            if (currentServerId != expectedServerId) return@launch
             if (result.isSuccess) {
+                val nextUsername = result.getOrNull()?.user?.username
+                if (com.audiobookserver.app.data.ServerConfigStore.isDifferentSignedInUser(previousOwner, nextUsername)) {
+                    wipeOfflineDataForUserSwitch(expectedServerId, base)
+                }
                 returnToServerIdOnBack = null
                 navigateWebView("$base/")
             } else {
@@ -1549,11 +1528,12 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun handleExplicitLogout() {
+        app.downloadManager.cancelAllActiveDownloads()
         pendingNativeExpandPlayer = false
         offlinePlayerExpanded = false
         app.serverConfigStore.lastPlayed = null
         app.serverConfigStore.miniPlayerOpen = false
-        jsBridge.closePlayerNative()
+        jsBridge.closePlayerNative(skipSync = true)
         val empty = NativePlayerStateSnapshot()
         playerSnapshot = empty
         overlayComposeState?.playerSnapshot = empty
@@ -1570,128 +1550,7 @@ class MainActivity : ComponentActivity() {
         WidgetUpdater.requestUpdate(this)
     }
 
-    internal fun attemptReconnectToServer(userInitiated: Boolean) {
-        val url = savedServerUrl?.takeIf { it.isNotBlank() } ?: return
-        if (!userInitiated && (isReconnectingToServer || backgroundReconnectInFlight)) return
-        reconnectProbeJob?.cancel()
-        reconnectProbeJob = lifecycleScope.launch {
-            if (userInitiated) {
-                isReconnectingToServer = true
-                offlineReconnectError = null
-                syncUiState()
-            } else {
-                backgroundReconnectInFlight = true
-                delay(500L)
-            }
-            val result = try {
-                app.apiClient.checkHealth(url)
-            } finally {
-                if (userInitiated) {
-                    isReconnectingToServer = false
-                } else {
-                    backgroundReconnectInFlight = false
-                }
-            }
-            if (result.isSuccess) {
-                offlineReconnectError = null
-                webErrorMessage = null
-                showOfflineLibrary = false
-                pendingRestoreUrl = lastWebUrl?.takeIf { it.startsWith(url) } ?: url
-                recordPendingReloadDiagnostic(
-                    cause = "Reconnect WebView reload",
-                    detail = if (userInitiated) "Manual retry succeeded" else "Server became reachable again",
-                )
-                bypassShellCacheOnce = true
-                reloadTrigger++
-                syncUiState()
-            } else if (userInitiated) {
-                val msg = "Server is still unreachable. Check your connection or VPN."
-                offlineReconnectError = msg
-                if (!showOfflineLibrary && webErrorMessage != null) {
-                    webErrorMessage = msg
-                }
-                syncUiState()
-            }
-        }
-    }
-
-    internal fun hasActiveNetwork(): Boolean {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
-        val activeNetwork = cm.activeNetwork ?: return false
-        val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-    }
-
-    internal fun registerActivityNetworkCallback() {
-        if (activityNetworkCallback != null) return
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        val cb = object : ConnectivityManager.NetworkCallback() {
-            private var lastValidatedNetwork: Network? = null
-
-            override fun onAvailable(network: Network) {
-                mainHandler.post {
-                    pendingOfflineSwitchRunnable?.let { mainHandler.removeCallbacks(it) }
-                    pendingOfflineSwitchRunnable = null
-                    if (showOfflineLibrary || webErrorMessage != null) {
-                        attemptReconnectToServer(userInitiated = false)
-                    }
-                }
-            }
-
-            override fun onLost(network: Network) {
-                mainHandler.post {
-                    if (lastValidatedNetwork == network) {
-                        lastValidatedNetwork = null
-                    }
-                    pendingOfflineSwitchRunnable?.let { mainHandler.removeCallbacks(it) }
-                    val runnable = Runnable {
-                        pendingOfflineSwitchRunnable = null
-                        if (
-                            !isFinishing &&
-                            !isDestroyed &&
-                            !hasActiveNetwork() &&
-                            !showServerSetup &&
-                            !savedServerUrl.isNullOrBlank() &&
-                            !showOfflineLibrary
-                        ) {
-                            clearResumeSnapshot()
-                            showOfflineLibrary = true
-                            webContentReady = true
-                            startMediaControllerAndSync()
-                            syncUiState()
-                        }
-                    }
-                    pendingOfflineSwitchRunnable = runnable
-                    mainHandler.postDelayed(runnable, 700L)
-                }
-            }
-
-            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                    mainHandler.post {
-                        if (lastValidatedNetwork != network) {
-                            lastValidatedNetwork = network
-                            if (showOfflineLibrary || webErrorMessage != null) {
-                                attemptReconnectToServer(userInitiated = false)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        runCatching {
-            cm.registerDefaultNetworkCallback(cb)
-            activityNetworkCallback = cb
-        }
-    }
-
-    internal fun unregisterActivityNetworkCallback() {
-        val cb = activityNetworkCallback ?: return
-        activityNetworkCallback = null
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        runCatching { cm.unregisterNetworkCallback(cb) }
-    }
+    internal fun hasActiveNetwork(): Boolean = connectionController.hasActiveNetwork()
 
     internal fun clearDeferredStartup() {
         deferredStartupRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -1750,7 +1609,7 @@ class MainActivity : ComponentActivity() {
         isActivityStopped = false
         hasStartedSessionWork = false
         clearDeferredStartup()
-        registerActivityNetworkCallback()
+        connectionController.registerNetworkCallback()
         if (!showOfflineLibrary && shouldStartInOfflineLibrary(showServerSetup, savedServerUrl, hasActiveNetwork())) {
             clearResumeSnapshot()
             showOfflineLibrary = true
@@ -1856,16 +1715,8 @@ class MainActivity : ComponentActivity() {
         isActivityStopped = true
         wasStoppedBeforeResume = true
         clearDeferredStartup()
-        cancelWebLoadTimeout()
-        pendingOfflineSwitchRunnable?.let { mainHandler.removeCallbacks(it) }
-        pendingOfflineSwitchRunnable = null
         hasStartedSessionWork = false
-        unregisterActivityNetworkCallback()
-        reconnectProbeJob?.cancel()
-        reconnectProbeJob = null
-        isReconnectingToServer = false
-        backgroundReconnectInFlight = false
-        overlayComposeState?.isReconnectingToServer = false
+        connectionController.onStop()
         val captured = capturedResumeBitmap
         if (captured != null && shownResumeBitmap == null) {
             showResumeSnapshotOverlay(captured)

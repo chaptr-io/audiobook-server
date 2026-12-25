@@ -6,10 +6,12 @@ import androidx.media3.common.MediaMetadata
 import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.CoverContentProvider
 import com.audiobookserver.app.data.DownloadSyncHelper
+import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.suspendRunCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import kotlin.math.max
 
 internal fun AudiobookMediaService.buildMediaItemsForBook(book: BookDetailDto, baseUrl: String?): List<MediaItem> {
@@ -163,18 +165,26 @@ internal fun AudiobookMediaService.recordPositionHistory(reason: String) {
     val posSec = (player.currentPosition / 1000.0).coerceAtLeast(0.0)
     val activeChapterIdx = ChapterTimelineHelper.findActiveChapterIndex(timeline, track?.id, posSec)
     val chapterTitle = timeline.chapters.getOrNull(activeChapterIdx)?.title
-    val result = app.playbackHistoryStore.append(
-        bookId = book.id,
-        trackId = track?.id,
-        positionSec = posSec,
-        chapterTitle = chapterTitle,
-        reason = reason,
-    )
-    if (!result.deduplicated) {
-        serviceScope.launch(Dispatchers.IO) {
+    val bookId = book.id
+    val trackId = track?.id
+    val capturedServerId = app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
+    val createdAt = Instant.now().toString()
+    serviceScope.launch(Dispatchers.IO) {
+        val result = app.playbackHistoryStore.append(
+            bookId = bookId,
+            trackId = trackId,
+            positionSec = posSec,
+            chapterTitle = chapterTitle,
+            reason = reason,
+            createdAt = createdAt,
+            serverId = capturedServerId,
+        )
+        if (!result.deduplicated) {
+            val currentServerId = app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
+            if (currentServerId != capturedServerId) return@launch
             suspendRunCatching {
                 app.apiClient.recordPlaybackHistory(
-                    bookId = book.id,
+                    bookId = bookId,
                     trackId = result.entry.trackId,
                     positionSec = result.entry.positionSec,
                     chapterTitle = result.entry.chapterTitle,

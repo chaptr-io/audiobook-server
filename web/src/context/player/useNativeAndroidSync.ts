@@ -1,5 +1,5 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect } from 'react';
-import { api } from '../../lib/api';
+import { booksApi } from '../../lib/api/books';
 import {
   DEFAULT_EQ_BANDS,
   type EqBands,
@@ -210,7 +210,7 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
           }
         } else {
           fetchingBookId = snap.bookId;
-          void api
+          void booksApi
             .getBook(snap.bookId)
             .then((fresh) => {
               if (fetchingBookId === snap.bookId) {

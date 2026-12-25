@@ -21,6 +21,8 @@ import {
   loadUserAllowedLibraryIds,
   resolveEffectivePermissions,
 } from '../../lib/permissions';
+import { computeSingleProgressTrackOffset } from '../../lib/progress-offset';
+import { serializeProgressRecord } from '../../lib/serializers';
 import { chunkArray, queryInChunks } from '../../lib/sql-chunks';
 import { getNonPrimaryVersionIds } from '../../services/book-versions';
 import type { AppDependencies, AuthContext } from '../../types';
@@ -208,8 +210,14 @@ export function loadPrimaryTracksByBookIds(
 export function loadBookCounts(
   deps: AppDependencies,
   bookIds: string[]
-): Map<string, { trackCount: number; chapterCount: number; sizeBytes: number }> {
-  const result = new Map<string, { trackCount: number; chapterCount: number; sizeBytes: number }>();
+): Map<
+  string,
+  { trackCount: number; chapterCount: number; sizeBytes: number; durationSec: number }
+> {
+  const result = new Map<
+    string,
+    { trackCount: number; chapterCount: number; sizeBytes: number; durationSec: number }
+  >();
   if (bookIds.length === 0) return result;
 
   const chunks = chunkArray(bookIds);
@@ -230,6 +238,7 @@ export function loadBookCounts(
         bookId: tracks.bookId,
         versionId: tracks.versionId,
         sizeBytes: tracks.sizeBytes,
+        durationSec: tracks.durationSec,
       })
       .from(tracks)
       .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
@@ -238,9 +247,15 @@ export function loadBookCounts(
     for (const t of trackRows) {
       if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
       activeTrackIds.push(t.id);
-      const entry = result.get(t.bookId) ?? { trackCount: 0, chapterCount: 0, sizeBytes: 0 };
+      const entry = result.get(t.bookId) ?? {
+        trackCount: 0,
+        chapterCount: 0,
+        sizeBytes: 0,
+        durationSec: 0,
+      };
       entry.trackCount += 1;
       entry.sizeBytes += t.sizeBytes ?? 0;
+      entry.durationSec += t.durationSec ?? 0;
       result.set(t.bookId, entry);
     }
 
@@ -257,7 +272,12 @@ export function loadBookCounts(
           .all()
       );
       for (const ch of chapterRows) {
-        const entry = result.get(ch.bookId) ?? { trackCount: 0, chapterCount: 0, sizeBytes: 0 };
+        const entry = result.get(ch.bookId) ?? {
+          trackCount: 0,
+          chapterCount: 0,
+          sizeBytes: 0,
+          durationSec: 0,
+        };
         entry.chapterCount += Number(ch.count ?? 0);
         result.set(ch.bookId, entry);
       }
@@ -435,7 +455,7 @@ export function upsertBookProgress(
     .get();
 
   const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db, bookId);
-  const primaryTracks = deps.db
+  const allActiveTracks = deps.db
     .select({
       id: tracks.id,
       versionId: tracks.versionId,
@@ -444,17 +464,39 @@ export function upsertBookProgress(
     })
     .from(tracks)
     .where(and(eq(tracks.bookId, bookId), isNull(tracks.missingAt)))
-    .all()
+    .all();
+
+  let targetTracks = allActiveTracks
     .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId))
     .sort((a, b) => a.trackIndex - b.trackIndex);
+
+  if (existing?.preferredVersionId) {
+    const preferredVersion = deps.db
+      .select({ id: bookVersions.id, trashedAt: bookVersions.trashedAt })
+      .from(bookVersions)
+      .where(and(eq(bookVersions.id, existing.preferredVersionId), eq(bookVersions.bookId, bookId)))
+      .get();
+    if (preferredVersion && preferredVersion.trashedAt === null) {
+      const preferredTracks = allActiveTracks
+        .filter((t) => t.versionId === preferredVersion.id)
+        .sort((a, b) => a.trackIndex - b.trackIndex);
+      if (preferredTracks.length > 0) {
+        targetTracks = preferredTracks;
+      }
+    }
+  }
 
   const nowIso = new Date().toISOString();
   const nextPosition =
     typeof update.currentTime === 'number' && Number.isFinite(update.currentTime)
       ? Math.max(0, update.currentTime)
-      : computeAbsOverallPositionSec(existing, primaryTracks);
+      : computeAbsOverallPositionSec(existing, targetTracks);
 
-  const duration = Math.max(0, book.durationSec ?? 0);
+  const targetDuration =
+    targetTracks.length > 0
+      ? targetTracks.reduce((sum, t) => sum + Math.max(0, t.durationSec ?? 0), 0)
+      : Math.max(0, book.durationSec ?? 0);
+  const duration = targetDuration > 0 ? targetDuration : Math.max(0, book.durationSec ?? 0);
   const nextFinished =
     typeof update.isFinished === 'boolean'
       ? update.isFinished
@@ -463,15 +505,20 @@ export function upsertBookProgress(
         : (existing?.isFinished ?? false);
 
   const nextFinishedAt = nextFinished ? (existing?.finishedAt ?? nowIso) : null;
+  const nextCreditDuration = nextFinished
+    ? existing?.isFinished
+      ? existing.creditDuration
+      : true
+    : false;
 
   // Convert ABS book-overall currentTime to per-track { trackId, positionSec }
-  let resolvedTrackId: string | null = primaryTracks[0]?.id ?? existing?.trackId ?? null;
+  let resolvedTrackId: string | null = targetTracks[0]?.id ?? existing?.trackId ?? null;
   let resolvedPositionSec = nextPosition;
-  if (primaryTracks.length > 0) {
+  if (targetTracks.length > 0) {
     let remaining = Math.max(0, nextPosition);
-    for (const t of primaryTracks) {
+    for (const t of targetTracks) {
       const dur = Math.max(0, t.durationSec ?? 0);
-      if (remaining < dur || t === primaryTracks[primaryTracks.length - 1]) {
+      if (remaining < dur || t === targetTracks[targetTracks.length - 1]) {
         resolvedTrackId = t.id;
         resolvedPositionSec = dur > 0 ? Math.min(remaining, dur) : remaining;
         break;
@@ -489,6 +536,7 @@ export function upsertBookProgress(
           positionSec: resolvedPositionSec,
           isFinished: nextFinished,
           finishedAt: nextFinishedAt,
+          creditDuration: nextCreditDuration,
           clientUpdatedAt: nowIso,
           serverUpdatedAt: nowIso,
         })
@@ -504,7 +552,8 @@ export function upsertBookProgress(
           positionSec: resolvedPositionSec,
           isFinished: nextFinished,
           finishedAt: nextFinishedAt,
-          playbackRate: 1,
+          creditDuration: nextCreditDuration,
+          playbackRate: null,
           clientUpdatedAt: nowIso,
           serverUpdatedAt: nowIso,
         })
@@ -545,6 +594,19 @@ export function upsertBookProgress(
     .from(progress)
     .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
     .get();
+
+  if (saved) {
+    const offsetSec = computeSingleProgressTrackOffset(deps.db, saved);
+    const serialized = serializeProgressRecord(saved, offsetSec);
+    deps.events.emitProgress(userId, 'abs', serialized);
+    deps.hardcoverSync?.scheduleProgressSync(userId, bookId, {
+      overallPositionSec: serialized.overallPositionSec,
+      isFinished: saved.isFinished,
+      finishedAt: saved.finishedAt,
+      wasFinished: Boolean(existing?.isFinished),
+      durationSec: book.durationSec,
+    });
+  }
 
   return saved ? mapAbsMediaProgress(saved, book, nextPosition) : null;
 }

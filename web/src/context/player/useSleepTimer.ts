@@ -9,14 +9,11 @@ import {
 } from '../../lib/sleep-timer';
 import {
   computeSleepTimerFadeMultiplier,
-  duckAudioElement,
-  duckPercentToVolumeRatio,
-  getToneDurationMs,
-  playTone,
+  playToneLazy,
   resolveToneLoudness,
   setAudioFadeMultiplier,
   shouldTriggerSleepWarning,
-} from '../../lib/tones';
+} from '../../lib/tones-config';
 import {
   clampSleepMinutes,
   type StoredPlayerPreferences,
@@ -242,18 +239,12 @@ export function useSleepTimer({
         sleepWarningFiredKeyRef.current = sessionKey;
         const loudness = resolveToneLoudness(currentPrefs.sleepTimerWarningToneLoudness);
         const duckPercent = currentPrefs.sleepTimerWarningToneDuckPercent;
-        if (loudness > 0 && duckPercent > 0) {
-          duckAudioElement(
-            audioRef.current,
-            getToneDurationMs('sleep_timer_warning', currentPrefs.sleepTimerWarningTonePreset),
-            { duckRatio: duckPercentToVolumeRatio(duckPercent) }
-          );
-        }
-        playTone(
+        playToneLazy(
           'sleep_timer_warning',
           currentPrefs.sleepTimerWarningTonePreset,
           loudness,
-          duckPercent
+          duckPercent,
+          audioRef.current
         );
         actionsRef.current.emitPlaybackActivity('sleep_timer_warning');
       }

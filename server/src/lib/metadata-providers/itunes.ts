@@ -1,7 +1,9 @@
 import {
   type AudibleBookMatch,
   type AudibleRegion,
+  AudibleUpstreamError,
   cleanString,
+  fetchJsonWithTimeout,
   sanitizeAudibleHtml,
 } from '../audible';
 import { normalizeStringList, parsePublishedDateString } from '../metadata-utils';
@@ -129,22 +131,15 @@ export async function searchItunesAudiobooks(
     limit: String(limit),
   });
 
-  const controller = new AbortController();
-  const onAbort = () => controller.abort();
-  opts.signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => controller.abort(), 12000);
-
   try {
-    const res = await fetchFn(`https://itunes.apple.com/search?${params.toString()}`, {
-      method: 'GET',
-      headers: { Accept: 'application/json', 'User-Agent': 'AudiobookServer/1.0' },
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`Apple Books search failed (HTTP ${res.status})`);
-    }
-    const data = (await res.json()) as ItunesSearchResponse;
-    const results = Array.isArray(data.results) ? data.results : [];
+    const data = await fetchJsonWithTimeout<ItunesSearchResponse>(
+      `https://itunes.apple.com/search?${params.toString()}`,
+      12000,
+      fetchFn,
+      opts.signal,
+      { throwOnError: true }
+    );
+    const results = Array.isArray(data?.results) ? data.results : [];
     const seen = new Set<string>();
     const items: AudibleBookMatch[] = [];
     for (const raw of results) {
@@ -156,8 +151,14 @@ export async function searchItunesAudiobooks(
       items.push(parsed);
     }
     return items;
-  } finally {
-    clearTimeout(timer);
-    opts.signal?.removeEventListener('abort', onAbort);
+  } catch (err) {
+    if (err instanceof AudibleUpstreamError) {
+      throw new Error(
+        err.status
+          ? `Apple Books search failed (HTTP ${err.status})`
+          : `Apple Books search failed: ${err.message}`
+      );
+    }
+    throw err;
   }
 }

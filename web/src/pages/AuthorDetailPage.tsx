@@ -13,7 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePageAmbientCover } from '../context/PageAmbientContext';
-import { usePlayerState } from '../context/PlayerContext';
+import { usePlayerPreferences } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { buildCoverUrl } from '../lib/cover-url';
 import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
@@ -75,7 +75,7 @@ export function AuthorDetailPage({
   const { user } = useAuth();
   const downloads = useDownloads();
   const canDownload = canUserDownload(user);
-  const { customSearchLinks } = usePlayerState();
+  const { customSearchLinks } = usePlayerPreferences();
   const isAdmin = isAdminProp || user?.role === 'admin';
   const paths = libraryPaths(libraryId);
   const [showDownloadModal, setShowDownloadModal] = useState(false);

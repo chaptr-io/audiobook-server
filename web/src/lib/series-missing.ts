@@ -13,6 +13,7 @@ import {
   buildCustomSearchUrl,
   cleanSeriesSearchName,
   cleanShortBookTitle,
+  getAudibleTldForRegion,
   getPrimaryAuthor,
   readStoredCustomSearchLinks,
   type SeriesExternalLinkInput,
@@ -273,7 +274,7 @@ export type SeriesGridItem =
       originalIndex: number;
     };
 
-function parseSequenceSortNumber(sequence: string | null | undefined): number {
+export function parseSequenceSortNumber(sequence: string | null | undefined): number {
   if (!sequence) return Number.POSITIVE_INFINITY;
   const cleaned = sequence
     .trim()
@@ -287,7 +288,7 @@ function parseSequenceSortNumber(sequence: string | null | undefined): number {
   return Number.isFinite(num) ? num : Number.POSITIVE_INFINITY;
 }
 
-function parsePublishedYear(publishedDate: string | null): number | null {
+export function parsePublishedYear(publishedDate: string | null | undefined): number | null {
   if (!publishedDate) return null;
   const m = publishedDate.match(/^(\d{4})/);
   if (!m) return null;
@@ -478,32 +479,7 @@ export interface UpcomingSeriesReleaseEntry {
   item: MissingSeriesBookItem;
 }
 
-function getAudibleTldForRegion(region: AudibleRegion): string {
-  switch (region) {
-    case 'uk':
-      return 'co.uk';
-    case 'ca':
-      return 'ca';
-    case 'au':
-      return 'com.au';
-    case 'de':
-      return 'de';
-    case 'fr':
-      return 'fr';
-    case 'jp':
-      return 'co.jp';
-    case 'it':
-      return 'it';
-    case 'es':
-      return 'es';
-    case 'in':
-      return 'in';
-    default:
-      return 'com';
-  }
-}
-
-function normalizePublishedDateForSort(publishedDate: string | null | undefined): string {
+export function normalizePublishedDateForSort(publishedDate: string | null | undefined): string {
   if (!publishedDate) return '9999-12-31';
   const match = publishedDate.trim().match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?/);
   if (!match) return '9999-12-31';

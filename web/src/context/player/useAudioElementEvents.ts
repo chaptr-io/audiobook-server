@@ -1,5 +1,5 @@
 import { type MutableRefObject, useEffect, useRef } from 'react';
-import { refreshAuthCookieDetailed } from '../../lib/api';
+import { refreshAuthCookieDetailed } from '../../lib/api/client';
 import { type BookTimeline, findActiveTimelineChapter } from '../../lib/chapters';
 import { findActiveChapter } from '../../lib/format';
 import { isNativeAndroid } from '../../lib/native-bridge';
@@ -13,14 +13,11 @@ import {
 } from '../../lib/stream-recovery';
 import {
   computeSleepTimerFadeMultiplier,
-  duckAudioElement,
-  duckPercentToVolumeRatio,
-  getToneDurationMs,
-  playTone,
+  playToneLazy,
   resolveToneLoudness,
   setAudioFadeMultiplier,
   shouldTriggerSleepWarning,
-} from '../../lib/tones';
+} from '../../lib/tones-config';
 import type { BookDetail, PlaybackPositionHistoryReason } from '../../types/api';
 import type { StoredPlayerPreferences } from './preferences';
 
@@ -246,21 +243,12 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
               sleepWarningFiredKeyRef.current = chapterKey;
               const loudness = resolveToneLoudness(currentPrefs.sleepTimerWarningToneLoudness);
               const duckPercent = currentPrefs.sleepTimerWarningToneDuckPercent;
-              if (loudness > 0 && duckPercent > 0) {
-                duckAudioElement(
-                  audio,
-                  getToneDurationMs(
-                    'sleep_timer_warning',
-                    currentPrefs.sleepTimerWarningTonePreset
-                  ),
-                  { duckRatio: duckPercentToVolumeRatio(duckPercent) }
-                );
-              }
-              playTone(
+              playToneLazy(
                 'sleep_timer_warning',
                 currentPrefs.sleepTimerWarningTonePreset,
                 loudness,
-                duckPercent
+                duckPercent,
+                audio
               );
               emitPlaybackActivity('sleep_timer_warning');
             }

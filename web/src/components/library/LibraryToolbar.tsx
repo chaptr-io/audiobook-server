@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../../lib/api';
+import { browseApi } from '../../lib/api/browse';
 import { stepCardSize } from '../../lib/card-size';
 import { readStoredAudibleRegion } from '../../lib/external-links';
 import { formatBytes, formatDuration } from '../../lib/format';
@@ -174,6 +174,7 @@ interface LibraryToolbarProps {
   onClearCodecs: () => void;
   onApplyExclusiveManageFilters: (updates: Record<string, string>) => void;
   onClearSecondaryFilters: () => void;
+  onClearAllFilters?: () => void;
   // Sort state
   sortOptions: SortDropdownOption<LibrarySort>[];
   sort: LibrarySort;
@@ -254,6 +255,7 @@ export function LibraryToolbar({
   onClearCodecs,
   onApplyExclusiveManageFilters,
   onClearSecondaryFilters,
+  onClearAllFilters,
   sortOptions,
   sort,
   sortDir,
@@ -269,7 +271,7 @@ export function LibraryToolbar({
       if (!isAdmin || !isOnline || startingAudibleCheck) return;
       setStartingAudibleCheck(true);
       try {
-        const job = await api.startCheckSeriesAudible({
+        const job = await browseApi.startCheckSeriesAudible({
           region: readStoredAudibleRegion(),
           libraryId: scope === 'current' ? (libraryId ?? undefined) : undefined,
         });
@@ -378,9 +380,13 @@ export function LibraryToolbar({
     [onUpdateQueryParam]
   );
   const handleClearAllFilters = useCallback(() => {
+    if (onClearAllFilters) {
+      onClearAllFilters();
+      return;
+    }
     onClearSecondaryFilters();
     if (statusFilter !== 'all') onUpdateQueryParam('filter', 'all');
-  }, [onClearSecondaryFilters, onUpdateQueryParam, statusFilter]);
+  }, [onClearAllFilters, onClearSecondaryFilters, onUpdateQueryParam, statusFilter]);
 
   return (
     <>

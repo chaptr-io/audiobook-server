@@ -1,5 +1,5 @@
 import type { BookDetail } from '../types/api';
-import { api } from './api';
+import { booksApi } from './api/books';
 import { getCachedDetail, setCachedDetail } from './detail-cache';
 import { loadBookDetailPage } from './route-preload';
 
@@ -126,7 +126,7 @@ export function createBookPrefetcher(deps: BookPrefetcherDeps) {
 }
 
 const defaultPrefetcher = createBookPrefetcher({
-  fetchBook: (bookId) => api.getBook(bookId),
+  fetchBook: (bookId) => booksApi.getBook(bookId),
   preloadRoute: loadBookDetailPage,
   getCached: (key) => getCachedDetail<BookDetail>(key),
   setCached: (key, value) => setCachedDetail(key, value),
@@ -135,4 +135,3 @@ const defaultPrefetcher = createBookPrefetcher({
 export const prefetchBookDetail = defaultPrefetcher.prefetchBookDetail;
 export const getOrFetchBookDetail = defaultPrefetcher.getOrFetchBookDetail;
 export const scheduleBookDetailPrefetch = defaultPrefetcher.scheduleBookDetailPrefetch;
-export const clearBookPrefetchState = defaultPrefetcher.clear;

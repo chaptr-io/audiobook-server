@@ -4,7 +4,7 @@ import type {
   ServerSearchMissingBookItem,
   ServerSearchResponse,
 } from '../types/api';
-import { api } from './api';
+import { searchApi } from './api/search';
 import { readStoredCustomSearchLinks } from './external-links';
 import {
   buildMissingSearchItem,
@@ -170,7 +170,7 @@ export function useServerSearch(
 
     const run = async () => {
       try {
-        const res = await api.search(
+        const res = await searchApi.search(
           {
             q: trimmed,
             libraryId: libraryId ?? undefined,

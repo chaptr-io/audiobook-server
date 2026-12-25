@@ -11,6 +11,7 @@ import androidx.webkit.WebViewStartupException
 import com.audiobookserver.app.data.ApiClient
 import com.audiobookserver.app.data.AuthTokenStore
 import com.audiobookserver.app.data.BookDownloadManager
+import com.audiobookserver.app.data.CoverContentProvider
 import com.audiobookserver.app.data.DownloadStore
 import com.audiobookserver.app.data.OfflineSyncStore
 import com.audiobookserver.app.data.OfflineSyncWorker
@@ -50,6 +51,14 @@ class AudiobookApplication : Application(), Configuration.Provider {
             serverConfigStore = serverConfigStore,
             authTokenStore = authTokenStore,
             cookieSyncer = WebViewCookieSyncer(),
+            onBeforeCrossUserTokenSave = { serverId ->
+                offlineSyncStore.deleteForServer(serverId)
+                serverConfigStore.clearBookAudioOverridesForServer(serverId)
+                serverConfigStore.clearPlaybackStateForServer(serverId)
+                downloadStore.deleteAllForServer(serverId)
+                playbackHistoryStore.clearForServer(serverId)
+                CoverContentProvider.clearCacheForServer(cacheDir, serverId)
+            },
         )
     }
     val downloadStore: DownloadStore by lazy {
