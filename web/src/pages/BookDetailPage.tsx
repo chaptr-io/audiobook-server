@@ -734,7 +734,10 @@ export function BookDetailPage({
     setSavingBookmarkId(bookmarkId);
     setBookmarkError(null);
     try {
-      const updated = await player.updateBookmark(bookmarkId, trimmed);
+      const updated = await player.updateBookmark(bookmarkId, trimmed, {
+        bookId: targetId,
+        bookmarks: detail.bookmarks,
+      });
       if (updated && activeBookIdRef.current === targetId) {
         setDetail((prev) =>
           prev?.id === targetId
@@ -763,7 +766,10 @@ export function BookDetailPage({
     setDeletingBookmarkId(bookmarkId);
     setBookmarkError(null);
     try {
-      await player.deleteBookmark(bookmarkId);
+      await player.deleteBookmark(bookmarkId, {
+        bookId: targetId,
+        bookmarks: detail.bookmarks,
+      });
       if (activeBookIdRef.current === targetId) {
         setDetail((prev) =>
           prev?.id === targetId
@@ -787,16 +793,18 @@ export function BookDetailPage({
 
   const handleJumpToDetailBookmark = (bm: Bookmark) => {
     if (!detail) return;
-    if (isCurrentBook) {
+    if (isViewingLoadedVersion) {
       void player.jumpToBookmark(bm, true);
       return;
     }
+    const targetVersionId = selectedVersionId ?? detail.activeVersionId ?? undefined;
     const matchingTrack = bm.trackId ? detail.tracks.find((t) => t.id === bm.trackId) : undefined;
     if (matchingTrack) {
       void player.playBook(detail.id, {
         trackId: matchingTrack.id,
         positionSec: bm.positionSec,
         autoplay: true,
+        versionId: targetVersionId,
       });
       return;
     }
@@ -806,6 +814,7 @@ export function BookDetailPage({
         trackId: resolved.trackId,
         positionSec: resolved.trackPositionSec,
         autoplay: true,
+        versionId: targetVersionId,
       });
     }
   };

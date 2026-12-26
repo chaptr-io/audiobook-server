@@ -159,8 +159,15 @@ export interface PlayerStateContextValue {
   ) => void;
   applyRemotePreferences: (remote: PlayerPreferences) => void;
   createBookmark: (title?: string) => Promise<Bookmark | null>;
-  updateBookmark: (bookmarkId: string, title: string) => Promise<Bookmark | null>;
-  deleteBookmark: (bookmarkId: string) => Promise<void>;
+  updateBookmark: (
+    bookmarkId: string,
+    title: string,
+    options?: { bookId?: string; bookmarks?: Bookmark[] }
+  ) => Promise<Bookmark | null>;
+  deleteBookmark: (
+    bookmarkId: string,
+    options?: { bookId?: string; bookmarks?: Bookmark[] }
+  ) => Promise<void>;
   jumpToBookmark: (bookmark: Bookmark, autoplay?: boolean) => Promise<void>;
   returnFromBookmark: () => Promise<void>;
   stayAtBookmarkPosition: () => Promise<void>;

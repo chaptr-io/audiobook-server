@@ -186,7 +186,10 @@ export function usePlaybackTransport({
 
   const togglePlay = useCallback(async () => {
     if (isStandbyBookRef.current && bookRef.current) {
-      await playBook(bookRef.current.id, { autoplay: true });
+      await playBook(bookRef.current.id, {
+        autoplay: true,
+        versionId: bookRef.current.activeVersionId ?? undefined,
+      });
       return;
     }
     const nativeBridge = getNativeBridge();

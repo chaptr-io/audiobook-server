@@ -7,6 +7,18 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.71.11',
+    date: '2026-12-26',
+    title: 'Bookmarks, offline sync, audio versions & server stability fixes',
+    changes: [
+      'Fixed editing and deleting bookmarks on Book Detail when viewing a book that is not currently playing',
+      'Fixed Service Worker background sync so stale server progress never overwrites newer offline playback progress',
+      'Preserved active alternate audio versions across standby resume, detail bookmark jumps, and live metadata refreshes',
+      'Synced native Android global auto-normalize and DRC defaults into React player state immediately',
+      'Fixed unhandled promise rejections in Speaches Whisper auto-download and Hardcover shutdown sync, plus JSON null body validation on ABS playback routes',
+    ],
+  },
+  {
     version: '1.71.10',
     date: '2026-12-26',
     title: 'Stability, Offline & Sync Fixes',

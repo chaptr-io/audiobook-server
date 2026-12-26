@@ -641,11 +641,12 @@ internal object OfflineCoverCache {
         }
     }
 
-    private fun cacheKey(path: String, maxSizePx: Int): String = "$path@$maxSizePx"
+    private fun cacheKey(path: String, lastModified: Long, maxSizePx: Int): String =
+        "$path@$lastModified@$maxSizePx"
 
     fun getCached(bookId: String, maxSizePx: Int): Bitmap? {
-        val path = pathCache[bookId] ?: return null
-        return bitmapCache.get(cacheKey(path, maxSizePx))
+        val pathAndMtime = pathCache[bookId] ?: return null
+        return bitmapCache.get("$pathAndMtime@$maxSizePx")
     }
 
     fun load(
@@ -655,8 +656,9 @@ internal object OfflineCoverCache {
     ): Bitmap? {
         val file = coverFileProvider(bookId) ?: return null
         val path = file.absolutePath
-        pathCache[bookId] = path
-        val key = cacheKey(path, maxSizePx)
+        val lastModified = runCatching { file.lastModified() }.getOrDefault(0L)
+        pathCache[bookId] = "$path@$lastModified"
+        val key = cacheKey(path, lastModified, maxSizePx)
         bitmapCache.get(key)?.let { return it }
         val decoded = decodeSampledBitmap(path, maxSizePx) ?: return null
         bitmapCache.put(key, decoded)

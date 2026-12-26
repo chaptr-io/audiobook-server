@@ -303,4 +303,88 @@ describe('useBookmarks', () => {
     unsubscribe();
     window.removeEventListener(PENDING_SYNC_CHANGED_EVENT, onPendingChanged);
   });
+
+  it('edits and deletes bookmarks for a non-playing book via options.bookId without touching the active player book', async () => {
+    const activeBook = makeBook();
+    const bookRef = { current: null as BookDetail | null };
+    const otherBookmark: Bookmark = {
+      id: 'bm-other-1',
+      bookId: 'book-2',
+      trackId: 't-other',
+      positionSec: 40,
+      timeSec: 40,
+      title: 'Original title',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const updateSpy = spyOn(playerApi, 'updateBookmark').mockResolvedValue({
+      bookmark: { ...otherBookmark, title: 'Renamed title' },
+    });
+    const deleteSpy = spyOn(playerApi, 'deleteBookmark').mockResolvedValue({
+      deleted: true,
+      id: 'bm-other-1',
+    });
+    spies.push(updateSpy, deleteSpy);
+
+    const loadOfflineDb = async () =>
+      ({
+        getOfflineBook: async () => null,
+        savePendingBookmarkOp: async () => {},
+        listPendingBookmarkOps: async () => [],
+        deletePendingBookmarkOp: async () => {},
+        updateOfflineBookBookmarks: async () => {},
+      }) as never;
+
+    let apiHook!: ReturnType<typeof useBookmarks>;
+    function Probe() {
+      apiHook = useBookmarks({
+        bookRef,
+        setBook: (next) => {
+          bookRef.current = typeof next === 'function' ? next(bookRef.current) : next;
+        },
+        audioRef: { current: null },
+        pendingSeekRef: { current: null },
+        trackIndexRef: { current: 0 },
+        currentTimeRef: { current: 0 },
+        isPlayingRef: { current: false },
+        isStandbyBookRef: { current: false },
+        isPreviewOnlyRef: { current: false },
+        hasUnsyncedLocalChangeRef: { current: false },
+        lastLocalProgressMsRef: { current: null },
+        loadOfflineDb,
+        actionsRef: {
+          current: {
+            getCurrentOverallPos: () => 0,
+            selectTrack: async () => {},
+            syncProgressNow: async () => {},
+          },
+        },
+      });
+      return null;
+    }
+
+    render(<Probe />);
+
+    // 1. With no book loaded in player, updating/deleting targets book-2 cleanly
+    const updated = await act(async () =>
+      apiHook.updateBookmark('bm-other-1', 'Renamed title', {
+        bookId: 'book-2',
+        bookmarks: [otherBookmark],
+      })
+    );
+    expect(updated?.title).toBe('Renamed title');
+    expect(updateSpy).toHaveBeenCalledWith('book-2', 'bm-other-1', { title: 'Renamed title' });
+
+    // 2. With a different book (book-1) loaded in player, deleting targets book-2 (not book-1)
+    bookRef.current = activeBook;
+    await act(async () => {
+      await apiHook.deleteBookmark('bm-other-1', {
+        bookId: 'book-2',
+        bookmarks: [otherBookmark],
+      });
+    });
+    expect(deleteSpy).toHaveBeenCalledWith('book-2', 'bm-other-1');
+    expect(bookRef.current?.id).toBe('book-1');
+  });
 });

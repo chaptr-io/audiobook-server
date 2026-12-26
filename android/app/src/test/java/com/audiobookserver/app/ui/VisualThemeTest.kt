@@ -446,4 +446,37 @@ class VisualThemeTest {
         )
         assertEquals("matcha", resolvedBuiltIn.id)
     }
+
+    @Test
+    fun applyChameleonTintIgnoresNeutralTransparentPaletteAndOfflineSheetDoesNotDoubleTint() {
+        val baseFull = VisualThemes.resolve(
+            id = "warm-stone",
+            customJson = null,
+            styleJson = """{"chameleonMode":"full"}""",
+        )
+        val baseAccent = VisualThemes.resolve(
+            id = "warm-stone",
+            customJson = null,
+            styleJson = """{"chameleonMode":"accent"}""",
+        )
+
+        assertEquals(baseFull, VisualThemes.applyChameleonTint(baseFull, CoverAmbientPalette.Neutral))
+        assertEquals(baseAccent, VisualThemes.applyChameleonTint(baseAccent, CoverAmbientPalette.Neutral))
+
+        val realPalette = CoverAmbientPalette(
+            primary = Color(0xFF1D4ED8),
+            secondary = Color(0xFF0F766E),
+            accent = Color(0xFFF59E0B),
+            glow = Color(0xFF3B82F6),
+        )
+        val tinted = VisualThemes.applyChameleonTint(baseFull, realPalette)
+        assertEquals(realPalette.accent, tinted.accent)
+        assertFalse(tinted.bg == baseFull.bg)
+
+        val offlineSheetSource = resolveUiSourceFile("OfflineNowPlayingSheet.kt").readText()
+        assertFalse(
+            "OfflineNowPlayingSheet should not re-apply applyChameleonTint on LocalVisualTheme.current",
+            offlineSheetSource.contains("VisualThemes.applyChameleonTint("),
+        )
+    }
 }

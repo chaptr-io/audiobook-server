@@ -141,10 +141,12 @@ export function createUserRatingRoutes(deps: AppDependencies) {
           .run();
       }
       if ((ratingChanged || reviewChanged) && deps.hardcoverSync) {
-        void deps.hardcoverSync.syncBookRatingToHardcover(auth.userId, bookId, {
-          ...(ratingChanged ? { rating: null } : {}),
-          ...(reviewChanged ? { review: null } : {}),
-        });
+        void deps.hardcoverSync
+          .syncBookRatingToHardcover(auth.userId, bookId, {
+            ...(ratingChanged ? { rating: null } : {}),
+            ...(reviewChanged ? { review: null } : {}),
+          })
+          .catch(() => {});
       }
       return c.json(
         {
@@ -182,10 +184,12 @@ export function createUserRatingRoutes(deps: AppDependencies) {
       .run();
 
     if ((ratingChanged || reviewChanged) && deps.hardcoverSync) {
-      void deps.hardcoverSync.syncBookRatingToHardcover(auth.userId, bookId, {
-        ...(ratingChanged ? { rating: nextRating } : {}),
-        ...(reviewChanged ? { review: nextReview } : {}),
-      });
+      void deps.hardcoverSync
+        .syncBookRatingToHardcover(auth.userId, bookId, {
+          ...(ratingChanged ? { rating: nextRating } : {}),
+          ...(reviewChanged ? { review: nextReview } : {}),
+        })
+        .catch(() => {});
     }
 
     return c.json(
@@ -221,10 +225,12 @@ export function createUserRatingRoutes(deps: AppDependencies) {
         .where(and(eq(userBookRatings.userId, auth.userId), eq(userBookRatings.bookId, bookId)))
         .run();
       if ((existing.rating !== null || existing.review !== null) && deps.hardcoverSync) {
-        void deps.hardcoverSync.syncBookRatingToHardcover(auth.userId, bookId, {
-          ...(existing.rating !== null ? { rating: null } : {}),
-          ...(existing.review !== null ? { review: null } : {}),
-        });
+        void deps.hardcoverSync
+          .syncBookRatingToHardcover(auth.userId, bookId, {
+            ...(existing.rating !== null ? { rating: null } : {}),
+            ...(existing.review !== null ? { review: null } : {}),
+          })
+          .catch(() => {});
       }
     }
 

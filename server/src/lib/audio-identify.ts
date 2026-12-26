@@ -80,6 +80,9 @@ async function ensureSpeachesModelInstalled(params: {
   fetchFn?: FetchLike;
   signal?: AbortSignal;
 }): Promise<void> {
+  if (params.signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
   const key = `${params.modelsUrl}::${params.model}`;
   let downloadPromise = inFlightSpeachesDownloads.get(key);
   if (!downloadPromise) {
@@ -107,19 +110,18 @@ async function ensureSpeachesModelInstalled(params: {
       }
     })();
     inFlightSpeachesDownloads.set(key, downloadPromise);
-    void downloadPromise.finally(() => {
-      if (inFlightSpeachesDownloads.get(key) === downloadPromise) {
-        inFlightSpeachesDownloads.delete(key);
-      }
-    });
+    void downloadPromise
+      .finally(() => {
+        if (inFlightSpeachesDownloads.get(key) === downloadPromise) {
+          inFlightSpeachesDownloads.delete(key);
+        }
+      })
+      .catch(() => {});
   }
 
   if (!params.signal) {
     await downloadPromise;
     return;
-  }
-  if (params.signal.aborted) {
-    throw new DOMException('Aborted', 'AbortError');
   }
   await new Promise<void>((resolve, reject) => {
     const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));

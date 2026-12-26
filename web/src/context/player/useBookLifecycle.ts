@@ -550,6 +550,7 @@ export function useBookLifecycle({
         trackId: track.id,
         positionSec: startSec,
         autoplay,
+        versionId: activeBook.activeVersionId ?? undefined,
       });
     },
     [playBook]
@@ -766,7 +767,7 @@ export function useBookLifecycle({
       }
       const reqId = ++metadataRefreshReqIdRef.current;
       try {
-        const fresh = await booksApi.getBook(active.id);
+        const fresh = await booksApi.getBook(active.id, active.activeVersionId ?? undefined);
         if (reqId !== metadataRefreshReqIdRef.current) return;
         if (bookRef.current?.id !== fresh.id) return;
         updateActiveBookMetadata(fresh, forceCoverBump, { includeChapters: true });

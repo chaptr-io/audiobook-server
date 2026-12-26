@@ -36,11 +36,12 @@ internal fun MainActivity.activateServerAndReload(
     keepServerSetupOpen: Boolean = false,
 ) {
     connectionController.cancelReconnectProbe()
-    shellRevalidateJob?.cancel()
-    shellRevalidateJob = null
+    cancelShellRevalidateJob()
     clearResumeSnapshot()
     syncOrClearCookiesForActiveServer(targetUrl)
     if (profileChanged) {
+        OfflineCoverCache.evictAll()
+        CoverPaletteExtractor.clearCache()
         forceRecreateWebView = true
         webViewLoadTracker = WebViewLoadTracker()
         val prevUrl = savedServerUrl
@@ -97,6 +98,8 @@ internal fun MainActivity.wipeOfflineStorageForUserSwitchSync(
     app.downloadStore.deleteAllForServer(serverId)
     app.playbackHistoryStore.clearForServer(serverId)
     CoverContentProvider.clearCacheForServer(cacheDir, serverId)
+    OfflineCoverCache.evictAll()
+    CoverPaletteExtractor.clearCache()
     if (!resolvedUrl.isNullOrBlank()) {
         webCoverCache.clear(resolvedUrl, serverId = serverId)
     }
@@ -166,8 +169,7 @@ internal fun MainActivity.pruneAbandonedEmptyProfiles(keepServerId: String? = ap
 internal fun MainActivity.openServerSetupScreen() {
     val activity = this
     connectionController.cancelReconnectProbe()
-    shellRevalidateJob?.cancel()
-    shellRevalidateJob = null
+    cancelShellRevalidateJob()
     clearResumeSnapshot()
     pruneAbandonedEmptyProfiles()
     showServerSetup = true
@@ -356,6 +358,8 @@ internal fun MainActivity.removeSavedServer(serverId: String) {
                 app.offlineSyncStore.deleteForServer(serverId)
                 app.playbackHistoryStore.clearForServer(serverId)
                 CoverContentProvider.clearCacheForServer(cacheDir, serverId)
+    OfflineCoverCache.evictAll()
+    CoverPaletteExtractor.clearCache()
                 clearWebCachesForRemovedServer(
                     serverUrl = target.url,
                     serverId = serverId,

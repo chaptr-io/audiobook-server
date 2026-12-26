@@ -918,4 +918,19 @@ describe('Wave 4 Hardcover sync service & route hardening', () => {
       )
     ).toBe(false);
   });
+
+  test('syncBookRatingToHardcover resolves cleanly without rejecting when service is shutting down', async () => {
+    ctx = createTestContext();
+    const { userId, bookId } = await seedUserAndBook({
+      positionSec: 100,
+      isFinished: false,
+    });
+    await ctx.deps.hardcoverSync!.shutdown();
+    await expect(
+      ctx.deps.hardcoverSync!.syncBookRatingToHardcover(userId, bookId, {
+        rating: 5,
+        review: 'Shutting down',
+      })
+    ).resolves.toBeUndefined();
+  });
 });

@@ -68,8 +68,16 @@ function makeBook(id: string, title: string, trackId = `track-${id}`): BookDetai
 }
 
 interface HarnessControls {
-  playBook: (bookId: string, options?: { trackId?: string; positionSec?: number }) => Promise<void>;
+  playBook: (
+    bookId: string,
+    options?: { trackId?: string; positionSec?: number; autoplay?: boolean; versionId?: string }
+  ) => Promise<void>;
   playPreviewBook: (book: BookDetail, options?: { autoplay?: boolean }) => Promise<void>;
+  activateStandbyBook: (trackIndex: number, startSec: number, autoplay: boolean) => Promise<void>;
+  refreshActiveBookMetadata: (
+    targetBookId?: string | null,
+    forceCoverBump?: boolean
+  ) => Promise<void>;
   getBookState: () => BookDetail | null;
   getSourceState: () => PlaybackSource;
   getIsPreviewOnly: () => boolean;
@@ -133,7 +141,12 @@ function LifecycleHarness({ onReady }: { onReady: (controls: HarnessControls) =>
     setSleepRemainingSec: () => {},
     setBookmarkReturnPosition: () => {},
     setUserClosed: () => {},
-    loadOfflineDb: async () => ({}) as never,
+    loadOfflineDb: async () =>
+      ({
+        getOfflineBook: async () => null,
+        getPendingProgress: async () => null,
+        reconcileBookProgress: (b: BookDetail) => b,
+      }) as never,
     loadWebDownloads: async () => ({}) as never,
     cancelStreamRecovery: () => {},
     flushListeningSession: async () => {},
@@ -155,6 +168,8 @@ function LifecycleHarness({ onReady }: { onReady: (controls: HarnessControls) =>
   onReady({
     playBook: lifecycle.playBook,
     playPreviewBook: lifecycle.playPreviewBook,
+    activateStandbyBook: lifecycle.activateStandbyBook,
+    refreshActiveBookMetadata: lifecycle.refreshActiveBookMetadata,
     getBookState: () => bookRef.current,
     getSourceState: () => sourceState,
     getIsPreviewOnly: () => isPreviewOnlyRef.current,
@@ -320,6 +335,44 @@ describe('useBookLifecycle native playback fast-path (H14)', () => {
     expect(controls!.getIsPreviewOnly()).toBe(false);
     expect(playCalls).toEqual(['book-lib', 'book-lib']);
   });
+
+  it('preserves activeVersionId on activateStandbyBook and refreshActiveBookMetadata', async () => {
+    const dom = setupDomEnvironment();
+    try {
+      const altBook = { ...makeBook('book-ver', 'Alt Book'), activeVersionId: 'ver-2' };
+      const getBookSpy = spyOn(booksApi, 'getBook').mockResolvedValue(altBook);
+      spies.push(getBookSpy);
+
+      let controls: HarnessControls | null = null;
+      render(
+        <LifecycleHarness
+          onReady={(c) => {
+            controls = c;
+          }}
+        />
+      );
+
+      await act(async () => {
+        await controls!.playBook('book-ver', { versionId: 'ver-2', autoplay: false });
+      });
+      expect(getBookSpy).toHaveBeenCalledWith('book-ver', 'ver-2');
+
+      getBookSpy.mockClear();
+      await act(async () => {
+        await controls!.refreshActiveBookMetadata('book-ver', false);
+      });
+      expect(getBookSpy).toHaveBeenCalledWith('book-ver', 'ver-2');
+
+      getBookSpy.mockClear();
+      await act(async () => {
+        await controls!.activateStandbyBook(0, 12, true);
+      });
+      expect(getBookSpy).toHaveBeenCalledWith('book-ver', 'ver-2');
+    } finally {
+      cleanup();
+      dom.cleanup();
+    }
+  });
 });
 
 function makeNativeSnapshot(
@@ -417,6 +470,7 @@ describe('useNativeAndroidSync preview isolation', () => {
             setBook: (next) => {
               bookRef.current = typeof next === 'function' ? next(bookRef.current) : next;
             },
+            setPrefsState: () => {},
             setIsPlaying: (next) => {
               isPlayingState = typeof next === 'function' ? next(isPlayingState) : next;
             },
@@ -521,6 +575,13 @@ describe('useNativeAndroidSync preview isolation', () => {
       let defaultRate = 1;
       let hasRateOverride = true;
       const defaultPlaybackRateRef = { current: 1 };
+      let syncedPrefs = {
+        sleepTimerDefaultMinutes: 15,
+        sleepTimerMode: 'off',
+        autoNormalizeEnabled: true,
+        drcEnabled: false,
+      };
+      const prefsRef = { current: syncedPrefs as never };
 
       render(
         <NativeSyncProbe
@@ -532,14 +593,7 @@ describe('useNativeAndroidSync preview isolation', () => {
             isCachedStandbyRef: { current: false },
             nativeHadActiveBookRef: { current: true },
             pendingNativeBookRef: { current: null },
-            prefsRef: {
-              current: {
-                sleepTimerDefaultMinutes: 15,
-                sleepTimerMode: 'off',
-                autoNormalizeEnabled: true,
-                drcEnabled: false,
-              } as never,
-            },
+            prefsRef,
             timeGateRef: {
               current: {
                 clearPending: () => {},
@@ -565,6 +619,11 @@ describe('useNativeAndroidSync preview isolation', () => {
             bookmarkReturnPositionRef: { current: null },
             setBook: (next) => {
               bookRef.current = typeof next === 'function' ? next(bookRef.current) : next;
+            },
+            setPrefsState: (next) => {
+              syncedPrefs = (typeof next === 'function'
+                ? next(syncedPrefs as never)
+                : next) as unknown as typeof syncedPrefs;
             },
             setIsPlaying: () => {},
             setIsBuffering: () => {},
@@ -615,6 +674,10 @@ describe('useNativeAndroidSync preview isolation', () => {
               activeVersionId: 'ver-alt',
               playbackRate: 1.5,
               defaultPlaybackRate: 1.5,
+              defaultAutoNormalizeEnabled: false,
+              defaultDrcEnabled: true,
+              autoNormalizeEnabled: false,
+              drcEnabled: true,
               isPlayingLocal: true,
               playbackError: 'Stream dropped',
             }),
@@ -626,6 +689,8 @@ describe('useNativeAndroidSync preview isolation', () => {
       expect(defaultRate).toBe(1.5);
       expect(defaultPlaybackRateRef.current).toBe(1.5);
       expect(hasRateOverride).toBe(false);
+      expect(syncedPrefs.autoNormalizeEnabled).toBe(false);
+      expect(syncedPrefs.drcEnabled).toBe(true);
       expect(playbackSource as PlaybackSource).toBe('local');
       expect(playbackError as string | null).toBe('Stream dropped');
       expect(

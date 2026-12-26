@@ -1789,79 +1789,85 @@ export class HardcoverSyncService {
     bookId: string,
     patch: { rating?: number | null; review?: string | null }
   ): Promise<void> {
-    await this.withBookLock(`${userId}:${bookId}`, async () => {
-      try {
-        const resolved = this.getClientForUser(userId);
-        if (!resolved || !resolved.settings.enabled) return;
+    try {
+      await this.withBookLock(`${userId}:${bookId}`, async () => {
+        try {
+          const resolved = this.getClientForUser(userId);
+          if (!resolved || !resolved.settings.enabled) return;
 
-        const hasRatingUpdate = patch.rating !== undefined;
-        const hasReviewUpdate = resolved.settings.syncReviews && patch.review !== undefined;
-        if (!hasRatingUpdate && !hasReviewUpdate) return;
+          const hasRatingUpdate = patch.rating !== undefined;
+          const hasReviewUpdate = resolved.settings.syncReviews && patch.review !== undefined;
+          if (!hasRatingUpdate && !hasReviewUpdate) return;
 
-        const mapping = this.db
-          .select()
-          .from(userHardcoverBooks)
-          .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, bookId)))
-          .get();
-        if (!mapping) return;
-
-        const { client } = resolved;
-        let existingUserBookId = mapping.hardcoverUserBookId ?? null;
-        if (!existingUserBookId) {
-          const remote = await client.getUserBook(mapping.hardcoverBookId);
-          existingUserBookId = remote?.id ?? null;
-        }
-
-        const isOnlyClearing =
-          (!hasRatingUpdate || patch.rating === null) &&
-          (!hasReviewUpdate || patch.review === null);
-        // Avoid creating a brand new Hardcover shelf entry just to clear a null rating/review.
-        if (!existingUserBookId && isOnlyClearing) {
-          return;
-        }
-
-        let initialStatusId: HardcoverStatusId | undefined;
-        if (!existingUserBookId) {
-          const prog = this.db
-            .select({ isFinished: progress.isFinished, positionSec: progress.positionSec })
-            .from(progress)
-            .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
-            .get();
-          initialStatusId = prog?.isFinished
-            ? HARDCOVER_STATUS.READ
-            : prog && prog.positionSec > 0
-              ? HARDCOVER_STATUS.CURRENTLY_READING
-              : HARDCOVER_STATUS.WANT_TO_READ;
-        }
-
-        const userBookId = await client.upsertUserBook({
-          existingUserBookId,
-          bookId: mapping.hardcoverBookId,
-          editionId: mapping.hardcoverEditionId,
-          ...(initialStatusId !== undefined ? { statusId: initialStatusId } : {}),
-          ...(hasRatingUpdate ? { rating: patch.rating } : {}),
-          ...(hasReviewUpdate ? { reviewRaw: patch.review } : {}),
-        });
-
-        const nowIso = new Date().toISOString();
-        this.db
-          .update(userHardcoverBooks)
-          .set({
-            hardcoverUserBookId: userBookId,
-            ...(hasRatingUpdate ? { lastSyncedRating: patch.rating } : {}),
-            ...(hasReviewUpdate ? { lastSyncedReview: patch.review } : {}),
-            updatedAt: nowIso,
-          })
-          .where(
-            and(
-              eq(userHardcoverBooks.id, mapping.id),
-              eq(userHardcoverBooks.hardcoverBookId, mapping.hardcoverBookId)
+          const mapping = this.db
+            .select()
+            .from(userHardcoverBooks)
+            .where(
+              and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, bookId))
             )
-          )
-          .run();
-      } catch {
-        // Non-blocking: local rating/review is already persisted; ignore transient Hardcover errors.
-      }
-    });
+            .get();
+          if (!mapping) return;
+
+          const { client } = resolved;
+          let existingUserBookId = mapping.hardcoverUserBookId ?? null;
+          if (!existingUserBookId) {
+            const remote = await client.getUserBook(mapping.hardcoverBookId);
+            existingUserBookId = remote?.id ?? null;
+          }
+
+          const isOnlyClearing =
+            (!hasRatingUpdate || patch.rating === null) &&
+            (!hasReviewUpdate || patch.review === null);
+          // Avoid creating a brand new Hardcover shelf entry just to clear a null rating/review.
+          if (!existingUserBookId && isOnlyClearing) {
+            return;
+          }
+
+          let initialStatusId: HardcoverStatusId | undefined;
+          if (!existingUserBookId) {
+            const prog = this.db
+              .select({ isFinished: progress.isFinished, positionSec: progress.positionSec })
+              .from(progress)
+              .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
+              .get();
+            initialStatusId = prog?.isFinished
+              ? HARDCOVER_STATUS.READ
+              : prog && prog.positionSec > 0
+                ? HARDCOVER_STATUS.CURRENTLY_READING
+                : HARDCOVER_STATUS.WANT_TO_READ;
+          }
+
+          const userBookId = await client.upsertUserBook({
+            existingUserBookId,
+            bookId: mapping.hardcoverBookId,
+            editionId: mapping.hardcoverEditionId,
+            ...(initialStatusId !== undefined ? { statusId: initialStatusId } : {}),
+            ...(hasRatingUpdate ? { rating: patch.rating } : {}),
+            ...(hasReviewUpdate ? { reviewRaw: patch.review } : {}),
+          });
+
+          const nowIso = new Date().toISOString();
+          this.db
+            .update(userHardcoverBooks)
+            .set({
+              hardcoverUserBookId: userBookId,
+              ...(hasRatingUpdate ? { lastSyncedRating: patch.rating } : {}),
+              ...(hasReviewUpdate ? { lastSyncedReview: patch.review } : {}),
+              updatedAt: nowIso,
+            })
+            .where(
+              and(
+                eq(userHardcoverBooks.id, mapping.id),
+                eq(userHardcoverBooks.hardcoverBookId, mapping.hardcoverBookId)
+              )
+            )
+            .run();
+        } catch {
+          // Non-blocking: local rating/review is already persisted; ignore transient Hardcover errors.
+        }
+      });
+    } catch {
+      // Non-blocking: ignore shutdown/lock errors on fire-and-forget rating syncs.
+    }
   }
 }

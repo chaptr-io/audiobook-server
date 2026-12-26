@@ -299,16 +299,16 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
       return c.json({ error: 'Playback session not found' }, 404);
     }
 
-    let body: { currentTime?: unknown; timeListened?: unknown; duration?: unknown } = {};
+    let rawBody: unknown;
     try {
-      body = (await c.req.json()) as {
-        currentTime?: unknown;
-        timeListened?: unknown;
-        duration?: unknown;
-      };
+      rawBody = await c.req.json();
     } catch {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return c.json({ error: 'Invalid JSON body' }, 400);
+    }
+    const body = rawBody as { currentTime?: unknown; timeListened?: unknown; duration?: unknown };
 
     active.lastUpdatedAtMs = nowMs;
     activePlaybackSessions.delete(active.id);
@@ -332,11 +332,14 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
     const access = resolveActivePlaybackAccess(deps, active, Date.now());
     if (access) {
       try {
-        const body = (await c.req.json()) as { currentTime?: unknown; timeListened?: unknown };
-        upsertBookProgress(deps, auth.userId, active.bookId, {
-          currentTime: typeof body.currentTime === 'number' ? body.currentTime : undefined,
-          timeListened: typeof body.timeListened === 'number' ? body.timeListened : undefined,
-        });
+        const rawBody: unknown = await c.req.json();
+        if (rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)) {
+          const body = rawBody as { currentTime?: unknown; timeListened?: unknown };
+          upsertBookProgress(deps, auth.userId, active.bookId, {
+            currentTime: typeof body.currentTime === 'number' ? body.currentTime : undefined,
+            timeListened: typeof body.timeListened === 'number' ? body.timeListened : undefined,
+          });
+        }
       } catch {
         // body is optional on close
       }
@@ -353,22 +356,21 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
 
   router.post('/api/session/local', async (c) => {
     const auth = c.get('auth');
-    let body: {
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ error: 'Invalid JSON body' }, 400);
+    }
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return c.json({ error: 'Invalid JSON body' }, 400);
+    }
+    const body = rawBody as {
       libraryItemId?: unknown;
       currentTime?: unknown;
       timeListening?: unknown;
       duration?: unknown;
     };
-    try {
-      body = (await c.req.json()) as {
-        libraryItemId?: unknown;
-        currentTime?: unknown;
-        timeListening?: unknown;
-        duration?: unknown;
-      };
-    } catch {
-      return c.json({ error: 'Invalid JSON body' }, 400);
-    }
 
     const bookId = typeof body.libraryItemId === 'string' ? body.libraryItemId : '';
     if (!bookId) return c.json({ error: 'libraryItemId is required' }, 400);

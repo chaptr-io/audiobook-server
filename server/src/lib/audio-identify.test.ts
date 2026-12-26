@@ -244,6 +244,64 @@ describe('identifyWithGemini & identifyWithOpenAICompatible', () => {
       )
     ).toBe(true);
   });
+
+  it('does not leak an unhandled rejection when Speaches auto-download fails and skips launch if signal is already aborted', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      let downloadAttempts = 0;
+      const failingFetch = async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+        if (method === 'POST' && url.includes('/audio/transcriptions')) {
+          return jsonResponse(
+            {
+              detail:
+                "Model 'Systran/faster-whisper-broken' is not installed locally. You can download the model using POST /v1/models",
+            },
+            404
+          );
+        }
+        if (method === 'POST' && url.includes('/models/')) {
+          downloadAttempts += 1;
+          return jsonResponse({ detail: 'upstream error' }, 502);
+        }
+        return jsonResponse({}, 404);
+      };
+
+      await expect(
+        identifyWithOpenAICompatible({
+          samples: [{ role: 'intro', mimeType: 'audio/mpeg', bytes: new Uint8Array([1, 2, 3]) }],
+          baseUrl: 'http://whisper:8000/v1',
+          model: 'Systran/faster-whisper-broken',
+          fetchFn: failingFetch,
+        })
+      ).rejects.toThrow(/Failed to download Whisper model/);
+
+      await new Promise((r) => setTimeout(r, 20));
+      expect(downloadAttempts).toBe(1);
+      expect(unhandled).toHaveLength(0);
+
+      // Already-aborted signal must fail without firing a model download request
+      const ac = new AbortController();
+      ac.abort();
+      await expect(
+        identifyWithOpenAICompatible({
+          samples: [{ role: 'intro', mimeType: 'audio/mpeg', bytes: new Uint8Array([1, 2, 3]) }],
+          baseUrl: 'http://whisper:8000/v1',
+          model: 'Systran/faster-whisper-broken',
+          fetchFn: failingFetch,
+          signal: ac.signal,
+        })
+      ).rejects.toThrow();
+      expect(downloadAttempts).toBe(1);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });
 
 describe('AudioIdentifySettings persistence & encryption', () => {

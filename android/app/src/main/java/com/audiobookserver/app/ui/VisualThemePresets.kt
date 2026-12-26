@@ -2201,7 +2201,14 @@ object VisualThemes {
         base: AppVisualTheme,
         palette: CoverAmbientPalette?,
     ): AppVisualTheme {
-        if (palette == null || base.style.chameleonMode == "off") return base
+        if (
+            palette == null ||
+            palette == CoverAmbientPalette.Neutral ||
+            palette.accent.alpha <= 0f ||
+            base.style.chameleonMode == "off"
+        ) {
+            return base
+        }
         // Custom themes synced from Web already carry Web's Chameleon palette; avoid double-tinting.
         if (base.id == "custom") return base
         val accent = palette.accent

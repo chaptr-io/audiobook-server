@@ -108,7 +108,7 @@ fun OfflineNowPlayingSheet(
     motionState: PlayerSheetMotionState = remember { PlayerSheetMotionState(initialExpanded = true) },
     onDragDismissTarget: (() -> Unit)? = null,
 ) {
-    val baseTheme = LocalVisualTheme.current
+    val theme = LocalVisualTheme.current
     val preparedTimeline = remember(bookDetail) {
         OfflineChapterTimeline.prepareBookTimeline(bookDetail)
     }
@@ -143,10 +143,14 @@ fun OfflineNowPlayingSheet(
     var controlsLocked by remember { mutableStateOf(false) }
     var longSkipFeedback by remember { mutableStateOf<String?>(null) }
 
-    val paletteCacheKey = remember(bookDetail?.id, playerState.bookId, coverBitmap) {
-        bookDetail?.id?.takeIf { it.isNotBlank() }
+    val paletteCacheKey = remember(bookDetail?.id, bookDetail?.coverUrl, playerState.bookId, coverBitmap) {
+        val id = bookDetail?.id?.takeIf { it.isNotBlank() }
             ?: playerState.bookId?.takeIf { it.isNotBlank() }
-            ?: coverBitmap?.let { "bmp:${System.identityHashCode(it)}" }
+        if (id != null) {
+            "$id|${bookDetail?.coverUrl.orEmpty()}"
+        } else {
+            coverBitmap?.let { "bmp:${System.identityHashCode(it)}" }
+        }
     }
     val initialAmbientPalette = remember(paletteCacheKey) {
         CoverPaletteExtractor.getCached(paletteCacheKey) ?: CoverAmbientPalette.Neutral
@@ -170,9 +174,6 @@ fun OfflineNowPlayingSheet(
         animationSpec = tween(durationMillis = 700),
         label = "coverGlow",
     )
-    val theme = remember(baseTheme, ambientPalette) {
-        VisualThemes.applyChameleonTint(baseTheme, ambientPalette)
-    }
     val glowScale = (theme.style.ambientGlow / 100f).coerceIn(0f, 1.5f)
 
     BackHandler(enabled = controlsLocked) {
@@ -328,9 +329,7 @@ fun OfflineNowPlayingSheet(
                     glassAlpha = NATIVE_CHROME_GLASS_ALPHA,
                 )
                 if (bgAlpha > 0.001f) {
-                    val colorT = PlayerSheetVisuals.smoothstep(0f, 0.55f, p)
-                    val bgColor = androidx.compose.ui.graphics.lerp(baseTheme.bg, theme.bg, colorT)
-                    drawRect(bgColor.copy(alpha = bgAlpha))
+                    drawRect(theme.bg.copy(alpha = bgAlpha))
                 }
             }
             .nestedScroll(nestedScrollConnection),

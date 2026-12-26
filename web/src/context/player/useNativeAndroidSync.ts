@@ -62,6 +62,7 @@ export interface UseNativeAndroidSyncParams {
   eqDiffersFromDefaultRef: MutableRefObject<(preset: EqPresetId, bands: EqBands) => boolean>;
   bookmarkReturnPositionRef: MutableRefObject<BookmarkReturnPosition | null>;
   setBook: Dispatch<SetStateAction<BookDetail | null>>;
+  setPrefsState: Dispatch<SetStateAction<StoredPlayerPreferences>>;
   setIsPlaying: Dispatch<SetStateAction<boolean>>;
   setIsBuffering: Dispatch<SetStateAction<boolean>>;
   setPlaybackSource: Dispatch<SetStateAction<PlaybackSource>>;
@@ -113,6 +114,7 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
     eqDiffersFromDefaultRef,
     bookmarkReturnPositionRef,
     setBook,
+    setPrefsState,
     setIsPlaying,
     setIsBuffering,
     setPlaybackSource,
@@ -325,13 +327,23 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
         typeof snap.defaultAutoNormalizeEnabled === 'boolean'
           ? snap.defaultAutoNormalizeEnabled
           : null;
-      if (nextDefaultAutoNorm !== null) {
-        prefsRef.current = { ...prefsRef.current, autoNormalizeEnabled: nextDefaultAutoNorm };
-      }
       const nextDefaultDrc =
         typeof snap.defaultDrcEnabled === 'boolean' ? snap.defaultDrcEnabled : null;
-      if (nextDefaultDrc !== null) {
-        prefsRef.current = { ...prefsRef.current, drcEnabled: nextDefaultDrc };
+      if (nextDefaultAutoNorm !== null || nextDefaultDrc !== null) {
+        const autoNormChanged =
+          nextDefaultAutoNorm !== null &&
+          prefsRef.current.autoNormalizeEnabled !== nextDefaultAutoNorm;
+        const drcChanged =
+          nextDefaultDrc !== null && prefsRef.current.drcEnabled !== nextDefaultDrc;
+        if (autoNormChanged || drcChanged) {
+          const nextPrefs: StoredPlayerPreferences = {
+            ...prefsRef.current,
+            ...(nextDefaultAutoNorm !== null ? { autoNormalizeEnabled: nextDefaultAutoNorm } : {}),
+            ...(nextDefaultDrc !== null ? { drcEnabled: nextDefaultDrc } : {}),
+          };
+          prefsRef.current = nextPrefs;
+          setPrefsState(nextPrefs);
+        }
       }
       const effectiveDefaultRate = nextDefaultRate ?? defaultPlaybackRateRef.current;
       const effectiveDefaultBoost = nextDefaultBoost ?? defaultVolumeBoostDbRef.current;
@@ -560,6 +572,7 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
     prefsRef,
     setAutoNormalizeEnabledState,
     setBook,
+    setPrefsState,
     setBookmarkReturnPosition,
     setCurrentTime,
     setCurrentTrackIndex,

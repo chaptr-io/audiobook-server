@@ -9,6 +9,17 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.17',
+    date: '2026-12-26',
+    title: 'Chameleon tinting, widget rewind, cover cache & SSO fixes',
+    changes: [
+      'Fixed Chameleon tinting turning controls transparent on coverless or loading books and removed double-tinting in the expanded player sheet',
+      'Preserved active alternate audio version when rewinding from the home-screen widget while idle',
+      'Invalidated in-memory offline cover bitmaps and Chameleon palettes on cover updates, server/user switches, and logout',
+      'Removed redundant async storage wipe during cross-user SSO sign-in and synchronized shell cache revalidation job cancellation',
+    ],
+  },
+  {
     version: '1.16.16',
     date: '2026-12-26',
     title: 'Offline, Multi-Server & Theme Fixes',

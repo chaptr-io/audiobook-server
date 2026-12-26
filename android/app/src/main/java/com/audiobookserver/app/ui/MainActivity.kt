@@ -170,7 +170,10 @@ class MainActivity : ComponentActivity() {
     @Volatile
     internal var servedFromShellCacheThisLoad = false
     internal var mainFrameLoadFailed = false
-    internal var shellRevalidateJob: Job? = null
+    internal val shellRevalidateJobRef = java.util.concurrent.atomic.AtomicReference<Job?>(null)
+    internal fun cancelShellRevalidateJob() {
+        shellRevalidateJobRef.getAndSet(null)?.cancel()
+    }
     internal var preferencesFlushJob: Job? = null
 
     internal class NativeChromeState {
@@ -301,23 +304,26 @@ class MainActivity : ComponentActivity() {
             VisualThemes.resolve(themeId, customThemeJson, themeStyleJson)
         }
         val activeBookId = nativeChromeState.playerSnapshot.bookId?.takeIf { it.isNotBlank() }
+        val activeCoverUrl = nativeChromeState.activeBook?.coverUrl.orEmpty()
+        val activeServerId = app.serverConfigStore.activeServerId.orEmpty()
+        val activePaletteKey = activeBookId?.let { "$activeServerId|$it|$activeCoverUrl" }
         val activeCoverBitmap = nativeChromeState.activeCoverBitmap
         val activeCoverPalette by produceState<CoverAmbientPalette?>(
-            initialValue = activeBookId?.takeIf { baseTheme.style.chameleonMode != "off" }
+            initialValue = activePaletteKey?.takeIf { baseTheme.style.chameleonMode != "off" }
                 ?.let { CoverPaletteExtractor.getCached(it) },
-            key1 = activeBookId,
+            key1 = activePaletteKey,
             key2 = activeCoverBitmap,
             key3 = baseTheme.style.chameleonMode,
         ) {
-            if (activeBookId == null || baseTheme.style.chameleonMode == "off") {
+            if (activePaletteKey == null || baseTheme.style.chameleonMode == "off") {
                 value = null
             } else {
-                val cached = CoverPaletteExtractor.getCached(activeBookId)
+                val cached = CoverPaletteExtractor.getCached(activePaletteKey)
                 if (cached != null) {
                     value = cached
                 } else if (activeCoverBitmap != null) {
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        CoverPaletteExtractor.extractAndCache(activeBookId, activeCoverBitmap)
+                        CoverPaletteExtractor.extractAndCache(activePaletteKey, activeCoverBitmap)
                     }
                 } else {
                     value = null
@@ -1084,7 +1090,8 @@ class MainActivity : ComponentActivity() {
             nativeChromeState.activeCoverBitmap = null
             return
         }
-        val coverKey = "$bookId|${book.coverUrl.orEmpty()}"
+        val serverIdForCover = app.serverConfigStore.activeServerId.orEmpty()
+        val coverKey = "$serverIdForCover|$bookId|${book.coverUrl.orEmpty()}"
         if (coverKey == activeCoverLoadedBookId && nativeChromeState.activeCoverBitmap != null) return
         activeCoverLoadJob?.cancel()
         activeCoverLoadJob = lifecycleScope.launch(Dispatchers.IO) {
@@ -1097,7 +1104,7 @@ class MainActivity : ComponentActivity() {
                 decodeDownsampledCoverBytes(bytes, 768)
             }.getOrNull()
             if (bitmap != null) {
-                CoverPaletteExtractor.extractAndCache(bookId, bitmap)
+                CoverPaletteExtractor.extractAndCache(coverKey, bitmap)
             }
             withContext(Dispatchers.Main) {
                 activeCoverLoadedBookId = coverKey
@@ -1405,8 +1412,7 @@ class MainActivity : ComponentActivity() {
 
     internal suspend fun prepareForServerSwitch() {
         connectionController.cancelReconnectProbe()
-        shellRevalidateJob?.cancel()
-        shellRevalidateJob = null
+        cancelShellRevalidateJob()
         val controller = mediaController
         if (controller != null) {
             runCatching {
@@ -1516,7 +1522,12 @@ class MainActivity : ComponentActivity() {
             if (result.isSuccess) {
                 val nextUsername = result.getOrNull()?.user?.username
                 if (com.audiobookserver.app.data.ServerConfigStore.isDifferentSignedInUser(previousOwner, nextUsername)) {
-                    wipeOfflineDataForUserSwitch(expectedServerId, base)
+                    withContext(Dispatchers.IO) {
+                        webCoverCache.clear(base, serverId = expectedServerId)
+                    }
+                    OfflineCoverCache.evictAll()
+                    CoverPaletteExtractor.clearCache()
+                    resetLiveUiForUserSwitch(expectedServerId)
                 }
                 returnToServerIdOnBack = null
                 navigateWebView("$base/")
@@ -1588,6 +1599,8 @@ class MainActivity : ComponentActivity() {
         nativeChromeState.playbackHistory = emptyList()
         nativeChromeState.playerExpanded = false
         nativeChromeState.playerSheetMotion.requestSnapTo(false)
+        OfflineCoverCache.evictAll()
+        CoverPaletteExtractor.clearCache()
         loadActiveCoverBitmap(null)
         syncOnlineOverlayVisibility()
         WidgetUpdater.requestUpdate(this)
@@ -1807,8 +1820,7 @@ class MainActivity : ComponentActivity() {
         clearDeferredStartup()
         cancelDeferredInsetSync()
         hasStartedSessionWork = false
-        shellRevalidateJob?.cancel()
-        shellRevalidateJob = null
+        cancelShellRevalidateJob()
         if (downloadCompleteReceiverRegistered) {
             runCatching { unregisterReceiver(downloadCompleteReceiver) }
             downloadCompleteReceiverRegistered = false
@@ -1913,8 +1925,7 @@ class MainActivity : ComponentActivity() {
         reloadIfChanged: Boolean,
     ) {
         val expectedServerId = app.serverConfigStore.activeServerId
-        shellRevalidateJob?.cancel()
-        shellRevalidateJob = lifecycleScope.launch(Dispatchers.IO) {
+        val nextJob = lifecycleScope.launch(Dispatchers.IO) {
             val cookie = runCatching { CookieManager.getInstance().getCookie(targetUrl) }.getOrNull()
             val freshHtml = when (val fetchRes = app.apiClient.fetchHtmlDocumentDetailed(targetUrl, cookie)) {
                 is com.audiobookserver.app.data.HtmlFetchResult.Ok -> fetchRes.bytes
@@ -2041,6 +2052,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        shellRevalidateJobRef.getAndSet(nextJob)?.cancel()
     }
 
     @Composable

@@ -990,4 +990,45 @@ describe('Audiobookshelf (/abs) compatibility layer', () => {
     });
     expect(nativeMeRes.status).toBe(401);
   });
+
+  it('returns 400 (not 500) when JSON null body is sent to ABS session sync or local session routes', async () => {
+    await registerUser(ctx.app, 'admin', 'Password123!');
+    const loginRes = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'Password123!' }),
+    });
+    const token = ((await loginRes.json()) as { user: { token: string } }).user.token;
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const seeded = seedBook({ title: 'Null Body Sync Test' });
+
+    const playRes = await ctx.app.request(`/abs/api/items/${seeded.bookId}/play`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    expect(playRes.status).toBe(200);
+    const { id: sessionId } = (await playRes.json()) as { id: string };
+
+    const syncNullRes = await ctx.app.request(`/abs/api/session/${sessionId}/sync`, {
+      method: 'POST',
+      headers,
+      body: 'null',
+    });
+    expect(syncNullRes.status).toBe(400);
+
+    const localNullRes = await ctx.app.request('/abs/api/session/local', {
+      method: 'POST',
+      headers,
+      body: 'null',
+    });
+    expect(localNullRes.status).toBe(400);
+
+    const closeNullRes = await ctx.app.request(`/abs/api/session/${sessionId}/close`, {
+      method: 'POST',
+      headers,
+      body: 'null',
+    });
+    expect(closeNullRes.status).toBe(200);
+  });
 });

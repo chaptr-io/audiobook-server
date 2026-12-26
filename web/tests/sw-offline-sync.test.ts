@@ -422,9 +422,18 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(harness.idb.getClosedCount()).toBe(1);
   });
 
-  test('does not delete a newer pendingProgress entry written while an older PUT is in flight', async () => {
+  test('does not delete a newer pendingProgress entry or overwrite newer offline book progress while an older PUT is in flight', async () => {
     const harness = loadServiceWorkerHarness({
       initialStores: {
+        books: [
+          {
+            bookId: 'book-race',
+            detail: {
+              id: 'book-race',
+              progress: { positionSec: 360, updatedAt: '2026-01-01T00:00:00.123Z' },
+            },
+          },
+        ],
         pendingProgress: [
           {
             bookId: 'book-race',
@@ -444,7 +453,13 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
           isFinished: false,
           updatedAt: '2026-01-01T00:00:00.123Z',
         });
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            progress: { positionSec: 120, updatedAt: '2026-01-01T00:00:00Z' },
+          }),
+          { status: 200 }
+        );
       },
     });
 
@@ -454,6 +469,11 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(remaining).toBeDefined();
     expect(remaining?.positionSec).toBe(360);
     expect(remaining?.updatedAt).toBe('2026-01-01T00:00:00.123Z');
+    const cachedBook = harness.idb.stores.get('books')?.rows.get('book-race') as
+      | { detail?: { progress?: { positionSec?: number } } }
+      | undefined;
+    expect(cachedBook?.detail?.progress?.positionSec).toBe(360);
+    expect(harness.postedMessages).toEqual([{ type: 'OFFLINE_SYNC_COMPLETE', bookIds: [] }]);
   });
 
   test('retries pendingProgress with trackId: null when server rejects a stale trackId with HTTP 400', async () => {

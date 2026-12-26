@@ -228,6 +228,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                                 autoplay = false,
                                 fallbackTrackId = last.trackId,
                                 fallbackPositionSec = last.positionSec,
+                                versionId = last.activeVersionId,
                             )
                             skipBy(-rewindSec)
                             WidgetUpdater.requestUpdate(service)

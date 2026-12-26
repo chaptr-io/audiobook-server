@@ -203,44 +203,67 @@ export function useBookmarks({
   );
 
   const updateBookmark = useCallback(
-    async (bookmarkId: string, title: string): Promise<Bookmark | null> => {
-      const activeBook = bookRef.current;
-      if (!activeBook) return null;
+    async (
+      bookmarkId: string,
+      title: string,
+      options?: { bookId?: string; bookmarks?: Bookmark[] }
+    ): Promise<Bookmark | null> => {
+      const targetBookId = options?.bookId ?? bookRef.current?.id ?? null;
+      if (!targetBookId) return null;
       const cleaned = title.trim();
       if (!cleaned) return null;
 
-      const currentItems = bookRef.current?.id === activeBook.id ? bookRef.current.bookmarks : [];
+      const currentItems =
+        bookRef.current?.id === targetBookId
+          ? bookRef.current.bookmarks
+          : (options?.bookmarks ?? null);
       try {
         if (bookmarkId.startsWith('local-bm-')) {
           throw new Error('offline_local_bookmark');
         }
-        const res = await playerApi.updateBookmark(activeBook.id, bookmarkId, { title: cleaned });
-        const nextItems = currentItems.map((bm) => (bm.id === bookmarkId ? res.bookmark : bm));
-        syncBookmarksForBook(activeBook.id, nextItems);
-        void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
-          updateOfflineBookBookmarks(activeBook.id, nextItems)
-        );
+        const res = await playerApi.updateBookmark(targetBookId, bookmarkId, { title: cleaned });
+        if (currentItems) {
+          const nextItems = currentItems.map((bm) => (bm.id === bookmarkId ? res.bookmark : bm));
+          syncBookmarksForBook(targetBookId, nextItems);
+          void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
+            updateOfflineBookBookmarks(targetBookId, nextItems)
+          );
+        } else {
+          void loadOfflineDb().then(async ({ getOfflineBook, updateOfflineBookBookmarks }) => {
+            const offline = await getOfflineBook(targetBookId);
+            if (!offline) return;
+            const nextItems = offline.detail.bookmarks.map((bm) =>
+              bm.id === bookmarkId ? res.bookmark : bm
+            );
+            await updateOfflineBookBookmarks(targetBookId, nextItems);
+          });
+        }
         return res.bookmark;
       } catch {
         const now = new Date().toISOString();
-        const existing = currentItems.find((bm) => bm.id === bookmarkId) ?? null;
+        const { getOfflineBook, savePendingBookmarkOp, updateOfflineBookBookmarks } =
+          await loadOfflineDb();
+        const resolvedItems =
+          currentItems ?? (await getOfflineBook(targetBookId))?.detail.bookmarks ?? [];
+        const existing = resolvedItems.find((bm) => bm.id === bookmarkId) ?? null;
         const updated: Bookmark | null = existing
           ? { ...existing, title: cleaned, updatedAt: now }
           : null;
         const nextItems = updated
-          ? currentItems.map((bm) => (bm.id === bookmarkId ? updated : bm))
-          : currentItems;
-        syncBookmarksForBook(activeBook.id, nextItems);
-        const { savePendingBookmarkOp, updateOfflineBookBookmarks } = await loadOfflineDb();
+          ? resolvedItems.map((bm) => (bm.id === bookmarkId ? updated : bm))
+          : resolvedItems;
+        if (currentItems || resolvedItems.length > 0) {
+          syncBookmarksForBook(targetBookId, nextItems);
+        }
         await savePendingBookmarkOp({
           id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          bookId: activeBook.id,
+          bookId: targetBookId,
           op: 'update',
           bookmarkId,
           title: cleaned,
           createdAt: now,
         });
-        await updateOfflineBookBookmarks(activeBook.id, nextItems);
+        await updateOfflineBookBookmarks(targetBookId, nextItems);
         window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
         return updated;
       }
@@ -249,43 +272,75 @@ export function useBookmarks({
   );
 
   const deleteBookmark = useCallback(
-    async (bookmarkId: string): Promise<void> => {
-      const activeBook = bookRef.current;
-      if (!activeBook) return;
-      const currentItems = bookRef.current?.id === activeBook.id ? bookRef.current.bookmarks : [];
-      const nextItems = currentItems.filter((bm) => bm.id !== bookmarkId);
+    async (
+      bookmarkId: string,
+      options?: { bookId?: string; bookmarks?: Bookmark[] }
+    ): Promise<void> => {
+      const targetBookId = options?.bookId ?? bookRef.current?.id ?? null;
+      if (!targetBookId) return;
+      const currentItems =
+        bookRef.current?.id === targetBookId
+          ? bookRef.current.bookmarks
+          : (options?.bookmarks ?? null);
+      const nextItems = currentItems ? currentItems.filter((bm) => bm.id !== bookmarkId) : null;
       try {
         if (bookmarkId.startsWith('local-bm-')) {
-          syncBookmarksForBook(activeBook.id, nextItems);
-          const { deletePendingBookmarkOp, listPendingBookmarkOps, updateOfflineBookBookmarks } =
-            await loadOfflineDb();
+          const {
+            deletePendingBookmarkOp,
+            getOfflineBook,
+            listPendingBookmarkOps,
+            updateOfflineBookBookmarks,
+          } = await loadOfflineDb();
+          const resolvedNext =
+            nextItems ??
+            ((await getOfflineBook(targetBookId))?.detail.bookmarks ?? []).filter(
+              (bm) => bm.id !== bookmarkId
+            );
+          syncBookmarksForBook(targetBookId, resolvedNext);
           const pending = await listPendingBookmarkOps();
           for (const op of pending) {
             if (op.bookmarkId === bookmarkId) {
               await deletePendingBookmarkOp(op.id);
             }
           }
-          await updateOfflineBookBookmarks(activeBook.id, nextItems);
+          await updateOfflineBookBookmarks(targetBookId, resolvedNext);
           window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
           return;
         }
-        await playerApi.deleteBookmark(activeBook.id, bookmarkId);
-        syncBookmarksForBook(activeBook.id, nextItems);
-        void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
-          updateOfflineBookBookmarks(activeBook.id, nextItems)
-        );
+        await playerApi.deleteBookmark(targetBookId, bookmarkId);
+        if (nextItems) {
+          syncBookmarksForBook(targetBookId, nextItems);
+          void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
+            updateOfflineBookBookmarks(targetBookId, nextItems)
+          );
+        } else {
+          void loadOfflineDb().then(async ({ getOfflineBook, updateOfflineBookBookmarks }) => {
+            const offline = await getOfflineBook(targetBookId);
+            if (!offline) return;
+            await updateOfflineBookBookmarks(
+              targetBookId,
+              offline.detail.bookmarks.filter((bm) => bm.id !== bookmarkId)
+            );
+          });
+        }
       } catch {
         const now = new Date().toISOString();
-        syncBookmarksForBook(activeBook.id, nextItems);
-        const { savePendingBookmarkOp, updateOfflineBookBookmarks } = await loadOfflineDb();
+        const { getOfflineBook, savePendingBookmarkOp, updateOfflineBookBookmarks } =
+          await loadOfflineDb();
+        const resolvedNext =
+          nextItems ??
+          ((await getOfflineBook(targetBookId))?.detail.bookmarks ?? []).filter(
+            (bm) => bm.id !== bookmarkId
+          );
+        syncBookmarksForBook(targetBookId, resolvedNext);
         await savePendingBookmarkOp({
           id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          bookId: activeBook.id,
+          bookId: targetBookId,
           op: 'delete',
           bookmarkId,
           createdAt: now,
         });
-        await updateOfflineBookBookmarks(activeBook.id, nextItems);
+        await updateOfflineBookBookmarks(targetBookId, resolvedNext);
         window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
       }
     },

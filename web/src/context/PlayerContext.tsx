@@ -1804,6 +1804,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     eqDiffersFromDefaultRef,
     bookmarkReturnPositionRef,
     setBook,
+    setPrefsState,
     setIsPlaying,
     setIsBuffering,
     setPlaybackSource,

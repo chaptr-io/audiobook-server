@@ -427,18 +427,23 @@ async function flushOfflineQueueInSwUnlocked() {
   };
 
   const deletePendingProgressIfUnchanged = async (bookId, expectedUpdatedAt) => {
-    if (!db.objectStoreNames.contains('pendingProgress')) return;
+    if (!db.objectStoreNames.contains('pendingProgress')) return true;
     const tx = db.transaction('pendingProgress', 'readwrite');
     const store = tx.objectStore('pendingProgress');
     const current = await idbReq(store.get(bookId));
-    if (current && isUpdatedAtOlderOrEqual(current.updatedAt, expectedUpdatedAt)) {
+    let deleted = false;
+    if (!current) {
+      deleted = true;
+    } else if (isUpdatedAtOlderOrEqual(current.updatedAt, expectedUpdatedAt)) {
       store.delete(bookId);
+      deleted = true;
     }
     await new Promise((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
     });
+    return deleted;
   };
 
   const remapPendingBookmarkIds = async (localBookmarkId, serverBookmarkId) => {
