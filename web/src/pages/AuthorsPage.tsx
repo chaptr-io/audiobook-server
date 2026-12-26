@@ -17,7 +17,7 @@ import { BrowseViewMenu } from '../components/ui/BrowseViewMenu';
 import type { SortDropdownOption } from '../components/ui/SortDropdown';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
-import { useDownloads } from '../context/DownloadsContext';
+import { useIsOnline } from '../context/DownloadsContext';
 import { ApiError, api } from '../lib/api';
 import {
   CARD_SIZE_STEPS,
@@ -168,7 +168,7 @@ export function AuthorsPage({
     }
   });
 
-  const downloads = useDownloads();
+  const isOnline = useIsOnline();
   const [showBatchMatch, setShowBatchMatch] = useState(false);
   const [showMergeDuplicates, setShowMergeDuplicates] = useState(false);
   const [showNormalizeRoles, setShowNormalizeRoles] = useState(false);
@@ -279,7 +279,7 @@ export function AuthorsPage({
   );
 
   const handleStartMatchMissingPhotos = useCallback(async () => {
-    if (startingMissingPhotos || !downloads.isOnline) return;
+    if (startingMissingPhotos || !isOnline) return;
     const missingIds = authors.filter((a) => !a.imageUrl).map((a) => a.id);
     if (missingIds.length === 0) return;
 
@@ -299,11 +299,11 @@ export function AuthorsPage({
     } finally {
       setStartingMissingPhotos(false);
     }
-  }, [authors, downloads.isOnline, libraryId, onBatchJobStarted, startingMissingPhotos]);
+  }, [authors, isOnline, libraryId, onBatchJobStarted, startingMissingPhotos]);
 
   const handleStartCheckAuthorsAudible = useCallback(
     async (scope: CheckAudibleScope) => {
-      if (startingAudibleCheck || !downloads.isOnline) return;
+      if (startingAudibleCheck || !isOnline) return;
       setStartingAudibleCheck(true);
       setManageError(null);
       try {
@@ -319,7 +319,7 @@ export function AuthorsPage({
         setStartingAudibleCheck(false);
       }
     },
-    [downloads.isOnline, libraryId, onBatchJobStarted, startingAudibleCheck]
+    [isOnline, libraryId, onBatchJobStarted, startingAudibleCheck]
   );
 
   return (
@@ -388,9 +388,9 @@ export function AuthorsPage({
                 <button
                   type="button"
                   role="menuitem"
-                  disabled={!downloads.isOnline}
+                  disabled={!isOnline}
                   title={
-                    !downloads.isOnline
+                    !isOnline
                       ? 'Reconnect to match authors'
                       : 'Configure region and overwrite options for batch author matching'
                   }
@@ -411,7 +411,7 @@ export function AuthorsPage({
                       Match All Authors
                     </span>
                     <span className="block truncate text-[11px] text-stone-400">
-                      {!downloads.isOnline
+                      {!isOnline
                         ? 'Reconnect to match authors'
                         : 'Fetch photos & bios from Audnexus'}
                     </span>
@@ -421,11 +421,9 @@ export function AuthorsPage({
                 <button
                   type="button"
                   role="menuitem"
-                  disabled={
-                    startingMissingPhotos || counts.missingPhoto === 0 || !downloads.isOnline
-                  }
+                  disabled={startingMissingPhotos || counts.missingPhoto === 0 || !isOnline}
                   title={
-                    !downloads.isOnline
+                    !isOnline
                       ? 'Reconnect to match authors'
                       : counts.missingPhoto === 0
                         ? 'All authors already have a photo'
@@ -461,7 +459,7 @@ export function AuthorsPage({
                       )}
                     </span>
                     <span className="block truncate text-[11px] text-stone-400">
-                      {!downloads.isOnline
+                      {!isOnline
                         ? 'Reconnect to match authors'
                         : counts.missingPhoto === 0
                           ? 'All authors already have a photo'
@@ -475,9 +473,9 @@ export function AuthorsPage({
                 <button
                   type="button"
                   role="menuitem"
-                  disabled={startingAudibleCheck || !downloads.isOnline}
+                  disabled={startingAudibleCheck || !isOnline}
                   title={
-                    !downloads.isOnline
+                    !isOnline
                       ? 'Reconnect to check authors on Audible'
                       : 'Check all authors on Audible for missing released books'
                   }
@@ -502,7 +500,7 @@ export function AuthorsPage({
                       {startingAudibleCheck ? 'Checking Audible…' : 'Check Audible'}
                     </span>
                     <span className="block truncate text-[11px] text-stone-400">
-                      {!downloads.isOnline
+                      {!isOnline
                         ? 'Reconnect to check Audible'
                         : 'Find missing books across all authors'}
                     </span>
@@ -514,9 +512,9 @@ export function AuthorsPage({
                 <button
                   type="button"
                   role="menuitem"
-                  disabled={!downloads.isOnline}
+                  disabled={!isOnline}
                   title={
-                    !downloads.isOnline
+                    !isOnline
                       ? 'Reconnect to merge duplicate authors'
                       : 'Find and merge near-duplicate author names'
                   }
@@ -544,7 +542,7 @@ export function AuthorsPage({
                       )}
                     </span>
                     <span className="block truncate text-[11px] text-stone-400">
-                      {!downloads.isOnline
+                      {!isOnline
                         ? 'Reconnect to merge authors'
                         : duplicateGroups.length > 0
                           ? `${duplicateGroups.length} potential duplicate ${duplicateGroups.length === 1 ? 'group' : 'groups'} found`
@@ -556,9 +554,9 @@ export function AuthorsPage({
                 <button
                   type="button"
                   role="menuitem"
-                  disabled={!downloads.isOnline}
+                  disabled={!isOnline}
                   title={
-                    !downloads.isOnline
+                    !isOnline
                       ? 'Reconnect to normalize author roles'
                       : 'Standardize author role suffixes like "- translated by" to "- translator"'
                   }
@@ -579,7 +577,7 @@ export function AuthorsPage({
                       Normalize Author Roles
                     </span>
                     <span className="block truncate text-[11px] text-stone-400">
-                      {!downloads.isOnline
+                      {!isOnline
                         ? 'Reconnect to normalize roles'
                         : 'Clean up "- translated by", "- edited by", etc.'}
                     </span>

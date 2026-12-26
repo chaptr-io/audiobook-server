@@ -38,7 +38,7 @@ import { ClearableInput } from '../components/ui/ClearableInput';
 import { CoverLightbox } from '../components/ui/CoverLightbox';
 import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
-import { usePlayerState } from '../context/PlayerContext';
+import { usePlayerShallow } from '../context/PlayerContext';
 import { adminApi } from '../lib/api/admin';
 import { ApiError } from '../lib/api/client';
 import { inboxApi } from '../lib/api/inbox';
@@ -153,7 +153,13 @@ export function InboxPage({
     updatePreferences,
     isPlaying: isMainPlayerPlaying,
     togglePlay: toggleMainPlayerPlay,
-  } = usePlayerState();
+  } = usePlayerShallow((s) => ({
+    customSearchLinks: s.customSearchLinks,
+    searchLinksLayout: s.searchLinksLayout,
+    updatePreferences: s.updatePreferences,
+    isPlaying: s.isPlaying,
+    togglePlay: s.togglePlay,
+  }));
   const queryClient = useAppQueryClient();
   const [linksRegionOverride, setLinksRegionOverride] = useState<AudibleRegion | null>(null);
   const handleLinksRegionChange = useCallback((nextRegion: AudibleRegion) => {

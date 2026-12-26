@@ -7,6 +7,24 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.69.0',
+    date: '2026-12-25',
+    title: 'Migrate web UI primitives & overlays to Base UI',
+    changes: [
+      'Installed @base-ui/react and migrated Modal, CoverLightbox, SettingSwitch (and 13 inline switch sites), SegmentedTabs (and 8 tablists), SettingsPanel, RadioGroup controls, and added a shared Tooltip primitive.',
+      'Migrated Select, SortDropdown, InfoPopover, ToolbarMenu, and all remaining floating menus and popovers to @base-ui/react while uninstalling @floating-ui/react and removing legacy floating and menu-keyboard helpers.',
+    ],
+  },
+  {
+    version: '1.68.0',
+    date: '2026-12-25',
+    title: 'Zustand stores for Player & Downloads state',
+    changes: [
+      'Migrated Downloads and Player state subscriptions to Zustand stores (useDownloadsStore, usePlayerStore, and usePlayerTimeStore) while preserving thin compatibility hooks and strict high-frequency playback time isolation.',
+      'Migrated high-churn pages, modals, and batch actions to fine-grained Zustand selectors and zero-subscription imperative store reads to cut unnecessary React re-renders during playback and downloads.',
+    ],
+  },
+  {
     version: '1.67.0',
     date: '2026-12-25',
     title: 'Migrate web server-state caching to TanStack Query',

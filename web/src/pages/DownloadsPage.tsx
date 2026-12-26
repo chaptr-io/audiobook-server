@@ -30,7 +30,7 @@ import {
   useDownloadProgressMap,
   useDownloads,
 } from '../context/DownloadsContext';
-import { usePlayerState } from '../context/PlayerContext';
+import { usePlayerShallow } from '../context/PlayerContext';
 import type { TrackDigest } from '../lib/download-sync';
 import {
   buildDownloadsRows,
@@ -330,7 +330,13 @@ export function DownloadsPage() {
     availableBytes,
     unavailableReason: storageUnavailableReason,
   });
-  const player = usePlayerState();
+  const player = usePlayerShallow((s) => ({
+    bookId: s.book?.id ?? null,
+    coverVersion: s.coverVersion,
+    isPlaying: s.isPlaying,
+    togglePlay: s.togglePlay,
+    playBook: s.playBook,
+  }));
   const [pendingDelete, setPendingDelete] = useState<PendingDownloadDeleteTarget | null>(null);
   const [pendingUpdateEntry, setPendingUpdateEntry] = useState<DownloadEntry | null>(null);
 
@@ -470,7 +476,7 @@ export function DownloadsPage() {
     entry: DownloadEntry,
     options: { showSeriesLine?: boolean; showSequenceBadge?: boolean; nested?: boolean } = {}
   ) => {
-    const isCurrent = player.book?.id === entry.bookId;
+    const isCurrent = player.bookId === entry.bookId;
     const isPlaying = isCurrent && player.isPlaying;
     const tracks = entry.tracks ?? [];
     const fileCount = tracks.length;

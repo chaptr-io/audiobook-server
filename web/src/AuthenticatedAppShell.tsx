@@ -39,10 +39,11 @@ import {
   DownloadsProvider,
   useDownloadProgressMap,
   useDownloads,
+  useDownloadsShallow,
 } from './context/DownloadsContext';
 import { HeaderBackProvider } from './context/HeaderBackContext';
 import { PageAmbientProvider } from './context/PageAmbientContext';
-import { PlayerProvider, usePlayerActions, usePlayerState } from './context/PlayerContext';
+import { PlayerProvider, usePlayerActions, usePlayerShallow } from './context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from './context/player/release-audio-handle';
 import { useAppVersionAndInbox } from './hooks/useAppVersionAndInbox';
 import { useJobToastTracker } from './hooks/useJobToastTracker';
@@ -220,7 +221,10 @@ function ConnectedHeaderTasksButton({
 }
 
 function OfflineBanner() {
-  const { isOnline, pendingSyncCount } = useDownloads();
+  const { isOnline, pendingSyncCount } = useDownloadsShallow((s) => ({
+    isOnline: s.isOnline,
+    pendingSyncCount: s.pendingSyncCount,
+  }));
   if (isOnline) return null;
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
@@ -246,7 +250,35 @@ function OfflineBanner() {
 function LibraryWorkspace() {
   const { user, sessionId, logout, refreshUser, savedAccounts, switchAccount, removeSavedAccount } =
     useAuth();
-  const player = usePlayerState();
+  const player = usePlayerShallow((s) => ({
+    book: s.book,
+    currentTrack: s.currentTrack,
+    isPlaying: s.isPlaying,
+    playbackError: s.playbackError,
+    clearPlaybackError: s.clearPlaybackError,
+    playBook: s.playBook,
+    togglePlay: s.togglePlay,
+    closePlayer: s.closePlayer,
+    dismissBooksWithoutSync: s.dismissBooksWithoutSync,
+    subscribeProgress: s.subscribeProgress,
+    applyRemoteProgress: s.applyRemoteProgress,
+    applyRemotePreferences: s.applyRemotePreferences,
+    handleRemoteBookmarksUpdated: s.handleRemoteBookmarksUpdated,
+    updateActiveBookMetadata: s.updateActiveBookMetadata,
+    refreshActiveBookMetadata: s.refreshActiveBookMetadata,
+    pageTransitionMs: s.pageTransitionMs,
+    theme: s.theme,
+    customThemes: s.customThemes,
+    favoriteThemes: s.favoriteThemes,
+    themeStyle: s.themeStyle,
+    appearanceSyncMode: s.appearanceSyncMode,
+    remotePreferencesSnapshot: s.remotePreferencesSnapshot,
+    customSearchLinks: s.customSearchLinks,
+    searchLinksLayout: s.searchLinksLayout,
+    searchAllLibraries: s.searchAllLibraries,
+    updatePreferences: s.updatePreferences,
+    setAppearanceSyncMode: s.setAppearanceSyncMode,
+  }));
   const { closePlayer } = usePlayerActions();
   const playerBookIdRef = useRef<string | null>(player.book?.id ?? null);
   playerBookIdRef.current = player.book?.id ?? null;

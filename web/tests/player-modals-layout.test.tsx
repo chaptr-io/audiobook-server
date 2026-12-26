@@ -147,7 +147,7 @@ describe('Tabbed player modals sizing consistency', () => {
     expect(playerSettingsSrc).not.toMatch(/\b\d+d?vh\b/);
     expect(playerSettingsSrc).toContain('max-md:!p-0 max-md:bg-stone-950');
     expect(playerSettingsSrc).not.toContain('md:!p-4');
-    expect(playerSettingsSrc).toContain('role="tablist"');
+    expect(playerSettingsSrc).toContain('<Tabs.List');
 
     const fileInfoSrc = readFileSync(
       join(import.meta.dir, '../src/components/player/FileInfoModal.tsx'),

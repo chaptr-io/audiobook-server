@@ -1,6 +1,6 @@
 import { Loader2, Moon, Pause, Play, RotateCcw } from 'lucide-react';
 import type { CSSProperties, MutableRefObject, RefObject } from 'react';
-import { usePlayerState } from '../../context/PlayerContext';
+import { usePlayerShallow } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
 import { formatClock } from '../../lib/format';
 import type { useLongPress } from '../../lib/useLongPress';
@@ -46,7 +46,10 @@ export function MobileMiniPlayer({
   onRewind,
   onTogglePlay,
 }: MobileMiniPlayerProps) {
-  const { sleepTimer, isPreviewOnly } = usePlayerState();
+  const { sleepTimer, isPreviewOnly } = usePlayerShallow((s) => ({
+    sleepTimer: s.sleepTimer,
+    isPreviewOnly: s.isPreviewOnly,
+  }));
   const { scrubber, centerLabel, sleepRemainingSec } = usePlayerScrubber();
   const sleepLabel =
     sleepTimer.kind === 'end_of_chapter'

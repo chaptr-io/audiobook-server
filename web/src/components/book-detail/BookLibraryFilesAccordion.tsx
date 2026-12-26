@@ -9,9 +9,10 @@ import {
   MoreVertical,
   Trash2,
 } from 'lucide-react';
-import type { CSSProperties } from 'react';
 import { LibraryFileTypeIcon } from '../../lib/file-type-icon';
 import { formatBytes } from '../../lib/format';
+import { Menu } from '@base-ui/react/menu';
+import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { LibraryFilesTreeRow } from '../../lib/library-files-tree';
 import type { BookDetail, LibraryFile } from '../../types/api';
 
@@ -27,11 +28,6 @@ export interface BookLibraryFilesAccordionProps {
   isAdmin: boolean;
   deletingFilePath: string | null;
   openMenuKey: string | null;
-  setOpenMenuReference: (node: HTMLElement | null) => void;
-  setOpenMenuFloating: (node: HTMLElement | null) => void;
-  rowMenuReferenceProps: Record<string, unknown>;
-  rowMenuFloatingProps: Record<string, unknown>;
-  rowMenuPopoverStyle: CSSProperties;
   onSetOpenMenuKey: (key: string | null) => void;
   onRetryLoadFiles: () => void;
   onToggleLibraryDir: (relativePath: string) => void;
@@ -51,11 +47,6 @@ export function BookLibraryFilesAccordion({
   isAdmin,
   deletingFilePath,
   openMenuKey,
-  setOpenMenuReference,
-  setOpenMenuFloating,
-  rowMenuReferenceProps,
-  rowMenuFloatingProps,
-  rowMenuPopoverStyle,
   onSetOpenMenuKey,
   onRetryLoadFiles,
   onToggleLibraryDir,
@@ -318,63 +309,66 @@ export function BookLibraryFilesAccordion({
                       </td>
                       <td className="px-2 py-2 text-right sm:px-3">
                         {(canDownload || isAdmin) && (
-                          <div
-                            className="relative inline-block"
-                            ref={menuOpen ? setOpenMenuReference : undefined}
-                            {...(menuOpen ? rowMenuReferenceProps : {})}
-                          >
-                            <button
-                              type="button"
+                          <div className="relative inline-block">
+                            <Menu.Root
+                              open={menuOpen}
                               disabled={isDeleting}
-                              aria-haspopup="menu"
-                              aria-expanded={menuOpen}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onSetOpenMenuKey(menuOpen ? null : menuKey);
-                              }}
-                              aria-label={`Actions for ${file.filename}`}
-                              className="rounded-md p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+                              onOpenChange={(nextOpen) =>
+                                onSetOpenMenuKey(nextOpen ? menuKey : null)
+                              }
+                              modal={false}
                             >
-                              {isDeleting ? (
-                                <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-                              ) : (
-                                <MoreVertical className="h-4 w-4" />
-                              )}
-                            </button>
-                            {menuOpen && (
-                              <div
-                                ref={setOpenMenuFloating}
-                                role="menu"
-                                aria-label={`Actions for ${file.filename}`}
-                                style={rowMenuPopoverStyle}
-                                {...rowMenuFloatingProps}
+                              <Menu.Trigger
+                                disabled={isDeleting}
                                 onClick={(e) => e.stopPropagation()}
-                                className="z-30 w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left theme-popover-shadow"
+                                aria-label={`Actions for ${file.filename}`}
+                                className="cursor-pointer rounded-md p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
                               >
-                                {canDownload && (
-                                  <a
-                                    role="menuitem"
-                                    href={file.downloadUrl}
-                                    download={file.filename}
-                                    onClick={() => onSetOpenMenuKey(null)}
-                                    className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800"
-                                  >
-                                    <Download className="h-3.5 w-3.5" />
-                                    Download
-                                  </a>
+                                {isDeleting ? (
+                                  <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                                ) : (
+                                  <MoreVertical className="h-4 w-4" />
                                 )}
-                                {isAdmin && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onDeleteLibraryFile(file)}
-                                    className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/15"
+                              </Menu.Trigger>
+                              {menuOpen && (
+                                <Menu.Portal>
+                                  <Menu.Positioner
+                                    side="bottom"
+                                    align="end"
+                                    sideOffset={4}
+                                    collisionPadding={getFloatingViewportPadding(8)}
+                                    className="z-[64]"
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                    Delete
-                                  </button>
-                                )}
-                              </div>
-                            )}
+                                    <Menu.Popup
+                                      aria-label={`Actions for ${file.filename}`}
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="animate-popover-in max-h-[var(--available-height)] w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left theme-popover-shadow outline-none"
+                                    >
+                                      {canDownload && (
+                                        <Menu.LinkItem
+                                          href={file.downloadUrl}
+                                          download={file.filename}
+                                          onClick={() => onSetOpenMenuKey(null)}
+                                          className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800 data-[highlighted]:bg-stone-800"
+                                        >
+                                          <Download className="h-3.5 w-3.5" />
+                                          Download
+                                        </Menu.LinkItem>
+                                      )}
+                                      {isAdmin && (
+                                        <Menu.Item
+                                          onClick={() => onDeleteLibraryFile(file)}
+                                          className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/15 data-[highlighted]:bg-rose-500/15"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                          Delete
+                                        </Menu.Item>
+                                      )}
+                                    </Menu.Popup>
+                                  </Menu.Positioner>
+                                </Menu.Portal>
+                              )}
+                            </Menu.Root>
                           </div>
                         )}
                       </td>

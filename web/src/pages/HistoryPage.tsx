@@ -35,7 +35,7 @@ import { Modal } from '../components/ui/Modal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
-import { usePlayerState } from '../context/PlayerContext';
+import { usePlayerStore } from '../context/PlayerContext';
 import {
   activityApi,
   type ActivityCategory,
@@ -102,7 +102,6 @@ function StatusBadge({ status }: { status: ActivityStatus }) {
 }
 
 export function HistoryPage() {
-  const player = usePlayerState();
   const queryClient = useAppQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -558,7 +557,7 @@ export function HistoryPage() {
                                         typeof entry.details.trackId === 'string'
                                           ? entry.details.trackId
                                           : undefined;
-                                      void player.playBook(entry.targetId!, {
+                                      void usePlayerStore.getState().playBook(entry.targetId!, {
                                         trackId,
                                         positionSec: entry.details.positionSec as number,
                                         autoplay: true,

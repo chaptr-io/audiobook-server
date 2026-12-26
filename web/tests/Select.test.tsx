@@ -105,7 +105,7 @@ describe('Select', () => {
     expect(queryByRole('listbox')).toBeNull();
   });
 
-  it('supports keyboard navigation, skips disabled options, and supports typeahead', () => {
+  it('supports keyboard navigation, blocks disabled options, and supports typeahead', async () => {
     const onChange = mock(() => {});
     const { getByRole, queryByRole } = render(
       <Select
@@ -122,22 +122,36 @@ describe('Select', () => {
     );
 
     const trigger = getByRole('combobox', { name: 'Format: Alpha' });
+    trigger.focus();
 
-    // Open with ArrowDown (starts on selected 'Alpha')
+    // Open with ArrowDown (starts focused on selected 'Alpha')
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    expect(getByRole('listbox')).toBeTruthy();
-    expect(trigger.getAttribute('aria-activedescendant')).toBeTruthy();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    const listbox = getByRole('listbox');
+    expect(listbox).toBeTruthy();
 
-    // ArrowDown skips disabled 'Beta' -> lands on 'Charlie'
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    fireEvent.keyDown(trigger, { key: 'Enter' });
+    // ArrowDown lands on disabled 'Beta'; Enter does not select it
+    fireEvent.keyDown(document.activeElement ?? listbox, { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement ?? listbox, { key: 'Enter' });
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Next ArrowDown lands on 'Charlie'; Enter commits 'c'
+    fireEvent.keyDown(document.activeElement ?? listbox, { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement ?? listbox, { key: 'Enter' });
     expect(onChange).toHaveBeenCalledWith('c');
     expect(queryByRole('listbox')).toBeNull();
 
     // Reopen and use typeahead to jump to 'Delta'
-    fireEvent.keyDown(trigger, { key: 'Enter' });
-    fireEvent.keyDown(trigger, { key: 'd' });
-    fireEvent.keyDown(trigger, { key: ' ' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    const reopenedListbox = getByRole('listbox');
+    fireEvent.keyDown(document.activeElement ?? reopenedListbox, { key: 'd' });
+    fireEvent.keyDown(document.activeElement ?? reopenedListbox, { key: 'Enter' });
     expect(onChange).toHaveBeenCalledWith('d');
   });
 

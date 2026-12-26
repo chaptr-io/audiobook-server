@@ -41,6 +41,7 @@ import {
 } from '../../lib/windows-helper';
 import type { LibrarySummary } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
+import { SettingSwitch } from '../ui/SettingSwitch';
 
 interface ClientFolderSetupPanelProps {
   libraries: LibrarySummary[];
@@ -251,23 +252,12 @@ export function ClientFolderSetupPanel({
               or machines without the helper (mapped paths can still be copied).
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={prefs.protocolHandlerEnabled}
-            onClick={() => setProtocolHandlerEnabled(!prefs.protocolHandlerEnabled)}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
-              prefs.protocolHandlerEnabled
-                ? 'border-amber-400/60 bg-amber-500'
-                : 'border-stone-700 bg-stone-800'
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
-                prefs.protocolHandlerEnabled ? 'translate-x-5.5' : 'translate-x-1'
-              }`}
-            />
-          </button>
+          <SettingSwitch
+            checked={prefs.protocolHandlerEnabled}
+            label='Enable "Open Folder" buttons on this device'
+            onToggle={() => setProtocolHandlerEnabled(!prefs.protocolHandlerEnabled)}
+            className="mt-0"
+          />
         </div>
       </div>
 

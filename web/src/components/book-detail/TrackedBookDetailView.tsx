@@ -1,8 +1,8 @@
 import { Eye, EyeOff, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useDownloads } from '../../context/DownloadsContext';
-import { usePlayerPreferences } from '../../context/PlayerContext';
+import { useIsOnline } from '../../context/DownloadsContext';
+import { usePlayerShallow } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import { buildMissingBookExternalLinks, readStoredAudibleRegion } from '../../lib/external-links';
 import { libraryPaths } from '../../lib/library-routes';
@@ -32,8 +32,11 @@ export function TrackedBookDetailView({
   onDeleted,
 }: TrackedBookDetailViewProps) {
   const navigate = useNavigate();
-  const downloads = useDownloads();
-  const { customSearchLinks, searchLinksLayout } = usePlayerPreferences();
+  const isOnline = useIsOnline();
+  const { customSearchLinks, searchLinksLayout } = usePlayerShallow((s) => ({
+    customSearchLinks: s.customSearchLinks,
+    searchLinksLayout: s.searchLinksLayout,
+  }));
 
   const targetLibraryId = book.libraryId ?? activeLibraryId;
   const paths = useMemo(() => libraryPaths(targetLibraryId), [targetLibraryId]);
@@ -122,7 +125,7 @@ export function TrackedBookDetailView({
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || saving || !downloads.isOnline) return;
+    if (!title.trim() || saving || !isOnline) return;
     setSaving(true);
     setEditError(null);
     try {
@@ -155,7 +158,7 @@ export function TrackedBookDetailView({
   };
 
   const handleConfirmDelete = async () => {
-    if (deleting || !downloads.isOnline) return;
+    if (deleting || !isOnline) return;
     setDeleting(true);
     try {
       await api.deleteTrackedBook(book.id);
@@ -191,7 +194,7 @@ export function TrackedBookDetailView({
           <>
             <button
               type="button"
-              disabled={!downloads.isOnline}
+              disabled={!isOnline}
               onClick={() => {
                 setEditError(null);
                 if (!editing) {
@@ -217,7 +220,7 @@ export function TrackedBookDetailView({
             </button>
             <button
               type="button"
-              disabled={!downloads.isOnline || isTogglingUnmonitor}
+              disabled={!isOnline || isTogglingUnmonitor}
               onClick={() =>
                 void toggleUnmonitor(missingItem, {
                   seriesId: book.existingSeriesId,
@@ -241,7 +244,7 @@ export function TrackedBookDetailView({
             </button>
             <button
               type="button"
-              disabled={!downloads.isOnline || deleting}
+              disabled={!isOnline || deleting}
               onClick={() => setConfirmDeleteOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:border-rose-400/60 hover:bg-rose-500/20 disabled:opacity-50"
             >
@@ -434,7 +437,7 @@ export function TrackedBookDetailView({
             </button>
             <button
               type="submit"
-              disabled={!downloads.isOnline || saving || !title.trim()}
+              disabled={!isOnline || saving || !title.trim()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}

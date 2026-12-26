@@ -5,6 +5,7 @@ import { isUserRestricted } from '../../lib/permissions';
 import type { LibrarySummary, User } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
+import { SettingSwitch } from '../ui/SettingSwitch';
 import { CreateUserModal } from './CreateUserModal';
 import { SsoSettingsSection } from './SsoSettingsSection';
 
@@ -160,25 +161,13 @@ export function AdminUsersTab({
                     : 'Registration is closed; only existing accounts can sign in.'}
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={allowRegistration}
-                aria-label="Allow new user registration"
+              <SettingSwitch
+                checked={allowRegistration}
+                label="Allow new user registration"
                 disabled={savingRegistration}
-                onClick={onToggleRegistration}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus:outline-none focus:ring-2 focus:ring-amber-500/40 disabled:cursor-not-allowed disabled:opacity-60 ${
-                  allowRegistration
-                    ? 'border-amber-500/60 bg-amber-500'
-                    : 'border-stone-700 bg-stone-800'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
-                    allowRegistration ? 'translate-x-5' : 'translate-x-1'
-                  }`}
-                />
-              </button>
+                onToggle={onToggleRegistration}
+                className="mt-0"
+              />
             </div>
 
             <div className="divide-y divide-stone-800/70">
@@ -359,25 +348,14 @@ export function AdminUsersTab({
                               in.
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={draftIsActive}
-                            aria-label={`Account active for ${u.username}`}
+                          <SettingSwitch
+                            size="sm"
+                            tone="emerald"
+                            checked={draftIsActive}
+                            label={`Account active for ${u.username}`}
                             disabled={savingUser || lockAdminStatus}
-                            onClick={() => setDraftIsActive((v) => !v)}
-                            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                              draftIsActive
-                                ? 'border-emerald-500/60 bg-emerald-500'
-                                : 'border-stone-700 bg-stone-800'
-                            }`}
-                          >
-                            <span
-                              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
-                                draftIsActive ? 'translate-x-4' : 'translate-x-0.5'
-                              }`}
-                            />
-                          </button>
+                            onToggle={() => setDraftIsActive((v) => !v)}
+                          />
                         </div>
 
                         {draftRole === 'admin' && (
@@ -398,25 +376,13 @@ export function AdminUsersTab({
                                   : 'Restrict user to the selected libraries below.'}
                               </p>
                             </div>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={draftCanAccessAllLibraries}
-                              aria-label={`Access all libraries for ${u.username}`}
+                            <SettingSwitch
+                              size="sm"
+                              checked={draftCanAccessAllLibraries}
+                              label={`Access all libraries for ${u.username}`}
                               disabled={savingUser}
-                              onClick={() => setDraftCanAccessAllLibraries((v) => !v)}
-                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-45 ${
-                                draftCanAccessAllLibraries
-                                  ? 'border-amber-500/60 bg-amber-500'
-                                  : 'border-stone-700 bg-stone-800'
-                              }`}
-                            >
-                              <span
-                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
-                                  draftCanAccessAllLibraries ? 'translate-x-4' : 'translate-x-0.5'
-                                }`}
-                              />
-                            </button>
+                              onToggle={() => setDraftCanAccessAllLibraries((v) => !v)}
+                            />
                           </div>
 
                           {!draftCanAccessAllLibraries && (
@@ -498,25 +464,13 @@ export function AdminUsersTab({
                                 exports.
                               </p>
                             </div>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={draftCanDownload}
-                              aria-label={`Can download files for ${u.username}`}
+                            <SettingSwitch
+                              size="sm"
+                              checked={draftCanDownload}
+                              label={`Can download files for ${u.username}`}
                               disabled={savingUser}
-                              onClick={() => setDraftCanDownload((v) => !v)}
-                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-45 ${
-                                draftCanDownload
-                                  ? 'border-amber-500/60 bg-amber-500'
-                                  : 'border-stone-700 bg-stone-800'
-                              }`}
-                            >
-                              <span
-                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
-                                  draftCanDownload ? 'translate-x-4' : 'translate-x-0.5'
-                                }`}
-                              />
-                            </button>
+                              onToggle={() => setDraftCanDownload((v) => !v)}
+                            />
                           </div>
 
                           <div className="flex items-center justify-between gap-3">
@@ -528,25 +482,13 @@ export function AdminUsersTab({
                                 When off, books marked explicit are hidden across the library.
                               </p>
                             </div>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={draftCanAccessExplicit}
-                              aria-label={`Can access explicit content for ${u.username}`}
+                            <SettingSwitch
+                              size="sm"
+                              checked={draftCanAccessExplicit}
+                              label={`Can access explicit content for ${u.username}`}
                               disabled={savingUser}
-                              onClick={() => setDraftCanAccessExplicit((v) => !v)}
-                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-45 ${
-                                draftCanAccessExplicit
-                                  ? 'border-amber-500/60 bg-amber-500'
-                                  : 'border-stone-700 bg-stone-800'
-                              }`}
-                            >
-                              <span
-                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
-                                  draftCanAccessExplicit ? 'translate-x-4' : 'translate-x-0.5'
-                                }`}
-                              />
-                            </button>
+                              onToggle={() => setDraftCanAccessExplicit((v) => !v)}
+                            />
                           </div>
                         </div>
 

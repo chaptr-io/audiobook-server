@@ -1,22 +1,11 @@
-import {
-  FloatingNode,
-  useInteractions,
-  useListNavigation,
-  useMergeRefs,
-  useTypeahead,
-} from '@floating-ui/react';
+import { Select as BaseSelect } from '@base-ui/react/select';
 import { Check, ChevronDown } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  type KeyboardEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { useFloatingPopover } from '../../lib/useFloatingPopover';
+  getFloatingViewportPadding,
+  mapHorizontalAlign,
+  usePopoverScrollMask,
+} from '../../lib/floating-viewport';
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -52,18 +41,6 @@ export interface SelectProps<T extends string = string> {
 
 function isOptionGroup<T extends string>(item: SelectOptionItem<T>): item is SelectOptionGroup<T> {
   return 'options' in item;
-}
-
-const SCROLL_FADE_MARGIN_PX = 24;
-
-function getOffsetTopWithin(el: HTMLElement, ancestor: HTMLElement): number {
-  let top = 0;
-  let node: HTMLElement | null = el;
-  while (node && node !== ancestor) {
-    top += node.offsetTop;
-    node = node.offsetParent as HTMLElement | null;
-  }
-  return top;
 }
 
 const SIZE_CLASSES: Record<NonNullable<SelectProps['size']>, string> = {
@@ -118,16 +95,11 @@ export function Select<T extends string = string>({
 }: SelectProps<T>) {
   const autoId = useId();
   const triggerId = id ?? autoId;
-  const listboxId = `${triggerId}-listbox`;
-
   const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
-
+  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const labelsRef = useRef<Array<string | null>>([]);
-  const wasOpenRef = useRef(false);
+  const pointerDownOnItemRef = useRef(false);
+  const committedByClickRef = useRef(false);
 
   const flatOptions = useMemo(() => {
     const result: Array<SelectOption<T>> = [];
@@ -141,181 +113,43 @@ export function Select<T extends string = string>({
     return result;
   }, [options]);
 
-  labelsRef.current = flatOptions.map((opt) => (opt.disabled ? null : opt.label));
-
-  const disabledIndices = useMemo(() => {
-    const indices: number[] = [];
-    for (let i = 0; i < flatOptions.length; i++) {
-      if (flatOptions[i]?.disabled) indices.push(i);
-    }
-    return indices;
-  }, [flatOptions]);
-
-  const selectedIndex = useMemo(
-    () => flatOptions.findIndex((opt) => opt.value === value),
+  const selectedOption = useMemo(
+    () => flatOptions.find((opt) => opt.value === value),
     [flatOptions, value]
   );
-  const selectedOption = selectedIndex >= 0 ? flatOptions[selectedIndex] : undefined;
 
-  const findNextEnabledIndex = useCallback(
-    (startIndex: number, step: 1 | -1): number => {
-      const len = flatOptions.length;
-      if (len === 0) return -1;
-      for (let i = 0; i < len; i++) {
-        const idx = (startIndex + step * i + len) % len;
-        if (!flatOptions[idx]?.disabled) return idx;
+  const labelByValue = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const opt of flatOptions) {
+      map[opt.value] = opt.label;
+    }
+    return map;
+  }, [flatOptions]);
+
+  const scrollMaskStyle = usePopoverScrollMask(open, popupEl, flatOptions.length);
+
+  // Stop Escape propagation in capture phase while open so parent modals/menus stay open.
+  useEffect(() => {
+    if (!open) return;
+    const handleCaptureKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof e.stopImmediatePropagation === 'function') {
+        e.stopImmediatePropagation();
       }
-      return -1;
-    },
-    [flatOptions]
-  );
-
-  const closeMenu = useCallback(() => {
-    setOpen(false);
-    setActiveIndex(null);
-  }, []);
-
-  const openMenu = useCallback(
-    (initialIndex?: number) => {
-      if (disabled || flatOptions.length === 0) return;
-      const targetIndex =
-        initialIndex !== undefined
-          ? initialIndex
-          : selectedIndex >= 0 && !flatOptions[selectedIndex]?.disabled
-            ? selectedIndex
-            : findNextEnabledIndex(0, 1);
-      setActiveIndex(targetIndex >= 0 ? targetIndex : null);
-      setOpen(true);
-    },
-    [disabled, flatOptions, selectedIndex, findNextEnabledIndex]
-  );
-
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (nextOpen) {
-        openMenu();
-      } else {
-        closeMenu();
-      }
-    },
-    [openMenu, closeMenu]
-  );
-
-  const { nodeId, context, refs, floatingStyles, dismissInteraction } = useFloatingPopover({
-    open,
-    onOpenChange: handleOpenChange,
-    align,
-    side,
-    offset: 6,
-    topLayer: true,
-    matchAnchorWidth: true,
-    maxHeightCap: 320,
-    recomputeKey: flatOptions.length,
-    returnFocusRef: triggerRef,
-  });
-
-  const listNavigation = useListNavigation(context, {
-    listRef: optionRefs,
-    activeIndex,
-    selectedIndex: selectedIndex >= 0 ? selectedIndex : null,
-    onNavigate: setActiveIndex,
-    disabledIndices,
-    loop: true,
-    virtual: true,
-    focusItemOnOpen: false,
-    focusItemOnHover: false,
-    scrollItemIntoView: false,
-    openOnArrowKeyDown: true,
-  });
-
-  const typeahead = useTypeahead(context, {
-    listRef: labelsRef,
-    activeIndex,
-    selectedIndex: selectedIndex >= 0 ? selectedIndex : null,
-    resetMs: 500,
-    onMatch: open ? setActiveIndex : undefined,
-  });
-
-  const { getReferenceProps, getFloatingProps } = useInteractions([
-    dismissInteraction,
-    listNavigation,
-    typeahead,
-  ]);
-
-  const mergedTriggerRef = useMergeRefs([refs.setReference, triggerRef]);
-  const mergedPanelRef = useMergeRefs([refs.setFloating, panelRef]);
+      setOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('keydown', handleCaptureKeyDown, true);
+    return () => document.removeEventListener('keydown', handleCaptureKeyDown, true);
+  }, [open]);
 
   useEffect(() => {
     if (disabled && open) {
-      closeMenu();
+      setOpen(false);
     }
-  }, [disabled, open, closeMenu]);
-
-  // Scroll only the listbox panel (never the outer page) using transform-independent offsets:
-  // - On open, center the selected option so it is clear of both top/bottom scroll-fade masks.
-  // - During keyboard navigation, keep a 24px margin clear of the 22px fade mask.
-  useLayoutEffect(() => {
-    const justOpened = open && !wasOpenRef.current;
-    wasOpenRef.current = open;
-    if (!open || activeIndex === null || activeIndex < 0) return;
-
-    const panel = panelRef.current;
-    const el = optionRefs.current[activeIndex];
-    if (!panel || !el) return;
-
-    const elTop = getOffsetTopWithin(el, panel);
-    const elHeight = el.offsetHeight;
-    const elBottom = elTop + elHeight;
-    const viewHeight = panel.clientHeight;
-    if (viewHeight <= 0) return;
-
-    if (justOpened) {
-      panel.scrollTop = Math.max(0, elTop - (viewHeight - elHeight) / 2);
-      return;
-    }
-
-    if (elTop < panel.scrollTop + SCROLL_FADE_MARGIN_PX) {
-      panel.scrollTop = Math.max(0, elTop - SCROLL_FADE_MARGIN_PX);
-    } else if (elBottom > panel.scrollTop + viewHeight - SCROLL_FADE_MARGIN_PX) {
-      panel.scrollTop = elBottom - viewHeight + SCROLL_FADE_MARGIN_PX;
-    }
-  }, [open, activeIndex]);
-
-  const commitSelection = useCallback(
-    (option: SelectOption<T>) => {
-      if (option.disabled) return;
-      onChange(option.value);
-      closeMenu();
-      triggerRef.current?.focus({ preventScroll: true });
-    },
-    [onChange, closeMenu]
-  );
-
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent) => {
-      if (disabled) return;
-
-      if (!open) {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openMenu();
-        }
-        return;
-      }
-
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        const target =
-          activeIndex !== null && activeIndex >= 0 ? flatOptions[activeIndex] : undefined;
-        if (target && !target.disabled) {
-          commitSelection(target);
-        }
-      } else if (e.key === 'Tab') {
-        closeMenu();
-      }
-    },
-    [disabled, open, openMenu, activeIndex, flatOptions, commitSelection, closeMenu]
-  );
+  }, [disabled, open]);
 
   const displayLabel = selectedOption?.label ?? placeholder ?? String(value ?? '');
   const resolvedTriggerAriaLabel = ariaLabel
@@ -323,121 +157,133 @@ export function Select<T extends string = string>({
       ? `${ariaLabel}: ${displayLabel}`
       : ariaLabel
     : undefined;
-  const activeOptionId =
-    open && activeIndex !== null && activeIndex >= 0
-      ? `${listboxId}-opt-${activeIndex}`
-      : undefined;
   const isPlaceholder = !selectedOption && Boolean(placeholder);
   const variantStyles = VARIANT_CLASSES[variant];
   const optionTextSize = size === 'md' ? 'text-sm' : size === 'xs' ? 'text-[11px]' : 'text-xs';
 
-  // Precompute flat option index mapping for rendering groups seamlessly.
-  let renderOptionIndex = 0;
-
-  const renderOptionButton = (opt: SelectOption<T>, idx: number) => {
+  const renderItem = (opt: SelectOption<T>) => {
     const isSelected = opt.value === value;
-    const isHighlighted = idx === activeIndex;
     return (
-      <button
+      <BaseSelect.Item
         key={opt.value}
-        id={`${listboxId}-opt-${idx}`}
-        ref={(el) => {
-          optionRefs.current[idx] = el;
-        }}
-        type="button"
-        role="option"
-        aria-selected={isSelected}
-        aria-disabled={opt.disabled || undefined}
+        value={opt.value}
+        label={opt.label}
         disabled={opt.disabled}
         title={opt.title ?? opt.label}
-        onMouseEnter={() => {
-          if (!opt.disabled) setActiveIndex(idx);
+        onPointerDown={() => {
+          pointerDownOnItemRef.current = true;
         }}
-        onClick={() => commitSelection(opt)}
-        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${optionTextSize} ${
+        onClick={() => {
+          const hadPointerDown = pointerDownOnItemRef.current;
+          pointerDownOnItemRef.current = false;
+          if (!hadPointerDown && !opt.disabled && open) {
+            committedByClickRef.current = true;
+            onChange(opt.value);
+            setOpen(false);
+            queueMicrotask(() => {
+              committedByClickRef.current = false;
+            });
+          }
+        }}
+        className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left outline-none transition data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[highlighted]:bg-stone-800 data-[highlighted]:text-stone-100 ${optionTextSize} ${
           isSelected
             ? 'bg-amber-500/12 font-medium text-amber-300'
-            : isHighlighted
-              ? 'bg-stone-800 text-stone-100'
-              : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
         }`}
       >
-        <span className="min-w-0 flex-1 truncate">{opt.label}</span>
-        {isSelected && <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
-      </button>
+        <BaseSelect.ItemText className="min-w-0 flex-1 truncate">{opt.label}</BaseSelect.ItemText>
+        <BaseSelect.ItemIndicator keepMounted={false}>
+          <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+        </BaseSelect.ItemIndicator>
+      </BaseSelect.Item>
     );
   };
 
   return (
-    <FloatingNode id={nodeId}>
-      <div className={`relative ${className}`.trim()}>
-        <button
-          ref={mergedTriggerRef}
+    <div className={`relative ${className}`.trim()}>
+      <BaseSelect.Root
+        value={value}
+        open={open}
+        disabled={disabled}
+        modal={false}
+        items={labelByValue}
+        onOpenChange={(nextOpen) => {
+          if (disabled && nextOpen) return;
+          setOpen(nextOpen);
+        }}
+        onValueChange={(nextValue) => {
+          if (committedByClickRef.current) return;
+          if (typeof nextValue === 'string') {
+            onChange(nextValue as T);
+          }
+        }}
+      >
+        <BaseSelect.Trigger
+          ref={triggerRef}
           id={triggerId}
-          type="button"
-          role="combobox"
-          disabled={disabled}
           aria-label={resolvedTriggerAriaLabel}
           aria-labelledby={ariaLabelledBy}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-controls={open ? listboxId : undefined}
-          aria-activedescendant={activeOptionId}
           title={selectedOption?.title ?? selectedOption?.label ?? placeholder}
-          {...getReferenceProps({
-            onClick: () => (open ? closeMenu() : openMenu()),
-            onKeyDown: handleKeyDown,
-          })}
-          className={`flex w-full min-w-0 items-center justify-between text-left outline-none transition disabled:cursor-not-allowed disabled:opacity-50 ${
+          className={`flex w-full min-w-0 cursor-pointer items-center justify-between text-left outline-none transition disabled:cursor-not-allowed disabled:opacity-50 ${
             SIZE_CLASSES[size]
           } ${open ? variantStyles.open : variantStyles.closed} ${triggerClassName}`.trim()}
         >
           <span className={`min-w-0 flex-1 truncate ${isPlaceholder ? 'text-stone-400' : ''}`}>
             {displayLabel}
           </span>
-          <ChevronDown
-            aria-hidden="true"
-            className={`${CHEVRON_CLASSES[size]} shrink-0 text-stone-400 transition-transform ${
-              open ? 'rotate-180 text-amber-400' : ''
-            }`}
-          />
-        </button>
+          <BaseSelect.Icon className="shrink-0">
+            <ChevronDown
+              aria-hidden="true"
+              className={`${CHEVRON_CLASSES[size]} shrink-0 text-stone-400 transition-transform ${
+                open ? 'rotate-180 text-amber-400' : ''
+              }`}
+            />
+          </BaseSelect.Icon>
+        </BaseSelect.Trigger>
 
         {open && (
-          <div
-            ref={mergedPanelRef}
-            id={listboxId}
-            popover="manual"
-            role="listbox"
-            aria-label={ariaLabel}
-            aria-labelledby={ariaLabelledBy}
-            style={floatingStyles}
-            {...getFloatingProps({ onKeyDown: handleKeyDown })}
-            className={`animate-popover-in z-40 m-0 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-xl ${panelClassName}`.trim()}
-          >
-            {options.map((item, groupOrItemIdx) => {
-              if (isOptionGroup(item)) {
-                if (item.options.length === 0) return null;
-                return (
-                  <div
-                    key={`group-${item.label}`}
-                    role="group"
-                    aria-label={item.label}
-                    className={groupOrItemIdx > 0 ? 'mt-1 border-t border-stone-800/90 pt-1' : ''}
-                  >
-                    <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                      {item.label}
-                    </div>
-                    {item.options.map((opt) => renderOptionButton(opt, renderOptionIndex++))}
-                  </div>
-                );
-              }
-
-              return renderOptionButton(item, renderOptionIndex++);
-            })}
-          </div>
+          <BaseSelect.Portal>
+            <BaseSelect.Positioner
+              side={side}
+              align={mapHorizontalAlign(align)}
+              sideOffset={6}
+              alignItemWithTrigger={false}
+              collisionPadding={getFloatingViewportPadding(8)}
+              className="z-[64]"
+            >
+              <BaseSelect.Popup
+                ref={setPopupEl}
+                aria-label={ariaLabel}
+                aria-labelledby={ariaLabelledBy}
+                style={scrollMaskStyle}
+                className={`animate-popover-in m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-xl outline-none ${panelClassName}`.trim()}
+              >
+                <BaseSelect.List aria-label={ariaLabel} aria-labelledby={ariaLabelledBy}>
+                  {options.map((item, groupOrItemIdx) => {
+                    if (isOptionGroup(item)) {
+                      if (item.options.length === 0) return null;
+                      return (
+                        <BaseSelect.Group
+                          key={`group-${item.label}`}
+                          className={
+                            groupOrItemIdx > 0 ? 'mt-1 border-t border-stone-800/90 pt-1' : ''
+                          }
+                        >
+                          <BaseSelect.GroupLabel className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                            {item.label}
+                          </BaseSelect.GroupLabel>
+                          {item.options.map((opt) => renderItem(opt))}
+                        </BaseSelect.Group>
+                      );
+                    }
+                    return renderItem(item);
+                  })}
+                </BaseSelect.List>
+              </BaseSelect.Popup>
+            </BaseSelect.Positioner>
+          </BaseSelect.Portal>
         )}
-      </div>
-    </FloatingNode>
+      </BaseSelect.Root>
+    </div>
   );
 }

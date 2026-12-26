@@ -13,8 +13,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { usePlayerState } from '../../context/PlayerContext';
-import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
+import { usePlayerShallow } from '../../context/PlayerContext';
+import { releaseActivePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api, apiRequest } from '../../lib/api';
 import { formatBytes, formatDuration } from '../../lib/format';
 import { formatExpiryCountdown } from '../../lib/recycle-bin-list';
@@ -42,7 +42,12 @@ export function BookVersionsSection({
   onConvertFromVersion,
   onChanged,
 }: BookVersionsSectionProps) {
-  const player = usePlayerState();
+  const player = usePlayerShallow((s) => ({
+    bookId: s.book?.id ?? null,
+    isPlaying: s.isPlaying,
+    togglePlay: s.togglePlay,
+    playPreviewBook: s.playPreviewBook,
+  }));
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
@@ -68,7 +73,7 @@ export function BookVersionsSection({
     setBusyId(versionId);
     setError(null);
     try {
-      await releasePlayerIfTargetingBooks(player, [bookId, versionId]);
+      await releaseActivePlayerIfTargetingBooks([bookId, versionId]);
       await fn();
       await onChanged();
     } catch (err) {
@@ -79,7 +84,7 @@ export function BookVersionsSection({
   }
 
   async function handlePlayRecycledVersion(version: BookVersion) {
-    if (player.book?.id === version.id) {
+    if (player.bookId === version.id) {
       void player.togglePlay();
       return;
     }
@@ -278,7 +283,7 @@ export function BookVersionsSection({
               <div className="space-y-2">
                 {trashedVersions.map((v) => {
                   const isBusy = busyId === v.id;
-                  const isCurrentPreview = player.book?.id === v.id;
+                  const isCurrentPreview = player.bookId === v.id;
                   const isPlayingPreview = isCurrentPreview && player.isPlaying;
                   const isLoadingPreview = loadingPreviewId === v.id;
                   const expiryText = formatExpiryCountdown(v.expiresAt);

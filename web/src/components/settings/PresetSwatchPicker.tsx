@@ -1,7 +1,8 @@
+import { Popover } from '@base-ui/react/popover';
 import { ChevronDown } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
+import { getFloatingViewportPadding, usePopoverScrollMask } from '../../lib/floating-viewport';
 import type { VisualThemeDefinition } from '../../lib/themes';
-import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import { DARK_VISUAL_THEME_SECTIONS, LIGHT_VISUAL_THEME_SECTIONS } from './visual-theme-tabs';
 
 interface PresetSwatchPickerProps {
@@ -11,19 +12,8 @@ interface PresetSwatchPickerProps {
 
 export function PresetSwatchPicker({ id, onSelectPreset }: PresetSwatchPickerProps) {
   const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-
-  const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
-    open,
-    onOpenChange: setOpen,
-    align: 'left',
-    side: 'bottom',
-    offset: 4,
-    topLayer: true,
-    matchAnchorWidth: true,
-    maxHeightCap: 256,
-    returnFocusRef: triggerRef,
-  });
+  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
+  const scrollMaskStyle = usePopoverScrollMask(open, popupEl);
 
   const handleChoose = (preset: VisualThemeDefinition) => {
     onSelectPreset(preset.id);
@@ -46,7 +36,7 @@ export function PresetSwatchPicker({ id, onSelectPreset }: PresetSwatchPickerPro
               aria-selected={false}
               onClick={() => handleChoose(preset)}
               title={`${preset.name} — ${preset.description}`}
-              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-stone-200 transition hover:bg-stone-800/80"
+              className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-stone-200 transition hover:bg-stone-800/80"
             >
               <span
                 className="relative flex h-5 w-5 shrink-0 items-end justify-end overflow-hidden rounded p-0.5"
@@ -73,53 +63,59 @@ export function PresetSwatchPicker({ id, onSelectPreset }: PresetSwatchPickerPro
   );
 
   return (
-    <div ref={refs.setReference} {...getReferenceProps()} className="relative">
-      <button
-        ref={triggerRef}
-        id={id}
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
-        className="flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-left text-xs text-stone-200 transition hover:border-stone-700 focus:border-amber-500/60 focus:outline-none"
-      >
-        <span className="truncate text-stone-400">Choose a preset to copy…</span>
-        <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-stone-400 transition-transform ${open ? 'rotate-180' : ''}`}
-        />
-      </button>
-
-      {open && (
-        <div
-          ref={refs.setFloating}
-          popover="manual"
-          role="listbox"
-          aria-label="Start from preset"
-          style={floatingStyles}
-          {...getFloatingProps()}
-          className="animate-popover-in z-40 m-0 overflow-y-auto rounded-xl border border-stone-700 bg-stone-900 theme-popover-shadow"
+    <div className="relative">
+      <Popover.Root open={open} onOpenChange={setOpen} modal={false}>
+        <Popover.Trigger
+          id={id}
+          aria-haspopup="listbox"
+          className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-left text-xs text-stone-200 transition hover:border-stone-700 focus:border-amber-500/60 focus:outline-none"
         >
-          {DARK_VISUAL_THEME_SECTIONS.map((section, idx) => (
-            <div key={`dark-${section.id}`}>
-              {idx > 0 && <div className="mx-2 border-t border-stone-800" />}
-              {renderGroup(
-                section.id === 'developer' ? 'Dark — Terminal & IDE' : 'Dark',
-                section.themes
-              )}
-            </div>
-          ))}
-          <div className="mx-2 border-t border-stone-800" />
-          {LIGHT_VISUAL_THEME_SECTIONS.map((section, idx) => (
-            <div key={`light-${section.id}`}>
-              {idx > 0 && <div className="mx-2 border-t border-stone-800" />}
-              {renderGroup(
-                section.id === 'developer' ? 'Light — Terminal & IDE' : 'Light',
-                section.themes
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+          <span className="truncate text-stone-400">Choose a preset to copy…</span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-stone-400 transition-transform ${open ? 'rotate-180' : ''}`}
+          />
+        </Popover.Trigger>
+
+        {open && (
+          <Popover.Portal>
+            <Popover.Positioner
+              side="bottom"
+              align="start"
+              sideOffset={4}
+              collisionPadding={getFloatingViewportPadding(8)}
+              className="z-[64]"
+            >
+              <Popover.Popup
+                ref={setPopupEl}
+                role="listbox"
+                aria-label="Start from preset"
+                style={scrollMaskStyle}
+                className="animate-popover-in m-0 max-h-[min(256px,var(--available-height))] min-w-[var(--anchor-width)] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-stone-700 bg-stone-900 theme-popover-shadow outline-none"
+              >
+                {DARK_VISUAL_THEME_SECTIONS.map((section, idx) => (
+                  <div key={`dark-${section.id}`}>
+                    {idx > 0 && <div className="mx-2 border-t border-stone-800" />}
+                    {renderGroup(
+                      section.id === 'developer' ? 'Dark — Terminal & IDE' : 'Dark',
+                      section.themes
+                    )}
+                  </div>
+                ))}
+                <div className="mx-2 border-t border-stone-800" />
+                {LIGHT_VISUAL_THEME_SECTIONS.map((section, idx) => (
+                  <div key={`light-${section.id}`}>
+                    {idx > 0 && <div className="mx-2 border-t border-stone-800" />}
+                    {renderGroup(
+                      section.id === 'developer' ? 'Light — Terminal & IDE' : 'Light',
+                      section.themes
+                    )}
+                  </div>
+                ))}
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        )}
+      </Popover.Root>
     </div>
   );
 }

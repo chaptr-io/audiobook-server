@@ -10,7 +10,7 @@ import { Select } from '../src/components/ui/Select';
 import { SortDropdown } from '../src/components/ui/SortDropdown';
 import { StarRatingInput } from '../src/components/ui/StarRatingInput';
 import { downloadBlobFile } from '../src/lib/download-blob';
-import { focusMenuItemByEdge, handleMenuPanelKeyDown } from '../src/lib/menu-keyboard';
+import { handleMenuItemsKeyDown } from '../src/lib/floating-viewport';
 import { applyVisualTheme, loadVisualThemePresets } from '../src/lib/themes';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
@@ -115,7 +115,7 @@ describe('Live browser audit regressions — accessibility & interactive DOM', (
     expect(html).not.toContain('<textarea');
   });
 
-  it('H1: Select & SortDropdown include visible label in accessible name and wire aria-activedescendant', () => {
+  it('H1: Select & SortDropdown include visible label in accessible name and expose listbox state', () => {
     const { getByRole } = render(
       <Select
         ariaLabel="Inbox grouping mode"
@@ -132,9 +132,7 @@ describe('Live browser audit regressions — accessibility & interactive DOM', (
 
     fireEvent.click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    const activeDesc = trigger.getAttribute('aria-activedescendant');
-    expect(activeDesc).toBeTruthy();
-    expect(document.getElementById(activeDesc!)).toBeTruthy();
+    expect(getByRole('listbox')).toBeTruthy();
 
     cleanup();
 
@@ -188,7 +186,7 @@ describe('Live browser audit regressions — accessibility & interactive DOM', (
     expect(document.documentElement.style.getPropertyValue('--theme-on-accent')).toBe('#0c0a09');
   });
 
-  it('H4: handleMenuPanelKeyDown cycles enabled menu items with ArrowDown, ArrowUp, Home, and End', () => {
+  it('H4: handleMenuItemsKeyDown cycles enabled menu items with ArrowDown, ArrowUp, Home, and End', () => {
     const menu = document.createElement('div');
     menu.setAttribute('role', 'menu');
     const b1 = document.createElement('button');
@@ -201,26 +199,26 @@ describe('Live browser audit regressions — accessibility & interactive DOM', (
     menu.append(b1, b2, b3);
     document.body.appendChild(menu);
 
-    focusMenuItemByEdge(menu, 'first');
-    expect(document.activeElement).toBe(b1);
-
     const makeKeyEvt = (key: string) =>
       ({
         key,
         preventDefault: mock(() => {}),
         stopPropagation: mock(() => {}),
-      }) as unknown as Parameters<typeof handleMenuPanelKeyDown>[0];
+      }) as unknown as Parameters<typeof handleMenuItemsKeyDown>[0];
 
-    handleMenuPanelKeyDown(makeKeyEvt('ArrowDown'), menu);
-    expect(document.activeElement).toBe(b3);
-
-    handleMenuPanelKeyDown(makeKeyEvt('ArrowDown'), menu);
+    handleMenuItemsKeyDown(makeKeyEvt('Home'), menu);
     expect(document.activeElement).toBe(b1);
 
-    handleMenuPanelKeyDown(makeKeyEvt('End'), menu);
+    handleMenuItemsKeyDown(makeKeyEvt('ArrowDown'), menu);
     expect(document.activeElement).toBe(b3);
 
-    handleMenuPanelKeyDown(makeKeyEvt('Home'), menu);
+    handleMenuItemsKeyDown(makeKeyEvt('ArrowDown'), menu);
+    expect(document.activeElement).toBe(b1);
+
+    handleMenuItemsKeyDown(makeKeyEvt('End'), menu);
+    expect(document.activeElement).toBe(b3);
+
+    handleMenuItemsKeyDown(makeKeyEvt('Home'), menu);
     expect(document.activeElement).toBe(b1);
 
     menu.remove();

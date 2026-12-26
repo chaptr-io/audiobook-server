@@ -1,4 +1,6 @@
 import { clearAppQueryCache } from '../../src/lib/query-client';
+import { resetDownloadsStore } from '../../src/stores/downloads-store';
+import { resetPlayerStores } from '../../src/stores/player-store';
 import { registerBeforeDomCleanup, setupDomEnvironment } from './dom-setup';
 
 // Capture React 19's scheduler `setImmediate` callbacks so `dom.cleanup()` can flush any
@@ -31,13 +33,15 @@ if (typeof nativeSetImmediate === 'function' && typeof nativeClearImmediate === 
       }
     }
     clearAppQueryCache();
+    resetDownloadsStore();
+    resetPlayerStores();
   });
 
   globalThis.setImmediate = trackedSetImmediate;
 }
 
-// Initialize react-dom and @floating-ui/react once while happy-dom globals are present so
-// module-level `typeof document !== 'undefined'` checks (controlled inputs, Floating UI layout
+// Initialize react-dom and @base-ui/react once while happy-dom globals are present so
+// module-level `typeof document !== 'undefined'` checks (controlled inputs, Base UI layout
 // effects) evaluate as client-side regardless of test file load order, then restore globals so
 // non-DOM tests still run in a clean environment.
 const initialDom = setupDomEnvironment();
@@ -49,5 +53,5 @@ try {
   }
 }
 await import('@testing-library/react');
-await import('@floating-ui/react');
+await import('@base-ui/react');
 initialDom.cleanup();

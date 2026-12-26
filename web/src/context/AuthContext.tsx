@@ -25,6 +25,8 @@ import { clearCachedLibraries } from '../lib/library-cache';
 import { clearAllLocalPlaybackHistory } from '../lib/playback-history';
 import { clearCachedPlayerStandby } from '../lib/player-standby-cache';
 import { clearAppQueryCache } from '../lib/query-client';
+import { resetDownloadsStore } from '../stores/downloads-store';
+import { resetPlayerStores } from '../stores/player-store';
 import { clearUnmonitoredMissingBooksCache } from '../lib/useUnmonitoredMissingBooks';
 import {
   clearNativeAuth,
@@ -83,6 +85,8 @@ function clearOfflineOwnerUserId(): void {
 
 export async function clearCrossUserOfflineCaches(): Promise<void> {
   clearAppQueryCache();
+  resetDownloadsStore();
+  resetPlayerStores();
   clearCachedLibraries();
   clearHomeCaches();
   clearCachedPlayerStandby();

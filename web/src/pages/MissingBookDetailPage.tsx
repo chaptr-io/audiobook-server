@@ -4,8 +4,8 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { MissingBookDetailShell } from '../components/book-detail/MissingBookDetailShell';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { useAuth } from '../context/AuthContext';
-import { useDownloads } from '../context/DownloadsContext';
-import { usePlayerPreferences } from '../context/PlayerContext';
+import { useIsOnline } from '../context/DownloadsContext';
+import { usePlayerShallow } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import {
   buildCustomSearchUrl,
@@ -55,8 +55,11 @@ export function MissingBookDetailPage({
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const downloads = useDownloads();
-  const { customSearchLinks, searchLinksLayout } = usePlayerPreferences();
+  const isOnline = useIsOnline();
+  const { customSearchLinks, searchLinksLayout } = usePlayerShallow((s) => ({
+    customSearchLinks: s.customSearchLinks,
+    searchLinksLayout: s.searchLinksLayout,
+  }));
   const isAdmin = user?.role === 'admin';
 
   const querySeriesId = searchParams.get('seriesId');
@@ -241,7 +244,7 @@ export function MissingBookDetailPage({
       : 'Back to Missing Books';
 
   const handleToggleUnmonitor = async () => {
-    if (!detail || !isAdmin || togglingUnmonitor || !downloads.isOnline) return;
+    if (!detail || !isAdmin || togglingUnmonitor || !isOnline) return;
     const targetQueryKey = querySpec.queryKey;
     const targetDetail = detail;
     setTogglingUnmonitor(true);
@@ -286,7 +289,7 @@ export function MissingBookDetailPage({
   );
 
   const handleTrackBook = async () => {
-    if (!detail || !canTrackStandalone || trackingBook || !downloads.isOnline) return;
+    if (!detail || !canTrackStandalone || trackingBook || !isOnline) return;
     const targetQueryKey = querySpec.queryKey;
     setTrackingBook(true);
     setActionError(null);
@@ -364,7 +367,7 @@ export function MissingBookDetailPage({
             {canTrackStandalone && (
               <button
                 type="button"
-                disabled={!downloads.isOnline || trackingBook}
+                disabled={!isOnline || trackingBook}
                 onClick={() => void handleTrackBook()}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:border-amber-400/70 hover:bg-amber-500/25 disabled:opacity-50"
               >
@@ -378,7 +381,7 @@ export function MissingBookDetailPage({
             )}
             <button
               type="button"
-              disabled={!downloads.isOnline || togglingUnmonitor}
+              disabled={!isOnline || togglingUnmonitor}
               onClick={() => void handleToggleUnmonitor()}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
                 detail.isUnmonitored

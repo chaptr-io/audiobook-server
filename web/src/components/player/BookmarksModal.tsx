@@ -1,6 +1,6 @@
 import { Loader2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
-import { useDownloadsOptional } from '../../context/DownloadsContext';
+import { useIsOnline } from '../../context/DownloadsContext';
 import { ApiError } from '../../lib/api/client';
 import type { BookTimeline } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
@@ -69,7 +69,7 @@ export function BookmarksModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editingId, isBusy, onClose]);
 
-  const isOnline = useDownloadsOptional()?.isOnline ?? true;
+  const isOnline = useIsOnline();
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (creating) return;

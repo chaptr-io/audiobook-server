@@ -21,7 +21,7 @@ import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePageAmbientCover } from '../context/PageAmbientContext';
-import { usePlayerPreferences } from '../context/PlayerContext';
+import { usePlayerSelector } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { buildCoverUrl } from '../lib/cover-url';
 import { writeSessionDetail } from '../lib/detail-session-cache';
@@ -86,7 +86,7 @@ export function AuthorDetailPage({
   const { user } = useAuth();
   const downloads = useDownloads();
   const canDownload = canUserDownload(user);
-  const { customSearchLinks } = usePlayerPreferences();
+  const customSearchLinks = usePlayerSelector((s) => s.customSearchLinks);
   const isAdmin = isAdminProp || user?.role === 'admin';
   const paths = libraryPaths(libraryId);
   const queryClient = useAppQueryClient();

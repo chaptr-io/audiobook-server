@@ -1,6 +1,7 @@
 import { LibrariesPage } from '../../pages/LibrariesPage';
 import type { LibrarySummary } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { SettingSwitch } from '../ui/SettingSwitch';
 import { ClientFolderSetupPanel } from './ClientFolderSetupPanel';
 
 interface AdminLibrariesTabProps {
@@ -121,25 +122,13 @@ export function AdminLibrariesTab({
                 {clearingBookHistory ? 'Clearing…' : 'Clear all'}
               </button>
             )}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={bookHistoryEnabled}
-              aria-label="Book change history"
+            <SettingSwitch
+              checked={bookHistoryEnabled}
+              label="Book change history"
               disabled={savingBookHistory}
-              onClick={onToggleBookHistory}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus:outline-none focus:ring-2 focus:ring-amber-500/40 disabled:cursor-not-allowed disabled:opacity-60 ${
-                bookHistoryEnabled
-                  ? 'border-amber-500/60 bg-amber-500'
-                  : 'border-stone-700 bg-stone-800'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
-                  bookHistoryEnabled ? 'translate-x-5' : 'translate-x-1'
-                }`}
-              />
-            </button>
+              onToggle={onToggleBookHistory}
+              className="mt-0"
+            />
           </div>
         </div>
       </SettingsPanel>

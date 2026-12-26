@@ -5,6 +5,7 @@ import { useFormAriaInvalid } from '../../lib/form-validation';
 import type { User } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
+import { SettingSwitch } from '../ui/SettingSwitch';
 
 interface CreateUserModalProps {
   onClose: () => void;
@@ -119,22 +120,12 @@ export function CreateUserModal({ onClose, onCreated }: CreateUserModalProps) {
               Matches automatically by verified email on first SSO sign-in.
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={ssoOnly}
-            aria-label="SSO-only account"
-            onClick={() => setSsoOnly((v) => !v)}
-            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-              ssoOnly ? 'border-amber-500/60 bg-amber-500' : 'border-stone-700 bg-stone-800'
-            }`}
-          >
-            <span
-              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
-                ssoOnly ? 'translate-x-4' : 'translate-x-0.5'
-              }`}
-            />
-          </button>
+          <SettingSwitch
+            size="sm"
+            checked={ssoOnly}
+            label="SSO-only account"
+            onToggle={() => setSsoOnly((v) => !v)}
+          />
         </div>
 
         {!ssoOnly && (

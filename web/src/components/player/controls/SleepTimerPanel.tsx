@@ -1,3 +1,4 @@
+import { Switch } from '@base-ui/react/switch';
 import { formatShakeIntensityLabel } from '../../../context/player/preferences';
 import { isNativeAndroid } from '../../../lib/native-bridge';
 import type { SleepTimerMode } from '../../../lib/player-time-gate';
@@ -182,12 +183,12 @@ export function SleepTimerPanel({
       {nativeAndroid &&
         (isMobile ? (
           <div className="mt-2 border-t border-stone-800 pt-2">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={shakeToResetSleepTimer}
-              onClick={onToggleShakeToReset}
-              className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition hover:bg-stone-800"
+            <Switch.Root
+              checked={shakeToResetSleepTimer}
+              onCheckedChange={() => onToggleShakeToReset()}
+              render={<button type="button" />}
+              nativeButton
+              className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition hover:bg-stone-800"
             >
               <span className="min-w-0">
                 <span className="block text-xs font-medium text-stone-200">Shake to reset</span>
@@ -200,13 +201,13 @@ export function SleepTimerPanel({
                     : 'border-stone-700 bg-stone-800'
                 }`}
               >
-                <span
+                <Switch.Thumb
                   className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 transition-transform ${
                     shakeToResetSleepTimer ? 'translate-x-4.5' : 'translate-x-0.5'
                   }`}
                 />
               </span>
-            </button>
+            </Switch.Root>
             {shakeToResetSleepTimer && (
               <div className="mt-2 space-y-1.5 px-1 pb-0.5">
                 <div className="flex items-center justify-between text-xs">
@@ -239,12 +240,12 @@ export function SleepTimerPanel({
         ) : (
           <>
             <div className="my-1.5 border-t border-stone-800" />
-            <button
-              type="button"
-              role="switch"
-              aria-checked={shakeToResetSleepTimer}
-              onClick={onToggleShakeToReset}
-              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-stone-300 transition hover:bg-stone-800"
+            <Switch.Root
+              checked={shakeToResetSleepTimer}
+              onCheckedChange={() => onToggleShakeToReset()}
+              render={<button type="button" />}
+              nativeButton
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-stone-300 transition hover:bg-stone-800"
             >
               <span className="min-w-0">
                 <span className="block font-medium text-stone-200">Shake to reset</span>
@@ -257,13 +258,13 @@ export function SleepTimerPanel({
                     : 'border-stone-700 bg-stone-800'
                 }`}
               >
-                <span
+                <Switch.Thumb
                   className={`inline-block h-3 w-3 transform rounded-full bg-stone-950 transition-transform ${
                     shakeToResetSleepTimer ? 'translate-x-4' : 'translate-x-0.5'
                   }`}
                 />
               </span>
-            </button>
+            </Switch.Root>
             {shakeToResetSleepTimer && (
               <div className="mt-1.5 space-y-1 px-1 pb-0.5">
                 <div className="flex items-center justify-between text-[10px]">

@@ -1,3 +1,4 @@
+import { Tabs } from '@base-ui/react/tabs';
 import {
   AlertCircle,
   ArrowRight,
@@ -807,40 +808,40 @@ export function AddSeriesPage({
         {manualOpen && (
           <div className="theme-card-elevation relative space-y-3 rounded-2xl border border-stone-800 bg-stone-900/70 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                role="tablist"
-                aria-label="Manual entry type"
-                className="inline-flex shrink-0 items-center rounded-xl border border-stone-800 bg-stone-950/70 p-0.5"
+              <Tabs.Root
+                value={manualType}
+                onValueChange={(value) => {
+                  if (value === 'books' || value === 'series') setManualType(value);
+                }}
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={manualType === 'books'}
-                  onClick={() => setManualType('books')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                    manualType === 'books'
-                      ? 'bg-amber-500 text-stone-950 shadow-sm'
-                      : 'text-stone-400 hover:text-stone-200'
-                  }`}
+                <Tabs.List
+                  aria-label="Manual entry type"
+                  className="inline-flex shrink-0 items-center rounded-xl border border-stone-800 bg-stone-950/70 p-0.5"
                 >
-                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  Book
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={manualType === 'series'}
-                  onClick={() => setManualType('series')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                    manualType === 'series'
-                      ? 'bg-amber-500 text-stone-950 shadow-sm'
-                      : 'text-stone-400 hover:text-stone-200'
-                  }`}
-                >
-                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                  Series
-                </button>
-              </div>
+                  <Tabs.Tab
+                    value="books"
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                      manualType === 'books'
+                        ? 'bg-amber-500 text-stone-950 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    Book
+                  </Tabs.Tab>
+                  <Tabs.Tab
+                    value="series"
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                      manualType === 'series'
+                        ? 'bg-amber-500 text-stone-950 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                    Series
+                  </Tabs.Tab>
+                </Tabs.List>
+              </Tabs.Root>
               <span className="text-[11px] text-stone-500">
                 {manualType === 'series'
                   ? 'Creates a tracked series and runs an Audible lookup'
@@ -1138,40 +1139,45 @@ export function AddSeriesPage({
               Found {seriesCandidates.length} series and {bookCandidates.length}{' '}
               {bookCandidates.length === 1 ? 'book' : 'books'} matching “{searchedQuery}”
             </p>
-            <div
-              role="tablist"
-              aria-label="Filter search results"
-              className="flex flex-wrap items-center gap-1.5"
+            <Tabs.Root
+              value={resultFilter}
+              onValueChange={(value) => {
+                if (value === 'all' || value === 'series' || value === 'books') {
+                  setResultFilter(value);
+                }
+              }}
             >
-              {(
-                [
-                  { id: 'all', label: 'All', count: totalCandidatesCount },
-                  { id: 'series', label: 'Series', count: seriesCandidates.length },
-                  { id: 'books', label: 'Books', count: bookCandidates.length },
-                ] as const
-              ).map((chip) => {
-                const isSelected = resultFilter === chip.id;
-                return (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    disabled={chip.count === 0}
-                    onClick={() => setResultFilter(chip.id)}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-[border-radius,background-color,border-color,color] duration-150 active:rounded-lg disabled:cursor-not-allowed disabled:opacity-40 ${
-                      isSelected
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                        : 'border-stone-800 bg-stone-900/70 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                    }`}
-                  >
-                    {isSelected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
-                    <span>{chip.label}</span>
-                    <span className="text-[11px] opacity-75">{chip.count}</span>
-                  </button>
-                );
-              })}
-            </div>
+              <Tabs.List
+                aria-label="Filter search results"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'All', count: totalCandidatesCount },
+                    { id: 'series', label: 'Series', count: seriesCandidates.length },
+                    { id: 'books', label: 'Books', count: bookCandidates.length },
+                  ] as const
+                ).map((chip) => {
+                  const isSelected = resultFilter === chip.id;
+                  return (
+                    <Tabs.Tab
+                      key={chip.id}
+                      value={chip.id}
+                      disabled={chip.count === 0}
+                      className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-[border-radius,background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 active:rounded-lg disabled:cursor-not-allowed disabled:opacity-40 ${
+                        isSelected
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-stone-900/70 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                      }`}
+                    >
+                      {isSelected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                      <span>{chip.label}</span>
+                      <span className="text-[11px] opacity-75">{chip.count}</span>
+                    </Tabs.Tab>
+                  );
+                })}
+              </Tabs.List>
+            </Tabs.Root>
           </div>
         )}
 

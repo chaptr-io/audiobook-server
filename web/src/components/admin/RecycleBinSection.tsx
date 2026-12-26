@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
+import { usePlayerShallow } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import {
@@ -498,12 +498,14 @@ export function RecycleBinSection({
   onLibraryChanged,
   onBatchJobStarted,
 }: RecycleBinSectionProps) {
-  const playerState = usePlayerState();
-  const playerActions = usePlayerActions();
-  const player = useMemo(
-    () => ({ ...playerState, ...playerActions }),
-    [playerState, playerActions]
-  );
+  const player = usePlayerShallow((s) => ({
+    book: s.book ? { id: s.book.id } : null,
+    isPlaying: s.isPlaying,
+    togglePlay: s.togglePlay,
+    playBook: s.playBook,
+    playPreviewBook: s.playPreviewBook,
+    dismissBooksWithoutSync: s.dismissBooksWithoutSync,
+  }));
   const [items, setItems] = useState<RecycledBookItem[]>([]);
   const [totalSizeBytes, setTotalSizeBytes] = useState(0);
   const [retentionDays, setRetentionDays] = useState(30);

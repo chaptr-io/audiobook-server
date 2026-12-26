@@ -30,6 +30,7 @@ import type {
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { InfoPopover } from '../ui/InfoPopover';
+import { SettingSwitch } from '../ui/SettingSwitch';
 import { getScheduledTaskTypeInfo, ScheduleModal } from './ScheduleModal';
 
 interface SchedulesTabProps {
@@ -563,27 +564,13 @@ export function SchedulesTab({
                       </div>
 
                       <div className="flex items-center justify-between gap-2 border-t border-stone-800/60 pt-3 sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={task.enabled}
-                          aria-label={task.enabled ? 'Disable schedule' : 'Enable schedule'}
+                        <SettingSwitch
+                          checked={task.enabled}
+                          label={task.enabled ? 'Disable schedule' : 'Enable schedule'}
                           disabled={togglingId === task.id}
-                          onClick={() => void handleToggleEnabled(task)}
-                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:opacity-50 ${
-                            task.enabled
-                              ? 'border-amber-500 bg-amber-500'
-                              : 'border-stone-600 bg-stone-800'
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
-                              task.enabled
-                                ? 'translate-x-5 bg-stone-950'
-                                : 'translate-x-1 bg-stone-200'
-                            }`}
-                          />
-                        </button>
+                          onToggle={() => void handleToggleEnabled(task)}
+                          className="mt-0"
+                        />
 
                         <div className="flex items-center gap-1.5">
                           <button

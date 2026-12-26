@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe('CoverLightbox', () => {
-  it('renders a native <dialog> in document.body without mutating body overflow', () => {
+  it('renders a Base UI modal dialog in document.body with accessible cover label', () => {
     const onClose = mock(() => {});
     render(
       <CoverLightbox
@@ -27,14 +27,11 @@ describe('CoverLightbox', () => {
     );
 
     const dialog = within(document.body).getByRole('dialog', { name: 'Dune cover' });
-    expect(dialog.tagName).toBe('DIALOG');
-    expect(dialog.hasAttribute('open')).toBe(true);
-    expect(dialog.hasAttribute('role')).toBe(false);
-    expect(dialog.hasAttribute('aria-modal')).toBe(false);
-    expect(document.body.style.overflow).toBe('');
+    expect(dialog.parentElement?.className).toContain('ui-modal-dialog');
+    expect(within(dialog).getByText('Frank Herbert')).toBeTruthy();
   });
 
-  it('closes on native cancel event and backdrop click, but not when clicking the image', () => {
+  it('closes on Escape key and backdrop click, but not when clicking the image', () => {
     const onClose = mock(() => {});
     render(<CoverLightbox src="/api/books/1/cover" title="Dune" onClose={onClose} />);
 
@@ -44,9 +41,7 @@ describe('CoverLightbox', () => {
     fireEvent.click(img);
     expect(onClose).toHaveBeenCalledTimes(0);
 
-    const cancelEvent = new window.Event('cancel', { cancelable: true });
-    dialog.dispatchEvent(cancelEvent);
-    expect(cancelEvent.defaultPrevented).toBe(true);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
 
     fireEvent.click(dialog);

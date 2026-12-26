@@ -1,5 +1,5 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import { Dialog } from '@base-ui/react/dialog';
+import { type ReactNode, useRef } from 'react';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 
 export interface ModalProps {
@@ -37,52 +37,12 @@ export function Modal({
   closeOnEscape = true,
   closeOnBackdropClick = true,
 }: ModalProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const pointerDownOnBackdropRef = useRef(false);
+  const pointerDownOnViewportRef = useRef(false);
 
   useModalBackHandler(() => onClose?.(), {
     enabled: Boolean(onClose) && handleBackButton,
     canClose: () => !disableClose,
   });
-
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (!dialog.open) {
-      if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-      } else {
-        dialog.setAttribute('open', '');
-      }
-    }
-
-    return () => {
-      if (dialog.open) {
-        if (typeof dialog.close === 'function') {
-          dialog.close();
-        } else {
-          dialog.removeAttribute('open');
-        }
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    const handleCancel = (e: Event) => {
-      // Keep React as the single source of truth for closing/unmounting.
-      e.preventDefault();
-      if (onClose && closeOnEscape && !disableClose) {
-        onClose();
-      }
-    };
-
-    dialog.addEventListener('cancel', handleCancel);
-    return () => dialog.removeEventListener('cancel', handleCancel);
-  }, [onClose, closeOnEscape, disableClose]);
 
   const layoutClass =
     variant === 'sheet'
@@ -91,42 +51,77 @@ export function Modal({
 
   const hasCustomMaxHeight = /(?:^|\s)max-h-/.test(panelClassName);
 
-  const content = (
-    <dialog
-      ref={dialogRef}
-      aria-label={ariaLabel}
-      aria-labelledby={ariaLabelledBy}
-      className={`ui-modal-dialog fixed inset-0 m-0 h-dvh max-h-none w-dvw max-w-none border-0 bg-transparent p-0 text-inherit ${layoutClass} ${backdropClassName}`.trim()}
-      onPointerDown={(e) => {
-        pointerDownOnBackdropRef.current = e.target === e.currentTarget;
-      }}
-      onPointerUp={(e) => {
-        const startedOnBackdrop = pointerDownOnBackdropRef.current;
-        pointerDownOnBackdropRef.current = false;
-        if (
-          startedOnBackdrop &&
-          e.target === e.currentTarget &&
-          onClose &&
-          closeOnBackdropClick &&
-          !disableClose
-        ) {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
-    >
-      <div
-        className={`ui-modal-panel flex ${hasCustomMaxHeight ? '' : 'max-h-full '}w-full flex-col overflow-hidden ${panelClassName}`.trim()}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        {children}
-      </div>
-    </dialog>
-  );
+  const handleOpenChange: Dialog.Root.Props['onOpenChange'] = (nextOpen, eventDetails) => {
+    if (nextOpen) return;
+    if (!onClose || disableClose) {
+      eventDetails.cancel();
+      return;
+    }
+    if (eventDetails.reason === 'escape-key' && !closeOnEscape) {
+      eventDetails.cancel();
+      return;
+    }
+    if (eventDetails.reason === 'outside-press' && !closeOnBackdropClick) {
+      eventDetails.cancel();
+      return;
+    }
+    onClose();
+  };
 
   if (typeof document === 'undefined') {
-    return content;
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledBy}
+        className={`ui-modal-dialog fixed inset-0 z-[62] flex h-dvh w-dvw bg-black/75 ${layoutClass} ${backdropClassName}`.trim()}
+      >
+        <div
+          className={`ui-modal-panel flex ${hasCustomMaxHeight ? '' : 'max-h-full '}w-full flex-col overflow-hidden ${panelClassName}`.trim()}
+        >
+          {children}
+        </div>
+      </div>
+    );
   }
 
-  return createPortal(content, document.body);
+  return (
+    <Dialog.Root open modal disablePointerDismissal onOpenChange={handleOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Backdrop
+          className={`fixed inset-0 z-[62] bg-black/75 backdrop-blur-[4px] ${backdropClassName}`.trim()}
+        />
+        <Dialog.Viewport
+          className={`ui-modal-dialog fixed inset-0 z-[62] flex h-dvh w-dvw overscroll-contain ${layoutClass}`.trim()}
+          onPointerDown={(e) => {
+            pointerDownOnViewportRef.current = e.target === e.currentTarget;
+          }}
+          onPointerUp={(e) => {
+            const startedOnBackdrop = pointerDownOnViewportRef.current;
+            pointerDownOnViewportRef.current = false;
+            if (
+              startedOnBackdrop &&
+              e.target === e.currentTarget &&
+              onClose &&
+              closeOnBackdropClick &&
+              !disableClose
+            ) {
+              e.stopPropagation();
+              onClose();
+            }
+          }}
+        >
+          <Dialog.Popup
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
+            className={`ui-modal-panel flex ${hasCustomMaxHeight ? '' : 'max-h-full '}w-full flex-col overflow-hidden outline-none ${panelClassName}`.trim()}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {children}
+          </Dialog.Popup>
+        </Dialog.Viewport>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 }

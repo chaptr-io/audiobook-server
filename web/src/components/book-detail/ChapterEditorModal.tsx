@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePlayerState } from '../../context/PlayerContext';
+import { usePlayerShallow } from '../../context/PlayerContext';
 import { api } from '../../lib/api';
 import { downloadBlobFile } from '../../lib/download-blob';
 import { formatClock } from '../../lib/format';
@@ -280,7 +280,10 @@ export function ChapterEditorModal({
   onSaved,
   onBatchJobStarted,
 }: ChapterEditorModalProps) {
-  const { isPlaying: mainPlayerPlaying, togglePlay: toggleMainPlayer } = usePlayerState();
+  const { isPlaying: mainPlayerPlaying, togglePlay: toggleMainPlayer } = usePlayerShallow((s) => ({
+    isPlaying: s.isPlaying,
+    togglePlay: s.togglePlay,
+  }));
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewTrackIdRef = useRef<string | null>(null);
   const previewTrackOffsetRef = useRef<number>(0);

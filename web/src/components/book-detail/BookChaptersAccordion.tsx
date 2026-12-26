@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, ListOrdered, Loader2, Pencil } from 'lucide-react';
 import { memo, useCallback, useRef } from 'react';
-import { usePlayerState, usePlayerTime } from '../../context/PlayerContext';
+import { usePlayerStore, usePlayerTimeSelector } from '../../context/PlayerContext';
 import { formatClock } from '../../lib/format';
 import { useWindowVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BookDetail } from '../../types/api';
@@ -115,14 +115,10 @@ function ActiveBookChaptersRows({
   chapterBookStartById: Map<string, number>;
   totalDurationSec: number;
 }) {
-  const { activeChapter } = usePlayerTime();
-  const { selectChapter } = usePlayerState();
-  const handleSelectChapter = useCallback(
-    (ch: BookDetail['chapters'][number]) => {
-      void selectChapter(ch);
-    },
-    [selectChapter]
-  );
+  const activeChapter = usePlayerTimeSelector((s) => s.activeChapter);
+  const handleSelectChapter = useCallback((ch: BookDetail['chapters'][number]) => {
+    void usePlayerStore.getState().selectChapter(ch);
+  }, []);
 
   return (
     <ChaptersRowsList

@@ -28,6 +28,7 @@ import {
   syncCustomLinksOrderWithLayout,
 } from '../../lib/external-links';
 import type { CustomSearchLink, SearchLinkLayoutItem } from '../../types/api';
+import { SettingSwitch } from '../ui/SettingSwitch';
 import { EXTERNAL_LINK_SITE_VISUALS } from '../library/external-link-visuals';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -355,27 +356,14 @@ export function CustomSearchLinksSection({
                           >
                             <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={entry.enabled}
-                            aria-label={
+                          <SettingSwitch
+                            checked={entry.enabled}
+                            label={
                               entry.enabled ? `Disable ${preset.label}` : `Enable ${preset.label}`
                             }
-                            onClick={() => handleToggleEnabled(entry.id)}
-                            className={`relative ml-1 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
-                              entry.enabled
-                                ? 'border-amber-500/60 bg-amber-500'
-                                : 'border-stone-700 bg-stone-800'
-                            }`}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={`inline-block h-4 w-4 rounded-full bg-stone-950 shadow transition-transform ${
-                                entry.enabled ? 'translate-x-5.5' : 'translate-x-1'
-                              }`}
-                            />
-                          </button>
+                            onToggle={() => handleToggleEnabled(entry.id)}
+                            className="ml-1 mt-0"
+                          />
                         </div>
                       </li>
                     )}
@@ -561,27 +549,12 @@ export function CustomSearchLinksSection({
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={entry.enabled}
-                          aria-label={
-                            entry.enabled ? `Disable ${item.label}` : `Enable ${item.label}`
-                          }
-                          onClick={() => handleToggleEnabled(entry.id)}
-                          className={`relative ml-1 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
-                            entry.enabled
-                              ? 'border-amber-500/60 bg-amber-500'
-                              : 'border-stone-700 bg-stone-800'
-                          }`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`inline-block h-4 w-4 rounded-full bg-stone-950 shadow transition-transform ${
-                              entry.enabled ? 'translate-x-5.5' : 'translate-x-1'
-                            }`}
-                          />
-                        </button>
+                        <SettingSwitch
+                          checked={entry.enabled}
+                          label={entry.enabled ? `Disable ${item.label}` : `Enable ${item.label}`}
+                          onToggle={() => handleToggleEnabled(entry.id)}
+                          className="ml-1 mt-0"
+                        />
                       </div>
                     </li>
                   )}

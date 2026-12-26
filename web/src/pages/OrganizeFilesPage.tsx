@@ -25,8 +25,7 @@ import {
 } from '../components/batch/organize/QuickEditBookMetadataModal';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
-import { usePlayerActions, usePlayerState } from '../context/PlayerContext';
-import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
+import { releaseActivePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { ApiError, api } from '../lib/api';
 import { parseOrganizeSearchParams } from '../lib/organize-route';
 import { DEFAULT_ORGANIZATION_CONFIG } from '../lib/organizer-preview';
@@ -74,12 +73,6 @@ export function OrganizeFilesPage({
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useAppQueryClient();
-  const { book: activePlayerBook } = usePlayerState();
-  const { closePlayer } = usePlayerActions();
-  const player = useMemo(
-    () => ({ book: activePlayerBook, closePlayer }),
-    [activePlayerBook, closePlayer]
-  );
 
   const parsedScope = useMemo(() => parseOrganizeSearchParams(searchParams), [searchParams]);
 
@@ -693,7 +686,7 @@ export function OrganizeFilesPage({
         .map((item) => item.bookId);
       const totalPlanMovableCount = plan.items.filter((item) => item.status === 'move').length;
       const targetBookIds = new Set(selectedMovableIds);
-      await releasePlayerIfTargetingBooks(player, targetBookIds);
+      await releaseActivePlayerIfTargetingBooks(targetBookIds);
       const payload = buildRequestPayload();
       const job = await api.executeOrganize({
         ...payload,

@@ -42,11 +42,11 @@ import { BookManageMenu } from '../components/library/BookManageMenu';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { BookDescriptionAccordion } from '../components/book-detail/BookDescriptionAccordion';
 import { useAuth } from '../context/AuthContext';
-import { useDownloads } from '../context/DownloadsContext';
+import { useDownloadsStore } from '../context/DownloadsContext';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePageAmbientCover } from '../context/PageAmbientContext';
-import { usePlayerState, usePlayerTime } from '../context/PlayerContext';
-import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
+import { usePlayerShallow, usePlayerTime } from '../context/PlayerContext';
+import { releaseActivePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { ApiError, api, apiRequest } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import { buildBookTimeline, resolveBookPosition } from '../lib/chapters';
@@ -70,7 +70,6 @@ import {
 } from '../lib/queries/detail-queries';
 import { useAppQuery, useAppQueryClient } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
-import { useFloatingPopover } from '../lib/useFloatingPopover';
 import type {
   AudibleRegion,
   BatchJob,
@@ -175,8 +174,24 @@ export function BookDetailPage({
   const navigate = useNavigate();
   const { user } = useAuth();
   const queryClient = useAppQueryClient();
-  const player = usePlayerState();
-  const downloads = useDownloads();
+  const player = usePlayerShallow((s) => ({
+    bookId: s.book?.id ?? null,
+    currentTrack: s.currentTrack,
+    customSearchLinks: s.customSearchLinks,
+    searchLinksLayout: s.searchLinksLayout,
+    updatePreferences: s.updatePreferences,
+    subscribeProgress: s.subscribeProgress,
+    subscribeBookmarks: s.subscribeBookmarks,
+    dismissBooksWithoutSync: s.dismissBooksWithoutSync,
+    createBookmark: s.createBookmark,
+    updateBookmark: s.updateBookmark,
+    deleteBookmark: s.deleteBookmark,
+    jumpToBookmark: s.jumpToBookmark,
+    playBook: s.playBook,
+    selectTrack: s.selectTrack,
+    updateActiveBookMetadata: s.updateActiveBookMetadata,
+    closePlayer: s.closePlayer,
+  }));
   const isAdmin = user?.role === 'admin';
   const canDownload = canUserDownload(user);
 
@@ -502,9 +517,9 @@ export function BookDetailPage({
   useEffect(() => {
     if (!detail || trackedBookMode || lastReconciledDetailRef.current === detail) return;
     lastReconciledDetailRef.current = detail;
-    downloads.reconcileWithBookDetail(detail);
+    useDownloadsStore.getState().reconcileWithBookDetail(detail);
     onBookLoaded?.(detail);
-  }, [detail, downloads, onBookLoaded, trackedBookMode]);
+  }, [detail, onBookLoaded, trackedBookMode]);
 
   // Trigger query refetch when workspace refreshKey bumps
   useEffect(() => {
@@ -526,7 +541,7 @@ export function BookDetailPage({
       try {
         const result = await bookQuery.refetch();
         if (activeBookIdRef.current !== targetId || !result.data) return;
-        downloads.reconcileWithBookDetail(result.data);
+        useDownloadsStore.getState().reconcileWithBookDetail(result.data);
         onBookLoaded?.(result.data);
       } catch {
         // Keep existing detail visible on transient refresh error
@@ -568,20 +583,7 @@ export function BookDetailPage({
     return map;
   }, [detailTimeline]);
 
-  const handleRowMenuOpenChange = useCallback((nextOpen: boolean) => {
-    if (!nextOpen) setOpenMenuKey(null);
-  }, []);
-
-  const rowMenuPopover = useFloatingPopover({
-    open: openMenuKey !== null,
-    onOpenChange: handleRowMenuOpenChange,
-    align: 'right',
-    side: 'bottom',
-    offset: 4,
-    recomputeKey: openMenuKey,
-  });
-
-  const isCurrentBook = player.book?.id === displayBook?.id;
+  const isCurrentBook = player.bookId === displayBook?.id;
   const isFinished = displayBook?.progress?.isFinished ?? false;
   const isInProgress = displayBook
     ? isBookInProgress(displayBook) || (isCurrentBook && !isFinished)
@@ -1376,7 +1378,7 @@ export function BookDetailPage({
                   setChaptersOpen(true);
                 }
                 if (embedAfterSave) {
-                  await releasePlayerIfTargetingBooks(player, [targetId]);
+                  await releaseActivePlayerIfTargetingBooks([targetId]);
                   const job = await api.startEmbed(targetId, true, true);
                   onEmbedJobUpdate(job);
                   if (activeBookIdRef.current === targetId) {
@@ -1478,11 +1480,6 @@ export function BookDetailPage({
           activeTrackId={player.currentTrack?.id ?? null}
           canDownload={canDownload}
           openMenuKey={openMenuKey}
-          setOpenMenuReference={rowMenuPopover.refs.setReference}
-          setOpenMenuFloating={rowMenuPopover.refs.setFloating}
-          rowMenuReferenceProps={rowMenuPopover.getReferenceProps()}
-          rowMenuFloatingProps={rowMenuPopover.getFloatingProps()}
-          rowMenuPopoverStyle={rowMenuPopover.floatingStyles}
           onSetOpenMenuKey={setOpenMenuKey}
           onToggleTrackDir={toggleTrackDir}
           onPlayTrackFromStart={(trackId, idx) => {
@@ -1511,11 +1508,6 @@ export function BookDetailPage({
           isAdmin={isAdmin}
           deletingFilePath={deletingFilePath}
           openMenuKey={openMenuKey}
-          setOpenMenuReference={rowMenuPopover.refs.setReference}
-          setOpenMenuFloating={rowMenuPopover.refs.setFloating}
-          rowMenuReferenceProps={rowMenuPopover.getReferenceProps()}
-          rowMenuFloatingProps={rowMenuPopover.getFloatingProps()}
-          rowMenuPopoverStyle={rowMenuPopover.floatingStyles}
           onSetOpenMenuKey={setOpenMenuKey}
           onRetryLoadFiles={() => void loadBookFiles(displayBook.id)}
           onToggleLibraryDir={toggleLibraryDir}

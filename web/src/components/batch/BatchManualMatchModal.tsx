@@ -3,6 +3,7 @@ import { type FormEvent, useMemo, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import type { BookSummary } from '../../types/api';
 import { Modal } from '../ui/Modal';
+import { RadioButtonOption, RadioGroup } from '../ui/RadioGroup';
 
 export type BatchManualMatchAction = 'mark' | 'clear';
 
@@ -145,18 +146,17 @@ export function BatchManualMatchModal({
       <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {/* Mode toggle */}
-          <div
-            role="radiogroup"
-            aria-label="Manual match action"
+          <RadioGroup
+            value={action}
+            onValueChange={handleActionChange}
+            disabled={submitting}
+            ariaLabel="Manual match action"
             className="grid grid-cols-2 gap-1.5 rounded-xl border border-stone-800 bg-stone-950/70 p-1"
           >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={action === 'mark'}
+            <RadioButtonOption
+              value="mark"
               disabled={submitting}
-              onClick={() => handleActionChange('mark')}
-              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
                 action === 'mark'
                   ? 'bg-amber-500 text-stone-950 shadow-sm'
                   : 'text-stone-300 hover:bg-stone-800/80 hover:text-stone-100'
@@ -164,14 +164,11 @@ export function BatchManualMatchModal({
             >
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
               <span>Mark Verified</span>
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={action === 'clear'}
+            </RadioButtonOption>
+            <RadioButtonOption
+              value="clear"
               disabled={submitting}
-              onClick={() => handleActionChange('clear')}
-              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
                 action === 'clear'
                   ? 'bg-amber-500 text-stone-950 shadow-sm'
                   : 'text-stone-300 hover:bg-stone-800/80 hover:text-stone-100'
@@ -179,8 +176,8 @@ export function BatchManualMatchModal({
             >
               <RotateCcw className="h-3.5 w-3.5 shrink-0" />
               <span>Clear Match</span>
-            </button>
-          </div>
+            </RadioButtonOption>
+          </RadioGroup>
 
           {/* Selection breakdown */}
           <div className="flex flex-wrap items-center gap-2 text-xs">

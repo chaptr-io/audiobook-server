@@ -364,13 +364,18 @@ export default defineConfig({
           groups: [
             {
               name: 'vendor-react',
-              test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler|zustand)[\\/]/,
               priority: 20,
             },
             {
               name: 'vendor-query',
               test: /[\\/]node_modules[\\/]@tanstack[\\/](react-query|query-core)[\\/]/,
               priority: 18,
+            },
+            {
+              name: 'vendor-base-ui',
+              test: /[\\/]node_modules[\\/]@base-ui[\\/]/,
+              priority: 17,
             },
             {
               name: 'vendor-icons',

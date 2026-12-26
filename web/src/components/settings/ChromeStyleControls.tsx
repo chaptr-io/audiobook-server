@@ -12,6 +12,8 @@ import {
   type SectionChromeStyle,
   type ThemeStyleSettings,
 } from '../../lib/theme-style';
+import { RadioButtonOption, RadioGroup } from '../ui/RadioGroup';
+import { SettingSwitch } from '../ui/SettingSwitch';
 import { LockableSlider } from './LockableSlider';
 import { SettingsPanel } from './SettingsPanel';
 
@@ -136,21 +138,22 @@ function GlassSlidersGrid({ idPrefix, scopeLabel, values, onChange }: GlassSlide
       {/* Selectable glass finish presets */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-medium text-stone-400">Finish preset</span>
-        <div
-          role="radiogroup"
-          aria-label={`${scopeLabel} finish preset`}
+        <RadioGroup
+          value={activePreset ?? ''}
+          onValueChange={(presetId) => {
+            const found = GLASS_FINISH_PRESETS.find((p) => p.id === presetId);
+            if (found) onChange({ ...found.values }, true);
+          }}
+          ariaLabel={`${scopeLabel} finish preset`}
           className="inline-flex flex-wrap rounded-lg border border-stone-800 bg-stone-900/80 p-0.5"
         >
           {GLASS_FINISH_PRESETS.map((preset) => {
             const active = activePreset === preset.id;
             return (
-              <button
+              <RadioButtonOption
                 key={preset.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
+                value={preset.id}
                 title={preset.hint}
-                onClick={() => onChange({ ...preset.values }, true)}
                 className={`cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                   active
                     ? 'bg-amber-500/20 text-amber-300'
@@ -158,10 +161,10 @@ function GlassSlidersGrid({ idPrefix, scopeLabel, values, onChange }: GlassSlide
                 }`}
               >
                 {preset.label}
-              </button>
+              </RadioButtonOption>
             );
           })}
-        </div>
+        </RadioGroup>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -722,62 +725,36 @@ export function ChromeStyleControls({
                     <p className="text-[11px] font-medium text-stone-300">Page header border</p>
                     <p className="text-[10px] text-stone-500">Divider line under the page header</p>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={value.classicStickyHeaderBorder}
-                    aria-label="Show bottom border under page header"
-                    onClick={() =>
+                  <SettingSwitch
+                    size="sm"
+                    tone="amber-soft"
+                    checked={value.classicStickyHeaderBorder}
+                    label="Show bottom border under page header"
+                    onToggle={() =>
                       onChange(
                         { ...value, classicStickyHeaderBorder: !value.classicStickyHeaderBorder },
                         true
                       )
                     }
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-                      value.classicStickyHeaderBorder
-                        ? 'border-amber-500/60 bg-amber-500/30'
-                        : 'border-stone-700 bg-stone-900'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full transition ${
-                        value.classicStickyHeaderBorder
-                          ? 'translate-x-4 bg-amber-400'
-                          : 'translate-x-0.5 bg-stone-400'
-                      }`}
-                    />
-                  </button>
+                  />
                 </div>
                 <div className="flex items-center justify-between gap-2 px-2.5 py-2">
                   <div>
                     <p className="text-[11px] font-medium text-stone-300">Page header shadow</p>
                     <p className="text-[10px] text-stone-500">Shadow under the page header</p>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={value.classicStickyHeaderShadow}
-                    aria-label="Show drop shadow under page header"
-                    onClick={() =>
+                  <SettingSwitch
+                    size="sm"
+                    tone="amber-soft"
+                    checked={value.classicStickyHeaderShadow}
+                    label="Show drop shadow under page header"
+                    onToggle={() =>
                       onChange(
                         { ...value, classicStickyHeaderShadow: !value.classicStickyHeaderShadow },
                         true
                       )
                     }
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-                      value.classicStickyHeaderShadow
-                        ? 'border-amber-500/60 bg-amber-500/30'
-                        : 'border-stone-700 bg-stone-900'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full transition ${
-                        value.classicStickyHeaderShadow
-                          ? 'translate-x-4 bg-amber-400'
-                          : 'translate-x-0.5 bg-stone-400'
-                      }`}
-                    />
-                  </button>
+                  />
                 </div>
               </>
             )}
@@ -833,28 +810,15 @@ export function ChromeStyleControls({
                 <p className="text-[11px] font-medium text-stone-300">Pill shape</p>
                 <p className="text-[10px] text-stone-500">Rounded glass capsules for buttons</p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={value.headerGlassPill}
-                aria-label="Enable pill shape for header glass buttons"
-                onClick={() =>
+              <SettingSwitch
+                size="sm"
+                tone="amber-soft"
+                checked={value.headerGlassPill}
+                label="Enable pill shape for header glass buttons"
+                onToggle={() =>
                   onChange({ ...value, headerGlassPill: !value.headerGlassPill }, true)
                 }
-                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-                  value.headerGlassPill
-                    ? 'border-amber-500/60 bg-amber-500/30'
-                    : 'border-stone-700 bg-stone-900'
-                }`}
-              >
-                <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full transition ${
-                    value.headerGlassPill
-                      ? 'translate-x-4 bg-amber-400'
-                      : 'translate-x-0.5 bg-stone-400'
-                  }`}
-                />
-              </button>
+              />
             </div>
           </>
         )}
@@ -931,24 +895,13 @@ export function ChromeStyleControls({
             <p className="text-[11px] font-medium text-stone-300">Player shadow</p>
             <p className="text-[10px] text-stone-500">Drop shadow above the player bar</p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={value.playerShadow}
-            aria-label="Show drop shadow above the player bar"
-            onClick={() => onChange({ ...value, playerShadow: !value.playerShadow }, true)}
-            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-              value.playerShadow
-                ? 'border-amber-500/60 bg-amber-500/30'
-                : 'border-stone-700 bg-stone-900'
-            }`}
-          >
-            <span
-              className={`inline-block h-3.5 w-3.5 transform rounded-full transition ${
-                value.playerShadow ? 'translate-x-4 bg-amber-400' : 'translate-x-0.5 bg-stone-400'
-              }`}
-            />
-          </button>
+          <SettingSwitch
+            size="sm"
+            tone="amber-soft"
+            checked={value.playerShadow}
+            label="Show drop shadow above the player bar"
+            onToggle={() => onChange({ ...value, playerShadow: !value.playerShadow }, true)}
+          />
         </div>
 
         {value.playerChromeStyle === 'glass' && (
@@ -1054,24 +1007,13 @@ export function ChromeStyleControls({
               Show divider border on desktop sidebar and mobile nav bar
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={value.navMenuBorder}
-            aria-label="Navigation menu border"
-            onClick={() => onChange({ ...value, navMenuBorder: !value.navMenuBorder }, true)}
-            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-              value.navMenuBorder
-                ? 'border-amber-500/50 bg-amber-500/25'
-                : 'border-stone-700 bg-stone-800'
-            }`}
-          >
-            <span
-              className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                value.navMenuBorder ? 'translate-x-4 bg-amber-400' : 'translate-x-0.5 bg-stone-400'
-              }`}
-            />
-          </button>
+          <SettingSwitch
+            size="sm"
+            tone="amber-soft"
+            checked={value.navMenuBorder}
+            label="Navigation menu border"
+            onToggle={() => onChange({ ...value, navMenuBorder: !value.navMenuBorder }, true)}
+          />
         </div>
 
         {value.bottomChromeStyle === 'classic' && (
@@ -1145,23 +1087,21 @@ export function ChromeStyleControls({
                 </div>
                 <div className="flex items-center gap-2">
                   {value.floatingMobileChrome && (
-                    <div
-                      role="radiogroup"
-                      aria-label="Floating mobile bar shape"
+                    <RadioGroup
+                      value={value.floatingMobileChromeShape}
+                      onValueChange={(shape) =>
+                        onChange({ ...value, floatingMobileChromeShape: shape }, true)
+                      }
+                      ariaLabel="Floating mobile bar shape"
                       className="inline-flex rounded-lg border border-stone-800 bg-stone-900/80 p-0.5"
                     >
                       {FLOATING_MOBILE_CHROME_SHAPES.map((opt) => {
                         const active = value.floatingMobileChromeShape === opt.id;
                         return (
-                          <button
+                          <RadioButtonOption
                             key={opt.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
+                            value={opt.id}
                             title={opt.hint}
-                            onClick={() =>
-                              onChange({ ...value, floatingMobileChromeShape: opt.id }, true)
-                            }
                             className={`cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                               active
                                 ? 'bg-amber-500/20 text-amber-300'
@@ -1169,36 +1109,23 @@ export function ChromeStyleControls({
                             }`}
                           >
                             {opt.label}
-                          </button>
+                          </RadioButtonOption>
                         );
                       })}
-                    </div>
+                    </RadioGroup>
                   )}
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={value.floatingMobileChrome}
-                    aria-label="Enable floating Liquid Glass navigation menu and mini-player on mobile web"
-                    onClick={() =>
+                  <SettingSwitch
+                    size="sm"
+                    tone="amber-soft"
+                    checked={value.floatingMobileChrome}
+                    label="Enable floating Liquid Glass navigation menu and mini-player on mobile web"
+                    onToggle={() =>
                       onChange(
                         { ...value, floatingMobileChrome: !value.floatingMobileChrome },
                         true
                       )
                     }
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-                      value.floatingMobileChrome
-                        ? 'border-amber-500/60 bg-amber-500/30'
-                        : 'border-stone-700 bg-stone-900'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full transition ${
-                        value.floatingMobileChrome
-                          ? 'translate-x-4 bg-amber-400'
-                          : 'translate-x-0.5 bg-stone-400'
-                      }`}
-                    />
-                  </button>
+                  />
                 </div>
               </div>
 
@@ -1210,12 +1137,12 @@ export function ChromeStyleControls({
                       Hide tab labels for a sleeker iOS-style floating bar
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={value.floatingMobileChromeCompact}
-                    aria-label="Hide labels on floating mobile bottom navigation"
-                    onClick={() =>
+                  <SettingSwitch
+                    size="sm"
+                    tone="amber-soft"
+                    checked={value.floatingMobileChromeCompact}
+                    label="Hide labels on floating mobile bottom navigation"
+                    onToggle={() =>
                       onChange(
                         {
                           ...value,
@@ -1224,20 +1151,7 @@ export function ChromeStyleControls({
                         true
                       )
                     }
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-                      value.floatingMobileChromeCompact
-                        ? 'border-amber-500/60 bg-amber-500/30'
-                        : 'border-stone-700 bg-stone-900'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full transition ${
-                        value.floatingMobileChromeCompact
-                          ? 'translate-x-4 bg-amber-400'
-                          : 'translate-x-0.5 bg-stone-400'
-                      }`}
-                    />
-                  </button>
+                  />
                 </div>
               )}
             </div>

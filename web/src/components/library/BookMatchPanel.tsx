@@ -12,8 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
-import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
+import { releaseActivePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import { parseSavedAudioTranscript } from '../../lib/audio-transcript-parser';
 import { buildCoverUrl } from '../../lib/cover-url';
@@ -196,9 +195,6 @@ export function BookMatchPanel({
     setSearchSeries(detail.seriesList[0]?.name ?? detail.series ?? '');
     setSearchSeriesIndex(detail.seriesList[0]?.sequence ?? detail.seriesIndex ?? '');
   }, [detail.id, detail.audioTranscript, detail.seriesList, detail.series, detail.seriesIndex]);
-  const { book: activePlayerBook } = usePlayerState();
-  const { closePlayer } = usePlayerActions();
-  const player = { book: activePlayerBook, closePlayer };
   const [searchError, setSearchError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [results, setResults] = useState<AudibleBookMatch[]>([]);
@@ -475,7 +471,7 @@ export function BookMatchPanel({
 
     try {
       if (embedAudio) {
-        await releasePlayerIfTargetingBooks(player, [detail.id]);
+        await releaseActivePlayerIfTargetingBooks([detail.id]);
       }
       const res = await api.applyAudibleMatch(detail.id, payload);
       onApplied(res);

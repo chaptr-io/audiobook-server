@@ -103,14 +103,15 @@ describe('MissingSeriesBookCard search links popover', () => {
     dom = setupDomEnvironment();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     localStorage.removeItem(SEARCH_LINKS_LAYOUT_STORAGE_KEY);
     dom.cleanup();
   });
 
-  it('opens the search links menu in top-layer fixed mode with default presets, custom links, and Customize links shortcut', () => {
-    const { getByRole, getAllByRole } = render(
+  it('portals the search links menu above card chrome with default presets, custom links, and Customize links shortcut', () => {
+    const { container, getByRole, getAllByRole } = render(
       <MemoryRouter>
         <MissingSeriesBookCard
           item={{
@@ -132,9 +133,8 @@ describe('MissingSeriesBookCard search links popover', () => {
     const menu = getByRole('menu', {
       name: `Search links for ${sampleMissing.title}`,
     });
-    expect(menu.getAttribute('popover')).toBe('manual');
-    expect(menu.style.position).toBe('fixed');
-    expect(menu.style.margin).toBe('0px');
+    expect(container.contains(menu)).toBe(false);
+    expect(menu.closest('.z-\\[64\\]')).not.toBeNull();
 
     const menuItems = getAllByRole('menuitem');
     expect(menuItems.map((el) => el.textContent?.trim())).toEqual([

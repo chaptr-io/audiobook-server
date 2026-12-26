@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import type { AudioIdentifySettings } from '../../types/api';
 import { LockableSlider } from '../settings/LockableSlider';
+import { SettingSwitch } from '../ui/SettingSwitch';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Select } from '../ui/Select';
@@ -201,27 +202,17 @@ export function AudioIdentifySettingsSection() {
                 local Whisper server.
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={state.enabled}
-              aria-label="Enable Audio Intro Identification"
+            <SettingSwitch
+              checked={state.enabled}
+              label="Enable Audio Intro Identification"
               disabled={loading || saving}
-              onClick={() => {
+              onToggle={() => {
                 const nextEnabled = !state.enabled;
                 setState((prev) => ({ ...prev, enabled: nextEnabled }));
                 void persist({ enabled: nextEnabled });
               }}
-              className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
-                state.enabled ? 'border-amber-500/60 bg-amber-500' : 'border-stone-700 bg-stone-800'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
-                  state.enabled ? 'translate-x-5' : 'translate-x-1'
-                }`}
-              />
-            </button>
+              className="mt-0"
+            />
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -524,29 +515,17 @@ export function AudioIdentifySettingsSection() {
                 Auto-Match fails, is low-confidence, or lacks a narrator.
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={state.autoFallbackInInbox}
-              aria-label="Toggle automatic Inbox audio identification fallback"
+            <SettingSwitch
+              checked={state.autoFallbackInInbox}
+              label="Toggle automatic Inbox audio identification fallback"
               disabled={loading || saving}
-              onClick={() => {
+              onToggle={() => {
                 const nextVal = !state.autoFallbackInInbox;
                 setState((prev) => ({ ...prev, autoFallbackInInbox: nextVal }));
                 void persist({ autoFallbackInInbox: nextVal });
               }}
-              className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
-                state.autoFallbackInInbox
-                  ? 'border-amber-500/60 bg-amber-500'
-                  : 'border-stone-700 bg-stone-800'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
-                  state.autoFallbackInInbox ? 'translate-x-5' : 'translate-x-1'
-                }`}
-              />
-            </button>
+              className="mt-0"
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

@@ -1,7 +1,6 @@
 import { AlertTriangle, ArchiveRestore, Database, Loader2, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
-import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
-import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
+import { releaseActivePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import type { BatchDeleteMode, BatchJob, BookSummary } from '../../types/api';
 import { Modal } from '../ui/Modal';
@@ -14,9 +13,6 @@ interface BatchDeleteModalProps {
 }
 
 export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchDeleteModalProps) {
-  const { book: activePlayerBook } = usePlayerState();
-  const { closePlayer } = usePlayerActions();
-  const player = { book: activePlayerBook, closePlayer };
   const [mode, setMode] = useState<BatchDeleteMode>('recycle_bin');
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +22,7 @@ export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchD
     setError(null);
     try {
       const targetBookIds = books.map((b) => b.id);
-      await releasePlayerIfTargetingBooks(player, targetBookIds);
+      await releaseActivePlayerIfTargetingBooks(targetBookIds);
       const job = await api.startBatchDelete(targetBookIds, { mode });
       onJobStarted(job);
     } catch (err) {

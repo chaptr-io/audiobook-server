@@ -47,7 +47,8 @@ import { createMemoizedLoader } from '../../lib/route-preload';
 import { useElementHeightVar } from '../../lib/useElementHeightVar';
 import { useLongPress } from '../../lib/useLongPress';
 import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
-import { useFloatingPopover } from '../../lib/useFloatingPopover';
+import { Popover } from '@base-ui/react/popover';
+import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import { BookCover } from '../library/BookCover';
 import { Modal } from '../ui/Modal';
 import { PlayerDownloadChip } from './controls/PlayerDownloadChip';
@@ -216,55 +217,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   }, [showHistoryModal, player.refreshPlaybackHistory]);
   const [activeModal, setActiveModal] = useState<ActivePlayerModal>(null);
   const [bookmarksBusy, setBookmarksBusy] = useState(false);
-
-  const speedTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const audioTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const sleepTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const downloadTriggerRef = useRef<HTMLButtonElement | null>(null);
-
-  const speedPopover = useFloatingPopover({
-    open: showSpeedMenu,
-    onOpenChange: setShowSpeedMenu,
-    align: 'right',
-    side: 'top',
-    offset: 8,
-    topLayer: true,
-    returnFocusRef: speedTriggerRef,
-    role: 'dialog',
-  });
-
-  const audioPopover = useFloatingPopover({
-    open: showAudioMenu,
-    onOpenChange: setShowAudioMenu,
-    align: 'right',
-    side: 'top',
-    offset: 8,
-    topLayer: true,
-    returnFocusRef: audioTriggerRef,
-    role: 'dialog',
-  });
-
-  const sleepPopover = useFloatingPopover({
-    open: showSleepMenu,
-    onOpenChange: setShowSleepMenu,
-    align: 'right',
-    side: 'top',
-    offset: 8,
-    topLayer: true,
-    returnFocusRef: sleepTriggerRef,
-    role: 'dialog',
-  });
-
-  const downloadPopover = useFloatingPopover({
-    open: showDownloadMenu,
-    onOpenChange: setShowDownloadMenu,
-    align: 'left',
-    side: 'top',
-    offset: 8,
-    topLayer: true,
-    returnFocusRef: downloadTriggerRef,
-    role: 'dialog',
-  });
 
   useEffect(() => {
     setShowDownloadMenu(false);
@@ -557,7 +509,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     {!player.isPreviewOnly && (
                       <PlayerDownloadChip
                         variant="desktop"
-                        triggerRef={downloadTriggerRef}
                         bookId={book.id}
                         bookTitle={book.title}
                         missingAt={book.missingAt}
@@ -565,18 +516,15 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                         canDownload={canDownload}
                         playbackSource={player.playbackSource}
                         open={showDownloadMenu}
-                        onToggle={() => {
-                          setShowDownloadMenu((v) => !v);
-                          setShowSpeedMenu(false);
-                          setShowAudioMenu(false);
-                          setShowSleepMenu(false);
+                        onOpenChange={(nextOpen) => {
+                          setShowDownloadMenu(nextOpen);
+                          if (nextOpen) {
+                            setShowSpeedMenu(false);
+                            setShowAudioMenu(false);
+                            setShowSleepMenu(false);
+                          }
                         }}
                         onClose={() => setShowDownloadMenu(false)}
-                        setReference={downloadPopover.refs.setReference}
-                        setFloating={downloadPopover.refs.setFloating}
-                        referenceProps={downloadPopover.getReferenceProps()}
-                        floatingProps={downloadPopover.getFloatingProps()}
-                        popoverStyle={downloadPopover.floatingStyles}
                       />
                     )}
                   </div>
@@ -587,228 +535,240 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
               <div className="col-span-2 flex items-center justify-end gap-1.5 sm:gap-2 md:col-span-1 md:col-start-3 md:row-start-1">
                 <div data-ambient-chrome="true" className="contents">
                   {/* Playback speed (0.025 increments) */}
-                  <div
-                    ref={speedPopover.refs.setReference}
-                    {...speedPopover.getReferenceProps()}
-                    className="relative"
-                  >
-                    <button
-                      ref={speedTriggerRef}
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-expanded={showSpeedMenu}
-                      aria-label={`Playback speed ${formatRate(player.playbackRate)}`}
-                      onClick={() => {
-                        setShowSpeedMenu((v) => !v);
-                        setShowAudioMenu(false);
-                        setShowSleepMenu(false);
-                        setShowDownloadMenu(false);
+                  <div className="relative">
+                    <Popover.Root
+                      open={showSpeedMenu}
+                      onOpenChange={(nextOpen) => {
+                        setShowSpeedMenu(nextOpen);
+                        if (nextOpen) {
+                          setShowAudioMenu(false);
+                          setShowSleepMenu(false);
+                          setShowDownloadMenu(false);
+                        }
                       }}
-                      className={`m3-btn-morph flex h-8 w-[3.75rem] items-center justify-center rounded-full border px-1.5 text-center font-mono text-xs font-medium tabular-nums ${
-                        showSpeedMenu || player.playbackRate !== 1
-                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                          : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800'
-                      }`}
-                      title="Playback speed (0.025x increments)"
+                      modal={false}
                     >
-                      {formatRate(player.playbackRate)}
-                    </button>
-                    {showSpeedMenu && (
-                      <div
-                        ref={speedPopover.refs.setFloating}
-                        popover="manual"
-                        role="dialog"
-                        aria-label="Playback speed"
-                        style={speedPopover.floatingStyles}
-                        {...speedPopover.getFloatingProps()}
-                        className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"
+                      <Popover.Trigger
+                        aria-label={`Playback speed ${formatRate(player.playbackRate)}`}
+                        className={`m3-btn-morph flex h-8 w-[3.75rem] cursor-pointer items-center justify-center rounded-full border px-1.5 text-center font-mono text-xs font-medium tabular-nums ${
+                          showSpeedMenu || player.playbackRate !== 1
+                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                            : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800'
+                        }`}
+                        title="Playback speed (0.025x increments)"
                       >
-                        <Suspense
-                          fallback={
-                            <div className="h-32 animate-pulse rounded-xl bg-stone-800/50" />
-                          }
-                        >
-                          <SpeedControlPanel
-                            variant="desktop"
-                            playbackRate={player.playbackRate}
-                            defaultPlaybackRate={player.defaultPlaybackRate}
-                            hasBookRateOverride={player.hasBookRateOverride}
-                            onChangeRate={player.setPlaybackRate}
-                            onResetToDefault={player.resetBookRateToDefault}
-                          />
-                        </Suspense>
-                      </div>
-                    )}
+                        {formatRate(player.playbackRate)}
+                      </Popover.Trigger>
+                      {showSpeedMenu && (
+                        <Popover.Portal>
+                          <Popover.Positioner
+                            side="top"
+                            align="end"
+                            sideOffset={8}
+                            collisionPadding={getFloatingViewportPadding(8)}
+                            className="z-[64]"
+                          >
+                            <Popover.Popup
+                              aria-label="Playback speed"
+                              className="ambient-glass-popover animate-popover-in m-0 max-h-[var(--available-height)] w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
+                            >
+                              <Suspense
+                                fallback={
+                                  <div className="h-32 animate-pulse rounded-xl bg-stone-800/50" />
+                                }
+                              >
+                                <SpeedControlPanel
+                                  variant="desktop"
+                                  playbackRate={player.playbackRate}
+                                  defaultPlaybackRate={player.defaultPlaybackRate}
+                                  hasBookRateOverride={player.hasBookRateOverride}
+                                  onChangeRate={player.setPlaybackRate}
+                                  onResetToDefault={player.resetBookRateToDefault}
+                                />
+                              </Suspense>
+                            </Popover.Popup>
+                          </Popover.Positioner>
+                        </Popover.Portal>
+                      )}
+                    </Popover.Root>
                   </div>
 
                   {/* Audio Boost & Vocal EQ */}
-                  <div
-                    ref={audioPopover.refs.setReference}
-                    {...audioPopover.getReferenceProps()}
-                    className="relative"
-                  >
-                    <button
-                      ref={audioTriggerRef}
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-expanded={showAudioMenu}
-                      onClick={() => {
-                        setShowAudioMenu((v) => !v);
-                        setShowSpeedMenu(false);
-                        setShowSleepMenu(false);
-                        setShowDownloadMenu(false);
+                  <div className="relative">
+                    <Popover.Root
+                      open={showAudioMenu}
+                      onOpenChange={(nextOpen) => {
+                        setShowAudioMenu(nextOpen);
+                        if (nextOpen) {
+                          setShowSpeedMenu(false);
+                          setShowSleepMenu(false);
+                          setShowDownloadMenu(false);
+                        }
                       }}
-                      title="Sound"
-                      aria-label="Sound"
-                      className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
-                        showAudioMenu ||
-                        player.volumeBoostDb > 0 ||
-                        (player.autoNormalizeEnabled && player.autoNormalizeGainDb !== 0) ||
-                        player.drcEnabled ||
-                        isEqActive(player.eqPreset, player.eqBands)
-                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                          : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
-                      }`}
+                      modal={false}
                     >
-                      <Sliders className="h-3.5 w-3.5" />
-                      {player.volumeBoostDb > 0 && (
-                        <span className="font-mono text-[11px] tabular-nums">
-                          +{player.volumeBoostDb}
-                        </span>
-                      )}
-                    </button>
-                    {showAudioMenu && (
-                      <div
-                        ref={audioPopover.refs.setFloating}
-                        popover="manual"
-                        role="dialog"
-                        aria-label="Sound and equalizer"
-                        style={audioPopover.floatingStyles}
-                        {...audioPopover.getFloatingProps()}
-                        className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"
+                      <Popover.Trigger
+                        title="Sound"
+                        aria-label="Sound"
+                        className={`m3-btn-morph flex h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
+                          showAudioMenu ||
+                          player.volumeBoostDb > 0 ||
+                          (player.autoNormalizeEnabled && player.autoNormalizeGainDb !== 0) ||
+                          player.drcEnabled ||
+                          isEqActive(player.eqPreset, player.eqBands)
+                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                            : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+                        }`}
                       >
-                        <Suspense
-                          fallback={
-                            <div className="h-56 animate-pulse rounded-xl bg-stone-800/50" />
-                          }
-                        >
-                          <AudioBoostEqPanel
-                            variant="desktop"
-                            hasLoudnessAnalysis={Boolean(player.book?.loudness)}
-                            autoNormalizeEnabled={player.autoNormalizeEnabled}
-                            autoNormalizeGainDb={player.autoNormalizeGainDb}
-                            drcEnabled={player.drcEnabled}
-                            hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
-                            hasBookDrcOverride={player.hasBookDrcOverride}
-                            volumeBoostDb={player.volumeBoostDb}
-                            defaultVolumeBoostDb={player.defaultVolumeBoostDb}
-                            hasBookBoostOverride={player.hasBookBoostOverride}
-                            eqPreset={player.eqPreset}
-                            eqBands={player.eqBands}
-                            hasBookEqOverride={player.hasBookEqOverride}
-                            onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
-                            onSetDrcEnabled={player.setDrcEnabled}
-                            onResetBookAutoNormalizeToDefault={
-                              player.resetBookAutoNormalizeToDefault
-                            }
-                            onResetBookDrcToDefault={player.resetBookDrcToDefault}
-                            onSetVolumeBoostDb={player.setVolumeBoostDb}
-                            onResetBookBoostToDefault={player.resetBookBoostToDefault}
-                            onSelectEqPreset={player.setEqPreset}
-                            onChangeEqBand={player.setEqBand}
-                            onResetBookEqToDefault={player.resetBookEqToDefault}
-                          />
-                        </Suspense>
-                      </div>
-                    )}
+                        <Sliders className="h-3.5 w-3.5" />
+                        {player.volumeBoostDb > 0 && (
+                          <span className="font-mono text-[11px] tabular-nums">
+                            +{player.volumeBoostDb}
+                          </span>
+                        )}
+                      </Popover.Trigger>
+                      {showAudioMenu && (
+                        <Popover.Portal>
+                          <Popover.Positioner
+                            side="top"
+                            align="end"
+                            sideOffset={8}
+                            collisionPadding={getFloatingViewportPadding(8)}
+                            className="z-[64]"
+                          >
+                            <Popover.Popup
+                              aria-label="Sound and equalizer"
+                              className="ambient-glass-popover animate-popover-in m-0 max-h-[var(--available-height)] w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
+                            >
+                              <Suspense
+                                fallback={
+                                  <div className="h-56 animate-pulse rounded-xl bg-stone-800/50" />
+                                }
+                              >
+                                <AudioBoostEqPanel
+                                  variant="desktop"
+                                  hasLoudnessAnalysis={Boolean(player.book?.loudness)}
+                                  autoNormalizeEnabled={player.autoNormalizeEnabled}
+                                  autoNormalizeGainDb={player.autoNormalizeGainDb}
+                                  drcEnabled={player.drcEnabled}
+                                  hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
+                                  hasBookDrcOverride={player.hasBookDrcOverride}
+                                  volumeBoostDb={player.volumeBoostDb}
+                                  defaultVolumeBoostDb={player.defaultVolumeBoostDb}
+                                  hasBookBoostOverride={player.hasBookBoostOverride}
+                                  eqPreset={player.eqPreset}
+                                  eqBands={player.eqBands}
+                                  hasBookEqOverride={player.hasBookEqOverride}
+                                  onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
+                                  onSetDrcEnabled={player.setDrcEnabled}
+                                  onResetBookAutoNormalizeToDefault={
+                                    player.resetBookAutoNormalizeToDefault
+                                  }
+                                  onResetBookDrcToDefault={player.resetBookDrcToDefault}
+                                  onSetVolumeBoostDb={player.setVolumeBoostDb}
+                                  onResetBookBoostToDefault={player.resetBookBoostToDefault}
+                                  onSelectEqPreset={player.setEqPreset}
+                                  onChangeEqBand={player.setEqBand}
+                                  onResetBookEqToDefault={player.resetBookEqToDefault}
+                                />
+                              </Suspense>
+                            </Popover.Popup>
+                          </Popover.Positioner>
+                        </Popover.Portal>
+                      )}
+                    </Popover.Root>
                   </div>
 
                   {/* Sleep timer */}
-                  <div
-                    ref={sleepPopover.refs.setReference}
-                    {...sleepPopover.getReferenceProps()}
-                    className="relative"
-                  >
-                    <button
-                      ref={sleepTriggerRef}
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-expanded={showSleepMenu}
-                      aria-label={
-                        player.sleepTimer.kind === 'minutes'
-                          ? player.sleepTimer.endsAtMs === null
-                            ? 'Sleep timer armed'
-                            : 'Sleep timer running'
-                          : player.sleepTimer.kind === 'end_of_chapter'
-                            ? 'Sleep timer: End Ch'
-                            : 'Sleep timer'
-                      }
-                      onClick={() => {
-                        setShowSleepMenu((v) => !v);
-                        setShowSpeedMenu(false);
-                        setShowAudioMenu(false);
-                        setShowDownloadMenu(false);
+                  <div className="relative">
+                    <Popover.Root
+                      open={showSleepMenu}
+                      onOpenChange={(nextOpen) => {
+                        setShowSleepMenu(nextOpen);
+                        if (nextOpen) {
+                          setShowSpeedMenu(false);
+                          setShowAudioMenu(false);
+                          setShowDownloadMenu(false);
+                        }
                       }}
-                      title={
-                        player.sleepTimer.kind === 'minutes'
-                          ? player.sleepTimer.endsAtMs === null
-                            ? 'Sleep timer armed — resets on pause & starts when playing'
-                            : 'Sleep timer running (resets if paused)'
-                          : 'Sleep timer'
-                      }
-                      className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
-                        showSleepMenu || player.sleepTimer.kind !== 'off'
-                          ? player.sleepTimer.kind === 'minutes' &&
-                            player.sleepTimer.endsAtMs === null
-                            ? 'theme-accent-2-button opacity-80'
-                            : 'theme-accent-2-button'
-                          : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                      }`}
+                      modal={false}
                     >
-                      <Moon className="h-3.5 w-3.5" />
-                      {player.sleepTimer.kind === 'minutes' && <DesktopSleepRemainingLabel />}
-                      {player.sleepTimer.kind === 'end_of_chapter' && (
-                        <span className="hidden text-[11px] sm:inline">End Ch</span>
-                      )}
-                    </button>
-                    {showSleepMenu && (
-                      <div
-                        ref={sleepPopover.refs.setFloating}
-                        popover="manual"
-                        role="dialog"
-                        aria-label="Sleep timer"
-                        style={sleepPopover.floatingStyles}
-                        {...sleepPopover.getFloatingProps()}
-                        className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 text-stone-100 theme-popover-shadow backdrop-blur-xl"
+                      <Popover.Trigger
+                        aria-label={
+                          player.sleepTimer.kind === 'minutes'
+                            ? player.sleepTimer.endsAtMs === null
+                              ? 'Sleep timer armed'
+                              : 'Sleep timer running'
+                            : player.sleepTimer.kind === 'end_of_chapter'
+                              ? 'Sleep timer: End Ch'
+                              : 'Sleep timer'
+                        }
+                        title={
+                          player.sleepTimer.kind === 'minutes'
+                            ? player.sleepTimer.endsAtMs === null
+                              ? 'Sleep timer armed — resets on pause & starts when playing'
+                              : 'Sleep timer running (resets if paused)'
+                            : 'Sleep timer'
+                        }
+                        className={`m3-btn-morph flex h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
+                          showSleepMenu || player.sleepTimer.kind !== 'off'
+                            ? player.sleepTimer.kind === 'minutes' &&
+                              player.sleepTimer.endsAtMs === null
+                              ? 'theme-accent-2-button opacity-80'
+                              : 'theme-accent-2-button'
+                            : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                        }`}
                       >
-                        <Suspense
-                          fallback={
-                            <div className="h-44 animate-pulse rounded-xl bg-stone-800/50" />
-                          }
-                        >
-                          <SleepTimerPanel
-                            variant="desktop"
-                            sleepTimer={player.sleepTimer}
-                            shakeToResetSleepTimer={player.shakeToResetSleepTimer}
-                            shakeToResetIntensity={player.shakeToResetIntensity}
-                            onSetSleepMinutes={player.setSleepMinutes}
-                            onSetSleepDurationSec={player.setSleepDurationSec}
-                            onSetSleepEndOfChapter={player.setSleepEndOfChapter}
-                            onToggleShakeToReset={() =>
-                              player.updatePreferences({
-                                shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
-                              })
-                            }
-                            onChangeShakeIntensity={(intensity) =>
-                              player.updatePreferences({
-                                shakeToResetIntensity: intensity,
-                              })
-                            }
-                            onClose={() => setShowSleepMenu(false)}
-                          />
-                        </Suspense>
-                      </div>
-                    )}
+                        <Moon className="h-3.5 w-3.5" />
+                        {player.sleepTimer.kind === 'minutes' && <DesktopSleepRemainingLabel />}
+                        {player.sleepTimer.kind === 'end_of_chapter' && (
+                          <span className="hidden text-[11px] sm:inline">End Ch</span>
+                        )}
+                      </Popover.Trigger>
+                      {showSleepMenu && (
+                        <Popover.Portal>
+                          <Popover.Positioner
+                            side="top"
+                            align="end"
+                            sideOffset={8}
+                            collisionPadding={getFloatingViewportPadding(8)}
+                            className="z-[64]"
+                          >
+                            <Popover.Popup
+                              aria-label="Sleep timer"
+                              className="ambient-glass-popover animate-popover-in m-0 max-h-[var(--available-height)] w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
+                            >
+                              <Suspense
+                                fallback={
+                                  <div className="h-44 animate-pulse rounded-xl bg-stone-800/50" />
+                                }
+                              >
+                                <SleepTimerPanel
+                                  variant="desktop"
+                                  sleepTimer={player.sleepTimer}
+                                  shakeToResetSleepTimer={player.shakeToResetSleepTimer}
+                                  shakeToResetIntensity={player.shakeToResetIntensity}
+                                  onSetSleepMinutes={player.setSleepMinutes}
+                                  onSetSleepDurationSec={player.setSleepDurationSec}
+                                  onSetSleepEndOfChapter={player.setSleepEndOfChapter}
+                                  onToggleShakeToReset={() =>
+                                    player.updatePreferences({
+                                      shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
+                                    })
+                                  }
+                                  onChangeShakeIntensity={(intensity) =>
+                                    player.updatePreferences({
+                                      shakeToResetIntensity: intensity,
+                                    })
+                                  }
+                                  onClose={() => setShowSleepMenu(false)}
+                                />
+                              </Suspense>
+                            </Popover.Popup>
+                          </Popover.Positioner>
+                        </Popover.Portal>
+                      )}
+                    </Popover.Root>
                   </div>
 
                   {/* Bookmarks button */}

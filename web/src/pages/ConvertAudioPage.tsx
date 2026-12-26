@@ -16,8 +16,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
-import { usePlayerActions, usePlayerState } from '../context/PlayerContext';
-import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
+import { releaseActivePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { apiRequest } from '../lib/api';
 import {
   type ConvertOriginalHandling,
@@ -59,12 +58,6 @@ interface PreviewState {
 export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { book: activePlayerBook } = usePlayerState();
-  const { closePlayer } = usePlayerActions();
-  const player = useMemo(
-    () => ({ book: activePlayerBook, closePlayer }),
-    [activePlayerBook, closePlayer]
-  );
 
   const parsedScope = useMemo(() => parseConvertSearchParams(searchParams), [searchParams]);
 
@@ -534,7 +527,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
     clearPreview();
 
     try {
-      await releasePlayerIfTargetingBooks(player, selectedBookIds);
+      await releaseActivePlayerIfTargetingBooks(selectedBookIds);
       const perBookOptions = autoPerBook
         ? Object.fromEntries(
             selectedBookIds.map((id) => {
@@ -578,7 +571,6 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
     onStarted,
     originalHandling,
     parsedScope.mode,
-    player,
     resolveBookEncoding,
     selectedBookIds,
     sourceVersionId,

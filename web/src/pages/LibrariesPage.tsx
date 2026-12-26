@@ -18,7 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Modal } from '../components/ui/Modal';
 import { Select } from '../components/ui/Select';
 import {
@@ -30,7 +30,8 @@ import {
 import { ApiError, api } from '../lib/api';
 import { getEffectiveFolderMappings, PROTOCOL_SCHEME } from '../lib/client-paths';
 import { LibraryIcon } from '../lib/library-icons';
-import { useFloatingPopover } from '../lib/useFloatingPopover';
+import { Menu } from '@base-ui/react/menu';
+import { getFloatingViewportPadding } from '../lib/floating-viewport';
 import type { LibrarySummary } from '../types/api';
 
 interface LibrariesPageProps {
@@ -93,18 +94,6 @@ export function LibrariesPage({
   const [deleting, setDeleting] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const handleMenuOpenChange = useCallback((nextOpen: boolean) => {
-    if (!nextOpen) setOpenMenuId(null);
-  }, []);
-
-  const menuPopover = useFloatingPopover({
-    open: openMenuId !== null,
-    onOpenChange: handleMenuOpenChange,
-    align: 'right',
-    side: 'bottom',
-    offset: 4,
-    recomputeKey: openMenuId,
-  });
 
   const commitReorder = async (nextOrder: LibrarySummary[]) => {
     setReordering(true);
@@ -352,155 +341,150 @@ export function LibrariesPage({
                             )}
 
                             {/* Three-dots action menu */}
-                            <div
-                              className="relative"
-                              ref={isMenuOpen ? menuPopover.refs.setReference : undefined}
-                              {...(isMenuOpen ? menuPopover.getReferenceProps() : {})}
-                            >
-                              <button
-                                type="button"
-                                aria-haspopup="menu"
-                                aria-expanded={isMenuOpen}
-                                onClick={() => setOpenMenuId(isMenuOpen ? null : lib.id)}
-                                aria-label={`Actions for ${lib.name}`}
-                                className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+                            <div className="relative">
+                              <Menu.Root
+                                open={isMenuOpen}
+                                onOpenChange={(nextOpen) => setOpenMenuId(nextOpen ? lib.id : null)}
+                                modal={false}
                               >
-                                <MoreVertical className="h-4 w-4" />
-                              </button>
-
-                              {isMenuOpen && (
-                                <div
-                                  ref={menuPopover.refs.setFloating}
-                                  role="menu"
+                                <Menu.Trigger
                                   aria-label={`Actions for ${lib.name}`}
-                                  style={menuPopover.floatingStyles}
-                                  {...menuPopover.getFloatingProps()}
-                                  className="z-30 w-48 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 py-1 theme-popover-shadow"
+                                  className="cursor-pointer rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
                                 >
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      onEditLibrary(lib);
-                                    }}
-                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900"
-                                  >
-                                    <Pencil className="h-3.5 w-3.5 text-stone-400" />
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    disabled={isScanning}
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      onScanLibrary(lib);
-                                    }}
-                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
-                                  >
-                                    <RefreshCw className="h-3.5 w-3.5 text-stone-400" />
-                                    Scan
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isScanning || lib.bookCount === 0}
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      onImportLibraryFileMetadata(lib);
-                                    }}
-                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
-                                  >
-                                    <ArrowDownToLine className="h-3.5 w-3.5 text-amber-400" />
-                                    Import File Metadata
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isScanning || lib.bookCount === 0}
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      setPendingCheckLibrary(lib);
-                                    }}
-                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
-                                  >
-                                    <FileSearch className="h-3.5 w-3.5 text-amber-400" />
-                                    Check File Metadata
-                                  </button>
-                                  {onSyncLibrarySidecars && (
-                                    <button
-                                      type="button"
-                                      disabled={isScanning || lib.bookCount === 0}
-                                      onClick={() => {
-                                        setOpenMenuId(null);
-                                        setSyncSidecarsScope('matched_or_analyzed');
-                                        setSyncSidecarsSkipUpToDate(true);
-                                        setSyncSidecarsError(null);
-                                        setPendingSyncSidecarsLibrary(lib);
-                                      }}
-                                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
-                                    >
-                                      <FileText className="h-3.5 w-3.5 text-amber-400" />
-                                      Sync Sidecars
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    disabled={isScanning || lib.bookCount === 0}
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      onOrganizeLibrary(lib);
-                                    }}
-                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
-                                  >
-                                    <FolderSync className="h-3.5 w-3.5 text-amber-400" />
-                                    Organize Files
-                                  </button>
+                                  <MoreVertical className="h-4 w-4" />
+                                </Menu.Trigger>
 
-                                  {libraries.length > 1 && (
-                                    <div className="my-1 border-t border-stone-800/80 pt-1 sm:hidden">
-                                      <button
-                                        type="button"
-                                        disabled={index === 0 || reordering}
-                                        onClick={() => {
-                                          setOpenMenuId(null);
-                                          moveByOffset(index, -1);
-                                        }}
-                                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 disabled:opacity-40"
-                                      >
-                                        <ArrowUp className="h-3.5 w-3.5 text-stone-400" />
-                                        Move Up
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={index === libraries.length - 1 || reordering}
-                                        onClick={() => {
-                                          setOpenMenuId(null);
-                                          moveByOffset(index, 1);
-                                        }}
-                                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 disabled:opacity-40"
-                                      >
-                                        <ArrowDown className="h-3.5 w-3.5 text-stone-400" />
-                                        Move Down
-                                      </button>
-                                    </div>
-                                  )}
-
-                                  <div className="my-1 border-t border-stone-800/80 pt-1">
-                                    <button
-                                      type="button"
-                                      disabled={isScanning}
-                                      onClick={() => {
-                                        setOpenMenuId(null);
-                                        setConfirmDelete(lib);
-                                      }}
-                                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-rose-400 transition hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+                                {isMenuOpen && (
+                                  <Menu.Portal>
+                                    <Menu.Positioner
+                                      side="bottom"
+                                      align="end"
+                                      sideOffset={4}
+                                      collisionPadding={getFloatingViewportPadding(8)}
+                                      className="z-[64]"
                                     >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                      Delete
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
+                                      <Menu.Popup
+                                        aria-label={`Actions for ${lib.name}`}
+                                        className="animate-popover-in max-h-[var(--available-height)] w-48 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 py-1 theme-popover-shadow outline-none"
+                                      >
+                                        <Menu.Item
+                                          onClick={() => {
+                                            setOpenMenuId(null);
+                                            onEditLibrary(lib);
+                                          }}
+                                          className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 data-[highlighted]:bg-stone-900"
+                                        >
+                                          <Pencil className="h-3.5 w-3.5 text-stone-400" />
+                                          Edit
+                                        </Menu.Item>
+                                        <Menu.Item
+                                          disabled={isScanning}
+                                          onClick={() => {
+                                            setOpenMenuId(null);
+                                            onScanLibrary(lib);
+                                          }}
+                                          className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 data-[highlighted]:bg-stone-900 data-[disabled]:opacity-50"
+                                        >
+                                          <RefreshCw className="h-3.5 w-3.5 text-stone-400" />
+                                          Scan
+                                        </Menu.Item>
+                                        <Menu.Item
+                                          disabled={isScanning || lib.bookCount === 0}
+                                          onClick={() => {
+                                            setOpenMenuId(null);
+                                            onImportLibraryFileMetadata(lib);
+                                          }}
+                                          className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 data-[highlighted]:bg-stone-900 data-[disabled]:opacity-50"
+                                        >
+                                          <ArrowDownToLine className="h-3.5 w-3.5 text-amber-400" />
+                                          Import File Metadata
+                                        </Menu.Item>
+                                        <Menu.Item
+                                          disabled={isScanning || lib.bookCount === 0}
+                                          onClick={() => {
+                                            setOpenMenuId(null);
+                                            setPendingCheckLibrary(lib);
+                                          }}
+                                          className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 data-[highlighted]:bg-stone-900 data-[disabled]:opacity-50"
+                                        >
+                                          <FileSearch className="h-3.5 w-3.5 text-amber-400" />
+                                          Check File Metadata
+                                        </Menu.Item>
+                                        {onSyncLibrarySidecars && (
+                                          <Menu.Item
+                                            disabled={isScanning || lib.bookCount === 0}
+                                            onClick={() => {
+                                              setOpenMenuId(null);
+                                              setSyncSidecarsScope('matched_or_analyzed');
+                                              setSyncSidecarsSkipUpToDate(true);
+                                              setSyncSidecarsError(null);
+                                              setPendingSyncSidecarsLibrary(lib);
+                                            }}
+                                            className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 data-[highlighted]:bg-stone-900 data-[disabled]:opacity-50"
+                                          >
+                                            <FileText className="h-3.5 w-3.5 text-amber-400" />
+                                            Sync Sidecars
+                                          </Menu.Item>
+                                        )}
+                                        <Menu.Item
+                                          disabled={isScanning || lib.bookCount === 0}
+                                          onClick={() => {
+                                            setOpenMenuId(null);
+                                            onOrganizeLibrary(lib);
+                                          }}
+                                          className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 data-[highlighted]:bg-stone-900 data-[disabled]:opacity-50"
+                                        >
+                                          <FolderSync className="h-3.5 w-3.5 text-amber-400" />
+                                          Organize Files
+                                        </Menu.Item>
+
+                                        {libraries.length > 1 && (
+                                          <div className="my-1 border-t border-stone-800/80 pt-1 sm:hidden">
+                                            <Menu.Item
+                                              disabled={index === 0 || reordering}
+                                              onClick={() => {
+                                                setOpenMenuId(null);
+                                                moveByOffset(index, -1);
+                                              }}
+                                              className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 data-[highlighted]:bg-stone-900 data-[disabled]:opacity-40"
+                                            >
+                                              <ArrowUp className="h-3.5 w-3.5 text-stone-400" />
+                                              Move Up
+                                            </Menu.Item>
+                                            <Menu.Item
+                                              disabled={
+                                                index === libraries.length - 1 || reordering
+                                              }
+                                              onClick={() => {
+                                                setOpenMenuId(null);
+                                                moveByOffset(index, 1);
+                                              }}
+                                              className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 data-[highlighted]:bg-stone-900 data-[disabled]:opacity-40"
+                                            >
+                                              <ArrowDown className="h-3.5 w-3.5 text-stone-400" />
+                                              Move Down
+                                            </Menu.Item>
+                                          </div>
+                                        )}
+
+                                        <div className="my-1 border-t border-stone-800/80 pt-1">
+                                          <Menu.Item
+                                            disabled={isScanning}
+                                            onClick={() => {
+                                              setOpenMenuId(null);
+                                              setConfirmDelete(lib);
+                                            }}
+                                            className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs text-rose-400 transition hover:bg-rose-500/10 hover:text-rose-300 data-[highlighted]:bg-rose-500/10 data-[disabled]:opacity-50"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                            Delete
+                                          </Menu.Item>
+                                        </div>
+                                      </Menu.Popup>
+                                    </Menu.Positioner>
+                                  </Menu.Portal>
+                                )}
+                              </Menu.Root>
                             </div>
 
                             {/* Drag handle */}

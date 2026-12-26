@@ -1,3 +1,4 @@
+import { Tabs } from '@base-ui/react/tabs';
 import { Bell, Headphones, Settings, Volume2, X } from 'lucide-react';
 import { useState } from 'react';
 import { ConnectedAudioSettingsSection } from '../admin/AudioSettingsSection';
@@ -44,54 +45,51 @@ export function PlayerSettingsModal({
       </div>
 
       <div className="shrink-0 border-b border-stone-800 px-5 py-2.5">
-        <div
-          role="tablist"
-          aria-label="Player settings sections"
-          className="grid grid-cols-3 gap-1 rounded-xl bg-stone-900 p-1 text-xs font-medium"
+        <Tabs.Root
+          value={activeTab}
+          onValueChange={(value) => {
+            if (typeof value === 'string') setActiveTab(value as PlayerSettingsTab);
+          }}
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'playback'}
-            onClick={() => setActiveTab('playback')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
-              activeTab === 'playback'
-                ? 'bg-stone-800 text-stone-100 shadow-sm'
-                : 'text-stone-400 hover:text-stone-200'
-            }`}
+          <Tabs.List
+            aria-label="Player settings sections"
+            className="grid grid-cols-3 gap-1 rounded-xl bg-stone-900 p-1 text-xs font-medium"
           >
-            <Headphones className="h-3.5 w-3.5" />
-            Playback
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'audio'}
-            onClick={() => setActiveTab('audio')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
-              activeTab === 'audio'
-                ? 'bg-stone-800 text-stone-100 shadow-sm'
-                : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <Volume2 className="h-3.5 w-3.5" />
-            Audio
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'sleep-timer'}
-            onClick={() => setActiveTab('sleep-timer')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
-              activeTab === 'sleep-timer'
-                ? 'bg-stone-800 text-stone-100 shadow-sm'
-                : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <Bell className="h-3.5 w-3.5" />
-            Sleep Timer
-          </button>
-        </div>
+            <Tabs.Tab
+              value="playback"
+              className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                activeTab === 'playback'
+                  ? 'bg-stone-800 text-stone-100 shadow-sm'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <Headphones className="h-3.5 w-3.5" />
+              Playback
+            </Tabs.Tab>
+            <Tabs.Tab
+              value="audio"
+              className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                activeTab === 'audio'
+                  ? 'bg-stone-800 text-stone-100 shadow-sm'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <Volume2 className="h-3.5 w-3.5" />
+              Audio
+            </Tabs.Tab>
+            <Tabs.Tab
+              value="sleep-timer"
+              className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                activeTab === 'sleep-timer'
+                  ? 'bg-stone-800 text-stone-100 shadow-sm'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              Sleep Timer
+            </Tabs.Tab>
+          </Tabs.List>
+        </Tabs.Root>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-5">

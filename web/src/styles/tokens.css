@@ -7,6 +7,11 @@
     "Segoe UI", Roboto, sans-serif;
 }
 
+/* Dedicated stacking context so portaled @base-ui/react overlays always render above app content */
+#root {
+  isolation: isolate;
+}
+
 :root,
 html[data-theme="warm-stone"] {
   --native-inset-top: 0px;

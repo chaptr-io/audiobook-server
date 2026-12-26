@@ -1,3 +1,4 @@
+import { Tabs } from '@base-ui/react/tabs';
 import {
   BookDashed,
   CalendarCheck2,
@@ -861,58 +862,58 @@ export function RecentUpcomingReleasesView({
   return (
     <div className="space-y-4">
       {/* Tabs */}
-      <div
-        role="tablist"
-        aria-label="Release sections"
-        className="inline-flex rounded-xl border border-stone-800/80 bg-stone-900/60 p-1"
+      <Tabs.Root
+        value={activeTab}
+        onValueChange={(value) => {
+          if (value === 'recent' || value === 'upcoming') handleActiveTabChange(value);
+        }}
       >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'recent'}
-          onClick={() => handleActiveTabChange('recent')}
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
-            activeTab === 'recent'
-              ? 'bg-amber-500/20 text-amber-300 shadow-sm'
-              : 'text-stone-400 hover:text-stone-200'
-          }`}
+        <Tabs.List
+          aria-label="Release sections"
+          className="inline-flex rounded-xl border border-stone-800/80 bg-stone-900/60 p-1"
         >
-          <CalendarCheck2 className="h-4 w-4" />
-          <span>Recently Released</span>
-          <span
-            className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+          <Tabs.Tab
+            value="recent"
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
               activeTab === 'recent'
-                ? 'bg-amber-500/25 text-amber-200'
-                : 'bg-stone-800 text-stone-400'
+                ? 'bg-amber-500/20 text-amber-300 shadow-sm'
+                : 'text-stone-400 hover:text-stone-200'
             }`}
           >
-            {recent.length}
-          </span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'upcoming'}
-          onClick={() => handleActiveTabChange('upcoming')}
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
-            activeTab === 'upcoming'
-              ? 'theme-accent-2-pill shadow-sm'
-              : 'text-stone-400 hover:text-stone-200'
-          }`}
-        >
-          <CalendarClock className="h-4 w-4" />
-          <span>Upcoming Releases</span>
-          <span
-            className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+            <CalendarCheck2 className="h-4 w-4" />
+            <span>Recently Released</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+                activeTab === 'recent'
+                  ? 'bg-amber-500/25 text-amber-200'
+                  : 'bg-stone-800 text-stone-400'
+              }`}
+            >
+              {recent.length}
+            </span>
+          </Tabs.Tab>
+          <Tabs.Tab
+            value="upcoming"
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
               activeTab === 'upcoming'
-                ? 'bg-stone-950/30 text-current'
-                : 'bg-stone-800 text-stone-400'
+                ? 'theme-accent-2-pill shadow-sm'
+                : 'text-stone-400 hover:text-stone-200'
             }`}
           >
-            {upcoming.length}
-          </span>
-        </button>
-      </div>
+            <CalendarClock className="h-4 w-4" />
+            <span>Upcoming Releases</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+                activeTab === 'upcoming'
+                  ? 'bg-stone-950/30 text-current'
+                  : 'bg-stone-800 text-stone-400'
+              }`}
+            >
+              {upcoming.length}
+            </span>
+          </Tabs.Tab>
+        </Tabs.List>
+      </Tabs.Root>
 
       {/* Controls bar */}
       <div className="theme-card-elevation relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 px-4 py-3">

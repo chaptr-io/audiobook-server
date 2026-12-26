@@ -145,16 +145,15 @@ describe('light-mode CSS semantic tokens and theme regression guards', () => {
     }
   });
 
-  test('ambient-glass-popover keeps a legible frosted opacity floor and PlayerBar popovers use topLayer', () => {
+  test('ambient-glass-popover keeps a legible frosted opacity floor and PlayerBar popovers portal above chrome', () => {
     const css = readWebSrc('index.css');
     expect(css).toContain('clamp(86%, calc(var(--header-glass-opacity, 18%) + 68%), 96%)');
 
     const playerBar = readWebSrc('components/player/PlayerBar.tsx');
-    expect(playerBar.match(/topLayer:\s*true/g)?.length).toBe(4);
-    expect(playerBar.match(/popover="manual"/g)?.length).toBe(3);
+    expect(playerBar.match(/<Popover\.Portal>/g)?.length).toBe(3);
 
     const downloadChip = readWebSrc('components/player/controls/PlayerDownloadChip.tsx');
-    expect(downloadChip).toContain('popover="manual"');
+    expect(downloadChip).toContain('<Popover.Portal>');
   });
 
   test('header glass controls keep live backdrop refraction, translucent fills, symmetric GPU compositing, and low-specificity panel borders', () => {

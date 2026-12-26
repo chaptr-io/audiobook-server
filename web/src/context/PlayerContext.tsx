@@ -1,9 +1,8 @@
 import {
-  createContext,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -121,6 +120,20 @@ import type {
   PlayerStateContextValue,
   PlayerTimeContextValue,
 } from './player/types';
+import {
+  type PlayerActionsSnapshot,
+  resetPlayerStores,
+  syncPlayerStoreSnapshot,
+  syncPlayerTimeStoreSnapshot,
+  useActivePlayerBookId,
+  useIsBookPlaying,
+  usePlayerSelector,
+  usePlayerShallow,
+  usePlayerStore,
+  usePlayerTimeSelector,
+  usePlayerTimeShallow,
+  usePlayerTimeStore,
+} from '../stores/player-store';
 
 export {
   buildPageHideProgressPayload,
@@ -132,11 +145,16 @@ export {
   type PlayerTimeContextValue,
   resolveActivePositionSec,
   resolvePlaybackActivityPosition,
+  useActivePlayerBookId,
+  useIsBookPlaying,
+  usePlayerSelector,
+  usePlayerShallow,
+  usePlayerStore,
+  usePlayerTimeSelector,
+  usePlayerTimeShallow,
+  usePlayerTimeStore,
 };
 
-const PlayerStateContext = createContext<PlayerStateContextValue | null>(null);
-const PlayerPreferencesContext = createContext<PlayerPreferencesContextValue | null>(null);
-const PlayerTimeContext = createContext<PlayerTimeContextValue | null>(null);
 const EMPTY_BOOKMARKS: Bookmark[] = [];
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
@@ -2168,6 +2186,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         navigator.mediaSession.metadata = null;
       }
+      resetPlayerStores();
     };
   }, [revokeActiveObjectUrl]);
 
@@ -2259,61 +2278,54 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  return (
-    <PlayerActionsContext.Provider value={actionsValue}>
-      <PlayerPreferencesContext.Provider value={preferencesValue}>
-        <PlayerStateContext.Provider value={stateValue}>
-          <PlayerTimeContext.Provider value={timeValue}>{children}</PlayerTimeContext.Provider>
-        </PlayerStateContext.Provider>
-      </PlayerPreferencesContext.Provider>
-    </PlayerActionsContext.Provider>
-  );
+  const storeInitializedRef = useRef(false);
+  if (!storeInitializedRef.current) {
+    storeInitializedRef.current = true;
+    syncPlayerStoreSnapshot(stateValue, actionsValue, preferencesValue);
+    syncPlayerTimeStoreSnapshot(timeValue);
+  }
+
+  useLayoutEffect(() => {
+    syncPlayerStoreSnapshot(stateValue, actionsValue, preferencesValue);
+  }, [actionsValue, preferencesValue, stateValue]);
+
+  useLayoutEffect(() => {
+    syncPlayerTimeStoreSnapshot(timeValue);
+  }, [timeValue]);
+
+  return <>{children}</>;
 }
 
-export type PlayerActionsContextValue = Pick<
-  PlayerStateContextValue,
-  | 'playBook'
-  | 'togglePlay'
-  | 'closePlayer'
-  | 'updateActiveBookMetadata'
-  | 'seek'
-  | 'seekOverall'
-  | 'nextChapter'
-  | 'prevChapter'
-  | 'selectTrack'
-  | 'subscribeProgress'
->;
-
-const PlayerActionsContext = createContext<PlayerActionsContextValue | null>(null);
+export type PlayerActionsContextValue = PlayerActionsSnapshot;
 
 export function usePlayerActions(): PlayerActionsContextValue {
-  const ctx = useContext(PlayerActionsContext);
-  if (!ctx) throw new Error('usePlayerActions must be used within PlayerProvider');
-  return ctx;
+  const actions = usePlayerStore((s) => s._actions);
+  if (!actions) throw new Error('usePlayerActions must be used within PlayerProvider');
+  return actions;
 }
 
 export function usePlayerPreferences(): PlayerPreferencesContextValue {
-  const ctx = useContext(PlayerPreferencesContext);
-  if (!ctx) throw new Error('usePlayerPreferences must be used within PlayerProvider');
-  return ctx;
+  const prefs = usePlayerStore((s) => s._preferences);
+  if (!prefs) throw new Error('usePlayerPreferences must be used within PlayerProvider');
+  return prefs;
 }
 
 export function useOptionalPlayerPreferences(): PlayerPreferencesContextValue | null {
-  return useContext(PlayerPreferencesContext);
+  return usePlayerStore((s) => s._preferences);
 }
 
 export function usePlayerState(): PlayerStateContextValue {
-  const ctx = useContext(PlayerStateContext);
-  if (!ctx) throw new Error('usePlayerState must be used within PlayerProvider');
-  return ctx;
+  const snapshot = usePlayerStore((s) => s._snapshot);
+  if (!snapshot) throw new Error('usePlayerState must be used within PlayerProvider');
+  return snapshot;
 }
 
 export function useOptionalPlayerState(): PlayerStateContextValue | null {
-  return useContext(PlayerStateContext);
+  return usePlayerStore((s) => s._snapshot);
 }
 
 export function usePlayerTime(): PlayerTimeContextValue {
-  const ctx = useContext(PlayerTimeContext);
-  if (!ctx) throw new Error('usePlayerTime must be used within PlayerProvider');
-  return ctx;
+  const snapshot = usePlayerTimeStore((s) => s._snapshot);
+  if (!snapshot) throw new Error('usePlayerTime must be used within PlayerProvider');
+  return snapshot;
 }

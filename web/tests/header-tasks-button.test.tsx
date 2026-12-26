@@ -180,40 +180,15 @@ describe('HeaderTasksButton', () => {
         </HeaderTasksButton>
       );
 
-      const anchor = container.firstElementChild as HTMLElement;
       const panel = getByRole('region', { name: 'Background tasks' });
-
-      anchor.getBoundingClientRect = () =>
-        ({
-          top: 12,
-          bottom: 48,
-          left: 800,
-          right: 880,
-          width: 80,
-          height: 36,
-          x: 800,
-          y: 12,
-          toJSON: () => {},
-        }) as DOMRect;
-      Object.defineProperty(panel, 'offsetHeight', { configurable: true, value: 1000 });
-      Object.defineProperty(panel, 'offsetWidth', { configurable: true, value: 384 });
+      expect(container.contains(panel)).toBe(false);
+      expect(panel.className).toContain('max-h-[min(560px,var(--available-height))]');
+      expect(panel.closest('.z-\\[64\\]')).not.toBeNull();
 
       await act(async () => {
-        window.dispatchEvent(new window.Event('resize'));
         flushRaf();
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
-      expect(panel.style.maxHeight).toBe('560px');
-
-      document.documentElement.style.setProperty('--app-player-height', '92px');
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 460 });
-      await act(async () => {
-        window.dispatchEvent(new window.Event('resize'));
-        flushRaf();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-      // 460 - 92 - 48 - 6 - 8 = 306px
-      expect(panel.style.maxHeight).toBe('306px');
     } finally {
       document.documentElement.style.removeProperty('--app-player-height');
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: origInnerHeight });

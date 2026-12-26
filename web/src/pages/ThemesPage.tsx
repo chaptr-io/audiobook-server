@@ -1,3 +1,4 @@
+import { Tabs } from '@base-ui/react/tabs';
 import { CheckCircle2, Copy, Info, Plus, Shuffle, Star, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -12,6 +13,7 @@ import {
 import { PresetSwatchPicker } from '../components/settings/PresetSwatchPicker';
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { ThemeStyleControls } from '../components/settings/ThemeStyleControls';
+import { RadioButtonOption, RadioGroup } from '../components/ui/RadioGroup';
 import {
   DARK_VISUAL_THEMES,
   getGroupedThemesForTab,
@@ -446,51 +448,58 @@ export function ThemesPage({
           summary={activeThemeDef.name}
           bodyClassName="space-y-4 p-4"
         >
-          <div
-            role="tablist"
-            aria-label="Theme categories"
-            className="grid grid-cols-3 gap-1 rounded-xl border border-stone-800 bg-stone-950/70 p-1"
+          <Tabs.Root
+            value={activeThemeTab}
+            onValueChange={(value) => {
+              if (value === 'dark' || value === 'light' || value === 'custom') {
+                setActiveThemeTab(value);
+              }
+            }}
           >
-            {(
-              [
-                { id: 'dark', label: 'Dark', count: DARK_VISUAL_THEMES.length },
-                { id: 'light', label: 'Light', count: LIGHT_VISUAL_THEMES.length },
-                { id: 'custom', label: 'Custom', count: effectiveCustomThemes.length },
-              ] as const
-            ).map((tab) => {
-              const isActiveTab = activeThemeTab === tab.id;
-              const holdsSelectedTheme = selectedThemeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActiveTab}
-                  onClick={() => setActiveThemeTab(tab.id)}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                    isActiveTab
-                      ? 'bg-stone-800 text-stone-100 shadow-sm'
-                      : 'text-stone-400 hover:bg-stone-900/70 hover:text-stone-200'
-                  }`}
-                >
-                  {holdsSelectedTheme && (
-                    <span
-                      aria-hidden="true"
-                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
-                    />
-                  )}
-                  <span>{tab.label}</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
-                      isActiveTab ? 'bg-stone-700/80 text-stone-200' : 'bg-stone-900 text-stone-500'
+            <Tabs.List
+              aria-label="Theme categories"
+              className="grid grid-cols-3 gap-1 rounded-xl border border-stone-800 bg-stone-950/70 p-1"
+            >
+              {(
+                [
+                  { id: 'dark', label: 'Dark', count: DARK_VISUAL_THEMES.length },
+                  { id: 'light', label: 'Light', count: LIGHT_VISUAL_THEMES.length },
+                  { id: 'custom', label: 'Custom', count: effectiveCustomThemes.length },
+                ] as const
+              ).map((tab) => {
+                const isActiveTab = activeThemeTab === tab.id;
+                const holdsSelectedTheme = selectedThemeTab === tab.id;
+                return (
+                  <Tabs.Tab
+                    key={tab.id}
+                    value={tab.id}
+                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                      isActiveTab
+                        ? 'bg-stone-800 text-stone-100 shadow-sm'
+                        : 'text-stone-400 hover:bg-stone-900/70 hover:text-stone-200'
                     }`}
                   >
-                    {tab.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    {holdsSelectedTheme && (
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+                      />
+                    )}
+                    <span>{tab.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
+                        isActiveTab
+                          ? 'bg-stone-700/80 text-stone-200'
+                          : 'bg-stone-900 text-stone-500'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </Tabs.Tab>
+                );
+              })}
+            </Tabs.List>
+          </Tabs.Root>
 
           {activeThemeTab !== 'custom' ? (
             <div
@@ -963,32 +972,13 @@ export function ThemesPage({
                       Inherit your global Surface &amp; Style settings or customize them per theme.
                     </p>
                   </div>
-                  <div
-                    role="radiogroup"
-                    aria-label="Custom theme surface mode"
-                    className="inline-flex rounded-lg border border-stone-800 bg-stone-900 p-0.5"
-                  >
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={!customDraftHasStyleOverride}
-                      onClick={() => {
+                  <RadioGroup
+                    value={customDraftHasStyleOverride ? 'custom' : 'global'}
+                    onValueChange={(mode) => {
+                      if (mode === 'global') {
                         const { style: _removed, ...rest } = customDraft;
                         scheduleCustomThemeSave(rest, true);
-                      }}
-                      className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                        !customDraftHasStyleOverride
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'text-stone-400 hover:text-stone-200'
-                      }`}
-                    >
-                      Use global
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={customDraftHasStyleOverride}
-                      onClick={() => {
+                      } else {
                         scheduleCustomThemeSave(
                           {
                             ...customDraft,
@@ -996,7 +986,23 @@ export function ThemesPage({
                           },
                           true
                         );
-                      }}
+                      }
+                    }}
+                    ariaLabel="Custom theme surface mode"
+                    className="inline-flex rounded-lg border border-stone-800 bg-stone-900 p-0.5"
+                  >
+                    <RadioButtonOption
+                      value="global"
+                      className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                        !customDraftHasStyleOverride
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      Use global
+                    </RadioButtonOption>
+                    <RadioButtonOption
+                      value="custom"
                       className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition ${
                         customDraftHasStyleOverride
                           ? 'bg-amber-500/20 text-amber-300'
@@ -1004,8 +1010,8 @@ export function ThemesPage({
                       }`}
                     >
                       Custom
-                    </button>
-                  </div>
+                    </RadioButtonOption>
+                  </RadioGroup>
                 </div>
 
                 {customDraftHasStyleOverride && (

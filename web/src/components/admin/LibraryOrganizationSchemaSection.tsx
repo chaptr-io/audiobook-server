@@ -1,3 +1,4 @@
+import { Tabs } from '@base-ui/react/tabs';
 import {
   Check,
   ChevronDown,
@@ -141,46 +142,46 @@ export function LibraryOrganizationSchemaSection({
         <div className="space-y-5 border-t border-stone-800/80 p-4">
           {/* 1. Mode Switcher + Reset */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div
-              role="tablist"
-              aria-label="Organization editing mode"
-              className="inline-flex rounded-xl border border-stone-800 bg-stone-950/70 p-0.5"
+            <Tabs.Root
+              value={activeMode}
+              onValueChange={(value) => {
+                if (value === 'presets' || value === 'custom') setMode(value);
+              }}
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMode === 'presets'}
-                onClick={() => setMode('presets')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  activeMode === 'presets'
-                    ? 'bg-amber-500/15 text-amber-200 shadow-xs'
-                    : 'text-stone-400 hover:text-stone-200'
-                }`}
+              <Tabs.List
+                aria-label="Organization editing mode"
+                className="inline-flex rounded-xl border border-stone-800 bg-stone-950/70 p-0.5"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                Presets
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMode === 'custom'}
-                onClick={() => setMode('custom')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  activeMode === 'custom'
-                    ? 'bg-amber-500/15 text-amber-200 shadow-xs'
-                    : 'text-stone-400 hover:text-stone-200'
-                }`}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                Custom Templates
-                {activePresetId === 'custom' && (
-                  <span
-                    className="h-1.5 w-1.5 rounded-full bg-amber-400"
-                    aria-label="Custom templates active"
-                  />
-                )}
-              </button>
-            </div>
+                <Tabs.Tab
+                  value="presets"
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                    activeMode === 'presets'
+                      ? 'bg-amber-500/15 text-amber-200 shadow-xs'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Presets
+                </Tabs.Tab>
+                <Tabs.Tab
+                  value="custom"
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                    activeMode === 'custom'
+                      ? 'bg-amber-500/15 text-amber-200 shadow-xs'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Custom Templates
+                  {activePresetId === 'custom' && (
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-amber-400"
+                      aria-label="Custom templates active"
+                    />
+                  )}
+                </Tabs.Tab>
+              </Tabs.List>
+            </Tabs.Root>
 
             {isCustomOrganizationConfig(organization) && (
               <button

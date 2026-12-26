@@ -1,8 +1,8 @@
-import { FloatingNode, FloatingTree, useFloatingParentNodeId } from '@floating-ui/react';
+import { Popover } from '@base-ui/react/popover';
 import { ChevronDown, ExternalLink, Globe, Link2, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useOptionalPlayerPreferences } from '../../context/PlayerContext';
+import { usePlayerShallow } from '../../context/PlayerContext';
 import {
   AUDIBLE_REGION_OPTIONS,
   buildBookExternalLinks,
@@ -19,8 +19,13 @@ import {
   readStoredSearchLinksLayout,
   resolveSearchLinksLayout,
 } from '../../lib/external-links';
+import {
+  getFloatingViewportPadding,
+  handleMenuItemsKeyDown,
+  mapHorizontalAlign,
+  usePopoverScrollMask,
+} from '../../lib/floating-viewport';
 import type { MissingSeriesBookItem } from '../../lib/series-missing';
-import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import type {
   AudibleRegion,
   BookSummary,
@@ -117,20 +122,10 @@ export function ExternalLinksMenuInner({
 }: ExternalLinksMenuProps) {
   const [open, setOpen] = useState(false);
   const [instantClose, setInstantClose] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuId = useId();
+  const popupRef = useRef<HTMLDivElement | null>(null);
+  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
   const regionSelectId = useId();
-
-  const { nodeId, refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
-    open,
-    onOpenChange: setOpen,
-    align,
-    side: 'bottom',
-    offset: 6,
-    recomputeKey: resetKey,
-    topLayer: true,
-    returnFocusRef: triggerRef,
-  });
+  const scrollMaskStyle = usePopoverScrollMask(open, popupEl, resetKey);
 
   // Close popover when switching to a different entity or when disabled
   useEffect(() => {
@@ -185,31 +180,26 @@ export function ExternalLinksMenuInner({
   const radiusClass = isGhost || size === 'xs' ? 'rounded-lg' : 'rounded-xl';
 
   return (
-    <FloatingNode id={nodeId}>
-      <div
-        ref={refs.setReference}
-        {...getReferenceProps()}
-        className={`relative ${responsiveCompact || isGhost ? 'shrink-0' : ''}`}
+    <div className={`relative ${responsiveCompact || isGhost ? 'shrink-0' : ''}`}>
+      <Popover.Root
+        open={open && !disabled}
+        onOpenChange={(nextOpen) => {
+          if (disabled && nextOpen) return;
+          if (nextOpen) setInstantClose(false);
+          setOpen(nextOpen);
+        }}
+        modal={false}
       >
-        <button
-          ref={triggerRef}
-          type="button"
+        <Popover.Trigger
           disabled={disabled}
           aria-haspopup="menu"
-          aria-expanded={open && !disabled}
-          aria-controls={open && !disabled ? menuId : undefined}
           aria-label="External links"
           title={
             links.length > 0
               ? `External links (${links.map((l) => l.label).join(', ')})`
               : 'External search links'
           }
-          onClick={() => {
-            if (disabled) return;
-            setInstantClose(false);
-            setOpen((v) => !v);
-          }}
-          className={`inline-flex items-center justify-center ${
+          className={`inline-flex cursor-pointer items-center justify-center ${
             hideLabel && size === 'xs' ? 'gap-1' : 'gap-1.5'
           } whitespace-nowrap text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
             instantClose ? 'transition-none' : 'transition'
@@ -246,160 +236,163 @@ export function ExternalLinksMenuInner({
                     : 'text-stone-400'
             }`}
           />
-        </button>
+        </Popover.Trigger>
 
         {open && !disabled && (
-          <div
-            id={menuId}
-            ref={refs.setFloating}
-            popover="manual"
-            role="menu"
-            aria-label={ariaLabel}
-            style={floatingStyles}
-            {...getFloatingProps()}
-            className="z-40 m-0 w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
-          >
-            <div className="py-1.5">
-              {links.length > 0 ? (
-                links.map((link) => {
-                  const siteKey: ExternalLinkSiteId =
-                    link.siteId ??
-                    (link.id in EXTERNAL_LINK_SITE_VISUALS
-                      ? (link.id as ExternalLinkSiteId)
-                      : 'custom');
-                  const visual = EXTERNAL_LINK_SITE_VISUALS[siteKey];
-                  const Icon = visual.icon;
-                  return (
-                    <a
-                      key={link.id}
-                      role="menuitem"
-                      href={link.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => {
-                        setInstantClose(true);
-                        setOpen(false);
-                      }}
-                      className="group flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${visual.badgeClass}`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                          {link.label}
-                        </span>
-                        <span className="block truncate text-[11px] text-stone-400">
-                          {link.description}
-                        </span>
-                      </span>
-                      <ExternalLink
-                        aria-hidden="true"
-                        className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover:text-amber-300"
-                      />
-                    </a>
-                  );
-                })
-              ) : (
-                <p className="px-3 py-2.5 text-xs text-stone-400">No search links enabled.</p>
-              )}
-            </div>
-
-            {missingSequenceLinks && missingSequenceLinks.length > 0 && (
-              <div className="border-t border-stone-800/90 px-3 py-2">
-                <div className="mb-1.5 text-[11px] font-medium text-stone-400">
-                  {missingSequenceSectionLabel ?? 'Missing books'}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {missingSequenceLinks.map((item) => (
-                    <a
-                      key={item.key}
-                      role="menuitem"
-                      href={item.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={item.label}
-                      onClick={() => {
-                        setInstantClose(true);
-                        setOpen(false);
-                      }}
-                      className="inline-flex max-w-[140px] items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300 transition hover:border-emerald-400/50 hover:bg-emerald-500/20 hover:text-emerald-200 focus:outline-none focus:ring-1 focus:ring-emerald-400/50"
-                    >
-                      <span className="truncate">{item.badge}</span>
-                      <ExternalLink
-                        aria-hidden="true"
-                        className="h-2.5 w-2.5 shrink-0 opacity-80"
-                      />
-                    </a>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-2 border-t border-stone-800/90 bg-stone-950/40 px-3 py-2">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor={regionSelectId}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-400"
-                >
-                  <Globe className="h-3.5 w-3.5 shrink-0 text-stone-500" aria-hidden="true" />
-                  Region
-                </label>
-                <Select
-                  id={regionSelectId}
-                  value={region}
-                  ariaLabel="Audible and Amazon storefront region"
-                  onChange={(v) => {
-                    if (isValidAudibleRegion(v)) {
-                      onRegionChange(v);
-                    }
-                  }}
-                  size="xs"
-                  variant="surface"
-                  align="right"
-                  triggerClassName="border-stone-700/80 font-medium"
-                  options={AUDIBLE_REGION_OPTIONS.map((opt) => ({
-                    value: opt.value,
-                    label: opt.shortLabel,
-                  }))}
-                />
-              </div>
-
-              <Link
-                to="/settings?tab=search-links"
-                onClick={() => setOpen(false)}
-                className="flex w-full items-center justify-between gap-2 rounded-md border border-stone-800 bg-stone-900/80 px-2.5 py-1.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+          <Popover.Portal>
+            <Popover.Positioner
+              side="bottom"
+              align={mapHorizontalAlign(align)}
+              sideOffset={6}
+              collisionPadding={getFloatingViewportPadding(8)}
+              className="z-[64]"
+            >
+              <Popover.Popup
+                ref={(el) => {
+                  popupRef.current = el;
+                  setPopupEl(el);
+                }}
+                role="menu"
+                aria-label={ariaLabel}
+                style={scrollMaskStyle}
+                onKeyDown={(e) => handleMenuItemsKeyDown(e, popupRef.current)}
+                className="animate-popover-in m-0 max-h-[var(--available-height)] w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none"
               >
-                <span className="inline-flex items-center gap-1.5">
-                  <SlidersHorizontal className="h-3 w-3 text-amber-400" aria-hidden="true" />
-                  Customize search links
-                </span>
-                {customSearchLinks && customSearchLinks.length > 0 && (
-                  <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-400">
-                    {customSearchLinks.length}
-                  </span>
+                <div className="py-1.5">
+                  {links.length > 0 ? (
+                    links.map((link) => {
+                      const siteKey: ExternalLinkSiteId =
+                        link.siteId ??
+                        (link.id in EXTERNAL_LINK_SITE_VISUALS
+                          ? (link.id as ExternalLinkSiteId)
+                          : 'custom');
+                      const visual = EXTERNAL_LINK_SITE_VISUALS[siteKey];
+                      const Icon = visual.icon;
+                      return (
+                        <a
+                          key={link.id}
+                          role="menuitem"
+                          href={link.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => {
+                            setInstantClose(true);
+                            setOpen(false);
+                          }}
+                          className="group flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${visual.badgeClass}`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                              {link.label}
+                            </span>
+                            <span className="block truncate text-[11px] text-stone-400">
+                              {link.description}
+                            </span>
+                          </span>
+                          <ExternalLink
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover:text-amber-300"
+                          />
+                        </a>
+                      );
+                    })
+                  ) : (
+                    <p className="px-3 py-2.5 text-xs text-stone-400">No search links enabled.</p>
+                  )}
+                </div>
+
+                {missingSequenceLinks && missingSequenceLinks.length > 0 && (
+                  <div className="border-t border-stone-800/90 px-3 py-2">
+                    <div className="mb-1.5 text-[11px] font-medium text-stone-400">
+                      {missingSequenceSectionLabel ?? 'Missing books'}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {missingSequenceLinks.map((item) => (
+                        <a
+                          key={item.key}
+                          role="menuitem"
+                          href={item.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={item.label}
+                          onClick={() => {
+                            setInstantClose(true);
+                            setOpen(false);
+                          }}
+                          className="inline-flex max-w-[140px] items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300 transition hover:border-emerald-400/50 hover:bg-emerald-500/20 hover:text-emerald-200 focus:outline-none focus:ring-1 focus:ring-emerald-400/50"
+                        >
+                          <span className="truncate">{item.badge}</span>
+                          <ExternalLink
+                            aria-hidden="true"
+                            className="h-2.5 w-2.5 shrink-0 opacity-80"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
                 )}
-              </Link>
-            </div>
-          </div>
+
+                <div className="space-y-2 border-t border-stone-800/90 bg-stone-950/40 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor={regionSelectId}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-400"
+                    >
+                      <Globe className="h-3.5 w-3.5 shrink-0 text-stone-500" aria-hidden="true" />
+                      Region
+                    </label>
+                    <Select
+                      id={regionSelectId}
+                      value={region}
+                      ariaLabel="Audible and Amazon storefront region"
+                      onChange={(v) => {
+                        if (isValidAudibleRegion(v)) {
+                          onRegionChange(v);
+                        }
+                      }}
+                      size="xs"
+                      variant="surface"
+                      align="right"
+                      triggerClassName="border-stone-700/80 font-medium"
+                      options={AUDIBLE_REGION_OPTIONS.map((opt) => ({
+                        value: opt.value,
+                        label: opt.shortLabel,
+                      }))}
+                    />
+                  </div>
+
+                  <Link
+                    to="/settings?tab=search-links"
+                    onClick={() => setOpen(false)}
+                    className="flex w-full items-center justify-between gap-2 rounded-md border border-stone-800 bg-stone-900/80 px-2.5 py-1.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <SlidersHorizontal className="h-3 w-3 text-amber-400" aria-hidden="true" />
+                      Customize search links
+                    </span>
+                    {customSearchLinks && customSearchLinks.length > 0 && (
+                      <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-400">
+                        {customSearchLinks.length}
+                      </span>
+                    )}
+                  </Link>
+                </div>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
         )}
-      </div>
-    </FloatingNode>
+      </Popover.Root>
+    </div>
   );
 }
 
 function ExternalLinksMenu(props: ExternalLinksMenuProps) {
-  const parentId = useFloatingParentNodeId();
-  if (parentId === null) {
-    return (
-      <FloatingTree>
-        <ExternalLinksMenuInner {...props} />
-      </FloatingTree>
-    );
-  }
   return <ExternalLinksMenuInner {...props} />;
 }
 
@@ -417,7 +410,10 @@ export function BookExternalLinksMenu({
   hideLabel = false,
   disabled = false,
 }: BookExternalLinksMenuProps) {
-  const playerState = useOptionalPlayerPreferences();
+  const { mounted, searchLinksLayout } = usePlayerShallow((s) => ({
+    mounted: s.mounted,
+    searchLinksLayout: s.searchLinksLayout,
+  }));
   const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
 
   const customSearchLinks =
@@ -428,8 +424,8 @@ export function BookExternalLinksMenu({
   const effectiveSearchLinksLayout =
     controlledSearchLinksLayout !== undefined
       ? controlledSearchLinksLayout
-      : playerState
-        ? playerState.searchLinksLayout
+      : mounted
+        ? searchLinksLayout
         : readStoredSearchLinksLayout();
 
   const links = useMemo(
@@ -477,7 +473,10 @@ export function SeriesExternalLinksMenu({
   responsiveCompact = false,
   iconOnlyOnMobile = false,
 }: SeriesExternalLinksMenuProps) {
-  const playerState = useOptionalPlayerPreferences();
+  const { mounted, searchLinksLayout } = usePlayerShallow((s) => ({
+    mounted: s.mounted,
+    searchLinksLayout: s.searchLinksLayout,
+  }));
   const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
 
   const customSearchLinks =
@@ -488,8 +487,8 @@ export function SeriesExternalLinksMenu({
   const effectiveSearchLinksLayout =
     controlledSearchLinksLayout !== undefined
       ? controlledSearchLinksLayout
-      : playerState
-        ? playerState.searchLinksLayout
+      : mounted
+        ? searchLinksLayout
         : readStoredSearchLinksLayout();
 
   const links = useMemo(

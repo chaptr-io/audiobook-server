@@ -1,3 +1,5 @@
+import { usePlayerStore } from '../../stores/player-store';
+
 export const AUDIO_HANDLE_RELEASE_DELAY_MS = 150;
 
 export interface ReleasablePlayer {
@@ -31,4 +33,16 @@ export async function releasePlayerIfTargetingBooks(
     await new Promise((resolve) => globalThis.setTimeout(resolve, delayMs));
   }
   return true;
+}
+
+/**
+ * Imperatively checks the active Zustand player store and releases open audio handles
+ * without requiring components to subscribe to PlayerState updates.
+ */
+export function releaseActivePlayerIfTargetingBooks(
+  targetBookIds: Iterable<string>,
+  delayMs = AUDIO_HANDLE_RELEASE_DELAY_MS
+): Promise<boolean> {
+  const { book, closePlayer } = usePlayerStore.getState();
+  return releasePlayerIfTargetingBooks({ book, closePlayer }, targetBookIds, delayMs);
 }

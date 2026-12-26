@@ -8,8 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
-import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
+import { releaseActivePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import type { BatchJob, BookSummary } from '../../types/api';
 import { Modal } from '../ui/Modal';
@@ -35,9 +34,6 @@ export function BatchEmbedMetadataModal({
   onStarted,
   onCheckStarted,
 }: BatchEmbedMetadataModalProps) {
-  const { book: activePlayerBook } = usePlayerState();
-  const { closePlayer } = usePlayerActions();
-  const player = { book: activePlayerBook, closePlayer };
   const [currentBooks, setCurrentBooks] = useState<BookSummary[]>(books);
   useEffect(() => {
     setCurrentBooks(books);
@@ -149,7 +145,7 @@ export function BatchEmbedMetadataModal({
     setError(null);
     try {
       const targetBookIds = targetBooks.map((b) => b.id);
-      await releasePlayerIfTargetingBooks(player, targetBookIds);
+      await releaseActivePlayerIfTargetingBooks(targetBookIds);
       const job = await api.batchEmbed(targetBookIds, anyHasCover && embedCover);
       onStarted(job);
     } catch (err) {

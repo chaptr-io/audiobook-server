@@ -1,6 +1,6 @@
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
-import type { usePlayerState } from '../context/PlayerContext';
+import type { PlayerStateContextValue } from '../context/PlayerContext';
 import { booksApi } from '../lib/api/books';
 import { browseApi } from '../lib/api/browse';
 import { ApiError } from '../lib/api/client';
@@ -74,7 +74,16 @@ interface UseLibraryWorkspaceDataOptions {
   pathname: string;
   locationState: unknown;
   navigate: NavigateFunction;
-  player: ReturnType<typeof usePlayerState>;
+  player: Pick<
+    PlayerStateContextValue,
+    | 'book'
+    | 'subscribeProgress'
+    | 'applyRemoteProgress'
+    | 'applyRemotePreferences'
+    | 'handleRemoteBookmarksUpdated'
+    | 'updateActiveBookMetadata'
+    | 'refreshActiveBookMetadata'
+  >;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   bridgeRef: MutableRefObject<WorkspaceExternalBridge>;

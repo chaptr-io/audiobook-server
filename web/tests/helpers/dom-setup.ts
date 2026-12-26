@@ -25,8 +25,12 @@ const DOM_GLOBALS = [
   'HTMLElement',
   'Element',
   'Node',
+  'NodeFilter',
+  'DocumentFragment',
+  'ShadowRoot',
   'SVGElement',
   'ResizeObserver',
+  'MutationObserver',
   'getComputedStyle',
   'requestAnimationFrame',
   'cancelAnimationFrame',
@@ -35,6 +39,25 @@ const DOM_GLOBALS = [
 export function setupDomEnvironment(): DomTestEnvironment {
   const win = new Window({ url: 'http://localhost:5173/' });
   const saved = new Map<string, PropertyDescriptor | undefined>();
+  const pendingRafs = new Set<number>();
+
+  const nativeRaf = win.requestAnimationFrame.bind(win);
+  const nativeCaf = win.cancelAnimationFrame.bind(win);
+  const trackedRaf: typeof win.requestAnimationFrame = (cb) => {
+    let id = 0;
+    id = nativeRaf((ts) => {
+      pendingRafs.delete(id);
+      cb(ts);
+    });
+    pendingRafs.add(id);
+    return id;
+  };
+  const trackedCaf: typeof win.cancelAnimationFrame = (id) => {
+    pendingRafs.delete(id);
+    nativeCaf(id);
+  };
+  win.requestAnimationFrame = trackedRaf;
+  win.cancelAnimationFrame = trackedCaf;
 
   for (const key of DOM_GLOBALS) {
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -49,7 +72,15 @@ export function setupDomEnvironment(): DomTestEnvironment {
   return {
     window: win,
     cleanup: () => {
+      for (const id of pendingRafs) {
+        nativeCaf(id);
+      }
+      pendingRafs.clear();
       beforeDomCleanupHook?.();
+      for (const id of pendingRafs) {
+        nativeCaf(id);
+      }
+      pendingRafs.clear();
       win.close();
       for (const key of DOM_GLOBALS) {
         const desc = saved.get(key);

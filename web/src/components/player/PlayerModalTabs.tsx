@@ -1,3 +1,5 @@
+import { Tabs } from '@base-ui/react/tabs';
+
 export type PlayerModalTab = 'chapters' | 'bookmarks' | 'history';
 
 /**
@@ -28,32 +30,35 @@ export function PlayerModalTabs({
   ];
 
   return (
-    <div
-      role="tablist"
-      aria-label="Player navigation tabs"
-      className="hidden items-center gap-1 border-b border-stone-800/80 bg-stone-900/40 px-4 py-2 sm:flex"
+    <Tabs.Root
+      value={activeTab}
+      onValueChange={(value) => {
+        if (typeof value === 'string' && value !== activeTab) {
+          onSelectTab(value as PlayerModalTab);
+        }
+      }}
     >
-      {tabs.map((tab) => {
-        const selected = tab.id === activeTab;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            onClick={() => {
-              if (!selected) onSelectTab(tab.id);
-            }}
-            className={`flex-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-              selected
-                ? 'bg-amber-500/15 text-amber-300'
-                : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
-            }`}
-          >
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
+      <Tabs.List
+        aria-label="Player navigation tabs"
+        className="hidden items-center gap-1 border-b border-stone-800/80 bg-stone-900/40 px-4 py-2 sm:flex"
+      >
+        {tabs.map((tab) => {
+          const selected = tab.id === activeTab;
+          return (
+            <Tabs.Tab
+              key={tab.id}
+              value={tab.id}
+              className={`flex-1 cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                selected
+                  ? 'bg-amber-500/15 text-amber-300'
+                  : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
+              }`}
+            >
+              {tab.label}
+            </Tabs.Tab>
+          );
+        })}
+      </Tabs.List>
+    </Tabs.Root>
   );
 }

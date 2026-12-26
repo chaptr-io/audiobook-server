@@ -11,8 +11,13 @@ import {
   X,
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
-import { useDownloadProgress, useDownloads } from '../../context/DownloadsContext';
-import { usePlayerState } from '../../context/PlayerContext';
+import {
+  useDownloadEntry,
+  useDownloadProgress,
+  useDownloadsStore,
+  useIsOnline,
+} from '../../context/DownloadsContext';
+import { usePlayerShallow } from '../../context/PlayerContext';
 import { preloadCoverUrls } from '../../lib/cover-preload';
 import type { BookDetail, BookSummary } from '../../types/api';
 import { DownloadUpdateModal } from '../downloads/DownloadUpdateModal';
@@ -64,8 +69,13 @@ export function BookHeroSection({
   onStatusMsg,
   metadataGrid,
 }: BookHeroSectionProps) {
-  const player = usePlayerState();
-  const downloads = useDownloads();
+  const player = usePlayerShallow((s) => ({
+    isPlaying: s.isPlaying,
+    togglePlay: s.togglePlay,
+    playBook: s.playBook,
+  }));
+  const dl = useDownloadEntry(displayBook.id);
+  const isOnline = useIsOnline();
   const dlProgress = useDownloadProgress(displayBook.id);
   const [confirmDeleteDownload, setConfirmDeleteDownload] = useState(false);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
@@ -98,12 +108,12 @@ export function BookHeroSection({
     setCoverLightboxOpen(false);
   }, []);
 
-  const isBookDownloaded = downloads.isDownloaded(displayBook.id);
+  const isBookDownloaded = dl?.status === 'downloaded';
   const playDisabled =
     !isBookDownloaded &&
     (Boolean(displayBook.missingAt) ||
       (hasFullDetail && Boolean(detail) && detail!.tracks.length === 0));
-  const dl = downloads.getDownload(displayBook.id);
+  // dl entry already subscribed via useDownloadEntry(displayBook.id)
 
   return (
     <>
@@ -267,7 +277,7 @@ export function BookHeroSection({
               dl?.status === 'saving' ? (
                 <button
                   type="button"
-                  onClick={() => void downloads.cancelDownload(displayBook.id)}
+                  onClick={() => void useDownloadsStore.getState().cancelDownload(displayBook.id)}
                   title={
                     dl.status === 'saving'
                       ? 'Saving to device — click to cancel'
@@ -296,7 +306,7 @@ export function BookHeroSection({
                       type="button"
                       onClick={() => {
                         setConfirmDeleteDownload(false);
-                        void downloads.deleteDownload(displayBook.id);
+                        void useDownloadsStore.getState().deleteDownload(displayBook.id);
                       }}
                       className="rounded-full bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white"
                     >
@@ -315,10 +325,10 @@ export function BookHeroSection({
                     {canDownload && dl.syncStatus === 'update_available' && (
                       <button
                         type="button"
-                        disabled={!downloads.isOnline}
+                        disabled={!isOnline}
                         onClick={() => setUpdateModalOpen(true)}
                         title={
-                          downloads.isOnline
+                          isOnline
                             ? 'Server audio files changed — click to see what changed and update'
                             : 'Connect to the server to update'
                         }
@@ -346,7 +356,7 @@ export function BookHeroSection({
                     Boolean(displayBook.missingAt) ||
                     (hasFullDetail && Boolean(detail) && detail!.tracks.length === 0)
                   }
-                  onClick={() => void downloads.downloadBook(displayBook.id)}
+                  onClick={() => void useDownloadsStore.getState().downloadBook(displayBook.id)}
                   title="Download for offline playback"
                   aria-label="Download for offline playback"
                   className="m3-btn-morph inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-stone-900/90 text-stone-300 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-40 sm:h-12 sm:w-12"
@@ -383,7 +393,7 @@ export function BookHeroSection({
         <DownloadUpdateModal
           entry={dl}
           serverDetail={detail}
-          onConfirm={() => downloads.redownloadBook(displayBook.id)}
+          onConfirm={() => useDownloadsStore.getState().redownloadBook(displayBook.id)}
           onClose={() => setUpdateModalOpen(false)}
         />
       )}

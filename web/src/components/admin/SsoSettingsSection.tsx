@@ -11,6 +11,7 @@ import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Modal } from '../ui/Modal';
+import { SettingSwitch } from '../ui/SettingSwitch';
 
 interface SsoSettingsSectionProps {
   disableLocalLogin: boolean;
@@ -477,22 +478,12 @@ function SsoProviderModal({ editing, onClose, onSaved }: ProviderModalProps) {
                   : 'Invite-only (recommended): only pre-created users whose email matches can sign in.'}
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoRegister}
-              aria-label="Auto-register new users"
-              onClick={() => setAutoRegister((v) => !v)}
-              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-                autoRegister ? 'border-amber-500/60 bg-amber-500' : 'border-stone-700 bg-stone-800'
-              }`}
-            >
-              <span
-                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
-                  autoRegister ? 'translate-x-4' : 'translate-x-0.5'
-                }`}
-              />
-            </button>
+            <SettingSwitch
+              size="sm"
+              checked={autoRegister}
+              label="Auto-register new users"
+              onToggle={() => setAutoRegister((v) => !v)}
+            />
           </div>
 
           <div className="grid grid-cols-1 gap-3 border-t border-stone-800/80 pt-3 sm:grid-cols-3">
@@ -695,25 +686,13 @@ export function SsoSettingsSection({
                   : 'Show both SSO buttons and local username/password sign-in.'}
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={disableLocalLogin}
-            aria-label="Hide local password login"
+          <SettingSwitch
+            checked={disableLocalLogin}
+            label="Hide local password login"
             disabled={savingDisableLocalLogin || (enabledProviderCount === 0 && !disableLocalLogin)}
-            onClick={() => onToggleDisableLocalLogin(!disableLocalLogin)}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus:outline-none focus:ring-2 focus:ring-amber-500/40 disabled:cursor-not-allowed disabled:opacity-50 ${
-              disableLocalLogin
-                ? 'border-amber-500/60 bg-amber-500'
-                : 'border-stone-700 bg-stone-800'
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
-                disableLocalLogin ? 'translate-x-5' : 'translate-x-1'
-              }`}
-            />
-          </button>
+            onToggle={() => onToggleDisableLocalLogin(!disableLocalLogin)}
+            className="mt-0"
+          />
         </div>
 
         {loading ? (
@@ -754,25 +733,14 @@ export function SsoSettingsSection({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={provider.enabled}
-                    aria-label={`Enable ${provider.displayName}`}
+                  <SettingSwitch
+                    size="sm"
+                    tone="emerald"
+                    checked={provider.enabled}
+                    label={`Enable ${provider.displayName}`}
                     disabled={togglingId === provider.id}
-                    onClick={() => void handleToggleEnabled(provider)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-50 ${
-                      provider.enabled
-                        ? 'border-emerald-500/60 bg-emerald-500'
-                        : 'border-stone-700 bg-stone-800'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
-                        provider.enabled ? 'translate-x-4' : 'translate-x-0.5'
-                      }`}
-                    />
-                  </button>
+                    onToggle={() => void handleToggleEnabled(provider)}
+                  />
                   <button
                     type="button"
                     onClick={() => {

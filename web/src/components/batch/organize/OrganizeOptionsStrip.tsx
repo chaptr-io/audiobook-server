@@ -1,3 +1,4 @@
+import { Tabs } from '@base-ui/react/tabs';
 import { RefreshCw, Search } from 'lucide-react';
 import type { LibrarySummary, OrganizePlan } from '../../../types/api';
 import { ClearableInput } from '../../ui/ClearableInput';
@@ -220,58 +221,57 @@ export function OrganizeOptionsStrip({
       {/* Row 2: Preview status tabs & list controls */}
       {plan && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 sm:px-4">
-          <div
-            role="tablist"
-            aria-label="Preview status filter"
-            className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-stone-800/90 bg-stone-950/70 p-0.5"
+          <Tabs.Root
+            value={filter}
+            onValueChange={(value) => {
+              if (value === 'changes' || value === 'conflicts' || value === 'unchanged') {
+                onChangeFilter(value);
+              }
+            }}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'changes'}
-              onClick={() => onChangeFilter('changes')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-                filter === 'changes'
-                  ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/35'
-                  : 'text-stone-400 hover:text-stone-200'
-              }`}
+            <Tabs.List
+              aria-label="Preview status filter"
+              className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-stone-800/90 bg-stone-950/70 p-0.5"
             >
-              <span>Changes</span>
-              <span className="tabular-nums opacity-80">{plan.willMoveCount}</span>
-            </button>
-            {(plan.conflictCount > 0 || plan.skippedCount > 0) && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filter === 'conflicts'}
-                onClick={() => onChangeFilter('conflicts')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-                  filter === 'conflicts'
-                    ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/35'
+              <Tabs.Tab
+                value="changes"
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                  filter === 'changes'
+                    ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/35'
                     : 'text-stone-400 hover:text-stone-200'
                 }`}
               >
-                <span>Conflicts</span>
-                <span className="tabular-nums opacity-80">
-                  {plan.conflictCount + plan.skippedCount}
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'unchanged'}
-              onClick={() => onChangeFilter('unchanged')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-                filter === 'unchanged'
-                  ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/35'
-                  : 'text-stone-400 hover:text-stone-200'
-              }`}
-            >
-              <span>Organized</span>
-              <span className="tabular-nums opacity-80">{plan.unchangedCount}</span>
-            </button>
-          </div>
+                <span>Changes</span>
+                <span className="tabular-nums opacity-80">{plan.willMoveCount}</span>
+              </Tabs.Tab>
+              {(plan.conflictCount > 0 || plan.skippedCount > 0) && (
+                <Tabs.Tab
+                  value="conflicts"
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                    filter === 'conflicts'
+                      ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/35'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  <span>Conflicts</span>
+                  <span className="tabular-nums opacity-80">
+                    {plan.conflictCount + plan.skippedCount}
+                  </span>
+                </Tabs.Tab>
+              )}
+              <Tabs.Tab
+                value="unchanged"
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                  filter === 'unchanged'
+                    ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/35'
+                    : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                <span>Organized</span>
+                <span className="tabular-nums opacity-80">{plan.unchangedCount}</span>
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs.Root>
 
           {plan.totalBooks > 1 && (
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">

@@ -1,4 +1,4 @@
-import { FloatingTree } from '@floating-ui/react';
+import { Tooltip } from '@base-ui/react/tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect } from 'react';
 import { NativePullToRefresh } from './components/layout/NativePullToRefresh';
@@ -75,11 +75,11 @@ export default function App() {
   return (
     <QueryClientProvider client={appQueryClient}>
       <AuthProvider>
-        <FloatingTree>
+        <Tooltip.Provider delay={350} closeDelay={0}>
           <NativePullToRefresh />
           <RootRouter />
           <ScrollToTop />
-        </FloatingTree>
+        </Tooltip.Provider>
       </AuthProvider>
       {ReactQueryDevtools && (
         <Suspense fallback={null}>

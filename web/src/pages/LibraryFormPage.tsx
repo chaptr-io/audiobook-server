@@ -31,7 +31,8 @@ import {
   isCustomOrganizationConfig,
   validateOrganizationConfigClient,
 } from '../lib/organizer-preview';
-import { useFloatingPopover } from '../lib/useFloatingPopover';
+import { Popover } from '@base-ui/react/popover';
+import { getFloatingViewportPadding } from '../lib/floating-viewport';
 import { useModalBackHandler } from '../lib/useModalBackHandler';
 import type {
   FilesystemBrowseResponse,
@@ -228,21 +229,6 @@ function LibraryFormContent({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const iconTriggerRef = useRef<HTMLButtonElement | null>(null);
-
-  const iconPopover = useFloatingPopover({
-    open: showIconPicker,
-    onOpenChange: setShowIconPicker,
-    align: 'right',
-    side: 'bottom',
-    offset: 6,
-    returnFocusRef: iconTriggerRef,
-    role: 'dialog',
-    dismiss: {
-      escapeKey: !browsing && !saving,
-      outsidePress: !saving,
-    },
-  });
 
   useModalBackHandler(() => setBrowsing(false), {
     enabled: browsing,
@@ -538,68 +524,83 @@ function LibraryFormContent({
                   />
                 </div>
 
-                <div
-                  ref={iconPopover.refs.setReference}
-                  {...iconPopover.getReferenceProps()}
-                  className="relative"
-                >
+                <div className="relative">
                   <label
                     htmlFor="library-form-icon-btn"
                     className="mb-1.5 block text-xs font-medium text-stone-300"
                   >
                     Icon
                   </label>
-                  <button
-                    ref={iconTriggerRef}
-                    id="library-form-icon-btn"
-                    type="button"
-                    aria-label="Choose library icon"
-                    aria-haspopup="dialog"
-                    aria-expanded={showIconPicker}
-                    onClick={() => setShowIconPicker((v) => !v)}
-                    title="Choose library icon"
-                    className="flex h-[42px] w-[46px] items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-amber-400 transition hover:border-amber-500/50 hover:bg-stone-800"
+                  <Popover.Root
+                    open={showIconPicker}
+                    onOpenChange={(nextOpen, eventDetails) => {
+                      if (!nextOpen && saving) {
+                        eventDetails.cancel();
+                        return;
+                      }
+                      if (!nextOpen && eventDetails.reason === 'escape-key' && browsing) {
+                        eventDetails.cancel();
+                        return;
+                      }
+                      setShowIconPicker(nextOpen);
+                    }}
+                    modal={false}
                   >
-                    <LibraryIcon name={icon} className="h-5 w-5" />
-                  </button>
-
-                  {showIconPicker && (
-                    <div
-                      ref={iconPopover.refs.setFloating}
-                      role="dialog"
-                      aria-label="Select library icon"
-                      style={iconPopover.floatingStyles}
-                      {...iconPopover.getFloatingProps()}
-                      className="theme-popover-shadow z-20 w-64 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 p-2.5"
+                    <Popover.Trigger
+                      id="library-form-icon-btn"
+                      aria-label="Choose library icon"
+                      title="Choose library icon"
+                      className="flex h-[42px] w-[46px] cursor-pointer items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-amber-400 transition hover:border-amber-500/50 hover:bg-stone-800"
                     >
-                      <p className="mb-2 text-[11px] font-medium text-stone-400">Select Icon</p>
-                      <div className="grid grid-cols-6 gap-1">
-                        {LIBRARY_ICON_OPTIONS.map((opt) => {
-                          const active = icon === opt.name;
-                          const IconComp = opt.Icon;
-                          return (
-                            <button
-                              key={opt.name}
-                              type="button"
-                              aria-label={opt.label}
-                              title={opt.label}
-                              onClick={() => {
-                                setIcon(opt.name);
-                                setShowIconPicker(false);
-                              }}
-                              className={`flex h-9 w-9 items-center justify-center rounded-lg transition ${
-                                active
-                                  ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
-                                  : 'text-stone-400 hover:bg-stone-800 hover:text-stone-100'
-                              }`}
-                            >
-                              <IconComp className="h-4 w-4" />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                      <LibraryIcon name={icon} className="h-5 w-5" />
+                    </Popover.Trigger>
+
+                    {showIconPicker && (
+                      <Popover.Portal>
+                        <Popover.Positioner
+                          side="bottom"
+                          align="end"
+                          sideOffset={6}
+                          collisionPadding={getFloatingViewportPadding(8)}
+                          className="z-[64]"
+                        >
+                          <Popover.Popup
+                            aria-label="Select library icon"
+                            className="animate-popover-in theme-popover-shadow max-h-[var(--available-height)] w-64 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 p-2.5 outline-none"
+                          >
+                            <p className="mb-2 text-[11px] font-medium text-stone-400">
+                              Select Icon
+                            </p>
+                            <div className="grid grid-cols-6 gap-1">
+                              {LIBRARY_ICON_OPTIONS.map((opt) => {
+                                const active = icon === opt.name;
+                                const IconComp = opt.Icon;
+                                return (
+                                  <button
+                                    key={opt.name}
+                                    type="button"
+                                    aria-label={opt.label}
+                                    title={opt.label}
+                                    onClick={() => {
+                                      setIcon(opt.name);
+                                      setShowIconPicker(false);
+                                    }}
+                                    className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition ${
+                                      active
+                                        ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
+                                        : 'text-stone-400 hover:bg-stone-800 hover:text-stone-100'
+                                    }`}
+                                  >
+                                    <IconComp className="h-4 w-4" />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </Popover.Popup>
+                        </Popover.Positioner>
+                      </Popover.Portal>
+                    )}
+                  </Popover.Root>
                 </div>
               </div>
             </CollapsiblePanel>

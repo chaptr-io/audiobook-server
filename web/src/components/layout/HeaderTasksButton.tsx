@@ -1,8 +1,8 @@
-import { useMergeRefs } from '@floating-ui/react';
+import { Popover } from '@base-ui/react/popover';
 import { AlertCircle, ListChecks, Loader2 } from 'lucide-react';
-import { type ReactNode, useCallback, useId, useRef } from 'react';
+import { type ReactNode, useCallback, useRef } from 'react';
+import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { ToastTraySummary } from '../../lib/toast-stack';
-import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { useSwipeUpToDismiss } from '../../lib/useSwipeUpToDismiss';
 
@@ -16,7 +16,6 @@ export interface HeaderTasksButtonProps {
 
 const RING_RADIUS = 7;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-const TASKS_POPOVER_MAX_HEIGHT_PX = 560;
 
 export function HeaderTasksButton({
   summary,
@@ -29,28 +28,20 @@ export function HeaderTasksButton({
   const panelRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const panelId = useId();
 
   useModalBackHandler(onClose, { enabled: open });
   useSwipeUpToDismiss({ enabled: open, panelRef, anchorRef: triggerRef, onDismiss: onClose });
 
-  const handleOpenChange = useCallback((nextOpen: boolean) => {
-    if (!nextOpen) onCloseRef.current();
-  }, []);
-
-  const { refs, floatingStyles, isPositioned, getReferenceProps, getFloatingProps } =
-    useFloatingPopover({
-      open,
-      onOpenChange: handleOpenChange,
-      align: 'right',
-      side: 'bottom',
-      offset: 6,
-      maxHeightCap: TASKS_POPOVER_MAX_HEIGHT_PX,
-      recomputeKey: `${summary.totalCount}:${summary.badgeCount}:${summary.runningCount}:${summary.queuedCount}:${summary.pausedCount}:${summary.errorCount}`,
-      returnFocusRef: triggerRef,
-    });
-
-  const mergedPanelRef = useMergeRefs([refs.setFloating, panelRef]);
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen && !open) {
+        onToggle();
+      } else if (!nextOpen && open) {
+        onCloseRef.current();
+      }
+    },
+    [open, onToggle]
+  );
 
   const isRunning = summary.runningCount > 0 || summary.queuedCount > 0;
   const hasErrors = summary.errorCount > 0;
@@ -108,109 +99,114 @@ export function HeaderTasksButton({
       : RING_CIRCUMFERENCE;
 
   return (
-    <div ref={refs.setReference} {...getReferenceProps()} className="relative">
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        aria-label={accessibleLabel}
-        title={titleText}
-        className={`relative inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition sm:w-auto sm:px-3 ${buttonTone}`}
-      >
-        {isRunning && (
-          <span
-            className="animate-tasks-border-breathe pointer-events-none absolute -inset-px rounded-[inherit] border border-current"
-            aria-hidden="true"
-          />
-        )}
-        {isRunning ? (
-          summary.aggregatePercent !== null ? (
-            <svg
-              viewBox="0 0 20 20"
-              className="h-4 w-4 shrink-0 -rotate-90 sm:h-3.5 sm:w-3.5"
+    <div className="relative">
+      <Popover.Root open={open} onOpenChange={handleOpenChange} modal={false}>
+        <Popover.Trigger
+          ref={triggerRef}
+          aria-label={accessibleLabel}
+          title={titleText}
+          className={`relative inline-flex h-9 w-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition sm:w-auto sm:px-3 ${buttonTone}`}
+        >
+          {isRunning && (
+            <span
+              className="animate-tasks-border-breathe pointer-events-none absolute -inset-px rounded-[inherit] border border-current"
               aria-hidden="true"
-            >
-              <circle
-                cx="10"
-                cy="10"
-                r={RING_RADIUS}
-                fill="none"
-                stroke="currentColor"
-                strokeOpacity="0.25"
-                strokeWidth="2.5"
-              />
-              <circle
-                cx="10"
-                cy="10"
-                r={RING_RADIUS}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeDasharray={RING_CIRCUMFERENCE}
-                strokeDashoffset={ringOffset}
-                className="animate-tasks-arc-pulse transition-[stroke-dashoffset] duration-300"
-              />
-              <circle
-                cx="10"
-                cy="10"
-                r="2.1"
-                fill="currentColor"
-                className="animate-tasks-dot-pulse"
-              />
-            </svg>
+            />
+          )}
+          {isRunning ? (
+            summary.aggregatePercent !== null ? (
+              <svg
+                viewBox="0 0 20 20"
+                className="h-4 w-4 shrink-0 -rotate-90 sm:h-3.5 sm:w-3.5"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="10"
+                  cy="10"
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeOpacity="0.25"
+                  strokeWidth="2.5"
+                />
+                <circle
+                  cx="10"
+                  cy="10"
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeDasharray={RING_CIRCUMFERENCE}
+                  strokeDashoffset={ringOffset}
+                  className="animate-tasks-arc-pulse transition-[stroke-dashoffset] duration-300"
+                />
+                <circle
+                  cx="10"
+                  cy="10"
+                  r="2.1"
+                  fill="currentColor"
+                  className="animate-tasks-dot-pulse"
+                />
+              </svg>
+            ) : (
+              <Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin sm:h-3.5 sm:w-3.5" />
+            )
+          ) : hasErrors ? (
+            <AlertCircle className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
           ) : (
-            <Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin sm:h-3.5 sm:w-3.5" />
-          )
-        ) : hasErrors ? (
-          <AlertCircle className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
-        ) : (
-          <ListChecks className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
-        )}
+            <ListChecks className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
+          )}
 
-        <span className="hidden tabular-nums sm:inline">{desktopLabel}</span>
+          <span className="hidden tabular-nums sm:inline">{desktopLabel}</span>
 
-        {isRunning && hasErrors && (
+          {isRunning && hasErrors && (
+            <span
+              className="hidden h-1.5 w-1.5 rounded-full bg-rose-400 sm:inline-block"
+              aria-hidden="true"
+            />
+          )}
+        </Popover.Trigger>
+
+        {summary.badgeCount > 0 && (
           <span
-            className="hidden h-1.5 w-1.5 rounded-full bg-rose-400 sm:inline-block"
+            className={`pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-stone-950 sm:hidden ${
+              hasErrors ? 'bg-rose-400' : isRunning ? 'bg-amber-400' : 'theme-accent-2-solid'
+            }`}
             aria-hidden="true"
-          />
-        )}
-      </button>
-
-      {summary.badgeCount > 0 && (
-        <span
-          className={`pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-stone-950 sm:hidden ${
-            hasErrors ? 'bg-rose-400' : isRunning ? 'bg-amber-400' : 'theme-accent-2-solid'
-          }`}
-          aria-hidden="true"
-        >
-          {summary.badgeCount > 9 ? '9+' : summary.badgeCount}
-        </span>
-      )}
-
-      {open && (
-        <div
-          id={panelId}
-          ref={mergedPanelRef}
-          role="region"
-          aria-label="Background tasks"
-          style={floatingStyles}
-          {...getFloatingProps()}
-          className={`${isPositioned ? 'animate-popover-in ' : ''}z-40 flex w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden overscroll-contain rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-md`}
-        >
-          {children}
-          <div
-            data-swipe-dismiss-handle
-            aria-hidden="true"
-            className="flex shrink-0 touch-none items-center justify-center border-t border-stone-800/60 py-1.5 sm:hidden"
           >
-            <span className="h-1 w-9 rounded-full bg-stone-600/70" />
-          </div>
-        </div>
-      )}
+            {summary.badgeCount > 9 ? '9+' : summary.badgeCount}
+          </span>
+        )}
+
+        {open && (
+          <Popover.Portal>
+            <Popover.Positioner
+              side="bottom"
+              align="end"
+              sideOffset={6}
+              collisionPadding={getFloatingViewportPadding(8)}
+              className="z-[64]"
+            >
+              <Popover.Popup
+                ref={panelRef}
+                role="region"
+                aria-label="Background tasks"
+                className="animate-popover-in flex max-h-[min(560px,var(--available-height))] w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden overscroll-contain rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-md outline-none"
+              >
+                {children}
+                <div
+                  data-swipe-dismiss-handle
+                  aria-hidden="true"
+                  className="flex shrink-0 touch-none items-center justify-center border-t border-stone-800/60 py-1.5 sm:hidden"
+                >
+                  <span className="h-1 w-9 rounded-full bg-stone-600/70" />
+                </div>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        )}
+      </Popover.Root>
     </div>
   );
 }

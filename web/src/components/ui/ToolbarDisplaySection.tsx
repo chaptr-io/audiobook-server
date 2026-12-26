@@ -1,3 +1,4 @@
+import { Switch } from '@base-ui/react/switch';
 import { BookDashed, Layers } from 'lucide-react';
 import { CardSizeStepper } from './CardSizeStepper';
 import { ViewModeToggle } from './ViewModeToggle';
@@ -79,18 +80,18 @@ export function ToolbarDisplaySection({
         </div>
       )}
       {showMissing && (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={showMissing.enabled}
+        <Switch.Root
+          checked={showMissing.enabled}
+          onCheckedChange={() => showMissing.onToggle()}
           aria-label="Show Missing"
           title={
             showMissing.enabled
               ? 'Showing missing books and 0-book tracked series (click to hide)'
               : 'Hiding missing books and 0-book tracked series (click to show)'
           }
-          onClick={showMissing.onToggle}
-          className="flex w-full items-center justify-between gap-2 rounded-lg py-1 text-left text-xs text-stone-300 transition hover:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+          render={<button type="button" />}
+          nativeButton
+          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg py-1 text-left text-xs text-stone-300 transition hover:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
         >
           <span className="flex min-w-0 items-center gap-1.5">
             <BookDashed
@@ -107,13 +108,13 @@ export function ToolbarDisplaySection({
                 : 'border-stone-700 bg-stone-800'
             }`}
           >
-            <span
+            <Switch.Thumb
               className={`inline-block h-3 w-3 transform rounded-full transition-transform ${
                 showMissing.enabled ? 'translate-x-4 bg-stone-950' : 'translate-x-0.5 bg-stone-400'
               }`}
             />
           </span>
-        </button>
+        </Switch.Root>
       )}
     </div>
   );

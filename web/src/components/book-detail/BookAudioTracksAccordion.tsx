@@ -10,8 +10,10 @@ import {
   MoreVertical,
   Play,
 } from 'lucide-react';
-import { type CSSProperties, useRef } from 'react';
+import { useRef } from 'react';
 import { formatBytes, formatClock } from '../../lib/format';
+import { Menu } from '@base-ui/react/menu';
+import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { AudioTracksTreeRow } from '../../lib/library-files-tree';
 import { useWindowVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BookDetail } from '../../types/api';
@@ -27,11 +29,6 @@ export interface BookAudioTracksAccordionProps {
   activeTrackId: string | null;
   canDownload: boolean;
   openMenuKey: string | null;
-  setOpenMenuReference: (node: HTMLElement | null) => void;
-  setOpenMenuFloating: (node: HTMLElement | null) => void;
-  rowMenuReferenceProps: Record<string, unknown>;
-  rowMenuFloatingProps: Record<string, unknown>;
-  rowMenuPopoverStyle: CSSProperties;
   onSetOpenMenuKey: (key: string | null) => void;
   onToggleTrackDir: (relativePath: string) => void;
   onPlayTrackFromStart: (trackId: string, trackIndex: number) => void;
@@ -46,11 +43,6 @@ export function BookAudioTracksAccordion({
   activeTrackId,
   canDownload,
   openMenuKey,
-  setOpenMenuReference,
-  setOpenMenuFloating,
-  rowMenuReferenceProps,
-  rowMenuFloatingProps,
-  rowMenuPopoverStyle,
   onSetOpenMenuKey,
   onToggleTrackDir,
   onPlayTrackFromStart,
@@ -223,59 +215,59 @@ export function BookAudioTracksAccordion({
                         {formatClock(track.durationSec)}
                       </td>
                       <td className="px-2 py-2 text-right sm:px-3">
-                        <div
-                          className="relative inline-block"
-                          ref={menuOpen ? setOpenMenuReference : undefined}
-                          {...(menuOpen ? rowMenuReferenceProps : {})}
-                        >
-                          <button
-                            type="button"
-                            aria-haspopup="menu"
-                            aria-expanded={menuOpen}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSetOpenMenuKey(menuOpen ? null : menuKey);
-                            }}
-                            aria-label={`Actions for ${track.filename}`}
-                            className="rounded-md p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+                        <div className="relative inline-block">
+                          <Menu.Root
+                            open={menuOpen}
+                            onOpenChange={(nextOpen) => onSetOpenMenuKey(nextOpen ? menuKey : null)}
+                            modal={false}
                           >
-                            <MoreVertical className="h-4 w-4" />
-                          </button>
-                          {menuOpen && (
-                            <div
-                              ref={setOpenMenuFloating}
-                              role="menu"
-                              aria-label={`Actions for ${track.filename}`}
-                              style={rowMenuPopoverStyle}
-                              {...rowMenuFloatingProps}
+                            <Menu.Trigger
                               onClick={(e) => e.stopPropagation()}
-                              className="z-30 w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left theme-popover-shadow"
+                              aria-label={`Actions for ${track.filename}`}
+                              className="cursor-pointer rounded-md p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
                             >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  onSetOpenMenuKey(null);
-                                  onPlayTrackFromStart(track.id, idx);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800"
-                              >
-                                <Play className="h-3.5 w-3.5" />
-                                Play from start
-                              </button>
-                              {canDownload && (
-                                <a
-                                  href={track.downloadUrl}
-                                  download={track.filename}
-                                  onClick={() => onSetOpenMenuKey(null)}
-                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800"
+                              <MoreVertical className="h-4 w-4" />
+                            </Menu.Trigger>
+                            {menuOpen && (
+                              <Menu.Portal>
+                                <Menu.Positioner
+                                  side="bottom"
+                                  align="end"
+                                  sideOffset={4}
+                                  collisionPadding={getFloatingViewportPadding(8)}
+                                  className="z-[64]"
                                 >
-                                  <Download className="h-3.5 w-3.5" />
-                                  Download
-                                </a>
-                              )}
-                            </div>
-                          )}
+                                  <Menu.Popup
+                                    aria-label={`Actions for ${track.filename}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="animate-popover-in max-h-[var(--available-height)] w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left theme-popover-shadow outline-none"
+                                  >
+                                    <Menu.Item
+                                      onClick={() => {
+                                        onSetOpenMenuKey(null);
+                                        onPlayTrackFromStart(track.id, idx);
+                                      }}
+                                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800 data-[highlighted]:bg-stone-800"
+                                    >
+                                      <Play className="h-3.5 w-3.5" />
+                                      Play from start
+                                    </Menu.Item>
+                                    {canDownload && (
+                                      <Menu.LinkItem
+                                        href={track.downloadUrl}
+                                        download={track.filename}
+                                        onClick={() => onSetOpenMenuKey(null)}
+                                        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800 data-[highlighted]:bg-stone-800"
+                                      >
+                                        <Download className="h-3.5 w-3.5" />
+                                        Download
+                                      </Menu.LinkItem>
+                                    )}
+                                  </Menu.Popup>
+                                </Menu.Positioner>
+                              </Menu.Portal>
+                            )}
+                          </Menu.Root>
                         </div>
                       </td>
                     </tr>

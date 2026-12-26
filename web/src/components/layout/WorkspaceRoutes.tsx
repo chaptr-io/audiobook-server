@@ -8,7 +8,7 @@ const MissingSeriesDetailPage = lazy(() =>
     default: m.MissingSeriesDetailPage,
   }))
 );
-import type { usePlayerState } from '../../context/PlayerContext';
+import type { PlayerStateContextValue } from '../../context/PlayerContext';
 import { WEB_APP_VERSION } from '../../lib/app-version';
 import type { ConvertTarget } from '../../lib/convert-route';
 import { libraryPaths } from '../../lib/library-routes';
@@ -124,7 +124,24 @@ export interface WorkspaceRoutesProps {
   user: User | null;
   coverVersions: Record<string, number>;
   refreshKey: number;
-  player: ReturnType<typeof usePlayerState>;
+  player: Pick<
+    PlayerStateContextValue,
+    | 'book'
+    | 'isPlaying'
+    | 'playBook'
+    | 'pageTransitionMs'
+    | 'theme'
+    | 'customThemes'
+    | 'favoriteThemes'
+    | 'themeStyle'
+    | 'appearanceSyncMode'
+    | 'remotePreferencesSnapshot'
+    | 'customSearchLinks'
+    | 'searchLinksLayout'
+    | 'searchAllLibraries'
+    | 'updatePreferences'
+    | 'setAppearanceSyncMode'
+  >;
   selectedIds: Set<string>;
   selectionMode: boolean;
   bookSelection: BookSelectionProps;

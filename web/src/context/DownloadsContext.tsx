@@ -1,16 +1,13 @@
 import {
   createContext,
   type ReactNode,
-  use,
   useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
-  useState,
-  useSyncExternalStore,
 } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { booksApi } from '../lib/api/books';
 import { DownloadSpeedTracker } from '../lib/download-speed';
 import {
@@ -19,7 +16,6 @@ import {
   getSyncErrorStatus,
   isPermanentSyncHttpStatus,
   reconcileNativeSyncStatuses,
-  type TrackDigest,
   toTrackDigests,
 } from '../lib/download-sync';
 import { SERVER_RECONNECTED_EVENT } from '../lib/events';
@@ -30,7 +26,6 @@ import {
   NATIVE_DOWNLOAD_PROGRESS_EVENT,
   NATIVE_DOWNLOADS_EVENT,
   type NativeDownloadProgressUpdate,
-  type NativeDownloadStatus,
   type NativeDownloadsSnapshot,
   nativeCancelDownload,
   nativeDeleteDownload,
@@ -41,7 +36,34 @@ import {
 } from '../lib/native-bridge';
 import type { OfflineBookRecord, StorageUnavailableReason } from '../lib/offline-db';
 import { getBookPrimarySeries } from '../lib/sort';
-import type { BookDetail, Progress } from '../types/api';
+import {
+  type BatchDownloadBookInput,
+  type DownloadEntry,
+  type DownloadProgressMap,
+  type DownloadsContextValue,
+  type DownloadStatus,
+  type DownloadTransferProgress,
+  resetDownloadsStore,
+  updateDownloadsAvailableBytes,
+  updateDownloadsItemsMap,
+  updateDownloadsProgressMap,
+  updateDownloadsSyncStatusMap,
+  useDownloadEntry,
+  useDownloadsSelector,
+  useDownloadsShallow,
+  useDownloadsStore,
+} from '../stores/downloads-store';
+import type { BookDetail } from '../types/api';
+
+export type {
+  BatchDownloadBookInput,
+  DownloadEntry,
+  DownloadProgressMap,
+  DownloadsContextValue,
+  DownloadStatus,
+  DownloadTransferProgress,
+};
+export { useDownloadEntry, useDownloadsSelector, useDownloadsShallow, useDownloadsStore };
 
 let offlineDbPromise: Promise<typeof import('../lib/offline-db')> | null = null;
 const loadOfflineDb = () => (offlineDbPromise ??= import('../lib/offline-db'));
@@ -51,72 +73,6 @@ const loadWebDownloads = () => (webDownloadsPromise ??= import('../lib/web-downl
 export const DOWNLOAD_DELETED_EVENT = 'audiobook:download-deleted';
 export const DOWNLOAD_COMPLETED_EVENT = 'audiobook:download-completed';
 export const PENDING_SYNC_CHANGED_EVENT = 'audiobook:pending-sync-changed';
-
-export type DownloadStatus = NativeDownloadStatus | 'saving';
-
-export interface BatchDownloadBookInput {
-  id: string;
-  title?: string;
-  author?: string | null;
-  coverUrl?: string | null;
-  durationSec?: number;
-  sizeBytes?: number;
-}
-
-export interface DownloadEntry {
-  bookId: string;
-  title: string;
-  author: string | null;
-  coverUrl: string | null;
-  durationSec: number;
-  status: DownloadStatus;
-  bytesDownloaded: number;
-  totalBytes: number;
-  bytesPerSec?: number | null;
-  error: string | null;
-  downloadedAt: string | null;
-  progress: Progress | null;
-  localCoverObjectUrl?: string | null;
-  tracks?: TrackDigest[];
-  syncStatus?: DownloadSyncStatus;
-  libraryId?: string | null;
-  series?: string | null;
-  seriesId?: string | null;
-  seriesIndex?: string | null;
-}
-
-interface DownloadsContextValue {
-  items: DownloadEntry[];
-  downloadedCount: number;
-  totalBytes: number;
-  availableBytes: number | null;
-  storageUnavailableReason: StorageUnavailableReason | null;
-  isOnline: boolean;
-  pendingSyncCount: number;
-  syncing: boolean;
-  getDownload: (bookId: string) => DownloadEntry | null;
-  isDownloaded: (bookId: string) => boolean;
-  downloadBook: (bookId: string) => Promise<void>;
-  retryDownload: (bookId: string) => Promise<void>;
-  redownloadBook: (bookId: string) => Promise<void>;
-  downloadBooks: (books: BatchDownloadBookInput[]) => Promise<void>;
-  cancelDownload: (bookId: string) => Promise<void>;
-  cancelDownloads: (bookIds: string[]) => Promise<void>;
-  deleteDownload: (bookId: string) => Promise<void>;
-  deleteDownloads: (bookIds: string[]) => Promise<void>;
-  checkDownloadUpdates: (opts?: { force?: boolean }) => Promise<void>;
-  reconcileWithBookDetail: (detail: BookDetail) => void;
-  syncNow: () => Promise<void>;
-  refresh: () => Promise<void>;
-}
-
-export interface DownloadTransferProgress {
-  bytesDownloaded: number;
-  totalBytes: number;
-  bytesPerSec: number | null;
-}
-
-export type DownloadProgressMap = Record<string, DownloadTransferProgress>;
 
 function isSameDownloadStructure(a: DownloadEntry, b: DownloadEntry): boolean {
   return (
@@ -132,14 +88,6 @@ function isSameDownloadStructure(a: DownloadEntry, b: DownloadEntry): boolean {
     a.syncStatus === b.syncStatus &&
     (a.status !== 'downloaded' || a.totalBytes === b.totalBytes)
   );
-}
-
-interface DownloadsStore {
-  getIsOnline: () => boolean;
-  getIsBookDownloaded: (bookId: string) => boolean;
-  getLocalCoverUrl: (bookId: string) => string | null;
-  subscribeOnline: (listener: () => void) => () => void;
-  subscribeBook: (bookId: string, listener: () => void) => () => void;
 }
 
 export interface CachedCoverObjectUrl {
@@ -192,87 +140,41 @@ export function reconcileCoverObjectUrls(
 }
 
 export const DownloadsContext = createContext<DownloadsContextValue | null>(null);
-const DownloadProgressContext = createContext<DownloadProgressMap>({});
-const DownloadsStoreContext = createContext<DownloadsStore | null>(null);
+
+const setItemsMap = updateDownloadsItemsMap;
+const setProgressMap = updateDownloadsProgressMap;
+const setSyncStatusMap = updateDownloadsSyncStatusMap;
+const setAvailableBytes = updateDownloadsAvailableBytes;
+const setStorageUnavailableReason = (reason: StorageUnavailableReason | null) =>
+  useDownloadsStore.setState({ storageUnavailableReason: reason });
+const setPendingSyncCount = (count: number) =>
+  useDownloadsStore.setState({ pendingSyncCount: count });
+const setSyncing = (syncing: boolean) => useDownloadsStore.setState({ syncing });
+const setIsOnline = (isOnline: boolean) => useDownloadsStore.setState({ isOnline });
 
 export function DownloadsProvider({ children }: { children: ReactNode }) {
-  const [itemsMap, setItemsMap] = useState<Record<string, DownloadEntry>>({});
-  const [progressMap, setProgressMap] = useState<DownloadProgressMap>({});
-  const [syncStatusMap, setSyncStatusMap] = useState<Record<string, DownloadSyncStatus>>({});
-  const [availableBytes, setAvailableBytes] = useState<number | null>(null);
-  const [storageUnavailableReason, setStorageUnavailableReason] =
-    useState<StorageUnavailableReason | null>(null);
-  const [pendingSyncCount, setPendingSyncCount] = useState(0);
-  const [syncing, setSyncing] = useState(false);
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
+  const hasDownloading = useDownloadsStore((s) => s.hasDownloading);
+  const isOnline = useDownloadsStore((s) => s.isOnline);
+  const downloadedCount = useDownloadsStore((s) => s.downloadedCount);
+
+  const initializedRef = useRef(false);
+  if (!initializedRef.current) {
+    initializedRef.current = true;
+    useDownloadsStore.setState({
+      mounted: true,
+      isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
+    });
+  }
 
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const coverObjectUrlsRef = useRef<Map<string, CachedCoverObjectUrl>>(new Map());
   const webQueueRef = useRef<BatchDownloadBookInput[]>([]);
   const webQueueRunningRef = useRef(false);
-  const itemsMapRef = useRef<Record<string, DownloadEntry>>({});
-  itemsMapRef.current = itemsMap;
-  const isOnlineRef = useRef(isOnline);
-  isOnlineRef.current = isOnline;
-  const onlineListenersRef = useRef<Set<() => void>>(new Set());
-  const bookListenersRef = useRef<Map<string, Set<() => void>>>(new Map());
-  const prevStoreItemsRef = useRef<Record<string, DownloadEntry>>(itemsMap);
-  const prevStoreOnlineRef = useRef<boolean>(isOnline);
-
-  const downloadsStore = useMemo<DownloadsStore>(
-    () => ({
-      getIsOnline: () => isOnlineRef.current,
-      getIsBookDownloaded: (bookId: string) => itemsMapRef.current[bookId]?.status === 'downloaded',
-      getLocalCoverUrl: (bookId: string) =>
-        itemsMapRef.current[bookId]?.localCoverObjectUrl ?? null,
-      subscribeOnline: (listener: () => void) => {
-        onlineListenersRef.current.add(listener);
-        return () => {
-          onlineListenersRef.current.delete(listener);
-        };
-      },
-      subscribeBook: (bookId: string, listener: () => void) => {
-        let set = bookListenersRef.current.get(bookId);
-        if (!set) {
-          set = new Set();
-          bookListenersRef.current.set(bookId, set);
-        }
-        set.add(listener);
-        return () => {
-          const current = bookListenersRef.current.get(bookId);
-          if (!current) return;
-          current.delete(listener);
-          if (current.size === 0) bookListenersRef.current.delete(bookId);
-        };
-      },
-    }),
-    []
-  );
-
-  useLayoutEffect(() => {
-    const prev = prevStoreItemsRef.current;
-    prevStoreItemsRef.current = itemsMap;
-    if (prev === itemsMap || bookListenersRef.current.size === 0) return;
-    for (const [bookId, listeners] of bookListenersRef.current) {
-      const prevEntry = prev[bookId];
-      const nextEntry = itemsMap[bookId];
-      const prevDownloaded = prevEntry?.status === 'downloaded';
-      const nextDownloaded = nextEntry?.status === 'downloaded';
-      const prevCover = prevEntry?.localCoverObjectUrl ?? null;
-      const nextCover = nextEntry?.localCoverObjectUrl ?? null;
-      if (prevDownloaded !== nextDownloaded || prevCover !== nextCover) {
-        for (const listener of listeners) listener();
-      }
-    }
-  }, [itemsMap]);
-
-  useLayoutEffect(() => {
-    if (prevStoreOnlineRef.current === isOnline) return;
-    prevStoreOnlineRef.current = isOnline;
-    for (const listener of onlineListenersRef.current) listener();
-  }, [isOnline]);
+  const itemsMapRef = {
+    get current(): Record<string, DownloadEntry> {
+      return useDownloadsStore.getState().itemsMap;
+    },
+  };
   const syncingRef = useRef(false);
   const checkingUpdatesRef = useRef(false);
   const lastUpdateCheckMsRef = useRef(0);
@@ -504,8 +406,10 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       window.addEventListener(NATIVE_DOWNLOADS_EVENT, handleNative);
       window.addEventListener(NATIVE_DOWNLOAD_PROGRESS_EVENT, handleNativeProgress);
       return () => {
+        mountedRef.current = false;
         window.removeEventListener(NATIVE_DOWNLOADS_EVENT, handleNative);
         window.removeEventListener(NATIVE_DOWNLOAD_PROGRESS_EVENT, handleNativeProgress);
+        resetDownloadsStore();
       };
     }
 
@@ -529,6 +433,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         URL.revokeObjectURL(entry.url);
       }
       coverObjectUrlsRef.current.clear();
+      resetDownloadsStore();
     };
   }, [applyNativeSnapshot, refresh]);
 
@@ -1130,37 +1035,6 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     [refreshWebState]
   );
 
-  const items = useMemo(
-    () =>
-      Object.values(itemsMap)
-        .map((entry) => {
-          const syncStatus = syncStatusMap[entry.bookId] ?? entry.syncStatus;
-          return syncStatus ? { ...entry, syncStatus } : entry;
-        })
-        .sort((a, b) => {
-          if (a.status !== b.status) {
-            const aActive =
-              a.status === 'downloading' || a.status === 'queued' || a.status === 'saving';
-            const bActive =
-              b.status === 'downloading' || b.status === 'queued' || b.status === 'saving';
-            if (aActive && !bActive) return -1;
-            if (bActive && !aActive) return 1;
-          }
-          return (b.downloadedAt ?? '').localeCompare(a.downloadedAt ?? '');
-        }),
-    [itemsMap, syncStatusMap]
-  );
-
-  const downloadedCount = useMemo(
-    () => items.filter((i) => i.status === 'downloaded').length,
-    [items]
-  );
-
-  const hasDownloading = useMemo(
-    () => Object.values(itemsMap).some((i) => i.status === 'downloading'),
-    [itemsMap]
-  );
-
   useEffect(() => {
     if (!hasDownloading) return;
     const id = window.setInterval(() => {
@@ -1234,41 +1108,11 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     }
   }, [checkDownloadUpdates, downloadedCount, isOnline]);
 
-  const totalBytes = useMemo(
-    () =>
-      items
-        .filter((i) => i.status === 'downloaded')
-        .reduce((sum, i) => sum + Math.max(0, i.totalBytes), 0),
-    [items]
-  );
-
-  const getDownload = useCallback(
-    (bookId: string) => {
-      const entry = itemsMap[bookId];
-      if (!entry) return null;
-      const syncStatus = syncStatusMap[bookId] ?? entry.syncStatus;
-      return syncStatus ? { ...entry, syncStatus } : entry;
-    },
-    [itemsMap, syncStatusMap]
-  );
-
-  const isDownloaded = useCallback(
-    (bookId: string) => itemsMap[bookId]?.status === 'downloaded',
-    [itemsMap]
-  );
-
-  const value = useMemo<DownloadsContextValue>(
-    () => ({
-      items,
-      downloadedCount,
-      totalBytes,
-      availableBytes,
-      storageUnavailableReason,
-      isOnline,
-      pendingSyncCount,
-      syncing,
-      getDownload,
-      isDownloaded,
+  const actionsBoundRef = useRef(false);
+  if (!actionsBoundRef.current) {
+    actionsBoundRef.current = true;
+    useDownloadsStore.setState({
+      mounted: true,
       downloadBook,
       retryDownload,
       redownloadBook,
@@ -1281,103 +1125,120 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       reconcileWithBookDetail,
       syncNow,
       refresh,
-    }),
-    [
-      availableBytes,
+    });
+  }
+
+  useLayoutEffect(() => {
+    useDownloadsStore.setState({
+      mounted: true,
+      downloadBook,
+      retryDownload,
+      redownloadBook,
+      downloadBooks,
       cancelDownload,
       cancelDownloads,
-      checkDownloadUpdates,
       deleteDownload,
       deleteDownloads,
-      downloadBook,
-      downloadBooks,
-      downloadedCount,
-      getDownload,
-      isDownloaded,
-      isOnline,
-      items,
-      pendingSyncCount,
+      checkDownloadUpdates,
       reconcileWithBookDetail,
-      redownloadBook,
-      retryDownload,
-      refresh,
-      storageUnavailableReason,
       syncNow,
-      syncing,
-      totalBytes,
-    ]
-  );
+      refresh,
+    });
+  }, [
+    cancelDownload,
+    cancelDownloads,
+    checkDownloadUpdates,
+    deleteDownload,
+    deleteDownloads,
+    downloadBook,
+    downloadBooks,
+    reconcileWithBookDetail,
+    redownloadBook,
+    refresh,
+    retryDownload,
+    syncNow,
+  ]);
 
-  return (
-    <DownloadsStoreContext.Provider value={downloadsStore}>
-      <DownloadsContext.Provider value={value}>
-        <DownloadProgressContext.Provider value={progressMap}>
-          {children}
-        </DownloadProgressContext.Provider>
-      </DownloadsContext.Provider>
-    </DownloadsStoreContext.Provider>
-  );
+  return <>{children}</>;
 }
 
 export function useIsOnline(): boolean {
-  const store = useContext(DownloadsStoreContext);
-  if (!store) {
-    return use(DownloadsContext)?.isOnline ?? true;
-  }
-  return useSyncExternalStore(store.subscribeOnline, store.getIsOnline, () => true);
+  const override = useContext(DownloadsContext);
+  const storeOnline = useDownloadsStore((s) => s.isOnline);
+  return override ? override.isOnline : storeOnline;
 }
 
 export function useIsBookDownloaded(bookId: string | null | undefined): boolean {
-  const store = useContext(DownloadsStoreContext);
-  if (!store) {
-    const ctx = use(DownloadsContext);
-    return bookId ? (ctx?.isDownloaded(bookId) ?? false) : false;
+  const override = useContext(DownloadsContext);
+  const storeDownloaded = useDownloadsStore((s) =>
+    bookId ? s.itemsMap[bookId]?.status === 'downloaded' : false
+  );
+  if (override) {
+    return bookId ? override.isDownloaded(bookId) : false;
   }
-  const subscribe = useCallback(
-    (listener: () => void) => (bookId ? store.subscribeBook(bookId, listener) : () => {}),
-    [bookId, store]
-  );
-  const getSnapshot = useCallback(
-    () => (bookId ? store.getIsBookDownloaded(bookId) : false),
-    [bookId, store]
-  );
-  return useSyncExternalStore(subscribe, getSnapshot, () => false);
+  return storeDownloaded;
 }
 
 export function useBookLocalCoverUrl(bookId: string | null | undefined): string | null {
-  const store = useContext(DownloadsStoreContext);
-  if (!store) {
-    const ctx = use(DownloadsContext);
-    return bookId ? (ctx?.getDownload(bookId)?.localCoverObjectUrl ?? null) : null;
+  const override = useContext(DownloadsContext);
+  const storeCoverUrl = useDownloadsStore((s) =>
+    bookId ? (s.itemsMap[bookId]?.localCoverObjectUrl ?? null) : null
+  );
+  if (override) {
+    return bookId ? (override.getDownload(bookId)?.localCoverObjectUrl ?? null) : null;
   }
-  const subscribe = useCallback(
-    (listener: () => void) => (bookId ? store.subscribeBook(bookId, listener) : () => {}),
-    [bookId, store]
+  return storeCoverUrl;
+}
+
+function useDownloadsStoreFacade(): DownloadsContextValue & { mounted: boolean } {
+  return useDownloadsStore(
+    useShallow((s) => ({
+      mounted: s.mounted,
+      items: s.items,
+      downloadedCount: s.downloadedCount,
+      totalBytes: s.totalBytes,
+      availableBytes: s.availableBytes,
+      storageUnavailableReason: s.storageUnavailableReason,
+      isOnline: s.isOnline,
+      pendingSyncCount: s.pendingSyncCount,
+      syncing: s.syncing,
+      getDownload: s.getDownload,
+      isDownloaded: s.isDownloaded,
+      downloadBook: s.downloadBook,
+      retryDownload: s.retryDownload,
+      redownloadBook: s.redownloadBook,
+      downloadBooks: s.downloadBooks,
+      cancelDownload: s.cancelDownload,
+      cancelDownloads: s.cancelDownloads,
+      deleteDownload: s.deleteDownload,
+      deleteDownloads: s.deleteDownloads,
+      checkDownloadUpdates: s.checkDownloadUpdates,
+      reconcileWithBookDetail: s.reconcileWithBookDetail,
+      syncNow: s.syncNow,
+      refresh: s.refresh,
+    }))
   );
-  const getSnapshot = useCallback(
-    () => (bookId ? store.getLocalCoverUrl(bookId) : null),
-    [bookId, store]
-  );
-  return useSyncExternalStore(subscribe, getSnapshot, () => null);
+}
+
+export function useDownloadsOptional(): DownloadsContextValue | null {
+  const override = useContext(DownloadsContext);
+  const storeValue = useDownloadsStoreFacade();
+  if (override) return override;
+  return storeValue.mounted ? storeValue : null;
 }
 
 export function useDownloads(): DownloadsContextValue {
-  const ctx = useContext(DownloadsContext);
+  const ctx = useDownloadsOptional();
   if (!ctx) throw new Error('useDownloads must be used within DownloadsProvider');
   return ctx;
 }
 
-export function useDownloadsOptional(): DownloadsContextValue | null {
-  return useContext(DownloadsContext);
-}
-
 export function useDownloadProgressMap(): DownloadProgressMap {
-  return useContext(DownloadProgressContext);
+  return useDownloadsStore((s) => s.progressMap);
 }
 
 export function useDownloadProgress(
   bookId: string | null | undefined
 ): DownloadTransferProgress | null {
-  const progressMap = useContext(DownloadProgressContext);
-  return bookId ? (progressMap[bookId] ?? null) : null;
+  return useDownloadsStore((s) => (bookId ? (s.progressMap[bookId] ?? null) : null));
 }

@@ -72,9 +72,8 @@ describe('BookReviewsModal', () => {
     const dialog = within(document.body).getByRole('dialog', {
       name: 'Customer reviews for Reborn: Apocalypse, Volume 4',
     });
-    const panel = dialog.firstElementChild as HTMLElement;
-    expect(panel.className).toContain('h-full');
-    expect(panel.className).not.toMatch(/h-\[[^\]]*(vh|dvh)\]/);
+    expect(dialog.className).toContain('h-full');
+    expect(dialog.className).not.toMatch(/h-\[[^\]]*(vh|dvh)\]/);
 
     // Wait for initial load to settle
     await waitFor(() => {

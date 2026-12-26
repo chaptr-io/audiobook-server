@@ -1,3 +1,4 @@
+import { Collapsible } from '@base-ui/react/collapsible';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 
@@ -88,8 +89,7 @@ export function SettingsPanel({
     }
   }, [autoOpenKey]);
 
-  const handleToggle = () => {
-    const next = !open;
+  const handleOpenChange = (next: boolean) => {
     setOpen(next);
     if (persist && panelKey) {
       saveSettingsPanelOpen(panelKey, next);
@@ -97,16 +97,14 @@ export function SettingsPanel({
   };
 
   return (
-    <section
+    <Collapsible.Root
+      open={open}
+      onOpenChange={handleOpenChange}
+      render={<section />}
       className={`${overflowVisible ? 'overflow-visible' : 'overflow-hidden'} rounded-xl border border-stone-800 bg-stone-900/60`}
     >
       <div className="flex items-stretch">
-        <button
-          type="button"
-          onClick={handleToggle}
-          aria-expanded={open}
-          className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 py-2.5 pl-4 pr-3 text-left transition hover:bg-stone-800/40"
-        >
+        <Collapsible.Trigger className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 py-2.5 pl-4 pr-3 text-left transition hover:bg-stone-800/40">
           <h2 className="min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-stone-400">
             {title}
           </h2>
@@ -122,14 +120,12 @@ export function SettingsPanel({
               <ChevronDown className="h-4 w-4 text-stone-400" />
             )}
           </div>
-        </button>
+        </Collapsible.Trigger>
       </div>
 
-      {open && (
-        <div className="min-w-0 border-t border-stone-800/80">
-          <div className={bodyClassName}>{children}</div>
-        </div>
-      )}
-    </section>
+      <Collapsible.Panel keepMounted={false} className="min-w-0 border-t border-stone-800/80">
+        <div className={bodyClassName}>{children}</div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 }

@@ -1,5 +1,5 @@
 import { FileAudio, HardDrive, Info, Layers, Radio, Volume2, X } from 'lucide-react';
-import { useDownloads } from '../../context/DownloadsContext';
+import { useDownloadEntry } from '../../context/DownloadsContext';
 import { formatClock, formatDuration } from '../../lib/format';
 import type { BookDetail, Track } from '../../types/api';
 import { Modal } from '../ui/Modal';
@@ -78,8 +78,7 @@ export interface FileInfoContentProps {
 }
 
 export function FileInfoContent({ book, currentTrack, context = 'player' }: FileInfoContentProps) {
-  const { getDownload } = useDownloads();
-  const dl = getDownload(book.id);
+  const dl = useDownloadEntry(book.id);
   const downloaded = dl?.status === 'downloaded';
   const hasUpdate = downloaded && dl?.syncStatus === 'update_available';
 

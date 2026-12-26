@@ -13,6 +13,7 @@ import {
   type VisualThemeId,
 } from '../../lib/themes';
 import type { PlayerPreferences } from '../../types/api';
+import { RadioButtonOption, RadioGroup } from '../ui/RadioGroup';
 import { SettingsPanel } from './SettingsPanel';
 
 export function getAppearanceSyncLabel(mode: AppearanceSyncMode, isAndroid: boolean): string {
@@ -136,20 +137,18 @@ export function AppearanceSyncPanel({
         favorites always sync across your account.
       </p>
 
-      <div
-        role="radiogroup"
-        aria-label="Appearance sync scope"
+      <RadioGroup
+        value={mode}
+        onValueChange={handleSelectMode}
+        ariaLabel="Appearance sync scope"
         className="grid grid-cols-1 gap-2 sm:grid-cols-3"
       >
         {options.map(({ id, label, description, Icon }) => {
           const isSelected = (pendingMode ?? mode) === id;
           return (
-            <button
+            <RadioButtonOption
               key={id}
-              type="button"
-              role="radio"
-              aria-checked={mode === id}
-              onClick={() => handleSelectMode(id)}
+              value={id}
               className={`flex cursor-pointer flex-col gap-1.5 rounded-xl border p-3 text-left transition ${
                 isSelected
                   ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
@@ -174,10 +173,10 @@ export function AppearanceSyncPanel({
                 )}
               </div>
               <p className="text-[11px] leading-relaxed text-stone-400">{description}</p>
-            </button>
+            </RadioButtonOption>
           );
         })}
-      </div>
+      </RadioGroup>
 
       {pendingMode && pendingRemoteThemeDef && (
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-2.5">

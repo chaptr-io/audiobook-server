@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
 import { LockableSlider } from '../settings/LockableSlider';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { SettingSwitch } from '../ui/SettingSwitch';
 
 const AUTO_SAVE_DEBOUNCE_MS = 300;
 
@@ -382,13 +383,11 @@ export function AutoMatchSettingsSection({
                     >
                       <ArrowDown className="h-3.5 w-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={entry.enabled}
-                      aria-label={`Toggle ${meta.label}`}
+                    <SettingSwitch
+                      checked={entry.enabled}
+                      label={`Toggle ${meta.label}`}
                       disabled={loading || resetting || isLastEnabled}
-                      onClick={() => toggleProvider(entry.id)}
+                      onToggle={() => toggleProvider(entry.id)}
                       title={
                         isLastEnabled
                           ? 'At least one provider must remain enabled'
@@ -396,18 +395,8 @@ export function AutoMatchSettingsSection({
                             ? `Disable ${meta.label}`
                             : `Enable ${meta.label}`
                       }
-                      className={`relative ml-1 inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
-                        entry.enabled
-                          ? 'border-amber-500/60 bg-amber-500'
-                          : 'border-stone-700 bg-stone-800'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
-                          entry.enabled ? 'translate-x-5' : 'translate-x-1'
-                        }`}
-                      />
-                    </button>
+                      className="ml-1 mt-0"
+                    />
                   </div>
                 </div>
 
@@ -452,30 +441,18 @@ export function AutoMatchSettingsSection({
                 (Auto) matches on Audible. Disable for faster large batch runs.
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={state.enrichAudibleWithAudnexus}
-              aria-label="Toggle Audnexus enrichment"
+            <SettingSwitch
+              checked={state.enrichAudibleWithAudnexus}
+              label="Toggle Audnexus enrichment"
               disabled={loading || resetting}
-              onClick={() => {
+              onToggle={() => {
                 updateAndAutoSave((prev) => ({
                   ...prev,
                   enrichAudibleWithAudnexus: !prev.enrichAudibleWithAudnexus,
                 }));
               }}
-              className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
-                state.enrichAudibleWithAudnexus
-                  ? 'border-amber-500/60 bg-amber-500'
-                  : 'border-stone-700 bg-stone-800'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
-                  state.enrichAudibleWithAudnexus ? 'translate-x-5' : 'translate-x-1'
-                }`}
-              />
-            </button>
+              className="mt-0"
+            />
           </div>
 
           <div className="flex items-center justify-between gap-4 border-t border-stone-800/70 pt-3">
@@ -489,30 +466,18 @@ export function AutoMatchSettingsSection({
                 from standard narrations. Standalones without a series are left unchanged.
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={state.dramatizedInSeries}
-              aria-label="Toggle moving dramatized tag to series name"
+            <SettingSwitch
+              checked={state.dramatizedInSeries}
+              label="Toggle moving dramatized tag to series name"
               disabled={loading || resetting}
-              onClick={() => {
+              onToggle={() => {
                 updateAndAutoSave((prev) => ({
                   ...prev,
                   dramatizedInSeries: !prev.dramatizedInSeries,
                 }));
               }}
-              className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
-                state.dramatizedInSeries
-                  ? 'border-amber-500/60 bg-amber-500'
-                  : 'border-stone-700 bg-stone-800'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
-                  state.dramatizedInSeries ? 'translate-x-5' : 'translate-x-1'
-                }`}
-              />
-            </button>
+              className="mt-0"
+            />
           </div>
 
           <div className="border-t border-stone-800/70 pt-3">
