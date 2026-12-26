@@ -368,12 +368,16 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     if (!book || !canAccessBook(auth, book)) {
       return c.json({ error: 'Not found' }, 404);
     }
-    let body: { currentTime?: unknown; isFinished?: unknown } = {};
+    let rawBody: unknown;
     try {
-      body = (await c.req.json()) as { currentTime?: unknown; isFinished?: unknown };
+      rawBody = await c.req.json();
     } catch {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return c.json({ error: 'Invalid JSON body' }, 400);
+    }
+    const body = rawBody as { currentTime?: unknown; isFinished?: unknown };
 
     const updated = upsertBookProgress(deps, auth.userId, bookId, {
       currentTime: typeof body.currentTime === 'number' ? body.currentTime : undefined,
@@ -394,12 +398,16 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     if (!book || !canAccessBook(auth, book)) {
       return c.json({ error: 'Not found' }, 404);
     }
-    let body: { time?: unknown; title?: unknown };
+    let rawBody: unknown;
     try {
-      body = (await c.req.json()) as { time?: unknown; title?: unknown };
+      rawBody = await c.req.json();
     } catch {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return c.json({ error: 'Invalid JSON body' }, 400);
+    }
+    const body = rawBody as { time?: unknown; title?: unknown };
     const time =
       typeof body.time === 'number' && Number.isFinite(body.time) ? Math.max(0, body.time) : 0;
     const title =
@@ -442,12 +450,16 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     if (!book || !canAccessBook(auth, book)) {
       return c.json({ error: 'Not found' }, 404);
     }
-    let body: { time?: unknown; title?: unknown };
+    let rawBody: unknown;
     try {
-      body = (await c.req.json()) as { time?: unknown; title?: unknown };
+      rawBody = await c.req.json();
     } catch {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return c.json({ error: 'Invalid JSON body' }, 400);
+    }
+    const body = rawBody as { time?: unknown; title?: unknown };
     const time = typeof body.time === 'number' ? body.time : -1;
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     const existing = deps.db

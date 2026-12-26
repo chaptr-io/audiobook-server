@@ -1,6 +1,7 @@
 package com.audiobookserver.app
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,14 +23,17 @@ import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.OfflineSyncWorker
 import com.audiobookserver.app.data.PlayerPreferencesDto
 import com.audiobookserver.app.data.WebViewCookieSyncer
+import com.audiobookserver.app.ui.OfflineCoverCache
 import com.audiobookserver.app.ui.OfflineLibraryScreen
 import com.audiobookserver.app.ui.OfflineNowPlayingSheet
 import com.audiobookserver.app.ui.PlayerControlsCallbacks
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -222,5 +226,40 @@ class AndroidRuntimeRobolectricTest {
 
         composeRule.onNodeWithText("Now Playing Offline").assertIsDisplayed()
         composeRule.onNodeWithText("Narrated Author").assertIsDisplayed()
+    }
+
+    @Test
+    fun `OfflineCoverCache invalidates cached bitmap when cover file lastModified changes or is removed`() {
+        OfflineCoverCache.evictAll()
+        val tempFile = File.createTempFile("offline-cover-test", ".png")
+        try {
+            val writePng: (Int, Long) -> Unit = { color, mtime ->
+                val src = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+                src.eraseColor(color)
+                tempFile.outputStream().use { out ->
+                    src.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                src.recycle()
+                tempFile.setLastModified(mtime)
+            }
+
+            writePng(android.graphics.Color.RED, 1_700_000_000_000L)
+            val first = OfflineCoverCache.load("book-cover-1", 64) { tempFile }
+            assertNotNull(first)
+            assertSame(first, OfflineCoverCache.getCached("book-cover-1", 64))
+            assertSame(first, OfflineCoverCache.load("book-cover-1", 64) { tempFile })
+
+            writePng(android.graphics.Color.BLUE, 1_700_000_060_000L)
+            val updated = OfflineCoverCache.load("book-cover-1", 64) { tempFile }
+            assertNotNull(updated)
+            assertNotEquals(first, updated)
+            assertSame(updated, OfflineCoverCache.getCached("book-cover-1", 64))
+
+            assertNull(OfflineCoverCache.load("book-cover-1", 64) { null })
+            assertNull(OfflineCoverCache.getCached("book-cover-1", 64))
+        } finally {
+            OfflineCoverCache.evictAll()
+            tempFile.delete()
+        }
     }
 }

@@ -225,18 +225,22 @@ export function useBookmarks({
         if (currentItems) {
           const nextItems = currentItems.map((bm) => (bm.id === bookmarkId ? res.bookmark : bm));
           syncBookmarksForBook(targetBookId, nextItems);
-          void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
-            updateOfflineBookBookmarks(targetBookId, nextItems)
-          );
+          void loadOfflineDb()
+            .then(({ updateOfflineBookBookmarks }) =>
+              updateOfflineBookBookmarks(targetBookId, nextItems)
+            )
+            .catch(() => {});
         } else {
-          void loadOfflineDb().then(async ({ getOfflineBook, updateOfflineBookBookmarks }) => {
-            const offline = await getOfflineBook(targetBookId);
-            if (!offline) return;
-            const nextItems = offline.detail.bookmarks.map((bm) =>
-              bm.id === bookmarkId ? res.bookmark : bm
-            );
-            await updateOfflineBookBookmarks(targetBookId, nextItems);
-          });
+          void loadOfflineDb()
+            .then(async ({ getOfflineBook, updateOfflineBookBookmarks }) => {
+              const offline = await getOfflineBook(targetBookId);
+              if (!offline) return;
+              const nextItems = offline.detail.bookmarks.map((bm) =>
+                bm.id === bookmarkId ? res.bookmark : bm
+              );
+              await updateOfflineBookBookmarks(targetBookId, nextItems);
+            })
+            .catch(() => {});
         }
         return res.bookmark;
       } catch {
@@ -291,12 +295,14 @@ export function useBookmarks({
             listPendingBookmarkOps,
             updateOfflineBookBookmarks,
           } = await loadOfflineDb();
+          const offlineBookmarks = nextItems
+            ? null
+            : ((await getOfflineBook(targetBookId))?.detail.bookmarks ?? null);
           const resolvedNext =
-            nextItems ??
-            ((await getOfflineBook(targetBookId))?.detail.bookmarks ?? []).filter(
-              (bm) => bm.id !== bookmarkId
-            );
-          syncBookmarksForBook(targetBookId, resolvedNext);
+            nextItems ?? (offlineBookmarks ?? []).filter((bm) => bm.id !== bookmarkId);
+          if (currentItems || offlineBookmarks !== null) {
+            syncBookmarksForBook(targetBookId, resolvedNext);
+          }
           const pending = await listPendingBookmarkOps();
           for (const op of pending) {
             if (op.bookmarkId === bookmarkId) {
@@ -310,29 +316,35 @@ export function useBookmarks({
         await playerApi.deleteBookmark(targetBookId, bookmarkId);
         if (nextItems) {
           syncBookmarksForBook(targetBookId, nextItems);
-          void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
-            updateOfflineBookBookmarks(targetBookId, nextItems)
-          );
+          void loadOfflineDb()
+            .then(({ updateOfflineBookBookmarks }) =>
+              updateOfflineBookBookmarks(targetBookId, nextItems)
+            )
+            .catch(() => {});
         } else {
-          void loadOfflineDb().then(async ({ getOfflineBook, updateOfflineBookBookmarks }) => {
-            const offline = await getOfflineBook(targetBookId);
-            if (!offline) return;
-            await updateOfflineBookBookmarks(
-              targetBookId,
-              offline.detail.bookmarks.filter((bm) => bm.id !== bookmarkId)
-            );
-          });
+          void loadOfflineDb()
+            .then(async ({ getOfflineBook, updateOfflineBookBookmarks }) => {
+              const offline = await getOfflineBook(targetBookId);
+              if (!offline) return;
+              await updateOfflineBookBookmarks(
+                targetBookId,
+                offline.detail.bookmarks.filter((bm) => bm.id !== bookmarkId)
+              );
+            })
+            .catch(() => {});
         }
       } catch {
         const now = new Date().toISOString();
         const { getOfflineBook, savePendingBookmarkOp, updateOfflineBookBookmarks } =
           await loadOfflineDb();
+        const offlineBookmarks = nextItems
+          ? null
+          : ((await getOfflineBook(targetBookId))?.detail.bookmarks ?? null);
         const resolvedNext =
-          nextItems ??
-          ((await getOfflineBook(targetBookId))?.detail.bookmarks ?? []).filter(
-            (bm) => bm.id !== bookmarkId
-          );
-        syncBookmarksForBook(targetBookId, resolvedNext);
+          nextItems ?? (offlineBookmarks ?? []).filter((bm) => bm.id !== bookmarkId);
+        if (currentItems || offlineBookmarks !== null) {
+          syncBookmarksForBook(targetBookId, resolvedNext);
+        }
         await savePendingBookmarkOp({
           id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           bookId: targetBookId,

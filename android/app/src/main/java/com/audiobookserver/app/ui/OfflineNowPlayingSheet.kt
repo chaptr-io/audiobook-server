@@ -92,6 +92,7 @@ fun OfflineNowPlayingSheet(
     bookDetail: BookDetailDto?,
     playerState: NativePlayerStateSnapshot,
     preferences: PlayerPreferencesDto,
+    serverId: String = "",
     bookmarks: List<BookmarkDto> = emptyList(),
     bookmarksError: String? = null,
     bookmarksBusy: Boolean = false,
@@ -143,11 +144,11 @@ fun OfflineNowPlayingSheet(
     var controlsLocked by remember { mutableStateOf(false) }
     var longSkipFeedback by remember { mutableStateOf<String?>(null) }
 
-    val paletteCacheKey = remember(bookDetail?.id, bookDetail?.coverUrl, playerState.bookId, coverBitmap) {
+    val paletteCacheKey = remember(serverId, bookDetail?.id, bookDetail?.coverUrl, playerState.bookId, coverBitmap) {
         val id = bookDetail?.id?.takeIf { it.isNotBlank() }
             ?: playerState.bookId?.takeIf { it.isNotBlank() }
         if (id != null) {
-            "$id|${bookDetail?.coverUrl.orEmpty()}"
+            "$serverId|$id|${bookDetail?.coverUrl.orEmpty()}"
         } else {
             coverBitmap?.let { "bmp:${System.identityHashCode(it)}" }
         }
@@ -167,6 +168,8 @@ fun OfflineNowPlayingSheet(
             value = withContext(Dispatchers.Default) {
                 CoverPaletteExtractor.extractAndCache(paletteCacheKey, coverBitmap)
             }
+        } else {
+            value = CoverAmbientPalette.Neutral
         }
     }
     val coverGlowColor by animateColorAsState(

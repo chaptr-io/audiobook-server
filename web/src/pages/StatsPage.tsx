@@ -26,6 +26,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
+import { libraryPaths } from '../lib/library-routes';
 import {
   statsInsightsQueryOptions,
   statsLibraryQueryOptions,
@@ -37,6 +38,7 @@ import type { LibrarySummary, StatsRange } from '../types/api';
 
 interface StatsPageProps {
   libraries: LibrarySummary[];
+  activeLibraryId?: string | null;
 }
 
 type StatsTab = 'overview' | 'insights' | 'library' | 'review' | 'sessions';
@@ -71,7 +73,7 @@ function parseRange(raw: string | null): StatsRange {
   return '30d';
 }
 
-export function StatsPage({ libraries }: StatsPageProps) {
+export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [searchParams, setSearchParams] = useSearchParams();
@@ -364,7 +366,16 @@ export function StatsPage({ libraries }: StatsPageProps) {
                 variant="stats"
               />
             ) : libraryStats ? (
-              <LibraryStatsTab data={libraryStats} />
+              <LibraryStatsTab
+                data={libraryStats}
+                missingBooksHref={(() => {
+                  const targetLibraryId =
+                    selectedLibraryId || activeLibraryId || libraries[0]?.id || null;
+                  return targetLibraryId
+                    ? `${libraryPaths(targetLibraryId).books}?issue=missing_released`
+                    : null;
+                })()}
+              />
             ) : null}
           </>
         )}

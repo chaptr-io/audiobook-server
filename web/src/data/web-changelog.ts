@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.71.12',
+    date: '2026-12-26',
+    title: 'ABS JSON validation & offline bookmark hardening',
+    changes: [
+      'Rejected JSON null and non-object bodies with HTTP 400 across remaining ABS auth, progress, and bookmark routes',
+      'Guarded offline bookmark deletion sync for uncached books and handled detached IndexedDB cache update rejections',
+      'Fixed the Series Tracker missing-books badge on the Library Stats tab to open the library missing-books filter instead of a dead /missing route',
+    ],
+  },
+  {
     version: '1.71.11',
     date: '2026-12-26',
     title: 'Bookmarks, offline sync, audio versions & server stability fixes',

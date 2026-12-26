@@ -478,5 +478,13 @@ class VisualThemeTest {
             "OfflineNowPlayingSheet should not re-apply applyChameleonTint on LocalVisualTheme.current",
             offlineSheetSource.contains("VisualThemes.applyChameleonTint("),
         )
+        assertTrue(
+            "OfflineNowPlayingSheet paletteCacheKey should include serverId to match MainActivity",
+            offlineSheetSource.contains("\"\$serverId|\$id|\${bookDetail?.coverUrl.orEmpty()}\""),
+        )
+        assertTrue(
+            "OfflineNowPlayingSheet should reset ambientPalette to Neutral when coverBitmap is null",
+            offlineSheetSource.contains("value = CoverAmbientPalette.Neutral"),
+        )
     }
 }

@@ -1030,5 +1030,35 @@ describe('Audiobookshelf (/abs) compatibility layer', () => {
       body: 'null',
     });
     expect(closeNullRes.status).toBe(200);
+
+    for (const invalidBody of ['null', '[]']) {
+      const loginNullRes = await ctx.app.request('/abs/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: invalidBody,
+      });
+      expect(loginNullRes.status).toBe(400);
+
+      const progressNullRes = await ctx.app.request(`/abs/api/me/progress/${seeded.bookId}`, {
+        method: 'PATCH',
+        headers,
+        body: invalidBody,
+      });
+      expect(progressNullRes.status).toBe(400);
+
+      const createBmNullRes = await ctx.app.request(`/abs/api/me/item/${seeded.bookId}/bookmark`, {
+        method: 'POST',
+        headers,
+        body: invalidBody,
+      });
+      expect(createBmNullRes.status).toBe(400);
+
+      const patchBmNullRes = await ctx.app.request(`/abs/api/me/item/${seeded.bookId}/bookmark`, {
+        method: 'PATCH',
+        headers,
+        body: invalidBody,
+      });
+      expect(patchBmNullRes.status).toBe(400);
+    }
   });
 });

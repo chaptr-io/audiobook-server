@@ -77,6 +77,7 @@ fun OfflineLibraryScreen(
     snapshot: DownloadsSnapshotDto,
     playerStateProvider: () -> NativePlayerStateSnapshot,
     preferences: PlayerPreferencesDto = PlayerPreferencesDto(),
+    serverId: String = "",
     coverFileProvider: (String) -> File?,
     bookDetailProvider: (String) -> BookDetailDto? = { null },
     isPlayerExpanded: Boolean = false,
@@ -327,6 +328,7 @@ fun OfflineLibraryScreen(
             author = activeItem.author ?: activeBookDetail?.author,
             coverBitmap = activeCoverBitmap,
             bookDetail = activeBookDetail,
+            serverId = serverId,
             playerStateProvider = playerStateProvider,
             preferences = preferences,
             bookmarks = bookmarks ?: activeBookDetail?.bookmarks.orEmpty(),
@@ -421,6 +423,7 @@ private fun OfflineExpandedPlayerHost(
     author: String?,
     coverBitmap: Bitmap?,
     bookDetail: BookDetailDto?,
+    serverId: String = "",
     playerStateProvider: () -> NativePlayerStateSnapshot,
     preferences: PlayerPreferencesDto,
     bookmarks: List<BookmarkDto>,
@@ -436,6 +439,7 @@ private fun OfflineExpandedPlayerHost(
         author = author,
         coverBitmap = coverBitmap,
         bookDetail = bookDetail,
+        serverId = serverId,
         playerState = playerStateProvider(),
         preferences = preferences,
         bookmarks = bookmarks,
@@ -654,7 +658,11 @@ internal object OfflineCoverCache {
         maxSizePx: Int,
         coverFileProvider: (String) -> File?,
     ): Bitmap? {
-        val file = coverFileProvider(bookId) ?: return null
+        val file = coverFileProvider(bookId)
+        if (file == null) {
+            pathCache.remove(bookId)
+            return null
+        }
         val path = file.absolutePath
         val lastModified = runCatching { file.lastModified() }.getOrDefault(0L)
         pathCache[bookId] = "$path@$lastModified"
@@ -679,10 +687,8 @@ private fun rememberOfflineCoverBitmap(
         OfflineCoverCache.getCached(bookId, maxSizePx)
     }
     val bitmap by produceState(initialValue = cached, key1 = bookId, key2 = maxSizePx) {
-        if (value == null) {
-            value = withContext(Dispatchers.IO) {
-                OfflineCoverCache.load(bookId, maxSizePx, coverFileProvider)
-            }
+        value = withContext(Dispatchers.IO) {
+            OfflineCoverCache.load(bookId, maxSizePx, coverFileProvider)
         }
     }
     return bitmap

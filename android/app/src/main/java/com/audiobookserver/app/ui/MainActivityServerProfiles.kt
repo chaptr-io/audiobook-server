@@ -119,33 +119,6 @@ internal fun MainActivity.resetLiveUiForUserSwitch(serverId: String) {
     WidgetUpdater.requestUpdate(activity)
 }
 
-internal fun MainActivity.wipeOfflineDataForUserSwitch(
-    serverId: String,
-    serverUrl: String? = null,
-) {
-    val activity = this
-    val resolvedUrl = serverUrl?.takeIf { it.isNotBlank() }
-        ?: app.serverConfigStore.savedServers.firstOrNull { it.id == serverId }?.url
-        ?: savedServerUrl
-    val activeId = app.serverConfigStore.activeServerId
-        ?: com.audiobookserver.app.data.ServerConfigStore.DEFAULT_SERVER_ID
-    if (activeId == serverId) {
-        app.downloadManager.cancelAllActiveDownloads()
-        pendingNativeExpandPlayer = false
-        offlinePlayerExpanded = false
-        jsBridge.closePlayerNative(skipSync = true)
-    }
-    app.serverConfigStore.clearBookAudioOverridesForServer(serverId)
-    app.serverConfigStore.clearPlaybackStateForServer(serverId)
-    lifecycleScope.launch {
-        withContext(Dispatchers.IO) {
-            wipeOfflineStorageForUserSwitchSync(serverId, resolvedUrl)
-        }
-        app.downloadManager.onActiveServerChanged()
-        WidgetUpdater.requestUpdate(activity)
-    }
-}
-
 internal fun MainActivity.pruneAbandonedEmptyProfiles(keepServerId: String? = app.serverConfigStore.activeServerId) {
     val servers = app.serverConfigStore.savedServers
     val serversById = servers.associateBy { it.id }
@@ -358,8 +331,8 @@ internal fun MainActivity.removeSavedServer(serverId: String) {
                 app.offlineSyncStore.deleteForServer(serverId)
                 app.playbackHistoryStore.clearForServer(serverId)
                 CoverContentProvider.clearCacheForServer(cacheDir, serverId)
-    OfflineCoverCache.evictAll()
-    CoverPaletteExtractor.clearCache()
+                OfflineCoverCache.evictAll()
+                CoverPaletteExtractor.clearCache()
                 clearWebCachesForRemovedServer(
                     serverUrl = target.url,
                     serverId = serverId,

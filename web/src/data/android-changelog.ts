@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.18',
+    date: '2026-12-26',
+    title: 'Offline cover cache & palette key fixes',
+    changes: [
+      'Revalidated offline cover bitmaps against file mtime on cache hits and cleared cache entries when covers are removed',
+      'Scoped OfflineNowPlayingSheet Chameleon palette keys by server ID and reset glow to Neutral while loading a new cover',
+    ],
+  },
+  {
     version: '1.16.17',
     date: '2026-12-26',
     title: 'Chameleon tinting, widget rewind, cover cache & SSO fixes',

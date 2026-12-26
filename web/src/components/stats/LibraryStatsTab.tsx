@@ -19,6 +19,7 @@ import { StackedDistributionBar } from './charts/StackedDistributionBar';
 
 interface LibraryStatsTabProps {
   data: LibraryStatsResponse;
+  missingBooksHref?: string | null;
 }
 
 const LENGTH_COLORS: Record<'short' | 'medium' | 'long' | 'epic', { bar: string; dot: string }> = {
@@ -73,7 +74,7 @@ function CoverageBar({
   );
 }
 
-export function LibraryStatsTab({ data }: LibraryStatsTabProps) {
+export function LibraryStatsTab({ data, missingBooksHref }: LibraryStatsTabProps) {
   const { completion, lengthDistribution, topGenres, seriesSummary, serverHealth } = data;
   const completedPct =
     completion.totalBooks > 0
@@ -230,15 +231,21 @@ export function LibraryStatsTab({ data }: LibraryStatsTabProps) {
             <Layers className="h-4 w-4 theme-accent-2-text" />
             <h2 className="text-sm font-bold text-stone-100">Series Tracker</h2>
           </div>
-          {seriesSummary.totalMissingAudibleBooks > 0 && (
-            <Link
-              to="/missing"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20"
-            >
-              <AlertCircle className="h-3.5 w-3.5" />
-              <span>{seriesSummary.totalMissingAudibleBooks} missing books on Audible</span>
-            </Link>
-          )}
+          {seriesSummary.totalMissingAudibleBooks > 0 &&
+            (missingBooksHref ? (
+              <Link
+                to={missingBooksHref}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20"
+              >
+                <AlertCircle className="h-3.5 w-3.5" />
+                <span>{seriesSummary.totalMissingAudibleBooks} missing books on Audible</span>
+              </Link>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300">
+                <AlertCircle className="h-3.5 w-3.5" />
+                <span>{seriesSummary.totalMissingAudibleBooks} missing books on Audible</span>
+              </span>
+            ))}
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

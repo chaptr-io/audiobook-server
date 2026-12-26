@@ -236,12 +236,16 @@ export function registerAbsAuthRoutes(
       return c.json({ error: 'Too many login attempts. Please try again later.' }, 429);
     }
 
-    let body: { username?: unknown; password?: unknown };
+    let rawBody: unknown;
     try {
-      body = (await c.req.json()) as { username?: unknown; password?: unknown };
+      rawBody = await c.req.json();
     } catch {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return c.json({ error: 'Invalid JSON body' }, 400);
+    }
+    const body = rawBody as { username?: unknown; password?: unknown };
 
     const username = typeof body.username === 'string' ? body.username.trim() : '';
     const password = typeof body.password === 'string' ? body.password : '';

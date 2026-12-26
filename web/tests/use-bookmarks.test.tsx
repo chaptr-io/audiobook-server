@@ -387,4 +387,61 @@ describe('useBookmarks', () => {
     expect(deleteSpy).toHaveBeenCalledWith('book-2', 'bm-other-1');
     expect(bookRef.current?.id).toBe('book-1');
   });
+
+  it('does not broadcast an empty list when deleting a bookmark for an uncached non-playing book without options.bookmarks', async () => {
+    const bookRef = { current: makeBook() as BookDetail | null };
+    spies.push(spyOn(playerApi, 'deleteBookmark').mockRejectedValue(new Error('offline')));
+
+    const loadOfflineDb = async () =>
+      ({
+        getOfflineBook: async () => null,
+        savePendingBookmarkOp: async () => {},
+        listPendingBookmarkOps: async () => [],
+        deletePendingBookmarkOp: async () => {},
+        updateOfflineBookBookmarks: async () => {},
+      }) as never;
+
+    let apiHook!: ReturnType<typeof useBookmarks>;
+    function Probe() {
+      apiHook = useBookmarks({
+        bookRef,
+        setBook: (next) => {
+          bookRef.current = typeof next === 'function' ? next(bookRef.current) : next;
+        },
+        audioRef: { current: null },
+        pendingSeekRef: { current: null },
+        trackIndexRef: { current: 0 },
+        currentTimeRef: { current: 0 },
+        isPlayingRef: { current: false },
+        isStandbyBookRef: { current: false },
+        isPreviewOnlyRef: { current: false },
+        hasUnsyncedLocalChangeRef: { current: false },
+        lastLocalProgressMsRef: { current: null },
+        loadOfflineDb,
+        actionsRef: {
+          current: {
+            getCurrentOverallPos: () => 0,
+            selectTrack: async () => {},
+            syncProgressNow: async () => {},
+          },
+        },
+      });
+      return null;
+    }
+
+    render(<Probe />);
+
+    const emitted: Array<{ bookId: string; items: Bookmark[] }> = [];
+    const unsub = apiHook.subscribeBookmarks((bookId, items) => {
+      emitted.push({ bookId, items });
+    });
+
+    await act(async () => {
+      await apiHook.deleteBookmark('srv-bm-uncached', { bookId: 'book-uncached' });
+      await apiHook.deleteBookmark('local-bm-uncached', { bookId: 'book-uncached' });
+    });
+
+    expect(emitted).toEqual([]);
+    unsub();
+  });
 });

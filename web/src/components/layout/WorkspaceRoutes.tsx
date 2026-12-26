@@ -766,7 +766,10 @@ export function WorkspaceRoutes({
       />
 
       {/* Stats & Year in Review */}
-      <Route path="/stats" element={<StatsPage libraries={libraries} />} />
+      <Route
+        path="/stats"
+        element={<StatsPage libraries={libraries} activeLibraryId={activeLibraryId} />}
+      />
 
       {/* Collections / Shelves */}
       <Route path="/collections" element={<CollectionsPage isAdmin={isAdmin} />} />
