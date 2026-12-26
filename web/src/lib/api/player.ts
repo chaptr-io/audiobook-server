@@ -1,20 +1,10 @@
 import type {
-  Bookmark,
   EqPreset,
-  LibraryStatsResponse,
-  ListeningSessionItem,
-  ListeningSessionsListResponse,
-  PersonalYearInReview,
-  PlaybackPositionHistoryEntry,
   PlaybackPositionHistoryReason,
   PlayerPreferences,
-  Progress,
-  ServerYearInReview,
-  StatsInsightsResponse,
   StatsRange,
-  UserStatsResponse,
 } from '../../types/api';
-import { apiRequest } from './client';
+import { type ApiRequestBody, typedRequest } from './typed-client';
 
 export const playerApi = {
   // Progress & Sync
@@ -36,21 +26,16 @@ export const playerApi = {
       updatedAt?: string;
     }
   ) =>
-    apiRequest<{ applied: boolean; progress: Progress }>(`/api/books/${bookId}/progress`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+    typedRequest('put', '/api/books/{id}/progress', {
+      params: { id: bookId },
+      body: payload,
     }),
-  getProgressDelta: (since?: string) => {
-    const qs = since ? `?since=${encodeURIComponent(since)}` : '';
-    return apiRequest<{ serverTime: string; items: Progress[] }>(`/api/progress${qs}`);
-  },
+  getProgressDelta: (since?: string) =>
+    typedRequest('get', '/api/progress', since ? { query: { since } } : undefined),
 
   // Playback Position History
   listPlaybackHistory: (bookId: string) =>
-    apiRequest<{ items: PlaybackPositionHistoryEntry[] }>(
-      `/api/books/${encodeURIComponent(bookId)}/playback-history`
-    ),
+    typedRequest('get', '/api/books/{id}/playback-history', { params: { id: bookId } }),
   recordPlaybackHistory: (
     bookId: string,
     payload: {
@@ -61,22 +46,16 @@ export const playerApi = {
       createdAt?: string;
     }
   ) =>
-    apiRequest<{ entry: PlaybackPositionHistoryEntry; deduplicated: boolean }>(
-      `/api/books/${encodeURIComponent(bookId)}/playback-history`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }
-    ),
-  clearPlaybackHistory: (bookId: string) =>
-    apiRequest<{ deleted: number }>(`/api/books/${encodeURIComponent(bookId)}/playback-history`, {
-      method: 'DELETE',
+    typedRequest('post', '/api/books/{id}/playback-history', {
+      params: { id: bookId },
+      body: payload,
     }),
+  clearPlaybackHistory: (bookId: string) =>
+    typedRequest('delete', '/api/books/{id}/playback-history', { params: { id: bookId } }),
 
   // Bookmarks
   listBookmarks: (bookId: string) =>
-    apiRequest<{ items: Bookmark[] }>(`/api/books/${encodeURIComponent(bookId)}/bookmarks`),
+    typedRequest('get', '/api/books/{id}/bookmarks', { params: { id: bookId } }),
   createBookmark: (
     bookId: string,
     payload: {
@@ -86,35 +65,24 @@ export const playerApi = {
       title?: string;
     }
   ) =>
-    apiRequest<{ bookmark: Bookmark }>(`/api/books/${encodeURIComponent(bookId)}/bookmarks`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+    typedRequest('post', '/api/books/{id}/bookmarks', {
+      params: { id: bookId },
+      body: payload,
     }),
   updateBookmark: (bookId: string, bookmarkId: string, payload: { title: string }) =>
-    apiRequest<{ bookmark: Bookmark }>(
-      `/api/books/${encodeURIComponent(bookId)}/bookmarks/${encodeURIComponent(bookmarkId)}`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }
-    ),
+    typedRequest('patch', '/api/books/{id}/bookmarks/{bookmarkId}', {
+      params: { id: bookId, bookmarkId },
+      body: payload,
+    }),
   deleteBookmark: (bookId: string, bookmarkId: string) =>
-    apiRequest<{ deleted: boolean; id: string }>(
-      `/api/books/${encodeURIComponent(bookId)}/bookmarks/${encodeURIComponent(bookmarkId)}`,
-      { method: 'DELETE' }
-    ),
+    typedRequest('delete', '/api/books/{id}/bookmarks/{bookmarkId}', {
+      params: { id: bookId, bookmarkId },
+    }),
 
   // Player Preferences & Notes
-  getPreferences: () => apiRequest<PlayerPreferences>('/api/preferences'),
-  getUserNote: () => apiRequest<{ content: string; updatedAt: string | null }>('/api/notes'),
-  saveUserNote: (content: string) =>
-    apiRequest<{ content: string; updatedAt: string | null }>('/api/notes', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content }),
-    }),
+  getPreferences: () => typedRequest('get', '/api/preferences'),
+  getUserNote: () => typedRequest('get', '/api/notes'),
+  saveUserNote: (content: string) => typedRequest('put', '/api/notes', { body: { content } }),
   updatePreferences: (
     payload: Partial<
       Omit<
@@ -136,10 +104,8 @@ export const playerApi = {
       androidThemeStyle?: Record<string, unknown> | PlayerPreferences['androidThemeStyle'];
     }
   ) =>
-    apiRequest<PlayerPreferences>('/api/preferences', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+    typedRequest('patch', '/api/preferences', {
+      body: payload as ApiRequestBody<'/api/preferences', 'patch'>,
     }),
 
   // Stats & Listening Sessions
@@ -155,10 +121,9 @@ export const playerApi = {
       playbackRate?: number;
     }
   ) =>
-    apiRequest<{ session: ListeningSessionItem }>(`/api/stats/sessions/${sessionId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+    typedRequest('put', '/api/stats/sessions/{id}', {
+      params: { id: sessionId },
+      body: payload,
     }),
   listListeningSessions: (params?: {
     libraryId?: string;
@@ -170,89 +135,70 @@ export const playerApi = {
     limit?: number;
     offset?: number;
     minDurationSec?: number;
-  }) => {
-    const qs = new URLSearchParams();
-    if (params?.libraryId) qs.set('libraryId', params.libraryId);
-    if (params?.bookId) qs.set('bookId', params.bookId);
-    if (params?.date) qs.set('date', params.date);
-    if (params?.range) qs.set('range', params.range);
-    if (params?.tz) qs.set('tz', params.tz);
-    if (params?.q) qs.set('q', params.q);
-    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
-    if (params?.offset !== undefined) qs.set('offset', String(params.offset));
-    if (params?.minDurationSec !== undefined)
-      qs.set('minDurationSec', String(params.minDurationSec));
-    const q = qs.toString();
-    return apiRequest<ListeningSessionsListResponse>(`/api/stats/sessions${q ? `?${q}` : ''}`);
-  },
-  deleteListeningSession: (sessionId: string) =>
-    apiRequest<{ deleted: boolean }>(`/api/stats/sessions/${sessionId}`, {
-      method: 'DELETE',
+  }) =>
+    typedRequest('get', '/api/stats/sessions', {
+      query: {
+        ...(params?.libraryId ? { libraryId: params.libraryId } : {}),
+        ...(params?.bookId ? { bookId: params.bookId } : {}),
+        ...(params?.date ? { date: params.date } : {}),
+        ...(params?.range ? { range: params.range } : {}),
+        ...(params?.tz ? { tz: params.tz } : {}),
+        ...(params?.q ? { q: params.q } : {}),
+        ...(params?.limit !== undefined ? { limit: params.limit } : {}),
+        ...(params?.offset !== undefined ? { offset: params.offset } : {}),
+        ...(params?.minDurationSec !== undefined ? { minDurationSec: params.minDurationSec } : {}),
+      },
     }),
+  deleteListeningSession: (sessionId: string) =>
+    typedRequest('delete', '/api/stats/sessions/{id}', { params: { id: sessionId } }),
   getMyStats: (
     params?: { tz?: string; libraryId?: string; range?: StatsRange },
     signal?: AbortSignal
-  ) => {
-    const qs = new URLSearchParams();
-    if (params?.tz) qs.set('tz', params.tz);
-    if (params?.libraryId) qs.set('libraryId', params.libraryId);
-    if (params?.range) qs.set('range', params.range);
-    const q = qs.toString();
-    return apiRequest<UserStatsResponse>(
-      `/api/stats/me${q ? `?${q}` : ''}`,
-      signal ? { signal } : {}
-    );
-  },
+  ) =>
+    typedRequest('get', '/api/stats/me', {
+      query: {
+        ...(params?.tz ? { tz: params.tz } : {}),
+        ...(params?.libraryId ? { libraryId: params.libraryId } : {}),
+        ...(params?.range ? { range: params.range } : {}),
+      },
+      ...(signal ? { signal } : {}),
+    }),
   getStatsInsights: (
     params?: { tz?: string; libraryId?: string; range?: StatsRange },
     signal?: AbortSignal
-  ) => {
-    const qs = new URLSearchParams();
-    if (params?.tz) qs.set('tz', params.tz);
-    if (params?.libraryId) qs.set('libraryId', params.libraryId);
-    if (params?.range) qs.set('range', params.range);
-    const q = qs.toString();
-    return apiRequest<StatsInsightsResponse>(
-      `/api/stats/insights${q ? `?${q}` : ''}`,
-      signal ? { signal } : {}
-    );
-  },
-  getLibraryStats: (params?: { libraryId?: string }, signal?: AbortSignal) => {
-    const qs = new URLSearchParams();
-    if (params?.libraryId) qs.set('libraryId', params.libraryId);
-    const q = qs.toString();
-    return apiRequest<LibraryStatsResponse>(
-      `/api/stats/library${q ? `?${q}` : ''}`,
-      signal ? { signal } : {}
-    );
-  },
-  getPersonalYearInReview: (year: number | 'all', params?: { tz?: string; libraryId?: string }) => {
-    const qs = new URLSearchParams();
-    if (params?.tz) qs.set('tz', params.tz);
-    if (params?.libraryId) qs.set('libraryId', params.libraryId);
-    const q = qs.toString();
-    return apiRequest<PersonalYearInReview>(`/api/stats/year-in-review/${year}${q ? `?${q}` : ''}`);
-  },
-  getServerYearInReview: (year: number | 'all', params?: { tz?: string; libraryId?: string }) => {
-    const qs = new URLSearchParams();
-    if (params?.tz) qs.set('tz', params.tz);
-    if (params?.libraryId) qs.set('libraryId', params.libraryId);
-    const q = qs.toString();
-    return apiRequest<ServerYearInReview>(
-      `/api/stats/server-year-in-review/${year}${q ? `?${q}` : ''}`
-    );
-  },
+  ) =>
+    typedRequest('get', '/api/stats/insights', {
+      query: {
+        ...(params?.tz ? { tz: params.tz } : {}),
+        ...(params?.libraryId ? { libraryId: params.libraryId } : {}),
+        ...(params?.range ? { range: params.range } : {}),
+      },
+      ...(signal ? { signal } : {}),
+    }),
+  getLibraryStats: (params?: { libraryId?: string }, signal?: AbortSignal) =>
+    typedRequest('get', '/api/stats/library', {
+      ...(params?.libraryId ? { query: { libraryId: params.libraryId } } : {}),
+      ...(signal ? { signal } : {}),
+    }),
+  getPersonalYearInReview: (year: number | 'all', params?: { tz?: string; libraryId?: string }) =>
+    typedRequest('get', '/api/stats/year-in-review/{year}', {
+      params: { year },
+      query: {
+        ...(params?.tz ? { tz: params.tz } : {}),
+        ...(params?.libraryId ? { libraryId: params.libraryId } : {}),
+      },
+    }),
+  getServerYearInReview: (year: number | 'all', params?: { tz?: string; libraryId?: string }) =>
+    typedRequest('get', '/api/stats/server-year-in-review/{year}', {
+      params: { year },
+      query: {
+        ...(params?.tz ? { tz: params.tz } : {}),
+        ...(params?.libraryId ? { libraryId: params.libraryId } : {}),
+      },
+    }),
   getNextInSeries: (bookId: string, includeDecimals = true) =>
-    apiRequest<{
-      book: {
-        id: string;
-        title: string;
-        author: string | null;
-        series: string | null;
-        seriesIndex: string | null;
-        coverUrl: string | null;
-        durationSec: number;
-        isFinished: boolean;
-      } | null;
-    }>(`/api/books/${bookId}/next-in-series?includeDecimals=${includeDecimals ? 'true' : 'false'}`),
+    typedRequest('get', '/api/books/{id}/next-in-series', {
+      params: { id: bookId },
+      query: { includeDecimals: includeDecimals ? 'true' : 'false' },
+    }),
 };

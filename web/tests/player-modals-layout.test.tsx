@@ -145,7 +145,8 @@ describe('Tabbed player modals sizing consistency', () => {
     expect(playerSettingsSrc).toContain('md:h-[42rem]');
     expect(playerSettingsSrc).not.toContain('md:h-auto');
     expect(playerSettingsSrc).not.toMatch(/\b\d+d?vh\b/);
-    expect(playerSettingsSrc).toContain('max-md:!p-0 max-md:bg-stone-950');
+    expect(playerSettingsSrc).toContain('backdropClassName="max-md:bg-stone-950"');
+    expect(playerSettingsSrc).toContain('viewportClassName="max-md:!p-0"');
     expect(playerSettingsSrc).not.toContain('md:!p-4');
     expect(playerSettingsSrc).toContain('<Tabs.List');
 
@@ -153,7 +154,8 @@ describe('Tabbed player modals sizing consistency', () => {
       join(import.meta.dir, '../src/components/player/FileInfoModal.tsx'),
       'utf8'
     );
-    expect(fileInfoSrc).toContain('max-md:!p-0 max-md:bg-stone-950');
+    expect(fileInfoSrc).toContain('backdropClassName="max-md:bg-stone-950"');
+    expect(fileInfoSrc).toContain('viewportClassName="max-md:!p-0"');
     expect(fileInfoSrc).not.toContain('md:!p-4');
     expect(fileInfoSrc).not.toMatch(/\b\d+d?vh\b/);
 

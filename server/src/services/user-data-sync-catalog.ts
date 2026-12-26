@@ -94,10 +94,7 @@ function normalizeChaptersFingerprint(
     .join('\n');
 }
 
-export {
-  type ExportExtendedContext,
-  exportExtendedCategories,
-} from './user-data-sync-catalog-export';
+export { exportExtendedCategories } from './user-data-sync-catalog-export';
 
 export interface SidecarSyncTargets {
   metadataBookIds: Set<string>;

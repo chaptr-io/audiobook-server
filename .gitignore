@@ -20,6 +20,7 @@ audiobooks/*
 # Build outputs & caches
 dist/
 web/dist/
+web/.bundle-stats/
 android-apk/
 e2e/node_modules/
 e2e/test-results/

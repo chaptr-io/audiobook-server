@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { nullableRef } from './helpers';
 import { BookHistoryChangeSchema } from './history-and-admin';
 import {
   BookmarkSchema,
@@ -211,10 +212,10 @@ export const BookSummarySchema = z
     fileMetadataDiffCount: z.number().int().nonnegative().nullable(),
     hasCover: z.boolean(),
     coverUrl: z.string().nullable(),
-    coverPalette: CoverAmbientPaletteSchema.nullable().optional(),
+    coverPalette: nullableRef(CoverAmbientPaletteSchema).optional(),
     isMatched: z.boolean(),
     matchedSource: z.string().nullable(),
-    matchedMethod: MatchMethodSchema.nullable(),
+    matchedMethod: nullableRef(MatchMethodSchema),
     matchedAt: z.string().datetime().nullable(),
     audioTranscript: z.string().nullable().optional(),
     rating: z.number().min(0).max(5).nullable(),
@@ -224,7 +225,7 @@ export const BookSummarySchema = z
     userReview: z.string().nullable().optional(),
     userRatingUpdatedAt: z.string().datetime().nullable().optional(),
     missingAt: z.string().datetime().nullable(),
-    loudness: BookLoudnessSchema.nullable(),
+    loudness: nullableRef(BookLoudnessSchema),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
     progress: ProgressSchema.nullable(),
@@ -276,20 +277,41 @@ export const PreviewBookSchema = z
   })
   .openapi('PreviewBook');
 
-export const AudibleMissingBookSchema = z
+export const AudibleRegionSchema = z.enum([
+  'us',
+  'uk',
+  'ca',
+  'au',
+  'de',
+  'fr',
+  'es',
+  'it',
+  'in',
+  'jp',
+]);
+
+export const AudibleSeriesMissingBookSchema = z
   .object({
     asin: z.string(),
     title: z.string(),
-    subtitle: z.string().nullable().optional(),
-    sequence: z.string().nullable().optional(),
-    releaseDate: z.string().nullable().optional(),
-    coverUrl: z.string().nullable().optional(),
+    subtitle: z.string().nullable(),
+    authors: z.array(z.string()),
+    narrators: z.array(z.string()),
+    sequence: z.string().nullable(),
+    coverUrl: z.string().nullable(),
+    publishedDate: z.string().nullable(),
+    durationSec: z.number().nonnegative().nullable(),
     rating: z.number().nullable().optional(),
     ratingCount: z.number().int().nonnegative().nullable().optional(),
-    ignored: z.boolean().optional(),
+    region: AudibleRegionSchema,
+    audibleUrl: z.string(),
   })
-  .passthrough()
-  .openapi('AudibleMissingBook');
+  .openapi('AudibleSeriesMissingBook');
+
+export const AudibleAuthorMissingBookSchema = AudibleSeriesMissingBookSchema.extend({
+  seriesName: z.string().nullable(),
+  trackedBookId: z.string().uuid().nullable().optional(),
+}).openapi('AudibleAuthorMissingBook');
 
 export const SeriesSummarySchema = z
   .object({
@@ -300,8 +322,8 @@ export const SeriesSummarySchema = z
     fallbackDescriptionBookTitle: z.string().nullable(),
     audibleMissingCount: z.number().int().nullable(),
     audibleCheckedAt: z.string().nullable(),
-    audibleCheckedRegion: z.string().nullable(),
-    audibleMissingBooks: z.array(AudibleMissingBookSchema).nullable(),
+    audibleCheckedRegion: AudibleRegionSchema.nullable(),
+    audibleMissingBooks: z.array(AudibleSeriesMissingBookSchema).nullable(),
     ignoreMissingReleased: z.boolean(),
     tracked: z.boolean().optional(),
     trackedLibraryId: z.string().uuid().nullable().optional(),
@@ -315,19 +337,6 @@ export const SeriesSummarySchema = z
     books: z.array(PreviewBookSchema),
   })
   .openapi('SeriesSummary');
-
-export const AudibleRegionSchema = z.enum([
-  'us',
-  'uk',
-  'ca',
-  'au',
-  'de',
-  'fr',
-  'es',
-  'it',
-  'in',
-  'jp',
-]);
 
 export const TrackedBookSourceSchema = z.enum(['audible', 'hardcover', 'manual']);
 
@@ -465,8 +474,8 @@ export const SeriesDetailSchema = z
     fallbackDescriptionBookTitle: z.string().nullable(),
     audibleMissingCount: z.number().int().nullable(),
     audibleCheckedAt: z.string().nullable(),
-    audibleCheckedRegion: z.string().nullable(),
-    audibleMissingBooks: z.array(AudibleMissingBookSchema).nullable(),
+    audibleCheckedRegion: AudibleRegionSchema.nullable(),
+    audibleMissingBooks: z.array(AudibleSeriesMissingBookSchema).nullable(),
     ignoreMissingReleased: z.boolean(),
     tracked: z.boolean().optional(),
     trackedLibraryId: z.string().uuid().nullable().optional(),
@@ -474,7 +483,7 @@ export const SeriesDetailSchema = z
     bookCount: z.number().int(),
     completedCount: z.number().int(),
     totalDurationSec: z.number().nonnegative(),
-    commonFolder: FolderLocationSchema.nullable(),
+    commonFolder: nullableRef(FolderLocationSchema),
     distinctFolders: z.array(FolderLocationSchema),
     books: z.array(
       BookSummarySchema.extend({
@@ -498,7 +507,7 @@ export const AuthorSummarySchema = z
     bookCount: z.number().int(),
     completedCount: z.number().int(),
     totalDurationSec: z.number().nonnegative(),
-    audibleMissingBooks: z.array(AudibleMissingBookSchema).nullable().optional(),
+    audibleMissingBooks: z.array(AudibleAuthorMissingBookSchema).nullable().optional(),
     previewBooks: z.array(PreviewBookSchema),
   })
   .openapi('AuthorSummary');
@@ -531,7 +540,7 @@ export const AuthorDetailSchema = z
     audibleMissingCount: z.number().int().nullable(),
     audibleCheckedAt: z.string().nullable(),
     audibleCheckedRegion: z.string().nullable(),
-    audibleMissingBooks: z.array(AudibleMissingBookSchema).nullable(),
+    audibleMissingBooks: z.array(AudibleAuthorMissingBookSchema).nullable(),
     books: z.array(BookSummarySchema),
     series: z.array(AuthorSeriesSchema),
   })
@@ -701,13 +710,13 @@ export const CoverImageInfoSchema = z
 export const MetadataSourcesResponseSchema = z
   .object({
     database: MetadataSnapshotSchema,
-    databaseCover: CoverImageInfoSchema.nullable(),
+    databaseCover: nullableRef(CoverImageInfoSchema),
     sidecar: z.object({
       exists: z.boolean(),
       relativePath: z.string().nullable(),
       fullPath: z.string().nullable(),
       metadata: MetadataSnapshotSchema.nullable(),
-      cover: CoverImageInfoSchema.nullable(),
+      cover: nullableRef(CoverImageInfoSchema),
       rawJson: z.string().nullable(),
       error: z.string().nullable(),
     }),
@@ -718,7 +727,7 @@ export const MetadataSourcesResponseSchema = z
       fullPath: z.string().nullable(),
       exists: z.boolean(),
       metadata: MetadataSnapshotSchema.nullable(),
-      cover: CoverImageInfoSchema.nullable(),
+      cover: nullableRef(CoverImageInfoSchema),
       rawTags: z.record(z.string(), z.string()),
       codec: z.string().nullable(),
       bitrate: z.number().int().nullable(),
@@ -806,24 +815,6 @@ export const TrackSeriesResponseSchema = z
   })
   .openapi('TrackSeriesResponse');
 
-export const AudibleSeriesMissingBookSchema = z
-  .object({
-    asin: z.string(),
-    title: z.string(),
-    subtitle: z.string().nullable(),
-    authors: z.array(z.string()),
-    narrators: z.array(z.string()),
-    sequence: z.string().nullable(),
-    coverUrl: z.string().nullable(),
-    publishedDate: z.string().nullable(),
-    durationSec: z.number().nonnegative().nullable(),
-    rating: z.number().nullable().optional(),
-    ratingCount: z.number().int().nonnegative().nullable().optional(),
-    region: AudibleRegionSchema,
-    audibleUrl: z.string(),
-  })
-  .openapi('AudibleSeriesMissingBook');
-
 export const SeriesAudibleMissingResponseSchema = z
   .object({
     seriesId: z.string().uuid(),
@@ -832,10 +823,6 @@ export const SeriesAudibleMissingResponseSchema = z
     items: z.array(AudibleSeriesMissingBookSchema),
   })
   .openapi('SeriesAudibleMissingResponse');
-
-export const AudibleAuthorMissingBookSchema = AudibleSeriesMissingBookSchema.extend({
-  seriesName: z.string().nullable(),
-}).openapi('AudibleAuthorMissingBook');
 
 export const AuthorAudibleMissingResponseSchema = z
   .object({
@@ -847,6 +834,18 @@ export const AuthorAudibleMissingResponseSchema = z
     items: z.array(AudibleAuthorMissingBookSchema),
   })
   .openapi('AuthorAudibleMissingResponse');
+
+export const NarratorAudibleMissingResponseSchema = z
+  .object({
+    narratorId: z.string().uuid(),
+    narratorName: z.string(),
+    region: AudibleRegionSchema,
+    checkedAt: z.string(),
+    missingCount: z.number().int(),
+    upcomingCount: z.number().int(),
+    items: z.array(AudibleAuthorMissingBookSchema),
+  })
+  .openapi('NarratorAudibleMissingResponse');
 
 export const MetadataProviderSchema = z
   .enum([
@@ -1001,6 +1000,16 @@ export const OrganizeTrackChangeSchema = z
   })
   .openapi('OrganizeTrackChange');
 
+export const OrganizeConflictBookRefSchema = z
+  .object({
+    id: z.string().uuid(),
+    title: z.string(),
+    relativePath: z.string(),
+    relation: z.enum(['same', 'ancestor', 'descendant']),
+    missing: z.boolean().optional(),
+  })
+  .openapi('OrganizeConflictBookRef');
+
 export const OrganizeBookPlanItemSchema = z
   .object({
     bookId: z.string().uuid(),
@@ -1017,6 +1026,7 @@ export const OrganizeBookPlanItemSchema = z
     seriesIndex: z.string().nullable(),
     status: z.enum(['move', 'unchanged', 'conflict', 'skipped']),
     reason: z.string().nullable(),
+    conflictBook: nullableRef(OrganizeConflictBookRefSchema).optional(),
     warnings: z.array(z.string()),
     currentRelativePath: z.string(),
     targetRelativePath: z.string(),
@@ -1024,6 +1034,7 @@ export const OrganizeBookPlanItemSchema = z
     currentPathKind: z.enum(['folder', 'file']),
     folderChanged: z.boolean(),
     trackRenameCount: z.number().int().nonnegative(),
+    isMatched: z.boolean().optional(),
     hasManualOverride: z.boolean(),
     tracks: z.array(OrganizeTrackChangeSchema),
   })
@@ -1088,6 +1099,7 @@ export const BatchJobSchema = z
   .object({
     jobId: z.string().uuid(),
     kind: BatchJobKindSchema,
+    ownerUserId: z.string().uuid().nullable().optional(),
     status: z.enum([
       'queued',
       'running',
@@ -1112,7 +1124,7 @@ export const BatchJobSchema = z
     transferredBytes: z.number().int().min(0).nullable().optional(),
     totalBytes: z.number().int().min(0).nullable().optional(),
     transferBytesPerSec: z.number().int().min(0).nullable().optional(),
-    convertTelemetry: BatchConvertTelemetrySchema.nullable().optional(),
+    convertTelemetry: nullableRef(BatchConvertTelemetrySchema).optional(),
     startedAt: z.string().datetime(),
     finishedAt: z.string().datetime().nullable(),
     results: z.array(BatchJobItemResultSchema),
@@ -1122,6 +1134,22 @@ export const BatchJobSchema = z
     canResume: z.boolean().optional(),
   })
   .openapi('BatchJob');
+
+export const ConvertSourceInfoSchema = z
+  .object({
+    fileCount: z.number().int().nonnegative(),
+    totalBytes: z.number().int().nonnegative(),
+    totalDurationSec: z.number().nonnegative(),
+    extensions: z.array(z.string()),
+    codecs: z.array(z.string()),
+    effectiveBitrateKbps: z.number().nullable(),
+    minBitrateKbps: z.number().nullable(),
+    maxBitrateKbps: z.number().nullable(),
+    channels: z.number().int().nullable(),
+    channelLayout: z.string().nullable(),
+    sampleRate: z.number().int().nullable(),
+  })
+  .openapi('ConvertSourceInfo');
 
 export const UpdateBookMetadataSchema = z
   .object({

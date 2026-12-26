@@ -3,7 +3,6 @@ import {
   type CardSizeStep,
   COMPACT_CARD_SIZE_THRESHOLD,
   DEFAULT_CARD_SIZE,
-  isValidCardSize,
   readStoredCardSize,
   stepCardSize,
   writeStoredCardSize,
@@ -16,10 +15,6 @@ export const DEFAULT_HOME_CARD_SIZE = DEFAULT_CARD_SIZE;
 export const HOME_COMPACT_CARD_THRESHOLD = COMPACT_CARD_SIZE_THRESHOLD;
 
 export type HomeCardSizeStep = CardSizeStep;
-
-export function isValidHomeCardSize(value: number): value is HomeCardSizeStep {
-  return isValidCardSize(value);
-}
 
 /**
  * Reads the persisted Home shelf poster size from storage, falling back to the default step.

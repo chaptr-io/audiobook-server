@@ -102,24 +102,6 @@ function hasCaseInsensitiveSibling(dirPath: string, filename: string): boolean {
   return findCaseInsensitiveEntry(dirPath, filename) !== null;
 }
 
-export function resolveUniqueDestFile(targetDir: string, filename: string): string {
-  const initial = join(targetDir, filename);
-  if (!existsSync(initial) && !hasCaseInsensitiveSibling(targetDir, filename)) {
-    return initial;
-  }
-  const ext = extname(filename);
-  const stem = basename(filename, ext);
-  let suffix = 2;
-  while (true) {
-    const candidateName = `${stem} (${suffix})${ext}`;
-    const candidatePath = join(targetDir, candidateName);
-    if (!existsSync(candidatePath) && !hasCaseInsensitiveSibling(targetDir, candidateName)) {
-      return candidatePath;
-    }
-    suffix++;
-  }
-}
-
 function commitTempFileExclusively(tmpPath: string, targetAbsPath: string): void {
   try {
     linkSync(tmpPath, targetAbsPath);

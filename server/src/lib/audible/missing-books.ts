@@ -596,10 +596,10 @@ export function normalizeAuthorMatchKey(name: string): string {
     .trim();
 }
 
-function authorMatchesTarget(authors: string[], targetKey: string): boolean {
+function contributorMatchesTarget(contributors: string[], targetKey: string): boolean {
   if (!targetKey) return false;
-  for (const author of authors) {
-    const key = normalizeAuthorMatchKey(author);
+  for (const contributor of contributors) {
+    const key = normalizeAuthorMatchKey(contributor);
     if (!key) continue;
     if (key === targetKey) return true;
     // Handle middle initials or slight spacing differences (e.g. "J. R. R. Tolkien" vs "J.R.R. Tolkien")
@@ -608,22 +608,23 @@ function authorMatchesTarget(authors: string[], targetKey: string): boolean {
   return false;
 }
 
-export async function searchAudibleAuthorBooks(params: {
-  authorName: string;
+async function searchAudibleContributorBooks(params: {
+  role: 'author' | 'narrator';
+  name: string;
   region?: AudibleRegion;
   language?: string | null;
   maxPages?: number;
   fetchFn?: FetchLike;
   signal?: AbortSignal;
 }): Promise<AudibleAuthorBookItem[]> {
-  const authorName = params.authorName.trim();
-  if (!authorName) return [];
+  const name = params.name.trim();
+  if (!name) return [];
   const region: AudibleRegion = params.region ?? 'us';
   const targetLanguage =
     normalizeAudibleLanguage(params.language) ?? REGION_DEFAULT_LANGUAGE[region];
   const fetchFn: FetchLike = params.fetchFn ?? fetch;
   const tld = REGION_TLD[region];
-  const targetKey = normalizeAuthorMatchKey(authorName);
+  const targetKey = normalizeAuthorMatchKey(name);
   const maxPages = Math.max(1, Math.min(params.maxPages ?? 4, 6));
 
   const seenAsins = new Set<string>();
@@ -635,7 +636,8 @@ export async function searchAudibleAuthorBooks(params: {
       if (!parsed || seenAsins.has(parsed.asin)) continue;
       const itemLang = normalizeAudibleLanguage(parsed.language);
       if (itemLang && itemLang !== targetLanguage) continue;
-      if (!authorMatchesTarget(parsed.authors, targetKey)) continue;
+      const contributors = params.role === 'author' ? parsed.authors : parsed.narrators;
+      if (!contributorMatchesTarget(contributors, targetKey)) continue;
 
       seenAsins.add(parsed.asin);
       const primarySeries = parsed.seriesList[0] ?? null;
@@ -661,7 +663,7 @@ export async function searchAudibleAuthorBooks(params: {
 
   for (let page = 0; page < maxPages; page++) {
     if (params.signal?.aborted) {
-      throw createAbortError('Audible author search cancelled');
+      throw createAbortError(`Audible ${params.role} search cancelled`);
     }
     const qs = new URLSearchParams({
       num_results: '50',
@@ -669,7 +671,7 @@ export async function searchAudibleAuthorBooks(params: {
       products_sort_by: 'Relevance',
       response_groups: 'contributors,media,product_attrs,series,rating',
       image_sizes: '500',
-      author: authorName,
+      [params.role]: name,
     });
     const url = `https://api.audible.${tld}/1.0/catalog/products?${qs.toString()}`;
     const res = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
@@ -688,7 +690,7 @@ export async function searchAudibleAuthorBooks(params: {
   }
 
   // Also fetch newest/upcoming releases sorted by -ReleaseDate so pre-orders for
-  // prolific authors are always discovered even if they fall outside Relevance pages.
+  // prolific authors/narrators are always discovered even if they fall outside Relevance pages.
   if (!params.signal?.aborted) {
     try {
       const newestQs = new URLSearchParams({
@@ -697,7 +699,7 @@ export async function searchAudibleAuthorBooks(params: {
         products_sort_by: '-ReleaseDate',
         response_groups: 'contributors,media,product_attrs,series,rating',
         image_sizes: '500',
-        author: authorName,
+        [params.role]: name,
       });
       const newestUrl = `https://api.audible.${tld}/1.0/catalog/products?${newestQs.toString()}`;
       const newestRes = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
@@ -739,6 +741,44 @@ export async function searchAudibleAuthorBooks(params: {
   });
 
   return matched;
+}
+
+export async function searchAudibleAuthorBooks(params: {
+  authorName: string;
+  region?: AudibleRegion;
+  language?: string | null;
+  maxPages?: number;
+  fetchFn?: FetchLike;
+  signal?: AbortSignal;
+}): Promise<AudibleAuthorBookItem[]> {
+  return searchAudibleContributorBooks({
+    role: 'author',
+    name: params.authorName,
+    region: params.region,
+    language: params.language,
+    maxPages: params.maxPages,
+    fetchFn: params.fetchFn,
+    signal: params.signal,
+  });
+}
+
+export async function searchAudibleNarratorBooks(params: {
+  narratorName: string;
+  region?: AudibleRegion;
+  language?: string | null;
+  maxPages?: number;
+  fetchFn?: FetchLike;
+  signal?: AbortSignal;
+}): Promise<AudibleAuthorBookItem[]> {
+  return searchAudibleContributorBooks({
+    role: 'narrator',
+    name: params.narratorName,
+    region: params.region,
+    language: params.language,
+    maxPages: params.maxPages,
+    fetchFn: params.fetchFn,
+    signal: params.signal,
+  });
 }
 
 export function filterMissingAudibleAuthorBooks(

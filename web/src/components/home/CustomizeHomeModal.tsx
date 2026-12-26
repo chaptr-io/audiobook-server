@@ -79,6 +79,8 @@ export function CustomizeHomeModal({
     [collections, pinnedCollectionIds]
   );
 
+  const [isDraggingSection, setIsDraggingSection] = useState(false);
+
   if (!isOpen) return null;
 
   const handleToggleVisible = (index: number) => {
@@ -132,6 +134,7 @@ export function CustomizeHomeModal({
       <Modal
         onClose={onClose}
         disableClose={Boolean(unpinTarget)}
+        closeOnEscape={!isDraggingSection}
         ariaLabelledBy="customize-home-title"
         panelClassName="max-h-[min(100%,40rem)] max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
       >
@@ -171,7 +174,11 @@ export function CustomizeHomeModal({
               </h3>
               <span className="text-[11px] text-stone-500">Drag or use arrows to reorder</span>
             </div>
-            <SortableListContext items={items.map((item) => item.id)} onReorder={handleMove}>
+            <SortableListContext
+              items={items.map((item) => item.id)}
+              onReorder={handleMove}
+              onDragActiveChange={(active) => setIsDraggingSection(active)}
+            >
               <div className="space-y-1.5">
                 {items.map((item, index) => {
                   const colId = parseCollectionSectionId(item.id);
@@ -188,7 +195,7 @@ export function CustomizeHomeModal({
                         <div
                           ref={sortable.setNodeRef}
                           style={sortable.style}
-                          className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 transition ${
+                          className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 transition-colors ${
                             sortable.isDragging
                               ? 'border-amber-500/60 bg-stone-800/90 opacity-90 shadow-lg'
                               : item.visible

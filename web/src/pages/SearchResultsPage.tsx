@@ -260,6 +260,16 @@ export function SearchResultsPage({
   const query = (searchParams.get('q') ?? '').trim();
   const typeParam = searchParams.get('type');
   const activeTab: SearchCategoryTab = isValidCategoryTab(typeParam) ? typeParam : 'all';
+
+  const prevSearchTabRef = useRef<SearchCategoryTab>(activeTab);
+  useEffect(() => {
+    if (prevSearchTabRef.current !== activeTab) {
+      prevSearchTabRef.current = activeTab;
+      if (typeof window !== 'undefined' && window.scrollY > 0) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    }
+  }, [activeTab]);
   const { unmonitoredKeys, togglingKey, toggleUnmonitor } = useUnmonitoredMissingBooks();
 
   const effectiveServerLibraryId = isSearchingAllLibraries ? null : libraryId;

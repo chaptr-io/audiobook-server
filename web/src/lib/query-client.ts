@@ -127,6 +127,7 @@ export function invalidateCatalogQueries(options?: {
     queryKeys.home.all,
     queryKeys.collections.all,
     queryKeys.stats.all,
+    queryKeys.organize.all,
   ];
   if (options?.includeLibraries) {
     keys.push(queryKeys.libraries.all);
@@ -142,12 +143,17 @@ export function invalidateCatalogQueries(options?: {
 }
 
 /**
- * Invalidates progress-sensitive queries (Home shelves, stats, and optional specific books)
- * after batch or single progress mutations.
+ * Invalidates progress-sensitive queries (Home shelves, stats, series/narrator/collection views,
+ * and optional specific books) after batch, single, or remote progress mutations.
  */
 export function invalidateProgressQueries(bookIds?: string[]): void {
+  clearSessionDetailCache();
   void appQueryClient.invalidateQueries({ queryKey: queryKeys.home.all });
   void appQueryClient.invalidateQueries({ queryKey: queryKeys.stats.all });
+  void appQueryClient.invalidateQueries({ queryKey: queryKeys.series.all });
+  void appQueryClient.invalidateQueries({ queryKey: queryKeys.authors.all });
+  void appQueryClient.invalidateQueries({ queryKey: queryKeys.narrators.all });
+  void appQueryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
   if (bookIds) {
     for (const bookId of bookIds) {
       void appQueryClient.invalidateQueries({

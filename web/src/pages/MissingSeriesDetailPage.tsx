@@ -24,6 +24,7 @@ import { api } from '../lib/api';
 import { libraryPaths } from '../lib/library-routes';
 import { missingSeriesDetailQueryOptions } from '../lib/queries/detail-queries';
 import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import type {
   AudibleRegion,
   LibrarySummary,
@@ -114,6 +115,15 @@ export function MissingSeriesDetailPage({
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
   const activeQueryKeyRef = useRef(querySpec.queryKey);
   activeQueryKeyRef.current = querySpec.queryKey;
+  const pendingRemovedKeyRef = useRef<readonly unknown[] | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingRemovedKeyRef.current) {
+        queryClient.removeQueries({ queryKey: pendingRemovedKeyRef.current });
+      }
+    };
+  }, [queryClient]);
 
   useEffect(() => {
     setActionError(null);
@@ -123,15 +133,23 @@ export function MissingSeriesDetailPage({
 
   useEffect(() => {
     if (detail?.existingSeriesId) {
+      pendingRemovedKeyRef.current = querySpec.queryKey;
       const targetPaths = libraryPaths(detail.existingSeriesLibraryId ?? effectiveLibraryId);
       void navigate(targetPaths.seriesDetail(detail.existingSeriesId), { replace: true });
     }
-  }, [detail?.existingSeriesId, detail?.existingSeriesLibraryId, effectiveLibraryId, navigate]);
+  }, [
+    detail?.existingSeriesId,
+    detail?.existingSeriesLibraryId,
+    effectiveLibraryId,
+    navigate,
+    querySpec.queryKey,
+  ]);
 
   const handleTrackSeries = async () => {
     if (!isAdmin || tracking) return;
     const targetName = detail?.name ?? preview?.name ?? seriesName;
     if (!targetName.trim()) return;
+    const targetQueryKey = querySpec.queryKey;
     setTracking(true);
     setActionError(null);
     try {
@@ -144,6 +162,7 @@ export function MissingSeriesDetailPage({
         description: detail?.description ?? undefined,
       });
       await onEntityUpdated?.();
+      pendingRemovedKeyRef.current = targetQueryKey;
       const targetPaths = libraryPaths(targetLibraryId ?? null);
       void navigate(targetPaths.seriesDetail(res.series.id), { replace: true });
     } catch (err) {
@@ -179,6 +198,7 @@ export function MissingSeriesDetailPage({
           ),
         };
       });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.missing.unmonitored() });
     } catch (err) {
       if (activeQueryKeyRef.current === targetQueryKey) {
         setActionError(err instanceof Error ? err.message : 'Failed to update monitoring status');

@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { useShallow } from 'zustand/react/shallow';
 import { DEFAULT_PREFS } from '../context/player/preferences';
 import type {
   PlayerPreferencesContextValue,
@@ -41,12 +40,8 @@ const noopAsync = async () => {};
 const noopUnsub = () => noop;
 const noopBookmarkAsync = async () => null;
 
-function createInitialPlayerState(): PlayerStoreState {
+function createDefaultPlayerSnapshot(): PlayerStateContextValue {
   return {
-    mounted: false,
-    _snapshot: null,
-    _actions: null,
-    _preferences: null,
     book: null,
     isPreviewOnly: false,
     initialBookHydrated: false,
@@ -188,10 +183,18 @@ function createInitialPlayerState(): PlayerStoreState {
   };
 }
 
-function createInitialPlayerTimeState(): PlayerTimeStoreState {
+function createInitialPlayerState(): PlayerStoreState {
   return {
     mounted: false,
     _snapshot: null,
+    _actions: null,
+    _preferences: null,
+    ...createDefaultPlayerSnapshot(),
+  };
+}
+
+function createDefaultPlayerTimeSnapshot(): PlayerTimeContextValue {
+  return {
     activeChapter: null,
     activeTimelineChapter: null,
     activeTimelineChapterIndex: -1,
@@ -203,16 +206,100 @@ function createInitialPlayerTimeState(): PlayerTimeStoreState {
   };
 }
 
+function createInitialPlayerTimeState(): PlayerTimeStoreState {
+  return {
+    mounted: false,
+    _snapshot: null,
+    ...createDefaultPlayerTimeSnapshot(),
+  };
+}
+
+function extractLiveCallbacks(source: PlayerStateContextValue): Partial<PlayerStateContextValue> {
+  const callbacks: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (typeof value === 'function') {
+      callbacks[key] = value;
+    }
+  }
+  return callbacks as Partial<PlayerStateContextValue>;
+}
+
+function createDefaultPreferencesSnapshot(
+  prev: PlayerPreferencesContextValue | null
+): PlayerPreferencesContextValue | null {
+  if (!prev) return null;
+  return {
+    useChapterTrack: DEFAULT_PREFS.useChapterTrack,
+    showChapterSkipButtons: DEFAULT_PREFS.showChapterSkipButtons,
+    rewindSec: DEFAULT_PREFS.rewindSec,
+    forwardSec: DEFAULT_PREFS.forwardSec,
+    longRewindSec: DEFAULT_PREFS.longRewindSec,
+    longForwardSec: DEFAULT_PREFS.longForwardSec,
+    smartRewindEnabled: DEFAULT_PREFS.smartRewindEnabled,
+    smartRewindMaxSec: DEFAULT_PREFS.smartRewindMaxSec,
+    autoPlayNextInSeries: DEFAULT_PREFS.autoPlayNextInSeries,
+    autoPlayNextIncludeDecimals: DEFAULT_PREFS.autoPlayNextIncludeDecimals,
+    shakeToResetSleepTimer: DEFAULT_PREFS.shakeToResetSleepTimer,
+    shakeToResetIntensity: DEFAULT_PREFS.shakeToResetIntensity,
+    shakeToResetWindowSec: DEFAULT_PREFS.shakeToResetWindowSec,
+    sleepTimerResetToneEnabled: DEFAULT_PREFS.sleepTimerResetToneEnabled,
+    sleepTimerResetTonePreset: DEFAULT_PREFS.sleepTimerResetTonePreset,
+    sleepTimerResetToneLoudness: DEFAULT_PREFS.sleepTimerResetToneLoudness,
+    sleepTimerResetToneDuckPercent: DEFAULT_PREFS.sleepTimerResetToneDuckPercent,
+    sleepTimerWarningToneEnabled: DEFAULT_PREFS.sleepTimerWarningToneEnabled,
+    sleepTimerWarningLeadSec: DEFAULT_PREFS.sleepTimerWarningLeadSec,
+    sleepTimerWarningTonePreset: DEFAULT_PREFS.sleepTimerWarningTonePreset,
+    sleepTimerWarningToneLoudness: DEFAULT_PREFS.sleepTimerWarningToneLoudness,
+    sleepTimerWarningToneDuckPercent: DEFAULT_PREFS.sleepTimerWarningToneDuckPercent,
+    sleepTimerFadeOutEnabled: DEFAULT_PREFS.sleepTimerFadeOutEnabled,
+    sleepTimerFadeOutSec: DEFAULT_PREFS.sleepTimerFadeOutSec,
+    headsetRewindToneEnabled: DEFAULT_PREFS.headsetRewindToneEnabled,
+    headsetRewindTonePreset: DEFAULT_PREFS.headsetRewindTonePreset,
+    headsetRewindToneLoudness: DEFAULT_PREFS.headsetRewindToneLoudness,
+    headsetRewindToneDuckPercent: DEFAULT_PREFS.headsetRewindToneDuckPercent,
+    pageTransitionMs: DEFAULT_PREFS.pageTransitionMs,
+    theme: DEFAULT_PREFS.theme,
+    customThemes: DEFAULT_PREFS.customThemes,
+    favoriteThemes: DEFAULT_PREFS.favoriteThemes,
+    themeStyle: DEFAULT_PREFS.themeStyle,
+    appearanceSyncMode: 'platform',
+    remotePreferencesSnapshot: null,
+    customSearchLinks: DEFAULT_PREFS.customSearchLinks,
+    searchLinksLayout: DEFAULT_PREFS.searchLinksLayout,
+    searchAllLibraries: DEFAULT_PREFS.searchAllLibraries,
+    homeLayout: DEFAULT_PREFS.homeLayout,
+    setUseChapterTrack: prev.setUseChapterTrack,
+    setRewindSec: prev.setRewindSec,
+    setForwardSec: prev.setForwardSec,
+    updatePreferences: prev.updatePreferences,
+    setAppearanceSyncMode: prev.setAppearanceSyncMode,
+    applyRemotePreferences: prev.applyRemotePreferences,
+  };
+}
+
 export const usePlayerStore = create<PlayerStoreState>()(() => createInitialPlayerState());
 export const usePlayerTimeStore = create<PlayerTimeStoreState>()(() =>
   createInitialPlayerTimeState()
 );
 
+let activePlayerOwner: symbol | null = null;
+
+export function claimPlayerStoreOwner(ownerToken: symbol): void {
+  activePlayerOwner = ownerToken;
+}
+
 export function syncPlayerStoreSnapshot(
   stateValue: PlayerStateContextValue,
   actionsValue: PlayerActionsSnapshot,
-  preferencesValue: PlayerPreferencesContextValue
+  preferencesValue: PlayerPreferencesContextValue,
+  ownerToken?: symbol
 ): void {
+  if (ownerToken) {
+    if (activePlayerOwner !== null && activePlayerOwner !== ownerToken) {
+      return;
+    }
+    activePlayerOwner = ownerToken;
+  }
   usePlayerStore.setState({
     ...stateValue,
     mounted: true,
@@ -222,7 +309,16 @@ export function syncPlayerStoreSnapshot(
   });
 }
 
-export function syncPlayerTimeStoreSnapshot(timeValue: PlayerTimeContextValue): void {
+export function syncPlayerTimeStoreSnapshot(
+  timeValue: PlayerTimeContextValue,
+  ownerToken?: symbol
+): void {
+  if (ownerToken) {
+    if (activePlayerOwner !== null && activePlayerOwner !== ownerToken) {
+      return;
+    }
+    activePlayerOwner = ownerToken;
+  }
   usePlayerTimeStore.setState({
     ...timeValue,
     mounted: true,
@@ -230,31 +326,45 @@ export function syncPlayerTimeStoreSnapshot(timeValue: PlayerTimeContextValue): 
   });
 }
 
-export function resetPlayerStores(): void {
+export function resetPlayerStores(options?: {
+  preserveMounted?: boolean;
+  ownerToken?: symbol;
+}): void {
+  if (
+    options?.ownerToken &&
+    activePlayerOwner !== null &&
+    activePlayerOwner !== options.ownerToken
+  ) {
+    return;
+  }
+  if (options?.preserveMounted && usePlayerStore.getState().mounted) {
+    usePlayerStore.setState((state) => {
+      const defaultSnapshot = createDefaultPlayerSnapshot();
+      const liveCallbacks = extractLiveCallbacks(state._snapshot ?? state);
+      const nextSnapshot: PlayerStateContextValue = {
+        ...defaultSnapshot,
+        ...liveCallbacks,
+      };
+      const nextPreferences = createDefaultPreferencesSnapshot(state._preferences);
+      return {
+        ...nextSnapshot,
+        mounted: true,
+        _snapshot: state._snapshot ? nextSnapshot : null,
+        _actions: state._actions,
+        _preferences: nextPreferences,
+      };
+    });
+    usePlayerTimeStore.setState((state) => {
+      const defaultTime = createDefaultPlayerTimeSnapshot();
+      return {
+        ...defaultTime,
+        mounted: state.mounted,
+        _snapshot: state._snapshot ? defaultTime : null,
+      };
+    });
+    return;
+  }
+  activePlayerOwner = null;
   usePlayerStore.setState(createInitialPlayerState(), true);
   usePlayerTimeStore.setState(createInitialPlayerTimeState(), true);
-}
-
-export function usePlayerSelector<T>(selector: (state: PlayerStoreState) => T): T {
-  return usePlayerStore(selector);
-}
-
-export function usePlayerShallow<T>(selector: (state: PlayerStoreState) => T): T {
-  return usePlayerStore(useShallow(selector));
-}
-
-export function usePlayerTimeSelector<T>(selector: (state: PlayerTimeStoreState) => T): T {
-  return usePlayerTimeStore(selector);
-}
-
-export function usePlayerTimeShallow<T>(selector: (state: PlayerTimeStoreState) => T): T {
-  return usePlayerTimeStore(useShallow(selector));
-}
-
-export function useActivePlayerBookId(): string | null {
-  return usePlayerStore((s) => s.book?.id ?? null);
-}
-
-export function useIsBookPlaying(bookId: string | null | undefined): boolean {
-  return usePlayerStore((s) => Boolean(bookId && s.book?.id === bookId && s.isPlaying));
 }

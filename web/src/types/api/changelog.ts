@@ -1,19 +1,5 @@
-export type ChangelogPlatform = 'web' | 'android';
+import type { components } from '../api.generated';
 
-export interface ChangelogEntry {
-  version: string;
-  date: string;
-  title: string;
-  changes: string[];
-}
-
-export interface PaginatedChangelogResponse {
-  platform: ChangelogPlatform;
-  items: ChangelogEntry[];
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
-  latestWebVersion: string | null;
-  latestAndroidVersion: string | null;
-}
+export type ChangelogEntry = components['schemas']['ChangelogEntry'];
+export type PaginatedChangelogResponse = components['schemas']['PaginatedChangelogResponse'];
+export type ChangelogPlatform = PaginatedChangelogResponse['platform'];

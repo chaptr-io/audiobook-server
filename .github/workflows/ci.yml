@@ -37,6 +37,7 @@ jobs:
       server: ${{ steps.filter.outputs.server }}
       web: ${{ steps.filter.outputs.web }}
       android: ${{ steps.filter.outputs.android }}
+      api_types: ${{ steps.filter.outputs.api_types }}
       e2e: ${{ steps.filter.outputs.e2e }}
       compose: ${{ steps.filter.outputs.compose }}
     steps:
@@ -53,6 +54,7 @@ jobs:
             echo "server=true" >> "$GITHUB_OUTPUT"
             echo "web=true" >> "$GITHUB_OUTPUT"
             echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "api_types=true" >> "$GITHUB_OUTPUT"
             echo "e2e=true" >> "$GITHUB_OUTPUT"
             echo "compose=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -70,6 +72,7 @@ jobs:
             echo "server=true" >> "$GITHUB_OUTPUT"
             echo "web=true" >> "$GITHUB_OUTPUT"
             echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "api_types=true" >> "$GITHUB_OUTPUT"
             echo "e2e=true" >> "$GITHUB_OUTPUT"
             echo "compose=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -83,6 +86,7 @@ jobs:
             echo "server=true" >> "$GITHUB_OUTPUT"
             echo "web=true" >> "$GITHUB_OUTPUT"
             echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "api_types=true" >> "$GITHUB_OUTPUT"
             echo "e2e=true" >> "$GITHUB_OUTPUT"
             echo "compose=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -91,6 +95,7 @@ jobs:
           echo "server=$(grep -qE '^server/' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "web=$(grep -qE '^(web/|android/app/src/main/java/com/audiobookserver/app/ui/(AudiobookJsBridge|NativeBridgePayloads|VisualThemePresets)\.kt$|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "android=$(grep -qE '^(android/|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "api_types=$(grep -qE '^(server/src/routes/|server/src/lib/preferences-normalizers\.ts$|server/src/services/(user-data-sync-schemas|user-data-sync|user-remote-sync|batch-jobs|events)\.ts$|server/src/app\.ts$|server/scripts/export-openapi\.ts$|web/scripts/generate-api-types\.ts$|web/src/types/api\.generated\.ts$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "e2e=$(grep -qE '^(server/|web/|e2e/|Dockerfile$|\.dockerignore$|docker-compose\.yml$|dev$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "compose=$(grep -qE '^(docker-compose(\.prod)?\.yml|compose\.release\.yml|Dockerfile|\.dockerignore)$' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
@@ -148,6 +153,9 @@ jobs:
       - name: Server lint & format check
         working-directory: server
         run: bun run check
+      - name: Server dead-code check (Knip)
+        working-directory: server
+        run: bun run knip
       - name: Server typecheck
         working-directory: server
         run: bun run typecheck
@@ -182,6 +190,9 @@ jobs:
       - name: Web lint & format check
         working-directory: web
         run: bun run check
+      - name: Web dead-code check (Knip)
+        working-directory: web
+        run: bun run knip
       - name: Web typecheck (src + tests)
         working-directory: web
         run: bun run typecheck
@@ -194,6 +205,45 @@ jobs:
       - name: Web dependency audit
         working-directory: web
         run: bun audit --audit-level=high
+
+  api-types:
+    name: OpenAPI Type Sync
+    needs: changes
+    if: needs.changes.outputs.api_types == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Cache Bun dependencies (server)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-server-1.5.0-${{ runner.os }}-${{ hashFiles('server/bun.lock') }}
+          restore-keys: |
+            bun-server-1.5.0-${{ runner.os }}-
+      - name: Cache Bun dependencies (web)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-web-1.5.0-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          restore-keys: |
+            bun-web-1.5.0-${{ runner.os }}-
+      - name: Install server dependencies
+        working-directory: server
+        run: bun install --frozen-lockfile
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+      - name: Verify generated web API types match server OpenAPI spec
+        run: |
+          set -euo pipefail
+          tmp_spec="$(mktemp)"
+          trap 'rm -f "$tmp_spec"' EXIT
+          bun run --cwd server openapi:export > "$tmp_spec"
+          bun run --cwd web gen:api-types --check < "$tmp_spec"
 
   android:
     name: Android (Unit Tests & Debug/Release Build)

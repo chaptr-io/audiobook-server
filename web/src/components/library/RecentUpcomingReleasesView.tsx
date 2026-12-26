@@ -324,6 +324,7 @@ function ReleaseSectionContent({
     rowHeight,
     containerRef: gridContainerRef,
     overscan: 4,
+    resetKey: `${cardSizePx}:${columnCount}:${groupBySeries ? 1 : 0}:${displayItems.length}:${displayItems[0]?.kind ?? ''}`,
   });
 
   if (displayItems.length === 0) {

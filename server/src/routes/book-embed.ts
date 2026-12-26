@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { books } from '../db/schema';
 import { requireAdmin } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
-import { EmbedJobSchema, ErrorSchema } from './schemas';
+import { EmbedJobSchema, ErrorSchema, nullableRef } from './schemas';
 
 const startEmbedRoute = createRoute({
   method: 'post',
@@ -80,7 +80,7 @@ const getEmbedStatusRoute = createRoute({
       content: {
         'application/json': {
           schema: z.object({
-            job: EmbedJobSchema.nullable(),
+            job: nullableRef(EmbedJobSchema),
           }),
         },
       },

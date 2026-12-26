@@ -7,20 +7,9 @@ import { searchLibriVoxMetadata } from './librivox';
 import { searchOpenLibrary } from './open-library';
 import type { MetadataProvider, ProviderSearchOptions } from './types';
 
-export {
-  parseGoogleBooksVolume,
-  searchGoogleBooks,
-  upgradeGoogleBooksCoverUrl,
-} from './google-books';
+export { upgradeGoogleBooksCoverUrl } from './google-books';
 export { mapHardcoverBookToMatch, searchHardcoverMetadata } from './hardcover';
-export { parseInternetArchiveDoc, searchInternetArchiveMetadata } from './internet-archive';
-export {
-  parseItunesAudiobookItem,
-  searchItunesAudiobooks,
-  upgradeItunesArtworkUrl,
-} from './itunes';
-export { parseLibriVoxBook, searchLibriVoxMetadata } from './librivox';
-export { parseOpenLibraryDoc, searchOpenLibrary } from './open-library';
+export { upgradeItunesArtworkUrl } from './itunes';
 export {
   getMatchKey,
   METADATA_PROVIDERS,

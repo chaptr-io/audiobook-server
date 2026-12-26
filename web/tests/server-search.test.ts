@@ -41,9 +41,13 @@ function makeBook(id: string, title: string, libraryId = 'lib-1'): BookSummary {
     matchedMethod: 'quick',
     matchedAt: null,
     isOrganized: null,
+    organizedAt: null,
     fileMetadataSynced: null,
     fileMetadataDiffCount: null,
     loudness: null,
+    rating: null,
+    ratingCount: null,
+    ratingSource: null,
   };
 }
 

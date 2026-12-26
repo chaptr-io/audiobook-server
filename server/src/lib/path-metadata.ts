@@ -1,7 +1,4 @@
 export {
-  type CombinedProbeAndPathMetadata,
-  type CombinedSeriesEntry,
-  type CombineProbeAndPathInput,
   combineProbeAndPathMetadata,
   extractSeriesFromTagTitle,
 } from './path-metadata/combine-metadata';
@@ -34,7 +31,6 @@ export {
   AUTHOR_ROLE_SUFFIX_PATTERN,
   PATH_AUDIO_EXTENSIONS,
   type PathMetadataCues,
-  type PathSequenceStrength,
   PLACEHOLDER_AUTHOR_PATTERN,
   type ResolvedPathFallback,
 } from './path-metadata/types-and-patterns';

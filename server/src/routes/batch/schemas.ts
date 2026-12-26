@@ -5,6 +5,7 @@ import {
   BatchJobSchema,
   BookSummarySchema,
   BookVersionIdSchema,
+  ConvertSourceInfoSchema,
   ErrorSchema,
   ProgressSchema,
   QuickMatchProviderSchema,
@@ -563,7 +564,16 @@ export const batchConvertInfoRoute = createRoute({
     },
   },
   responses: {
-    200: { description: 'Conversion source info per book' },
+    200: {
+      description: 'Conversion source info per book',
+      content: {
+        'application/json': {
+          schema: z.object({
+            items: z.record(z.string(), ConvertSourceInfoSchema),
+          }),
+        },
+      },
+    },
     400: {
       description: 'Invalid request',
       content: { 'application/json': { schema: ErrorSchema } },

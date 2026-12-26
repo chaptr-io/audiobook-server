@@ -177,7 +177,7 @@ function ReleaseCards({
               width: '100%',
               transform: `translateY(${virtualRow.start - scrollMargin}px)`,
             }}
-            className={`rounded-2xl border p-5 transition ${
+            className={`rounded-2xl border p-5 transition-colors ${
               isCurrent
                 ? 'border-amber-500/45 bg-amber-500/[0.06]'
                 : 'border-stone-800/80 bg-stone-900/50'
@@ -261,6 +261,16 @@ export function ChangelogPage({
   const activeTab: ChangelogPlatform =
     tabParam === 'web' || tabParam === 'android' ? tabParam : defaultTab;
   const appliedQuery = (searchParams.get('q') ?? '').trim();
+
+  const prevTabRef = useRef<ChangelogPlatform>(activeTab);
+  useEffect(() => {
+    if (prevTabRef.current !== activeTab) {
+      prevTabRef.current = activeTab;
+      if (typeof window !== 'undefined' && window.scrollY > 0) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    }
+  }, [activeTab]);
 
   const [searchInputs, setSearchInputs] = useState<Record<ChangelogPlatform, string>>(() => ({
     web: activeTab === 'web' ? appliedQuery : '',

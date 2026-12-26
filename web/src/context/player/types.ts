@@ -171,7 +171,7 @@ export interface PlayerStateContextValue {
   setSleepDurationSec: (seconds: number | null) => void;
   setSleepEndOfChapter: () => void;
   loadStandbyBook: (bookId: string) => Promise<void>;
-  closePlayer: () => void;
+  closePlayer: (options?: { silent?: boolean; persistClosed?: boolean }) => void;
   dismissBooksWithoutSync: (bookIds: Iterable<string>) => void;
   updateActiveBookMetadata: (
     updated: Partial<BookDetail>,
@@ -245,5 +245,3 @@ export type PlayerPreferencesContextValue = Pick<
   | 'setAppearanceSyncMode'
   | 'applyRemotePreferences'
 >;
-
-export type PlayerContextValue = PlayerStateContextValue & PlayerTimeContextValue;

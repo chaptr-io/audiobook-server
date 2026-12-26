@@ -486,7 +486,7 @@ export function InboxPage({
     } finally {
       setLoadingConfig(false);
     }
-  }, []);
+  }, [queryClient]);
 
   // Kick off cached scan result fetch in parallel with config on mount to avoid a waterfall
   const initialScanResultPromiseRef = useRef<Promise<InboxScanResponse | null> | null>(null);

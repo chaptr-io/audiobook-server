@@ -1,13 +1,22 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin, transformWithOxc } from 'vite';
-import { ANDROID_CHANGELOG } from './src/data/android-changelog';
-import { WEB_CHANGELOG } from './src/data/web-changelog';
+import { bundleAnalyzerPlugin } from 'rolldown/experimental';
+import { visualizer } from 'rollup-plugin-visualizer';
+import { defineConfig, type Plugin, type PluginOption, transformWithOxc } from 'vite';
+import { ANDROID_CHANGELOG } from './src/data/android-changelog.ts';
+import { WEB_CHANGELOG } from './src/data/web-changelog.ts';
 
 const apiTarget = process.env.VITE_API_PROXY_TARGET ?? 'http://api:3000';
+const analyzeBundle = process.env.ANALYZE === '1' || process.env.ANALYZE === 'true';
+const analyzeOutDir = fileURLToPath(new URL('./.bundle-stats', import.meta.url));
+const ROLLDOWN_ANALYZE_FILES = [
+  { tempName: '.analyze-report.md', targetName: 'report.md' },
+  { tempName: '.analyze-data.json', targetName: 'stats.json' },
+] as const;
 
 /**
  * Prevents mobile browsers / WebViews from triggering a full page reload when the OS
@@ -180,12 +189,13 @@ function serveChangelogJson(): Plugin {
 }
 
 const PRECACHE_CORE_ROUTE_PATTERNS = [
-  /AuthenticatedAppShell-/,
-  /HomePage-/,
-  /LibraryPage-/,
-  /BookDetailPage-/,
-  /DownloadsPage-/,
-  /MobileNowPlayingSheet-/,
+  /^assets\/AuthenticatedAppShell-/,
+  /^assets\/HomePage-/,
+  /^assets\/LibraryPage-/,
+  /^assets\/BookDetailPage-/,
+  /^assets\/DownloadsPage-/,
+  /^assets\/MobileNowPlayingSheet-/,
+  /^assets\/cross-user-cache-cleanup-/,
 ];
 
 /**
@@ -327,6 +337,34 @@ function emitPrecacheManifest(): Plugin {
   };
 }
 
+/**
+ * Ensures the gitignored `.bundle-stats/` directory exists before analysis plugins write
+ * and relocates Rolldown's emitted report files out of `dist/` so production artifacts stay clean.
+ */
+function relocateBundleAnalysis(): Plugin {
+  let resolvedOutDir = 'dist';
+
+  return {
+    name: 'relocate-bundle-analysis',
+    apply: 'build',
+    configResolved(config) {
+      resolvedOutDir = resolve(config.root, config.build.outDir);
+    },
+    buildStart() {
+      mkdirSync(analyzeOutDir, { recursive: true });
+    },
+    closeBundle() {
+      mkdirSync(analyzeOutDir, { recursive: true });
+      for (const { tempName, targetName } of ROLLDOWN_ANALYZE_FILES) {
+        const srcPath = resolve(resolvedOutDir, tempName);
+        if (existsSync(srcPath)) {
+          renameSync(srcPath, resolve(analyzeOutDir, targetName));
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(),
@@ -335,6 +373,19 @@ export default defineConfig({
     serveChangelogJson(),
     preloadInterFont(),
     emitPrecacheManifest(),
+    ...(analyzeBundle
+      ? ([
+          relocateBundleAnalysis(),
+          visualizer({
+            filename: resolve(analyzeOutDir, 'treemap.html'),
+            title: 'Audiobook Server Web Bundle',
+            template: 'treemap',
+            gzipSize: true,
+            brotliSize: true,
+            open: false,
+          }),
+        ] as PluginOption[])
+      : []),
   ],
   server: {
     host: '0.0.0.0',
@@ -359,6 +410,20 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     rolldownOptions: {
+      ...(analyzeBundle
+        ? {
+            plugins: [
+              bundleAnalyzerPlugin({
+                format: 'md',
+                fileName: ROLLDOWN_ANALYZE_FILES[0].tempName,
+              }),
+              bundleAnalyzerPlugin({
+                format: 'json',
+                fileName: ROLLDOWN_ANALYZE_FILES[1].tempName,
+              }),
+            ],
+          }
+        : {}),
       output: {
         codeSplitting: {
           groups: [

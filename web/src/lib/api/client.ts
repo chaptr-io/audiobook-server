@@ -242,6 +242,10 @@ function isNonRetryableAuthPath(path: string): boolean {
 
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
 
+export function clearInFlightGetRequests(): void {
+  inFlightGetRequests.clear();
+}
+
 function canDedupeGetRequest(init: RequestInit): boolean {
   return (
     isIdempotentGet(init) &&
@@ -304,6 +308,10 @@ async function executeApiRequest<T>(
   return (await res.json()) as T;
 }
 
+/**
+ * Low-level authenticated JSON fetch transport with GET deduplication, retry, timeout, and 401 refresh.
+ * Prefer `typedRequest` from `./typed-client` for all OpenAPI-defined endpoints.
+ */
 export async function apiRequest<T>(
   path: string,
   init: RequestInit = {},

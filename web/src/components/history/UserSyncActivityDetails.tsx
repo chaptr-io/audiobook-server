@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom';
 import type { ActivityLogEntry } from '../../lib/api/activity';
 import { formatDurationMs } from '../../lib/format';
 import type { BookMatchSummary, CategorySyncStats, UserDataSyncCategory } from '../../types/api';
-import { SYNC_CATEGORIES } from '../settings/SyncSummaryCard';
+import { USER_DATA_SYNC_CATEGORY_OPTIONS } from '../settings/SyncSummaryCard';
 
 const USER_SYNC_ACTIONS = new Set([
   'user_data_auto_sync',
@@ -32,7 +32,7 @@ export function isUserDataSyncActivity(entry: ActivityLogEntry): boolean {
 }
 
 const CATEGORY_LABELS: Record<string, string> = Object.fromEntries(
-  SYNC_CATEGORIES.map((c) => [c.id, c.label])
+  USER_DATA_SYNC_CATEGORY_OPTIONS.map((c) => [c.id, c.label])
 );
 
 const CATEGORY_SHORT_LABELS: Record<string, string> = {

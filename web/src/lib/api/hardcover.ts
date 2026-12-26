@@ -1,87 +1,55 @@
-import type {
-  BookHardcoverStatusResponse,
-  HardcoverBookMapping,
-  HardcoverManualMatchInput,
-  HardcoverSearchCandidate,
-  HardcoverSettings,
-  HardcoverSyncBookResponse,
-  HardcoverTestResult,
-  UpdateHardcoverSettingsInput,
-} from '../../types/api';
-import { apiRequest } from './client';
+import type { HardcoverManualMatchInput, UpdateHardcoverSettingsInput } from '../../types/api';
+import { typedRequest } from './typed-client';
 
 export const hardcoverApi = {
-  getHardcoverSettings(): Promise<HardcoverSettings> {
-    return apiRequest<HardcoverSettings>('/api/hardcover/settings');
+  getHardcoverSettings() {
+    return typedRequest('get', '/api/hardcover/settings');
   },
 
-  updateHardcoverSettings(input: UpdateHardcoverSettingsInput): Promise<HardcoverSettings> {
-    return apiRequest<HardcoverSettings>('/api/hardcover/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
+  updateHardcoverSettings(input: UpdateHardcoverSettingsInput) {
+    return typedRequest('put', '/api/hardcover/settings', { body: input });
+  },
+
+  testHardcoverConnection(token?: string | null) {
+    return typedRequest('post', '/api/hardcover/test', {
+      body: token !== undefined ? { token } : {},
     });
   },
 
-  testHardcoverConnection(token?: string | null): Promise<HardcoverTestResult> {
-    return apiRequest<HardcoverTestResult>('/api/hardcover/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(token !== undefined ? { token } : {}),
+  startHardcoverSyncAll(options?: { force?: boolean }) {
+    return typedRequest('post', '/api/hardcover/sync-all', {
+      rawJsonBody: { force: Boolean(options?.force) },
     });
   },
 
-  startHardcoverSyncAll(options?: { force?: boolean }): Promise<{ jobId: string }> {
-    return apiRequest<{ jobId: string }>('/api/hardcover/sync-all', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ force: Boolean(options?.force) }),
+  searchHardcoverBooks(query: string, limit = 8) {
+    return typedRequest('get', '/api/hardcover/search', {
+      query: { q: query, limit },
     });
   },
 
-  searchHardcoverBooks(query: string, limit = 8): Promise<{ items: HardcoverSearchCandidate[] }> {
-    const params = new URLSearchParams({ q: query, limit: String(limit) });
-    return apiRequest<{ items: HardcoverSearchCandidate[] }>(
-      `/api/hardcover/search?${params.toString()}`
-    );
-  },
-
-  getBookHardcoverStatus(bookId: string): Promise<BookHardcoverStatusResponse> {
-    return apiRequest<BookHardcoverStatusResponse>(
-      `/api/hardcover/books/${encodeURIComponent(bookId)}`
-    );
-  },
-
-  setBookHardcoverMatch(
-    bookId: string,
-    input: HardcoverManualMatchInput
-  ): Promise<{
-    mapping: HardcoverBookMapping;
-    syncStatus?: 'succeeded' | 'skipped' | 'failed';
-    syncMessage?: string;
-  }> {
-    return apiRequest(`/api/hardcover/books/${encodeURIComponent(bookId)}/match`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
+  getBookHardcoverStatus(bookId: string) {
+    return typedRequest('get', '/api/hardcover/books/{bookId}', {
+      params: { bookId },
     });
   },
 
-  unlinkBookHardcoverMatch(bookId: string): Promise<{ removed: boolean }> {
-    return apiRequest<{ removed: boolean }>(
-      `/api/hardcover/books/${encodeURIComponent(bookId)}/match`,
-      {
-        method: 'DELETE',
-      }
-    );
+  setBookHardcoverMatch(bookId: string, input: HardcoverManualMatchInput) {
+    return typedRequest('put', '/api/hardcover/books/{bookId}/match', {
+      params: { bookId },
+      body: input,
+    });
   },
 
-  syncBookToHardcover(bookId: string): Promise<HardcoverSyncBookResponse> {
-    return apiRequest<HardcoverSyncBookResponse>(
-      `/api/hardcover/books/${encodeURIComponent(bookId)}/sync`,
-      {
-        method: 'POST',
-      }
-    );
+  unlinkBookHardcoverMatch(bookId: string) {
+    return typedRequest('delete', '/api/hardcover/books/{bookId}/match', {
+      params: { bookId },
+    });
+  },
+
+  syncBookToHardcover(bookId: string) {
+    return typedRequest('post', '/api/hardcover/books/{bookId}/sync', {
+      params: { bookId },
+    });
   },
 };

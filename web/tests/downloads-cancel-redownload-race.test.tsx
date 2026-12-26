@@ -114,4 +114,71 @@ describe('DownloadsContext rapid cancel -> re-download race', () => {
       await secondPromise;
     });
   });
+
+  it('transitions from saving to downloaded immediately when downloadBookToWeb resolves', async () => {
+    const savedBooks: offlineDbModule.OfflineBookRecord[] = [];
+    spies.push(
+      spyOn(offlineDbModule, 'listOfflineBooks').mockImplementation(async () => [...savedBooks])
+    );
+    spies.push(
+      spyOn(webDownloadsModule, 'downloadBookToWeb').mockImplementation(
+        mock(
+          async (
+            bookId: string,
+            opts?: {
+              onProgress?: (prog: webDownloadsModule.WebDownloadProgress) => void;
+            }
+          ) => {
+            opts?.onProgress?.({
+              bookId,
+              title: 'Smoke Test Audiobook',
+              author: 'Brandon Tester',
+              coverUrl: null,
+              bytesDownloaded: 25_000,
+              totalBytes: 25_000,
+              phase: 'saving',
+            });
+            savedBooks.push({
+              bookId,
+              detail: {
+                id: bookId,
+                title: 'Smoke Test Audiobook',
+                author: 'Brandon Tester',
+                coverUrl: null,
+                durationSec: 3,
+                tracks: [],
+                seriesList: [],
+                progress: null,
+              } as unknown as offlineDbModule.OfflineBookRecord['detail'],
+              downloadedAt: new Date().toISOString(),
+              totalBytes: 25_000,
+              trackIds: ['track-1'],
+              storageBackend: 'cache',
+            });
+          }
+        ) as never
+      )
+    );
+
+    let ctx: ReturnType<typeof useDownloads> | null = null;
+    const { getByTestId } = render(
+      <DownloadsProvider>
+        <DownloadsProbe
+          onReady={(value) => {
+            ctx = value;
+          }}
+        />
+      </DownloadsProvider>
+    );
+
+    await waitFor(() => {
+      expect(ctx).not.toBeNull();
+    });
+
+    await act(async () => {
+      await ctx!.downloadBook('book-1');
+    });
+
+    expect(getByTestId('status').textContent).toBe('downloaded');
+  });
 });

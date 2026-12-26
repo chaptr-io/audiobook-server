@@ -12,22 +12,14 @@ import { authApi } from '../lib/api/auth';
 import {
   ApiError,
   type AuthRefreshResult,
+  clearInFlightGetRequests,
   markSessionFresh,
   refreshAuthCookieDetailed,
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,
 } from '../lib/api/client';
-import { clearBookPlaybackOverrides } from '../lib/book-playback-overrides';
 import { SERVER_RECONNECTED_EVENT } from '../lib/events';
 import { detectDeviceName } from '../lib/format';
-import { clearHomeCaches } from '../lib/home-cache';
-import { clearCachedLibraries } from '../lib/library-cache';
-import { clearAllLocalPlaybackHistory } from '../lib/playback-history';
-import { clearCachedPlayerStandby } from '../lib/player-standby-cache';
-import { clearAppQueryCache } from '../lib/query-client';
-import { resetDownloadsStore } from '../stores/downloads-store';
-import { resetPlayerStores } from '../stores/player-store';
-import { clearUnmonitoredMissingBooksCache } from '../lib/useUnmonitoredMissingBooks';
 import {
   clearNativeAuth,
   getNativeActiveServerId,
@@ -37,7 +29,9 @@ import {
   NATIVE_AUTH_EXPIRED_EVENT,
   syncNativeAuthTokens,
 } from '../lib/native-bridge';
+import { clearAppQueryCache } from '../lib/query-client';
 import { recordPendingWebReload } from '../lib/reload-diagnostics';
+import { dismissAllToasts } from '../lib/toast-dismiss';
 import {
   getSavedWebAccount,
   listSavedWebAccounts,
@@ -51,6 +45,7 @@ import type { User } from '../types/api';
 
 const CACHED_AUTH_KEY = 'audiobook_cached_auth_v1';
 export const OFFLINE_OWNER_USER_ID_KEY = 'audiobook_offline_owner_user_id_v1';
+const LOGGED_OUT_OWNER_SENTINEL = '__logged_out__';
 
 interface CachedAuth {
   user: User;
@@ -75,32 +70,12 @@ function writeOfflineOwnerUserId(userId: string): void {
   }
 }
 
-function clearOfflineOwnerUserId(): void {
-  try {
-    localStorage.removeItem(OFFLINE_OWNER_USER_ID_KEY);
-  } catch {
-    // ignore
-  }
-}
-
 export async function clearCrossUserOfflineCaches(): Promise<void> {
+  clearInFlightGetRequests();
+  dismissAllToasts();
   clearAppQueryCache();
-  resetDownloadsStore();
-  resetPlayerStores();
-  clearCachedLibraries();
-  clearHomeCaches();
-  clearCachedPlayerStandby();
-  clearAllLocalPlaybackHistory();
-  clearBookPlaybackOverrides();
-  clearUnmonitoredMissingBooksCache();
-  await Promise.all([
-    import('../lib/offline-db')
-      .then(({ clearAllOfflineData }) => clearAllOfflineData())
-      .catch(() => {}),
-    import('../lib/library-snapshot-idb')
-      .then(({ clearCachedFullLibrarySnapshots }) => clearCachedFullLibrarySnapshots())
-      .catch(() => {}),
-  ]);
+  const { runCrossUserOfflineCacheCleanup } = await import('../lib/cross-user-cache-cleanup');
+  await runCrossUserOfflineCacheCleanup();
 }
 
 async function reconcileOfflineOwner(nextUserId: string): Promise<void> {
@@ -236,6 +211,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handleAuthExpired = () => {
       authGenRef.current += 1;
+      clearInFlightGetRequests();
+      dismissAllToasts();
       clearAppQueryCache();
       clearNativeAuth();
       clearCachedAuth({ preserveOwner: true });
@@ -297,6 +274,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (outcome.status === 'unauthorized') {
+          dismissAllToasts();
+          if (initialAuth) {
+            clearAppQueryCache();
+          }
           clearNativeAuth();
           clearCachedAuth({ preserveOwner: true });
           setIsOfflineAuth(false);
@@ -350,6 +331,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(outcome.user);
           setSessionId(outcome.sessionId);
         } else if (outcome.status === 'unauthorized') {
+          dismissAllToasts();
+          clearAppQueryCache();
           clearNativeAuth();
           clearCachedAuth({ preserveOwner: true });
           setIsOfflineAuth(false);
@@ -460,14 +443,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       clearNativeAuth();
       clearCachedAuth();
-      clearOfflineOwnerUserId();
-      await clearCrossUserOfflineCaches();
+      writeOfflineOwnerUserId(LOGGED_OUT_OWNER_SENTINEL);
       if (!isNativeAndroid() && currentUserId) {
         setSavedAccounts(removeSavedWebAccount(currentUserId));
       }
       setIsOfflineAuth(false);
       setUser(null);
       setSessionId(null);
+      await clearCrossUserOfflineCaches();
     }
   }, [user?.id]);
 
@@ -584,6 +567,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(outcome.user);
       setSessionId(outcome.sessionId);
     } else if (outcome.status === 'unauthorized') {
+      dismissAllToasts();
+      clearAppQueryCache();
       clearNativeAuth();
       clearCachedAuth({ preserveOwner: true });
       setIsOfflineAuth(false);

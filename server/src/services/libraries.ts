@@ -50,8 +50,6 @@ export const LIBRARY_ICONS = [
   'scroll',
 ] as const;
 
-export type LibraryIconName = (typeof LIBRARY_ICONS)[number];
-
 export interface LibraryFolderDTO {
   id: string;
   fullPath: string;

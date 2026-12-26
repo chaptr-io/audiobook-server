@@ -14,5 +14,13 @@
       }
     }
   ],
-  "ignorePatterns": ["node_modules/**", "dist/**", "coverage/**", "public/**", "index.html"]
+  "ignorePatterns": [
+    "node_modules/**",
+    "dist/**",
+    ".bundle-stats/**",
+    "coverage/**",
+    "public/**",
+    "index.html",
+    "src/types/api.generated.ts"
+  ]
 }

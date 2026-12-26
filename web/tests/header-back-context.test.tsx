@@ -11,6 +11,13 @@ const TEST_USER: User = {
   id: 'user-1',
   username: 'alice',
   role: 'user',
+  isActive: true,
+  permissions: {
+    canAccessAllLibraries: true,
+    allowedLibraryIds: [],
+    canDownload: true,
+    canAccessExplicit: true,
+  },
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 

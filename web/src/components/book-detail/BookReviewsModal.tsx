@@ -211,6 +211,7 @@ export function BookReviewsModal({
           ? { ...prev, page: res.page, hasMore: res.hasMore }
           : {
               source: res.source,
+              availableProviders: res.availableProviders,
               region: res.region,
               sourceUrl: res.sourceUrl,
               overallRating: res.overallRating,

@@ -36,3 +36,4 @@ site
 server/tests
 server/scripts/*.ts
 web/tests
+web/.bundle-stats

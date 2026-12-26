@@ -9,8 +9,10 @@ export interface ModalProps {
   disableClose?: boolean;
   /** 'dialog' centers on all viewports; 'sheet' anchors to the bottom on mobile (< sm) and centers on >= sm. */
   variant?: 'dialog' | 'sheet';
-  /** Extra classes for the backdrop/dialog container. */
+  /** Extra classes for the backdrop scrim element. */
   backdropClassName?: string;
+  /** Extra classes for the viewport flex container wrapping the modal panel (padding/layout/visibility overrides). */
+  viewportClassName?: string;
   /** Extra classes for the dialog panel (defaults include max-h-full w-full flex flex-col overflow-hidden). */
   panelClassName?: string;
   /** Optional aria-label or aria-labelledby for the dialog. */
@@ -30,6 +32,7 @@ export function Modal({
   disableClose = false,
   variant = 'dialog',
   backdropClassName = '',
+  viewportClassName = '',
   panelClassName = '',
   ariaLabel,
   ariaLabelledBy,
@@ -75,7 +78,7 @@ export function Modal({
         aria-modal="true"
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
-        className={`ui-modal-dialog fixed inset-0 z-[62] flex h-dvh w-dvw bg-black/75 ${layoutClass} ${backdropClassName}`.trim()}
+        className={`ui-modal-dialog fixed inset-0 z-[62] flex h-dvh w-dvw bg-black/75 ${layoutClass} ${backdropClassName} ${viewportClassName}`.trim()}
       >
         <div
           className={`ui-modal-panel flex ${hasCustomMaxHeight ? '' : 'max-h-full '}w-full flex-col overflow-hidden ${panelClassName}`.trim()}
@@ -93,7 +96,7 @@ export function Modal({
           className={`fixed inset-0 z-[62] bg-black/75 backdrop-blur-[4px] ${backdropClassName}`.trim()}
         />
         <Dialog.Viewport
-          className={`ui-modal-dialog fixed inset-0 z-[62] flex h-dvh w-dvw overscroll-contain ${layoutClass}`.trim()}
+          className={`ui-modal-dialog fixed inset-0 z-[62] flex h-dvh w-dvw overscroll-contain ${layoutClass} ${viewportClassName}`.trim()}
           onPointerDown={(e) => {
             pointerDownOnViewportRef.current = e.target === e.currentTarget;
           }}

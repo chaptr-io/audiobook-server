@@ -684,6 +684,13 @@ describe('untagged native bridge compat fallbacks & auth sync helpers', () => {
       id: 'u-1',
       username: 'alice',
       role: 'admin',
+      isActive: true,
+      permissions: {
+        canAccessAllLibraries: true,
+        allowedLibraryIds: [],
+        canDownload: true,
+        canAccessExplicit: true,
+      },
       createdAt: '2026-01-01T00:00:00Z',
     };
 

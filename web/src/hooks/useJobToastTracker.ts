@@ -111,6 +111,9 @@ export function useJobToastTracker({
   const initialPersisted = initialPersistedRef.current;
 
   const [scanningLibraryIds, setScanningLibraryIds] = useState<Set<string>>(() => new Set());
+  const [initialServerJobsHydrated, setInitialServerJobsHydrated] = useState<boolean>(
+    () => !userId
+  );
   const [embedJobs, setEmbedJobs] = useState<Record<string, EmbedJob>>(() =>
     embedListToMap(initialPersisted.embeds)
   );
@@ -354,6 +357,7 @@ export function useJobToastTracker({
         })
         .finally(() => {
           batchPollInFlightRef.current = false;
+          setInitialServerJobsHydrated(true);
         });
     },
     [
@@ -1281,6 +1285,7 @@ export function useJobToastTracker({
     activeScanProgress,
     quickScanning,
     cancellingLibraryIds,
+    initialServerJobsHydrated,
     upsertBatchJob,
     syncServerBatchJobs,
     refreshRunningBatchJobs,

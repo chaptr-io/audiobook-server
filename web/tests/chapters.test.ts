@@ -37,6 +37,9 @@ function makeTrack(
     mimeType: 'audio/mpeg',
     codec: 'mp3',
     bitrate: 128000,
+    sampleRate: 44100,
+    channels: 2,
+    fingerprint: `fp-${id}`,
     streamUrl: `/api/tracks/${id}/stream`,
     downloadUrl: `/api/tracks/${id}/download`,
   };

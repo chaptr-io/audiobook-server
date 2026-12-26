@@ -67,7 +67,7 @@ export function AuthorDetailPage({
   search,
   isAdmin: isAdminProp,
   coverVersions,
-  refreshKey,
+  refreshKey: _refreshKey,
   activeBookId,
   isPlaying,
   onQuickPlay,
@@ -151,39 +151,29 @@ export function AuthorDetailPage({
       : null);
   const portraitInputRef = useRef<HTMLInputElement | null>(null);
   const loadedAuthorIdRef = useRef<string | null>(detail?.id ?? null);
-  const prevRefreshKeyRef = useRef(refreshKey);
   const editingRef = useRef(editing);
   editingRef.current = editing;
 
   useEffect(() => {
     if (!authorId) return;
     if (loadedAuthorIdRef.current !== authorId) {
-      loadedAuthorIdRef.current = detail?.id ?? authorId;
       setEditing(false);
       setMatching(false);
       setCheckingAudible(false);
       setActionError(null);
       setStatusMsg(null);
     }
-  }, [authorId, detail?.id]);
+  }, [authorId]);
 
   useEffect(() => {
-    if (!detail) return;
+    if (!detail || detail.id !== authorId) return;
+    const isAuthorSwitch = loadedAuthorIdRef.current !== detail.id;
     loadedAuthorIdRef.current = detail.id;
-    if (!editingRef.current) {
+    if (isAuthorSwitch || !editingRef.current) {
       setName(detail.name);
       setBio(detail.bio ?? '');
     }
-  }, [detail]);
-
-  useEffect(() => {
-    if (prevRefreshKeyRef.current !== refreshKey) {
-      prevRefreshKeyRef.current = refreshKey;
-      if (authorId) {
-        void authorQuery.refetch();
-      }
-    }
-  }, [authorId, authorQuery, refreshKey]);
+  }, [authorId, detail]);
 
   const hydratedBooks = useMemo(() => {
     if (!detail) return [];
@@ -702,10 +692,8 @@ export function AuthorDetailPage({
             ? {
                 editing,
                 onToggleEdit: () => {
-                  if (editing) {
-                    setName(detail.name);
-                    setBio(detail.bio ?? '');
-                  }
+                  setName(detail.name);
+                  setBio(detail.bio ?? '');
                   setMatching(false);
                   setEditing((v) => !v);
                 },

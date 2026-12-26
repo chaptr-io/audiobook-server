@@ -36,6 +36,7 @@ import {
   getUserProgressMap,
   idParam,
   libraryFilterQuery,
+  parseCachedAudibleMissingBooks,
   resolveAuthorImageFullPath,
   searchQuery,
   syncBookSidecars,
@@ -548,15 +549,9 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
       const previewBooks = selectAuthorPreviewBooks(authorBooks, primarySeriesByBook, 4);
 
-      let audibleMissingBooks = null;
-      if (a.audibleMissingJson) {
-        try {
-          const parsed = JSON.parse(a.audibleMissingJson);
-          if (Array.isArray(parsed)) audibleMissingBooks = parsed;
-        } catch {
-          audibleMissingBooks = null;
-        }
-      }
+      const audibleMissingBooks = parseCachedAudibleMissingBooks(a.audibleMissingJson, {
+        includeSeriesName: true,
+      });
 
       items.push({
         id: a.id,
@@ -1065,15 +1060,9 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         };
       });
 
-    let audibleMissingBooks = null;
-    if (a.audibleMissingJson) {
-      try {
-        const parsed = JSON.parse(a.audibleMissingJson);
-        if (Array.isArray(parsed)) audibleMissingBooks = parsed;
-      } catch {
-        audibleMissingBooks = null;
-      }
-    }
+    const audibleMissingBooks = parseCachedAudibleMissingBooks(a.audibleMissingJson, {
+      includeSeriesName: true,
+    });
 
     const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
 

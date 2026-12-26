@@ -10,7 +10,6 @@ import {
 } from './url-safety';
 
 export const SSO_PROVIDER_PRESETS = ['google', 'pocket_id', 'authentik', 'generic'] as const;
-export type SsoProviderPreset = (typeof SSO_PROVIDER_PRESETS)[number];
 
 export interface OidcDiscoveryDocument {
   issuer: string;

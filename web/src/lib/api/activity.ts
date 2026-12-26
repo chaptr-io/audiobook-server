@@ -1,4 +1,5 @@
-import { ApiError, apiRequest } from './client';
+import { ApiError } from './client';
+import { typedRequest } from './typed-client';
 
 export type ActivityCategory =
   | 'scan'
@@ -151,11 +152,7 @@ export async function flushPendingPlaybackEvents(): Promise<void> {
     for (let i = 0; i < pending.length; i++) {
       const item = pending[i]!;
       try {
-        await apiRequest<{ recorded: boolean }>('/api/activity/playback-event', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(item),
-        });
+        await typedRequest('post', '/api/activity/playback-event', { body: item });
       } catch (err) {
         if (isPermanentPlaybackEventError(err)) {
           // Drop malformed or unrecoverable client-side events so they do not poison the queue
@@ -179,26 +176,27 @@ if (typeof window !== 'undefined') {
 
 export const activityApi = {
   getAdminHistory(params: AdminHistoryQuery = {}) {
-    const qs = new URLSearchParams();
-    if (params.category) qs.set('category', params.category);
-    if (params.status) qs.set('status', params.status);
-    if (params.userId) qs.set('userId', params.userId);
-    if (params.q) qs.set('q', params.q);
-    if (typeof params.limit === 'number') qs.set('limit', String(params.limit));
-    if (typeof params.offset === 'number') qs.set('offset', String(params.offset));
-    if (params.includeMeta === false) qs.set('includeMeta', 'false');
-    const query = qs.toString();
-    return apiRequest<AdminHistoryResponse>(`/api/admin/history${query ? `?${query}` : ''}`);
+    return typedRequest('get', '/api/admin/history', {
+      query: {
+        ...(params.category ? { category: params.category } : {}),
+        ...(params.status ? { status: params.status } : {}),
+        ...(params.userId ? { userId: params.userId } : {}),
+        ...(params.q ? { q: params.q } : {}),
+        ...(typeof params.limit === 'number' ? { limit: params.limit } : {}),
+        ...(typeof params.offset === 'number' ? { offset: params.offset } : {}),
+        ...(params.includeMeta === false ? { includeMeta: 'false' as const } : {}),
+      },
+    });
   },
 
   pruneAdminHistory(olderThanDays?: number) {
-    const query =
+    return typedRequest(
+      'delete',
+      '/api/admin/history',
       typeof olderThanDays === 'number' && olderThanDays > 0
-        ? `?olderThanDays=${encodeURIComponent(String(olderThanDays))}`
-        : '';
-    return apiRequest<{ deletedCount: number }>(`/api/admin/history${query}`, {
-      method: 'DELETE',
-    });
+        ? { query: { olderThanDays } }
+        : undefined
+    );
   },
 
   /**
@@ -206,11 +204,7 @@ export const activityApi = {
    */
   reportClientActivity(payload: ClientActivityPayload): void {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    void apiRequest<{ recorded: boolean }>('/api/activity/client-event', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }).catch(() => {
+    void typedRequest('post', '/api/activity/client-event', { body: payload }).catch(() => {
       // Ignore offline/network errors so client-side transfers are never disrupted
     });
   },
@@ -228,11 +222,7 @@ export const activityApi = {
       enqueuePendingPlaybackEvent(stamped);
       return;
     }
-    void apiRequest<{ recorded: boolean }>('/api/activity/playback-event', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(stamped),
-    })
+    void typedRequest('post', '/api/activity/playback-event', { body: stamped })
       .then(() => {
         void flushPendingPlaybackEvents();
       })

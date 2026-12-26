@@ -138,7 +138,7 @@ export function AppearanceSyncPanel({
       </p>
 
       <RadioGroup
-        value={mode}
+        value={pendingMode ?? mode}
         onValueChange={handleSelectMode}
         ariaLabel="Appearance sync scope"
         className="grid grid-cols-1 gap-2 sm:grid-cols-3"

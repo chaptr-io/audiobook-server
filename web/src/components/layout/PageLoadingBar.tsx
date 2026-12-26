@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useDelayedLoading } from '../../lib/useDelayedLoading';
 
 export type PageSkeletonVariant = 'default' | 'home' | 'grid' | 'detail' | 'stats';
@@ -178,7 +179,7 @@ export function TopLoadingBar({ active, delayMs = 500 }: { active: boolean; dela
 
   if (!visible) return null;
 
-  return (
+  const bar = (
     <div
       className="pointer-events-none fixed inset-x-0 z-[70] h-0.5 overflow-hidden bg-transparent"
       style={{ top: 'var(--safe-inset-top)' }}
@@ -188,6 +189,11 @@ export function TopLoadingBar({ active, delayMs = 500 }: { active: boolean; dela
       <div className="indeterminate-bar h-full rounded-full bg-amber-400/80" />
     </div>
   );
+
+  if (typeof document === 'undefined') {
+    return bar;
+  }
+  return createPortal(bar, document.body);
 }
 
 export function PageLoadingPlaceholder({

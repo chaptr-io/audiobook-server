@@ -5,6 +5,7 @@ import { recordActivity } from '../services/activity-log';
 import {
   exportUserData,
   importUserData,
+  PortableBookRefSchema,
   USER_DATA_SYNC_CATEGORIES,
   UserDataExportV1Schema,
   type UserDataSyncCategory,
@@ -86,6 +87,125 @@ const RunAutoSyncBodySchema = z.object({
   categories: z.array(UserDataSyncCategorySchema).min(1).optional(),
 });
 
+const CategorySyncStatsSchema = z
+  .object({
+    created: z.number().int().nonnegative(),
+    updated: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+    unmatched: z.number().int().nonnegative(),
+  })
+  .openapi('CategorySyncStats');
+
+const BookMatchSummarySchema = z
+  .object({
+    totalSourceBooks: z.number().int().nonnegative(),
+    matchedBooks: z.number().int().nonnegative(),
+    unmatchedBooks: z.number().int().nonnegative(),
+    matchBreakdown: z.object({
+      fingerprint: z.number().int().nonnegative(),
+      path: z.number().int().nonnegative(),
+      asin: z.number().int().nonnegative(),
+      isbn: z.number().int().nonnegative(),
+      titleAuthor: z.number().int().nonnegative(),
+    }),
+    unmatchedSamples: z.array(
+      z.object({
+        title: z.string(),
+        author: z.string().nullable(),
+        relativePath: z.string(),
+      })
+    ),
+  })
+  .openapi('BookMatchSummary');
+
+const UserDataSyncChangeItemSchema = z
+  .object({
+    category: UserDataSyncCategorySchema,
+    action: z.enum(['created', 'updated']),
+    label: z.string(),
+    detail: z.string().optional(),
+    bookId: z.string().optional(),
+  })
+  .openapi('UserDataSyncChangeItem');
+
+const NeededBookCoverTransferSchema = z
+  .object({
+    sourceBookKey: z.string(),
+    targetBookId: z.string(),
+    expectedHash: z.string(),
+    expectedMtimeMs: z.number(),
+    expectedMime: z.string().nullable(),
+    expectedCoverUpdatedAt: z.string().nullable().optional(),
+  })
+  .openapi('NeededBookCoverTransfer');
+
+const NeededAuthorImageTransferSchema = z
+  .object({
+    sourceAuthorId: z.string(),
+    authorNameLower: z.string(),
+    targetAuthorId: z.string(),
+    expectedHash: z.string(),
+    expectedMtimeMs: z.number(),
+  })
+  .openapi('NeededAuthorImageTransfer');
+
+const UserDataImportStatsSchema = z.object(
+  Object.fromEntries(
+    USER_DATA_SYNC_CATEGORIES.map((category) => [category, CategorySyncStatsSchema])
+  ) as Record<UserDataSyncCategory, typeof CategorySyncStatsSchema>
+);
+
+const UserDataExportResponseSchema = UserDataExportV1Schema.extend({
+  books: z.record(z.string(), PortableBookRefSchema),
+}).openapi('UserDataExportSnapshot');
+
+const UserDataImportResultSchema = z
+  .object({
+    dryRun: z.boolean(),
+    mode: UserDataSyncModeSchema,
+    categories: z.array(UserDataSyncCategorySchema),
+    bookMatching: BookMatchSummarySchema,
+    stats: UserDataImportStatsSchema,
+    changes: z.array(UserDataSyncChangeItemSchema).optional(),
+    totalChangeItems: z.number().int().nonnegative().optional(),
+    neededBookCovers: z.array(NeededBookCoverTransferSchema).optional(),
+    neededAuthorImages: z.array(NeededAuthorImageTransferSchema).optional(),
+  })
+  .openapi('UserDataImportResult');
+
+const RemoteUserDataSyncResponseSchema = z
+  .object({
+    direction: UserDataRemoteDirectionSchema,
+    remoteUrl: z.string(),
+    remoteUser: z.object({ username: z.string() }),
+    pullResult: UserDataImportResultSchema.optional(),
+    pushResult: UserDataImportResultSchema.optional(),
+    result: UserDataImportResultSchema,
+  })
+  .openapi('RemoteUserDataSyncResponse');
+
+const UserAutoSyncSettingsSchema = z
+  .object({
+    connected: z.boolean(),
+    remoteUrl: z.string().nullable(),
+    remoteUsername: z.string().nullable(),
+    direction: UserDataRemoteDirectionSchema,
+    categories: z.array(UserDataSyncCategorySchema),
+    autoSyncEnabled: z.boolean(),
+    intervalMinutes: z.number().int().positive(),
+    nextSyncAt: z.string().nullable(),
+    lastSyncedAt: z.string().nullable(),
+    lastStatus: z.enum(['completed', 'up_to_date', 'failed']).nullable(),
+    lastSummary: z.string().nullable(),
+    lastError: z.string().nullable(),
+    isRunning: z.boolean(),
+  })
+  .openapi('UserAutoSyncSettings');
+
+const RunAutoSyncResponseSchema = RemoteUserDataSyncResponseSchema.extend({
+  settings: UserAutoSyncSettingsSchema,
+}).openapi('RunAutoSyncResponse');
+
 function parseCategoriesParam(raw: string | undefined): {
   categories: UserDataSyncCategory[] | undefined;
   invalid: string[];
@@ -118,7 +238,10 @@ const exportRoute = createRoute({
     query: ExportQuerySchema,
   },
   responses: {
-    200: { description: 'Portable user data export snapshot (JSON)' },
+    200: {
+      description: 'Portable user data export snapshot (JSON)',
+      content: { 'application/json': { schema: UserDataExportResponseSchema } },
+    },
     400: {
       description: 'Invalid categories parameter',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -143,7 +266,10 @@ const importRoute = createRoute({
     },
   },
   responses: {
-    200: { description: 'Import or dry-run preview summary' },
+    200: {
+      description: 'Import or dry-run preview summary',
+      content: { 'application/json': { schema: UserDataImportResultSchema } },
+    },
     400: {
       description: 'Invalid snapshot or options',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -168,7 +294,10 @@ const remoteSyncRoute = createRoute({
     },
   },
   responses: {
-    200: { description: 'Remote sync or dry-run preview result' },
+    200: {
+      description: 'Remote sync or dry-run preview result',
+      content: { 'application/json': { schema: RemoteUserDataSyncResponseSchema } },
+    },
     400: {
       description: 'Invalid remote URL or options',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -191,7 +320,10 @@ const getAutoSyncRoute = createRoute({
   summary: 'Get saved remote sync connection & auto-sync settings for the current user',
   security: [{ BearerAuth: [] }],
   responses: {
-    200: { description: 'Saved auto-sync settings' },
+    200: {
+      description: 'Saved auto-sync settings',
+      content: { 'application/json': { schema: UserAutoSyncSettingsSchema } },
+    },
     401: {
       description: 'Unauthorized',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -212,7 +344,10 @@ const connectAutoSyncRoute = createRoute({
     },
   },
   responses: {
-    200: { description: 'Connected and saved auto-sync settings' },
+    200: {
+      description: 'Connected and saved auto-sync settings',
+      content: { 'application/json': { schema: UserAutoSyncSettingsSchema } },
+    },
     400: {
       description: 'Invalid URL or parameters',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -241,7 +376,10 @@ const updateAutoSyncRoute = createRoute({
     },
   },
   responses: {
-    200: { description: 'Updated auto-sync settings' },
+    200: {
+      description: 'Updated auto-sync settings',
+      content: { 'application/json': { schema: UserAutoSyncSettingsSchema } },
+    },
     404: {
       description: 'No saved connection found',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -266,7 +404,10 @@ const runAutoSyncRoute = createRoute({
     },
   },
   responses: {
-    200: { description: 'Sync or dry-run preview result with updated settings' },
+    200: {
+      description: 'Sync or dry-run preview result with updated settings',
+      content: { 'application/json': { schema: RunAutoSyncResponseSchema } },
+    },
     400: {
       description: 'Invalid request body',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -297,7 +438,10 @@ const disconnectAutoSyncRoute = createRoute({
   summary: 'Revoke remote sync session and delete saved auto-sync connection',
   security: [{ BearerAuth: [] }],
   responses: {
-    200: { description: 'Disconnected auto-sync settings' },
+    200: {
+      description: 'Disconnected auto-sync settings',
+      content: { 'application/json': { schema: UserAutoSyncSettingsSchema } },
+    },
   },
 });
 
@@ -325,7 +469,18 @@ const uploadSyncBookCoverAssetRoute = createRoute({
   security: [{ BearerAuth: [] }],
   request: { params: z.object({ bookId: z.string().min(1).max(128) }) },
   responses: {
-    200: { description: 'Book cover asset saved' },
+    200: {
+      description: 'Book cover asset saved',
+      content: {
+        'application/json': {
+          schema: z.object({
+            ok: z.boolean(),
+            coverHash: z.string(),
+            coverMime: z.string(),
+          }),
+        },
+      },
+    },
     400: {
       description: 'Invalid image payload',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -361,7 +516,17 @@ const uploadSyncAuthorImageAssetRoute = createRoute({
   security: [{ BearerAuth: [] }],
   request: { params: z.object({ authorId: z.string().min(1).max(128) }) },
   responses: {
-    200: { description: 'Author image asset saved' },
+    200: {
+      description: 'Author image asset saved',
+      content: {
+        'application/json': {
+          schema: z.object({
+            ok: z.boolean(),
+            imageHash: z.string(),
+          }),
+        },
+      },
+    },
     400: {
       description: 'Invalid image payload',
       content: { 'application/json': { schema: ErrorSchema } },

@@ -30,7 +30,6 @@ export {
   extractPathMetadataCues,
   normalizeForMatch,
   normalizeSequenceValue,
-  type PathMetadataCues,
   tokenizeForMatch,
 };
 

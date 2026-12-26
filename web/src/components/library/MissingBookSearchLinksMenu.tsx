@@ -11,7 +11,6 @@ import {
 } from '../../lib/external-links';
 import {
   getFloatingViewportPadding,
-  handleMenuItemsKeyDown,
   mapHorizontalAlign,
   usePopoverScrollMask,
 } from '../../lib/floating-viewport';
@@ -45,7 +44,6 @@ export function MissingBookSearchLinksMenu({
     searchLinksLayout: s.searchLinksLayout,
   }));
   const [menuOpen, setMenuOpen] = useState(false);
-  const popupRef = useRef<HTMLDivElement | null>(null);
   const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
 
   const effectiveLayout =
@@ -105,13 +103,9 @@ export function MissingBookSearchLinksMenu({
               className="z-[64]"
             >
               <Menu.Popup
-                ref={(el) => {
-                  popupRef.current = el;
-                  setPopupEl(el);
-                }}
+                ref={setPopupEl}
                 aria-label={`Search links for ${ariaTargetLabel}`}
                 style={scrollMaskStyle}
-                onKeyDown={(e) => handleMenuItemsKeyDown(e, popupRef.current)}
                 className="animate-popover-in m-0 max-h-[var(--available-height)] w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none"
               >
                 <div className="py-1">

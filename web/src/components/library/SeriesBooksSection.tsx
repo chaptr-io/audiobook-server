@@ -117,6 +117,7 @@ export function SeriesBooksSection({
     rowHeight,
     containerRef: gridContainerRef,
     overscan: 4,
+    resetKey: `${cardSizePx}:${columnCount}:${items.length}:${items[0]?.key ?? ''}:${items[items.length - 1]?.key ?? ''}`,
   });
 
   return (

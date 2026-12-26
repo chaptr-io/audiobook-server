@@ -26,7 +26,7 @@ run_in() {
       docker compose --profile android up -d android >/dev/null
       docker compose exec -T android "$@"
     else
-      docker compose run --rm "$svc" "$@"
+      docker compose run --rm -T "$svc" "$@"
     fi
   fi
 }
@@ -60,10 +60,13 @@ Verification & Builds (uses fast `docker compose exec -T` when containers are up
                                  Run unit tests or Android instrumented smoke tests (default: all)
   e2e                            Run Playwright browser E2E smoke tests against prod image
   lint [api|web|android|all]     Run Oxlint/Oxfmt & Kotlin import lint (default: all)
+  knip [api|web|all]             Run Knip dead-code & unused-dependency checks (default: all)
   format [api|web|all]           Auto-format with Oxfmt (default: all)
   typecheck [api|web|all]        Run TypeScript typechecks (default: all)
   build [web|android|android-release|all]
                                  Build web bundle, Android debug/release APK, or web+debug (default: web)
+  analyze [web]                  Analyze web bundle (Rolldown stats + visualizer treemap in web/.bundle-stats/)
+  gen-api-types [--check]        Generate (or verify) web/src/types/api.generated.ts from server OpenAPI
 
 Version & Changelog Helpers:
   check-versions                                  Verify web & android SemVer versions match changelogs
@@ -242,6 +245,28 @@ cmd_lint() {
   esac
 }
 
+cmd_knip() {
+  local target="${1:-all}"
+  case "$target" in
+    api|server)
+      log_step "Running Knip dead-code check (server)"
+      run_in api bun run knip
+      ;;
+    web)
+      log_step "Running Knip dead-code check (web)"
+      run_in web bun run knip
+      ;;
+    all)
+      cmd_knip api
+      cmd_knip web
+      ;;
+    *)
+      log_err "Unknown knip target: $target (expected: api|web|all)"
+      exit 1
+      ;;
+  esac
+}
+
 cmd_format() {
   local target="${1:-all}"
   case "$target" in
@@ -320,6 +345,27 @@ cmd_build() {
       ;;
     *)
       log_err "Unknown build target: $target (expected: web|android|android-release|all)"
+      exit 1
+      ;;
+  esac
+}
+
+cmd_analyze() {
+  local target="${1:-web}"
+  case "$target" in
+    web)
+      log_step "Analyzing web bundle (Rolldown stats + visualizer treemap)"
+      run_in web bun run analyze
+      log_ok "Bundle reports written to web/.bundle-stats/:"
+      local report
+      for report in web/.bundle-stats/treemap.html web/.bundle-stats/report.md web/.bundle-stats/stats.json; do
+        if [[ -f "$report" ]]; then
+          printf '  - %s\n' "$report"
+        fi
+      done
+      ;;
+    *)
+      log_err "Unknown analyze target: $target (expected: web)"
       exit 1
       ;;
   esac
@@ -641,21 +687,21 @@ cmd_check() {
     log_step "Running server + web checks in parallel"
     (
       if [[ $run_tests -eq 1 ]]; then
-        run_in api bun run check && run_in api bun run typecheck && run_in api bun test
+        run_in api bun run check && run_in api bun run knip && run_in api bun run typecheck && run_in api bun test
       else
-        run_in api bun run check && run_in api bun run typecheck
+        run_in api bun run check && run_in api bun run knip && run_in api bun run typecheck
       fi
     ) &
     pid_server=$!
     (
       if [[ $run_build -eq 1 && $run_tests -eq 1 ]]; then
-        run_in web bun run check && run_in web bun run test && run_in web bun run build
+        run_in web bun run check && run_in web bun run knip && run_in web bun run test && run_in web bun run build
       elif [[ $run_build -eq 1 ]]; then
-        run_in web bun run check && run_in web bun run build
+        run_in web bun run check && run_in web bun run knip && run_in web bun run build
       elif [[ $run_tests -eq 1 ]]; then
-        run_in web bun run check && run_in web bun run typecheck && run_in web bun run test
+        run_in web bun run check && run_in web bun run knip && run_in web bun run typecheck && run_in web bun run test
       else
-        run_in web bun run check && run_in web bun run typecheck
+        run_in web bun run check && run_in web bun run knip && run_in web bun run typecheck
       fi
     ) &
     pid_web=$!
@@ -665,9 +711,9 @@ cmd_check() {
       fail=1
     else
       if [[ $run_tests -eq 1 ]]; then
-        log_ok "Server lint + typecheck + tests passed"
+        log_ok "Server lint + knip + typecheck + tests passed"
       else
-        log_ok "Server lint + typecheck passed"
+        log_ok "Server lint + knip + typecheck passed"
       fi
     fi
     if ! wait "$pid_web"; then
@@ -675,18 +721,19 @@ cmd_check() {
       fail=1
     else
       if [[ $run_build -eq 1 && $run_tests -eq 1 ]]; then
-        log_ok "Web lint + tests + build passed"
+        log_ok "Web lint + knip + tests + build passed"
       elif [[ $run_build -eq 1 ]]; then
-        log_ok "Web lint + build passed"
+        log_ok "Web lint + knip + build passed"
       elif [[ $run_tests -eq 1 ]]; then
-        log_ok "Web lint + typecheck + tests passed"
+        log_ok "Web lint + knip + typecheck + tests passed"
       else
-        log_ok "Web lint + typecheck passed"
+        log_ok "Web lint + knip + typecheck passed"
       fi
     fi
   else
     if [[ $check_server -eq 1 ]]; then
       cmd_lint api || fail=1
+      cmd_knip api || fail=1
       cmd_typecheck api || fail=1
       if [[ $run_tests -eq 1 ]]; then
         cmd_test api || fail=1
@@ -694,6 +741,7 @@ cmd_check() {
     fi
     if [[ $check_web -eq 1 ]]; then
       cmd_lint web || fail=1
+      cmd_knip web || fail=1
       if [[ $run_build -eq 1 ]]; then
         if [[ $run_tests -eq 1 ]]; then
           cmd_test web || fail=1
@@ -791,6 +839,10 @@ cmd_ci() {
     cmd_check_versions
   fi
 
+  if [[ $check_server -eq 1 || $check_web -eq 1 ]]; then
+    cmd_gen_api_types --check
+  fi
+
   if [[ $check_server -eq 1 ]]; then
     log_step "Running server dependency audit"
     run_in api bun audit --audit-level=high
@@ -881,6 +933,40 @@ cmd_capture_match() {
   run_in api bun scripts/capture-match-fixture.ts "$@"
 }
 
+cmd_gen_api_types() {
+  local check_mode=0
+  for arg in "$@"; do
+    case "$arg" in
+      --check) check_mode=1 ;;
+      *)
+        log_err "Unknown option for gen-api-types: $arg (expected: --check)"
+        exit 1
+        ;;
+    esac
+  done
+
+  if [[ $check_mode -eq 1 ]]; then
+    log_step "Checking web API types against server OpenAPI spec"
+  else
+    log_step "Generating web API types from server OpenAPI spec"
+  fi
+
+  local tmp_spec
+  tmp_spec="$(mktemp)"
+  local status=0
+  if run_in api bun run openapi:export > "$tmp_spec"; then
+    if [[ $check_mode -eq 1 ]]; then
+      run_in web bun run gen:api-types --check < "$tmp_spec" || status=$?
+    else
+      run_in web bun run gen:api-types < "$tmp_spec" || status=$?
+    fi
+  else
+    status=$?
+  fi
+  rm -f "$tmp_spec"
+  return "$status"
+}
+
 # ---------------------------------------------------------------------------
 # Dispatch
 # ---------------------------------------------------------------------------
@@ -894,9 +980,12 @@ case "$subcmd" in
   test)           cmd_test "$@" ;;
   e2e)            cmd_e2e "$@" ;;
   lint)           cmd_lint "$@" ;;
+  knip)           cmd_knip "$@" ;;
   format)         cmd_format "$@" ;;
   typecheck)      cmd_typecheck "$@" ;;
   build)          cmd_build "$@" ;;
+  analyze)        cmd_analyze "$@" ;;
+  gen-api-types)  cmd_gen_api_types "$@" ;;
   check-versions) cmd_check_versions "$@" ;;
   bump-web)       cmd_bump_web "$@" ;;
   bump-android)   cmd_bump_android "$@" ;;

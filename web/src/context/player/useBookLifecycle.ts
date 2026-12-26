@@ -539,28 +539,76 @@ export function useBookLifecycle({
     [playBook]
   );
 
-  const closePlayer = useCallback(() => {
-    sleepWarningFiredKeyRef.current = null;
-    setBookmarkReturnPosition(null);
-    cancelStreamRecovery();
-    const wasStandby = isStandbyBookRef.current;
-    const wasPreview = isPreviewOnlyRef.current;
-    isStandbyBookRef.current = false;
-    isCachedStandbyRef.current = false;
-    previewNativePausePendingRef.current = null;
-    setIsPreviewOnly(false);
-    setUserClosed(true);
-    clearCachedPlayerStandby();
-    nativeHadActiveBookRef.current = false;
-    pendingNativeBookRef.current = null;
-    playBookGenRef.current += 1;
-    audioLoadGenRef.current += 1;
-    const armed = sleepTimerModeFromPrefs(prefsRef.current, false);
-    const armedRem = armed.kind === 'minutes' ? armed.durationSec : null;
-    const nativeBridge = getNativeBridge();
-    if (nativeBridge && !wasPreview) {
-      isPreviewOnlyRef.current = false;
-      nativeBridge.closePlayer();
+  const closePlayer = useCallback(
+    (options?: { silent?: boolean; persistClosed?: boolean }) => {
+      const silent = options?.silent === true;
+      const persistClosed = options?.persistClosed !== false;
+      sleepWarningFiredKeyRef.current = null;
+      setBookmarkReturnPosition(null);
+      cancelStreamRecovery();
+      const wasStandby = isStandbyBookRef.current;
+      const wasPreview = isPreviewOnlyRef.current;
+      isStandbyBookRef.current = false;
+      isCachedStandbyRef.current = false;
+      previewNativePausePendingRef.current = null;
+      setIsPreviewOnly(false);
+      if (persistClosed) {
+        setUserClosed(true);
+      }
+      clearCachedPlayerStandby();
+      nativeHadActiveBookRef.current = false;
+      pendingNativeBookRef.current = null;
+      playBookGenRef.current += 1;
+      audioLoadGenRef.current += 1;
+      const armed = sleepTimerModeFromPrefs(prefsRef.current, false);
+      const armedRem = armed.kind === 'minutes' ? armed.durationSec : null;
+      const nativeBridge = getNativeBridge();
+      if (nativeBridge && !wasPreview) {
+        isPreviewOnlyRef.current = false;
+        nativeBridge.closePlayer();
+        bookRef.current = null;
+        trackIndexRef.current = 0;
+        currentTimeRef.current = 0;
+        timeGateRef.current!.clearPending();
+        setBook(null);
+        setCurrentTrackIndex(0);
+        setIsPlaying(false);
+        setIsBuffering(false);
+        setPlaybackSource(null);
+        setPlaybackError(null);
+        setCurrentTime(0);
+        setDuration(0);
+        setSleepTimer(armed);
+        setSleepRemainingSec(armedRem);
+        return;
+      }
+      const audio = audioRef.current;
+      if (audio) {
+        const wasPlaying = !audio.paused;
+        if (wasPlaying) {
+          if (!wasPreview && !silent) {
+            hasUnsyncedLocalChangeRef.current = true;
+          }
+          audio.pause();
+        }
+        isPreviewOnlyRef.current = false;
+        if (!silent) {
+          if (!wasStandby && !wasPreview) {
+            void flushListeningSession({ force: true, clearAfter: true });
+            void syncProgressNow({ requireActiveOrDirty: true });
+          }
+        }
+        bookRef.current = null;
+        pendingSeekRef.current = null;
+        hasUnsyncedLocalChangeRef.current = false;
+        lastLocalProgressMsRef.current = null;
+        loadedStreamUrlRef.current = null;
+        audio.removeAttribute('src');
+        audio.load();
+        revokeActiveObjectUrl();
+      } else {
+        isPreviewOnlyRef.current = false;
+      }
       bookRef.current = null;
       trackIndexRef.current = 0;
       currentTimeRef.current = 0;
@@ -575,48 +623,9 @@ export function useBookLifecycle({
       setDuration(0);
       setSleepTimer(armed);
       setSleepRemainingSec(armedRem);
-      return;
-    }
-    const audio = audioRef.current;
-    if (audio) {
-      const wasPlaying = !audio.paused;
-      if (wasPlaying) {
-        if (!wasPreview) {
-          hasUnsyncedLocalChangeRef.current = true;
-        }
-        audio.pause();
-      }
-      isPreviewOnlyRef.current = false;
-      if (!wasStandby && !wasPreview) {
-        void flushListeningSession({ force: true, clearAfter: true });
-        void syncProgressNow({ requireActiveOrDirty: true });
-      }
-      bookRef.current = null;
-      pendingSeekRef.current = null;
-      hasUnsyncedLocalChangeRef.current = false;
-      lastLocalProgressMsRef.current = null;
-      loadedStreamUrlRef.current = null;
-      audio.removeAttribute('src');
-      audio.load();
-      revokeActiveObjectUrl();
-    } else {
-      isPreviewOnlyRef.current = false;
-    }
-    bookRef.current = null;
-    trackIndexRef.current = 0;
-    currentTimeRef.current = 0;
-    timeGateRef.current!.clearPending();
-    setBook(null);
-    setCurrentTrackIndex(0);
-    setIsPlaying(false);
-    setIsBuffering(false);
-    setPlaybackSource(null);
-    setPlaybackError(null);
-    setCurrentTime(0);
-    setDuration(0);
-    setSleepTimer(armed);
-    setSleepRemainingSec(armedRem);
-  }, [flushListeningSession, revokeActiveObjectUrl, setUserClosed, syncProgressNow]);
+    },
+    [flushListeningSession, revokeActiveObjectUrl, setUserClosed, syncProgressNow]
+  );
 
   const clearPlayerWithoutSync = useCallback(
     (options?: { skipNative?: boolean }) => {

@@ -1,4 +1,4 @@
-import { BookDashed, ChevronDown, ChevronRight, EyeOff } from 'lucide-react';
+import { BookDashed, CalendarClock, ChevronDown, ChevronRight, EyeOff, Mic } from 'lucide-react';
 import { type CSSProperties, Fragment, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
@@ -10,18 +10,37 @@ import {
   getMissingBookUnmonitorKey,
   type MissingSeriesBookItem,
 } from '../../lib/series-missing';
+import { Select, type SelectOption } from '../ui/Select';
 import { MissingBookInlineLinks } from './MissingBookSearchLinksMenu';
 import { MissingSeriesBookCard } from './MissingSeriesBookCard';
+
+type MissingDiscoverySort = 'series' | 'newest' | 'rating';
+
+const MISSING_DISCOVERY_SORT_OPTIONS: ReadonlyArray<SelectOption<MissingDiscoverySort>> = [
+  { value: 'series', label: 'Sort: Series' },
+  { value: 'newest', label: 'Sort: Newest' },
+  { value: 'rating', label: 'Sort: Highest Rated' },
+];
+
+function publishedDateDescendingKey(publishedDate: string | null | undefined): string {
+  if (!publishedDate) return '0000-00-00';
+  const match = publishedDate.trim().match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?/);
+  if (!match) return '0000-00-00';
+  return `${match[1]}-${match[2] ?? '01'}-${match[3] ?? '01'}`;
+}
 
 interface AuthorMissingBooksSectionProps {
   authorMissingBooks: AuthorMissingBookEntry[];
   search: string;
   groupSeries: boolean;
   seriesIdByName: Map<string, string>;
+  libraryId?: string | null;
   viewMode: 'grid' | 'list';
   gridStyle: CSSProperties;
   paths: ReturnType<typeof libraryPaths>;
   isAdmin: boolean;
+  allowUnmonitor?: boolean;
+  enableDiscoveryControls?: boolean;
   showUnmonitoredMissing: boolean;
   onToggleShowUnmonitored: () => void;
   togglingKey: string | null;
@@ -48,10 +67,13 @@ export function AuthorMissingBooksSection({
   search,
   groupSeries,
   seriesIdByName,
+  libraryId = null,
   viewMode,
   gridStyle,
   paths,
   isAdmin,
+  allowUnmonitor = true,
+  enableDiscoveryControls = false,
   showUnmonitoredMissing,
   onToggleShowUnmonitored,
   togglingKey,
@@ -60,6 +82,9 @@ export function AuthorMissingBooksSection({
   const [expandedMissingSeriesKeys, setExpandedMissingSeriesKeys] = useState<Set<string>>(
     () => new Set()
   );
+  const [onlyUpcoming, setOnlyUpcoming] = useState(false);
+  const [soloAndDuoOnly, setSoloAndDuoOnly] = useState(false);
+  const [discoverySort, setDiscoverySort] = useState<MissingDiscoverySort>('series');
 
   const toggleMissingSeriesExpanded = useCallback((key: string) => {
     setExpandedMissingSeriesKeys((prev) => {
@@ -71,24 +96,79 @@ export function AuthorMissingBooksSection({
   }, []);
 
   const authorUnmonitoredCount = useMemo(
-    () => authorMissingBooks.filter((entry) => entry.missing.isUnmonitored).length,
-    [authorMissingBooks]
+    () =>
+      allowUnmonitor ? authorMissingBooks.filter((entry) => entry.missing.isUnmonitored).length : 0,
+    [allowUnmonitor, authorMissingBooks]
   );
 
-  const filteredAuthorMissingBooks = useMemo(() => {
+  const searchFilteredMissingBooks = useMemo(() => {
     if (authorMissingBooks.length === 0) return [];
-    const visible = showUnmonitoredMissing
-      ? authorMissingBooks
-      : authorMissingBooks.filter((entry) => !entry.missing.isUnmonitored);
+    const visible =
+      !allowUnmonitor || showUnmonitoredMissing
+        ? authorMissingBooks
+        : authorMissingBooks.filter((entry) => !entry.missing.isUnmonitored);
     const q = search.trim().toLowerCase();
     if (!q) return visible;
     return visible.filter(
       (entry) =>
         entry.missing.title.toLowerCase().includes(q) ||
         (entry.seriesName?.toLowerCase().includes(q) ?? false) ||
-        (entry.missing.authorLabel?.toLowerCase().includes(q) ?? false)
+        (entry.missing.authorLabel?.toLowerCase().includes(q) ?? false) ||
+        (entry.missing.narrators?.some((n) => n.toLowerCase().includes(q)) ?? false)
     );
-  }, [authorMissingBooks, search, showUnmonitoredMissing]);
+  }, [allowUnmonitor, authorMissingBooks, search, showUnmonitoredMissing]);
+
+  const totalUpcomingInSearch = useMemo(
+    () => searchFilteredMissingBooks.filter((entry) => entry.missing.isUpcoming).length,
+    [searchFilteredMissingBooks]
+  );
+
+  const fullCastCountInSearch = useMemo(
+    () =>
+      searchFilteredMissingBooks.filter((entry) => (entry.missing.narrators?.length ?? 0) > 2)
+        .length,
+    [searchFilteredMissingBooks]
+  );
+
+  const filteredAuthorMissingBooks = useMemo(() => {
+    if (!enableDiscoveryControls) return searchFilteredMissingBooks;
+    let list = searchFilteredMissingBooks;
+    if (onlyUpcoming) {
+      list = list.filter((entry) => entry.missing.isUpcoming);
+    }
+    if (soloAndDuoOnly) {
+      list = list.filter((entry) => (entry.missing.narrators?.length ?? 0) <= 2);
+    }
+    if (discoverySort === 'newest') {
+      return [...list].sort((a, b) => {
+        const dateA = publishedDateDescendingKey(a.missing.publishedDate);
+        const dateB = publishedDateDescendingKey(b.missing.publishedDate);
+        if (dateA !== dateB) return dateB.localeCompare(dateA);
+        return a.missing.title.localeCompare(b.missing.title);
+      });
+    }
+    if (discoverySort === 'rating') {
+      return [...list].sort((a, b) => {
+        const ratingA = a.missing.rating ?? -1;
+        const ratingB = b.missing.rating ?? -1;
+        if (ratingA !== ratingB) return ratingB - ratingA;
+        const countA = a.missing.ratingCount ?? 0;
+        const countB = b.missing.ratingCount ?? 0;
+        if (countA !== countB) return countB - countA;
+        return a.missing.title.localeCompare(b.missing.title);
+      });
+    }
+    return list;
+  }, [
+    discoverySort,
+    enableDiscoveryControls,
+    onlyUpcoming,
+    searchFilteredMissingBooks,
+    soloAndDuoOnly,
+  ]);
+
+  const effectiveGroupSeries =
+    groupSeries && (!enableDiscoveryControls || discoverySort === 'series');
 
   const authorMissingCollapsed = useMemo(() => {
     if (filteredAuthorMissingBooks.length === 0) {
@@ -102,7 +182,7 @@ export function AuthorMissingBooksSection({
         standalones: [] as AuthorMissingBookEntry[],
       };
     }
-    if (!groupSeries) {
+    if (!effectiveGroupSeries) {
       return { groups: [], standalones: filteredAuthorMissingBooks };
     }
     const bySeries = new Map<
@@ -139,15 +219,20 @@ export function AuthorMissingBooksSection({
       a.seriesName.localeCompare(b.seriesName)
     );
     return { groups, standalones };
-  }, [filteredAuthorMissingBooks, groupSeries, seriesIdByName]);
+  }, [effectiveGroupSeries, filteredAuthorMissingBooks, seriesIdByName]);
 
   const visibleUpcomingCount = useMemo(
     () => filteredAuthorMissingBooks.filter((entry) => entry.missing.isUpcoming).length,
     [filteredAuthorMissingBooks]
   );
   const visibleReleasedMissingCount = filteredAuthorMissingBooks.length - visibleUpcomingCount;
+  const hasActiveDiscoveryFilters = enableDiscoveryControls && (onlyUpcoming || soloAndDuoOnly);
 
-  if (filteredAuthorMissingBooks.length === 0 && authorUnmonitoredCount === 0) {
+  if (
+    filteredAuthorMissingBooks.length === 0 &&
+    authorUnmonitoredCount === 0 &&
+    !(hasActiveDiscoveryFilters && searchFilteredMissingBooks.length > 0)
+  ) {
     return null;
   }
 
@@ -166,7 +251,50 @@ export function AuthorMissingBooksSection({
           <span>{sectionHeadingLabel}</span>
         </h3>
         <div className="flex flex-wrap items-center gap-2">
-          {authorUnmonitoredCount > 0 && (
+          {enableDiscoveryControls && totalUpcomingInSearch > 0 && (
+            <button
+              type="button"
+              aria-pressed={onlyUpcoming}
+              onClick={() => setOnlyUpcoming((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
+                onlyUpcoming
+                  ? 'theme-accent-2-button'
+                  : 'border-stone-700/80 bg-stone-900/80 text-stone-300 hover:border-stone-600 hover:text-stone-100'
+              }`}
+            >
+              <CalendarClock className="h-3 w-3 shrink-0" />
+              <span>Upcoming ({totalUpcomingInSearch})</span>
+            </button>
+          )}
+          {enableDiscoveryControls && fullCastCountInSearch > 0 && (
+            <button
+              type="button"
+              aria-pressed={soloAndDuoOnly}
+              onClick={() => setSoloAndDuoOnly((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
+                soloAndDuoOnly
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
+                  : 'border-stone-700/80 bg-stone-900/80 text-stone-300 hover:border-stone-600 hover:text-stone-100'
+              }`}
+            >
+              <Mic className="h-3 w-3 shrink-0" />
+              <span>Solo &amp; Duo</span>
+            </button>
+          )}
+          {enableDiscoveryControls && searchFilteredMissingBooks.length > 1 && (
+            <Select
+              id="missing-discovery-sort"
+              ariaLabel="Sort Audible books"
+              size="xs"
+              variant="surface"
+              align="right"
+              options={MISSING_DISCOVERY_SORT_OPTIONS}
+              value={discoverySort}
+              onChange={setDiscoverySort}
+              triggerClassName="rounded-full px-2.5 py-0.5 text-xs font-medium"
+            />
+          )}
+          {allowUnmonitor && authorUnmonitoredCount > 0 && (
             <button
               type="button"
               onClick={onToggleShowUnmonitored}
@@ -193,7 +321,21 @@ export function AuthorMissingBooksSection({
         </div>
       </div>
 
-      {viewMode === 'grid' ? (
+      {filteredAuthorMissingBooks.length === 0 && hasActiveDiscoveryFilters ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-stone-800 bg-stone-900/40 px-4 py-3 text-xs text-stone-400">
+          <span>No Audible books match the active filters.</span>
+          <button
+            type="button"
+            onClick={() => {
+              setOnlyUpcoming(false);
+              setSoloAndDuoOnly(false);
+            }}
+            className="font-medium text-amber-400 hover:text-amber-300"
+          >
+            Reset filters
+          </button>
+        </div>
+      ) : viewMode === 'grid' ? (
         <div className="space-y-4">
           {authorMissingCollapsed.groups.length > 0 && (
             <div className="space-y-4">
@@ -336,6 +478,7 @@ export function AuthorMissingBooksSection({
                                   item={entry.missing}
                                   seriesId={group.seriesId}
                                   seriesName={entry.seriesName ?? undefined}
+                                  libraryId={libraryId}
                                   seriesHref={
                                     group.seriesId
                                       ? paths.seriesDetail(group.seriesId)
@@ -343,10 +486,12 @@ export function AuthorMissingBooksSection({
                                           author: entry.missing.authorLabel ?? null,
                                         })
                                   }
-                                  isUnmonitored={Boolean(entry.missing.isUnmonitored)}
+                                  isUnmonitored={Boolean(
+                                    allowUnmonitor && entry.missing.isUnmonitored
+                                  )}
                                   togglingUnmonitor={togglingKey === unmonitorKey}
                                   onToggleUnmonitor={
-                                    isAdmin
+                                    isAdmin && allowUnmonitor
                                       ? () =>
                                           void onToggleUnmonitor(entry.missing, {
                                             seriesId: group.seriesId,
@@ -383,11 +528,20 @@ export function AuthorMissingBooksSection({
                     item={entry.missing}
                     seriesId={matchedSeriesId}
                     seriesName={entry.seriesName ?? undefined}
-                    seriesHref={matchedSeriesId ? paths.seriesDetail(matchedSeriesId) : undefined}
-                    isUnmonitored={Boolean(entry.missing.isUnmonitored)}
+                    libraryId={libraryId}
+                    seriesHref={
+                      matchedSeriesId
+                        ? paths.seriesDetail(matchedSeriesId)
+                        : entry.seriesName
+                          ? paths.missingSeriesDetail(entry.seriesName, {
+                              author: entry.missing.authorLabel ?? null,
+                            })
+                          : undefined
+                    }
+                    isUnmonitored={Boolean(allowUnmonitor && entry.missing.isUnmonitored)}
                     togglingUnmonitor={togglingKey === unmonitorKey}
                     onToggleUnmonitor={
-                      isAdmin
+                      isAdmin && allowUnmonitor
                         ? () =>
                             void onToggleUnmonitor(entry.missing, {
                               seriesId: matchedSeriesId,
@@ -445,7 +599,15 @@ export function AuthorMissingBooksSection({
                           Series →
                         </Link>
                       ) : (
-                        <span className="text-stone-500">Not in library</span>
+                        <Link
+                          to={paths.missingSeriesDetail(group.seriesName, {
+                            author: group.items[0]?.missing.authorLabel ?? null,
+                          })}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-medium text-amber-400 transition hover:text-amber-300"
+                        >
+                          Series →
+                        </Link>
                       )}
                     </div>
                   </div>
@@ -465,6 +627,7 @@ export function AuthorMissingBooksSection({
                           asin: entry.missing.asin,
                           seriesId: group.seriesId,
                           sequence: entry.missing.sequence,
+                          libraryId,
                         });
                         const detailState = detailHref
                           ? {
@@ -547,6 +710,7 @@ export function AuthorMissingBooksSection({
                 trackedBookId: entry.missing.trackedBookId,
                 asin: entry.missing.asin,
                 sequence: entry.missing.sequence,
+                libraryId,
               });
               const detailState = detailHref
                 ? {
@@ -643,7 +807,15 @@ export function AuthorMissingBooksSection({
                           Series →
                         </Link>
                       ) : (
-                        'Not in library'
+                        <Link
+                          to={paths.missingSeriesDetail(group.seriesName, {
+                            author: group.items[0]?.missing.authorLabel ?? null,
+                          })}
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-amber-400 transition hover:text-amber-300"
+                        >
+                          Series →
+                        </Link>
                       )}
                     </td>
                   </tr>,
@@ -658,6 +830,7 @@ export function AuthorMissingBooksSection({
                           asin: entry.missing.asin,
                           seriesId: group.seriesId,
                           sequence: entry.missing.sequence,
+                          libraryId,
                         });
                         const detailState = detailHref
                           ? {

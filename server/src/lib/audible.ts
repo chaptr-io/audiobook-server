@@ -193,13 +193,13 @@ export {
   parseSequenceSortValue,
   REGION_DEFAULT_LANGUAGE,
   searchAudibleAuthorBooks,
+  searchAudibleNarratorBooks,
   searchAudibleSeriesBooks,
 } from './audible/missing-books';
 export {
   fetchAudibleCoverImage,
   fetchRemoteImage,
   isAllowedAudibleCoverUrl,
-  isSafeRemoteImageUrl,
 } from './audible/remote-image';
 
 import {

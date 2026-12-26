@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { useRef } from 'react';
+import { StrictMode, useRef } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import type { usePlayerState } from '../src/context/PlayerContext';
 import {
@@ -10,8 +10,10 @@ import {
 import { booksApi } from '../src/lib/api/books';
 import { browseApi } from '../src/lib/api/browse';
 import { librariesApi } from '../src/lib/api/libraries';
+import { scansApi } from '../src/lib/api/scans';
 import * as eventsModule from '../src/lib/events';
 import * as librarySnapshotIdb from '../src/lib/library-snapshot-idb';
+import { clearAppQueryCache } from '../src/lib/query-client';
 import type { BookSummary, LibrarySummary, SeriesSummary } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
@@ -54,11 +56,11 @@ function makePlayer(): ReturnType<typeof usePlayerState> {
 const noopNavigate = (() => {}) as unknown as NavigateFunction;
 const noopAsync = async () => {};
 
-function WorkspaceProbe({ pathname }: { pathname: string }) {
+function WorkspaceProbe({ pathname, isAdmin = false }: { pathname: string; isAdmin?: boolean }) {
   const bridgeRef = useRef<WorkspaceExternalBridge>(makeBridge());
   const playerRef = useRef(makePlayer());
   const data = useLibraryWorkspaceData({
-    isAdmin: false,
+    isAdmin,
     sessionId: null,
     pathname,
     locationState: null,
@@ -76,6 +78,7 @@ function WorkspaceProbe({ pathname }: { pathname: string }) {
       <span data-testid="libraries-loaded">{String(data.librariesLoaded)}</span>
       <span data-testid="books-count">{String(data.books.length)}</span>
       <span data-testid="first-book-title">{data.books[0]?.title ?? ''}</span>
+      <span data-testid="first-book-org">{String(data.books[0]?.isOrganized ?? null)}</span>
     </div>
   );
 }
@@ -87,6 +90,7 @@ describe('useLibraryWorkspaceData initial load', () => {
   beforeEach(() => {
     dom = setupDomEnvironment();
     localStorage.clear();
+    clearAppQueryCache();
     spies.push(spyOn(eventsModule, 'subscribeServerEvents').mockImplementation(() => () => {}));
   });
 
@@ -95,6 +99,7 @@ describe('useLibraryWorkspaceData initial load', () => {
       spy.mockRestore();
     }
     cleanup();
+    clearAppQueryCache();
     dom.cleanup();
   });
 
@@ -354,5 +359,101 @@ describe('useLibraryWorkspaceData initial load', () => {
 
     expect(getByTestId('first-book-title').textContent).toBe('Fresh Network Book');
     expect(getByTestId('books-count').textContent).toBe('1');
+  });
+
+  it('loads books, series, and admin orgStatus under React StrictMode without abort-poisoning fetchQuery', async () => {
+    const withAbort = <T,>(
+      deferred: ReturnType<typeof createDeferred<T>>,
+      signal?: AbortSignal
+    ): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
+        const onAbort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+        if (signal?.aborted) {
+          onAbort();
+          return;
+        }
+        signal?.addEventListener('abort', onAbort, { once: true });
+        deferred.promise.then(
+          (val) => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(val);
+          },
+          (err) => {
+            signal?.removeEventListener('abort', onAbort);
+            reject(err);
+          }
+        );
+      });
+
+    const booksDeferred = createDeferred<{ total: number; items: BookSummary[] }>();
+    const seriesDeferred = createDeferred<{ items: SeriesSummary[] }>();
+    const orgStatusDeferred = createDeferred<{ statuses: Record<string, boolean> }>();
+
+    spies.push(
+      spyOn(librarySnapshotIdb, 'readCachedFullLibrarySnapshot').mockResolvedValue(null),
+      spyOn(librariesApi, 'listLibraries').mockResolvedValue({
+        items: [
+          {
+            id: 'lib-strict',
+            name: 'fantasy',
+            icon: 'sword',
+            bookCount: 1,
+          } as unknown as LibrarySummary,
+        ],
+      }),
+      spyOn(booksApi, 'listAllBooks').mockImplementation((_params, signal) =>
+        withAbort(booksDeferred, signal)
+      ),
+      spyOn(browseApi, 'listSeries').mockImplementation((_search, _libId, signal) =>
+        withAbort(seriesDeferred, signal)
+      ),
+      spyOn(browseApi, 'listAuthors').mockResolvedValue({ items: [] }),
+      spyOn(browseApi, 'listNarrators').mockResolvedValue({ items: [] }),
+      spyOn(browseApi, 'listTrackedBooks').mockResolvedValue({ items: [] }),
+      spyOn(scansApi, 'listMissingBooks').mockResolvedValue({
+        total: 0,
+        items: [],
+        orphanedTracksCount: 0,
+        booksWithMissingTracks: [],
+      }),
+      spyOn(booksApi, 'getBooksOrgStatus').mockImplementation((_params, signal) =>
+        withAbort(orgStatusDeferred, signal)
+      )
+    );
+
+    const { getByTestId } = render(
+      <StrictMode>
+        <WorkspaceProbe pathname="/library/lib-strict/books" isAdmin />
+      </StrictMode>
+    );
+
+    await act(async () => {
+      booksDeferred.resolve({
+        total: 1,
+        items: [
+          {
+            id: 'b-strict-1',
+            title: 'Talon of the Silver Hawk',
+            isOrganized: null,
+          } as unknown as BookSummary,
+        ],
+      });
+      seriesDeferred.resolve({ items: [] });
+      await Promise.all([booksDeferred.promise, seriesDeferred.promise]);
+    });
+
+    await waitFor(() => {
+      expect(getByTestId('books-count').textContent).toBe('1');
+      expect(getByTestId('first-book-title').textContent).toBe('Talon of the Silver Hawk');
+    });
+
+    await act(async () => {
+      orgStatusDeferred.resolve({ statuses: { 'b-strict-1': false } });
+      await orgStatusDeferred.promise;
+    });
+
+    await waitFor(() => {
+      expect(getByTestId('first-book-org').textContent).toBe('false');
+    });
   });
 });

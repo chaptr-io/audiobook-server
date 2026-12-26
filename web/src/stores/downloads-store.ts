@@ -76,6 +76,7 @@ export interface DownloadsContextValue extends DownloadsActions {
 
 export interface DownloadsStoreState extends DownloadsContextValue {
   mounted: boolean;
+  initialHydrated: boolean;
   itemsMap: Record<string, DownloadEntry>;
   mergedItemsMap: Record<string, DownloadEntry>;
   syncStatusMap: Record<string, DownloadSyncStatus>;
@@ -110,13 +111,23 @@ function buildDerivedDownloadsState(
       prev &&
       prev.syncStatus === syncStatus &&
       prev.bookId === entry.bookId &&
+      prev.title === entry.title &&
+      prev.author === entry.author &&
+      prev.coverUrl === entry.coverUrl &&
+      prev.durationSec === entry.durationSec &&
       prev.status === entry.status &&
       prev.bytesDownloaded === entry.bytesDownloaded &&
       prev.totalBytes === entry.totalBytes &&
+      prev.bytesPerSec === entry.bytesPerSec &&
       prev.localCoverObjectUrl === entry.localCoverObjectUrl &&
       prev.downloadedAt === entry.downloadedAt &&
       prev.error === entry.error &&
-      prev.progress === entry.progress
+      prev.progress === entry.progress &&
+      prev.tracks === entry.tracks &&
+      prev.libraryId === entry.libraryId &&
+      prev.series === entry.series &&
+      prev.seriesId === entry.seriesId &&
+      prev.seriesIndex === entry.seriesIndex
     ) {
       merged = prev;
     } else {
@@ -173,6 +184,7 @@ function createDefaultActions(get: () => DownloadsStoreState): DownloadsActions 
 function createInitialDownloadsState(get: () => DownloadsStoreState): DownloadsStoreState {
   return {
     mounted: false,
+    initialHydrated: false,
     items: [],
     itemsMap: {},
     mergedItemsMap: {},
@@ -182,7 +194,10 @@ function createInitialDownloadsState(get: () => DownloadsStoreState): DownloadsS
     totalBytes: 0,
     availableBytes: null,
     storageUnavailableReason: null,
-    isOnline: true,
+    isOnline:
+      typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
+        ? navigator.onLine
+        : true,
     pendingSyncCount: 0,
     syncing: false,
     hasDownloading: false,
@@ -193,6 +208,12 @@ function createInitialDownloadsState(get: () => DownloadsStoreState): DownloadsS
 export const useDownloadsStore = create<DownloadsStoreState>()((_set, get) =>
   createInitialDownloadsState(get)
 );
+
+let activeDownloadsOwner: symbol | null = null;
+
+export function claimDownloadsStoreOwner(ownerToken: symbol): void {
+  activeDownloadsOwner = ownerToken;
+}
 
 export function updateDownloadsItemsMap(
   updater:
@@ -235,22 +256,103 @@ export function updateDownloadsProgressMap(
   });
 }
 
-export function updateDownloadsAvailableBytes(
-  updater: (number | null) | ((prev: number | null) => number | null)
+export function applyDownloadsBatchUpdate(
+  updater: (state: DownloadsStoreState) => {
+    itemsMap?: Record<string, DownloadEntry>;
+    syncStatusMap?: Record<string, DownloadSyncStatus>;
+    progressMap?: DownloadProgressMap;
+    availableBytes?: number | null;
+    storageUnavailableReason?: StorageUnavailableReason | null;
+    pendingSyncCount?: number;
+    initialHydrated?: boolean;
+  }
 ): void {
   useDownloadsStore.setState((state) => {
-    const next = typeof updater === 'function' ? updater(state.availableBytes) : updater;
-    if (next === state.availableBytes) return state;
-    return { availableBytes: next };
+    const patch = updater(state);
+    const nextItemsMap = patch.itemsMap ?? state.itemsMap;
+    const nextSyncStatusMap = patch.syncStatusMap ?? state.syncStatusMap;
+    const nextProgressMap = patch.progressMap ?? state.progressMap;
+    const nextAvailableBytes =
+      patch.availableBytes !== undefined ? patch.availableBytes : state.availableBytes;
+    const nextStorageReason =
+      patch.storageUnavailableReason !== undefined
+        ? patch.storageUnavailableReason
+        : state.storageUnavailableReason;
+    const nextPendingSyncCount =
+      patch.pendingSyncCount !== undefined ? patch.pendingSyncCount : state.pendingSyncCount;
+    const nextInitialHydrated =
+      patch.initialHydrated !== undefined ? patch.initialHydrated : state.initialHydrated;
+
+    const itemsOrSyncChanged =
+      nextItemsMap !== state.itemsMap || nextSyncStatusMap !== state.syncStatusMap;
+    if (
+      !itemsOrSyncChanged &&
+      nextProgressMap === state.progressMap &&
+      nextAvailableBytes === state.availableBytes &&
+      nextStorageReason === state.storageUnavailableReason &&
+      nextPendingSyncCount === state.pendingSyncCount &&
+      nextInitialHydrated === state.initialHydrated
+    ) {
+      return state;
+    }
+
+    return {
+      ...(itemsOrSyncChanged
+        ? {
+            itemsMap: nextItemsMap,
+            syncStatusMap: nextSyncStatusMap,
+            ...buildDerivedDownloadsState(nextItemsMap, nextSyncStatusMap, state.mergedItemsMap),
+          }
+        : {}),
+      ...(nextProgressMap !== state.progressMap ? { progressMap: nextProgressMap } : {}),
+      ...(nextAvailableBytes !== state.availableBytes
+        ? { availableBytes: nextAvailableBytes }
+        : {}),
+      ...(nextStorageReason !== state.storageUnavailableReason
+        ? { storageUnavailableReason: nextStorageReason }
+        : {}),
+      ...(nextPendingSyncCount !== state.pendingSyncCount
+        ? { pendingSyncCount: nextPendingSyncCount }
+        : {}),
+      ...(nextInitialHydrated !== state.initialHydrated
+        ? { initialHydrated: nextInitialHydrated }
+        : {}),
+    };
   });
 }
 
-export function resetDownloadsStore(): void {
+export function resetDownloadsStore(options?: {
+  preserveMounted?: boolean;
+  ownerToken?: symbol;
+}): void {
+  if (
+    options?.ownerToken &&
+    activeDownloadsOwner !== null &&
+    activeDownloadsOwner !== options.ownerToken
+  ) {
+    return;
+  }
+  if (options?.preserveMounted && useDownloadsStore.getState().mounted) {
+    useDownloadsStore.setState((state) => ({
+      items: [],
+      itemsMap: {},
+      mergedItemsMap: {},
+      syncStatusMap: {},
+      progressMap: {},
+      downloadedCount: 0,
+      totalBytes: 0,
+      availableBytes: null,
+      storageUnavailableReason: null,
+      pendingSyncCount: 0,
+      syncing: false,
+      hasDownloading: false,
+      initialHydrated: false,
+      isOnline: state.isOnline,
+    }));
+    return;
+  }
+  activeDownloadsOwner = null;
   useDownloadsStore.setState(createInitialDownloadsState(useDownloadsStore.getState), true);
-}
-
-export function useDownloadsSelector<T>(selector: (state: DownloadsStoreState) => T): T {
-  return useDownloadsStore(selector);
 }
 
 export function useDownloadsShallow<T>(selector: (state: DownloadsStoreState) => T): T {
@@ -259,10 +361,4 @@ export function useDownloadsShallow<T>(selector: (state: DownloadsStoreState) =>
 
 export function useDownloadEntry(bookId: string | null | undefined): DownloadEntry | null {
   return useDownloadsStore((state) => (bookId ? (state.mergedItemsMap[bookId] ?? null) : null));
-}
-
-export function useDownloadsStoreProgress(
-  bookId: string | null | undefined
-): DownloadTransferProgress | null {
-  return useDownloadsStore((state) => (bookId ? (state.progressMap[bookId] ?? null) : null));
 }

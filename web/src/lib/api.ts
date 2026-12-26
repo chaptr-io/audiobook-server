@@ -7,12 +7,7 @@ import { booksApi } from './api/books';
 import { browseApi } from './api/browse';
 import {
   ApiError,
-  type AuthRefreshResult,
-  apiRequest,
-  ensureFreshSession,
   ensureFreshSessionDetailed,
-  markSessionFresh,
-  refreshAuthCookie,
   refreshAuthCookieDetailed,
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,
@@ -28,12 +23,7 @@ import { userDataSyncApi } from './api/user-data-sync';
 
 export {
   ApiError,
-  type AuthRefreshResult,
-  apiRequest,
-  ensureFreshSession,
   ensureFreshSessionDetailed,
-  markSessionFresh,
-  refreshAuthCookie,
   refreshAuthCookieDetailed,
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,

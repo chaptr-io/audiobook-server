@@ -203,6 +203,7 @@ export function buildAuthorMissingBookItems(
         customSearchLinks: itemCustomLinks,
         source: 'audible',
         asin: book.asin,
+        trackedBookId: book.trackedBookId ?? null,
         isUpcoming: isUpcomingRelease(book.publishedDate),
         isUnmonitored,
       },

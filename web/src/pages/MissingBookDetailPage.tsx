@@ -21,6 +21,7 @@ import {
   missingGapBookQueryOptions,
 } from '../lib/queries/detail-queries';
 import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import type { MissingSeriesBookItem } from '../lib/series-missing';
 import type {
   AudibleRegion,
@@ -105,13 +106,17 @@ export function MissingBookDetailPage({
 
   const activeQueryKeyRef = useRef(querySpec.queryKey);
   activeQueryKeyRef.current = querySpec.queryKey;
+  const pendingRemovedKeyRef = useRef<readonly unknown[] | null>(null);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (pendingRemovedKeyRef.current) {
+        queryClient.removeQueries({ queryKey: pendingRemovedKeyRef.current });
+      }
     };
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => {
     setActionError(null);
@@ -121,9 +126,10 @@ export function MissingBookDetailPage({
 
   useEffect(() => {
     if (detail?.trackedBookId) {
+      pendingRemovedKeyRef.current = querySpec.queryKey;
       void navigate(`/tracked-books/${detail.trackedBookId}`, { replace: true });
     }
-  }, [detail?.trackedBookId, navigate]);
+  }, [detail?.trackedBookId, navigate, querySpec.queryKey]);
 
   const effectiveTitle = detail?.title ?? preview?.title ?? '';
   const effectiveRegion: AudibleRegion = detail?.region ?? readStoredAudibleRegion();
@@ -265,6 +271,7 @@ export function MissingBookDetailPage({
       }
       const next = { ...targetDetail, isUnmonitored: !targetDetail.isUnmonitored };
       queryClient.setQueryData<MissingBookDetail>(targetQueryKey, next);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.missing.unmonitored() });
       onEntityUpdated?.();
     } catch (err) {
       if (mountedRef.current && activeQueryKeyRef.current === targetQueryKey) {
@@ -318,6 +325,7 @@ export function MissingBookDetailPage({
       });
       onEntityUpdated?.();
       if (!mountedRef.current || activeQueryKeyRef.current !== targetQueryKey) return;
+      pendingRemovedKeyRef.current = targetQueryKey;
       void navigate(`/tracked-books/${res.book.id}`, { replace: true });
     } catch (err) {
       if (mountedRef.current && activeQueryKeyRef.current === targetQueryKey) {

@@ -103,6 +103,9 @@ describe('resolvePlaybackBookDetail cross-version progress remapping', () => {
     mimeType: 'audio/mpeg',
     codec: 'mp3',
     bitrate: 128000,
+    sampleRate: 44100,
+    channels: 2,
+    fingerprint: `fp-${id}`,
     streamUrl: `/api/books/b1/stream/${id}`,
     downloadUrl: `/api/books/b1/download/${id}`,
   });

@@ -878,7 +878,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                 {/* Close button (desktop far-right, inside right grid column for true centering) */}
                 <button
                   type="button"
-                  onClick={player.closePlayer}
+                  onClick={() => player.closePlayer()}
                   title="Close player"
                   aria-label="Close player"
                   className="hidden rounded-lg p-1.5 text-stone-500 transition hover:bg-stone-800 hover:text-stone-200 md:inline-flex"

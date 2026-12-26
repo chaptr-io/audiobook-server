@@ -3,6 +3,7 @@ import type { NavigateFunction } from 'react-router-dom';
 import type { PlayerStateContextValue } from '../context/PlayerContext';
 import { booksApi } from '../lib/api/books';
 import { browseApi } from '../lib/api/browse';
+import { OFFLINE_PROGRESS_SYNCED_EVENT } from '../context/DownloadsContext';
 import { ApiError } from '../lib/api/client';
 import { librariesApi } from '../lib/api/libraries';
 import { playerApi } from '../lib/api/player';
@@ -31,6 +32,7 @@ import { isNativeAndroid, nativeNotifyBookMetadataUpdated } from '../lib/native-
 import {
   DEFAULT_QUERY_STALE_TIME_MS,
   invalidateCatalogQueries,
+  invalidateProgressQueries,
   useAppQueryClient,
 } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
@@ -215,6 +217,7 @@ export function useLibraryWorkspaceData({
   const loadAllRequestIdRef = useRef(0);
   const loadAllAbortRef = useRef<AbortController | null>(null);
   const hasOrgStatusRef = useRef(false);
+  const orgStatusForceRefreshRef = useRef(false);
   const lastSyncRef = useRef<string>(new Date(Date.now() - 60_000).toISOString());
   const hasServerSyncTimeRef = useRef(false);
   const liveConnectedRef = useRef(false);
@@ -227,6 +230,7 @@ export function useLibraryWorkspaceData({
   liveConnectedRef.current = liveConnected;
 
   const bumpRefreshKey = useCallback(() => {
+    invalidateCatalogQueries();
     setRefreshKey((k) => k + 1);
   }, []);
 
@@ -335,7 +339,7 @@ export function useLibraryWorkspaceData({
     try {
       const res = await queryClient.fetchQuery({
         queryKey: queryKeys.libraries.list(),
-        queryFn: () => librariesApi.listLibraries(),
+        queryFn: ({ signal }) => librariesApi.listLibraries(signal),
         staleTime: 0,
       });
       if (requestId !== loadLibrariesRequestIdRef.current) return;
@@ -355,6 +359,9 @@ export function useLibraryWorkspaceData({
 
   useEffect(() => {
     void loadLibraries();
+    return () => {
+      loadLibrariesRequestIdRef.current += 1;
+    };
   }, [loadLibraries]);
 
   // Only defer loadAll until librariesLoaded resolves when no activeLibraryId is known yet.
@@ -389,13 +396,36 @@ export function useLibraryWorkspaceData({
     }
 
     const targetLibraryId = activeLibraryId;
+    const prevLibraryId = loadedLibraryIdRef.current;
+    const isSameLibrarySwitch = prevLibraryId === targetLibraryId;
+    const catalogStaleTime = isSameLibrarySwitch ? 0 : DEFAULT_QUERY_STALE_TIME_MS;
     const controller = new AbortController();
     loadAllAbortRef.current = controller;
+
+    const cancelLibraryQueries = (libId: string) =>
+      Promise.all([
+        queryClient.cancelQueries({ queryKey: queryKeys.books.list(libId, !isAdmin) }),
+        queryClient.cancelQueries({ queryKey: queryKeys.series.list(libId) }),
+        queryClient.cancelQueries({ queryKey: queryKeys.authors.list(libId) }),
+        queryClient.cancelQueries({ queryKey: queryKeys.narrators.list(libId) }),
+        queryClient.cancelQueries({ queryKey: queryKeys.books.tracked(libId) }),
+        queryClient.cancelQueries({ queryKey: queryKeys.books.missing(libId) }),
+      ]);
+
+    if (prevLibraryId && prevLibraryId !== targetLibraryId) {
+      void cancelLibraryQueries(prevLibraryId);
+    } else if (isSameLibrarySwitch) {
+      // Cancel in-flight fetches for this library so forced reloads never join a stale pre-mutation promise.
+      await cancelLibraryQueries(targetLibraryId);
+      if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
+        return;
+      }
+    }
 
     // Seed from cached snapshot when switching libraries, or clear stale data if uncached.
     // When reloading the already-loaded library, bypass the in-memory route cache so
     // post-mutation/scan reloads always revalidate against the server (ETag 304 when unchanged).
-    if (loadedLibraryIdRef.current !== targetLibraryId) {
+    if (!isSameLibrarySwitch) {
       const cached = readCachedHomeSnapshot(targetLibraryId);
       setProgressOverrides({});
       if (cached) {
@@ -465,14 +495,11 @@ export function useLibraryWorkspaceData({
       }
     };
 
-    const isSameLibrarySwitch = loadedLibraryIdRef.current === targetLibraryId;
-    const catalogStaleTime = isSameLibrarySwitch ? 0 : DEFAULT_QUERY_STALE_TIME_MS;
-
     const startAuthorsFetch = () => {
       queryClient
         .fetchQuery({
           queryKey: queryKeys.authors.list(targetLibraryId),
-          queryFn: () => browseApi.listAuthors(undefined, targetLibraryId, controller.signal),
+          queryFn: ({ signal }) => browseApi.listAuthors(undefined, targetLibraryId, signal),
           staleTime: catalogStaleTime,
         })
         .then((authorsRes) => {
@@ -488,7 +515,7 @@ export function useLibraryWorkspaceData({
       queryClient
         .fetchQuery({
           queryKey: queryKeys.narrators.list(targetLibraryId),
-          queryFn: () => browseApi.listNarrators(undefined, targetLibraryId, controller.signal),
+          queryFn: ({ signal }) => browseApi.listNarrators(undefined, targetLibraryId, signal),
           staleTime: catalogStaleTime,
         })
         .then((narratorsRes) => {
@@ -507,13 +534,13 @@ export function useLibraryWorkspaceData({
       const [booksRes, seriesRes] = await Promise.all([
         queryClient.fetchQuery({
           queryKey: queryKeys.books.list(targetLibraryId, !isAdmin),
-          queryFn: () =>
+          queryFn: ({ signal }) =>
             booksApi.listAllBooks(
               {
                 libraryId: targetLibraryId,
                 ...(isAdmin ? { includeOrgStatus: false } : {}),
               },
-              controller.signal,
+              signal,
               (firstPage) => {
                 if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
                   return;
@@ -531,7 +558,7 @@ export function useLibraryWorkspaceData({
         }),
         queryClient.fetchQuery({
           queryKey: queryKeys.series.list(targetLibraryId),
-          queryFn: () => browseApi.listSeries(undefined, targetLibraryId, controller.signal),
+          queryFn: ({ signal }) => browseApi.listSeries(undefined, targetLibraryId, signal),
           staleTime: catalogStaleTime,
         }),
       ]);
@@ -540,6 +567,7 @@ export function useLibraryWorkspaceData({
       }
       networkCompleted = true;
       hasOrgStatusRef.current = !isAdmin;
+      orgStatusForceRefreshRef.current = isSameLibrarySwitch;
       const isSameLibraryReload = loadedLibraryIdRef.current === targetLibraryId;
       setCatalogBooks((prev) =>
         isSameLibraryReload ? preserveBookOrgStatus(prev, booksRes.items) : booksRes.items
@@ -592,7 +620,7 @@ export function useLibraryWorkspaceData({
       queryClient
         .fetchQuery({
           queryKey: queryKeys.books.tracked(targetLibraryId),
-          queryFn: () => browseApi.listTrackedBooks(targetLibraryId, controller.signal),
+          queryFn: ({ signal }) => browseApi.listTrackedBooks(targetLibraryId, signal),
           staleTime: catalogStaleTime,
         })
         .then((trackedRes) => {
@@ -611,7 +639,7 @@ export function useLibraryWorkspaceData({
         queryClient
           .fetchQuery({
             queryKey: queryKeys.books.missing(targetLibraryId),
-            queryFn: () => scansApi.listMissingBooks(targetLibraryId, controller.signal),
+            queryFn: ({ signal }) => scansApi.listMissingBooks(targetLibraryId, signal),
             staleTime: catalogStaleTime,
           })
           .then((missingRes) => {
@@ -676,15 +704,17 @@ export function useLibraryWorkspaceData({
     }
     const controller = new AbortController();
     const targetLibId = activeLibraryId;
+    const orgStatusStaleTime = orgStatusForceRefreshRef.current ? 0 : DEFAULT_QUERY_STALE_TIME_MS;
     queryClient
       .fetchQuery({
         queryKey: queryKeys.books.orgStatus(targetLibId),
-        queryFn: () => booksApi.getBooksOrgStatus({ libraryId: targetLibId }, controller.signal),
-        staleTime: DEFAULT_QUERY_STALE_TIME_MS,
+        queryFn: ({ signal }) => booksApi.getBooksOrgStatus({ libraryId: targetLibId }, signal),
+        staleTime: orgStatusStaleTime,
       })
       .then(({ statuses }) => {
         if (controller.signal.aborted || loadedLibraryIdRef.current !== targetLibId) return;
         hasOrgStatusRef.current = true;
+        orgStatusForceRefreshRef.current = false;
         setCatalogBooks((prev) => {
           let changed = false;
           const next = prev.map((b) => {
@@ -700,7 +730,15 @@ export function useLibraryWorkspaceData({
     return () => {
       controller.abort();
     };
-  }, [activeLibraryId, booksLoadRevision, isAdmin, isHomeRoute, loadedLibraryId, startupReady]);
+  }, [
+    activeLibraryId,
+    booksLoadRevision,
+    isAdmin,
+    isHomeRoute,
+    loadedLibraryId,
+    queryClient,
+    startupReady,
+  ]);
 
   const applyProgressUpdate = useCallback((updated: Progress) => {
     const existingBook = catalogBooksRef.current.find((b) => b.id === updated.bookId);
@@ -731,6 +769,20 @@ export function useLibraryWorkspaceData({
   useEffect(() => {
     return subscribeProgress(applyProgressUpdate);
   }, [applyProgressUpdate, subscribeProgress]);
+
+  useEffect(() => {
+    const onOfflineProgressSynced = (ev: Event) => {
+      const items = (ev as CustomEvent<Progress[]>).detail;
+      if (!Array.isArray(items)) return;
+      for (const item of items) {
+        applyProgressUpdate(item);
+      }
+    };
+    window.addEventListener(OFFLINE_PROGRESS_SYNCED_EVENT, onOfflineProgressSynced);
+    return () => {
+      window.removeEventListener(OFFLINE_PROGRESS_SYNCED_EVENT, onOfflineProgressSynced);
+    };
+  }, [applyProgressUpdate]);
 
   const pullProgressDelta = useCallback(async () => {
     try {
@@ -769,6 +821,7 @@ export function useLibraryWorkspaceData({
           for (const item of freshItems) {
             applyRemoteProgress(item);
           }
+          invalidateProgressQueries(freshItems.map((item) => item.bookId));
         }
       }
     } catch {
@@ -863,6 +916,7 @@ export function useLibraryWorkspaceData({
         if (cb.sessionId && ev.originSessionId === cb.sessionId) return;
         cb.applyProgressUpdate(ev.progress);
         cb.applyRemoteProgress(ev.progress);
+        invalidateProgressQueries([ev.progress.bookId]);
         hasServerSyncTimeRef.current = true;
         lastSyncRef.current = ev.progress.serverUpdatedAt;
       },
@@ -875,6 +929,7 @@ export function useLibraryWorkspaceData({
         const cb = sseCallbacksRef.current;
         if (!isNativeAndroid() && cb.sessionId && ev.originSessionId === cb.sessionId) return;
         cb.applyRemotePreferences(ev.preferences);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.stats.preferences() });
       },
       onLibraryUpdated: (ev) => {
         invalidateCatalogQueries({
@@ -969,6 +1024,10 @@ export function useLibraryWorkspaceData({
           return;
         }
         invalidateCatalogQueries({ includeLibraries: true });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.all });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.history.all });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
         void cb.refreshUser();
         void cb.loadLibraries();
         void cb.loadAll();

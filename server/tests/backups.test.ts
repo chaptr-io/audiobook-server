@@ -1157,4 +1157,47 @@ describe('Admin Backups & Restore API', () => {
       'stream-cover'
     );
   });
+
+  test('POST /api/admin/backups/:filename/restore/start tolerates empty JSON and non-JSON bodies', async () => {
+    const ctx = makeCtx();
+    ctx.deps.onRequestRestart = () => {};
+    const admin = await registerAndLogin(ctx.app, 'restore_fallback_admin', 'password1234');
+    const created = await createBackup(ctx.deps, { trigger: 'manual', includeCovers: false });
+
+    // Empty body with Content-Type: application/json should default clearSessions=true (202, not 400)
+    const emptyJsonRes = await ctx.app.request(
+      `/api/admin/backups/${encodeURIComponent(created.backup.filename)}/restore/start`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${admin.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: '',
+      }
+    );
+    expect(emptyJsonRes.status).toBe(202);
+    const emptyJsonJob = (await emptyJsonRes.json()) as { jobId: string };
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Non-JSON Content-Type should also fall back to clearSessions=true instead of 415
+    const ctx2 = makeCtx();
+    ctx2.deps.onRequestRestart = () => {};
+    const admin2 = await registerAndLogin(ctx2.app, 'restore_fallback_admin2', 'password1234');
+    const created2 = await createBackup(ctx2.deps, { trigger: 'manual', includeCovers: false });
+    const textBodyRes = await ctx2.app.request(
+      `/api/admin/backups/${encodeURIComponent(created2.backup.filename)}/restore/start`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${admin2.accessToken}`,
+          'Content-Type': 'text/plain',
+        },
+        body: 'ignore',
+      }
+    );
+    expect(textBodyRes.status).toBe(202);
+    expect(emptyJsonJob.jobId).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 150));
+  });
 });

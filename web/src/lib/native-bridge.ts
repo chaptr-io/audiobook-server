@@ -659,6 +659,9 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
         mimeType: track.mimeType ?? 'audio/mpeg',
         codec: track.codec ?? null,
         bitrate: track.bitrate ?? null,
+        sampleRate: track.sampleRate ?? null,
+        channels: track.channels ?? null,
+        fingerprint: track.fingerprint ?? '',
         discNumber: track.discNumber ?? null,
         trackNumber: track.trackNumber ?? null,
         streamUrl: track.streamUrl ?? '',
@@ -704,8 +707,13 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
       typeof raw.durationSec === 'number' && Number.isFinite(raw.durationSec) ? raw.durationSec : 0,
     sizeBytes:
       typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes) ? raw.sizeBytes : 0,
+    chapterCount:
+      typeof raw.chapterCount === 'number' && Number.isFinite(raw.chapterCount)
+        ? raw.chapterCount
+        : chapters.length,
     isSingleFile: typeof raw.isSingleFile === 'boolean' ? raw.isSingleFile : tracks.length <= 1,
     isOrganized: raw.isOrganized ?? null,
+    organizedAt: raw.organizedAt ?? null,
     fileMetadataSynced: raw.fileMetadataSynced ?? null,
     fileMetadataDiffCount: raw.fileMetadataDiffCount ?? null,
     hasCover: typeof raw.hasCover === 'boolean' ? raw.hasCover : Boolean(coverUrl),
@@ -714,6 +722,9 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
     matchedSource: raw.matchedSource ?? null,
     matchedMethod: raw.matchedMethod ?? null,
     matchedAt: raw.matchedAt ?? null,
+    rating: raw.rating ?? null,
+    ratingCount: raw.ratingCount ?? null,
+    ratingSource: raw.ratingSource ?? null,
     missingAt: raw.missingAt ?? null,
     createdAt: raw.createdAt ?? '',
     updatedAt: raw.updatedAt ?? '',
@@ -768,6 +779,9 @@ export function getNativeOfflineBookDetail(bookId: string): BookDetail | null {
     mimeType: 'audio/mpeg',
     codec: t.codec ?? null,
     bitrate: null,
+    sampleRate: null,
+    channels: null,
+    fingerprint: '',
     discNumber: null,
     trackNumber: null,
     streamUrl: '',

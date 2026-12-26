@@ -1,14 +1,5 @@
 // Keep RECYCLE_BIN_DIR_NAME exported first (from ./recycle-bin/types, zero imports from book-versions.ts) to preserve safe circular-init order with book-versions.ts
-export {
-  RECYCLE_BIN_DIR_NAME,
-  type RecycleBinFilter,
-  type RecycleBinSource,
-  type RecycledBookItem,
-  type RecycledInboxAudioFile,
-  type RecycleMoveResult,
-  type RecyclePurgeResult,
-  type RecycleRestoreResult,
-} from './recycle-bin/types';
+export { RECYCLE_BIN_DIR_NAME, type RecycleBinSource } from './recycle-bin/types';
 export { listRecycledBooks } from './recycle-bin/list';
 export {
   getRecycledInboxPlaybackDetail,

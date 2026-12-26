@@ -1,7 +1,9 @@
 import {
   type CSSProperties,
+  lazy,
   type MouseEvent,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -10,7 +12,7 @@ import {
 } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { SelectionBatchActions } from '../components/batch/SelectionManageMenu';
-import { AuthorMissingBooksSection } from '../components/library/AuthorMissingBooksSection';
+import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { BookCard } from '../components/library/BookCard';
 import { buildLibraryDisplayEntries } from '../components/library/buildLibraryDisplayEntries';
 import { CollapsedSeriesGridCard } from '../components/library/CollapsedSeriesGridCard';
@@ -19,14 +21,12 @@ import {
   LibraryAlphaRail,
 } from '../components/library/LibraryAlphaRail';
 import { type LibraryListRow, LibraryListTable } from '../components/library/LibraryListTable';
-import { LibraryMissingBooksView } from '../components/library/LibraryMissingBooksView';
 import {
   type AuthorMissingActions,
   type CustomManageMenuConfig,
   LibraryToolbar,
 } from '../components/library/LibraryToolbar';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
-import { RecentUpcomingReleasesView } from '../components/library/RecentUpcomingReleasesView';
 import { useLibraryFiltering } from '../components/library/useLibraryFiltering';
 import { useIsOnline } from '../context/DownloadsContext';
 import { usePlayerPreferences } from '../context/PlayerContext';
@@ -69,6 +69,22 @@ import {
 import type { BatchJob, BookSummary, SeriesSummary, TrackedBookSummary } from '../types/api';
 
 type LibraryViewMode = 'grid' | 'list';
+
+const LazyRecentUpcomingReleasesView = lazy(() =>
+  import('../components/library/RecentUpcomingReleasesView').then((m) => ({
+    default: m.RecentUpcomingReleasesView,
+  }))
+);
+const LazyLibraryMissingBooksView = lazy(() =>
+  import('../components/library/LibraryMissingBooksView').then((m) => ({
+    default: m.LibraryMissingBooksView,
+  }))
+);
+const LazyAuthorMissingBooksSection = lazy(() =>
+  import('../components/library/AuthorMissingBooksSection').then((m) => ({
+    default: m.AuthorMissingBooksSection,
+  }))
+);
 
 const DEFAULT_STORAGE_KEY_PREFIX = 'audiobook_library';
 const VIEW_MODE_STORAGE_KEY = 'audiobook_library_view_mode';
@@ -139,6 +155,8 @@ interface LibraryPageProps {
   hideNarratorFilter?: boolean;
   storageKeyPrefix?: string;
   authorMissingBooks?: AuthorMissingBookEntry[];
+  allowUnmonitorMissing?: boolean;
+  enableMissingDiscoveryControls?: boolean;
   headerLeading?: ReactNode;
   headerTitleSuffix?: ReactNode;
   beforeContent?: ReactNode;
@@ -176,6 +194,8 @@ export function LibraryPage({
   hideNarratorFilter = false,
   storageKeyPrefix = DEFAULT_STORAGE_KEY_PREFIX,
   authorMissingBooks = [],
+  allowUnmonitorMissing = true,
+  enableMissingDiscoveryControls = false,
   headerLeading,
   headerTitleSuffix,
   beforeContent,
@@ -688,8 +708,10 @@ export function LibraryPage({
   const gridResetKey = `${sort}:${sortDir}:${groupSeries ? 1 : 0}:${showMissingInLibrary ? 1 : 0}:${columnCount}:${displayEntries.length}:${displayEntries[0]?.key ?? ''}`;
   const listResetKey = `${sort}:${sortDir}:${groupSeries ? 1 : 0}:${showMissingInLibrary ? 1 : 0}:${listRows.length}:${listRows[0]?.key ?? ''}`;
 
+  const mainListVisible = !isShowingRecentUpcoming && !isShowingMissingBooks;
+
   const gridVirtual = useWindowVirtualizer({
-    count: viewMode === 'grid' && displayEntries.length > 0 ? gridRowCount : 0,
+    count: mainListVisible && viewMode === 'grid' && displayEntries.length > 0 ? gridRowCount : 0,
     rowHeight: gridRowHeight,
     containerRef: gridContainerRef,
     overscan: 4,
@@ -698,7 +720,7 @@ export function LibraryPage({
   });
 
   const listVirtual = useWindowVirtualizer({
-    count: viewMode === 'list' && listRows.length > 0 ? listRows.length : 0,
+    count: mainListVisible && viewMode === 'list' && listRows.length > 0 ? listRows.length : 0,
     rowHeight: LIST_ROW_HEIGHT,
     containerRef: listContainerRef,
     overscan: 8,
@@ -888,70 +910,76 @@ export function LibraryPage({
 
       {/* Main Content + Optional A-Z Quick-Jump Rail */}
       {isShowingRecentUpcoming ? (
-        <RecentUpcomingReleasesView
-          books={releaseLibraryScope === 'all' ? (allLibrariesReleaseWindow?.books ?? []) : books}
-          seriesMissing={seriesReleaseInputs}
-          trackedBooks={
-            releaseLibraryScope === 'all'
-              ? (allLibrariesReleaseWindow?.trackedBooks ?? [])
-              : trackedBooks
-          }
-          libraryId={libraryId}
-          customSearchLinks={customSearchLinks}
-          removingTrackedBookId={removingTrackedBookId}
-          onRemoveTrackedBook={isAdmin && onRemoveTrackedBook ? handleRemoveTrackedBook : undefined}
-          libraryNamesById={
-            releaseLibraryScope === 'all' ? allLibrariesReleaseWindow?.libraryNames : undefined
-          }
-          pastDays={releasePastDays}
-          onPastDaysChange={handleReleasePastDaysChange}
-          futureDays={releaseFutureDays}
-          onFutureDaysChange={handleReleaseFutureDaysChange}
-          libraryScope={releaseLibraryScope}
-          onLibraryScopeChange={handleReleaseLibraryScopeChange}
-          search={search}
-          selectedAuthor={selectedAuthor}
-          viewMode={viewMode}
-          cardSizePx={cardSizePx}
-          isCompactCard={compactCards}
-          coverVersions={coverVersions}
-          isAdmin={isAdmin}
-          unmonitoredKeys={unmonitoredKeys}
-          showUnmonitoredMissing={showUnmonitoredMissing}
-          onToggleShowUnmonitored={handleToggleShowUnmonitored}
-          togglingKey={togglingKey}
-          onToggleUnmonitor={handleToggleUnmonitorRelease}
-        />
+        <Suspense fallback={<PageLoadingPlaceholder active={true} variant="grid" />}>
+          <LazyRecentUpcomingReleasesView
+            books={releaseLibraryScope === 'all' ? (allLibrariesReleaseWindow?.books ?? []) : books}
+            seriesMissing={seriesReleaseInputs}
+            trackedBooks={
+              releaseLibraryScope === 'all'
+                ? (allLibrariesReleaseWindow?.trackedBooks ?? [])
+                : trackedBooks
+            }
+            libraryId={libraryId}
+            customSearchLinks={customSearchLinks}
+            removingTrackedBookId={removingTrackedBookId}
+            onRemoveTrackedBook={
+              isAdmin && onRemoveTrackedBook ? handleRemoveTrackedBook : undefined
+            }
+            libraryNamesById={
+              releaseLibraryScope === 'all' ? allLibrariesReleaseWindow?.libraryNames : undefined
+            }
+            pastDays={releasePastDays}
+            onPastDaysChange={handleReleasePastDaysChange}
+            futureDays={releaseFutureDays}
+            onFutureDaysChange={handleReleaseFutureDaysChange}
+            libraryScope={releaseLibraryScope}
+            onLibraryScopeChange={handleReleaseLibraryScopeChange}
+            search={search}
+            selectedAuthor={selectedAuthor}
+            viewMode={viewMode}
+            cardSizePx={cardSizePx}
+            isCompactCard={compactCards}
+            coverVersions={coverVersions}
+            isAdmin={isAdmin}
+            unmonitoredKeys={unmonitoredKeys}
+            showUnmonitoredMissing={showUnmonitoredMissing}
+            onToggleShowUnmonitored={handleToggleShowUnmonitored}
+            togglingKey={togglingKey}
+            onToggleUnmonitor={handleToggleUnmonitorRelease}
+          />
+        </Suspense>
       ) : isShowingMissingBooks ? (
-        <LibraryMissingBooksView
-          libraryId={libraryId}
-          isAdmin={isAdmin}
-          viewMode={viewMode}
-          groupSeries={groupSeries}
-          cardSizePx={cardSizePx}
-          compactCards={compactCards}
-          gridStyle={gridStyle}
-          sort={sort}
-          sortDir={sortDir}
-          activeMissingPoolCount={activeMissingPool.length}
-          filteredMissingBooks={filteredMissingBooks}
-          groupedMissingSeries={groupedMissingSeries}
-          ungroupedMissingBooks={ungroupedMissingBooks}
-          totalUnmonitoredMissingCount={totalUnmonitoredMissingCount}
-          showUnmonitoredMissing={showUnmonitoredMissing}
-          onToggleShowUnmonitored={() => setShowUnmonitoredMissing((prev) => !prev)}
-          coverVersions={coverVersions}
-          selectedIds={selectedIds}
-          selectionMode={selectionMode}
-          onToggleSelectBooks={onToggleSelectBooks}
-          getSeriesSelectionState={getSeriesSelectionState}
-          activeBookId={activeBookId}
-          isPlaying={isPlaying}
-          togglingKey={togglingKey}
-          onToggleUnmonitor={toggleUnmonitor}
-          removingTrackedBookId={removingTrackedBookId}
-          onRemoveTrackedBook={onRemoveTrackedBook ? handleRemoveTrackedBook : undefined}
-        />
+        <Suspense fallback={<PageLoadingPlaceholder active={true} variant="grid" />}>
+          <LazyLibraryMissingBooksView
+            libraryId={libraryId}
+            isAdmin={isAdmin}
+            viewMode={viewMode}
+            groupSeries={groupSeries}
+            cardSizePx={cardSizePx}
+            compactCards={compactCards}
+            gridStyle={gridStyle}
+            sort={sort}
+            sortDir={sortDir}
+            activeMissingPoolCount={activeMissingPool.length}
+            filteredMissingBooks={filteredMissingBooks}
+            groupedMissingSeries={groupedMissingSeries}
+            ungroupedMissingBooks={ungroupedMissingBooks}
+            totalUnmonitoredMissingCount={totalUnmonitoredMissingCount}
+            showUnmonitoredMissing={showUnmonitoredMissing}
+            onToggleShowUnmonitored={() => setShowUnmonitoredMissing((prev) => !prev)}
+            coverVersions={coverVersions}
+            selectedIds={selectedIds}
+            selectionMode={selectionMode}
+            onToggleSelectBooks={onToggleSelectBooks}
+            getSeriesSelectionState={getSeriesSelectionState}
+            activeBookId={activeBookId}
+            isPlaying={isPlaying}
+            togglingKey={togglingKey}
+            onToggleUnmonitor={toggleUnmonitor}
+            removingTrackedBookId={removingTrackedBookId}
+            onRemoveTrackedBook={onRemoveTrackedBook ? handleRemoveTrackedBook : undefined}
+          />
+        </Suspense>
       ) : displayEntries.length === 0 ? (
         <div className="rounded-2xl border border-stone-800/80 bg-stone-900/30 py-14 text-center text-sm text-stone-400">
           {emptyMessage}
@@ -1145,21 +1173,28 @@ export function LibraryPage({
         </div>
       )}
 
-      {/* Author-wide Missing Books (all series + standalones, Collapse Series aware) */}
-      <AuthorMissingBooksSection
-        authorMissingBooks={authorMissingBooks}
-        search={search}
-        groupSeries={groupSeries}
-        seriesIdByName={seriesIdByName}
-        viewMode={viewMode}
-        gridStyle={gridStyle}
-        paths={paths}
-        isAdmin={isAdmin}
-        showUnmonitoredMissing={showUnmonitoredMissing}
-        onToggleShowUnmonitored={() => setShowUnmonitoredMissing((prev) => !prev)}
-        togglingKey={togglingKey}
-        onToggleUnmonitor={toggleUnmonitor}
-      />
+      {/* Author/Narrator Missing & Upcoming Books (all series + standalones, Collapse Series aware) */}
+      {authorMissingBooks.length > 0 && (
+        <Suspense fallback={null}>
+          <LazyAuthorMissingBooksSection
+            authorMissingBooks={authorMissingBooks}
+            search={search}
+            groupSeries={groupSeries}
+            seriesIdByName={seriesIdByName}
+            libraryId={libraryId}
+            viewMode={viewMode}
+            gridStyle={gridStyle}
+            paths={paths}
+            isAdmin={isAdmin}
+            allowUnmonitor={allowUnmonitorMissing}
+            enableDiscoveryControls={enableMissingDiscoveryControls}
+            showUnmonitoredMissing={showUnmonitoredMissing}
+            onToggleShowUnmonitored={() => setShowUnmonitoredMissing((prev) => !prev)}
+            togglingKey={togglingKey}
+            onToggleUnmonitor={toggleUnmonitor}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }

@@ -24,7 +24,7 @@ import { DownloadUpdateModal } from '../downloads/DownloadUpdateModal';
 import { AddToCollectionModal } from '../library/AddToCollectionModal';
 import { getBookSeriesSequence, SeriesSequenceBadge } from '../library/BookCard';
 import { BookCover, buildCoverUrl } from '../library/BookCover';
-import { BookCoverControls } from './BookMetadataEditor';
+import { BookCoverControls } from './BookCoverControls';
 
 const LazyCoverLightbox = lazy(() =>
   import('../ui/CoverLightbox').then((m) => ({ default: m.CoverLightbox }))

@@ -75,7 +75,6 @@ export const PortablePreferencesSchema = UpdatePreferencesBodySchema.extend({
   headsetRewindTonePreset: z.string().max(64).optional(),
   updatedAt: z.string().nullable().optional(),
 });
-export type PortablePreferences = z.infer<typeof PortablePreferencesSchema>;
 
 export const PortablePreferredVersionSchema = z.object({
   isPrimary: z.boolean(),
@@ -105,7 +104,6 @@ export const PortableProgressEntrySchema = z.object({
   clientUpdatedAt: z.string().min(1),
   serverUpdatedAt: z.string().min(1),
 });
-export type PortableProgressEntry = z.infer<typeof PortableProgressEntrySchema>;
 
 export const PortableListeningSessionSchema = z.object({
   id: z.string().min(1).optional(),
@@ -121,7 +119,6 @@ export const PortableListeningSessionSchema = z.object({
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
-export type PortableListeningSession = z.infer<typeof PortableListeningSessionSchema>;
 
 export const PortableBookmarkSchema = z.object({
   id: z.string().min(1).optional(),
@@ -133,7 +130,6 @@ export const PortableBookmarkSchema = z.object({
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
-export type PortableBookmark = z.infer<typeof PortableBookmarkSchema>;
 
 export const PortablePlaybackHistorySchema = z.object({
   id: z.string().min(1).optional(),
@@ -145,7 +141,6 @@ export const PortablePlaybackHistorySchema = z.object({
   reason: z.string().default('seek'),
   createdAt: z.string().min(1),
 });
-export type PortablePlaybackHistory = z.infer<typeof PortablePlaybackHistorySchema>;
 
 export const PortableCollectionBookSchema = z.object({
   bookKey: z.string().min(1),
@@ -162,13 +157,11 @@ export const PortableCollectionSchema = z.object({
   updatedAt: z.string().min(1),
   books: z.array(PortableCollectionBookSchema).default([]),
 });
-export type PortableCollection = z.infer<typeof PortableCollectionSchema>;
 
 export const PortableNotesSchema = z.object({
   content: z.string(),
   updatedAt: z.string().min(1),
 });
-export type PortableNotes = z.infer<typeof PortableNotesSchema>;
 
 // ─── New User Data Categories ────────────────────────────────────────────────
 
@@ -195,7 +188,6 @@ export const PortableArchivedProgressSchema = z.object({
   serverUpdatedAt: z.string().min(1),
   archivedAt: z.string().min(1),
 });
-export type PortableArchivedProgress = z.infer<typeof PortableArchivedProgressSchema>;
 
 export const PortableArchivedBookmarkSchema = z.object({
   asin: z.string().nullable().optional().default(null),
@@ -212,7 +204,6 @@ export const PortableArchivedBookmarkSchema = z.object({
   updatedAt: z.string().min(1),
   archivedAt: z.string().min(1),
 });
-export type PortableArchivedBookmark = z.infer<typeof PortableArchivedBookmarkSchema>;
 
 export const PortableArchivedUserRatingSchema = z.object({
   asin: z.string().nullable().optional().default(null),
@@ -227,7 +218,6 @@ export const PortableArchivedUserRatingSchema = z.object({
   updatedAt: z.string().min(1),
   archivedAt: z.string().min(1),
 });
-export type PortableArchivedUserRating = z.infer<typeof PortableArchivedUserRatingSchema>;
 
 export const PortableUserRatingSchema = z.object({
   bookKey: z.string().min(1),
@@ -236,7 +226,6 @@ export const PortableUserRatingSchema = z.object({
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
-export type PortableUserRating = z.infer<typeof PortableUserRatingSchema>;
 
 export const PortableArchivedBookCollectionSchema = z.object({
   collectionName: z.string().min(1),
@@ -250,7 +239,6 @@ export const PortableArchivedBookCollectionSchema = z.object({
   addedAt: z.string().min(1),
   archivedAt: z.string().min(1),
 });
-export type PortableArchivedBookCollection = z.infer<typeof PortableArchivedBookCollectionSchema>;
 
 export const PortableArchivedHardcoverBookSchema = z.object({
   asin: z.string().nullable().optional().default(null),
@@ -277,7 +265,6 @@ export const PortableArchivedHardcoverBookSchema = z.object({
   updatedAt: z.string().min(1),
   archivedAt: z.string().min(1),
 });
-export type PortableArchivedHardcoverBook = z.infer<typeof PortableArchivedHardcoverBookSchema>;
 
 export const PortableArchivedUserDataSchema = z.object({
   progress: z.array(PortableArchivedProgressSchema).default([]),
@@ -286,7 +273,6 @@ export const PortableArchivedUserDataSchema = z.object({
   bookCollections: z.array(PortableArchivedBookCollectionSchema).optional().default([]),
   hardcoverBooks: z.array(PortableArchivedHardcoverBookSchema).optional().default([]),
 });
-export type PortableArchivedUserData = z.infer<typeof PortableArchivedUserDataSchema>;
 
 export const PortableHardcoverPrefsSchema = z.object({
   autoSync: z.boolean(),
@@ -295,7 +281,6 @@ export const PortableHardcoverPrefsSchema = z.object({
   minMatchConfidence: z.number().finite().min(0).max(1),
   updatedAt: z.string().min(1),
 });
-export type PortableHardcoverPrefs = z.infer<typeof PortableHardcoverPrefsSchema>;
 
 export const PortableHardcoverBookMappingSchema = z.object({
   bookKey: z.string().min(1),
@@ -316,13 +301,11 @@ export const PortableHardcoverBookMappingSchema = z.object({
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
-export type PortableHardcoverBookMapping = z.infer<typeof PortableHardcoverBookMappingSchema>;
 
 export const PortableHardcoverMappingsSchema = z.object({
   prefs: PortableHardcoverPrefsSchema.nullable().optional().default(null),
   books: z.array(PortableHardcoverBookMappingSchema).default([]),
 });
-export type PortableHardcoverMappings = z.infer<typeof PortableHardcoverMappingsSchema>;
 
 // ─── Catalog & Server Categories ─────────────────────────────────────────────
 
@@ -361,7 +344,6 @@ export const PortableUnmonitoredMissingBookSchema = z.object({
   authorLabel: z.string().nullable().optional().default(null),
   createdAt: z.string().min(1),
 });
-export type PortableUnmonitoredMissingBook = z.infer<typeof PortableUnmonitoredMissingBookSchema>;
 
 export const PortableTrackedBookSchema = z.object({
   title: z.string().min(1),
@@ -387,7 +369,6 @@ export const PortableTrackedBookSchema = z.object({
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
-export type PortableTrackedBook = z.infer<typeof PortableTrackedBookSchema>;
 
 export const PortableMissingAndUpcomingSchema = z.object({
   series: z.array(PortableSeriesMissingSchema).default([]),
@@ -395,7 +376,6 @@ export const PortableMissingAndUpcomingSchema = z.object({
   unmonitored: z.array(PortableUnmonitoredMissingBookSchema).default([]),
   trackedBooks: z.array(PortableTrackedBookSchema).default([]),
 });
-export type PortableMissingAndUpcoming = z.infer<typeof PortableMissingAndUpcomingSchema>;
 
 export const PortableBookRatingSchema = z.object({
   bookKey: z.string().min(1),
@@ -495,7 +475,6 @@ export const PortableAuthorSeriesProfilesSchema = z.object({
   authors: z.array(PortableAuthorProfileSchema).default([]),
   series: z.array(PortableSeriesProfileSchema).default([]),
 });
-export type PortableAuthorSeriesProfiles = z.infer<typeof PortableAuthorSeriesProfilesSchema>;
 
 export const PortableInboxSettingsSchema = z.object({
   audibleRegion: z.string().optional().default('us'),
@@ -564,7 +543,6 @@ export const PortableServerConfigSchema = z.object({
     .default([]),
   libraryConfigs: z.array(PortableLibraryConfigSchema).optional().default([]),
 });
-export type PortableServerConfig = z.infer<typeof PortableServerConfigSchema>;
 
 export const UserDataExportV1Schema = z.object({
   format: z.literal(USER_DATA_EXPORT_FORMAT),

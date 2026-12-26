@@ -78,6 +78,7 @@ export interface BatchJobToastProps {
   onDismissAll?: () => void;
   onCloseTray?: () => void;
   onLoadScanItems?: (runId: string) => Promise<ScanChangedBook[]>;
+  focusTaskRequest?: { key: string; seq: number } | null;
 }
 
 function ToastTrayStatusSubtitle({
@@ -163,11 +164,14 @@ export function BatchJobToast({
   onDismissAll,
   onCloseTray,
   onLoadScanItems,
+  focusTaskRequest = null,
 }: BatchJobToastProps) {
   const location = useLocation();
   const activeLibraryId =
     matchPath('/library/:libraryId/*', location.pathname)?.params.libraryId ?? null;
-  const [expandedId, setExpandedIdState] = useState<string | null>(() => readStoredExpandedId());
+  const [expandedId, setExpandedIdState] = useState<string | null>(
+    () => focusTaskRequest?.key ?? readStoredExpandedId()
+  );
   const setExpandedId = useCallback(
     (next: string | null | ((prev: string | null) => string | null)) => {
       setExpandedIdState((prev) => {
@@ -178,6 +182,16 @@ export function BatchJobToast({
     },
     []
   );
+  const lastFocusSeqRef = useRef<number>(focusTaskRequest?.seq ?? 0);
+  useEffect(() => {
+    if (!focusTaskRequest) return;
+    if (focusTaskRequest.seq === lastFocusSeqRef.current) {
+      writeStoredExpandedId(focusTaskRequest.key);
+      return;
+    }
+    lastFocusSeqRef.current = focusTaskRequest.seq;
+    setExpandedId(focusTaskRequest.key);
+  }, [focusTaskRequest, setExpandedId]);
   const handleToggleUploadsExpand = useCallback(() => {
     setExpandedId((prev) => (prev === 'uploads' ? null : 'uploads'));
   }, [setExpandedId]);
@@ -221,7 +235,7 @@ export function BatchJobToast({
     const activeKeys = new Set<string>(['__downloads__', '__uploads__']);
     for (const e of embeds) activeKeys.add(`embed:${e.jobId}`);
     for (const s of scans) activeKeys.add(`scan:${s.runId}`);
-    for (const j of jobs) activeKeys.add(j.jobId);
+    for (const j of jobs) activeKeys.add(`job:${j.jobId}`);
     for (const key of toggleExpandCallbacksRef.current.keys()) {
       if (!activeKeys.has(key)) {
         toggleExpandCallbacksRef.current.delete(key);
@@ -289,6 +303,28 @@ export function BatchJobToast({
     },
     [isAdmin, loadAllScanItems, onLoadScanItems]
   );
+
+  const scansRef = useRef(scans);
+  scansRef.current = scans;
+  const loadAllScanItemsRef = useRef(loadAllScanItems);
+  loadAllScanItemsRef.current = loadAllScanItems;
+
+  useEffect(() => {
+    if (!expandedId || !expandedId.startsWith('scan:')) return;
+    const runId = expandedId.slice('scan:'.length);
+    const scan = scansRef.current.find((s) => s.runId === runId);
+    if (!scan) return;
+    const totalChanges = scan.booksAdded + scan.booksUpdated + scan.booksMissing;
+    if (
+      !isScanRunning(scan.phase) &&
+      totalChanges > 0 &&
+      !scan.changedBooks &&
+      isAdmin &&
+      onLoadScanItems
+    ) {
+      void loadAllScanItemsRef.current(scan.runId);
+    }
+  }, [expandedId, isAdmin, onLoadScanItems]);
 
   const scanFilterByRunIdRef = useRef(scanFilterByRunId);
   scanFilterByRunIdRef.current = scanFilterByRunId;

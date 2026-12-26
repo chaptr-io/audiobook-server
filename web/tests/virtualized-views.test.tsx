@@ -152,11 +152,6 @@ describe('Virtualized large lists regression tests', () => {
         activeTrackId={null}
         canDownload
         openMenuKey={null}
-        setOpenMenuReference={() => {}}
-        setOpenMenuFloating={() => {}}
-        rowMenuReferenceProps={{}}
-        rowMenuFloatingProps={{}}
-        rowMenuPopoverStyle={{}}
         onSetOpenMenuKey={() => {}}
         onToggleTrackDir={() => {}}
         onPlayTrackFromStart={() => {}}

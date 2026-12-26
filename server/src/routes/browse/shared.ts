@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { z } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { books, bookVersions, chapters, type Progress, progress, tracks } from '../../db/schema';
+import { AUDIBLE_REGIONS, type AudibleRegion, buildAudibleProductUrl } from '../../lib/audible';
 import { parseStringListJson } from '../../lib/metadata-utils';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import {
@@ -17,6 +18,124 @@ import { loadBookRelationsMap } from '../../services/relations';
 import type { AppDependencies } from '../../types';
 
 export const MAX_AUTHOR_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
+
+const AUDIBLE_REGION_SET = new Set<string>(AUDIBLE_REGIONS);
+
+export interface NormalizedCachedAudibleMissingBook {
+  asin: string;
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  narrators: string[];
+  sequence: string | null;
+  coverUrl: string | null;
+  publishedDate: string | null;
+  durationSec: number | null;
+  rating?: number | null;
+  ratingCount?: number | null;
+  region: AudibleRegion;
+  audibleUrl: string;
+}
+
+export interface NormalizedCachedAuthorAudibleMissingBook extends NormalizedCachedAudibleMissingBook {
+  seriesName: string | null;
+  trackedBookId?: string | null;
+}
+
+/**
+ * Parses and normalizes cached `audibleMissingJson` rows so older DB/synced rows
+ * lacking newer fields (`narrators`, `audibleUrl`, or valid `region`) still satisfy
+ * `AudibleSeriesMissingBookSchema` / `AudibleAuthorMissingBookSchema` at runtime.
+ */
+export function parseCachedAudibleMissingBooks(
+  raw: string | null | undefined,
+  options: { includeSeriesName: true }
+): NormalizedCachedAuthorAudibleMissingBook[] | null;
+export function parseCachedAudibleMissingBooks(
+  raw: string | null | undefined,
+  options?: { includeSeriesName?: false }
+): NormalizedCachedAudibleMissingBook[] | null;
+export function parseCachedAudibleMissingBooks(
+  raw: string | null | undefined,
+  options?: { includeSeriesName?: boolean }
+): Array<NormalizedCachedAudibleMissingBook | NormalizedCachedAuthorAudibleMissingBook> | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+
+  const out: Array<NormalizedCachedAudibleMissingBook | NormalizedCachedAuthorAudibleMissingBook> =
+    [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const asin = typeof rec.asin === 'string' ? rec.asin : '';
+    const title = typeof rec.title === 'string' ? rec.title : '';
+    if (!asin || !title) continue;
+    const rawRegion = typeof rec.region === 'string' ? rec.region.toLowerCase() : 'us';
+    const region: AudibleRegion = AUDIBLE_REGION_SET.has(rawRegion)
+      ? (rawRegion as AudibleRegion)
+      : 'us';
+    const authors = Array.isArray(rec.authors)
+      ? rec.authors.filter((a): a is string => typeof a === 'string')
+      : [];
+    const narrators = Array.isArray(rec.narrators)
+      ? rec.narrators.filter((n): n is string => typeof n === 'string')
+      : [];
+    const audibleUrl =
+      typeof rec.audibleUrl === 'string' && rec.audibleUrl.trim().length > 0
+        ? rec.audibleUrl
+        : buildAudibleProductUrl(asin, region);
+    const base: NormalizedCachedAudibleMissingBook = {
+      asin,
+      title,
+      subtitle: typeof rec.subtitle === 'string' ? rec.subtitle : null,
+      authors,
+      narrators,
+      sequence: typeof rec.sequence === 'string' ? rec.sequence : null,
+      coverUrl: typeof rec.coverUrl === 'string' ? rec.coverUrl : null,
+      publishedDate: typeof rec.publishedDate === 'string' ? rec.publishedDate : null,
+      durationSec:
+        typeof rec.durationSec === 'number' &&
+        Number.isFinite(rec.durationSec) &&
+        rec.durationSec >= 0
+          ? rec.durationSec
+          : null,
+      ...(rec.rating !== undefined
+        ? {
+            rating:
+              typeof rec.rating === 'number' && Number.isFinite(rec.rating) ? rec.rating : null,
+          }
+        : {}),
+      ...(rec.ratingCount !== undefined
+        ? {
+            ratingCount:
+              typeof rec.ratingCount === 'number' && Number.isFinite(rec.ratingCount)
+                ? Math.max(0, Math.round(rec.ratingCount))
+                : null,
+          }
+        : {}),
+      region,
+      audibleUrl,
+    };
+    if (options?.includeSeriesName) {
+      out.push({
+        ...base,
+        seriesName: typeof rec.seriesName === 'string' ? rec.seriesName : null,
+        ...(rec.trackedBookId !== undefined
+          ? { trackedBookId: typeof rec.trackedBookId === 'string' ? rec.trackedBookId : null }
+          : {}),
+      });
+    } else {
+      out.push(base);
+    }
+  }
+  return out;
+}
 
 export function resolveAuthorImageFullPath(coversDir: string, imagePath: string): string | null {
   return resolvePathInsideRoot(coversDir, imagePath, { strict: true });

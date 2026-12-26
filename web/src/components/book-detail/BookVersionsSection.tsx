@@ -15,7 +15,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePlayerShallow } from '../../context/PlayerContext';
 import { releaseActivePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
-import { ApiError, api, apiRequest } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { formatBytes, formatDuration } from '../../lib/format';
 import { formatExpiryCountdown } from '../../lib/recycle-bin-list';
 import type { BookVersion } from '../../types/api';
@@ -224,10 +224,7 @@ export function BookVersionsSection({
                         disabled={isBusy}
                         onClick={() =>
                           void runAction(v.id, async () => {
-                            await apiRequest(
-                              `/api/books/${encodeURIComponent(bookId)}/versions/${encodeURIComponent(v.id)}/promote`,
-                              { method: 'POST' }
-                            );
+                            await api.promoteBookVersion(bookId, v.id);
                           })
                         }
                         title="Set as Primary version"
@@ -248,10 +245,7 @@ export function BookVersionsSection({
                         disabled={isBusy}
                         onClick={() =>
                           void runAction(v.id, async () => {
-                            await apiRequest(
-                              `/api/books/${encodeURIComponent(bookId)}/versions/${encodeURIComponent(v.id)}`,
-                              { method: 'DELETE' }
-                            );
+                            await api.trashBookVersion(bookId, v.id);
                           })
                         }
                         aria-label="Move version to Recycle Bin"
@@ -391,10 +385,7 @@ export function BookVersionsSection({
           onConfirm={async () => {
             const target = pendingRestoreVersion;
             await runAction(target.id, async () => {
-              await apiRequest(
-                `/api/books/${encodeURIComponent(bookId)}/versions/${encodeURIComponent(target.id)}/restore`,
-                { method: 'POST' }
-              );
+              await api.restoreBookVersion(bookId, target.id);
             });
             setPendingRestoreVersion(null);
           }}
@@ -427,10 +418,7 @@ export function BookVersionsSection({
           onConfirm={async () => {
             const target = pendingPurgeVersion;
             await runAction(target.id, async () => {
-              await apiRequest(
-                `/api/books/${encodeURIComponent(bookId)}/versions/${encodeURIComponent(target.id)}/purge`,
-                { method: 'DELETE' }
-              );
+              await api.purgeBookVersion(bookId, target.id);
             });
             setPendingPurgeVersion(null);
           }}

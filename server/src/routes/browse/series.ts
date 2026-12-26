@@ -68,8 +68,17 @@ import {
   TrackSeriesResponseSchema,
 } from '../schemas';
 import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './narrators';
+
+function parseAudibleRegionOrNull(
+  raw: string | null | undefined
+): z.infer<typeof AudibleRegionSchema> | null {
+  if (!raw) return null;
+  const parsed = AudibleRegionSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
 import {
   getUserProgressMap,
+  parseCachedAudibleMissingBooks,
   idParam,
   libraryFilterQuery,
   searchQuery,
@@ -648,15 +657,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         ? { description: null, bookTitle: null }
         : findBookOneFallbackDescription(entries);
 
-      let audibleMissingBooks = null;
-      if (s.audibleMissingJson) {
-        try {
-          const parsed = JSON.parse(s.audibleMissingJson);
-          if (Array.isArray(parsed)) audibleMissingBooks = parsed;
-        } catch {
-          audibleMissingBooks = null;
-        }
-      }
+      const audibleMissingBooks = parseCachedAudibleMissingBooks(s.audibleMissingJson);
 
       let hasSplitFolders = false;
       if (folderPathById && entries.length > 1) {
@@ -684,7 +685,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           ? countMonitoredReleasedMissingBooks(audibleMissingBooks, unmonitoredKeys)
           : (s.audibleMissingCount ?? null),
         audibleCheckedAt: s.audibleCheckedAt ?? null,
-        audibleCheckedRegion: s.audibleCheckedRegion ?? null,
+        audibleCheckedRegion: parseAudibleRegionOrNull(s.audibleCheckedRegion),
         audibleMissingBooks,
         ignoreMissingReleased: Boolean(s.ignoreMissingReleased),
         tracked: Boolean(s.tracked),
@@ -1058,7 +1059,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
             ? countMonitoredReleasedMissingBooks(audibleMissingBooks, unmonitoredKeys)
             : (finalRow.audibleMissingCount ?? null),
           audibleCheckedAt: finalRow.audibleCheckedAt ?? null,
-          audibleCheckedRegion: finalRow.audibleCheckedRegion ?? null,
+          audibleCheckedRegion: parseAudibleRegionOrNull(finalRow.audibleCheckedRegion),
           audibleMissingBooks,
           ignoreMissingReleased: Boolean(finalRow.ignoreMissingReleased),
           tracked: Boolean(finalRow.tracked),
@@ -1181,15 +1182,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       distinctFolders = folderRes.distinctFolders;
     }
 
-    let audibleMissingBooks = null;
-    if (s.audibleMissingJson) {
-      try {
-        const parsed = JSON.parse(s.audibleMissingJson);
-        if (Array.isArray(parsed)) audibleMissingBooks = parsed;
-      } catch {
-        audibleMissingBooks = null;
-      }
-    }
+    const audibleMissingBooks = parseCachedAudibleMissingBooks(s.audibleMissingJson);
 
     const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
     const seriesTrackedBooks = loadAccessibleTrackedBooksForSeries(deps, auth, s.name, libraryId);
@@ -1205,7 +1198,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           ? countMonitoredReleasedMissingBooks(audibleMissingBooks, unmonitoredKeys)
           : (s.audibleMissingCount ?? null),
         audibleCheckedAt: s.audibleCheckedAt ?? null,
-        audibleCheckedRegion: s.audibleCheckedRegion ?? null,
+        audibleCheckedRegion: parseAudibleRegionOrNull(s.audibleCheckedRegion),
         audibleMissingBooks,
         ignoreMissingReleased: Boolean(s.ignoreMissingReleased),
         tracked: Boolean(s.tracked),

@@ -151,8 +151,6 @@ export const USER_DATA_SYNC_CATEGORY_OPTIONS: Array<{
   },
 ];
 
-export const SYNC_CATEGORIES = USER_DATA_SYNC_CATEGORY_OPTIONS;
-
 const CATEGORY_LABELS: Record<UserDataSyncCategory, string> = Object.fromEntries(
   USER_DATA_SYNC_CATEGORY_OPTIONS.map((c) => [c.id, c.label])
 ) as Record<UserDataSyncCategory, string>;

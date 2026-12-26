@@ -10,7 +10,7 @@ import {
   Play,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -70,6 +70,19 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
   const collection = collectionQuery.data ?? null;
   const loading = Boolean(collectionId) && collectionQuery.isLoading && !collection;
   const [actionError, setActionError] = useState<string | null>(null);
+  const deletedCollectionIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    setActionError(null);
+  }, [collectionId]);
+  useEffect(() => {
+    return () => {
+      if (deletedCollectionIdRef.current) {
+        queryClient.removeQueries({
+          queryKey: queryKeys.collections.detail(deletedCollectionIdRef.current),
+        });
+      }
+    };
+  }, [queryClient]);
   const error =
     actionError ??
     (collectionQuery.isError && !collection
@@ -109,10 +122,12 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
   const [removingBook, setRemovingBook] = useState(false);
   const [unpinOpen, setUnpinOpen] = useState(false);
   const [manageMenuOpen, setManageMenuOpen] = useState(false);
+  const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   const books = collection?.books ?? [];
+  const booksOrderSig = useMemo(() => books.map((b) => b.id).join(','), [books]);
   const { width: gridWidth, windowWidth } = useContainerWidth(gridContainerRef);
   const columnCount = useMemo(
     () => computeGridColumnCount(gridWidth, cardSizePx, 16, 640, windowWidth),
@@ -128,7 +143,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     rowHeight: gridRowHeight,
     containerRef: gridContainerRef,
     overscan: 4,
-    resetKey: `${collectionId ?? ''}:${cardSizePx}:${columnCount}`,
+    resetKey: `${collectionId ?? ''}:${cardSizePx}:${columnCount}:${booksOrderSig}`,
     rowGapPx: 16,
   });
 
@@ -136,8 +151,8 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     count: viewMode === 'list' && books.length > 0 ? books.length : 0,
     rowHeight: 73,
     containerRef: listContainerRef,
-    overscan: 8,
-    resetKey: collectionId ?? '',
+    overscan: activeDragId ? Math.max(8, books.length) : 8,
+    resetKey: `${collectionId ?? ''}:${booksOrderSig}`,
     rowGapPx: 0,
   });
 
@@ -209,8 +224,10 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     if (!collection) return;
     setDeleting(true);
     try {
-      await api.deleteCollection(collection.id);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
+      const deletedId = collection.id;
+      await api.deleteCollection(deletedId);
+      deletedCollectionIdRef.current = deletedId;
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collections.list() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() });
       void navigate('/collections');
     } catch (err) {
@@ -462,6 +479,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
           items={collection.books.map((b) => b.id)}
           disabled={!collection.canEdit || collection.books.length <= 1}
           onReorder={(fromIndex, toIndex) => void handleReorder(fromIndex, toIndex)}
+          onDragActiveChange={(_active, id) => setActiveDragId(id)}
           renderDragOverlay={(activeId) => {
             const draggedIdx = collection.books.findIndex((b) => b.id === activeId);
             const dragged = draggedIdx >= 0 ? collection.books[draggedIdx] : null;
@@ -503,11 +521,11 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                       <div
                         ref={sortable.setNodeRef}
                         style={sortable.style}
-                        className={`flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-stone-800/40 ${
+                        className={`flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-stone-800/40 ${
                           idx > 0 ? 'border-t border-stone-800/80' : ''
                         } ${
                           sortable.isDragging
-                            ? 'bg-stone-900/95 opacity-90 shadow-lg ring-1 ring-amber-500/50'
+                            ? 'bg-stone-900/40 opacity-25 ring-1 ring-amber-500/40'
                             : ''
                         }`}
                       >

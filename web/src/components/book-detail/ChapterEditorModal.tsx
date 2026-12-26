@@ -705,7 +705,7 @@ export function ChapterEditorModal({
         closeOnBackdropClick={false}
         closeOnEscape={false}
         ariaLabelledBy="chapter-editor-title"
-        backdropClassName="!px-2 !pt-[calc(var(--safe-inset-top,0px)+0.5rem)] !pb-[calc(max(var(--native-bottom-chrome-height,0px),var(--safe-inset-bottom,0px),var(--app-bottom-nav-height,0px)+var(--app-player-height,0px))+0.5rem)] sm:!px-4 sm:!pt-[calc(var(--safe-inset-top,0px)+1rem)] sm:!pb-[calc(max(var(--native-bottom-chrome-height,0px),var(--safe-inset-bottom,0px),var(--app-bottom-nav-height,0px)+var(--app-player-height,0px))+1rem)]"
+        viewportClassName="!px-2 !pt-[calc(var(--safe-inset-top,0px)+0.5rem)] !pb-[calc(max(var(--native-bottom-chrome-height,0px),var(--safe-inset-bottom,0px),var(--app-bottom-nav-height,0px)+var(--app-player-height,0px))+0.5rem)] sm:!px-4 sm:!pt-[calc(var(--safe-inset-top,0px)+1rem)] sm:!pb-[calc(max(var(--native-bottom-chrome-height,0px),var(--safe-inset-bottom,0px),var(--app-bottom-nav-height,0px)+var(--app-player-height,0px))+1rem)]"
         panelClassName="max-w-4xl rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
       >
         {/* Header */}

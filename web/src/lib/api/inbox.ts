@@ -1,25 +1,21 @@
 import type {
   AudibleRegion,
-  AudioIdentifyResult,
-  BatchJob,
-  InboxAudibleSearchResponse,
-  InboxConfigResponse,
-  InboxCountResponse,
   InboxRoutingRule,
   InboxScanResponse,
   InboxStagedItem,
   QuickMatchProvider,
 } from '../../types/api';
-import { ApiError, apiRequest } from './client';
+import { ApiError } from './client';
+import { type ApiResponse, typedRequest } from './typed-client';
 
 export const inboxApi = {
   getInboxStreamUrl: (sourceRelativePath: string): string => {
     const qs = new URLSearchParams({ path: sourceRelativePath });
     return `/api/inbox/stream?${qs.toString()}`;
   },
-  getInboxConfig: () => apiRequest<InboxConfigResponse>('/api/inbox/config'),
+  getInboxConfig: () => typedRequest('get', '/api/inbox/config'),
   getInboxCount: (signal?: AbortSignal) =>
-    apiRequest<InboxCountResponse>('/api/inbox/count', { signal }),
+    typedRequest('get', '/api/inbox/count', signal ? { signal } : undefined),
   updateInboxConfig: (patch: {
     inboxPath?: string | null;
     defaultLibraryId?: string | null;
@@ -29,34 +25,25 @@ export const inboxApi = {
     writeSidecar?: boolean;
     analyzeLoudness?: boolean;
     routingRules?: InboxRoutingRule[];
-  }) =>
-    apiRequest<InboxConfigResponse>('/api/inbox/config', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    }),
+  }) => typedRequest('patch', '/api/inbox/config', { body: patch }),
   startInboxScan: (options?: {
     region?: AudibleRegion;
     autoQuickMatch?: boolean;
     force?: boolean;
     skipMatched?: boolean;
-  }) =>
-    apiRequest<BatchJob>('/api/inbox/scan/start', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(options ?? {}),
-    }),
+  }) => typedRequest('post', '/api/inbox/scan/start', { body: options ?? {} }),
   getInboxScanResult: async (jobId?: string): Promise<InboxScanResponse | null> => {
-    const qs = jobId ? `?jobId=${encodeURIComponent(jobId)}` : '';
-    const result = await apiRequest<InboxScanResponse | undefined>(`/api/inbox/scan/result${qs}`);
-    return result ?? null;
+    const result = await typedRequest(
+      'get',
+      '/api/inbox/scan/result',
+      jobId ? { query: { jobId } } : undefined
+    );
+    return (result as InboxScanResponse | undefined) ?? null;
   },
   previewInbox: (items: InboxStagedItem[], options?: { signal?: AbortSignal }) =>
-    apiRequest<{ items: InboxStagedItem[] }>('/api/inbox/preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items }),
-      signal: options?.signal,
+    typedRequest('post', '/api/inbox/preview', {
+      body: { items },
+      ...(options?.signal ? { signal: options.signal } : {}),
     }),
   splitInboxItem: (
     params: {
@@ -67,11 +54,9 @@ export const inboxApi = {
     },
     options?: { signal?: AbortSignal }
   ) =>
-    apiRequest<{ items: InboxStagedItem[] }>('/api/inbox/split', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-      signal: options?.signal,
+    typedRequest('post', '/api/inbox/split', {
+      body: params,
+      ...(options?.signal ? { signal: options.signal } : {}),
     }),
   searchInboxAudible: (
     params: {
@@ -87,41 +72,37 @@ export const inboxApi = {
       provider?: QuickMatchProvider;
     },
     options?: { signal?: AbortSignal }
-  ) => {
-    const qs = new URLSearchParams();
-    if (params.title?.trim()) qs.set('title', params.title.trim());
-    if (params.author?.trim()) qs.set('author', params.author.trim());
-    if (params.asin?.trim()) qs.set('asin', params.asin.trim());
-    if (params.isbn?.trim()) qs.set('isbn', params.isbn.trim());
-    if (typeof params.durationSec === 'number' && params.durationSec > 0) {
-      qs.set('durationSec', String(Math.round(params.durationSec)));
-    }
-    if (params.narrators && params.narrators.length > 0) {
-      qs.set('narrators', params.narrators.join(', '));
-    }
-    if (params.explicitNarrator) {
-      qs.set('explicitNarrator', 'true');
-    }
-    if (params.relativePath?.trim()) qs.set('relativePath', params.relativePath.trim());
-    if (params.region) qs.set('region', params.region);
-    if (params.provider) qs.set('provider', params.provider);
-    return apiRequest<InboxAudibleSearchResponse>(`/api/inbox/audible-search?${qs.toString()}`, {
-      signal: options?.signal,
-    });
-  },
+  ) =>
+    typedRequest('get', '/api/inbox/audible-search', {
+      query: {
+        ...(params.title?.trim() ? { title: params.title.trim() } : {}),
+        ...(params.author?.trim() ? { author: params.author.trim() } : {}),
+        ...(params.asin?.trim() ? { asin: params.asin.trim() } : {}),
+        ...(params.isbn?.trim() ? { isbn: params.isbn.trim() } : {}),
+        ...(typeof params.durationSec === 'number' && params.durationSec > 0
+          ? { durationSec: Math.round(params.durationSec) }
+          : {}),
+        ...(params.narrators && params.narrators.length > 0
+          ? { narrators: params.narrators.join(', ') }
+          : {}),
+        ...(params.explicitNarrator ? { explicitNarrator: 'true' as const } : {}),
+        ...(params.relativePath?.trim() ? { relativePath: params.relativePath.trim() } : {}),
+        ...(params.region ? { region: params.region } : {}),
+        ...(params.provider ? { provider: params.provider } : {}),
+      },
+      ...(options?.signal ? { signal: options.signal } : {}),
+    }),
   executeInboxImport: (
     items: InboxStagedItem[],
     writeSidecar?: boolean,
     analyzeLoudness?: boolean
   ) =>
-    apiRequest<BatchJob>('/api/inbox/import', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    typedRequest('post', '/api/inbox/import', {
+      body: {
         items,
         ...(writeSidecar !== undefined ? { writeSidecar } : {}),
         ...(analyzeLoudness !== undefined ? { analyzeLoudness } : {}),
-      }),
+      },
     }),
   startInboxDelete: (
     items: Array<{
@@ -133,25 +114,18 @@ export const inboxApi = {
     }>,
     mode: 'recycle_bin' | 'permanent' = 'recycle_bin'
   ) =>
-    apiRequest<BatchJob>('/api/inbox/delete/start', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items, mode }),
+    typedRequest('post', '/api/inbox/delete/start', {
+      body: { items, mode },
     }),
   identifyInboxAudio: (
     payload: { trackRelativePaths: string[]; durationSec?: number | null },
     signal?: AbortSignal
   ) =>
-    apiRequest<AudioIdentifyResult>(
-      '/api/inbox/identify-audio',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal,
-      },
-      { timeoutMs: 120_000 }
-    ),
+    typedRequest('post', '/api/inbox/identify-audio', {
+      body: payload,
+      ...(signal ? { signal } : {}),
+      timeoutMs: 120_000,
+    }),
   uploadInboxFile: (
     file: File,
     relativePath: string,
@@ -159,7 +133,7 @@ export const inboxApi = {
       onProgress?: (loaded: number, total: number) => void;
       signal?: AbortSignal;
     }
-  ): Promise<{ relativePath: string; filename: string; sizeBytes: number }> =>
+  ): Promise<ApiResponse<'/api/inbox/upload', 'post'>> =>
     new Promise((resolve, reject) => {
       const qs = new URLSearchParams({ relativePath });
       const xhr = new XMLHttpRequest();

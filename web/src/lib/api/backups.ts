@@ -1,5 +1,5 @@
-import type { BackupsListResponse, BatchJob, RestoreBackupResponse } from '../../types/api';
-import { ApiError, apiRequest } from './client';
+import { ApiError } from './client';
+import { type ApiResponse, typedRequest } from './typed-client';
 
 export interface RestoreUploadProgress {
   loadedBytes: number;
@@ -8,22 +8,19 @@ export interface RestoreUploadProgress {
 
 export const backupsApi = {
   getBackups() {
-    return apiRequest<BackupsListResponse>('/api/admin/backups');
+    return typedRequest('get', '/api/admin/backups');
   },
 
   createBackup(options: { includeCovers?: boolean } = {}) {
-    return apiRequest<BatchJob>('/api/admin/backups', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ includeCovers: options.includeCovers ?? true }),
+    return typedRequest('post', '/api/admin/backups', {
+      body: { includeCovers: options.includeCovers ?? true },
     });
   },
 
   deleteBackup(filename: string) {
-    return apiRequest<{ deleted: boolean; filename: string }>(
-      `/api/admin/backups/${encodeURIComponent(filename)}`,
-      { method: 'DELETE' }
-    );
+    return typedRequest('delete', '/api/admin/backups/{filename}', {
+      params: { filename },
+    });
   },
 
   getBackupDownloadUrl(filename: string): string {
@@ -31,20 +28,16 @@ export const backupsApi = {
   },
 
   startRestoreBackup(filename: string, options: { clearSessions?: boolean } = {}) {
-    return apiRequest<BatchJob>(
-      `/api/admin/backups/${encodeURIComponent(filename)}/restore/start`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clearSessions: options.clearSessions ?? true }),
-      }
-    );
+    return typedRequest('post', '/api/admin/backups/{filename}/restore/start', {
+      params: { filename },
+      body: { clearSessions: options.clearSessions ?? true },
+    });
   },
 
   getRestoreBackupResult(jobId: string) {
-    return apiRequest<RestoreBackupResponse>(
-      `/api/admin/backups/restore/${encodeURIComponent(jobId)}/result`
-    );
+    return typedRequest('get', '/api/admin/backups/restore/{jobId}/result', {
+      params: { jobId },
+    });
   },
 
   startRestoreBackupUpload(
@@ -54,7 +47,7 @@ export const backupsApi = {
       signal?: AbortSignal;
       onProgress?: (progress: RestoreUploadProgress) => void;
     } = {}
-  ): Promise<BatchJob> {
+  ): Promise<ApiResponse<'/api/admin/backups/restore-upload/start', 'post'>> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/admin/backups/restore-upload/start', true);
@@ -92,7 +85,7 @@ export const backupsApi = {
           // ignore non-JSON
         }
         if (xhr.status >= 200 && xhr.status < 300 && parsed) {
-          resolve(parsed as BatchJob);
+          resolve(parsed as ApiResponse<'/api/admin/backups/restore-upload/start', 'post'>);
           return;
         }
         const message =

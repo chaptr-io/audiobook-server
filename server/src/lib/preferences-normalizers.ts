@@ -8,7 +8,6 @@ import {
   ChromeStylePresetSchema,
   ComponentBorderPresetSchema,
   HeaderBackdropModeSchema,
-  SectionChromeStyleSchema,
   FloatingMobileChromeShapeSchema,
   CustomSearchLinkSchema,
   SearchLinkLayoutItemSchema,
@@ -18,13 +17,16 @@ import {
   HomeSectionItemSchema,
   PlayerPreferencesSchema,
   RadiusStylePresetSchema,
+  SavedCustomVisualThemeInputSchema,
   SavedCustomVisualThemeSchema,
+  SectionChromeStyleInputSchema,
   ShadowStylePresetSchema,
   ShakeIntensitySchema,
   ShakeResetWindowSecSchema,
   SingleTonePresetSchema,
   SurfaceEffectPresetSchema,
   ThemeStyleOverrideSchema,
+  ThemeStylePatchSchema,
   type ThemeStyleSchema,
   TonePresetSchema,
   VisualThemeSchema,
@@ -36,6 +38,7 @@ export type VisualTheme = z.infer<typeof VisualThemeSchema>;
 export type SavedCustomVisualTheme = z.infer<typeof SavedCustomVisualThemeSchema>;
 export type ThemeStyle = z.infer<typeof ThemeStyleSchema>;
 export type ThemeStyleOverride = z.infer<typeof ThemeStyleOverrideSchema>;
+export type ThemeStylePatch = z.infer<typeof ThemeStylePatchSchema>;
 export type EqPreset = z.infer<typeof EqPresetSchema>;
 export type CustomSearchLink = z.infer<typeof CustomSearchLinkSchema>;
 export type SearchLinkLayoutItem = z.infer<typeof SearchLinkLayoutItemSchema>;
@@ -414,7 +417,7 @@ function pruneBorderOverrides(
 
 function applyBorderOverridesPatch(
   existingOverrides: BorderComponentOverrides | null | undefined,
-  patch: ThemeStyleOverride
+  patch: ThemeStylePatch
 ): BorderComponentOverrides {
   if (patch.borderOverrides !== undefined) {
     return patch.borderOverrides === null ? {} : patch.borderOverrides;
@@ -491,7 +494,7 @@ function pruneShadowOverrides(
 
 function applyShadowOverridesPatch(
   existingOverrides: ShadowComponentOverrides | null | undefined,
-  patch: ThemeStyleOverride
+  patch: ThemeStylePatch
 ): ShadowComponentOverrides {
   if (patch.shadowOverrides !== undefined) {
     return patch.shadowOverrides === null ? {} : patch.shadowOverrides;
@@ -590,7 +593,7 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   if (chromeStyle.success) {
     out.chromeStyle = chromeStyle.data;
   }
-  const headerChromeStyle = SectionChromeStyleSchema.safeParse(obj.headerChromeStyle);
+  const headerChromeStyle = SectionChromeStyleInputSchema.safeParse(obj.headerChromeStyle);
   if (headerChromeStyle.success) {
     if (headerChromeStyle.data === 'solid') {
       out.headerChromeStyle = 'classic';
@@ -602,7 +605,7 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   } else if (out.chromeStyle === 'classic') {
     out.headerChromeStyle = 'classic';
   }
-  const playerChromeStyle = SectionChromeStyleSchema.safeParse(obj.playerChromeStyle);
+  const playerChromeStyle = SectionChromeStyleInputSchema.safeParse(obj.playerChromeStyle);
   if (playerChromeStyle.success) {
     if (playerChromeStyle.data === 'solid') {
       out.playerChromeStyle = 'classic';
@@ -613,7 +616,7 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   } else if (out.chromeStyle === 'classic') {
     out.playerChromeStyle = 'classic';
   }
-  const bottomChromeStyle = SectionChromeStyleSchema.safeParse(obj.bottomChromeStyle);
+  const bottomChromeStyle = SectionChromeStyleInputSchema.safeParse(obj.bottomChromeStyle);
   if (bottomChromeStyle.success) {
     if (bottomChromeStyle.data === 'solid') {
       out.bottomChromeStyle = 'classic';
@@ -811,6 +814,8 @@ function normalizeThemeStyle(raw: unknown): ThemeStyle {
   const merged: ThemeStyle = {
     ...DEFAULT_THEME_STYLE,
     ...override,
+    borderOverrides: override?.borderOverrides ?? DEFAULT_THEME_STYLE.borderOverrides,
+    shadowOverrides: override?.shadowOverrides ?? DEFAULT_THEME_STYLE.shadowOverrides,
   };
   merged.borderOverrides = pruneBorderOverrides(merged.borderOverrides, merged);
   merged.shadowOverrides = pruneShadowOverrides(merged.shadowOverrides, merged);
@@ -833,7 +838,7 @@ function normalizeCustomThemes(raw: unknown): SavedCustomVisualTheme[] {
   const result: SavedCustomVisualTheme[] = [];
   const seenIds = new Set<string>();
   for (const entry of items) {
-    const parsed = SavedCustomVisualThemeSchema.safeParse(entry);
+    const parsed = SavedCustomVisualThemeInputSchema.safeParse(entry);
     if (!parsed.success) continue;
     const d = parsed.data;
     if (seenIds.has(d.id)) continue;
@@ -1148,11 +1153,11 @@ export const UpdatePreferencesBodySchema = z
     headsetRewindToneDuckPercent: z.number().int().min(0).max(100).optional(),
     pageTransitionMs: z.number().int().min(0).max(2000).optional(),
     theme: VisualThemeSchema.optional(),
-    customThemes: z.array(SavedCustomVisualThemeSchema).max(MAX_CUSTOM_THEMES).optional(),
+    customThemes: z.array(SavedCustomVisualThemeInputSchema).max(MAX_CUSTOM_THEMES).optional(),
     favoriteThemes: z.array(VisualThemeSchema).max(MAX_FAVORITE_THEMES).optional(),
-    themeStyle: ThemeStyleOverrideSchema.optional(),
+    themeStyle: ThemeStylePatchSchema.optional(),
     androidTheme: VisualThemeSchema.nullable().optional(),
-    androidThemeStyle: ThemeStyleOverrideSchema.nullable().optional(),
+    androidThemeStyle: ThemeStylePatchSchema.nullable().optional(),
     eqPreset: EqPresetSchema.optional(),
     eqBands: EqBandsSchema.optional(),
     defaultPlaybackRate: z.number().min(0.5).max(3).optional(),

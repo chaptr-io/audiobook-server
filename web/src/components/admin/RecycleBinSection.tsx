@@ -499,7 +499,7 @@ export function RecycleBinSection({
   onBatchJobStarted,
 }: RecycleBinSectionProps) {
   const player = usePlayerShallow((s) => ({
-    book: s.book ? { id: s.book.id } : null,
+    bookId: s.book?.id ?? null,
     isPlaying: s.isPlaying,
     togglePlay: s.togglePlay,
     playBook: s.playBook,
@@ -552,7 +552,7 @@ export function RecycleBinSection({
   const handlePlayPreviewItem = useCallback(
     async (item: RecycledBookItem) => {
       if (!item.filesMoved) return;
-      if (player.book?.id === item.id) {
+      if (player.bookId === item.id) {
         void player.togglePlay();
         return;
       }
@@ -778,7 +778,7 @@ export function RecycleBinSection({
     const dismissIds = targetItems.map((i) => i.id);
 
     // Release active player handle before restoring (prevents SMB EACCES)
-    if (player.book?.id && dismissIds.includes(player.book.id)) {
+    if (player.bookId && dismissIds.includes(player.bookId)) {
       player.dismissBooksWithoutSync(dismissIds);
       await new Promise((r) => window.setTimeout(r, 150));
     }
@@ -834,7 +834,7 @@ export function RecycleBinSection({
     setError(null);
     try {
       const dismissIds = targetItems.map((i) => i.id);
-      if (player.book?.id && dismissIds.includes(player.book.id)) {
+      if (player.bookId && dismissIds.includes(player.bookId)) {
         player.dismissBooksWithoutSync(dismissIds);
         await new Promise((r) => window.setTimeout(r, 150));
       } else if (dismissIds.length > 0) {
@@ -1150,7 +1150,7 @@ export function RecycleBinSection({
               const isVersionItem = item.source === 'version';
               const isPreviewItem = isInboxItem || isVersionItem;
               const expiryText = formatExpiryCountdown(item.expiresAt);
-              const isCurrentBook = player.book?.id === item.id;
+              const isCurrentBook = player.bookId === item.id;
               const isPlayingThis = isCurrentBook && player.isPlaying;
               const isLoadingThis = isPreviewItem && loadingPreviewPlayId === item.id;
               const canPlay = item.filesMoved;

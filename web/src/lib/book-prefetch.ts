@@ -28,7 +28,7 @@ export function shouldSkipBookPrefetch(): boolean {
 
 export interface BookPrefetcherDeps {
   queryClient?: QueryClient;
-  fetchBook: (bookId: string) => Promise<BookDetail>;
+  fetchBook: (bookId: string, signal?: AbortSignal) => Promise<BookDetail>;
   preloadRoute: () => Promise<unknown>;
   shouldSkip?: () => boolean;
   freshTtlMs?: number;
@@ -39,11 +39,15 @@ export function createBookPrefetcher(deps: BookPrefetcherDeps) {
   const freshTtlMs = deps.freshTtlMs ?? BOOK_DETAIL_PREFETCH_STALE_MS;
   const shouldSkip = deps.shouldSkip ?? shouldSkipBookPrefetch;
 
-  const queryFnFor = (bookId: string) => async () => {
-    const data = await deps.fetchBook(bookId);
-    writeSessionDetail(bookSessionKey(bookId), data);
-    return data;
-  };
+  const queryFnFor =
+    (bookId: string) =>
+    async ({ signal }: { signal: AbortSignal }) => {
+      const data = await deps.fetchBook(bookId, signal);
+      if (!signal.aborted) {
+        writeSessionDetail(bookSessionKey(bookId), data);
+      }
+      return data;
+    };
 
   const prefetchBookDetail = (bookId: string | null | undefined): void => {
     if (!bookId || shouldSkip()) return;
@@ -101,12 +105,12 @@ export function createBookPrefetcher(deps: BookPrefetcherDeps) {
 
 const defaultPrefetcher = createBookPrefetcher({
   queryClient: appQueryClient,
-  fetchBook: (bookId) => booksApi.getBook(bookId),
+  fetchBook: (bookId, signal) =>
+    booksApi.getBook(bookId, undefined, signal ? { signal } : undefined),
   preloadRoute: loadBookDetailPage,
 });
 
 export const prefetchBookDetail = defaultPrefetcher.prefetchBookDetail;
-export const getOrFetchBookDetail = defaultPrefetcher.getOrFetchBookDetail;
 export const scheduleBookDetailPrefetch = defaultPrefetcher.scheduleBookDetailPrefetch;
 
 export function prefetchSeriesDetail(seriesId: string, libraryId?: string | null): void {

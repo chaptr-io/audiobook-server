@@ -2,6 +2,8 @@ import { ArrowDown, ArrowUp, CheckCircle2, Info, Loader2, RotateCcw } from 'luci
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
+import { useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import { LockableSlider } from '../settings/LockableSlider';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { SettingSwitch } from '../ui/SettingSwitch';
@@ -99,6 +101,7 @@ interface AutoMatchSettingsSectionProps {
 export function AutoMatchSettingsSection({
   onOpenGoogleBooksSettings,
 }: AutoMatchSettingsSectionProps = {}) {
+  const queryClient = useAppQueryClient();
   const minConfidenceId = useId();
   const confidentThresholdId = useId();
   const [loading, setLoading] = useState(true);
@@ -141,10 +144,16 @@ export function AutoMatchSettingsSection({
       if (pendingPayloadRef.current) {
         const payload = pendingPayloadRef.current;
         pendingPayloadRef.current = null;
-        void api.updateAutoMatchSettings(payload).catch(() => {});
+        void api
+          .updateAutoMatchSettings(payload)
+          .then((saved) => {
+            queryClient.setQueryData(queryKeys.inbox.autoMatchSettings(), saved);
+            void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.autoMatchSettings() });
+          })
+          .catch(() => {});
       }
     };
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => {
     let active = true;
@@ -184,6 +193,8 @@ export function AutoMatchSettingsSection({
       setActiveSaveAction(mode);
       try {
         const saved = await api.updateAutoMatchSettings(nextState);
+        queryClient.setQueryData(queryKeys.inbox.autoMatchSettings(), saved);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.autoMatchSettings() });
         if (!mountedRef.current) return;
         if (saveVersionRef.current === version) {
           stateRef.current = saved;
@@ -206,7 +217,7 @@ export function AutoMatchSettingsSection({
         }
       }
     },
-    []
+    [queryClient]
   );
 
   const scheduleAutoSave = useCallback(

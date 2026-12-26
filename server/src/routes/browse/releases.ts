@@ -12,11 +12,16 @@ import { loadBookRelationsMap } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { serializeBookSummary } from '../books';
 import {
-  AudibleMissingBookSchema,
+  AudibleAuthorMissingBookSchema,
+  AudibleSeriesMissingBookSchema,
   BookSummarySchema,
   TrackedBookSummarySchema,
 } from '../schemas/library-and-books';
-import { getUserProgressMap } from './shared';
+import {
+  getUserProgressMap,
+  type NormalizedCachedAudibleMissingBook,
+  parseCachedAudibleMissingBooks,
+} from './shared';
 import { serializeTrackedBook } from './tracked-books';
 
 const MS_PER_DAY = 86_400_000;
@@ -55,14 +60,14 @@ const ReleaseWindowSeriesItemSchema = z.object({
   seriesId: z.string(),
   seriesName: z.string(),
   libraryIds: z.array(z.string()),
-  items: z.array(AudibleMissingBookSchema),
+  items: z.array(AudibleSeriesMissingBookSchema),
 });
 
 const ReleaseWindowAuthorItemSchema = z.object({
   authorId: z.string(),
   authorName: z.string(),
   libraryIds: z.array(z.string()),
-  items: z.array(AudibleMissingBookSchema),
+  items: z.array(AudibleAuthorMissingBookSchema),
 });
 
 const ReleaseWindowResponseSchema = z.object({
@@ -88,27 +93,8 @@ const getReleaseWindowRoute = createRoute({
   },
 });
 
-interface RawAudibleMissingBook {
-  asin: string;
-  title: string;
-  subtitle: string | null;
-  sequence: string | null;
-  authors: string[];
-  publishedYear: number | null;
-  publishedDate: string | null;
-  durationSec: number | null;
-  coverUrl: string | null;
-  region: string;
-}
-
-function parseAudibleMissingJson(raw: string | null): RawAudibleMissingBook[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as RawAudibleMissingBook[]) : [];
-  } catch {
-    return [];
-  }
+function parseAudibleMissingJson(raw: string | null): NormalizedCachedAudibleMissingBook[] {
+  return parseCachedAudibleMissingBooks(raw) ?? [];
 }
 
 export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
@@ -252,7 +238,7 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       seriesId: string;
       seriesName: string;
       libraryIds: string[];
-      items: RawAudibleMissingBook[];
+      items: NormalizedCachedAudibleMissingBook[];
     }> = [];
 
     if (candidateSeries.length > 0) {
@@ -289,7 +275,7 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         const parsed = parseAudibleMissingJson(s.audibleMissingJson);
         if (parsed.length === 0) continue;
 
-        const matching: RawAudibleMissingBook[] = [];
+        const matching: NormalizedCachedAudibleMissingBook[] = [];
         for (const item of parsed) {
           if (!isInWindow(item.publishedDate)) continue;
           const normalizedAsin = item.asin?.trim().toUpperCase() || null;

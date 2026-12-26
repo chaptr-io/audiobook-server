@@ -1,91 +1,9 @@
-export type BackupTrigger = 'manual' | 'scheduled' | 'pre-restore';
+import type { components } from '../api.generated';
 
-export type BackupDbCategoryId = 'catalog' | 'listening' | 'history' | 'users_settings' | 'other';
-
-export interface BackupDbTableBreakdown {
-  name: string;
-  sizeBytes: number;
-  rowCount: number;
-}
-
-export interface BackupDbCategorySummary {
-  id: BackupDbCategoryId;
-  label: string;
-  sizeBytes: number;
-  rowCount: number;
-}
-
-export interface BackupDbCategoryBreakdown extends BackupDbCategorySummary {
-  description: string;
-  tables: BackupDbTableBreakdown[];
-}
-
-export interface BackupArchiveBreakdown {
-  dbSizeBytes: number;
-  coversSizeBytes: number;
-  coverCount: number;
-  manifestSizeBytes: number;
-  uncompressedTotalBytes: number;
-  compressedTotalBytes: number;
-  dbCategories?: BackupDbCategorySummary[];
-}
-
-export interface LiveBackupBreakdown {
-  database: {
-    sizeBytes: number;
-    walBytes: number;
-    freelistBytes: number;
-    categories: BackupDbCategoryBreakdown[];
-  };
-  covers: {
-    count: number;
-    sizeBytes: number;
-  };
-  excluded: {
-    coverThumbsCount: number;
-    coverThumbsSizeBytes: number;
-  };
-  estimatedUncompressedWithCoversBytes: number;
-  estimatedUncompressedDbOnlyBytes: number;
-}
-
-export interface BackupManifest {
-  version: 1;
-  createdAt: string;
-  trigger: BackupTrigger;
-  includeCovers: boolean;
-  dbSizeBytes: number;
-  coverCount: number;
-  coversSizeBytes?: number;
-  dbBreakdown?: BackupDbCategorySummary[];
-  stats: {
-    users: number;
-    libraries: number;
-    books: number;
-    tracks: number;
-  };
-}
-
-export interface BackupItem {
-  filename: string;
-  sizeBytes: number;
-  createdAt: string;
-  trigger: BackupTrigger;
-  includeCovers: boolean | null;
-  manifest: BackupManifest | null;
-  breakdown?: BackupArchiveBreakdown;
-}
-
-export interface BackupsListResponse {
-  backups: BackupItem[];
-  totalSizeBytes: number;
-  currentBreakdown?: LiveBackupBreakdown;
-}
-
-export interface RestoreBackupResponse {
-  stagedManifest: BackupManifest | null;
-  safetyBackupFilename: string;
-  clearSessions: boolean;
-  coverCount: number;
-  restarting: boolean;
-}
+export type BackupDbCategorySummary = components['schemas']['BackupDbCategorySummary'];
+export type BackupDbCategoryId = BackupDbCategorySummary['id'];
+export type BackupArchiveBreakdown = components['schemas']['BackupArchiveBreakdown'];
+export type LiveBackupBreakdown = components['schemas']['LiveBackupBreakdown'];
+export type BackupManifest = components['schemas']['BackupManifest'];
+export type BackupTrigger = BackupManifest['trigger'];
+export type BackupItem = components['schemas']['BackupItem'];

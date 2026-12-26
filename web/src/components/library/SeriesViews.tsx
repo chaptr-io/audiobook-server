@@ -130,6 +130,7 @@ export function SeriesGridView({
     rowHeight,
     containerRef: gridContainerRef,
     overscan: 4,
+    resetKey: `${columnCount}:${items.length}:${items[0]?.id ?? ''}:${items[items.length - 1]?.id ?? ''}`,
   });
 
   if (items.length === 0) {
@@ -282,7 +283,7 @@ export function SeriesDetailView({
   libraryId,
   libraries = [],
   coverVersions,
-  refreshKey,
+  refreshKey: _refreshKey,
   onEntityUpdated,
   onRemoveTrackedBook,
   selection,
@@ -401,7 +402,6 @@ export function SeriesDetailView({
   const pendingRemovedSeriesKeyRef = useRef<ReturnType<typeof queryKeys.series.detail> | null>(
     null
   );
-  const prevRefreshKeyRef = useRef(refreshKey);
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const [audibleRegion, setAudibleRegion] = useState<AudibleRegion>(() =>
@@ -567,20 +567,10 @@ export function SeriesDetailView({
       setEditing(false);
       setSeriesMoved(wasLoaded);
       if (seriesId) {
-        queryClient.removeQueries({ queryKey: queryKeys.series.detail(seriesId, libraryId) });
         removeSessionDetail(seriesSessionKey(seriesId, libraryId));
       }
     }
-  }, [libraryId, queryClient, seriesId, seriesQuery.error, seriesQuery.isError]);
-
-  useEffect(() => {
-    if (prevRefreshKeyRef.current !== refreshKey) {
-      prevRefreshKeyRef.current = refreshKey;
-      if (seriesId) {
-        void seriesQuery.refetch();
-      }
-    }
-  }, [refreshKey, seriesId, seriesQuery]);
+  }, [libraryId, seriesId, seriesQuery.error, seriesQuery.isError]);
 
   const seriesAuthors = useMemo(() => (detail ? extractSeriesAuthors(detail.books) : []), [detail]);
   const seriesBookStatus = useMemo(
@@ -797,6 +787,8 @@ export function SeriesDetailView({
     setDeleteError(null);
     try {
       await api.deleteSeries(detail.id);
+      queryClient.removeQueries({ queryKey: queryKeys.series.detail(detail.id, libraryId) });
+      removeSessionDetail(seriesSessionKey(detail.id, libraryId));
       setShowDeleteConfirm(false);
       onEntityUpdated();
       void navigate(paths.series, { replace: true });

@@ -1,71 +1,47 @@
-import type {
-  CollectionDetail,
-  CollectionSummary,
-  CreateCollectionInput,
-  UpdateCollectionInput,
-} from '../../types/api';
-import { apiRequest } from './client';
+import type { CreateCollectionInput, UpdateCollectionInput } from '../../types/api';
+import { typedRequest } from './typed-client';
 
 export const collectionsApi = {
-  getCollections() {
-    return apiRequest<{ items: CollectionSummary[] }>('/api/collections');
+  getCollections(signal?: AbortSignal) {
+    return typedRequest('get', '/api/collections', signal ? { signal } : undefined);
   },
 
   createCollection(input: CreateCollectionInput) {
-    return apiRequest<{ collection: CollectionSummary }>('/api/collections', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
+    return typedRequest('post', '/api/collections', { body: input });
   },
 
   getCollection(id: string) {
-    return apiRequest<{ collection: CollectionDetail }>(
-      `/api/collections/${encodeURIComponent(id)}`
-    );
+    return typedRequest('get', '/api/collections/{id}', { params: { id } });
   },
 
   updateCollection(id: string, input: UpdateCollectionInput) {
-    return apiRequest<{ collection: CollectionSummary }>(
-      `/api/collections/${encodeURIComponent(id)}`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      }
-    );
+    return typedRequest('patch', '/api/collections/{id}', {
+      params: { id },
+      body: input,
+    });
   },
 
   deleteCollection(id: string) {
-    return apiRequest<{ deleted: boolean; id: string }>(
-      `/api/collections/${encodeURIComponent(id)}`,
-      { method: 'DELETE' }
-    );
+    return typedRequest('delete', '/api/collections/{id}', { params: { id } });
   },
 
   addBooksToCollection(id: string, bookIds: string[]) {
-    return apiRequest<{ addedCount: number }>(`/api/collections/${encodeURIComponent(id)}/books`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookIds }),
+    return typedRequest('post', '/api/collections/{id}/books', {
+      params: { id },
+      body: { bookIds },
     });
   },
 
   removeBookFromCollection(id: string, bookId: string) {
-    return apiRequest<{ removed: boolean; bookId: string }>(
-      `/api/collections/${encodeURIComponent(id)}/books/${encodeURIComponent(bookId)}`,
-      { method: 'DELETE' }
-    );
+    return typedRequest('delete', '/api/collections/{id}/books/{bookId}', {
+      params: { id, bookId },
+    });
   },
 
   reorderCollectionBooks(id: string, bookIds: string[]) {
-    return apiRequest<{ reordered: boolean }>(
-      `/api/collections/${encodeURIComponent(id)}/books/reorder`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookIds }),
-      }
-    );
+    return typedRequest('put', '/api/collections/{id}/books/reorder', {
+      params: { id },
+      body: { bookIds },
+    });
   },
 };

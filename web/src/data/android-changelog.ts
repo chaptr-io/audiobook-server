@@ -1,4 +1,4 @@
-export { compareAppVersions } from '../lib/app-version';
+export { compareAppVersions } from '../lib/app-version.ts';
 
 export interface AndroidChangelogEntry {
   version: string;

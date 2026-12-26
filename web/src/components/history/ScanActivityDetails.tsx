@@ -173,6 +173,12 @@ export function ScanChangedBooksList({
     fallbackViewportHeight: 384,
   });
 
+  useEffect(() => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [actionFilter, activeReasonFilter, searchQuery]);
+
   if (loading) {
     return (
       <div className="flex items-center gap-2 rounded-lg bg-stone-950/60 px-3 py-3 text-xs text-stone-400">

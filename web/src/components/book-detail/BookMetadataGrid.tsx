@@ -12,7 +12,7 @@ import {
   History,
   Monitor,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import {
@@ -49,7 +49,10 @@ import { AdminStatusTerm } from '../shared/AdminStatusTerm';
 import { ExpandableMetadataLinks } from '../shared/ExpandableMetadataLinks';
 import { RatingBadge } from '../shared/RatingBadge';
 import { DateInput } from '../ui/DateInput';
-import { BookReviewsModal } from './BookReviewsModal';
+
+const LazyBookReviewsModal = lazy(() =>
+  import('./BookReviewsModal').then((m) => ({ default: m.BookReviewsModal }))
+);
 
 function toLocalDateInputValue(iso: string | null | undefined): string {
   const dt = iso ? new Date(iso) : new Date();
@@ -363,16 +366,18 @@ export function BookMetadataGrid({
                 showSource
               />
             )}
-            {(displayBook.asin || displayBook.ratingSource === 'hardcover') && (
-              <BookReviewsModal
-                isOpen={reviewsModalOpen}
-                bookId={displayBook.id}
-                bookTitle={displayBook.title}
-                seriesName={displayBook.seriesList[0]?.name ?? displayBook.series}
-                seriesIndex={displayBook.seriesList[0]?.sequence ?? displayBook.seriesIndex}
-                region={audibleRegion}
-                onClose={() => setReviewsModalOpen(false)}
-              />
+            {reviewsModalOpen && (displayBook.asin || displayBook.ratingSource === 'hardcover') && (
+              <Suspense fallback={null}>
+                <LazyBookReviewsModal
+                  isOpen={reviewsModalOpen}
+                  bookId={displayBook.id}
+                  bookTitle={displayBook.title}
+                  seriesName={displayBook.seriesList[0]?.name ?? displayBook.series}
+                  seriesIndex={displayBook.seriesList[0]?.sequence ?? displayBook.seriesIndex}
+                  region={audibleRegion}
+                  onClose={() => setReviewsModalOpen(false)}
+                />
+              </Suspense>
             )}
           </dd>
         </>

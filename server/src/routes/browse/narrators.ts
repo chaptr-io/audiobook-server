@@ -1,5 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import {
   authors,
   bookAuthors,
@@ -8,9 +8,16 @@ import {
   bookSeries,
   narrators,
   series,
+  trackedBooks,
   unmonitoredMissingBooks,
 } from '../../db/schema';
-import { countReleasedMissingBooks } from '../../lib/audible';
+import {
+  countReleasedMissingBooks,
+  filterMissingAudibleAuthorBooks,
+  inferPreferredLanguage,
+  searchAudibleNarratorBooks,
+} from '../../lib/audible';
+import { safeClientError } from '../../lib/error-response';
 import { naturalCompare } from '../../lib/natural-sort';
 import {
   buildAccessibleBooksConditions,
@@ -24,9 +31,11 @@ import { loadBookRelationsMap, refreshBookSummaries } from '../../services/relat
 import type { AppDependencies, HonoEnv } from '../../types';
 import { serializeBookSummary } from '../books';
 import {
+  AudibleRegionSchema,
   BatchJobSchema,
   CreateUnmonitoredMissingBookSchema,
   ErrorSchema,
+  NarratorAudibleMissingResponseSchema,
   NarratorDetailSchema,
   NarratorSummarySchema,
   UnmonitoredMissingBookSchema,
@@ -76,6 +85,36 @@ const getNarratorRoute = createRoute({
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     404: {
       description: 'Narrator not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const getNarratorAudibleMissingRoute = createRoute({
+  method: 'get',
+  path: '/narrators/{id}/audible-missing',
+  tags: ['Browse'],
+  summary: 'Look up missing and upcoming books for a narrator on Audible (read-only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: idParam,
+    query: z.object({
+      region: AudibleRegionSchema.optional().default('us'),
+      libraryId: z.string().uuid().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Missing and upcoming books found on Audible for this narrator',
+      content: { 'application/json': { schema: NarratorAudibleMissingResponseSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Narrator not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Audible lookup failed',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -392,6 +431,133 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
             trackOffsetSec: narratorTrackOffsets.get(b.id) ?? 0,
           })
         ),
+      },
+      200
+    );
+  });
+
+  router.openapi(getNarratorAudibleMissingRoute, async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const { region, libraryId } = c.req.valid('query');
+
+    const n = deps.db.select().from(narrators).where(eq(narrators.id, id)).get();
+    if (!n) return c.json({ error: 'Narrator not found' }, 404);
+
+    const scope = buildAccessibleBooksConditions(auth, libraryId);
+    if (scope.impossible) {
+      return c.json({ error: 'Narrator not found' }, 404);
+    }
+
+    const bookJoinCond = and(
+      eq(bookNarrators.bookId, books.id),
+      isNull(books.missingAt),
+      ...scope.conditions
+    );
+    const narratorOwnedRows = deps.db
+      .select({ book: books })
+      .from(bookNarrators)
+      .innerJoin(books, bookJoinCond)
+      .where(eq(bookNarrators.narratorId, id))
+      .all()
+      .map((r) => r.book);
+
+    if (narratorOwnedRows.length === 0 && isContentRestricted(auth)) {
+      return c.json({ error: 'Narrator not found' }, 404);
+    }
+
+    const preferredLanguage = inferPreferredLanguage(
+      narratorOwnedRows.map((b) => b.language),
+      region
+    );
+
+    let audibleBooks;
+    try {
+      audibleBooks = await searchAudibleNarratorBooks({
+        narratorName: n.name,
+        region,
+        language: preferredLanguage,
+        fetchFn: deps.fetchFn,
+        signal: c.req.raw.signal,
+      });
+    } catch (err) {
+      return c.json(
+        {
+          error: safeClientError(err, 'Audible lookup failed', {
+            logContext: 'narrator-audible-missing',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        502
+      );
+    }
+
+    const relMap = loadBookRelationsMap(
+      deps.db,
+      narratorOwnedRows.map((b) => b.id)
+    );
+
+    const narratorOwnedIds = new Set(narratorOwnedRows.map((b) => b.id));
+    const ownedForFilter: Array<{
+      asin?: string | null;
+      title: string;
+      series?: Array<{ name: string; sequence?: string | null }>;
+    }> = narratorOwnedRows.map((b) => ({
+      asin: b.asin,
+      title: b.title,
+      series: (relMap.get(b.id)?.seriesList ?? []).map((s) => ({
+        name: s.name,
+        sequence: s.sequence,
+      })),
+    }));
+
+    // Exclude exact owned ASINs across the accessible library (even if not yet tagged
+    // with this narrator), while keeping alternate-narrator editions of the same title visible.
+    const accessibleAsinRows = deps.db
+      .select({ id: books.id, asin: books.asin })
+      .from(books)
+      .where(and(isNull(books.missingAt), isNotNull(books.asin), ...scope.conditions))
+      .all();
+    for (const row of accessibleAsinRows) {
+      if (!row.asin || narratorOwnedIds.has(row.id)) continue;
+      ownedForFilter.push({ asin: row.asin, title: '' });
+    }
+
+    const missing = filterMissingAudibleAuthorBooks(audibleBooks, ownedForFilter);
+
+    const trackedRows = deps.db
+      .select({
+        id: trackedBooks.id,
+        asin: trackedBooks.asin,
+        libraryId: trackedBooks.libraryId,
+      })
+      .from(trackedBooks)
+      .where(isNotNull(trackedBooks.asin))
+      .all();
+    const trackedBookIdByAsin = new Map<string, string>();
+    for (const row of trackedRows) {
+      if (!row.asin || !canAccessTrackedSeries(auth, row.libraryId, libraryId)) continue;
+      trackedBookIdByAsin.set(row.asin.trim().toUpperCase(), row.id);
+    }
+
+    const itemsWithTracking = missing.map((item) => {
+      const trackedBookId = trackedBookIdByAsin.get(item.asin.trim().toUpperCase()) ?? null;
+      return trackedBookId ? { ...item, trackedBookId } : item;
+    });
+
+    const checkedAt = new Date().toISOString();
+    const missingCount = countReleasedMissingBooks(missing, checkedAt.slice(0, 10));
+    const upcomingCount = Math.max(0, missing.length - missingCount);
+
+    return c.json(
+      {
+        narratorId: n.id,
+        narratorName: n.name,
+        region,
+        checkedAt,
+        missingCount,
+        upcomingCount,
+        items: itemsWithTracking,
       },
       200
     );

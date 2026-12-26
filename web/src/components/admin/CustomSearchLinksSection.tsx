@@ -295,7 +295,7 @@ export function CustomSearchLinksSection({
                       <li
                         ref={sortable.setNodeRef}
                         style={sortable.style}
-                        className={`flex flex-col gap-3 rounded-xl border p-3.5 transition sm:flex-row sm:items-center sm:justify-between ${
+                        className={`flex flex-col gap-3 rounded-xl border p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${
                           sortable.isDragging
                             ? 'border-amber-500/60 bg-stone-800/90 opacity-90 shadow-lg'
                             : entry.enabled
@@ -466,7 +466,7 @@ export function CustomSearchLinksSection({
                     <li
                       ref={sortable.setNodeRef}
                       style={sortable.style}
-                      className={`flex flex-col gap-3 rounded-xl border p-3.5 transition sm:flex-row sm:items-center sm:justify-between ${
+                      className={`flex flex-col gap-3 rounded-xl border p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${
                         sortable.isDragging
                           ? 'border-amber-500/60 bg-stone-800/90 opacity-90 shadow-lg'
                           : entry.enabled

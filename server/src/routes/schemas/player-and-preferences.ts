@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { nullableRef } from './helpers';
 
 export const ProgressSchema = z
   .object({
@@ -135,7 +136,7 @@ export const LibraryDirectoryEntrySchema = z
     fullPath: z.string(),
     kind: z.enum(['directory', 'file']),
     sizeBytes: z.number().int().nonnegative().nullable(),
-    fileType: LibraryFileTypeSchema.nullable(),
+    fileType: nullableRef(LibraryFileTypeSchema),
   })
   .openapi('LibraryDirectoryEntry');
 
@@ -381,7 +382,8 @@ export const FloatingMobileChromeShapeSchema = z
   .enum(['pill', 'squircle'])
   .openapi('FloatingMobileChromeShape');
 
-export const SectionChromeStyleSchema = z.enum(['glass', 'classic', 'solid']);
+export const SectionChromeStyleSchema = z.enum(['glass', 'classic']);
+export const SectionChromeStyleInputSchema = z.enum(['glass', 'classic', 'solid']);
 export const HeaderBackdropModeSchema = z.enum(['translucent', 'solid', 'hidden']);
 export const BarBackdropModeSchema = z.enum(['translucent', 'solid']);
 
@@ -408,11 +410,11 @@ export const ThemeStyleSchema = z
   .object({
     borders: BorderStylePresetSchema,
     borderStrength: z.number().int().min(0).max(150),
-    borderOverrides: BorderComponentOverridesSchema.nullable().optional(),
+    borderOverrides: BorderComponentOverridesSchema,
     shadows: ShadowStylePresetSchema,
     shadowStrength: z.number().int().min(0).max(200),
     shadowTint: ShadowTintSchema,
-    shadowOverrides: ShadowComponentOverridesSchema.nullable().optional(),
+    shadowOverrides: ShadowComponentOverridesSchema,
     radius: RadiusStylePresetSchema,
     ambientGlow: z.number().int().min(0).max(150),
     pageAmbientBackdrop: z.boolean().optional(),
@@ -476,6 +478,14 @@ export const ThemeStyleSchema = z
 
 export const ThemeStyleOverrideSchema = ThemeStyleSchema.partial().openapi('ThemeStyleOverride');
 
+export const ThemeStylePatchSchema = ThemeStyleSchema.partial().extend({
+  borderOverrides: nullableRef(BorderComponentOverridesSchema).optional(),
+  shadowOverrides: nullableRef(ShadowComponentOverridesSchema).optional(),
+  headerChromeStyle: SectionChromeStyleInputSchema.optional(),
+  playerChromeStyle: SectionChromeStyleInputSchema.optional(),
+  bottomChromeStyle: SectionChromeStyleInputSchema.optional(),
+});
+
 export const CustomVisualThemeSchema = z
   .object({
     mode: z.enum(['dark', 'light']),
@@ -494,6 +504,15 @@ export const SavedCustomVisualThemeSchema = CustomVisualThemeSchema.extend({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'Expected alphanumeric/dash/underscore id'),
   name: z.string().trim().min(1).max(40),
 }).openapi('SavedCustomVisualTheme');
+
+export const CustomVisualThemeInputSchema = CustomVisualThemeSchema.extend({
+  style: ThemeStylePatchSchema.optional(),
+});
+
+export const SavedCustomVisualThemeInputSchema = CustomVisualThemeInputSchema.extend({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'Expected alphanumeric/dash/underscore id'),
+  name: z.string().trim().min(1).max(40),
+});
 
 export const EqPresetSchema = z.enum([
   'off',

@@ -1,7 +1,7 @@
 import { Popover } from '@base-ui/react/popover';
 import { AlertCircle, ListChecks, Loader2 } from 'lucide-react';
-import { type ReactNode, useCallback, useRef } from 'react';
-import { getFloatingViewportPadding } from '../../lib/floating-viewport';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
+import { useFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { ToastTraySummary } from '../../lib/toast-stack';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { useSwipeUpToDismiss } from '../../lib/useSwipeUpToDismiss';
@@ -25,12 +25,13 @@ export function HeaderTasksButton({
   children,
 }: HeaderTasksButtonProps) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null);
+  const collisionPadding = useFloatingViewportPadding(open, 8);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useModalBackHandler(onClose, { enabled: open });
-  useSwipeUpToDismiss({ enabled: open, panelRef, anchorRef: triggerRef, onDismiss: onClose });
+  useSwipeUpToDismiss({ enabled: open, panelEl, anchorRef: triggerRef, onDismiss: onClose });
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -185,11 +186,11 @@ export function HeaderTasksButton({
               side="bottom"
               align="end"
               sideOffset={6}
-              collisionPadding={getFloatingViewportPadding(8)}
+              collisionPadding={collisionPadding}
               className="z-[64]"
             >
               <Popover.Popup
-                ref={panelRef}
+                ref={setPanelEl}
                 role="region"
                 aria-label="Background tasks"
                 className="animate-popover-in flex max-h-[min(560px,var(--available-height))] w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden overscroll-contain rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-md outline-none"

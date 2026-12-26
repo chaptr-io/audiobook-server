@@ -1,5 +1,13 @@
 import { Eye, EyeOff, Headphones, KeyRound, Loader2, ShieldCheck, X } from 'lucide-react';
-import { type FocusEvent, type FormEvent, useEffect, useRef, useState } from 'react';
+import {
+  type FocusEvent,
+  type FormEvent,
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, api } from '../../lib/api';
 import { useFormAriaInvalid } from '../../lib/form-validation';
@@ -13,7 +21,10 @@ import {
 } from '../../lib/native-bridge';
 import type { SsoProviderPreset, SsoProviderPublic } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
-import { RemoveSavedAccountModal } from './RemoveSavedAccountModal';
+
+const LazyRemoveSavedAccountModal = lazy(() =>
+  import('./RemoveSavedAccountModal').then((m) => ({ default: m.RemoveSavedAccountModal }))
+);
 
 const SSO_ERROR_MESSAGES: Record<string, string> = {
   provider_not_found: 'This SSO provider is not available or has been disabled.',
@@ -542,21 +553,23 @@ export function AuthScreen() {
       </div>
 
       {pendingRemoveAccount && (
-        <RemoveSavedAccountModal
-          username={pendingRemoveAccount.username}
-          isNative={isNative}
-          onClose={() => setPendingRemoveAccount(null)}
-          onConfirm={() => {
-            const target = pendingRemoveAccount;
-            setPendingRemoveAccount(null);
-            if (isNative) {
-              setRemovedNativeIds((prev) => new Set(prev).add(target.id));
-              removeNativeServerProfile(target.id);
-            } else {
-              removeSavedAccount(target.id);
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <LazyRemoveSavedAccountModal
+            username={pendingRemoveAccount.username}
+            isNative={isNative}
+            onClose={() => setPendingRemoveAccount(null)}
+            onConfirm={() => {
+              const target = pendingRemoveAccount;
+              setPendingRemoveAccount(null);
+              if (isNative) {
+                setRemovedNativeIds((prev) => new Set(prev).add(target.id));
+                removeNativeServerProfile(target.id);
+              } else {
+                removeSavedAccount(target.id);
+              }
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

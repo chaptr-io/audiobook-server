@@ -5,7 +5,7 @@ import { HardcoverApiError } from '../lib/hardcover';
 import { canAccessBook } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
-import { ErrorSchema } from './schemas';
+import { ErrorSchema, nullableRef } from './schemas';
 
 const HardcoverSettingsSchema = z
   .object({
@@ -247,7 +247,7 @@ const getBookStatusRoute = createRoute({
           schema: z.object({
             enabled: z.boolean(),
             minProgressPercent: z.number().optional(),
-            mapping: HardcoverBookMappingSchema.nullable(),
+            mapping: nullableRef(HardcoverBookMappingSchema),
           }),
         },
       },
@@ -342,7 +342,7 @@ const syncBookRoute = createRoute({
           schema: z.object({
             status: z.enum(['succeeded', 'skipped', 'failed']),
             message: z.string(),
-            mapping: HardcoverBookMappingSchema.nullable(),
+            mapping: nullableRef(HardcoverBookMappingSchema),
           }),
         },
       },

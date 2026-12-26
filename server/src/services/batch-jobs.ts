@@ -110,7 +110,6 @@ import {
   type JobConflictSpec,
   type PauseBatchJobOutcome,
   QUICK_MATCH_OVERWRITE_FIELDS,
-  type QuickMatchOverwriteField,
   type ResumeBatchJobOutcome,
 } from './batch/types';
 import {
@@ -154,7 +153,6 @@ export {
   type CancelBatchJobOutcome,
   type InboxScanResult,
   QUICK_MATCH_OVERWRITE_FIELDS,
-  type QuickMatchOverwriteField,
 };
 
 const MAX_RETAINED_JOBS = 20;

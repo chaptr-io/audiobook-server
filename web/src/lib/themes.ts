@@ -196,7 +196,7 @@ export const DEFAULT_CUSTOM_VISUAL_THEME: CustomVisualTheme = {
 
 import type { VisualThemeDefinition } from './theme-presets';
 
-export type { VisualThemeDefinition, VisualThemeGroup, VisualThemeSwatch } from './theme-presets';
+export type { VisualThemeDefinition } from './theme-presets';
 
 const BUILTIN_VISUAL_THEME_ID_SET = new Set<string>(VISUAL_THEME_IDS);
 const LIGHT_VISUAL_THEME_IDS = new Set<string>([
@@ -394,13 +394,6 @@ export function isCustomThemeId(value: unknown): value is 'custom' | `custom:${s
   return typeof value === 'string' && (value === 'custom' || CUSTOM_THEME_ID_RE.test(value));
 }
 
-export function getCustomThemeId(themeId: VisualThemeId): string | null {
-  if (themeId.startsWith('custom:')) {
-    return themeId.slice('custom:'.length);
-  }
-  return null;
-}
-
 export function makeCustomThemeId(id: string): `custom:${string}` {
   return `custom:${id}`;
 }
@@ -595,20 +588,6 @@ export function writeStoredVisualTheme(
     storage.setItem(VISUAL_THEME_STORAGE_KEY, themeId);
   } catch {
     // ignore storage errors
-  }
-}
-
-export function readStoredCustomVisualTheme(
-  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined'
-    ? window.localStorage
-    : null
-): CustomVisualTheme | null {
-  if (!storage) return null;
-  try {
-    const raw = storage.getItem(CUSTOM_VISUAL_THEME_STORAGE_KEY);
-    return normalizeCustomVisualTheme(raw, null);
-  } catch {
-    return null;
   }
 }
 
@@ -917,14 +896,6 @@ const DUOTONE_SECONDARY_ACCENTS: Readonly<Record<string, string>> = {
   'ipod-classic': '#0f766e',
   'mac-classic': '#b45309',
 };
-
-export const DUOTONE_THEME_IDS: ReadonlySet<string> = new Set(
-  Object.keys(DUOTONE_SECONDARY_ACCENTS)
-);
-
-export function isDuotoneTheme(id: string): boolean {
-  return DUOTONE_THEME_IDS.has(id);
-}
 
 export function deriveSecondaryAccent(accentHex: string, mode: 'dark' | 'light'): string {
   const clean = accentHex.replace('#', '');

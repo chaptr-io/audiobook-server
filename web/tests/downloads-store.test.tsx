@@ -130,7 +130,7 @@ describe('downloads Zustand store & selector isolation', () => {
     });
     expect(entryARenders).toBe(2);
     expect(isDownloadedA).toBe(true);
-    expect(coverA).toBe('blob:cover-a');
+    expect<string | null>(coverA).toBe('blob:cover-a');
 
     // Offline flip updates useIsOnline
     act(() => {

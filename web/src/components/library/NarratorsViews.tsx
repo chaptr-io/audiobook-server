@@ -1,10 +1,24 @@
-import { ArrowDown, ArrowUp, GitMerge, Loader2, Mic, Pencil, Save, UserRound } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Eye,
+  EyeOff,
+  GitMerge,
+  Loader2,
+  Mic,
+  Pencil,
+  RefreshCw,
+  Save,
+  Search,
+  UserRound,
+} from 'lucide-react';
 import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadsContext';
 import { useHeaderBackAction } from '../../context/HeaderBackContext';
 import { usePageAmbientCover } from '../../context/PageAmbientContext';
+import { usePlayerPreferences } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import {
   CARD_SIZE_STEPS,
@@ -14,6 +28,7 @@ import {
 } from '../../lib/card-size';
 import { buildCoverUrl } from '../../lib/cover-url';
 import { writeSessionDetail } from '../../lib/detail-session-cache';
+import { readStoredAudibleRegion } from '../../lib/external-links';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
 import { canUserDownload } from '../../lib/permissions';
@@ -21,6 +36,7 @@ import { narratorDetailQueryOptions, narratorSessionKey } from '../../lib/querie
 import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
 import { queryKeys } from '../../lib/query-keys';
 import { summarizeSeriesDownloads } from '../../lib/series-downloads';
+import { buildAuthorMissingBookItems } from '../../lib/series-missing';
 import { compareNarrators, type NarratorSortField, type SortDirection } from '../../lib/sort';
 import {
   computeGridColumnCount,
@@ -31,6 +47,7 @@ import { LibraryPage } from '../../pages/LibraryPage';
 import type {
   BatchJob,
   BookSummary,
+  NarratorAudibleMissingResponse,
   NarratorDetail,
   NarratorSummary,
   PreviewBook,
@@ -399,6 +416,7 @@ export function NarratorsGridView({
     rowHeight,
     containerRef: gridContainerRef,
     overscan: 4,
+    resetKey: `${cardSizePx}:${columnCount}:${filter}:${sortField}:${sortDir}:${sortedItems.length}:${sortedItems[0]?.id ?? ''}`,
   });
 
   const listContainerRef = useRef<HTMLTableSectionElement | null>(null);
@@ -407,6 +425,7 @@ export function NarratorsGridView({
     rowHeight: 60,
     containerRef: listContainerRef,
     overscan: 8,
+    resetKey: `${filter}:${sortField}:${sortDir}:${sortedItems.length}:${sortedItems[0]?.id ?? ''}`,
   });
 
   const renderSortIcon = (field: NarratorSortField) => {
@@ -697,7 +716,7 @@ export function NarratorDetailView({
   seriesList = [],
   search = '',
   coverVersions,
-  refreshKey,
+  refreshKey: _refreshKey,
   activeBookId,
   isPlaying,
   onQuickPlay,
@@ -725,13 +744,34 @@ export function NarratorDetailView({
 }) {
   const { id: narratorId } = useParams<{ id: string }>();
   const { user } = useAuth();
+  const { customSearchLinks } = usePlayerPreferences();
   const queryClient = useAppQueryClient();
   const isAdmin = user?.role === 'admin';
+  const audibleRegion = useMemo(() => readStoredAudibleRegion(), []);
   const narratorQuery = useAppQuery({
     ...narratorDetailQueryOptions(narratorId ?? '', libraryId),
     enabled: Boolean(narratorId),
   });
   const detail = narratorId && narratorQuery.data?.id === narratorId ? narratorQuery.data : null;
+
+  const audibleQueryKey = useMemo(
+    () => queryKeys.narrators.audibleMissing(narratorId ?? '', audibleRegion, libraryId ?? null),
+    [audibleRegion, libraryId, narratorId]
+  );
+  const audibleQuery = useAppQuery<NarratorAudibleMissingResponse>({
+    queryKey: audibleQueryKey,
+    queryFn: ({ signal }) =>
+      api.getNarratorAudibleMissing(narratorId ?? '', {
+        region: audibleRegion,
+        libraryId: libraryId ?? undefined,
+        signal,
+      }),
+    enabled: false,
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+  });
+  const audibleData =
+    narratorId && audibleQuery.data?.narratorId === narratorId ? audibleQuery.data : null;
 
   const setDetail = useCallback(
     (updater: NarratorDetail | null | ((prev: NarratorDetail | null) => NarratorDetail | null)) => {
@@ -766,6 +806,9 @@ export function NarratorDetailView({
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(detail?.name ?? '');
   const [saving, setSaving] = useState(false);
+  const [checkingAudible, setCheckingAudible] = useState(false);
+  const [showMissing, setShowMissing] = useState(() => Boolean(audibleData));
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const setError = setActionError;
   const error =
@@ -776,32 +819,30 @@ export function NarratorDetailView({
         : 'Failed to load narrator'
       : null);
   const loadedNarratorIdRef = useRef<string | null>(detail?.id ?? null);
-  const prevRefreshKeyRef = useRef(refreshKey);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
 
   useEffect(() => {
     if (!narratorId) return;
     if (loadedNarratorIdRef.current !== narratorId) {
       loadedNarratorIdRef.current = detail?.id ?? narratorId;
       setEditing(false);
+      editingRef.current = false;
       setActionError(null);
+      setStatusMsg(null);
+      setCheckingAudible(false);
+      setShowMissing(Boolean(queryClient.getQueryData(audibleQueryKey)));
     }
-  }, [detail?.id, narratorId]);
+  }, [audibleQueryKey, detail?.id, narratorId, queryClient]);
 
   useEffect(() => {
-    if (detail) {
-      loadedNarratorIdRef.current = detail.id;
+    if (!detail) return;
+    const isSwitch = loadedNarratorIdRef.current !== detail.id;
+    loadedNarratorIdRef.current = detail.id;
+    if (isSwitch || !editingRef.current) {
       setName(detail.name);
     }
   }, [detail]);
-
-  useEffect(() => {
-    if (prevRefreshKeyRef.current !== refreshKey) {
-      prevRefreshKeyRef.current = refreshKey;
-      if (narratorId) {
-        void narratorQuery.refetch();
-      }
-    }
-  }, [narratorId, narratorQuery, refreshKey]);
 
   const downloads = useDownloads();
   const canDownload = canUserDownload(user);
@@ -814,6 +855,65 @@ export function NarratorDetailView({
         : null,
     [detail, downloads]
   );
+
+  const narratorMissingEntries = useMemo(
+    () => buildAuthorMissingBookItems(audibleData?.items, customSearchLinks),
+    [audibleData?.items, customSearchLinks]
+  );
+
+  const narratorReleasedMissingCount = useMemo(
+    () => narratorMissingEntries.filter((entry) => !entry.missing.isUpcoming).length,
+    [narratorMissingEntries]
+  );
+
+  const narratorUpcomingCount = useMemo(
+    () => narratorMissingEntries.filter((entry) => entry.missing.isUpcoming).length,
+    [narratorMissingEntries]
+  );
+
+  const handleCheckAudibleMissing = async () => {
+    if (!detail || checkingAudible) return;
+    const targetNarratorId = detail.id;
+    setCheckingAudible(true);
+    setError(null);
+    setStatusMsg(null);
+    try {
+      const res = await queryClient.fetchQuery({
+        queryKey: audibleQueryKey,
+        queryFn: ({ signal }) =>
+          api.getNarratorAudibleMissing(targetNarratorId, {
+            region: audibleRegion,
+            libraryId: libraryId ?? undefined,
+            signal,
+          }),
+        staleTime: 0,
+      });
+      if (loadedNarratorIdRef.current !== targetNarratorId) return;
+      setShowMissing(true);
+      if (res.missingCount > 0 && res.upcomingCount > 0) {
+        setStatusMsg(
+          `Found ${res.missingCount} missing ${res.missingCount === 1 ? 'book' : 'books'} and ${res.upcomingCount} upcoming ${res.upcomingCount === 1 ? 'release' : 'releases'} on Audible.`
+        );
+      } else if (res.missingCount > 0) {
+        setStatusMsg(
+          `Found ${res.missingCount} missing ${res.missingCount === 1 ? 'book' : 'books'} on Audible.`
+        );
+      } else if (res.upcomingCount > 0) {
+        setStatusMsg(
+          `No released missing books found on Audible (${res.upcomingCount} upcoming ${res.upcomingCount === 1 ? 'release' : 'releases'}).`
+        );
+      } else {
+        setStatusMsg('No missing or upcoming books found on Audible for this narrator.');
+      }
+    } catch (err) {
+      if (loadedNarratorIdRef.current !== targetNarratorId) return;
+      setError(err instanceof ApiError ? err.message : 'Audible lookup failed');
+    } finally {
+      if (loadedNarratorIdRef.current === targetNarratorId) {
+        setCheckingAudible(false);
+      }
+    }
+  };
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -844,104 +944,199 @@ export function NarratorDetailView({
   const showNarratorDownloads = Boolean(
     downloadSummary && hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload)
   );
-  const showManageMenu = isAdmin || showNarratorDownloads;
+  const hasDiscoveredBooks = narratorReleasedMissingCount > 0 || narratorUpcomingCount > 0;
+  const discoveredCountLabel =
+    narratorReleasedMissingCount > 0 && narratorUpcomingCount > 0
+      ? `${narratorReleasedMissingCount} missing · ${narratorUpcomingCount} upcoming`
+      : narratorUpcomingCount > 0
+        ? `${narratorUpcomingCount} upcoming`
+        : `${narratorReleasedMissingCount} missing`;
 
-  const narratorManageMenu = showManageMenu
-    ? {
-        label: downloadSummary?.isDownloading
-          ? `Downloading ${downloadSummary.activePercent}%`
-          : 'Manage',
-        ariaLabel: `Manage ${detail.name}`,
-        title: 'Manage narrator',
-        busy: Boolean(downloadSummary?.isDownloading),
-        active: editing,
-        renderItems: (closeMenu: () => void) => (
+  const narratorManageMenu = {
+    label: checkingAudible
+      ? 'Checking Audible…'
+      : downloadSummary?.isDownloading
+        ? `Downloading ${downloadSummary.activePercent}%`
+        : 'Manage',
+    ariaLabel: `Manage ${detail.name}`,
+    title: 'Manage narrator',
+    busy: checkingAudible || Boolean(downloadSummary?.isDownloading),
+    active: editing || (showMissing && hasDiscoveredBooks),
+    renderItems: (closeMenu: () => void) => (
+      <>
+        {showNarratorDownloads && downloadSummary && (
           <>
-            {showNarratorDownloads && downloadSummary && (
-              <>
-                <ToolbarMenuSection label="Downloads" first />
-                <OfflineDownloadMenuItem
-                  summary={downloadSummary}
-                  isOnline={downloads.isOnline}
-                  canDownload={canDownload}
-                  entityLabel="Narrator"
-                  onOpenModal={() => setShowDownloadModal(true)}
-                  onCancelDownloads={() =>
-                    void downloads.cancelDownloads(downloadSummary.activeBooks.map((b) => b.id))
-                  }
-                  onCloseMenu={closeMenu}
-                />
-                <DownloadZipMenuItem
-                  availableBookIds={downloadSummary.availableBooks.map((b) => b.id)}
-                  isOnline={downloads.isOnline}
-                  canDownload={canDownload}
-                  onCloseMenu={closeMenu}
-                />
-              </>
-            )}
-
-            {isAdmin && (
-              <>
-                <ToolbarMenuSection label="Metadata & Matching" first={!showNarratorDownloads} />
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    closeMenu();
-                    if (editing) {
-                      setName(detail.name);
-                    }
-                    setEditing((v) => !v);
-                  }}
-                  className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
-                    editing
-                      ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
-                      : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                      editing
-                        ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
-                        : 'bg-stone-800 text-stone-300 ring-stone-700/80'
-                    }`}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span
-                      className={`block truncate text-xs font-medium transition ${
-                        editing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
-                      }`}
-                    >
-                      {editing ? 'Close Editor' : 'Rename Narrator'}
-                    </span>
-                    <span className="block truncate text-[11px] text-stone-400">
-                      {editing
-                        ? 'Close the inline narrator rename form'
-                        : 'Rename this narrator globally'}
-                    </span>
-                  </span>
-                  {editing && (
-                    <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-                      Open
-                    </span>
-                  )}
-                </button>
-              </>
-            )}
+            <ToolbarMenuSection label="Downloads" first />
+            <OfflineDownloadMenuItem
+              summary={downloadSummary}
+              isOnline={downloads.isOnline}
+              canDownload={canDownload}
+              entityLabel="Narrator"
+              onOpenModal={() => setShowDownloadModal(true)}
+              onCancelDownloads={() =>
+                void downloads.cancelDownloads(downloadSummary.activeBooks.map((b) => b.id))
+              }
+              onCloseMenu={closeMenu}
+            />
+            <DownloadZipMenuItem
+              availableBookIds={downloadSummary.availableBooks.map((b) => b.id)}
+              isOnline={downloads.isOnline}
+              canDownload={canDownload}
+              onCloseMenu={closeMenu}
+            />
           </>
-        ),
-      }
-    : null;
+        )}
+
+        <ToolbarMenuSection label="Metadata & Matching" first={!showNarratorDownloads} />
+        <button
+          type="button"
+          role="menuitem"
+          disabled={checkingAudible || !downloads.isOnline}
+          onClick={() => {
+            closeMenu();
+            void handleCheckAudibleMissing();
+          }}
+          className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <span
+            aria-hidden="true"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+          >
+            {checkingAudible ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : audibleData?.checkedAt ? (
+              <RefreshCw className="h-3.5 w-3.5" />
+            ) : (
+              <Search className="h-3.5 w-3.5" />
+            )}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-medium text-stone-100 group-hover:text-amber-200">
+              {checkingAudible
+                ? 'Checking Audible…'
+                : audibleData?.checkedAt
+                  ? 'Refresh Audible Books'
+                  : 'Check Audible for Books'}
+            </span>
+            <span className="block truncate text-[11px] text-stone-400">
+              {!downloads.isOnline
+                ? 'Requires an internet connection'
+                : audibleData?.checkedAt
+                  ? `Checked ${new Date(audibleData.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                  : 'Find missing & upcoming books by this narrator'}
+            </span>
+          </span>
+        </button>
+
+        {hasDiscoveredBooks && (
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={showMissing}
+            onClick={() => {
+              closeMenu();
+              setShowMissing((v) => !v);
+            }}
+            className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
+              showMissing
+                ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
+                : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                showMissing
+                  ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                  : 'bg-stone-800 text-stone-300 ring-stone-700/80'
+              }`}
+            >
+              {showMissing ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span
+                className={`block truncate text-xs font-medium transition ${
+                  showMissing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
+                }`}
+              >
+                {showMissing ? 'Hide Audible Books' : 'Show Audible Books'}
+              </span>
+              <span className="block truncate text-[11px] text-stone-400">
+                {discoveredCountLabel}
+              </span>
+            </span>
+            {showMissing && (
+              <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
+                Shown
+              </span>
+            )}
+          </button>
+        )}
+
+        {isAdmin && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              closeMenu();
+              if (editing) {
+                setName(detail.name);
+              }
+              setEditing((v) => !v);
+            }}
+            className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
+              editing
+                ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
+                : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                editing
+                  ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                  : 'bg-stone-800 text-stone-300 ring-stone-700/80'
+              }`}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span
+                className={`block truncate text-xs font-medium transition ${
+                  editing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
+                }`}
+              >
+                {editing ? 'Close Editor' : 'Rename Narrator'}
+              </span>
+              <span className="block truncate text-[11px] text-stone-400">
+                {editing
+                  ? 'Close the inline narrator rename form'
+                  : 'Rename this narrator globally'}
+              </span>
+            </span>
+            {editing && (
+              <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
+                Open
+              </span>
+            )}
+          </button>
+        )}
+      </>
+    ),
+  };
 
   const narratorBeforeContent =
-    error || (isAdmin && editing) ? (
+    error || statusMsg || (isAdmin && editing) ? (
       <div className="space-y-3">
         {error && (
           <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
             {error}
+          </div>
+        )}
+
+        {statusMsg && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+            {statusMsg}
           </div>
         )}
 
@@ -1009,6 +1204,9 @@ export function NarratorDetailView({
         persistFilters={false}
         hideNarratorFilter
         storageKeyPrefix="audiobook_narrator"
+        authorMissingBooks={showMissing ? narratorMissingEntries : []}
+        allowUnmonitorMissing={false}
+        enableMissingDiscoveryControls
         emptyMessage={
           detail.books.length === 0
             ? 'No audiobooks found for this narrator.'

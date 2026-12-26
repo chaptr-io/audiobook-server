@@ -30,11 +30,9 @@ import { BookExternalAiSection } from '../components/book-detail/BookExternalAiS
 import { BookFileInfoAccordion } from '../components/book-detail/BookFileInfoAccordion';
 import { BookHeroSection } from '../components/book-detail/BookHeroSection';
 import { BookLibraryFilesAccordion } from '../components/book-detail/BookLibraryFilesAccordion';
-import { BookMetadataEditor } from '../components/book-detail/BookMetadataEditor';
 import { BookMetadataGrid } from '../components/book-detail/BookMetadataGrid';
 import { BookUserReviewSection } from '../components/book-detail/BookUserReviewSection';
 import { BookVersionsSection } from '../components/book-detail/BookVersionsSection';
-import { TrackedBookDetailView } from '../components/book-detail/TrackedBookDetailView';
 import { useBookDetailFiles } from '../components/book-detail/useBookDetailFiles';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
@@ -47,7 +45,7 @@ import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerShallow, usePlayerTime } from '../context/PlayerContext';
 import { releaseActivePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
-import { ApiError, api, apiRequest } from '../lib/api';
+import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import { buildBookTimeline, resolveBookPosition } from '../lib/chapters';
 import {
@@ -56,7 +54,12 @@ import {
   useClientFolderPreferences,
 } from '../lib/client-paths';
 import { buildCoverUrl } from '../lib/cover-url';
-import { readSessionDetail, writeSessionDetail } from '../lib/detail-session-cache';
+import {
+  clearSessionDetailCache,
+  readSessionDetail,
+  removeSessionDetail,
+  writeSessionDetail,
+} from '../lib/detail-session-cache';
 import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../lib/external-links';
 import { formatClock, formatRelativeTime } from '../lib/format';
 import { libraryPaths } from '../lib/library-routes';
@@ -68,7 +71,7 @@ import {
   bookSessionKey,
   trackedBookDetailQueryOptions,
 } from '../lib/queries/detail-queries';
-import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { invalidateProgressQueries, useAppQuery, useAppQueryClient } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
 import type {
   AudibleRegion,
@@ -111,6 +114,16 @@ interface BookDetailPageProps {
 
 const LazyBookMatchPanel = lazy(() =>
   import('../components/library/BookMatchPanel').then((m) => ({ default: m.BookMatchPanel }))
+);
+const LazyBookMetadataEditor = lazy(() =>
+  import('../components/book-detail/BookMetadataEditor').then((m) => ({
+    default: m.BookMetadataEditor,
+  }))
+);
+const LazyTrackedBookDetailView = lazy(() =>
+  import('../components/book-detail/TrackedBookDetailView').then((m) => ({
+    default: m.TrackedBookDetailView,
+  }))
 );
 const LazyChapterEditorModal = lazy(() =>
   import('../components/book-detail/ChapterEditorModal').then((m) => ({
@@ -196,29 +209,40 @@ export function BookDetailPage({
   const canDownload = canUserDownload(user);
 
   const [trackedFallbackState, setTrackedFallbackState] = useState<TrackedBookSummary | null>(null);
+  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const setError = setActionError;
   const [startingLoudness, setStartingLoudness] = useState(false);
 
   const bookQuery = useAppQuery<BookDetail>({
-    queryKey: queryKeys.books.detail(bookId ?? ''),
-    queryFn: async () => {
+    queryKey: queryKeys.books.detail(bookId ?? '', selectedVersionId),
+    queryFn: async ({ signal }) => {
       const targetId = bookId!;
+      const versionId = selectedVersionId;
       try {
-        const data = await api.getBook(targetId);
-        writeSessionDetail(bookSessionKey(targetId), data);
+        const data = await api.getBook(targetId, versionId ?? undefined, { signal });
+        if (!versionId && !signal.aborted) {
+          writeSessionDetail(bookSessionKey(targetId), data);
+        }
         setTrackedFallbackState(null);
         return data;
       } catch (err) {
-        const offline = await getOfflineBook(targetId);
-        if (offline) {
-          writeSessionDetail(bookSessionKey(targetId), offline.detail);
-          return offline.detail;
+        if (signal.aborted) throw err;
+        if (!versionId) {
+          const offline = await getOfflineBook(targetId);
+          if (offline) {
+            if (!signal.aborted) {
+              writeSessionDetail(bookSessionKey(targetId), offline.detail);
+            }
+            return offline.detail;
+          }
         }
         if (err instanceof ApiError && err.status === 404) {
           try {
-            const tb = await api.getTrackedBook(targetId);
-            setTrackedFallbackState(tb);
+            const tb = await api.getTrackedBook(targetId, signal);
+            if (!signal.aborted) {
+              setTrackedFallbackState(tb);
+            }
           } catch {
             // Fall through to standard not-found error
           }
@@ -228,7 +252,10 @@ export function BookDetailPage({
     },
     enabled: Boolean(bookId) && !trackedBookMode,
     staleTime: BOOK_DETAIL_PREFETCH_STALE_MS,
-    initialData: () => (bookId ? readSessionDetail<BookDetail>(bookSessionKey(bookId)) : undefined),
+    initialData: () =>
+      bookId && !selectedVersionId
+        ? readSessionDetail<BookDetail>(bookSessionKey(bookId))
+        : undefined,
     initialDataUpdatedAt: 0,
   });
 
@@ -261,17 +288,17 @@ export function BookDetailPage({
   const setDetail = useCallback(
     (updater: BookDetail | null | ((prev: BookDetail | null) => BookDetail | null)) => {
       if (!bookId) return;
-      const key = queryKeys.books.detail(bookId);
+      const key = queryKeys.books.detail(bookId, selectedVersionId);
       const next = queryClient.setQueryData<BookDetail | undefined>(key, (prev) => {
         const current = prev ?? null;
         const resolved = typeof updater === 'function' ? updater(current) : updater;
         return resolved ?? undefined;
       });
-      if (next && next.id === bookId) {
+      if (next && next.id === bookId && !selectedVersionId) {
         writeSessionDetail(bookSessionKey(bookId), next);
       }
     },
-    [bookId, queryClient]
+    [bookId, queryClient, selectedVersionId]
   );
 
   const loading = trackedBookMode
@@ -454,8 +481,6 @@ export function BookDetailPage({
     };
   }, [bookId, isAdmin, hasFullDetail, embedJob, onEmbedJobUpdate]);
 
-  const prevRefreshKeyRef = useRef(refreshKey);
-
   // Reset per-book UI state on bookId switch and eagerly seed from offline-db when uncached
   useEffect(() => {
     if (!bookId) return;
@@ -464,6 +489,7 @@ export function BookDetailPage({
 
     if (isNewBook) {
       setTrackedFallbackState(null);
+      setSelectedVersionId(null);
       setActionError(null);
       setEditing(isAdmin && shouldOpenEditMetadata);
       setMatchingAudible(false);
@@ -521,19 +547,6 @@ export function BookDetailPage({
     onBookLoaded?.(detail);
   }, [detail, onBookLoaded, trackedBookMode]);
 
-  // Trigger query refetch when workspace refreshKey bumps
-  useEffect(() => {
-    if (prevRefreshKeyRef.current !== refreshKey) {
-      prevRefreshKeyRef.current = refreshKey;
-      if (!bookId) return;
-      if (trackedBookMode) {
-        void trackedQuery.refetch();
-      } else {
-        void bookQuery.refetch();
-      }
-    }
-  }, [bookId, bookQuery, refreshKey, trackedBookMode, trackedQuery]);
-
   useAppRefresh(
     async () => {
       if (!bookId || trackedBookMode) return;
@@ -560,7 +573,7 @@ export function BookDetailPage({
         setDetail((prev) => (prev ? { ...prev, progress: updated } : prev));
       }
     });
-  }, [bookId, subscribeProgress]);
+  }, [bookId, setDetail, subscribeProgress]);
 
   // Keep local book bookmarks live-updated as PlayerBar or SSE modifies bookmarks
   useEffect(() => {
@@ -570,7 +583,7 @@ export function BookDetailPage({
         setDetail((prev) => (prev ? { ...prev, bookmarks: items } : prev));
       }
     });
-  }, [bookId, subscribeBookmarks]);
+  }, [bookId, setDetail, subscribeBookmarks]);
 
   const detailTimeline = useMemo(() => buildBookTimeline(detail), [detail]);
   const chapterBookStartById = useMemo(() => {
@@ -628,6 +641,7 @@ export function BookDetailPage({
       if (activeBookIdRef.current === targetId) {
         setDetail((prev) => (prev?.id === targetId ? { ...prev, progress: res.progress } : prev));
       }
+      invalidateProgressQueries([targetId]);
       onProgressChanged(res.progress);
     } catch {
       // ignore
@@ -783,19 +797,21 @@ export function BookDetailPage({
 
   if (trackedDetail) {
     return (
-      <TrackedBookDetailView
-        book={trackedDetail}
-        activeLibraryId={activeLibraryId}
-        libraries={libraries}
-        isAdmin={isAdmin}
-        onUpdated={(updated) => {
-          setTrackedDetail(updated);
-          onEntityUpdated?.();
-        }}
-        onDeleted={() => {
-          onEntityUpdated?.();
-        }}
-      />
+      <Suspense fallback={<PageLoadingPlaceholder active={true} variant="detail" />}>
+        <LazyTrackedBookDetailView
+          book={trackedDetail}
+          activeLibraryId={activeLibraryId}
+          libraries={libraries}
+          isAdmin={isAdmin}
+          onUpdated={(updated) => {
+            setTrackedDetail(updated);
+            onEntityUpdated?.();
+          }}
+          onDeleted={() => {
+            onEntityUpdated?.();
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -836,6 +852,8 @@ export function BookDetailPage({
     setStatusMsg(null);
     try {
       await api.pruneMissingBook(targetId);
+      queryClient.removeQueries({ queryKey: queryKeys.books.detailPrefix(targetId) });
+      removeSessionDetail(bookSessionKey(targetId));
       onBookPurged?.(targetTitle);
       if (activeBookIdRef.current !== targetId) return;
       setConfirmPurgeOpen(false);
@@ -1091,6 +1109,7 @@ export function BookDetailPage({
               if (activeBookIdRef.current === targetId) {
                 setDetail((prev) => (prev?.id === targetId ? { ...prev, progress } : prev));
               }
+              invalidateProgressQueries([targetId]);
               onProgressChanged(progress);
             }}
             onHardcoverMappingChanged={(mapping) => {
@@ -1186,34 +1205,43 @@ export function BookDetailPage({
 
       {/* Admin Inline Metadata Editor */}
       {isAdmin && hasFullDetail && editing && (
-        <BookMetadataEditor
-          detail={detail}
-          stickyHeaderHeight={stickyHeaderHeight}
-          formRef={(el) => {
-            adminPanelRef.current = el;
-          }}
-          onCancel={() => setEditing(false)}
-          onSaved={(savedBook, sidecarWritten) => {
-            const targetId = savedBook.id;
-            if (activeBookIdRef.current === targetId) {
-              setDetail((prev) => (prev?.id === targetId ? { ...prev, ...savedBook } : prev));
-            }
-            onBookUpdated(savedBook, false);
-            player.updateActiveBookMetadata(savedBook, false);
-            if (activeBookIdRef.current !== targetId) return;
-            bumpMetaInspector();
-            if (sidecarWritten) {
-              refreshOrInvalidateBookFiles(targetId);
-            }
-            setEditing(false);
-            setStatusMsg(
-              sidecarWritten
-                ? 'Saved metadata to database and metadata.json.'
-                : 'Saved metadata to database.'
-            );
-          }}
-          onStatusMsg={setStatusMsg}
-        />
+        <Suspense
+          fallback={
+            <div className="flex items-center gap-2 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-5 text-xs text-stone-400">
+              <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+              <span>Loading metadata editor…</span>
+            </div>
+          }
+        >
+          <LazyBookMetadataEditor
+            detail={detail}
+            stickyHeaderHeight={stickyHeaderHeight}
+            formRef={(el) => {
+              adminPanelRef.current = el;
+            }}
+            onCancel={() => setEditing(false)}
+            onSaved={(savedBook, sidecarWritten) => {
+              const targetId = savedBook.id;
+              if (activeBookIdRef.current === targetId) {
+                setDetail((prev) => (prev?.id === targetId ? { ...prev, ...savedBook } : prev));
+              }
+              onBookUpdated(savedBook, false);
+              player.updateActiveBookMetadata(savedBook, false);
+              if (activeBookIdRef.current !== targetId) return;
+              bumpMetaInspector();
+              if (sidecarWritten) {
+                refreshOrInvalidateBookFiles(targetId);
+              }
+              setEditing(false);
+              setStatusMsg(
+                sidecarWritten
+                  ? 'Saved metadata to database and metadata.json.'
+                  : 'Saved metadata to database.'
+              );
+            }}
+            onStatusMsg={setStatusMsg}
+          />
+        </Suspense>
       )}
 
       {/* Collapsible Accordions: Description, My Rating & Review, Spoiler-Free AI Info, Metadata (admin), Chapters, Audio Tracks, Library Files */}
@@ -1255,6 +1283,16 @@ export function BookDetailPage({
               userReview: review,
               userRatingUpdatedAt: updatedAt,
             });
+            clearSessionDetailCache();
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.books.detailPrefix(targetId),
+              predicate: (q) => q.queryKey[3] !== (selectedVersionId ?? null),
+            });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.series.all });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.authors.all });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.narrators.all });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.home.all });
           }}
         />
 
@@ -1431,19 +1469,23 @@ export function BookDetailPage({
             isAdmin={isAdmin}
             onSelectVersion={async (versionId) => {
               const targetId = detail.id;
-              const fresh = await apiRequest<BookDetail>(
-                `/api/books/${encodeURIComponent(targetId)}?versionId=${encodeURIComponent(versionId)}`
-              );
+              const fresh = await api.getBook(targetId, versionId);
               if (activeBookIdRef.current !== targetId) return;
-              setDetail(fresh);
+              queryClient.setQueryData<BookDetail>(
+                queryKeys.books.detail(targetId, versionId),
+                fresh
+              );
+              setSelectedVersionId(versionId);
             }}
             onPlayVersion={async (versionId) => {
               const targetId = detail.id;
-              const fresh = await apiRequest<BookDetail>(
-                `/api/books/${encodeURIComponent(targetId)}?versionId=${encodeURIComponent(versionId)}`
-              );
+              const fresh = await api.getBook(targetId, versionId);
               if (activeBookIdRef.current !== targetId) return;
-              setDetail(fresh);
+              queryClient.setQueryData<BookDetail>(
+                queryKeys.books.detail(targetId, versionId),
+                fresh
+              );
+              setSelectedVersionId(versionId);
               await player.playBook(fresh.id, {
                 versionId,
                 trackId: fresh.progress?.trackId ?? fresh.tracks[0]?.id,
@@ -1455,11 +1497,14 @@ export function BookDetailPage({
             }}
             onChanged={async () => {
               const targetId = detail.id;
-              const fresh = await apiRequest<BookDetail>(
-                `/api/books/${encodeURIComponent(targetId)}`
-              );
+              const fresh = await api.getBook(targetId);
               if (activeBookIdRef.current !== targetId) return;
-              setDetail(fresh);
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.books.detailPrefix(targetId),
+              });
+              queryClient.setQueryData<BookDetail>(queryKeys.books.detail(targetId), fresh);
+              writeSessionDetail(bookSessionKey(targetId), fresh);
+              setSelectedVersionId(null);
             }}
           />
         )}
@@ -1540,6 +1585,13 @@ export function BookDetailPage({
                       if (activeBookIdRef.current === targetId) {
                         setDetail(fresh);
                       }
+                      onBookUpdated(fresh);
+                      void queryClient.invalidateQueries({
+                        queryKey: queryKeys.books.detailPrefix(targetId),
+                      });
+                      void queryClient.invalidateQueries({
+                        queryKey: queryKeys.books.convertInfo(targetId),
+                      });
                     });
                   }}
                 />

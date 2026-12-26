@@ -28,7 +28,7 @@ import { requireAdmin } from '../middleware/auth';
 import { recordBookDiff } from '../services/book-history';
 import { getBookRootDir } from '../services/libraries';
 import type { AppDependencies, HonoEnv } from '../types';
-import { CoverAmbientPaletteSchema, ErrorSchema } from './schemas';
+import { CoverAmbientPaletteSchema, ErrorSchema, nullableRef } from './schemas';
 
 const MAX_COVER_BYTES = 15 * 1024 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -139,7 +139,7 @@ const importCoverFromUrlRoute = createRoute({
         'application/json': {
           schema: z.object({
             coverUrl: z.string(),
-            coverPalette: CoverAmbientPaletteSchema.nullable().optional(),
+            coverPalette: nullableRef(CoverAmbientPaletteSchema).optional(),
             sidecarWritten: z.boolean(),
           }),
         },
@@ -190,7 +190,7 @@ const uploadCoverRoute = createRoute({
         'application/json': {
           schema: z.object({
             coverUrl: z.string(),
-            coverPalette: CoverAmbientPaletteSchema.nullable().optional(),
+            coverPalette: nullableRef(CoverAmbientPaletteSchema).optional(),
             sidecarWritten: z.boolean(),
           }),
         },

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
-import { useRef } from 'react';
+import { StrictMode, useRef } from 'react';
 import { MemoryRouter, type NavigateFunction } from 'react-router-dom';
 import { AuthScreen } from '../src/components/auth/AuthScreen';
 import {
@@ -37,6 +37,7 @@ import {
   savePendingSession,
   saveTrackAudio,
 } from '../src/lib/offline-db';
+import { clearAppQueryCache } from '../src/lib/query-client';
 import { listSavedWebAccounts, upsertSavedWebAccount } from '../src/lib/web-accounts';
 import { clearInboxViewCache, InboxPage } from '../src/pages/InboxPage';
 import { OrganizeFilesPage } from '../src/pages/OrganizeFilesPage';
@@ -173,12 +174,18 @@ function makeBookSummary(
     abridged: false,
     durationSec: 3600,
     sizeBytes: 100_000,
+    chapterCount: 0,
     isSingleFile: true,
     isOrganized: true,
+    organizedAt: null,
     fileMetadataSynced: true,
     fileMetadataDiffCount: 0,
     hasCover: true,
     coverUrl: `/api/books/${id}/cover`,
+    loudness: null,
+    rating: null,
+    ratingCount: null,
+    ratingSource: null,
     isMatched: true,
     matchedSource: 'audible:us',
     matchedMethod: 'quick',
@@ -215,6 +222,9 @@ function makeBookDetail(id: string, title: string): BookDetail {
         mimeType: 'audio/mp4',
         codec: 'aac',
         bitrate: 128000,
+        sampleRate: 44100,
+        channels: 2,
+        fingerprint: 'fp-t1',
         streamUrl: `/api/books/${id}/stream/t1`,
         downloadUrl: `/api/books/${id}/download/t1`,
       },
@@ -1059,6 +1069,7 @@ describe('AuthScreen SSO, ?sso_error decoding/cleanup, and local login break-gla
   beforeEach(() => {
     dom = setupDomEnvironment();
     localStorage.clear();
+    clearAppQueryCache();
   });
 
   afterEach(async () => {
@@ -1066,6 +1077,7 @@ describe('AuthScreen SSO, ?sso_error decoding/cleanup, and local login break-gla
     await act(async () => {
       cleanup();
     });
+    clearAppQueryCache();
     dom.cleanup();
   });
 
@@ -1175,6 +1187,7 @@ describe('OrganizeFilesPage integration', () => {
   beforeEach(() => {
     dom = setupDomEnvironment();
     localStorage.clear();
+    clearAppQueryCache();
   });
 
   afterEach(async () => {
@@ -1182,6 +1195,7 @@ describe('OrganizeFilesPage integration', () => {
     await act(async () => {
       cleanup();
     });
+    clearAppQueryCache();
     dom.cleanup();
   });
 
@@ -1328,6 +1342,99 @@ describe('OrganizeFilesPage integration', () => {
       name: /Nothing to Organize/i,
     }) as HTMLButtonElement;
     expect(disabledExecuteBtn.disabled).toBe(true);
+  });
+
+  it('loads series organize preview under React StrictMode without abort-poisoning the shared query', async () => {
+    const libraries = [makeLibrary('lib-fantasy', 'fantasy', 'folder-f1', '/audiobooks/fantasy')];
+    const seriesPlan: OrganizePlan = {
+      totalBooks: 3,
+      willMoveCount: 3,
+      unchangedCount: 0,
+      conflictCount: 0,
+      skippedCount: 0,
+      totalTrackRenames: 0,
+      items: [
+        makeOrganizeItem('cos-1', 'Talon of the Silver Hawk', {
+          libraryId: 'lib-fantasy',
+          targetLibraryId: 'lib-fantasy',
+          author: 'Raymond E. Feist',
+          series: 'Conclave of Shadows',
+          seriesIndex: '1',
+        }),
+        makeOrganizeItem('cos-2', 'King of Foxes', {
+          libraryId: 'lib-fantasy',
+          targetLibraryId: 'lib-fantasy',
+          author: 'Raymond E. Feist',
+          series: 'Conclave of Shadows',
+          seriesIndex: '2',
+        }),
+        makeOrganizeItem('cos-3', "Exile's Return", {
+          libraryId: 'lib-fantasy',
+          targetLibraryId: 'lib-fantasy',
+          author: 'Raymond E. Feist',
+          series: 'Conclave of Shadows',
+          seriesIndex: '3',
+        }),
+      ],
+    };
+
+    let previewCalls = 0;
+    let resolvePreview!: (res: Response) => void;
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/organize/preview' && init?.method === 'POST') {
+        previewCalls += 1;
+        return new Promise<Response>((resolve, reject) => {
+          const onAbort = () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          };
+          if (init?.signal?.aborted) {
+            onAbort();
+            return;
+          }
+          init?.signal?.addEventListener('abort', onAbort, { once: true });
+          resolvePreview = (response) => {
+            init?.signal?.removeEventListener('abort', onAbort);
+            resolve(response);
+          };
+        });
+      }
+      return Promise.resolve(jsonResponse({}));
+    }) as unknown as typeof fetch;
+
+    const { findByText, getByRole } = render(
+      <StrictMode>
+        <MemoryRouter
+          initialEntries={['/organize?scope=series&seriesId=series-conclave&libraryId=lib-fantasy']}
+        >
+          <PlayerProvider>
+            <OrganizeFilesPage
+              libraries={libraries}
+              activeLibraryId="lib-fantasy"
+              onStarted={() => {}}
+            />
+          </PlayerProvider>
+        </MemoryRouter>
+      </StrictMode>
+    );
+
+    await waitFor(() => {
+      expect(previewCalls).toBe(1);
+    });
+
+    await act(async () => {
+      resolvePreview(jsonResponse(seriesPlan));
+    });
+
+    await findByText('Series: Conclave of Shadows');
+    await findByText('Talon of the Silver Hawk');
+    await findByText('King of Foxes');
+    await findByText("Exile's Return");
+
+    const organizeBtn = getByRole('button', { name: /Organize 3/i }) as HTMLButtonElement;
+    expect(organizeBtn.disabled).toBe(false);
+    expect(previewCalls).toBe(1);
   });
 });
 

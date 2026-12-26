@@ -169,6 +169,7 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
         ) {
           return;
         }
+        fetchingBookId = null;
         nativeHadActiveBookRef.current = false;
         isCachedStandbyRef.current = false;
         clearCachedPlayerStandby();

@@ -10,14 +10,7 @@ export const KNOWN_MATCH_SOURCES = {
 } as const;
 
 export type KnownMatchSource = keyof typeof KNOWN_MATCH_SOURCES;
-export type MatchSource = KnownMatchSource | (string & {});
 export type MatchMethod = 'quick' | 'manual';
-
-export interface BookMatchStatus {
-  matchedSource: string | null;
-  matchedMethod: MatchMethod | null;
-  matchedAt: string | null;
-}
 
 export function isBookMatched(book: {
   matchedSource?: string | null;

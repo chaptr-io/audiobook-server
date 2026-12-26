@@ -1,6 +1,8 @@
 import { Check, Folders, Globe, Loader2, Plus, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import type { CollectionSummary } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
@@ -22,6 +24,7 @@ export function AddToCollectionModal({
   onClose,
   onChanged,
 }: AddToCollectionModalProps) {
+  const queryClient = useAppQueryClient();
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -86,6 +89,8 @@ export function AddToCollectionModal({
           })
         );
       }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() });
       onChanged?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to update collection');
@@ -111,6 +116,8 @@ export function AddToCollectionModal({
       setNewName('');
       setNewShared(false);
       await loadCollections();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() });
       onChanged?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to create collection');

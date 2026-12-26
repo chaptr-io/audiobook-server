@@ -299,6 +299,7 @@ export function AuthorsGridView({
     rowHeight,
     containerRef: gridContainerRef,
     overscan: 4,
+    resetKey: `${cardSizePx}:${columnCount}:${items.length}:${items[0]?.id ?? ''}:${items[items.length - 1]?.id ?? ''}`,
   });
 
   if (items.length === 0) {
@@ -381,6 +382,7 @@ export function AuthorsTableView({
     rowHeight: 60,
     containerRef: listContainerRef,
     overscan: 8,
+    resetKey: `${sortField}:${sortDir}:${items.length}:${items[0]?.id ?? ''}`,
   });
 
   if (items.length === 0) {

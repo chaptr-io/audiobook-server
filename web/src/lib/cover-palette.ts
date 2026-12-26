@@ -12,13 +12,6 @@ export interface CoverAmbientPalette {
   glow: CoverRgb;
 }
 
-export const NEUTRAL_COVER_PALETTE: CoverAmbientPalette = {
-  primary: [0, 0, 0],
-  secondary: [0, 0, 0],
-  accent: [0, 0, 0],
-  glow: [0, 0, 0],
-};
-
 export const DEFAULT_FALLBACK_COVER_PALETTE: CoverAmbientPalette = {
   primary: [154, 91, 26],
   secondary: [92, 51, 23],

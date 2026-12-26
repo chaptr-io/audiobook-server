@@ -168,11 +168,19 @@ export function ServerLogViewer() {
     refetchIntervalInBackground: false,
   });
 
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const [unwrappedMinWidth, setUnwrappedMinWidth] = useState(0);
+  const setContainerNode = useCallback((node: HTMLDivElement | null) => {
+    containerRef.current = node;
+    setScrollEl(node);
+  }, []);
+
   const { virtualizer, virtualItems, totalSize, measureElement, scrollToIndex } =
     useScrollVirtualizer({
       count: entries.length,
       estimateSize: () => 28,
       scrollElementRef: containerRef,
+      scrollElement: scrollEl,
       overscan: 15,
       getItemKey: (index) => entries[index]?.seq ?? index,
       fallbackViewportHeight: 420,
@@ -180,10 +188,21 @@ export function ServerLogViewer() {
 
   useEffect(() => {
     virtualizer.measure();
+    if (wrapLines) {
+      setUnwrappedMinWidth(0);
+    }
   }, [wrapLines, expanded, virtualizer]);
 
   useEffect(() => {
-    if (!autoScroll || entries.length === 0) return;
+    if (wrapLines || !scrollEl) return;
+    const sw = scrollEl.scrollWidth;
+    if (sw > unwrappedMinWidth) {
+      setUnwrappedMinWidth(sw);
+    }
+  }, [wrapLines, scrollEl, virtualItems, unwrappedMinWidth]);
+
+  useEffect(() => {
+    if (!autoScroll || entries.length === 0 || !scrollEl) return;
     scrollToIndex(entries.length - 1, { align: 'end' });
     const raf = window.requestAnimationFrame(() => {
       if (containerRef.current) {
@@ -191,7 +210,7 @@ export function ServerLogViewer() {
       }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [entries, autoScroll, scrollToIndex]);
+  }, [entries, autoScroll, scrollEl, scrollToIndex]);
 
   const statusNoteTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -485,7 +504,7 @@ export function ServerLogViewer() {
 
         {/* Terminal Output */}
         <div
-          ref={containerRef}
+          ref={setContainerNode}
           className={`${
             expanded
               ? 'h-[70dvh] min-h-[420px]'
@@ -507,7 +526,11 @@ export function ServerLogViewer() {
               className="relative"
               style={{
                 height: totalSize,
-                minWidth: wrapLines ? '100%' : 'max-content',
+                minWidth: wrapLines
+                  ? '100%'
+                  : unwrappedMinWidth > 0
+                    ? `${unwrappedMinWidth}px`
+                    : 'max-content',
               }}
             >
               {virtualItems.map((virtualRow) => {

@@ -7,7 +7,14 @@
   "options": {
     "typeAware": true
   },
-  "ignorePatterns": ["node_modules/**", "dist/**", "coverage/**", "public/**"],
+  "ignorePatterns": [
+    "node_modules/**",
+    "dist/**",
+    ".bundle-stats/**",
+    "coverage/**",
+    "public/**",
+    "src/types/api.generated.ts"
+  ],
   "rules": {
     "no-control-regex": "off",
     "unicorn/no-new-array": "off",

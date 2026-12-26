@@ -11,10 +11,6 @@ export {
   ABS_PLAYBACK_SESSION_MAX_TTL_MS,
   type ActiveAbsPlaybackSession,
   isAbsPlaybackSessionExpired,
-  MAX_ABS_ITEMS_LIMIT,
-  MAX_ABS_LOCAL_SESSIONS,
-  MAX_ABS_TIME_LISTENING_SEC,
-  MAX_ACTIVE_ABS_PLAYBACK_SESSIONS,
   pruneAbsPlaybackSessions,
 } from './routes-shared';
 

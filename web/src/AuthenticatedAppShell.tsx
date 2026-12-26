@@ -1,5 +1,7 @@
+import { Tooltip } from '@base-ui/react/tooltip';
 import { CloudOff, X } from 'lucide-react';
 import {
+  type ComponentProps,
   createContext,
   lazy,
   type ReactNode,
@@ -34,12 +36,14 @@ import {
 } from './components/layout/WorkspaceModals';
 import { WorkspaceRoutes } from './components/layout/WorkspaceRoutes';
 import { PlayerBar } from './components/player/PlayerBar';
+import { AppToaster } from './components/ui/AppToaster';
 import { useAuth } from './context/AuthContext';
 import {
   DownloadsProvider,
   useDownloadProgressMap,
   useDownloads,
   useDownloadsShallow,
+  useDownloadsStore,
 } from './context/DownloadsContext';
 import { HeaderBackProvider } from './context/HeaderBackContext';
 import { PageAmbientProvider } from './context/PageAmbientContext';
@@ -47,6 +51,7 @@ import { PlayerProvider, usePlayerActions, usePlayerShallow } from './context/Pl
 import { releasePlayerIfTargetingBooks } from './context/player/release-audio-handle';
 import { useAppVersionAndInbox } from './hooks/useAppVersionAndInbox';
 import { useJobToastTracker } from './hooks/useJobToastTracker';
+import { useTaskSonnerNotifications } from './hooks/useTaskSonnerNotifications';
 import {
   useLibraryWorkspaceData,
   type WorkspaceExternalBridge,
@@ -75,10 +80,12 @@ import {
 import { buildOrganizeUrl, type OrganizeTarget } from './lib/organize-route';
 import { canUserDownload } from './lib/permissions';
 import { clearCachedPlayerStandby } from './lib/player-standby-cache';
-import { clearAppQueryCache } from './lib/query-client';
+import { clearAppQueryCache, useAppQueryClient } from './lib/query-client';
+import { queryKeys } from './lib/query-keys';
 import { createMemoizedLoader, loadHomePage } from './lib/route-preload';
 import { summarizeSeriesDownloads } from './lib/series-downloads';
 import { resolveEffectiveThemeStyle } from './lib/theme-style';
+import type { TaskNotificationInput } from './lib/task-sonner';
 import { isCustomThemeId, resolveCustomVisualTheme } from './lib/themes';
 import { loadReadTaskKeys, saveReadTaskKeys } from './lib/toast-persistence';
 import { getFinishedToastKeys, getToastTraySummary } from './lib/toast-stack';
@@ -131,26 +138,98 @@ const NOOP_WORKSPACE_BRIDGE: WorkspaceExternalBridge = {
   refreshInboxCount: () => {},
 };
 
+interface TasksTrayFocusRequest {
+  key: string;
+  seq: number;
+}
+
 const TasksTrayOpenContext = createContext(false);
-const TasksTrayActionsContext = createContext<{ toggle: () => void; close: () => void }>({
+const TasksTrayFocusContext = createContext<TasksTrayFocusRequest | null>(null);
+const TasksTrayActionsContext = createContext<{
+  open: (expandTaskKey?: string) => void;
+  toggle: () => void;
+  close: () => void;
+}>({
+  open: () => {},
   toggle: () => {},
   close: () => {},
 });
 
 function TasksTrayProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [focusTaskRequest, setFocusTaskRequest] = useState<TasksTrayFocusRequest | null>(null);
+  const focusSeqRef = useRef(0);
   const actions = useMemo(
     () => ({
+      open: (expandTaskKey?: string) => {
+        if (expandTaskKey) {
+          focusSeqRef.current += 1;
+          setFocusTaskRequest({ key: expandTaskKey, seq: focusSeqRef.current });
+        }
+        setOpen(true);
+      },
       toggle: () => setOpen((v) => !v),
-      close: () => setOpen(false),
+      close: () => {
+        setOpen(false);
+        setFocusTaskRequest(null);
+      },
     }),
     []
   );
   return (
     <TasksTrayActionsContext.Provider value={actions}>
-      <TasksTrayOpenContext.Provider value={open}>{children}</TasksTrayOpenContext.Provider>
+      <TasksTrayFocusContext.Provider value={focusTaskRequest}>
+        <TasksTrayOpenContext.Provider value={open}>{children}</TasksTrayOpenContext.Provider>
+      </TasksTrayFocusContext.Provider>
     </TasksTrayActionsContext.Provider>
   );
+}
+
+function ConnectedBatchJobToast(
+  props: Omit<ComponentProps<typeof BatchJobToast>, 'focusTaskRequest'>
+) {
+  const focusTaskRequest = useContext(TasksTrayFocusContext);
+  return <BatchJobToast {...props} focusTaskRequest={focusTaskRequest} />;
+}
+
+function TaskSonnerBridge({
+  userId,
+  summaryParams,
+  hasAnyTasks,
+  initialServerJobsHydrated,
+}: {
+  userId: string | null;
+  summaryParams: TaskNotificationInput;
+  hasAnyTasks: boolean;
+  initialServerJobsHydrated: boolean;
+}) {
+  const tasksTrayOpen = useContext(TasksTrayOpenContext);
+  const { open: openTasksTray } = useContext(TasksTrayActionsContext);
+  const downloadsInitialHydrated = useDownloadsStore((s) => s.initialHydrated);
+  const hasAnyTasksRef = useRef(hasAnyTasks);
+  hasAnyTasksRef.current = hasAnyTasks;
+
+  const handleOpenTask = useCallback(
+    (taskKey: string) => {
+      if (!hasAnyTasksRef.current) return;
+      openTasksTray(taskKey);
+    },
+    [openTasksTray]
+  );
+
+  useTaskSonnerNotifications({
+    userId,
+    jobs: summaryParams.jobs,
+    scans: summaryParams.scans,
+    embeds: summaryParams.embeds,
+    downloadSummary: summaryParams.downloadSummary,
+    uploadSummary: summaryParams.uploadSummary,
+    tasksTrayOpen,
+    hydrated: initialServerJobsHydrated && downloadsInitialHydrated,
+    onOpenTask: handleOpenTask,
+  });
+
+  return <AppToaster />;
 }
 
 function ConnectedHeaderTasksButton({
@@ -420,6 +499,7 @@ function LibraryWorkspace() {
     activeScanProgress,
     quickScanning,
     cancellingLibraryIds,
+    initialServerJobsHydrated,
     upsertBatchJob,
     syncServerBatchJobs,
     refreshRunningScans,
@@ -969,13 +1049,20 @@ function LibraryWorkspace() {
     onLoadScanItems: isAdmin ? handleLoadScanItems : undefined,
   };
 
+  const queryClient = useAppQueryClient();
   const handleRemoveTrackedBook = useCallback(
     async (trackedBookId: string) => {
       await browseApi.deleteTrackedBook(trackedBookId);
       setTrackedBooks((prev) => prev.filter((item) => item.id !== trackedBookId));
+      if (activeLibraryId) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.books.tracked(activeLibraryId) });
+      }
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.books.trackedDetail(trackedBookId),
+      });
       bumpRefreshKey();
     },
-    [bumpRefreshKey, setTrackedBooks]
+    [activeLibraryId, bumpRefreshKey, queryClient, setTrackedBooks]
   );
 
   const homeElement = (
@@ -1118,7 +1205,7 @@ function LibraryWorkspace() {
                             clearHomeCaches();
                             clearCachedPlayerStandby();
                             if (player.book) {
-                              player.closePlayer();
+                              player.closePlayer({ silent: true, persistClosed: false });
                             }
                           },
                         });
@@ -1196,7 +1283,10 @@ function LibraryWorkspace() {
                         </div>
                       }
                     >
-                      <BatchJobToast {...sharedBatchJobToastProps} onCloseTray={closeTasksTray} />
+                      <ConnectedBatchJobToast
+                        {...sharedBatchJobToastProps}
+                        onCloseTray={closeTasksTray}
+                      />
                     </Suspense>
                   </ConnectedHeaderTasksButton>
                 ) : undefined
@@ -1479,6 +1569,14 @@ function LibraryWorkspace() {
           {/* Persistent Audio Player Bar */}
           <PlayerBar mobileDockSlot={mobilePlayerDockSlot} />
 
+          {/* Transient Sonner notifications for background tasks */}
+          <TaskSonnerBridge
+            userId={user?.id ?? null}
+            summaryParams={toastTraySummaryParams}
+            hasAnyTasks={toastTraySummary.hasAny}
+            initialServerJobsHydrated={initialServerJobsHydrated}
+          />
+
           {/* Optional Reload / Blink Diagnostics Toast */}
           <Suspense fallback={null}>
             <ReloadDiagnosticToast />
@@ -1601,6 +1699,9 @@ function LibraryWorkspace() {
             showSignOutConfirm={showSignOutConfirm}
             onCloseSignOutConfirm={() => setShowSignOutConfirm(false)}
             onConfirmSignOut={async () => {
+              if (player.book) {
+                player.closePlayer({ silent: true, persistClosed: false });
+              }
               clearAppQueryCache();
               clearCachedLibraries();
               clearHomeCaches();
@@ -1624,7 +1725,7 @@ function LibraryWorkspace() {
               clearHomeCaches();
               clearCachedPlayerStandby();
               if (player.book) {
-                player.closePlayer();
+                player.closePlayer({ silent: true, persistClosed: false });
               }
             }}
             onCloseAddAccount={() => setAddAccountState({ open: false })}
@@ -1701,12 +1802,14 @@ function LibraryWorkspace() {
 
 export default function AuthenticatedAppShell() {
   return (
-    <DownloadsProvider>
-      <PlayerProvider>
-        <TasksTrayProvider>
-          <LibraryWorkspace />
-        </TasksTrayProvider>
-      </PlayerProvider>
-    </DownloadsProvider>
+    <Tooltip.Provider delay={350} closeDelay={0}>
+      <DownloadsProvider>
+        <PlayerProvider>
+          <TasksTrayProvider>
+            <LibraryWorkspace />
+          </TasksTrayProvider>
+        </PlayerProvider>
+      </DownloadsProvider>
+    </Tooltip.Provider>
   );
 }

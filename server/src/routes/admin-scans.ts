@@ -8,6 +8,7 @@ import { loadBookRelationsMap } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
 import { serializeBookSummary } from './books';
 import {
+  BatchJobSchema,
   ErrorSchema,
   MissingBookSummarySchema,
   ScanHistoryResponseSchema,
@@ -646,7 +647,10 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       query: z.object({ libraryId: z.string().uuid().optional() }),
     },
     responses: {
-      202: { description: 'Missing-items purge job started' },
+      202: {
+        description: 'Missing-items purge job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
     },
   });
 

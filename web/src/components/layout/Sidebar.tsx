@@ -456,6 +456,7 @@ function MobileBottomNav({
               variant="sheet"
               ariaLabel="More navigation"
               backdropClassName="md:hidden"
+              viewportClassName="md:hidden"
               panelClassName="ambient-glass-popover animate-sheet-up relative overflow-y-auto rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 modal-sheet-safe-bottom theme-sheet-shadow backdrop-blur-xl"
             >
               <div

@@ -1,6 +1,11 @@
 import { ChevronDown, ChevronUp, Info, Loader2 } from 'lucide-react';
+import { lazy, Suspense } from 'react';
+import { formatBitrate, formatCodec } from '../../lib/audio-file-format';
 import type { BookDetail, Track } from '../../types/api';
-import { FileInfoContent, formatBitrate, formatCodec } from '../player/FileInfoModal';
+
+const LazyFileInfoContent = lazy(() =>
+  import('../player/FileInfoModal').then((m) => ({ default: m.FileInfoContent }))
+);
 
 export interface BookFileInfoAccordionProps {
   detail: BookDetail | null;
@@ -81,7 +86,20 @@ export function BookFileInfoAccordion({
               <span>Loading file info…</span>
             </div>
           ) : (
-            <FileInfoContent book={detail} currentTrack={currentTrack} context="book-detail" />
+            <Suspense
+              fallback={
+                <div className="flex items-center gap-2 text-xs text-stone-400">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                  <span>Loading file info…</span>
+                </div>
+              }
+            >
+              <LazyFileInfoContent
+                book={detail}
+                currentTrack={currentTrack}
+                context="book-detail"
+              />
+            </Suspense>
           )}
         </div>
       )}

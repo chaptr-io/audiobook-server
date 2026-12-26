@@ -432,7 +432,7 @@ export function DownloadsPage() {
     overscan: 6,
     gap: 10,
     getItemKey: (index) => rows[index]?.key ?? index,
-    resetKey: `${prefs.groupBySeries}:${prefs.sort}:${prefs.direction}:${filters.query}:${filters.author}:${filters.sync}`,
+    resetKey: `${prefs.groupBySeries}:${prefs.sort}:${prefs.direction}:${filters.query}:${filters.author}:${filters.sync}:${filters.progress}`,
   });
 
   const allSeriesExpanded =

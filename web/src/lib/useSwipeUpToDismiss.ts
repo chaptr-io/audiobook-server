@@ -2,7 +2,9 @@ import { type RefObject, useEffect, useRef } from 'react';
 
 export interface UseSwipeUpToDismissOptions {
   enabled: boolean;
-  panelRef: RefObject<HTMLElement | null>;
+  panelRef?: RefObject<HTMLElement | null>;
+  /** Reactive mounted panel element (preferred when panel mounts lazily inside a Portal). */
+  panelEl?: HTMLElement | null;
   anchorRef?: RefObject<HTMLElement | null>;
   onDismiss: () => void;
 }
@@ -83,6 +85,7 @@ function isFromDismissHandle(target: EventTarget | null, boundary: HTMLElement):
 export function useSwipeUpToDismiss({
   enabled,
   panelRef,
+  panelEl,
   anchorRef,
   onDismiss,
 }: UseSwipeUpToDismissOptions): void {
@@ -91,7 +94,7 @@ export function useSwipeUpToDismiss({
 
   useEffect(() => {
     if (!enabled) return;
-    const panel = panelRef.current;
+    const panel = panelEl ?? panelRef?.current ?? null;
     if (!panel) return;
 
     let active = false;
@@ -271,5 +274,5 @@ export function useSwipeUpToDismiss({
       panel.removeEventListener('touchcancel', handleTouchCancel);
       resetInlineStyles();
     };
-  }, [anchorRef, enabled, panelRef]);
+  }, [anchorRef, enabled, panelEl, panelRef]);
 }

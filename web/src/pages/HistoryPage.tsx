@@ -200,15 +200,17 @@ export function HistoryPage() {
   }, [pages]);
 
   const loading = historyQuery.isLoading && entries.length === 0;
+  const refreshing = historyQuery.isFetching && !historyQuery.isFetchingNextPage;
   const loadingMore = historyQuery.isFetchingNextPage;
   const error =
     actionError ??
-    (historyQuery.isError && entries.length === 0
+    (historyQuery.isError
       ? historyQuery.error instanceof Error
         ? historyQuery.error.message
         : 'Failed to load history'
       : null);
 
+  const { refetch: refetchHistory } = historyQuery;
   const loadingMoreRef = useRef(loadingMore);
   loadingMoreRef.current = loadingMore;
   const entriesLengthRef = useRef(entries.length);
@@ -216,7 +218,7 @@ export function HistoryPage() {
 
   useAppRefresh(async () => {
     setActionError(null);
-    await historyQuery.refetch();
+    await refetchHistory();
   });
 
   useEffect(() => {
@@ -228,7 +230,7 @@ export function HistoryPage() {
       timer = window.setTimeout(() => {
         timer = null;
         if (loadingMoreRef.current || entriesLengthRef.current > PAGE_SIZE) return;
-        void historyQuery.refetch();
+        void refetchHistory();
       }, 300);
     };
     window.addEventListener(ACTIVITY_LOGGED_EVENT, onActivity);
@@ -236,7 +238,7 @@ export function HistoryPage() {
       window.removeEventListener(ACTIVITY_LOGGED_EVENT, onActivity);
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [historyQuery]);
+  }, [refetchHistory]);
 
   const toggleExpanded = (id: string) => {
     setExpandedIds((prev) => {
@@ -308,11 +310,11 @@ export function HistoryPage() {
             <>
               <button
                 type="button"
-                onClick={() => void historyQuery.refetch()}
-                disabled={loading}
+                onClick={() => void refetchHistory()}
+                disabled={refreshing}
                 className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/70 px-3 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:opacity-50"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                 Refresh
               </button>
               <button
@@ -487,7 +489,7 @@ export function HistoryPage() {
                           width: '100%',
                           transform: `translateY(${virtualRow.start - scrollMargin}px)`,
                         }}
-                        className="overflow-hidden rounded-xl border border-stone-800/80 bg-stone-900/50 transition hover:border-stone-700/80"
+                        className="overflow-hidden rounded-xl border border-stone-800/80 bg-stone-900/50 transition-colors hover:border-stone-700/80"
                       >
                         <div
                           role="button"

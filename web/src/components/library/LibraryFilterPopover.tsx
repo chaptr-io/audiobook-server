@@ -20,7 +20,6 @@ import {
 } from '../../lib/file-metadata-status';
 import {
   isValidLibraryIssueFilter,
-  isValidLibraryRatingFilter,
   isValidLibraryTypeFilter,
   LIBRARY_ISSUE_LABELS,
   LIBRARY_MY_RATING_LABELS,
@@ -44,7 +43,7 @@ import {
 import { Popover } from '@base-ui/react/popover';
 import { formatAudioCodecLabel } from '../../lib/series-metadata';
 import type { SortDirection } from '../../lib/sort';
-import { getFloatingViewportPadding, usePopoverScrollMask } from '../../lib/floating-viewport';
+import { useFloatingViewportPadding, usePopoverScrollMask } from '../../lib/floating-viewport';
 import { useLockWindowScrollOnKeyboard } from '../../lib/useLockWindowScrollOnKeyboard';
 import type { BrowseDisplayConfig } from '../ui/BrowseViewMenu';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -62,7 +61,6 @@ export {
   isValidLibraryIssueFilter,
   isValidLibraryMatchFilter,
   isValidLibraryOrganizationFilter,
-  isValidLibraryRatingFilter,
   isValidLibraryTypeFilter,
   LIBRARY_FILE_METADATA_LABELS,
   LIBRARY_ISSUE_LABELS,
@@ -681,6 +679,7 @@ export function LibraryFilterPopover({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [anchorEl, setAnchorEl] = useState<HTMLDivElement | null>(null);
   const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
+  const collisionPadding = useFloatingViewportPadding(open, 8);
   const scrollMaskStyle = usePopoverScrollMask(
     open,
     popupEl,
@@ -1210,7 +1209,7 @@ export function LibraryFilterPopover({
               side="bottom"
               align="end"
               sideOffset={6}
-              collisionPadding={getFloatingViewportPadding(8)}
+              collisionPadding={collisionPadding}
               className="z-[64]"
             >
               <Popover.Popup
@@ -1221,7 +1220,7 @@ export function LibraryFilterPopover({
                 aria-label={hasViewControls ? 'View, sort, and filter library' : 'Filter library'}
                 style={scrollMaskStyle}
                 initialFocus={false}
-                className="animate-popover-in flex max-h-[var(--available-height)] w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none sm:w-80"
+                className="animate-popover-in flex max-h-[max(120px,var(--available-height))] w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none sm:w-80"
               >
                 {activeCategory === null ? (
                   hasViewControls ? (

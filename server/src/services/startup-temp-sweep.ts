@@ -47,13 +47,6 @@ const LIBRARY_FILE_TMP_PREFIXES = [
   '.abs-move-',
 ];
 
-export interface TempSweepResult {
-  removedOsTemp: number;
-  removedBackupTemp: number;
-  removedLibraryTemp: number;
-  preservedOrgTempDirs: string[];
-}
-
 function isOlderThanCutoff(fullPath: string, cutoffMs: number): boolean {
   try {
     const st = statSync(fullPath);

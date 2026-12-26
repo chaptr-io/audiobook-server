@@ -20,7 +20,7 @@ import {
   probeTrackFileMetadataSnapshot,
   serializeCachedFileMetadataSnapshot,
 } from '../lib/file-metadata-sync';
-import { type CopyFileOptions, copyFileWithProgress, flushFileData } from '../lib/file-transfer';
+import { copyFileWithProgress, flushFileData } from '../lib/file-transfer';
 import {
   extractEmbeddedCoverBytes,
   findExistingSidecarCoverPath,
@@ -53,7 +53,7 @@ const MUTAGEN_SCRIPT_PATH = resolve(import.meta.dir, '../../scripts/mutagen_tag.
 const REMOTE_WRITE_FLUSH_BYTES = 32 * 1024 * 1024; // 32 MB (~4 chunks per fdatasync)
 const RETRYABLE_REMOVE_ERROR_CODES = new Set(['EBUSY', 'EACCES', 'EPERM', 'ETXTBSY', 'EAGAIN']);
 
-export { type CopyFileOptions, copyFileWithProgress, flushFileData };
+export { copyFileWithProgress, flushFileData };
 
 /**
  * Removes a temporary file with exponential backoff on transient SMB/CIFS lock errors

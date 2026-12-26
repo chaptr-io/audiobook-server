@@ -1,6 +1,6 @@
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
-import type { ReactElement, ReactNode } from 'react';
-import { getFloatingViewportPadding } from '../../lib/floating-viewport';
+import { type ReactElement, type ReactNode, useState } from 'react';
+import { useFloatingViewportPadding } from '../../lib/floating-viewport';
 
 export interface TooltipProps {
   /** Text or JSX shown inside the floating tooltip popup. */
@@ -23,19 +23,22 @@ export function Tooltip({
   disabled = false,
   className = '',
 }: TooltipProps) {
+  const [open, setOpen] = useState(false);
+  const collisionPadding = useFloatingViewportPadding(open, 8);
+
   if (disabled || content === null || content === undefined || content === '') {
     return children;
   }
 
   return (
-    <BaseTooltip.Root disabled={disabled}>
+    <BaseTooltip.Root open={open} onOpenChange={setOpen} disabled={disabled}>
       <BaseTooltip.Trigger render={children} />
       <BaseTooltip.Portal>
         <BaseTooltip.Positioner
           side={side}
           align={align}
           sideOffset={sideOffset}
-          collisionPadding={getFloatingViewportPadding(8)}
+          collisionPadding={collisionPadding}
           className="z-[64]"
         >
           <BaseTooltip.Popup

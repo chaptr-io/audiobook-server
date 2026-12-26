@@ -53,6 +53,13 @@ describe('web-accounts storage', () => {
     id: 'u-admin',
     username: 'admin',
     role: 'admin',
+    isActive: true,
+    permissions: {
+      canAccessAllLibraries: true,
+      allowedLibraryIds: [],
+      canDownload: true,
+      canAccessExplicit: true,
+    },
     createdAt: '2026-01-01T00:00:00Z',
   };
 
@@ -60,6 +67,13 @@ describe('web-accounts storage', () => {
     id: 'u-user',
     username: 'listener',
     role: 'user',
+    isActive: true,
+    permissions: {
+      canAccessAllLibraries: true,
+      allowedLibraryIds: [],
+      canDownload: true,
+      canAccessExplicit: true,
+    },
     createdAt: '2026-01-02T00:00:00Z',
   };
 

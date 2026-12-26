@@ -443,22 +443,6 @@ html.light .theme-accent-2-button {
   }
 }
 
-/* Native <dialog> modal layout, backdrop, and scroll containment */
-dialog.ui-modal-dialog[open] {
-  display: flex;
-}
-
-dialog.ui-modal-dialog:modal {
-  overscroll-behavior: contain;
-}
-
-dialog.ui-modal-dialog::backdrop {
-  overflow: hidden;
-  overscroll-behavior: contain;
-  background-color: rgb(0 0 0 / 0.75);
-  backdrop-filter: blur(4px);
-}
-
 /* Modal backdrop safe-area & native Android bottom-chrome clearance */
 .modal-backdrop-safe {
   padding-top: calc(var(--safe-inset-top, 0px) + 1rem);

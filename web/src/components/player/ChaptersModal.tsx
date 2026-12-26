@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { formatChapterDuration, type TimelineChapter } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
@@ -31,12 +31,12 @@ export const ChaptersModal = memo(function ChaptersModal({
   onSwitchTab,
   onClose,
 }: ChaptersModalProps) {
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollContainerEl, setScrollContainerEl] = useState<HTMLDivElement | null>(null);
 
   const { virtualItems, totalSize, measureElement, scrollToIndex } = useScrollVirtualizer({
     count: chapters.length,
     estimateSize: () => CHAPTER_ESTIMATED_HEIGHT,
-    scrollElementRef: scrollContainerRef,
+    scrollElement: scrollContainerEl,
     overscan: CHAPTER_OVERSCAN,
     gap: CHAPTER_ROW_GAP,
     getItemKey: (index) => chapters[index]?.id ?? index,
@@ -44,14 +44,14 @@ export const ChaptersModal = memo(function ChaptersModal({
   });
 
   useEffect(() => {
-    if (!activeChapterId || chapters.length === 0) return;
+    if (!activeChapterId || chapters.length === 0 || !scrollContainerEl) return;
     const activeIdx = chapters.findIndex((ch) => ch.id === activeChapterId);
     if (activeIdx === -1) return;
     const raf = window.requestAnimationFrame(() => {
       scrollToIndex(activeIdx, { align: 'center' });
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [activeChapterId, chapters, scrollToIndex]);
+  }, [activeChapterId, chapters, scrollContainerEl, scrollToIndex]);
 
   const heading = chapterSource === 'track' ? 'Tracks' : 'Chapters';
 
@@ -75,7 +75,7 @@ export const ChaptersModal = memo(function ChaptersModal({
         />
       )}
 
-      <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div ref={setScrollContainerEl} className="min-h-0 flex-1 overflow-y-auto p-3">
         {chapters.length === 0 ? (
           <p className="px-4 py-10 text-center text-sm text-stone-400">
             No chapters available for this audiobook.
@@ -103,7 +103,7 @@ export const ChaptersModal = memo(function ChaptersModal({
                     width: '100%',
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${
+                  className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
                     isActive
                       ? 'bg-stone-800/80 text-amber-400'
                       : 'text-stone-200 hover:bg-stone-900/90'

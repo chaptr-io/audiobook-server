@@ -1,4 +1,3 @@
-import { Tooltip } from '@base-ui/react/tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect } from 'react';
 import { NativePullToRefresh } from './components/layout/NativePullToRefresh';
@@ -66,7 +65,7 @@ function RootRouter() {
         </div>
       }
     >
-      <AuthenticatedAppShell />
+      <AuthenticatedAppShell key={user.id} />
     </Suspense>
   );
 }
@@ -75,11 +74,9 @@ export default function App() {
   return (
     <QueryClientProvider client={appQueryClient}>
       <AuthProvider>
-        <Tooltip.Provider delay={350} closeDelay={0}>
-          <NativePullToRefresh />
-          <RootRouter />
-          <ScrollToTop />
-        </Tooltip.Provider>
+        <NativePullToRefresh />
+        <RootRouter />
+        <ScrollToTop />
       </AuthProvider>
       {ReactQueryDevtools && (
         <Suspense fallback={null}>

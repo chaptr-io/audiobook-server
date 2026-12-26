@@ -23,7 +23,7 @@ export interface SettingSwitchProps {
 const TRACK_SIZE_CLASSES: Record<SettingSwitchSize, string> = {
   xs: 'h-4 w-7',
   sm: 'h-5 w-9',
-  md: 'mt-0.5 h-6 w-11',
+  md: 'h-6 w-11',
 };
 
 const THUMB_SIZE_CLASSES: Record<
@@ -62,6 +62,9 @@ export function SettingSwitch({
   const thumbColorClass =
     tone === 'amber-soft' ? (checked ? 'bg-amber-400' : 'bg-stone-400') : 'bg-stone-950';
 
+  const hasMarginTopOverride = /(?:^|\s)(?:[a-z-]+:)*-?(?:mt|my|m)-/.test(className);
+  const defaultMarginTopClass = size === 'md' && !hasMarginTopOverride ? 'mt-0.5 ' : '';
+
   return (
     <Switch.Root
       id={id}
@@ -87,7 +90,7 @@ export function SettingSwitch({
       }
       render={<button type="button" />}
       nativeButton
-      className={`relative inline-flex shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50 ${TRACK_SIZE_CLASSES[size]} ${
+      className={`relative inline-flex shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50 ${defaultMarginTopClass}${TRACK_SIZE_CLASSES[size]} ${
         checked ? checkedTrackClass : uncheckedTrackClass
       } ${className}`.trim()}
     >

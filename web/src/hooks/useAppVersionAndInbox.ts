@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRequest } from '../lib/api/client';
+import { inboxApi } from '../lib/api/inbox';
 import { scansApi } from '../lib/api/scans';
 import { compareAppVersions, WEB_APP_VERSION } from '../lib/app-version';
 import { getNativeAppVersion } from '../lib/native-bridge';
@@ -41,7 +41,7 @@ async function fetchLatestWebVersion(): Promise<string | null> {
 }
 
 async function fetchInboxCount(signal?: AbortSignal): Promise<number> {
-  const res = await apiRequest<{ count: number }>('/api/inbox/count', signal ? { signal } : {});
+  const res = await inboxApi.getInboxCount(signal);
   return Math.max(0, res.count);
 }
 

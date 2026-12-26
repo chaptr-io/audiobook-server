@@ -1,6 +1,7 @@
 import { createWriteStream, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import type { MiddlewareHandler } from 'hono';
 import type { Context } from 'hono';
 import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
 import { safeClientError } from '../lib/error-response';
@@ -16,6 +17,120 @@ import {
 } from '../services/backup';
 import { BatchJobConflictError } from '../services/batch/types';
 import type { AppDependencies, HonoEnv } from '../types';
+import { BatchJobSchema, ErrorSchema, nullableRef } from './schemas';
+
+const BackupTriggerSchema = z.enum(['manual', 'scheduled', 'pre-restore']);
+const BackupDbCategoryIdSchema = z.enum([
+  'catalog',
+  'listening',
+  'history',
+  'users_settings',
+  'other',
+]);
+
+const BackupDbTableBreakdownSchema = z
+  .object({
+    name: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+    rowCount: z.number().int().nonnegative(),
+  })
+  .openapi('BackupDbTableBreakdown');
+
+const BackupDbCategorySummarySchema = z
+  .object({
+    id: BackupDbCategoryIdSchema,
+    label: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+    rowCount: z.number().int().nonnegative(),
+  })
+  .openapi('BackupDbCategorySummary');
+
+const BackupDbCategoryBreakdownSchema = BackupDbCategorySummarySchema.extend({
+  description: z.string(),
+  tables: z.array(BackupDbTableBreakdownSchema),
+}).openapi('BackupDbCategoryBreakdown');
+
+const BackupArchiveBreakdownSchema = z
+  .object({
+    dbSizeBytes: z.number().int().nonnegative(),
+    coversSizeBytes: z.number().int().nonnegative(),
+    coverCount: z.number().int().nonnegative(),
+    manifestSizeBytes: z.number().int().nonnegative(),
+    uncompressedTotalBytes: z.number().int().nonnegative(),
+    compressedTotalBytes: z.number().int().nonnegative(),
+    dbCategories: z.array(BackupDbCategorySummarySchema).optional(),
+  })
+  .openapi('BackupArchiveBreakdown');
+
+const LiveBackupBreakdownSchema = z
+  .object({
+    database: z.object({
+      sizeBytes: z.number().int().nonnegative(),
+      walBytes: z.number().int().nonnegative(),
+      freelistBytes: z.number().int().nonnegative(),
+      categories: z.array(BackupDbCategoryBreakdownSchema),
+    }),
+    covers: z.object({
+      count: z.number().int().nonnegative(),
+      sizeBytes: z.number().int().nonnegative(),
+    }),
+    excluded: z.object({
+      coverThumbsCount: z.number().int().nonnegative(),
+      coverThumbsSizeBytes: z.number().int().nonnegative(),
+    }),
+    estimatedUncompressedWithCoversBytes: z.number().int().nonnegative(),
+    estimatedUncompressedDbOnlyBytes: z.number().int().nonnegative(),
+  })
+  .openapi('LiveBackupBreakdown');
+
+const BackupManifestSchema = z
+  .object({
+    version: z.literal(1),
+    createdAt: z.string(),
+    trigger: BackupTriggerSchema,
+    includeCovers: z.boolean(),
+    dbSizeBytes: z.number().int().nonnegative(),
+    coverCount: z.number().int().nonnegative(),
+    coversSizeBytes: z.number().int().nonnegative().optional(),
+    dbBreakdown: z.array(BackupDbCategorySummarySchema).optional(),
+    stats: z.object({
+      users: z.number().int().nonnegative(),
+      libraries: z.number().int().nonnegative(),
+      books: z.number().int().nonnegative(),
+      tracks: z.number().int().nonnegative(),
+    }),
+  })
+  .openapi('BackupManifest');
+
+const BackupItemSchema = z
+  .object({
+    filename: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+    createdAt: z.string(),
+    trigger: BackupTriggerSchema,
+    includeCovers: z.boolean().nullable(),
+    manifest: nullableRef(BackupManifestSchema),
+    breakdown: BackupArchiveBreakdownSchema.optional(),
+  })
+  .openapi('BackupItem');
+
+const BackupsListResponseSchema = z
+  .object({
+    backups: z.array(BackupItemSchema),
+    totalSizeBytes: z.number().int().nonnegative(),
+    currentBreakdown: LiveBackupBreakdownSchema.optional(),
+  })
+  .openapi('BackupsListResponse');
+
+const RestoreBackupResponseSchema = z
+  .object({
+    stagedManifest: nullableRef(BackupManifestSchema),
+    safetyBackupFilename: z.string(),
+    clearSessions: z.boolean(),
+    coverCount: z.number().int().nonnegative(),
+    restarting: z.boolean(),
+  })
+  .openapi('RestoreBackupResponse');
 
 const CreateBackupBodySchema = z.object({
   includeCovers: z.boolean().optional().default(true),
@@ -268,7 +383,10 @@ export function createBackupRoutes(deps: AppDependencies) {
     tags: ['Admin', 'Backups'],
     security: [{ BearerAuth: [] }],
     responses: {
-      200: { description: 'List of saved database & cover backups' },
+      200: {
+        description: 'List of saved database & cover backups',
+        content: { 'application/json': { schema: BackupsListResponseSchema } },
+      },
     },
   });
 
@@ -296,10 +414,22 @@ export function createBackupRoutes(deps: AppDependencies) {
       },
     },
     responses: {
-      202: { description: 'Backup job started' },
-      400: { description: 'Invalid request body' },
-      409: { description: 'A backup is already running' },
-      500: { description: 'Backup creation failed' },
+      202: {
+        description: 'Backup job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
+      400: {
+        description: 'Invalid request body',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      409: {
+        description: 'A backup is already running',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      500: {
+        description: 'Backup creation failed',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -393,9 +523,22 @@ export function createBackupRoutes(deps: AppDependencies) {
       params: FilenameParamSchema,
     },
     responses: {
-      200: { description: 'Backup deleted' },
-      400: { description: 'Invalid filename' },
-      404: { description: 'Backup not found' },
+      200: {
+        description: 'Backup deleted',
+        content: {
+          'application/json': {
+            schema: z.object({ deleted: z.boolean(), filename: z.string() }),
+          },
+        },
+      },
+      400: {
+        description: 'Invalid filename',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Backup not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -413,11 +556,30 @@ export function createBackupRoutes(deps: AppDependencies) {
     return c.json({ deleted: true, filename }, 200);
   });
 
+  const tolerateOptionalRestoreJsonBody: MiddlewareHandler<HonoEnv> = async (c, next) => {
+    const contentType = c.req.header('content-type');
+    if (contentType) {
+      const isJson = contentType.toLowerCase().includes('json');
+      const text = isJson ? await c.req.text().catch(() => '') : '';
+      if (!isJson || text.trim() === '') {
+        const headers = new Headers(c.req.raw.headers);
+        headers.delete('content-type');
+        headers.delete('content-length');
+        Object.defineProperty(c.req, 'raw', {
+          value: new Request(c.req.raw.url, { method: c.req.raw.method, headers }),
+          configurable: true,
+        });
+      }
+    }
+    await next();
+  };
+
   const restoreExistingRoute = createRoute({
     method: 'post',
     path: '/{filename}/restore',
     tags: ['Admin', 'Backups'],
     security: [{ BearerAuth: [] }],
+    middleware: [tolerateOptionalRestoreJsonBody] as const,
     request: {
       params: FilenameParamSchema,
       body: {
@@ -430,9 +592,18 @@ export function createBackupRoutes(deps: AppDependencies) {
       },
     },
     responses: {
-      200: { description: 'Restore staged and server restarting' },
-      400: { description: 'Invalid backup filename or corrupt archive' },
-      404: { description: 'Backup not found' },
+      200: {
+        description: 'Restore staged and server restarting',
+        content: { 'application/json': { schema: RestoreBackupResponseSchema } },
+      },
+      400: {
+        description: 'Invalid backup filename or corrupt archive',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Backup not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -498,10 +669,22 @@ export function createBackupRoutes(deps: AppDependencies) {
     tags: ['Admin', 'Backups'],
     security: [{ BearerAuth: [] }],
     responses: {
-      200: { description: 'Uploaded backup validated, staged, and server restarting' },
-      400: { description: 'Invalid or corrupt backup upload' },
-      409: { description: 'A backup or restore is already running' },
-      413: { description: 'Backup upload too large' },
+      200: {
+        description: 'Uploaded backup validated, staged, and server restarting',
+        content: { 'application/json': { schema: RestoreBackupResponseSchema } },
+      },
+      400: {
+        description: 'Invalid or corrupt backup upload',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      409: {
+        description: 'A backup or restore is already running',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      413: {
+        description: 'Backup upload too large',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -559,14 +742,35 @@ export function createBackupRoutes(deps: AppDependencies) {
     path: '/{filename}/restore/start',
     tags: ['Admin', 'Backups'],
     security: [{ BearerAuth: [] }],
+    middleware: [tolerateOptionalRestoreJsonBody] as const,
     request: {
       params: z.object({ filename: z.string().min(1) }),
+      body: {
+        required: false,
+        content: {
+          'application/json': {
+            schema: RestoreBackupBodySchema,
+          },
+        },
+      },
     },
     responses: {
-      202: { description: 'Async backup restore job started' },
-      400: { description: 'Invalid backup filename' },
-      404: { description: 'Backup not found' },
-      409: { description: 'A backup or restore is already running' },
+      202: {
+        description: 'Async backup restore job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
+      400: {
+        description: 'Invalid backup filename',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Backup not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      409: {
+        description: 'A backup or restore is already running',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -624,10 +828,22 @@ export function createBackupRoutes(deps: AppDependencies) {
     tags: ['Admin', 'Backups'],
     security: [{ BearerAuth: [] }],
     responses: {
-      202: { description: 'Uploaded backup received and async restore job started' },
-      400: { description: 'Invalid or corrupt backup upload' },
-      409: { description: 'A backup or restore is already running' },
-      413: { description: 'Backup upload too large' },
+      202: {
+        description: 'Uploaded backup received and async restore job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
+      400: {
+        description: 'Invalid or corrupt backup upload',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      409: {
+        description: 'A backup or restore is already running',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      413: {
+        description: 'Backup upload too large',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -683,8 +899,14 @@ export function createBackupRoutes(deps: AppDependencies) {
       params: z.object({ jobId: z.string().min(1) }),
     },
     responses: {
-      200: { description: 'Backup restore result' },
-      404: { description: 'Restore result not found' },
+      200: {
+        description: 'Backup restore result',
+        content: { 'application/json': { schema: RestoreBackupResponseSchema } },
+      },
+      404: {
+        description: 'Restore result not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 

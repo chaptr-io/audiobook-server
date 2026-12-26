@@ -4,7 +4,7 @@ import { useBookLocalCoverUrl, useIsOnline } from '../../context/DownloadsContex
 import { ensureFreshSessionDetailed } from '../../lib/api/client';
 import { buildCoverUrl, type CoverSize } from '../../lib/cover-url';
 
-export { buildCoverUrl, type CoverSize };
+export { buildCoverUrl };
 
 const COVER_BOOK_ID_RE = /\/api\/books\/([^/?#]+)\/cover(?:$|[?#])/;
 

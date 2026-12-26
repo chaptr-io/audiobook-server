@@ -8,26 +8,50 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AdminIntegrationsTab } from '../components/admin/AdminIntegrationsTab';
-import { AdminLibrariesTab } from '../components/admin/AdminLibrariesTab';
-import { AdminUsersTab } from '../components/admin/AdminUsersTab';
-import { AndroidClientsCard } from '../components/admin/AndroidClientsCard';
-import { BackupsTab } from '../components/admin/BackupsTab';
-import { RecycleBinSection } from '../components/admin/RecycleBinSection';
-import { SchedulesTab } from '../components/admin/SchedulesTab';
-import { ServerLogViewer } from '../components/admin/ServerLogViewer';
-import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
-import { DataSyncSettingsTab } from '../components/settings/DataSyncSettingsTab';
+import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
-import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { PageHeader } from '../components/ui/PageHeader';
+import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { adminApi } from '../lib/api/admin';
 import { ApiError } from '../lib/api/client';
 import { useAppQuery, useAppQueryClient } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
 import type { BatchJob, LibrarySummary, User } from '../types/api';
+
+const LazyAdminLibrariesTab = lazy(() =>
+  import('../components/admin/AdminLibrariesTab').then((m) => ({
+    default: m.AdminLibrariesTab,
+  }))
+);
+const LazyAdminIntegrationsTab = lazy(() =>
+  import('../components/admin/AdminIntegrationsTab').then((m) => ({
+    default: m.AdminIntegrationsTab,
+  }))
+);
+const LazySchedulesTab = lazy(() =>
+  import('../components/admin/SchedulesTab').then((m) => ({ default: m.SchedulesTab }))
+);
+const LazyBackupsTab = lazy(() =>
+  import('../components/admin/BackupsTab').then((m) => ({ default: m.BackupsTab }))
+);
+const LazyDataSyncSettingsTab = lazy(() =>
+  import('../components/settings/DataSyncSettingsTab').then((m) => ({
+    default: m.DataSyncSettingsTab,
+  }))
+);
+const LazyAdminUsersTab = lazy(() =>
+  import('../components/admin/AdminUsersTab').then((m) => ({ default: m.AdminUsersTab }))
+);
+const LazyRecycleBinSection = lazy(() =>
+  import('../components/admin/RecycleBinSection').then((m) => ({
+    default: m.RecycleBinSection,
+  }))
+);
+const LazyAdminSystemTab = lazy(() =>
+  import('../components/admin/AdminSystemTab').then((m) => ({ default: m.AdminSystemTab }))
+);
 
 export type AdminTab =
   | 'libraries'
@@ -340,80 +364,80 @@ export function AdminPage({
           </div>
         )}
 
-        {activeTab === 'libraries' && (
-          <AdminLibrariesTab
-            libraries={libraries}
-            activeLibraryId={activeLibraryId}
-            scanningLibraryIds={scanningLibraryIds}
-            cancellingLibraryIds={cancellingLibraryIds}
-            bookHistoryEnabled={bookHistoryEnabled}
-            bookHistoryStats={bookHistoryStats}
-            savingBookHistory={savingBookHistory}
-            clearingBookHistory={clearingBookHistory}
-            defaultOpenHelper={defaultOpenHelper}
-            onSelectLibrary={onSelectLibrary}
-            onAddLibrary={onAddLibrary}
-            onEditLibrary={onEditLibrary}
-            onLibrariesUpdated={onLibrariesUpdated}
-            onScanLibrary={onScanLibrary}
-            onCancelScanLibrary={onCancelScanLibrary}
-            onImportLibraryFileMetadata={onImportLibraryFileMetadata}
-            onCheckLibraryFileMetadata={onCheckLibraryFileMetadata}
-            onSyncLibrarySidecars={onSyncLibrarySidecars}
-            onOrganizeLibrary={onOrganizeLibrary}
-            onLibrariesReordered={onLibrariesReordered}
-            onLibraryDeleted={onLibraryDeleted}
-            onToggleBookHistory={() => void handleToggleBookHistory()}
-            onRequestClearBookHistory={() => setConfirmClearBookHistoryOpen(true)}
-          />
-        )}
+        <Suspense fallback={<PageLoadingPlaceholder active={true} variant="default" />}>
+          {activeTab === 'libraries' && (
+            <LazyAdminLibrariesTab
+              libraries={libraries}
+              activeLibraryId={activeLibraryId}
+              scanningLibraryIds={scanningLibraryIds}
+              cancellingLibraryIds={cancellingLibraryIds}
+              bookHistoryEnabled={bookHistoryEnabled}
+              bookHistoryStats={bookHistoryStats}
+              savingBookHistory={savingBookHistory}
+              clearingBookHistory={clearingBookHistory}
+              defaultOpenHelper={defaultOpenHelper}
+              onSelectLibrary={onSelectLibrary}
+              onAddLibrary={onAddLibrary}
+              onEditLibrary={onEditLibrary}
+              onLibrariesUpdated={onLibrariesUpdated}
+              onScanLibrary={onScanLibrary}
+              onCancelScanLibrary={onCancelScanLibrary}
+              onImportLibraryFileMetadata={onImportLibraryFileMetadata}
+              onCheckLibraryFileMetadata={onCheckLibraryFileMetadata}
+              onSyncLibrarySidecars={onSyncLibrarySidecars}
+              onOrganizeLibrary={onOrganizeLibrary}
+              onLibrariesReordered={onLibrariesReordered}
+              onLibraryDeleted={onLibraryDeleted}
+              onToggleBookHistory={() => void handleToggleBookHistory()}
+              onRequestClearBookHistory={() => setConfirmClearBookHistoryOpen(true)}
+            />
+          )}
 
-        {activeTab === 'integrations' && <AdminIntegrationsTab />}
+          {activeTab === 'integrations' && <LazyAdminIntegrationsTab />}
 
-        {activeTab === 'schedules' && (
-          <SchedulesTab libraries={libraries} defaultOpen onBatchJobStarted={onBatchJobStarted} />
-        )}
+          {activeTab === 'schedules' && (
+            <LazySchedulesTab
+              libraries={libraries}
+              defaultOpen
+              onBatchJobStarted={onBatchJobStarted}
+            />
+          )}
 
-        {activeTab === 'data-sync' && <DataSyncSettingsTab />}
+          {activeTab === 'data-sync' && <LazyDataSyncSettingsTab />}
 
-        {activeTab === 'users' && (
-          <AdminUsersTab
-            users={users}
-            libraries={libraries}
-            currentUserId={currentUserId}
-            loadingAdminData={loadingAdminData}
-            allowRegistration={allowRegistration}
-            savingRegistration={savingRegistration}
-            disableLocalLogin={disableLocalLogin}
-            savingDisableLocalLogin={savingDisableLocalLogin}
-            onToggleRegistration={() => void handleToggleRegistration()}
-            onToggleDisableLocalLogin={(nextVal) => void handleToggleDisableLocalLogin(nextVal)}
-            onUsersChange={setUsers}
-            onStatusMessage={setMessage}
-            onStatusError={setError}
-          />
-        )}
+          {activeTab === 'users' && (
+            <LazyAdminUsersTab
+              users={users}
+              libraries={libraries}
+              currentUserId={currentUserId}
+              loadingAdminData={loadingAdminData}
+              allowRegistration={allowRegistration}
+              savingRegistration={savingRegistration}
+              disableLocalLogin={disableLocalLogin}
+              savingDisableLocalLogin={savingDisableLocalLogin}
+              onToggleRegistration={() => void handleToggleRegistration()}
+              onToggleDisableLocalLogin={(nextVal) => void handleToggleDisableLocalLogin(nextVal)}
+              onUsersChange={setUsers}
+              onStatusMessage={setMessage}
+              onStatusError={setError}
+            />
+          )}
 
-        {activeTab === 'recycle-bin' && (
-          <RecycleBinSection
-            libraries={libraries}
-            batchJobs={batchJobs}
-            onLibraryChanged={onLibraryChanged}
-            onBatchJobStarted={onBatchJobStarted}
-          />
-        )}
+          {activeTab === 'recycle-bin' && (
+            <LazyRecycleBinSection
+              libraries={libraries}
+              batchJobs={batchJobs}
+              onLibraryChanged={onLibraryChanged}
+              onBatchJobStarted={onBatchJobStarted}
+            />
+          )}
 
-        {activeTab === 'backups' && (
-          <BackupsTab batchJobs={batchJobs} onBatchJobStarted={onBatchJobStarted} />
-        )}
+          {activeTab === 'backups' && (
+            <LazyBackupsTab batchJobs={batchJobs} onBatchJobStarted={onBatchJobStarted} />
+          )}
 
-        {activeTab === 'system' && (
-          <div className="space-y-4">
-            <SystemMemoryCard />
-            <AndroidClientsCard />
-            <ServerLogViewer />
-          </div>
-        )}
+          {activeTab === 'system' && <LazyAdminSystemTab />}
+        </Suspense>
 
         {confirmClearBookHistoryOpen && (
           <ConfirmModal

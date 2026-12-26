@@ -95,36 +95,50 @@ export function useContainerWidth(ref: RefObject<HTMLElement | null>): {
     };
   });
 
-  useLayoutEffect(() => {
+  const observedElRef = useRef<HTMLElement | null>(null);
+  const roRef = useRef<ResizeObserver | null>(null);
+
+  const update = useCallback(() => {
+    if (typeof window === 'undefined') return;
     const el = ref.current;
-    const update = () => {
-      const winWidth = window.innerWidth;
-      const measuredWidth = el ? el.clientWidth : 0;
-      const width = measuredWidth > 0 ? measuredWidth : getCachedContainerWidth(winWidth);
-      if (measuredWidth > 0) {
-        recordMeasuredContainerWidth(winWidth, measuredWidth);
-      }
-      setSize((prev) =>
-        prev.width === width && prev.windowWidth === winWidth
-          ? prev
-          : { width, windowWidth: winWidth }
-      );
-    };
-
-    update();
-
-    let ro: ResizeObserver | null = null;
-    if (el && typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(update);
-      ro.observe(el);
+    const winWidth = window.innerWidth;
+    const measuredWidth = el ? el.clientWidth : 0;
+    const width = measuredWidth > 0 ? measuredWidth : getCachedContainerWidth(winWidth);
+    if (measuredWidth > 0) {
+      recordMeasuredContainerWidth(winWidth, measuredWidth);
     }
+    setSize((prev) =>
+      prev.width === width && prev.windowWidth === winWidth
+        ? prev
+        : { width, windowWidth: winWidth }
+    );
+  }, [ref]);
 
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined') return;
     window.addEventListener('resize', update, { passive: true });
     return () => {
-      ro?.disconnect();
       window.removeEventListener('resize', update);
+      roRef.current?.disconnect();
+      roRef.current = null;
+      observedElRef.current = null;
     };
-  }, [ref]);
+  }, [update]);
+
+  // Re-attach ResizeObserver whenever a conditionally mounted container attaches/swaps.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === observedElRef.current) return;
+    roRef.current?.disconnect();
+    roRef.current = null;
+    observedElRef.current = el;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      roRef.current = ro;
+    }
+    update();
+  });
 
   return size;
 }
@@ -155,6 +169,33 @@ function readStickyHeaderOffset(): number {
   );
 }
 
+function useDisableOverflowAnchor(containerRef: RefObject<HTMLElement | null>): void {
+  const anchoredRef = useRef<{ el: HTMLElement; prev: string } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (anchoredRef.current?.el === el) return;
+    if (anchoredRef.current) {
+      anchoredRef.current.el.style.overflowAnchor = anchoredRef.current.prev;
+      anchoredRef.current = null;
+    }
+    if (el) {
+      const prev = el.style.overflowAnchor;
+      el.style.overflowAnchor = 'none';
+      anchoredRef.current = { el, prev };
+    }
+  });
+
+  useLayoutEffect(() => {
+    return () => {
+      if (anchoredRef.current) {
+        anchoredRef.current.el.style.overflowAnchor = anchoredRef.current.prev;
+        anchoredRef.current = null;
+      }
+    };
+  }, []);
+}
+
 /**
  * Tracks a container's document top offset (`scrollMargin`) for window-scrolled virtualizers.
  */
@@ -164,38 +205,68 @@ function useScrollMargin(
   enabled = true
 ): number {
   const [scrollMargin, setScrollMargin] = useState(0);
+  const observedElRef = useRef<HTMLElement | null>(null);
+  const roRef = useRef<ResizeObserver | null>(null);
 
-  useLayoutEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    const measure = () => {
-      if (!active || typeof window === 'undefined') return;
-      const el = containerRef.current;
-      if (!el) return;
-      const top = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY));
-      setScrollMargin((prev) => (Math.abs(prev - top) < 1 ? prev : top));
-    };
+  const measure = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const el = containerRef.current;
+    if (!el) return;
+    const top = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY));
+    setScrollMargin((prev) => (Math.abs(prev - top) < 1 ? prev : top));
+  }, [containerRef]);
 
-    measure();
-
-    let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined' && typeof document !== 'undefined') {
-      ro = new ResizeObserver(measure);
-      if (containerRef.current?.parentElement) {
-        ro.observe(containerRef.current.parentElement);
+  const attachObservers = useCallback(
+    (el: HTMLElement | null) => {
+      roRef.current?.disconnect();
+      roRef.current = null;
+      observedElRef.current = el;
+      if (!el || typeof ResizeObserver === 'undefined' || typeof document === 'undefined') {
+        return;
+      }
+      const ro = new ResizeObserver(measure);
+      let ancestor: HTMLElement | null = el.parentElement;
+      let depth = 0;
+      while (ancestor && depth < 8) {
+        ro.observe(ancestor);
+        if (ancestor.tagName === 'MAIN' || ancestor === document.body) break;
+        ancestor = ancestor.parentElement;
+        depth += 1;
       }
       if (document.body) {
         ro.observe(document.body);
       }
-    }
+      roRef.current = ro;
+    },
+    [measure]
+  );
 
+  useLayoutEffect(() => {
+    if (!enabled) {
+      roRef.current?.disconnect();
+      roRef.current = null;
+      observedElRef.current = null;
+      return;
+    }
+    attachObservers(containerRef.current);
+    measure();
     window.addEventListener('resize', measure, { passive: true });
     return () => {
-      active = false;
-      ro?.disconnect();
+      roRef.current?.disconnect();
+      roRef.current = null;
+      observedElRef.current = null;
       window.removeEventListener('resize', measure);
     };
-  }, [containerRef, depsKey, enabled]);
+  }, [attachObservers, containerRef, depsKey, enabled, measure]);
+
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const el = containerRef.current;
+    if (el !== observedElRef.current) {
+      attachObservers(el);
+      measure();
+    }
+  });
 
   return scrollMargin;
 }
@@ -314,15 +385,7 @@ export function useWindowVirtualizer({
   }, [resetKey, rowGapPx, rowHeight, virtualizer]);
 
   // Disable browser scroll-anchoring on the virtual container so spacer changes don't double-adjust.
-  useLayoutEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const prev = el.style.overflowAnchor;
-    el.style.overflowAnchor = 'none';
-    return () => {
-      el.style.overflowAnchor = prev;
-    };
-  }, [containerRef]);
+  useDisableOverflowAnchor(containerRef);
 
   const virtualItems = virtualizer.getVirtualItems();
   const startIndex = virtualItems.length > 0 ? virtualItems[0]!.index : 0;
@@ -362,7 +425,16 @@ export function useWindowVirtualizer({
     return () => {
       virtualizer.measureElement(null);
     };
-  }, [containerRef, effectiveCount, endIndex, startIndex, virtualizer]);
+  }, [
+    containerRef,
+    effectiveCount,
+    endIndex,
+    resetKey,
+    rowGapPx,
+    rowHeight,
+    startIndex,
+    virtualizer,
+  ]);
 
   const scrollToIndex = useCallback(
     (index: number, behavior: ScrollBehavior = 'smooth') => {
@@ -469,15 +541,7 @@ export function useVariableWindowVirtualizer({
     }
   }, [resetKey, virtualizer]);
 
-  useLayoutEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const prev = el.style.overflowAnchor;
-    el.style.overflowAnchor = 'none';
-    return () => {
-      el.style.overflowAnchor = prev;
-    };
-  }, [containerRef]);
+  useDisableOverflowAnchor(containerRef);
 
   const scrollToIndex = useCallback(
     (index: number, options?: { align?: ScrollToOptions['align']; behavior?: ScrollBehavior }) => {
@@ -514,7 +578,9 @@ export function useVariableWindowVirtualizer({
 export interface UseScrollVirtualizerOptions {
   count: number;
   estimateSize: (index: number) => number;
-  scrollElementRef: RefObject<HTMLElement | null>;
+  scrollElementRef?: RefObject<HTMLElement | null>;
+  /** Reactive mounted scroll container element (preferred inside Portals or Collapsibles). */
+  scrollElement?: HTMLElement | null;
   overscan?: number;
   gap?: number;
   getItemKey?: (index: number) => string | number;
@@ -538,6 +604,7 @@ export function useScrollVirtualizer({
   count,
   estimateSize,
   scrollElementRef,
+  scrollElement,
   overscan = 6,
   gap = 0,
   getItemKey,
@@ -553,7 +620,7 @@ export function useScrollVirtualizer({
   // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual is intentionally isolated behind this wrapper hook.
   const virtualizer = useTanStackVirtualizer({
     count: enabled ? Math.max(0, count) : 0,
-    getScrollElement: () => scrollElementRef.current,
+    getScrollElement: () => scrollElement ?? scrollElementRef?.current ?? null,
     estimateSize,
     overscan,
     gap,

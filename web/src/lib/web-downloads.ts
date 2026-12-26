@@ -404,6 +404,10 @@ export async function downloadBookToWeb(
       }
     }
 
+    if (options.signal?.aborted) {
+      throw new DOMException('Download cancelled', 'AbortError');
+    }
+
     const record: OfflineBookRecord = {
       bookId: detail.id,
       detail,

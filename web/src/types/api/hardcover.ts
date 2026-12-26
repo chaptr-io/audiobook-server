@@ -1,94 +1,13 @@
-export interface HardcoverSettings {
-  hasToken: boolean;
-  hardcoverUserId: number | null;
-  hardcoverUsername: string | null;
-  enabled: boolean;
-  autoSync: boolean;
-  syncReviews: boolean;
-  minProgressPercent: number;
-  minMatchConfidence: number;
-  lastSyncedAt: string | null;
-  lastError: string | null;
-  matchedBooksCount: number;
-  syncedBooksCount: number;
-}
+import type { ApiRequestBody, ApiResponse } from '../../lib/api/typed-client';
+import type { components } from '../api.generated';
 
-export interface UpdateHardcoverSettingsInput {
-  token?: string | null;
-  clearToken?: boolean;
-  enabled?: boolean;
-  autoSync?: boolean;
-  syncReviews?: boolean;
-  minProgressPercent?: number;
-  minMatchConfidence?: number;
-}
-
-export interface HardcoverTestResult {
-  ok: boolean;
-  user?: {
-    id: number;
-    username: string;
-  };
-  error?: string;
-}
-
-export interface HardcoverEdition {
-  id: number;
-  bookId: number;
-  title: string | null;
-  editionFormat: string | null;
-  isbn10: string | null;
-  isbn13: string | null;
-  asin: string | null;
-  audioSeconds: number | null;
-  pages: number | null;
-}
-
-export interface HardcoverSearchCandidate {
-  id: number;
-  title: string;
-  slug: string | null;
-  authors: string[];
-  releaseYear: number | null;
-  coverUrl: string | null;
-  editions: HardcoverEdition[];
-}
-
-export interface HardcoverBookMapping {
-  bookId: string;
-  hardcoverBookId: number;
-  hardcoverEditionId: number | null;
-  hardcoverSlug: string | null;
-  hardcoverTitle: string | null;
-  hardcoverUrl: string;
-  matchMethod: string;
-  editionAudioSeconds: number | null;
-  editionPages: number | null;
-  lastSyncedPositionSec: number | null;
-  lastSyncedFinished: boolean;
-  lastSyncedAt: string | null;
-  lastError: string | null;
-}
-
-export interface BookHardcoverStatusResponse {
-  enabled: boolean;
-  syncReviews?: boolean;
-  minProgressPercent?: number;
-  mapping: HardcoverBookMapping | null;
-}
-
-export interface HardcoverManualMatchInput {
-  hardcoverBookId: number;
-  hardcoverEditionId?: number | null;
-  hardcoverSlug?: string | null;
-  hardcoverTitle?: string | null;
-  editionAudioSeconds?: number | null;
-  editionPages?: number | null;
-  syncNow?: boolean;
-}
-
-export interface HardcoverSyncBookResponse {
-  status: 'succeeded' | 'skipped' | 'failed';
-  message: string;
-  mapping: HardcoverBookMapping | null;
-}
+export type HardcoverSettings = components['schemas']['HardcoverSettings'];
+export type UpdateHardcoverSettingsInput = ApiRequestBody<'/api/hardcover/settings', 'put'>;
+export type HardcoverSearchCandidate = ApiResponse<'/api/hardcover/search', 'get'>['items'][number];
+export type HardcoverEdition = HardcoverSearchCandidate['editions'][number];
+export type HardcoverBookMapping = components['schemas']['HardcoverBookMapping'];
+export type BookHardcoverStatusResponse = ApiResponse<'/api/hardcover/books/{bookId}', 'get'>;
+export type HardcoverManualMatchInput = ApiRequestBody<
+  '/api/hardcover/books/{bookId}/match',
+  'put'
+>;

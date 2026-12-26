@@ -62,6 +62,7 @@ import {
   ErrorSchema,
   InboxHistoryResponseSchema,
   MatchMethodSchema,
+  nullableRef,
   QuickMatchProviderSchema,
 } from './schemas';
 
@@ -187,7 +188,7 @@ const InboxStagedItemSchema = z
     matchConfidence: z.number().int().min(0).max(100).nullable(),
     matchBreakdown: z.string().nullable(),
     matchedSource: z.string().nullable(),
-    matchedMethod: MatchMethodSchema.nullable(),
+    matchedMethod: nullableRef(MatchMethodSchema),
     matchedAt: z.string().nullable(),
     audioTranscript: z.string().nullable().optional(),
     suggestedLibraryId: z.string().uuid(),
@@ -202,8 +203,8 @@ const InboxStagedItemSchema = z
     status: z.enum(['ready', 'conflict']),
     conflictReason: z.string().nullable(),
     warnings: z.array(z.string()),
-    duplicate: InboxDuplicateWarningSchema.nullable(),
-    folderAnomaly: InboxFolderAnomalySchema.nullable().optional(),
+    duplicate: nullableRef(InboxDuplicateWarningSchema),
+    folderAnomaly: nullableRef(InboxFolderAnomalySchema).optional(),
     tracks: z.array(InboxTrackInfoSchema),
   })
   .openapi('InboxStagedItem');
@@ -239,7 +240,7 @@ const InboxPreviewItemInputSchema = z
     matchConfidence: z.number().int().min(0).max(100).nullable().optional(),
     matchBreakdown: z.string().nullable().optional(),
     matchedSource: z.string().nullable().optional(),
-    matchedMethod: MatchMethodSchema.nullable().optional(),
+    matchedMethod: nullableRef(MatchMethodSchema).optional(),
     matchedAt: z.string().nullable().optional(),
     audioTranscript: z.string().nullable().optional(),
     suggestedLibraryId: z.string().uuid().optional(),
@@ -251,7 +252,7 @@ const InboxPreviewItemInputSchema = z
     targetLibraryId: z.string().uuid(),
     targetFolderId: z.string().nullable().optional(),
     manualTargetRelativePath: z.string().nullable().optional(),
-    folderAnomaly: InboxFolderAnomalySchema.nullable().optional(),
+    folderAnomaly: nullableRef(InboxFolderAnomalySchema).optional(),
     tracks: z.array(
       z.object({
         filename: z.string(),
@@ -1355,7 +1356,10 @@ export function createInboxRoutes(deps: AppDependencies) {
       },
     },
     responses: {
-      202: { description: 'Inbox delete job started' },
+      202: {
+        description: 'Inbox delete job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
       409: {
         description: 'Inbox scan or import is currently running',
         content: { 'application/json': { schema: ErrorSchema } },

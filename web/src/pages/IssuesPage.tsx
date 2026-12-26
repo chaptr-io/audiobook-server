@@ -191,6 +191,7 @@ export function IssuesPage({
     rowHeight,
     containerRef: gridContainerRef,
     overscan: 4,
+    resetKey: `${columnCount}:${filteredBooks.length}:${filteredBooks[0]?.id ?? ''}:${filteredBooks[filteredBooks.length - 1]?.id ?? ''}`,
   });
 
   const missingTracksContainerRef = useRef<HTMLDivElement | null>(null);

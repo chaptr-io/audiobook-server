@@ -14,6 +14,66 @@ import { generateId } from '../lib/crypto';
 import { canAccessBook } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, AuthContext, HonoEnv } from '../types';
+import { CoverAmbientPaletteSchema, ErrorSchema, nullableRef } from './schemas';
+
+const ShelfBookItemSchema = z
+  .object({
+    id: z.string(),
+    libraryId: z.string().nullable(),
+    title: z.string(),
+    subtitle: z.string().nullable(),
+    author: z.string().nullable(),
+    narrator: z.string().nullable(),
+    series: z.string().nullable(),
+    seriesIndex: z.string().nullable(),
+    durationSec: z.number(),
+    trackCount: z.number().int().nonnegative(),
+    hasCover: z.boolean(),
+    coverUrl: z.string().nullable(),
+    coverPalette: nullableRef(CoverAmbientPaletteSchema),
+    sortOrder: z.number().int(),
+    addedAt: z.string(),
+    progress: z
+      .object({
+        trackId: z.string().nullable(),
+        positionSec: z.number(),
+        isFinished: z.boolean(),
+      })
+      .nullable(),
+  })
+  .openapi('ShelfBookItem');
+
+const CollectionSummarySchema = z
+  .object({
+    id: z.string(),
+    userId: z.string(),
+    ownerUsername: z.string().nullable(),
+    name: z.string(),
+    description: z.string().nullable(),
+    isShared: z.boolean(),
+    canEdit: z.boolean(),
+    bookCount: z.number().int().nonnegative(),
+    bookIds: z.array(z.string()),
+    previewCoverUrls: z.array(z.string()),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .openapi('CollectionSummary');
+
+const CollectionDetailSchema = CollectionSummarySchema.extend({
+  books: z.array(ShelfBookItemSchema),
+}).openapi('CollectionDetail');
+
+const UpdatedCollectionSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  isShared: z.boolean(),
+  canEdit: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
 
 const CreateCollectionBodySchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -150,7 +210,16 @@ export function createCollectionRoutes(deps: AppDependencies) {
     path: '/',
     tags: ['Collections'],
     security: [{ BearerAuth: [] }],
-    responses: { 200: { description: 'List of user and shared collections' } },
+    responses: {
+      200: {
+        description: 'List of user and shared collections',
+        content: {
+          'application/json': {
+            schema: z.object({ items: z.array(CollectionSummarySchema) }),
+          },
+        },
+      },
+    },
   });
 
   app.openapi(listRoute, (c) => {
@@ -249,8 +318,18 @@ export function createCollectionRoutes(deps: AppDependencies) {
       body: { content: { 'application/json': { schema: CreateCollectionBodySchema } } },
     },
     responses: {
-      201: { description: 'Collection created' },
-      403: { description: 'Only admins can create shared collections' },
+      201: {
+        description: 'Collection created',
+        content: {
+          'application/json': {
+            schema: z.object({ collection: CollectionSummarySchema }),
+          },
+        },
+      },
+      403: {
+        description: 'Only admins can create shared collections',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -305,8 +384,18 @@ export function createCollectionRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: { params: CollectionIdParamSchema },
     responses: {
-      200: { description: 'Collection details and ordered books' },
-      404: { description: 'Collection not found' },
+      200: {
+        description: 'Collection details and ordered books',
+        content: {
+          'application/json': {
+            schema: z.object({ collection: CollectionDetailSchema }),
+          },
+        },
+      },
+      404: {
+        description: 'Collection not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -372,9 +461,22 @@ export function createCollectionRoutes(deps: AppDependencies) {
       body: { content: { 'application/json': { schema: UpdateCollectionBodySchema } } },
     },
     responses: {
-      200: { description: 'Collection updated' },
-      403: { description: 'Forbidden' },
-      404: { description: 'Not found' },
+      200: {
+        description: 'Collection updated',
+        content: {
+          'application/json': {
+            schema: z.object({ collection: UpdatedCollectionSchema }),
+          },
+        },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -430,9 +532,22 @@ export function createCollectionRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: { params: CollectionIdParamSchema },
     responses: {
-      200: { description: 'Collection deleted' },
-      403: { description: 'Forbidden' },
-      404: { description: 'Not found' },
+      200: {
+        description: 'Collection deleted',
+        content: {
+          'application/json': {
+            schema: z.object({ deleted: z.boolean(), id: z.string() }),
+          },
+        },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -458,9 +573,22 @@ export function createCollectionRoutes(deps: AppDependencies) {
       body: { content: { 'application/json': { schema: CollectionBooksBodySchema } } },
     },
     responses: {
-      200: { description: 'Books added to collection' },
-      403: { description: 'Forbidden' },
-      404: { description: 'Not found' },
+      200: {
+        description: 'Books added to collection',
+        content: {
+          'application/json': {
+            schema: z.object({ addedCount: z.number().int().nonnegative() }),
+          },
+        },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -524,9 +652,22 @@ export function createCollectionRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: { params: CollectionBookParamSchema },
     responses: {
-      200: { description: 'Book removed from collection' },
-      403: { description: 'Forbidden' },
-      404: { description: 'Not found' },
+      200: {
+        description: 'Book removed from collection',
+        content: {
+          'application/json': {
+            schema: z.object({ removed: z.boolean(), bookId: z.string() }),
+          },
+        },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -562,9 +703,22 @@ export function createCollectionRoutes(deps: AppDependencies) {
       body: { content: { 'application/json': { schema: ReorderCollectionBooksBodySchema } } },
     },
     responses: {
-      200: { description: 'Collection order updated' },
-      403: { description: 'Forbidden' },
-      404: { description: 'Not found' },
+      200: {
+        description: 'Collection order updated',
+        content: {
+          'application/json': {
+            schema: z.object({ reordered: z.boolean() }),
+          },
+        },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 

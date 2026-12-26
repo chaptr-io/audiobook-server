@@ -30,6 +30,7 @@ import { ApiError, api } from '../lib/api';
 import { parseOrganizeSearchParams } from '../lib/organize-route';
 import { DEFAULT_ORGANIZATION_CONFIG } from '../lib/organizer-preview';
 import { useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import type {
   BatchJob,
   LibrarySummary,
@@ -187,7 +188,7 @@ export function OrganizeFilesPage({
   const prevMovableIdsRef = useRef<Set<string>>(new Set());
   const skipNextEffectPreviewRef = useRef(false);
   const pendingScrollToTopRef = useRef(false);
-  const previewAbortRef = useRef<AbortController | null>(null);
+  const previewRequestIdRef = useRef(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectionResetVersion, setSelectionResetVersion] = useState(0);
   const [pageSize, setPageSizeState] = useState<OrganizePageSize>(readStoredOrganizePageSize);
@@ -323,11 +324,12 @@ export function OrganizeFilesPage({
     [parsedScope.mode]
   );
 
+  const lastPreviewQueryKeyRef = useRef<readonly unknown[] | null>(null);
+
   const loadPreview = useCallback(
     async (options?: { force?: boolean }) => {
-      previewAbortRef.current?.abort();
+      const requestId = ++previewRequestIdRef.current;
       if (parsedScope.mode === 'library' && !resolvedLibraryId) {
-        previewAbortRef.current = null;
         setLoading(false);
         setRefreshing(false);
         setPlan(null);
@@ -335,10 +337,10 @@ export function OrganizeFilesPage({
       }
       const payload = buildRequestPayload();
       const cacheKey = JSON.stringify({ payload, orgConfigKey });
-      const queryKey = ['organize', 'preview', cacheKey] as const;
+      const queryKey = queryKeys.organize.preview(cacheKey);
+      const prevKey = lastPreviewQueryKeyRef.current;
+      lastPreviewQueryKeyRef.current = queryKey;
       const cached = options?.force ? undefined : queryClient.getQueryData<OrganizePlan>(queryKey);
-      const controller = new AbortController();
-      previewAbortRef.current = controller;
       setRefreshing(true);
       if (cached) {
         applyPreviewResult(cached);
@@ -348,21 +350,24 @@ export function OrganizeFilesPage({
       }
       setError(null);
       try {
+        if (prevKey && prevKey[2] !== queryKey[2]) {
+          void queryClient.cancelQueries({ queryKey: prevKey });
+        }
+        if (options?.force) {
+          await queryClient.cancelQueries({ queryKey });
+        }
         const result = await queryClient.fetchQuery({
           queryKey,
-          queryFn: () =>
+          queryFn: ({ signal }) =>
             api.previewOrganize(payload, {
-              signal: controller.signal,
+              signal,
             }),
           staleTime: options?.force ? 0 : ORGANIZE_PREVIEW_STALE_MS,
         });
-        if (controller.signal.aborted) return;
+        if (requestId !== previewRequestIdRef.current) return;
         applyPreviewResult(result);
       } catch (err) {
-        if (
-          controller.signal.aborted ||
-          (err instanceof DOMException && err.name === 'AbortError')
-        ) {
+        if (requestId !== previewRequestIdRef.current) {
           return;
         }
         setError(err instanceof ApiError ? err.message : 'Failed to generate organization preview');
@@ -370,19 +375,25 @@ export function OrganizeFilesPage({
           setPlan(null);
         }
       } finally {
-        if (previewAbortRef.current === controller) {
-          previewAbortRef.current = null;
+        if (requestId === previewRequestIdRef.current) {
           setLoading(false);
           setRefreshing(false);
         }
       }
     },
-    [applyPreviewResult, buildRequestPayload, orgConfigKey, parsedScope.mode, resolvedLibraryId]
+    [
+      applyPreviewResult,
+      buildRequestPayload,
+      orgConfigKey,
+      parsedScope.mode,
+      queryClient,
+      resolvedLibraryId,
+    ]
   );
 
   useEffect(() => {
     return () => {
-      previewAbortRef.current?.abort();
+      previewRequestIdRef.current += 1;
     };
   }, []);
 
@@ -990,7 +1001,7 @@ export function OrganizeFilesPage({
           onSaved={() => {
             setEditingMetadataBook(null);
             onBooksChanged?.();
-            void loadPreview();
+            void loadPreview({ force: true });
           }}
         />
       )}

@@ -126,7 +126,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
   const [goalsModalOpen, setGoalsModalOpen] = useState(false);
 
   const preferencesQuery = useAppQuery({
-    queryKey: ['stats', 'preferences'] as const,
+    queryKey: queryKeys.stats.preferences(),
     queryFn: () => api.getPreferences(),
     staleTime: 60_000,
   });
@@ -139,7 +139,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
       dailyGoalMinutes: next.dailyGoalMinutes,
       annualBooksGoal: next.annualBooksGoal,
     });
-    queryClient.setQueryData(['stats', 'preferences'], updated);
+    queryClient.setQueryData(queryKeys.stats.preferences(), updated);
   };
 
   // Overview stats query
@@ -186,6 +186,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
   const [reviewRefreshToken, setReviewRefreshToken] = useState(0);
 
   const handleRefresh = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.stats.all, refetchType: 'none' });
     void overviewQuery.refetch();
     if (activeTab === 'insights') void insightsQuery.refetch();
     if (activeTab === 'library') void libraryStatsQuery.refetch();
@@ -193,10 +194,8 @@ export function StatsPage({ libraries }: StatsPageProps) {
   };
 
   useAppRefresh(async () => {
-    const tasks: Promise<unknown>[] = [
-      queryClient.invalidateQueries({ queryKey: queryKeys.stats.all }),
-      overviewQuery.refetch(),
-    ];
+    await queryClient.invalidateQueries({ queryKey: queryKeys.stats.all, refetchType: 'none' });
+    const tasks: Promise<unknown>[] = [overviewQuery.refetch()];
     if (activeTab === 'insights') tasks.push(insightsQuery.refetch());
     if (activeTab === 'library') tasks.push(libraryStatsQuery.refetch());
     if (activeTab === 'review') setReviewRefreshToken((n) => n + 1);
@@ -392,8 +391,8 @@ export function StatsPage({ libraries }: StatsPageProps) {
             timeZone={timeZone}
             onDateFilterChange={(date) => updateParams({ date })}
             onSessionDeleted={() => {
-              void overviewQuery.refetch();
-              if (insights) void insightsQuery.refetch();
+              void queryClient.invalidateQueries({ queryKey: queryKeys.stats.all });
+              void queryClient.invalidateQueries({ queryKey: queryKeys.home.all });
             }}
           />
         )}

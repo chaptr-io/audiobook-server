@@ -88,9 +88,11 @@ import {
   BookSummarySchema,
   BookVersionIdSchema,
   BookVersionSchema,
+  ConvertSourceInfoSchema,
   DownloadCheckRequestSchema,
   DownloadCheckResponseSchema,
   ErrorSchema,
+  nullableRef,
   UpdateBookMetadataSchema,
 } from './schemas';
 
@@ -237,7 +239,7 @@ const getNextInSeriesRoute = createRoute({
       description: 'Next consecutive book in series, or null if none exists',
       content: {
         'application/json': {
-          schema: z.object({ book: NextInSeriesBookSchema.nullable() }),
+          schema: z.object({ book: nullableRef(NextInSeriesBookSchema) }),
         },
       },
     },
@@ -1589,7 +1591,10 @@ export function createBookRoutes(deps: AppDependencies) {
       query: z.object({ versionId: BookVersionIdSchema.optional() }),
     },
     responses: {
-      200: { description: 'Conversion source info' },
+      200: {
+        description: 'Conversion source info',
+        content: { 'application/json': { schema: ConvertSourceInfoSchema } },
+      },
       404: {
         description: 'Book not found',
         content: { 'application/json': { schema: ErrorSchema } },

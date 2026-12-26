@@ -48,13 +48,14 @@ export function BookAudioTracksAccordion({
   onPlayTrackFromStart,
 }: BookAudioTracksAccordionProps) {
   const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
+  const trackRowsKey = `${detail?.id ?? ''}:${audioTrackRows.length}:${audioTrackRows.map((r) => (r.kind === 'dir' ? `${r.key}:${r.isCollapsed ? 1 : 0}` : '')).join('|')}`;
   const { startIndex, endIndex, topPadding, bottomPadding } = useWindowVirtualizer({
     count: open && detail ? audioTrackRows.length : 0,
     rowHeight: AUDIO_TRACK_ROW_HEIGHT,
     containerRef: tbodyRef,
     overscan: 12,
     rowGapPx: 0,
-    resetKey: detail?.id ?? '',
+    resetKey: trackRowsKey,
   });
   const visibleRows = endIndex >= startIndex ? audioTrackRows.slice(startIndex, endIndex + 1) : [];
 

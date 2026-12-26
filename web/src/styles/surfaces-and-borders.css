@@ -308,10 +308,11 @@ html[data-border-inputs="none"]
 
 /* Modals & dialogs borders */
 html[data-border-modals="subtle"]
-  :is(dialog, [role="dialog"], .ui-modal-panel):is(
-    [class*="border-stone-800"],
-    [class*="border-stone-900"]
-  ):not(:focus-visible):not([data-preserve-border]) {
+  :is(dialog, [role="dialog"], .ui-modal-panel):not(.theme-popover-shadow):not(
+    .ambient-glass-popover
+  ):is([class*="border-stone-800"], [class*="border-stone-900"]):not(:focus-visible):not(
+    [data-preserve-border]
+  ) {
   border-color: var(
     --theme-border-subtle,
     color-mix(in oklab, var(--color-stone-800) 50%, transparent)
@@ -319,10 +320,11 @@ html[data-border-modals="subtle"]
 }
 
 html[data-border-modals="subtle"]
-  :is(dialog, [role="dialog"], .ui-modal-panel):is(
-    [class*="border-stone-700"],
-    [class*="border-stone-600"]
-  ):not(:focus-visible):not([data-preserve-border]) {
+  :is(dialog, [role="dialog"], .ui-modal-panel):not(.theme-popover-shadow):not(
+    .ambient-glass-popover
+  ):is([class*="border-stone-700"], [class*="border-stone-600"]):not(:focus-visible):not(
+    [data-preserve-border]
+  ) {
   border-color: var(
     --theme-border-subtle-strong,
     color-mix(in oklab, var(--color-stone-700) 58%, transparent)
@@ -330,7 +332,9 @@ html[data-border-modals="subtle"]
 }
 
 html[data-border-modals="none"]
-  :is(dialog, [role="dialog"], .ui-modal-panel):is(
+  :is(dialog, [role="dialog"], .ui-modal-panel):not(.theme-popover-shadow):not(
+    .ambient-glass-popover
+  ):is(
     [class*="border-stone-900"],
     [class*="border-stone-800"],
     [class*="border-stone-700"],

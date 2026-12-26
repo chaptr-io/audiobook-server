@@ -195,7 +195,18 @@ export function reconcileNativeSyncStatuses(
     }
   }
 
-  return { nextSyncStatusMap, nextDownloadedAtMap };
+  const prevKeys = Object.keys(prevSyncStatusMap);
+  const nextKeys = Object.keys(nextSyncStatusMap);
+  const sameSyncStatuses =
+    prevKeys.length === nextKeys.length &&
+    nextKeys.every((key) => prevSyncStatusMap[key] === nextSyncStatusMap[key]);
+
+  return {
+    nextSyncStatusMap: sameSyncStatuses
+      ? (prevSyncStatusMap as Record<string, DownloadSyncStatus>)
+      : nextSyncStatusMap,
+    nextDownloadedAtMap,
+  };
 }
 
 /**

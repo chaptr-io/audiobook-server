@@ -1,54 +1,17 @@
 import { FileAudio, HardDrive, Info, Layers, Radio, Volume2, X } from 'lucide-react';
 import { useDownloadEntry } from '../../context/DownloadsContext';
+import {
+  formatBitrate,
+  formatChannels,
+  formatCodec,
+  formatFileSize,
+  formatSampleRate,
+} from '../../lib/audio-file-format';
 import { formatClock, formatDuration } from '../../lib/format';
 import type { BookDetail, Track } from '../../types/api';
 import { Modal } from '../ui/Modal';
 
-export function formatBitrate(bitrate: number | null | undefined): string | null {
-  if (bitrate == null || !Number.isFinite(bitrate) || bitrate <= 0) return null;
-  // Server ffprobe stores bitrate in bits/sec (e.g. 128000) or occasionally kbps
-  const kbps = bitrate >= 1000 ? Math.round(bitrate / 1000) : Math.round(bitrate);
-  return `${kbps} kbps`;
-}
-
-export function formatSampleRate(sampleRate: number | null | undefined): string | null {
-  if (sampleRate == null || !Number.isFinite(sampleRate) || sampleRate <= 0) return null;
-  const khz = sampleRate / 1000;
-  const formatted = Number.isInteger(khz) ? String(khz) : khz.toFixed(1);
-  return `${formatted} kHz`;
-}
-
-export function formatChannels(
-  channels: number | null | undefined,
-  monoFallback?: boolean | null
-): string | null {
-  if (channels != null && Number.isFinite(channels) && channels > 0) {
-    if (channels === 1) return 'Mono (1 ch)';
-    if (channels === 2) return 'Stereo (2 ch)';
-    return `${channels} channels`;
-  }
-  if (monoFallback === true) return 'Mono (1 ch)';
-  if (monoFallback === false) return 'Stereo (2 ch)';
-  return null;
-}
-
-export function formatFileSize(bytes: number | null | undefined): string | null {
-  if (bytes == null || !Number.isFinite(bytes) || bytes <= 0) return null;
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  const decimals = unitIndex === 0 ? 0 : value >= 100 ? 0 : 1;
-  return `${value.toFixed(decimals)} ${units[unitIndex]}`;
-}
-
-export function formatCodec(codec: string | null | undefined): string | null {
-  if (!codec?.trim()) return null;
-  return codec.trim().toUpperCase();
-}
+export { formatBitrate, formatChannels, formatCodec, formatFileSize, formatSampleRate };
 
 interface InfoRowProps {
   label: string;
@@ -254,7 +217,8 @@ export function FileInfoModal({ book, currentTrack, onClose }: FileInfoModalProp
     <Modal
       onClose={onClose}
       ariaLabel="File Info"
-      backdropClassName="max-md:!p-0 max-md:bg-stone-950"
+      backdropClassName="max-md:bg-stone-950"
+      viewportClassName="max-md:!p-0"
       panelClassName="h-full bg-stone-950 pt-[var(--safe-inset-top)] pb-[max(var(--native-bottom-chrome-height,0px),var(--safe-inset-bottom,0px))] md:h-auto md:max-w-lg md:rounded-2xl md:border md:border-stone-800 md:pt-0 md:pb-0 md:[box-shadow:var(--theme-modal-shadow)]"
     >
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">

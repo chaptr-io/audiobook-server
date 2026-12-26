@@ -2,7 +2,6 @@ import { queryOptions } from '@tanstack/react-query';
 import type {
   AudibleRegion,
   AuthorDetail,
-  BookDetail,
   LibraryStatsResponse,
   MissingBookDetail,
   MissingSeriesDetail,
@@ -35,25 +34,10 @@ export function narratorSessionKey(narratorId: string, libraryId?: string | null
   return `narrator:${libraryId ?? 'all'}:${narratorId}`;
 }
 
-export function bookDetailQueryOptions(bookId: string) {
-  const sessionKey = bookSessionKey(bookId);
-  return queryOptions<BookDetail>({
-    queryKey: queryKeys.books.detail(bookId),
-    queryFn: async () => {
-      const data = await api.getBook(bookId);
-      writeSessionDetail(sessionKey, data);
-      return data;
-    },
-    staleTime: BOOK_DETAIL_PREFETCH_STALE_MS,
-    initialData: () => readSessionDetail<BookDetail>(sessionKey),
-    initialDataUpdatedAt: 0,
-  });
-}
-
 export function trackedBookDetailQueryOptions(bookId: string) {
   return queryOptions<TrackedBookSummary>({
     queryKey: queryKeys.books.trackedDetail(bookId),
-    queryFn: () => api.getTrackedBook(bookId),
+    queryFn: ({ signal }) => api.getTrackedBook(bookId, signal),
   });
 }
 
@@ -61,9 +45,11 @@ export function seriesDetailQueryOptions(seriesId: string, libraryId?: string | 
   const sessionKey = seriesSessionKey(seriesId, libraryId);
   return queryOptions<SeriesDetail>({
     queryKey: queryKeys.series.detail(seriesId, libraryId),
-    queryFn: async () => {
-      const data = await api.getSeries(seriesId, libraryId ?? undefined);
-      writeSessionDetail(sessionKey, data);
+    queryFn: async ({ signal }) => {
+      const data = await api.getSeries(seriesId, libraryId ?? undefined, signal);
+      if (!signal.aborted) {
+        writeSessionDetail(sessionKey, data);
+      }
       return data;
     },
     initialData: () => readSessionDetail<SeriesDetail>(sessionKey),
@@ -75,9 +61,11 @@ export function authorDetailQueryOptions(authorId: string, libraryId?: string | 
   const sessionKey = authorSessionKey(authorId, libraryId);
   return queryOptions<AuthorDetail>({
     queryKey: queryKeys.authors.detail(authorId, libraryId),
-    queryFn: async () => {
-      const data = await api.getAuthor(authorId, libraryId ?? undefined);
-      writeSessionDetail(sessionKey, data);
+    queryFn: async ({ signal }) => {
+      const data = await api.getAuthor(authorId, libraryId ?? undefined, signal);
+      if (!signal.aborted) {
+        writeSessionDetail(sessionKey, data);
+      }
       return data;
     },
     initialData: () => readSessionDetail<AuthorDetail>(sessionKey),
@@ -89,9 +77,11 @@ export function narratorDetailQueryOptions(narratorId: string, libraryId?: strin
   const sessionKey = narratorSessionKey(narratorId, libraryId);
   return queryOptions<NarratorDetail>({
     queryKey: queryKeys.narrators.detail(narratorId, libraryId),
-    queryFn: async () => {
-      const data = await api.getNarrator(narratorId, libraryId ?? undefined);
-      writeSessionDetail(sessionKey, data);
+    queryFn: async ({ signal }) => {
+      const data = await api.getNarrator(narratorId, libraryId ?? undefined, signal);
+      if (!signal.aborted) {
+        writeSessionDetail(sessionKey, data);
+      }
       return data;
     },
     initialData: () => readSessionDetail<NarratorDetail>(sessionKey),

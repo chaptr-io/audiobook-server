@@ -1,67 +1,48 @@
-import type { AuthResponse, AuthStatus, Session, User } from '../../types/api';
 import { isNativeAndroid } from '../native-bridge';
-import { apiRequest } from './client';
+import { typedRequest } from './typed-client';
 
 export const authApi = {
-  authStatus: () => apiRequest<AuthStatus>('/api/auth/status', {}, { retryAuth: false }),
-  me: () => apiRequest<{ user: User; sessionId: string }>('/api/auth/me', {}, { retryAuth: false }),
+  authStatus: () => typedRequest('get', '/api/auth/status', { retryAuth: false }),
+  me: () => typedRequest('get', '/api/auth/me', { retryAuth: false }),
   login: (username: string, password: string, deviceName?: string) =>
-    apiRequest<AuthResponse>(
-      '/api/auth/login',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username,
-          password,
-          deviceName,
-          setCookies: true,
-          ...(isNativeAndroid() ? { includeTokens: true } : {}),
-        }),
+    typedRequest('post', '/api/auth/login', {
+      body: {
+        username,
+        password,
+        deviceName,
+        setCookies: true,
+        ...(isNativeAndroid() ? { includeTokens: true } : {}),
       },
-      { retryAuth: false }
-    ),
+      retryAuth: false,
+    }),
   register: (username: string, password: string, deviceName?: string) =>
-    apiRequest<AuthResponse>(
-      '/api/auth/register',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username,
-          password,
-          deviceName,
-          setCookies: true,
-          ...(isNativeAndroid() ? { includeTokens: true } : {}),
-        }),
+    typedRequest('post', '/api/auth/register', {
+      body: {
+        username,
+        password,
+        deviceName,
+        setCookies: true,
+        ...(isNativeAndroid() ? { includeTokens: true } : {}),
       },
-      { retryAuth: false }
-    ),
-  logout: () =>
-    apiRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }, { retryAuth: false }),
+      retryAuth: false,
+    }),
+  logout: () => typedRequest('post', '/api/auth/logout', { retryAuth: false }),
   removeSavedAccount: (userId: string) =>
-    apiRequest<{ ok: boolean }>(
-      `/api/auth/saved-accounts/${encodeURIComponent(userId)}`,
-      { method: 'DELETE' },
-      { retryAuth: false }
-    ),
-  switchAccount: (userId: string): Promise<AuthResponse> =>
-    apiRequest<AuthResponse>(
-      '/api/auth/refresh',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, setCookies: true }),
-      },
-      { retryAuth: false, timeoutMs: 10_000 }
-    ),
-  listSessions: () => apiRequest<{ sessions: Session[] }>('/api/auth/sessions'),
+    typedRequest('delete', '/api/auth/saved-accounts/{userId}', {
+      params: { userId },
+      retryAuth: false,
+    }),
+  switchAccount: (userId: string) =>
+    typedRequest('post', '/api/auth/refresh', {
+      body: { userId, setCookies: true },
+      retryAuth: false,
+      timeoutMs: 10_000,
+    }),
+  listSessions: () => typedRequest('get', '/api/auth/sessions'),
   revokeSession: (id: string) =>
-    apiRequest<{ ok: boolean }>(`/api/auth/sessions/${id}`, { method: 'DELETE' }),
+    typedRequest('delete', '/api/auth/sessions/{id}', { params: { id } }),
   changePassword: (currentPassword: string, newPassword: string) =>
-    apiRequest<{ ok: boolean; revokedOtherSessions: number }>('/api/auth/change-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ currentPassword, newPassword }),
+    typedRequest('post', '/api/auth/change-password', {
+      body: { currentPassword, newPassword },
     }),
 };

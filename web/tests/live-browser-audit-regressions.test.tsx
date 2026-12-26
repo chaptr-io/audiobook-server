@@ -35,9 +35,12 @@ describe('Live browser audit regressions — static invariants', () => {
   });
 
   it('C3: fetches inbox count from /api/inbox/count rather than nonexistent /api/admin/inbox/count', () => {
-    const src = readSrc('hooks/useAppVersionAndInbox.ts');
-    expect(src).toContain('/api/inbox/count');
-    expect(src).not.toContain('/api/admin/inbox/count');
+    const hookSrc = readSrc('hooks/useAppVersionAndInbox.ts');
+    const inboxApiSrc = readSrc('lib/api/inbox.ts');
+    expect(hookSrc).toContain('inboxApi.getInboxCount');
+    expect(inboxApiSrc).toContain('/api/inbox/count');
+    expect(hookSrc).not.toContain('/api/admin/inbox/count');
+    expect(inboxApiSrc).not.toContain('/api/admin/inbox/count');
   });
 
   it('H5: avoids double-adding safe-inset-bottom and native-bottom-chrome-height on modals/sheets', () => {

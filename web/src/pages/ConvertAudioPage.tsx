@@ -17,7 +17,7 @@ import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { releaseActivePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
-import { apiRequest } from '../lib/api';
+import { api } from '../lib/api';
 import {
   type ConvertOriginalHandling,
   type ConvertSourceInfo,
@@ -134,10 +134,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
   // Load versions for single-book scope
   const singleBookDetailQuery = useAppQuery<BookDetail>({
     queryKey: queryKeys.books.detail(parsedScope.mode === 'book' ? parsedScope.bookId : ''),
-    queryFn: () =>
-      apiRequest<BookDetail>(
-        `/api/books/${encodeURIComponent(parsedScope.mode === 'book' ? parsedScope.bookId : '')}`
-      ),
+    queryFn: () => api.getBook(parsedScope.mode === 'book' ? parsedScope.bookId : ''),
     enabled: parsedScope.mode === 'book' && Boolean(parsedScope.bookId),
   });
 
@@ -166,21 +163,11 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
     queryFn: async () => {
       if (firstTargetBook) {
         const bookId = firstTargetBook.id;
-        const qs = sourceVersionId ? `?versionId=${encodeURIComponent(sourceVersionId)}` : '';
-        const info = await apiRequest<ConvertSourceInfo>(
-          `/api/books/${encodeURIComponent(bookId)}/convert-info${qs}`
-        );
+        const info = await api.getConvertInfo(bookId, sourceVersionId || undefined);
         return { [bookId]: info };
       }
       const bookIds = targetBooks.map((b) => b.id);
-      const res = await apiRequest<{ items: Record<string, ConvertSourceInfo> }>(
-        '/api/books/batch/convert-info',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ bookIds }),
-        }
-      );
+      const res = await api.getBatchConvertInfo(bookIds);
       return res.items ?? {};
     },
     enabled: targetBooks.length > 0,
@@ -541,18 +528,14 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
             })
           )
         : undefined;
-      const job = await apiRequest<BatchJob>('/api/books/batch/convert', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bookIds: selectedBookIds,
-          format,
-          bitrate: activeBitrate,
-          mono: format === 'opus' ? mono : false,
-          perBookOptions,
-          sourceVersionId: isSingleBookMode && sourceVersionId ? sourceVersionId : undefined,
-          originalHandling,
-        }),
+      const job = await api.startBatchConvert({
+        bookIds: selectedBookIds,
+        format,
+        bitrate: activeBitrate,
+        mono: format === 'opus' ? mono : false,
+        perBookOptions,
+        sourceVersionId: isSingleBookMode && sourceVersionId ? sourceVersionId : undefined,
+        originalHandling,
       });
       onStarted(job, parsedScope.mode === 'selection');
       handleBack();

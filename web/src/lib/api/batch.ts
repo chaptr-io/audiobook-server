@@ -1,32 +1,22 @@
 import type {
   AudibleRegion,
   BatchDeleteMode,
-  BatchDeleteResult,
-  BatchJob,
   BatchMetadataFieldsInput,
-  BookSummary,
-  Progress,
   QuickMatchOverwriteField,
   QuickMatchProvider,
 } from '../../types/api';
-import { apiRequest, ensureFreshSession } from './client';
+import { ensureFreshSession } from './client';
+import { type ApiRequestBody, typedRequest } from './typed-client';
 
 export const batchApi = {
   batchProgress: (bookIds: string[], isFinished: boolean, finishedAt?: string) =>
-    apiRequest<{ updatedCount: number; items: Progress[] }>('/api/books/batch/progress', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookIds, isFinished, ...(finishedAt ? { finishedAt } : {}) }),
+    typedRequest('post', '/api/books/batch/progress', {
+      body: { bookIds, isFinished, ...(finishedAt ? { finishedAt } : {}) },
     }),
   batchUpdateMetadata: (bookIds: string[], fields: BatchMetadataFieldsInput, writeSidecar = true) =>
-    apiRequest<{ updatedCount: number; sidecarsWritten: number; items: BookSummary[] }>(
-      '/api/books/batch/metadata',
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookIds, fields, writeSidecar }),
-      }
-    ),
+    typedRequest('patch', '/api/books/batch/metadata', {
+      body: { bookIds, fields, writeSidecar },
+    }),
   batchManualMatch: (
     bookIds: string[],
     options: {
@@ -35,47 +25,34 @@ export const batchApi = {
       writeSidecar?: boolean;
     }
   ) =>
-    apiRequest<{
-      updatedCount: number;
-      skippedCount: number;
-      sidecarsWritten: number;
-      items: BookSummary[];
-    }>('/api/books/batch/manual-match', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookIds, ...options }),
+    typedRequest('post', '/api/books/batch/manual-match', {
+      body: { bookIds, ...options },
     }),
   batchDelete: (bookIds: string[], options?: { mode?: BatchDeleteMode; deleteFiles?: boolean }) =>
-    apiRequest<BatchDeleteResult>('/api/books/batch/delete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    typedRequest('post', '/api/books/batch/delete', {
+      body: {
         bookIds,
         mode: options?.mode,
         deleteFiles: options?.deleteFiles ?? options?.mode === 'permanent',
-      }),
+      },
     }),
   startBatchDelete: (
     bookIds: string[],
     options?: { mode?: BatchDeleteMode; deleteFiles?: boolean }
   ) =>
-    apiRequest<BatchJob>('/api/books/batch/delete/start', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    typedRequest('post', '/api/books/batch/delete/start', {
+      body: {
         bookIds,
         mode:
           options?.mode === 'permanent'
             ? 'delete_files'
             : (options?.mode ?? (options?.deleteFiles ? 'delete_files' : 'recycle_bin')),
         deleteFiles: options?.deleteFiles ?? options?.mode === 'permanent',
-      }),
+      },
     }),
   batchEmbed: (bookIds: string[], embedCover = true) =>
-    apiRequest<BatchJob>('/api/books/batch/embed', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookIds, embedCover }),
+    typedRequest('post', '/api/books/batch/embed', {
+      body: { bookIds, embedCover },
     }),
   batchQuickMatch: (
     bookIds: string[],
@@ -91,38 +68,24 @@ export const batchApi = {
       excludeTranslators?: boolean;
     } = {}
   ) =>
-    apiRequest<BatchJob>('/api/books/batch/quick-match', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookIds, ...options }),
+    typedRequest('post', '/api/books/batch/quick-match', {
+      body: { bookIds, ...options },
     }),
   batchRescan: (bookIds: string[], rescanMetadata = true) =>
-    apiRequest<BatchJob>('/api/books/batch/rescan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookIds, rescanMetadata }),
+    typedRequest('post', '/api/books/batch/rescan', {
+      body: { bookIds, rescanMetadata },
     }),
   batchImportFileMetadata: (payload: {
     bookIds?: string[];
     libraryId?: string;
     writeSidecar?: boolean;
     importCover?: boolean;
-  }) =>
-    apiRequest<BatchJob>('/api/books/batch/import-file-metadata', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+  }) => typedRequest('post', '/api/books/batch/import-file-metadata', { body: payload }),
   batchCheckFileMetadata: (payload: {
     bookIds?: string[];
     libraryId?: string;
     onlyUnchecked?: boolean;
-  }) =>
-    apiRequest<BatchJob>('/api/books/batch/check-file-metadata', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+  }) => typedRequest('post', '/api/books/batch/check-file-metadata', { body: payload }),
   batchSyncSidecars: (
     payload: {
       bookIds?: string[];
@@ -131,20 +94,10 @@ export const batchApi = {
       onlyMatched?: boolean;
       skipUpToDate?: boolean;
     } = {}
-  ) =>
-    apiRequest<BatchJob>('/api/books/batch/sync-sidecars', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+  ) => typedRequest('post', '/api/books/batch/sync-sidecars', { body: payload }),
   batchAnalyzeLoudness: (
     payload: { bookIds?: string[]; libraryId?: string; force?: boolean } = {}
-  ) =>
-    apiRequest<BatchJob>('/api/books/batch/analyze-loudness', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+  ) => typedRequest('post', '/api/books/batch/analyze-loudness', { body: payload }),
   batchRefreshRatings: (
     payload: {
       bookIds?: string[];
@@ -154,43 +107,30 @@ export const batchApi = {
       region?: AudibleRegion;
       scopeLabel?: string;
     } = {}
-  ) =>
-    apiRequest<BatchJob>('/api/books/batch/refresh-ratings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+  ) => typedRequest('post', '/api/books/batch/refresh-ratings', { body: payload }),
+  getBatchConvertInfo: (bookIds: string[], signal?: AbortSignal) =>
+    typedRequest('post', '/api/books/batch/convert-info', {
+      body: { bookIds },
+      ...(signal ? { signal } : {}),
     }),
-  listBatchJobs: () =>
-    apiRequest<{ items: BatchJob[]; dismissedJobIds?: string[] }>('/api/books/batch/jobs'),
-  getBatchJob: (jobId: string) => apiRequest<BatchJob>(`/api/books/batch/jobs/${jobId}`),
+  startBatchConvert: (payload: ApiRequestBody<'/api/books/batch/convert', 'post'>) =>
+    typedRequest('post', '/api/books/batch/convert', { body: payload }),
+  listBatchJobs: () => typedRequest('get', '/api/books/batch/jobs'),
+  getBatchJob: (jobId: string) =>
+    typedRequest('get', '/api/books/batch/jobs/{jobId}', { params: { jobId } }),
   cancelBatchJob: (jobId: string) =>
-    apiRequest<BatchJob>(`/api/books/batch/jobs/${jobId}/cancel`, {
-      method: 'POST',
-    }),
+    typedRequest('post', '/api/books/batch/jobs/{jobId}/cancel', { params: { jobId } }),
   pauseBatchJob: (jobId: string) =>
-    apiRequest<BatchJob>(`/api/books/batch/jobs/${encodeURIComponent(jobId)}/pause`, {
-      method: 'POST',
-    }),
+    typedRequest('post', '/api/books/batch/jobs/{jobId}/pause', { params: { jobId } }),
   resumeBatchJob: (jobId: string) =>
-    apiRequest<BatchJob>(`/api/books/batch/jobs/${encodeURIComponent(jobId)}/resume`, {
-      method: 'POST',
-    }),
+    typedRequest('post', '/api/books/batch/jobs/{jobId}/resume', { params: { jobId } }),
   retryBatchJob: (jobId: string) =>
-    apiRequest<BatchJob>(`/api/books/batch/jobs/${encodeURIComponent(jobId)}/retry`, {
-      method: 'POST',
-    }),
+    typedRequest('post', '/api/books/batch/jobs/{jobId}/retry', { params: { jobId } }),
   dismissBatchJob: (jobId: string) =>
-    apiRequest<{ dismissed: true; jobId: string }>(
-      `/api/books/batch/jobs/${encodeURIComponent(jobId)}/dismiss`,
-      {
-        method: 'POST',
-      }
-    ),
+    typedRequest('post', '/api/books/batch/jobs/{jobId}/dismiss', { params: { jobId } }),
   dismissFinishedBatchJobs: (jobIds?: string[]) =>
-    apiRequest<{ dismissedJobIds: string[] }>('/api/books/batch/jobs/dismiss-finished', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(jobIds ? { jobIds } : {}),
+    typedRequest('post', '/api/books/batch/jobs/dismiss-finished', {
+      body: jobIds ? { jobIds } : {},
     }),
   downloadBatchZip: async (bookIds: string[]): Promise<void> => {
     await ensureFreshSession();

@@ -31,24 +31,16 @@ import { runScanSingleLibrary } from './scanner/scan-single-library';
 import {
   areSequentialBookPartFiles,
   type BookGroup,
-  type DiscoveredFile,
   groupFilesIntoBooks,
-  type PreparedTrack,
   type WalkDirentLike,
-  type WalkFsOps,
-  type WalkStatLike,
   walkAudioFiles,
 } from './scanner/walk-and-group';
 
 export {
   areSequentialBookPartFiles,
   type BookGroup,
-  type DiscoveredFile,
   groupFilesIntoBooks,
-  type PreparedTrack,
   type WalkDirentLike,
-  type WalkFsOps,
-  type WalkStatLike,
   walkAudioFiles,
 };
 

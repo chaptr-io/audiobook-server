@@ -1,5 +1,6 @@
 import { Activity, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   consumeInitialReloadDiagnostic,
   type ReloadDiagnosticEvent,
@@ -107,7 +108,7 @@ export function ReloadDiagnosticToast() {
 
   if (!enabled || events.length === 0) return null;
 
-  return (
+  const content = (
     <div
       aria-live="polite"
       className="pointer-events-none fixed inset-x-3 z-[65] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-4 sm:w-[24rem]"
@@ -155,4 +156,9 @@ export function ReloadDiagnosticToast() {
       ))}
     </div>
   );
+
+  if (typeof document === 'undefined') {
+    return content;
+  }
+  return createPortal(content, document.body);
 }

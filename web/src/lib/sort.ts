@@ -575,34 +575,3 @@ export function detectSeriesSequenceGaps(sequences: Array<string | null | undefi
   }
   return missing;
 }
-
-/**
- * Formats missing sequence numbers concisely, e.g. [3] -> "#3", [2, 3, 4, 7] -> "#2–#4, #7".
- */
-export function formatSequenceGapLabel(missing: number[]): string {
-  if (missing.length === 0) return '';
-  const parts: Array<{ text: string; count: number }> = [];
-  let i = 0;
-  while (i < missing.length) {
-    const start = missing[i]!;
-    let end = start;
-    while (i + 1 < missing.length && missing[i + 1] === end + 1) {
-      end = missing[++i]!;
-    }
-    const count = end - start + 1;
-    if (end === start) {
-      parts.push({ text: `#${start}`, count });
-    } else if (end === start + 1) {
-      parts.push({ text: `#${start}, #${end}`, count });
-    } else {
-      parts.push({ text: `#${start}–#${end}`, count });
-    }
-    i++;
-  }
-  if (parts.length > 3) {
-    const shownCount = parts[0]!.count + parts[1]!.count;
-    const remaining = missing.length - shownCount;
-    return `${parts[0]!.text}, ${parts[1]!.text} +${remaining} more`;
-  }
-  return parts.map((p) => p.text).join(', ');
-}

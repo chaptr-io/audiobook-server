@@ -2,8 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   getSyncDirectionLabels,
-  SYNC_CATEGORIES,
   SyncSummaryCard,
+  USER_DATA_SYNC_CATEGORY_OPTIONS,
 } from '../src/components/settings/SyncSummaryCard';
 import type { UserDataImportResult } from '../src/types/api';
 
@@ -11,7 +11,7 @@ function makeResult(overrides: Partial<UserDataImportResult> = {}): UserDataImpo
   return {
     dryRun: true,
     mode: 'merge',
-    categories: SYNC_CATEGORIES.map((c) => c.id),
+    categories: USER_DATA_SYNC_CATEGORY_OPTIONS.map((c) => c.id),
     bookMatching: {
       totalSourceBooks: 126,
       matchedBooks: 125,
@@ -77,7 +77,7 @@ describe('SyncSummaryCard', () => {
     // Both mobile stacked view (sm:hidden) and desktop table (hidden ... sm:table) render full labels
     expect(html).toContain('sm:hidden');
     expect(html).toContain('sm:table');
-    for (const cat of SYNC_CATEGORIES) {
+    for (const cat of USER_DATA_SYNC_CATEGORY_OPTIONS) {
       expect(html).toContain(cat.label.replace(/&/g, '&amp;'));
     }
   });

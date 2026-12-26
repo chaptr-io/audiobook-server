@@ -1,24 +1,11 @@
 import type {
   ApplyAudibleMatchInput,
-  AudioIdentifyResult,
-  AudibleBookMatch,
   AudibleRegion,
-  AudibleSearchInfo,
-  BatchJob,
-  BookAudibleSearchResponse,
-  BookDetail,
-  BookLibraryFiles,
-  BookReviewsResponse,
   BookSummary,
-  DownloadCheckResponse,
-  EmbedJob,
-  LibraryParentDirectory,
-  MetadataSourcesResponse,
   QuickMatchProvider,
   UpdateBookMetadataInput,
 } from '../../types/api';
-import type { CoverAmbientPalette } from '../cover-palette';
-import { apiRequest } from './client';
+import { typedRequest } from './typed-client';
 
 export const booksApi = {
   listBooks: (
@@ -38,28 +25,28 @@ export const booksApi = {
       noCache?: boolean;
     },
     signal?: AbortSignal
-  ) => {
-    const qs = new URLSearchParams();
-    if (params?.libraryId) qs.set('libraryId', params.libraryId);
-    if (params?.search) qs.set('search', params.search);
-    if (params?.matched !== undefined) qs.set('matched', params.matched ? 'true' : 'false');
-    if (params?.organized !== undefined) qs.set('organized', params.organized ? 'true' : 'false');
-    if (params?.inProgress !== undefined)
-      qs.set('inProgress', params.inProgress ? 'true' : 'false');
-    if (params?.fileMetadataSync) qs.set('fileMetadataSync', params.fileMetadataSync);
-    if (params?.sort) qs.set('sort', params.sort);
-    if (params?.includeMissing) qs.set('includeMissing', 'true');
-    if (params?.compact) qs.set('compact', 'true');
-    if (params?.includeOrgStatus === false) qs.set('includeOrgStatus', 'false');
-    if (params?.limit) qs.set('limit', String(params.limit));
-    if (params?.offset) qs.set('offset', String(params.offset));
-    const queryStr = qs.toString();
-    const url = `/api/books${queryStr ? `?${queryStr}` : ''}`;
-    return apiRequest<{ total: number; limit: number; offset: number; items: BookSummary[] }>(
-      url,
-      signal ? { signal } : {}
-    );
-  },
+  ) =>
+    typedRequest('get', '/api/books', {
+      query: {
+        ...(params?.libraryId ? { libraryId: params.libraryId } : {}),
+        ...(params?.search ? { search: params.search } : {}),
+        ...(params?.matched !== undefined ? { matched: params.matched ? 'true' : 'false' } : {}),
+        ...(params?.organized !== undefined
+          ? { organized: params.organized ? 'true' : 'false' }
+          : {}),
+        ...(params?.inProgress !== undefined
+          ? { inProgress: params.inProgress ? 'true' : 'false' }
+          : {}),
+        ...(params?.fileMetadataSync ? { fileMetadataSync: params.fileMetadataSync } : {}),
+        ...(params?.sort ? { sort: params.sort } : {}),
+        ...(params?.includeMissing ? { includeMissing: 'true' as const } : {}),
+        ...(params?.compact ? { compact: 'true' as const } : {}),
+        ...(params?.includeOrgStatus === false ? { includeOrgStatus: 'false' as const } : {}),
+        ...(params?.limit ? { limit: params.limit } : {}),
+        ...(params?.offset ? { offset: params.offset } : {}),
+      },
+      ...(signal ? { signal } : {}),
+    }),
   listAllBooks: async (
     params?: {
       libraryId?: string;
@@ -120,143 +107,128 @@ export const booksApi = {
   getBooksOrgStatus: (
     params?: { libraryId?: string; includeMissing?: boolean },
     signal?: AbortSignal
-  ) => {
-    const qs = new URLSearchParams();
-    if (params?.libraryId) qs.set('libraryId', params.libraryId);
-    if (params?.includeMissing) qs.set('includeMissing', 'true');
-    const q = qs.toString();
-    const url = `/api/books/org-status${q ? `?${q}` : ''}`;
-    return apiRequest<{ statuses: Record<string, boolean> }>(url, signal ? { signal } : {});
-  },
-  getBook: (id: string, versionId?: string) => {
-    const qs = versionId ? `?versionId=${encodeURIComponent(versionId)}` : '';
-    return apiRequest<BookDetail>(`/api/books/${id}${qs}`);
-  },
+  ) =>
+    typedRequest('get', '/api/books/org-status', {
+      query: {
+        ...(params?.libraryId ? { libraryId: params.libraryId } : {}),
+        ...(params?.includeMissing ? { includeMissing: 'true' as const } : {}),
+      },
+      ...(signal ? { signal } : {}),
+    }),
+  getBook: (
+    id: string,
+    versionId?: string,
+    options?: { signal?: AbortSignal; cache?: RequestCache }
+  ) =>
+    typedRequest('get', '/api/books/{id}', {
+      params: { id },
+      ...(versionId ? { query: { versionId } } : {}),
+      ...(options?.signal ? { signal: options.signal } : {}),
+      ...(options?.cache ? { cache: options.cache } : {}),
+    }),
+  getConvertInfo: (id: string, versionId?: string, signal?: AbortSignal) =>
+    typedRequest('get', '/api/books/{id}/convert-info', {
+      params: { id },
+      ...(versionId ? { query: { versionId } } : {}),
+      ...(signal ? { signal } : {}),
+    }),
+  promoteBookVersion: (id: string, versionId: string) =>
+    typedRequest('post', '/api/books/{id}/versions/{versionId}/promote', {
+      params: { id, versionId },
+    }),
+  trashBookVersion: (id: string, versionId: string) =>
+    typedRequest('delete', '/api/books/{id}/versions/{versionId}', {
+      params: { id, versionId },
+    }),
+  restoreBookVersion: (id: string, versionId: string) =>
+    typedRequest('post', '/api/books/{id}/versions/{versionId}/restore', {
+      params: { id, versionId },
+    }),
+  purgeBookVersion: (id: string, versionId: string) =>
+    typedRequest('delete', '/api/books/{id}/versions/{versionId}/purge', {
+      params: { id, versionId },
+    }),
   checkDownloads: (bookIds: string[]) =>
-    apiRequest<DownloadCheckResponse>('/api/books/download-check', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookIds }),
-    }),
+    typedRequest('post', '/api/books/download-check', { body: { bookIds } }),
   updateBook: (id: string, data: UpdateBookMetadataInput) =>
-    apiRequest<{ book: BookSummary; sidecarWritten: boolean }>(`/api/books/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    }),
+    typedRequest('patch', '/api/books/{id}', { params: { id }, body: data }),
   uploadCover: async (id: string, file: File, writeSidecar = true) => {
     const form = new FormData();
     form.append('file', file);
-    return apiRequest<{
-      coverUrl: string;
-      coverPalette?: CoverAmbientPalette | null;
-      sidecarWritten: boolean;
-    }>(`/api/books/${id}/cover?writeSidecar=${writeSidecar ? 'true' : 'false'}`, {
-      method: 'PUT',
-      body: form,
+    return typedRequest('put', '/api/books/{id}/cover', {
+      params: { id },
+      query: { writeSidecar: writeSidecar ? 'true' : 'false' },
+      formData: form,
     });
   },
   startEmbed: (id: string, embedCover = true, embedChapters = false) =>
-    apiRequest<EmbedJob>(`/api/books/${id}/embed`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ embedCover, embedChapters }),
+    typedRequest('post', '/api/books/{id}/embed', {
+      params: { id },
+      body: { embedCover, embedChapters },
     }),
   updateBookChapters: (
     id: string,
     chapters: Array<{ title: string; startSec: number; endSec?: number }>
   ) =>
-    apiRequest<{
-      chapters: Array<{
-        id: string;
-        trackId: string;
-        chapterIndex: number;
-        title: string;
-        startSec: number;
-        endSec: number;
-      }>;
-      sidecarUpdated: boolean;
-    }>(`/api/books/${id}/chapters`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chapters }),
+    typedRequest('put', '/api/books/{id}/chapters', {
+      params: { id },
+      body: { chapters },
     }),
   detectSilenceChapters: (
     id: string,
     options?: { noiseDb?: number; minSilenceSec?: number; minChapterSec?: number }
   ) =>
-    apiRequest<BatchJob>(`/api/books/${id}/chapters/detect-silence`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(options ?? {}),
+    typedRequest('post', '/api/books/{id}/chapters/detect-silence', {
+      params: { id },
+      body: options ?? {},
     }),
   getLatestSilenceDetect: (id: string) =>
-    apiRequest<
-      | { status: 'none' }
-      | { status: 'running'; job: BatchJob }
-      | {
-          status: 'completed';
-          jobId: string;
-          chapters: Array<{ title: string; startSec: number; endSec: number }>;
-          silenceCount: number;
-          durationSec: number;
-        }
-    >(`/api/books/${id}/chapters/detect-silence/latest`),
-  getSilenceDetectResult: (id: string, jobId: string) =>
-    apiRequest<{
-      chapters: Array<{ title: string; startSec: number; endSec: number }>;
-      silenceCount: number;
-      durationSec: number;
-    }>(`/api/books/${id}/chapters/detect-silence/${encodeURIComponent(jobId)}`),
-  fetchAudibleChapters: (id: string, options?: { asin?: string; region?: string }) => {
-    const params = new URLSearchParams();
-    if (options?.asin) params.set('asin', options.asin);
-    if (options?.region) params.set('region', options.region);
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return apiRequest<{
-      asin: string;
-      region: string;
-      runtimeLengthSec: number;
-      chapters: Array<{ title: string; startSec: number; endSec: number }>;
-    }>(`/api/books/${id}/chapters/audible${qs}`);
-  },
-  parseChapters: (id: string, format: 'cue' | 'text', content: string) =>
-    apiRequest<{
-      chapters: Array<{ title: string; startSec: number; endSec: number }>;
-    }>(`/api/books/${id}/chapters/parse`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ format, content }),
+    typedRequest('get', '/api/books/{id}/chapters/detect-silence/latest', {
+      params: { id },
     }),
-  getEmbedStatus: (id: string) => apiRequest<{ job: EmbedJob | null }>(`/api/books/${id}/embed`),
+  getSilenceDetectResult: (id: string, jobId: string) =>
+    typedRequest('get', '/api/books/{id}/chapters/detect-silence/{jobId}', {
+      params: { id, jobId },
+    }),
+  fetchAudibleChapters: (id: string, options?: { asin?: string; region?: AudibleRegion }) =>
+    typedRequest('get', '/api/books/{id}/chapters/audible', {
+      params: { id },
+      query: {
+        ...(options?.asin ? { asin: options.asin } : {}),
+        ...(options?.region ? { region: options.region } : {}),
+      },
+    }),
+  parseChapters: (id: string, format: 'cue' | 'text', content: string) =>
+    typedRequest('post', '/api/books/{id}/chapters/parse', {
+      params: { id },
+      body: { format, content },
+    }),
+  getEmbedStatus: (id: string) => typedRequest('get', '/api/books/{id}/embed', { params: { id } }),
   cancelEmbed: (id: string) =>
-    apiRequest<{ outcome: 'cancelled' | 'cancelling' | 'not_running'; job: EmbedJob }>(
-      `/api/books/${id}/embed/cancel`,
-      { method: 'POST' }
-    ),
-  getBookFiles: (id: string) => apiRequest<BookLibraryFiles>(`/api/books/${id}/files`),
+    typedRequest('post', '/api/books/{id}/embed/cancel', { params: { id } }),
+  getBookFiles: (id: string) => typedRequest('get', '/api/books/{id}/files', { params: { id } }),
   deleteBookFile: (id: string, relativePath: string) =>
-    apiRequest<{ deleted: boolean; relativePath: string }>(
-      `/api/books/${id}/files?path=${encodeURIComponent(relativePath)}`,
-      { method: 'DELETE' }
-    ),
+    typedRequest('delete', '/api/books/{id}/files', {
+      params: { id },
+      query: { path: relativePath },
+    }),
   getBookDirectory: (id: string, relativePath: string) =>
-    apiRequest<LibraryParentDirectory>(
-      `/api/books/${id}/files/directory?path=${encodeURIComponent(relativePath)}`
-    ),
-  getMetadataSources: (id: string, trackId?: string, signal?: AbortSignal) => {
-    const qs = trackId ? `?trackId=${encodeURIComponent(trackId)}` : '';
-    return apiRequest<MetadataSourcesResponse>(`/api/books/${id}/metadata-sources${qs}`, {
-      signal,
-    });
-  },
-  refreshMetadataSources: (id: string, trackId?: string, signal?: AbortSignal) => {
-    const qs = trackId ? `?trackId=${encodeURIComponent(trackId)}` : '';
-    return apiRequest<MetadataSourcesResponse>(`/api/books/${id}/metadata-sources/refresh${qs}`, {
-      method: 'POST',
-      signal,
-    });
-  },
+    typedRequest('get', '/api/books/{id}/files/directory', {
+      params: { id },
+      query: { path: relativePath },
+    }),
+  getMetadataSources: (id: string, trackId?: string, signal?: AbortSignal) =>
+    typedRequest('get', '/api/books/{id}/metadata-sources', {
+      params: { id },
+      ...(trackId ? { query: { trackId } } : {}),
+      ...(signal ? { signal } : {}),
+    }),
+  refreshMetadataSources: (id: string, trackId?: string, signal?: AbortSignal) =>
+    typedRequest('post', '/api/books/{id}/metadata-sources/refresh', {
+      params: { id },
+      ...(trackId ? { query: { trackId } } : {}),
+      ...(signal ? { signal } : {}),
+    }),
   importMetadataSource: (
     id: string,
     payload: {
@@ -266,29 +238,24 @@ export const booksApi = {
       writeSidecar?: boolean;
     }
   ) =>
-    apiRequest<{ book: BookSummary; coverUpdated: boolean; sidecarWritten: boolean }>(
-      `/api/books/${id}/metadata-sources/import`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }
-    ),
+    typedRequest('post', '/api/books/{id}/metadata-sources/import', {
+      params: { id },
+      body: payload,
+    }),
   searchAudible: (params: {
     title?: string;
     author?: string;
     asin?: string;
     region?: AudibleRegion;
-  }) => {
-    const qs = new URLSearchParams();
-    if (params.title?.trim()) qs.set('title', params.title.trim());
-    if (params.author?.trim()) qs.set('author', params.author.trim());
-    if (params.asin?.trim()) qs.set('asin', params.asin.trim());
-    if (params.region) qs.set('region', params.region);
-    return apiRequest<{ items: AudibleBookMatch[]; searchInfo?: AudibleSearchInfo }>(
-      `/api/books/audible/search?${qs.toString()}`
-    );
-  },
+  }) =>
+    typedRequest('get', '/api/books/audible/search', {
+      query: {
+        ...(params.title?.trim() ? { title: params.title.trim() } : {}),
+        ...(params.author?.trim() ? { author: params.author.trim() } : {}),
+        ...(params.asin?.trim() ? { asin: params.asin.trim() } : {}),
+        ...(params.region ? { region: params.region } : {}),
+      },
+    }),
   searchBookAudible: (
     bookId: string,
     params: {
@@ -301,66 +268,42 @@ export const booksApi = {
       region?: AudibleRegion;
       provider?: QuickMatchProvider;
     }
-  ) => {
-    const qs = new URLSearchParams();
-    if (params.mode) qs.set('mode', params.mode);
-    if (params.title?.trim()) qs.set('title', params.title.trim());
-    if (params.author?.trim()) qs.set('author', params.author.trim());
-    if (params.narrator?.trim()) qs.set('narrator', params.narrator.trim());
-    if (params.asin?.trim()) qs.set('asin', params.asin.trim());
-    if (params.isbn?.trim()) qs.set('isbn', params.isbn.trim());
-    if (params.region) qs.set('region', params.region);
-    if (params.provider) qs.set('provider', params.provider);
-    return apiRequest<BookAudibleSearchResponse>(
-      `/api/books/${encodeURIComponent(bookId)}/audible/search?${qs.toString()}`
-    );
-  },
-  importBookCoverFromUrl: (id: string, url: string, writeSidecar = true) =>
-    apiRequest<{
-      coverUrl: string;
-      coverPalette?: CoverAmbientPalette | null;
-      sidecarWritten: boolean;
-    }>(`/api/books/${encodeURIComponent(id)}/cover/from-url`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, writeSidecar }),
+  ) =>
+    typedRequest('get', '/api/books/{id}/audible/search', {
+      params: { id: bookId },
+      query: {
+        ...(params.mode ? { mode: params.mode } : {}),
+        ...(params.title?.trim() ? { title: params.title.trim() } : {}),
+        ...(params.author?.trim() ? { author: params.author.trim() } : {}),
+        ...(params.narrator?.trim() ? { narrator: params.narrator.trim() } : {}),
+        ...(params.asin?.trim() ? { asin: params.asin.trim() } : {}),
+        ...(params.isbn?.trim() ? { isbn: params.isbn.trim() } : {}),
+        ...(params.region ? { region: params.region } : {}),
+        ...(params.provider ? { provider: params.provider } : {}),
+      },
     }),
-  searchCoverImages: (query: string) => {
-    const qs = new URLSearchParams();
-    qs.set('q', query);
-    return apiRequest<{
-      results: Array<{
-        title: string;
-        imageUrl: string;
-        thumbnailUrl: string;
-        width: number | null;
-        height: number | null;
-        sourceUrl: string | null;
-      }>;
-    }>(`/api/books/cover-search?${qs.toString()}`);
-  },
+  importBookCoverFromUrl: (id: string, url: string, writeSidecar = true) =>
+    typedRequest('post', '/api/books/{id}/cover/from-url', {
+      params: { id },
+      body: { url, writeSidecar },
+    }),
+  searchCoverImages: (query: string) =>
+    typedRequest('get', '/api/books/cover-search', { query: { q: query } }),
   applyAudibleMatch: (id: string, payload: ApplyAudibleMatchInput) =>
-    apiRequest<{
-      book: BookSummary;
-      sidecarWritten: boolean;
-      coverUpdated: boolean;
-      coverError: string | null;
-      embedJob: EmbedJob | null;
-    }>(`/api/books/${id}/audible/apply`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+    typedRequest('post', '/api/books/{id}/audible/apply', {
+      params: { id },
+      body: payload,
     }),
   clearBookMatch: (id: string, writeSidecar = true) =>
-    apiRequest<{ book: BookSummary; sidecarWritten: boolean }>(
-      `/api/books/${encodeURIComponent(id)}/match?writeSidecar=${writeSidecar ? 'true' : 'false'}`,
-      { method: 'DELETE' }
-    ),
+    typedRequest('delete', '/api/books/{id}/match', {
+      params: { id },
+      query: { writeSidecar: writeSidecar ? 'true' : 'false' },
+    }),
   markBookManualMatch: (id: string, writeSidecar = true) =>
-    apiRequest<{ book: BookSummary; sidecarWritten: boolean }>(
-      `/api/books/${encodeURIComponent(id)}/match/manual?writeSidecar=${writeSidecar ? 'true' : 'false'}`,
-      { method: 'POST' }
-    ),
+    typedRequest('post', '/api/books/{id}/match/manual', {
+      params: { id },
+      query: { writeSidecar: writeSidecar ? 'true' : 'false' },
+    }),
   getBookReviews: (
     id: string,
     opts?: {
@@ -370,41 +313,28 @@ export const booksApi = {
       provider?: 'audible' | 'hardcover';
       star?: number;
     }
-  ) => {
-    const qs = new URLSearchParams();
-    if (opts?.region) qs.set('region', opts.region);
-    if (opts?.page && opts.page > 1) qs.set('page', String(opts.page));
-    if (opts?.sort) qs.set('sort', opts.sort);
-    if (opts?.provider) qs.set('provider', opts.provider);
-    if (opts?.star && opts.star >= 1 && opts.star <= 5) qs.set('star', String(opts.star));
-    const query = qs.toString();
-    return apiRequest<BookReviewsResponse>(
-      `/api/books/${encodeURIComponent(id)}/reviews${query ? `?${query}` : ''}`
-    );
-  },
+  ) =>
+    typedRequest('get', '/api/books/{id}/reviews', {
+      params: { id },
+      query: {
+        ...(opts?.region ? { region: opts.region } : {}),
+        ...(opts?.page && opts.page > 1 ? { page: opts.page } : {}),
+        ...(opts?.sort ? { sort: opts.sort } : {}),
+        ...(opts?.provider ? { provider: opts.provider } : {}),
+        ...(opts?.star && opts.star >= 1 && opts.star <= 5 ? { star: opts.star } : {}),
+      },
+    }),
   saveBookUserRating: (id: string, body: { rating?: number | null; review?: string | null }) =>
-    apiRequest<{
-      bookId: string;
-      rating: number | null;
-      review: string | null;
-      createdAt: string | null;
-      updatedAt: string | null;
-    }>(`/api/books/${encodeURIComponent(id)}/user-rating`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+    typedRequest('put', '/api/books/{id}/user-rating', {
+      params: { id },
+      body,
     }),
   deleteBookUserRating: (id: string) =>
-    apiRequest<{ ok: true }>(`/api/books/${encodeURIComponent(id)}/user-rating`, {
-      method: 'DELETE',
-    }),
+    typedRequest('delete', '/api/books/{id}/user-rating', { params: { id } }),
   identifyBookAudio: (id: string, signal?: AbortSignal) =>
-    apiRequest<AudioIdentifyResult>(
-      `/api/books/${encodeURIComponent(id)}/identify-audio`,
-      {
-        method: 'POST',
-        signal,
-      },
-      { timeoutMs: 120_000 }
-    ),
+    typedRequest('post', '/api/books/{id}/identify-audio', {
+      params: { id },
+      ...(signal ? { signal } : {}),
+      timeoutMs: 120_000,
+    }),
 };

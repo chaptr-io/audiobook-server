@@ -20,6 +20,7 @@ const WEB_SRC_DIR = resolve(import.meta.dir, '../src');
 const WEB_NATIVE_BRIDGE_PATH = join(WEB_SRC_DIR, 'lib/native-bridge.ts');
 const WEB_DOWNLOAD_SYNC_PATH = join(WEB_SRC_DIR, 'lib/download-sync.ts');
 const WEB_PLAYER_TYPES_PATH = join(WEB_SRC_DIR, 'types/api/player.ts');
+const WEB_GENERATED_API_TYPES_PATH = join(WEB_SRC_DIR, 'types/api.generated.ts');
 
 interface MethodArity {
   minArity: number;
@@ -354,6 +355,32 @@ function extractTsInterfaceFields(source: string, interfaceName: string): string
   return fields.sort();
 }
 
+function extractGeneratedSchemaFields(source: string, schemaName: string): string[] {
+  const clean = stripComments(source);
+  const componentsIndex = clean.indexOf('export interface components');
+  if (componentsIndex < 0) {
+    throw new Error('export interface components not found in api.generated.ts');
+  }
+  const componentsSection = clean.slice(componentsIndex);
+  const pattern = new RegExp(`\\b${schemaName}\\s*:\\s*\\{`);
+  const match = pattern.exec(componentsSection);
+  if (!match) {
+    throw new Error(`Generated schema ${schemaName} not found in components.schemas`);
+  }
+  const openBraceIndex = match.index + match[0].length - 1;
+  const body = extractBalanced(componentsSection, openBraceIndex, '{', '}');
+  const members = splitTopLevel(body, ';');
+  const fields: string[] = [];
+  for (const member of members) {
+    const propMatch = /^(?:["']([^"']+)["']|(\w+))\s*\??\s*:/.exec(member);
+    if (!propMatch) {
+      throw new Error(`Unrecognized field in generated schema ${schemaName}: ${member}`);
+    }
+    fields.push((propMatch[1] ?? propMatch[2])!);
+  }
+  return fields.sort();
+}
+
 function extractTsWindowNativeHooks(source: string): string[] {
   return extractTsInterfaceFields(source, 'Window')
     .filter((name) => name.startsWith('__onAudiobookNative'))
@@ -459,12 +486,14 @@ describe('Web <-> Android AudiobookJsBridge contract parity', () => {
     expect(existsSync(WEB_NATIVE_BRIDGE_PATH)).toBe(true);
     expect(existsSync(WEB_DOWNLOAD_SYNC_PATH)).toBe(true);
     expect(existsSync(WEB_PLAYER_TYPES_PATH)).toBe(true);
+    expect(existsSync(WEB_GENERATED_API_TYPES_PATH)).toBe(true);
 
     const payloadsKt = readFileSync(ANDROID_BRIDGE_PAYLOADS_PATH, 'utf8');
     const apiModelsKt = readFileSync(ANDROID_API_MODELS_PATH, 'utf8');
     const nativeBridgeTs = readFileSync(WEB_NATIVE_BRIDGE_PATH, 'utf8');
     const downloadSyncTs = readFileSync(WEB_DOWNLOAD_SYNC_PATH, 'utf8');
     const playerTypesTs = readFileSync(WEB_PLAYER_TYPES_PATH, 'utf8');
+    const generatedApiTs = readFileSync(WEB_GENERATED_API_TYPES_PATH, 'utf8');
 
     const exactDtoPairs: Array<{
       label: string;
@@ -560,8 +589,13 @@ describe('Web <-> Android AudiobookJsBridge contract parity', () => {
     expect(ktAuthFields).toEqual(tsAuthKeys);
 
     // NativeBridgePayloads.kt PreferencesPayload fields must all exist on Web PlayerPreferences
+    expect(playerTypesTs).toContain(
+      "export type PlayerPreferences = components['schemas']['PlayerPreferences'];"
+    );
     const ktPrefsFields = extractKotlinDataClassFields(payloadsKt, 'PreferencesPayload');
-    const tsPrefsFields = new Set(extractTsInterfaceFields(playerTypesTs, 'PlayerPreferences'));
+    const tsPrefsFields = new Set(
+      extractGeneratedSchemaFields(generatedApiTs, 'PlayerPreferences')
+    );
     const missingPrefsFields = ktPrefsFields.filter((field) => !tsPrefsFields.has(field));
     expect(missingPrefsFields).toEqual([]);
   });

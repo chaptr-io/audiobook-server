@@ -7,6 +7,99 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.71.6',
+    date: '2026-12-26',
+    title: 'Harden Zustand, TanStack Query & OpenAPI Migrations',
+    changes: [
+      'Fixed keyed account remount teardown, store reset callback/preference isolation, and Render #1 player selector consistency',
+      'Fixed cross-user cache isolation across sign-out, account switching, and aborted queries, plus progress and mutation cache invalidations',
+      'Restored legacy custom theme style normalization, optional backup restore body handling, legacy missing-book field normalization, drag-and-drop transitions, and cancelled download toast dismissal',
+    ],
+  },
+  {
+    version: '1.71.5',
+    date: '2026-12-26',
+    title: 'Web bundle splitting & analyzer',
+    changes: [
+      'Added opt-in web bundle analysis (./dev analyze) with Rolldown stats and interactive treemap',
+      'Cut initial boot JavaScript by ~46% by decoupling logout cache cleanup and deferring Base UI off unauthenticated screens',
+      'Lazy-split secondary Book Detail panels/modals, online Library discovery views, and Admin tabs while tightening the offline service worker precache',
+    ],
+  },
+  {
+    version: '1.71.4',
+    date: '2026-12-26',
+    title: 'Knip dead-code checks & cleanup',
+    changes: [
+      'Added Knip dead-code and unused-dependency checks for server and web in ./dev and CI',
+      'Removed unused exports, dead helper/modal code, unused type aliases, and duplicate exports',
+      'Fixed offline web downloads staying stuck on "Saving..." after finishing due to an abort-controller cleanup race',
+    ],
+  },
+  {
+    version: '1.71.3',
+    date: '2026-12-26',
+    title: 'Base UI cover controls popover',
+    changes: [
+      'Migrated book cover change menu and URL import popover to Base UI Popover with keyboard navigation and portal positioning.',
+    ],
+  },
+  {
+    version: '1.71.2',
+    date: '2026-12-26',
+    title: 'Fix React Library Migration Regressions',
+    changes: [
+      'Fixed Admin Recycle Bin infinite re-render crash when a book is loaded, sign-out and account-switch crashes, offline mode detection, and download metadata refresh handling',
+      'Fixed modal safe-area padding overrides, Tasks popover mobile swipe-to-dismiss, Sonner toast layering above modals, and Base UI radio/menu/border regressions',
+      'Fixed lazy virtualized grid column sizing, portal/collapsible scroll virtualizers, row measurement after sorting or reordering, and drag-and-drop Escape and rollback handling',
+    ],
+  },
+  {
+    version: '1.71.1',
+    date: '2026-12-26',
+    title: 'End-to-End Typed OpenAPI Client',
+    changes: [
+      'Migrated all web API calls and DTO types onto a zero-dependency typed OpenAPI request wrapper backed by the server spec',
+      'Completed OpenAPI 3.1 response schemas across all JSON endpoints with automated contract drift checks',
+    ],
+  },
+  {
+    version: '1.71.0',
+    date: '2026-12-26',
+    title: 'Narrator Audible Discovery',
+    changes: [
+      'Added on-demand Audible lookup on the Narrator detail page to discover missing and upcoming audiobooks',
+      'Added Upcoming, Solo & Duo, and Series/Newest/Highest Rated controls with direct links to Track Series and Track Book',
+    ],
+  },
+  {
+    version: '1.70.1',
+    date: '2026-12-26',
+    title: 'Fix TanStack Query Cache & Refresh Regressions',
+    changes: [
+      'Fixed stale caches after progress, collection, stats, monitoring, and Auto Match updates',
+      'Fixed cross-library Home shelves ignoring pull-to-refresh and SSE invalidations, Series 404 refetch loops, Author edit form bleed, Book version cache isolation, and History live refresh/spinner state',
+    ],
+  },
+  {
+    version: '1.70.0',
+    date: '2026-12-26',
+    title: 'Transient Task Notifications',
+    changes: [
+      'Added short-lived Sonner notifications when background tasks start, finish, or fail',
+      'Clicking a notification opens the header Tasks popover and expands that task',
+    ],
+  },
+  {
+    version: '1.69.1',
+    date: '2026-12-26',
+    title: 'Fix Organize Files Preview Loading',
+    changes: [
+      'Fixed Organize Files sometimes showing a blank page with Nothing to Organize when preview requests overlapped or remounted',
+      'Fixed organize previews not refreshing immediately after quick-editing metadata or catalog updates',
+    ],
+  },
+  {
     version: '1.69.0',
     date: '2026-12-25',
     title: 'Migrate web UI primitives & overlays to Base UI',
@@ -2829,4 +2922,4 @@ export const WEB_CHANGELOG: WebChangelogEntry[] = [
   },
 ];
 
-export { WEB_APP_VERSION } from '../lib/app-version';
+export { WEB_APP_VERSION } from '../lib/app-version.ts';

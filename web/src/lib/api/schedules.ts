@@ -1,61 +1,40 @@
-import type {
-  CreateScheduledTaskPayload,
-  ScheduledTask,
-  ScheduledTaskRun,
-  UpdateScheduledTaskPayload,
-} from '../../types/api';
-import { apiRequest } from './client';
+import type { CreateScheduledTaskPayload, UpdateScheduledTaskPayload } from '../../types/api';
+import { typedRequest } from './typed-client';
 
 export const schedulesApi = {
   getSchedules() {
-    return apiRequest<{ tasks: ScheduledTask[] }>('/api/admin/schedules');
+    return typedRequest('get', '/api/admin/schedules');
   },
 
   previewCron(cronExpression: string) {
-    return apiRequest<{ valid: boolean; error: string | null; nextRunAt: string | null }>(
-      '/api/admin/schedules/preview-cron',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cronExpression }),
-      }
-    );
-  },
-
-  createSchedule(payload: CreateScheduledTaskPayload) {
-    return apiRequest<{ task: ScheduledTask }>('/api/admin/schedules', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+    return typedRequest('post', '/api/admin/schedules/preview-cron', {
+      body: { cronExpression },
     });
   },
 
+  createSchedule(payload: CreateScheduledTaskPayload) {
+    return typedRequest('post', '/api/admin/schedules', { body: payload });
+  },
+
   updateSchedule(id: string, payload: UpdateScheduledTaskPayload) {
-    return apiRequest<{ task: ScheduledTask }>(`/api/admin/schedules/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+    return typedRequest('patch', '/api/admin/schedules/{id}', {
+      params: { id },
+      body: payload,
     });
   },
 
   deleteSchedule(id: string) {
-    return apiRequest<{ deleted: boolean }>(`/api/admin/schedules/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
+    return typedRequest('delete', '/api/admin/schedules/{id}', { params: { id } });
   },
 
   runScheduleNow(id: string) {
-    return apiRequest<{ started: boolean; run: ScheduledTaskRun }>(
-      `/api/admin/schedules/${encodeURIComponent(id)}/run`,
-      {
-        method: 'POST',
-      }
-    );
+    return typedRequest('post', '/api/admin/schedules/{id}/run', { params: { id } });
   },
 
   getScheduleRuns(id: string, limit = 20) {
-    return apiRequest<{ runs: ScheduledTaskRun[] }>(
-      `/api/admin/schedules/${encodeURIComponent(id)}/runs?limit=${limit}`
-    );
+    return typedRequest('get', '/api/admin/schedules/{id}/runs', {
+      params: { id },
+      query: { limit },
+    });
   },
 };

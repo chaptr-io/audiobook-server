@@ -195,6 +195,12 @@ describe('Prod audit Wave 4 — Proxy/CSRF 403 vs account_disabled classificatio
       username: 'alice',
       role: 'user',
       isActive: true,
+      permissions: {
+        canAccessAllLibraries: true,
+        allowedLibraryIds: [],
+        canDownload: true,
+        canAccessExplicit: true,
+      },
       createdAt: '2026-01-01T00:00:00Z',
     };
     expect(

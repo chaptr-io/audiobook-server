@@ -20,7 +20,7 @@ import {
   restoreRecycledBooks,
 } from '../services/recycle-bin';
 import type { AppDependencies, HonoEnv } from '../types';
-import { BookVersionIdSchema, ErrorSchema } from './schemas';
+import { BatchJobSchema, BookVersionIdSchema, BookVersionSchema, ErrorSchema } from './schemas';
 
 // Recycled items can be books/inbox items (UUID), newly created book versions (UUID),
 // or backfilled primary book versions from migration 0070 (`ver-<uuid>`).
@@ -454,7 +454,10 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
       },
     },
     responses: {
-      202: { description: 'Recycle-bin restore job started' },
+      202: {
+        description: 'Recycle-bin restore job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: ErrorSchema } },
@@ -499,7 +502,10 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
       },
     },
     responses: {
-      202: { description: 'Recycle-bin delete job started' },
+      202: {
+        description: 'Recycle-bin delete job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: ErrorSchema } },
@@ -657,7 +663,38 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     summary: 'List recycled book audio versions (admin only)',
     security: [{ BearerAuth: [] }],
     responses: {
-      200: { description: 'Recycled audio versions' },
+      200: {
+        description: 'Recycled audio versions',
+        content: {
+          'application/json': {
+            schema: z.object({
+              total: z.number().int().nonnegative(),
+              totalSizeBytes: z.number().int().nonnegative(),
+              items: z.array(
+                z
+                  .object({
+                    id: BookVersionIdSchema,
+                    bookId: z.string().uuid(),
+                    bookTitle: z.string(),
+                    bookAuthor: z.string().nullable(),
+                    label: z.string(),
+                    format: z.string(),
+                    codec: z.string().nullable(),
+                    bitrate: z.number().int().nullable(),
+                    mono: z.boolean(),
+                    trackCount: z.number().int().nonnegative(),
+                    totalSizeBytes: z.number().int().nonnegative(),
+                    durationSec: z.number().nonnegative(),
+                    trashedAt: z.string().nullable(),
+                    trashedByUserId: z.string().uuid().nullable(),
+                    trashedByUsername: z.string().nullable(),
+                  })
+                  .openapi('RecycledBookVersionItem')
+              ),
+            }),
+          },
+        },
+      },
       401: {
         description: 'Unauthorized',
         content: { 'application/json': { schema: ErrorSchema } },
@@ -707,7 +744,14 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     security: [{ BearerAuth: [] }],
     request: { params: z.object({ versionId: BookVersionIdSchema }) },
     responses: {
-      200: { description: 'Version restored' },
+      200: {
+        description: 'Version restored',
+        content: {
+          'application/json': {
+            schema: z.object({ version: BookVersionSchema }),
+          },
+        },
+      },
       400: {
         description: 'Restore failed',
         content: { 'application/json': { schema: ErrorSchema } },
@@ -766,7 +810,17 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     security: [{ BearerAuth: [] }],
     request: { params: z.object({ versionId: BookVersionIdSchema }) },
     responses: {
-      200: { description: 'Version purged' },
+      200: {
+        description: 'Version purged',
+        content: {
+          'application/json': {
+            schema: z.object({
+              deletedFiles: z.boolean(),
+              sizeBytes: z.number().int().nonnegative(),
+            }),
+          },
+        },
+      },
       400: {
         description: 'Purge failed',
         content: { 'application/json': { schema: ErrorSchema } },

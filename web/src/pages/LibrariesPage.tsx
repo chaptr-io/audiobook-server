@@ -96,6 +96,7 @@ export function LibrariesPage({
   const [error, setError] = useState<string | null>(null);
 
   const commitReorder = async (nextOrder: LibrarySummary[]) => {
+    const previousOrder = libraries;
     setReordering(true);
     setError(null);
     onLibrariesReordered(nextOrder);
@@ -103,6 +104,7 @@ export function LibrariesPage({
       const res = await api.reorderLibraries(nextOrder.map((l) => l.id));
       onLibrariesReordered(res.items);
     } catch (err) {
+      onLibrariesReordered(previousOrder);
       setError(err instanceof ApiError ? err.message : 'Failed to reorder libraries');
     } finally {
       setReordering(false);
@@ -231,7 +233,7 @@ export function LibrariesPage({
                         <div
                           ref={sortable.setNodeRef}
                           style={sortable.style}
-                          className={`relative flex items-stretch justify-between transition ${
+                          className={`relative flex items-stretch justify-between transition-colors ${
                             isActive ? 'bg-stone-900/70' : 'hover:bg-stone-900/40'
                           } ${sortable.isDragging ? 'bg-stone-900/90 opacity-85 shadow-lg ring-1 ring-amber-500/50' : ''} ${
                             index === 0 ? 'rounded-t-xl' : ''

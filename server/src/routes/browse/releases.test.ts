@@ -243,5 +243,18 @@ describe('GET /api/releases/window', () => {
     expect(allSeriesAsins).not.toContain('B0IGNREC01');
     expect(allSeriesAsins).not.toContain('B0AUTHREC1');
     expect(allSeriesAsins).not.toContain('B0AUTHUPC2');
+
+    // Legacy cached audibleMissingJson rows lacking narrators/audibleUrl must be normalized to schema defaults
+    const normalizedItems = body.seriesMissing.flatMap((s) => s.items) as Array<{
+      asin: string;
+      narrators: string[];
+      audibleUrl: string;
+      region: string;
+    }>;
+    for (const item of normalizedItems) {
+      expect(Array.isArray(item.narrators)).toBe(true);
+      expect(item.audibleUrl).toBe(`https://www.audible.com/pd/${item.asin}`);
+      expect(item.region).toBe('us');
+    }
   });
 });

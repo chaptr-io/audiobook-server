@@ -38,8 +38,35 @@ function makeMemoryStorage(initial: Record<string, string> = {}): Storage {
   };
 }
 
+type ServerThemeStyle = NonNullable<PlayerPreferences['themeStyle']>;
+
+function makeServerThemeStyle(overrides: Partial<ServerThemeStyle> = {}): ServerThemeStyle {
+  return {
+    ...DEFAULT_THEME_STYLE,
+    circadianDayTheme: 'matcha',
+    circadianNightTheme: 'espresso',
+    ...overrides,
+  };
+}
+
 function makeServerPrefs(overrides: Partial<PlayerPreferences> = {}): PlayerPreferences {
   return {
+    annualBooksGoal: 12,
+    autoNormalizeEnabled: false,
+    autoPlayNextIncludeDecimals: false,
+    autoPlayNextInSeries: false,
+    customSearchLinks: [],
+    dailyGoalMinutes: 30,
+    defaultPlaybackRate: 1,
+    defaultVolumeBoostDb: 0,
+    drcEnabled: false,
+    eqBands: [0, 0, 0, 0, 0],
+    eqPreset: 'off',
+    homeLayout: null,
+    longForwardSec: 60,
+    longRewindSec: 60,
+    searchAllLibraries: false,
+    searchLinksLayout: null,
     useChapterTrack: true,
     showChapterSkipButtons: false,
     rewindSec: 15,
@@ -68,7 +95,7 @@ function makeServerPrefs(overrides: Partial<PlayerPreferences> = {}): PlayerPref
     theme: 'warm-stone',
     customThemes: [],
     favoriteThemes: [],
-    themeStyle: { ...DEFAULT_THEME_STYLE, radius: 'sharp' },
+    themeStyle: makeServerThemeStyle({ radius: 'sharp' }),
     androidTheme: null,
     androidThemeStyle: null,
     updatedAt: null,
@@ -104,9 +131,9 @@ describe('resolveRemoteAppearanceForMode & areAppearancesEqual', () => {
   it('resolves shared vs platform-specific remote appearance', () => {
     const serverPrefs = makeServerPrefs({
       theme: 'warm-stone',
-      themeStyle: { ...DEFAULT_THEME_STYLE, radius: 'sharp' },
+      themeStyle: makeServerThemeStyle({ radius: 'sharp' }),
       androidTheme: 'oled-black',
-      androidThemeStyle: { ...DEFAULT_THEME_STYLE, radius: 'rounded' },
+      androidThemeStyle: makeServerThemeStyle({ radius: 'rounded' }),
     });
 
     const allOnAndroid = resolveRemoteAppearanceForMode(serverPrefs, true, 'all');
@@ -132,9 +159,9 @@ describe('resolveServerPreferencesForClient', () => {
     const serverPrefs = makeServerPrefs({
       theme: 'warm-stone',
       favoriteThemes: ['oled-black', 'nord'],
-      themeStyle: { ...DEFAULT_THEME_STYLE, radius: 'sharp' },
+      themeStyle: makeServerThemeStyle({ radius: 'sharp' }),
       androidTheme: 'oled-black',
-      androidThemeStyle: { ...DEFAULT_THEME_STYLE, radius: 'rounded' },
+      androidThemeStyle: makeServerThemeStyle({ radius: 'rounded' }),
     });
 
     const resolved = resolveServerPreferencesForClient(
@@ -160,9 +187,9 @@ describe('resolveServerPreferencesForClient', () => {
     const serverPrefs = makeServerPrefs({
       theme: 'tokyo-night',
       favoriteThemes: ['matcha'],
-      themeStyle: { ...DEFAULT_THEME_STYLE, radius: 'sharp' },
+      themeStyle: makeServerThemeStyle({ radius: 'sharp' }),
       androidTheme: 'oled-black',
-      androidThemeStyle: { ...DEFAULT_THEME_STYLE, radius: 'rounded' },
+      androidThemeStyle: makeServerThemeStyle({ radius: 'rounded' }),
     });
 
     const webResolved = resolveServerPreferencesForClient(
@@ -188,9 +215,9 @@ describe('resolveServerPreferencesForClient', () => {
     const serverPrefs = makeServerPrefs({
       theme: 'warm-stone',
       favoriteThemes: ['tokyo-night', 'matcha'],
-      themeStyle: { ...DEFAULT_THEME_STYLE, radius: 'sharp' },
+      themeStyle: makeServerThemeStyle({ radius: 'sharp' }),
       androidTheme: 'oled-black',
-      androidThemeStyle: { ...DEFAULT_THEME_STYLE, radius: 'rounded' },
+      androidThemeStyle: makeServerThemeStyle({ radius: 'rounded' }),
     });
 
     const resolved = resolveServerPreferencesForClient(
@@ -213,7 +240,7 @@ describe('resolveServerPreferencesForClient', () => {
   it('falls back to web theme and themeStyle on Android in platform mode when android fields are null', () => {
     const serverPrefs = makeServerPrefs({
       theme: 'oled-black',
-      themeStyle: { ...DEFAULT_THEME_STYLE, radius: 'sharp' },
+      themeStyle: makeServerThemeStyle({ radius: 'sharp' }),
       androidTheme: null,
       androidThemeStyle: null,
     });

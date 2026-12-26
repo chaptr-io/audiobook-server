@@ -1,5 +1,4 @@
-import type { ServerSearchResponse } from '../../types/api';
-import { apiRequest } from './client';
+import { typedRequest } from './typed-client';
 
 export const searchApi = {
   search: (
@@ -10,13 +9,14 @@ export const searchApi = {
       entityLimit?: number;
     },
     signal?: AbortSignal
-  ) => {
-    const qs = new URLSearchParams();
-    qs.set('q', params.q);
-    if (params.libraryId) qs.set('libraryId', params.libraryId);
-    if (params.bookLimit) qs.set('bookLimit', String(params.bookLimit));
-    if (params.entityLimit) qs.set('entityLimit', String(params.entityLimit));
-    const url = `/api/search?${qs.toString()}`;
-    return apiRequest<ServerSearchResponse>(url, signal ? { signal } : {});
-  },
+  ) =>
+    typedRequest('get', '/api/search', {
+      query: {
+        q: params.q,
+        ...(params.libraryId ? { libraryId: params.libraryId } : {}),
+        ...(params.bookLimit ? { bookLimit: params.bookLimit } : {}),
+        ...(params.entityLimit ? { entityLimit: params.entityLimit } : {}),
+      },
+      ...(signal ? { signal } : {}),
+    }),
 };

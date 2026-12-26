@@ -1,11 +1,10 @@
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useState,
 } from 'react';
-
-export const MIN_POPOVER_HEIGHT = 120;
 
 export interface ViewportPadding {
   top: number;
@@ -75,6 +74,48 @@ export function getFloatingViewportPadding(viewportMargin = 8): ViewportPadding 
     left: viewportMargin,
     right: viewportMargin,
   };
+}
+
+/**
+ * Reactively tracks Base UI Positioner `collisionPadding` while open, re-evaluating on
+ * viewport resizes, VisualViewport changes, and soft-keyboard focus transitions.
+ */
+export function useFloatingViewportPadding(open: boolean, viewportMargin = 8): ViewportPadding {
+  const [padding, setPadding] = useState<ViewportPadding>(() =>
+    getFloatingViewportPadding(viewportMargin)
+  );
+
+  useEffect(() => {
+    if (!open || typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const update = () => {
+      const next = getFloatingViewportPadding(viewportMargin);
+      setPadding((prev) =>
+        prev.top === next.top &&
+        prev.bottom === next.bottom &&
+        prev.left === next.left &&
+        prev.right === next.right
+          ? prev
+          : next
+      );
+    };
+
+    update();
+    window.addEventListener('resize', update, { passive: true });
+    document.addEventListener('focusin', update, true);
+    document.addEventListener('focusout', update, true);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', update, { passive: true });
+
+    return () => {
+      window.removeEventListener('resize', update);
+      document.removeEventListener('focusin', update, true);
+      document.removeEventListener('focusout', update, true);
+      vv?.removeEventListener('resize', update);
+    };
+  }, [open, viewportMargin]);
+
+  return padding;
 }
 
 /**
@@ -164,7 +205,14 @@ export function handleMenuItemsKeyDown(
     return;
   }
   const items = Array.from(container.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR)).filter(
-    (el) => el.offsetParent !== null || el.getClientRects().length > 0 || el.isConnected
+    (el) => {
+      if (el.hidden) return false;
+      if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+      }
+      return true;
+    }
   );
   if (items.length === 0) return;
 

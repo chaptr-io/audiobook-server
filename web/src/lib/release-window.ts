@@ -286,14 +286,6 @@ function isoDateToUtcMs(iso: string): number {
 
 const MS_PER_DAY = 86_400_000;
 
-/**
- * Compute whole-day difference `dateIso - todayIso`.
- * Negative = in the past, 0 = today, positive = in the future.
- */
-export function diffDaysFromToday(dateIso: string, todayIso: string): number {
-  return Math.round((isoDateToUtcMs(dateIso) - isoDateToUtcMs(todayIso)) / MS_PER_DAY);
-}
-
 function normalizeDedupText(value: string | null | undefined): string {
   return (value ?? '')
     .toLowerCase()

@@ -39,14 +39,15 @@ const DOM_GLOBALS = [
 export function setupDomEnvironment(): DomTestEnvironment {
   const win = new Window({ url: 'http://localhost:5173/' });
   const saved = new Map<string, PropertyDescriptor | undefined>();
-  const pendingRafs = new Set<number>();
+  type RafId = ReturnType<typeof win.requestAnimationFrame>;
+  const pendingRafs = new Set<RafId>();
 
   const nativeRaf = win.requestAnimationFrame.bind(win);
   const nativeCaf = win.cancelAnimationFrame.bind(win);
   const trackedRaf: typeof win.requestAnimationFrame = (cb) => {
-    let id = 0;
+    let id: RafId | undefined;
     id = nativeRaf((ts) => {
-      pendingRafs.delete(id);
+      if (id !== undefined) pendingRafs.delete(id);
       cb(ts);
     });
     pendingRafs.add(id);

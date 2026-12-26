@@ -1,5 +1,5 @@
 import { ArrowRight, ChevronDown } from 'lucide-react';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import type { BatchJobItemDetail } from '../../../types/api';
 
@@ -79,10 +79,13 @@ export const ExpandableTaskItemRow = memo(function ExpandableTaskItemRow({
   children,
 }: ExpandableTaskItemRowProps) {
   const rowRef = useRef<HTMLLIElement | null>(null);
-  const setCombinedRef = (node: HTMLLIElement | null) => {
-    rowRef.current = node;
-    rowMeasureRef?.(node);
-  };
+  const setCombinedRef = useCallback(
+    (node: HTMLLIElement | null) => {
+      rowRef.current = node;
+      rowMeasureRef?.(node);
+    },
+    [rowMeasureRef]
+  );
 
   useEffect(() => {
     if (!isExpanded || !onHeightChange) return;
@@ -175,7 +178,7 @@ export const ExpandableTaskItemRow = memo(function ExpandableTaskItemRow({
       ref={setCombinedRef}
       data-index={dataIndex}
       style={style}
-      className={`overflow-hidden border transition ${
+      className={`overflow-hidden border transition-colors ${
         !isDirectLink && isExpanded
           ? 'border-amber-500/40 bg-stone-900/80'
           : 'border-stone-800/80 bg-stone-900/60 hover:border-stone-700 hover:bg-stone-800/60'

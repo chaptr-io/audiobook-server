@@ -1458,4 +1458,75 @@ describe('Bookmarks & Player Preferences API', () => {
     });
     expect(invalidRes.status).toBe(400);
   });
+
+  it('preserves and normalizes legacy customThemes styles with solid chrome and null overrides on read and write', async () => {
+    ctx = createTestContext();
+    const bob = await registerUser(ctx.app, 'boblegacytheme', 'password1234', 'Browser');
+    const bobHeaders = {
+      Authorization: `Bearer ${bob.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const legacyCustomTheme = {
+      id: 'legacy-solid',
+      name: 'Legacy Solid',
+      mode: 'dark',
+      bg: '#111111',
+      surface: '#222222',
+      border: '#333333',
+      text: '#f5f5f5',
+      muted: '#a3a3a3',
+      accent: '#f59e0b',
+      style: {
+        headerChromeStyle: 'solid',
+        playerChromeStyle: 'solid',
+        bottomChromeStyle: 'solid',
+        borderOverrides: null,
+        shadowOverrides: null,
+      },
+    };
+
+    // PATCH with legacy customThemes[].style must succeed (not 400) and canonicalize 'solid' -> 'classic'
+    const patchRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: bobHeaders,
+      body: JSON.stringify({ customThemes: [legacyCustomTheme] }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as {
+      customThemes: Array<{
+        id: string;
+        style?: {
+          headerChromeStyle?: string;
+          classicTopHeaderBackdrop?: string;
+          playerChromeStyle?: string;
+          classicPlayerBackdrop?: string;
+          bottomChromeStyle?: string;
+          classicBottomBackdrop?: string;
+        };
+      }>;
+    };
+    expect(patched.customThemes).toHaveLength(1);
+    expect(patched.customThemes[0]!.id).toBe('legacy-solid');
+    expect(patched.customThemes[0]!.style?.headerChromeStyle).toBe('classic');
+    expect(patched.customThemes[0]!.style?.classicTopHeaderBackdrop).toBe('solid');
+    expect(patched.customThemes[0]!.style?.playerChromeStyle).toBe('classic');
+    expect(patched.customThemes[0]!.style?.classicPlayerBackdrop).toBe('solid');
+    expect(patched.customThemes[0]!.style?.bottomChromeStyle).toBe('classic');
+    expect(patched.customThemes[0]!.style?.classicBottomBackdrop).toBe('solid');
+
+    // Simulate pre-existing legacy DB row written before schema tightening: GET must not drop it
+    ctx.deps.sqlite
+      .query('UPDATE user_preferences SET custom_themes = ? WHERE user_id = ?')
+      .run(JSON.stringify([legacyCustomTheme]), bob.body.user.id);
+
+    const getRes = await ctx.app.request('/api/preferences', { headers: bobHeaders });
+    expect(getRes.status).toBe(200);
+    const loaded = (await getRes.json()) as {
+      customThemes: Array<{ id: string; style?: { headerChromeStyle?: string } }>;
+    };
+    expect(loaded.customThemes).toHaveLength(1);
+    expect(loaded.customThemes[0]!.id).toBe('legacy-solid');
+    expect(loaded.customThemes[0]!.style?.headerChromeStyle).toBe('classic');
+  });
 });

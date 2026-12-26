@@ -39,12 +39,6 @@ export function dbToLinearGain(db: number): number {
   return 10 ** (db / 20);
 }
 
-export function volumeBoostDbToGain(db: number): number {
-  const clamped = clampVolumeBoostDb(db);
-  if (clamped <= 0) return 1;
-  return dbToLinearGain(clamped);
-}
-
 /**
  * Computes the automatic loudness normalization gain (in dB) to bring a book
  * to TARGET_LOUDNESS_LUFS (-16 LUFS), clamped to [-6 dB, +18 dB].

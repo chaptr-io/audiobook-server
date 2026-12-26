@@ -12,6 +12,12 @@ const ADMIN_USER: User = {
   role: 'admin',
   isActive: true,
   hasPassword: true,
+  permissions: {
+    canAccessAllLibraries: true,
+    allowedLibraryIds: [],
+    canDownload: true,
+    canAccessExplicit: true,
+  },
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 

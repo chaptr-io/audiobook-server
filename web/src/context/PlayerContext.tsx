@@ -1,16 +1,21 @@
 import {
+  createContext,
   type ReactNode,
+  type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { activityApi, type PlaybackActivityPauseReason } from '../lib/api/activity';
 import { booksApi } from '../lib/api/books';
-import { ensureFreshSession } from '../lib/api/client';
+import { ApiError, ensureFreshSession } from '../lib/api/client';
 import { playerApi } from '../lib/api/player';
+import { invalidateProgressQueries } from '../lib/query-client';
 import {
   DEFAULT_EQ_BANDS,
   type EqBands,
@@ -100,7 +105,6 @@ export type { PlayerPreferencesPatch, SleepTimerMode };
 
 import {
   buildPageHideProgressPayload,
-  clampPageTransitionMs,
   getEffectiveTrackPositionSec,
   pickMostRecentProgress,
   RATE_STORAGE_KEY,
@@ -121,23 +125,19 @@ import type {
   PlayerTimeContextValue,
 } from './player/types';
 import {
+  claimPlayerStoreOwner,
   type PlayerActionsSnapshot,
+  type PlayerStoreState,
+  type PlayerTimeStoreState,
   resetPlayerStores,
   syncPlayerStoreSnapshot,
   syncPlayerTimeStoreSnapshot,
-  useActivePlayerBookId,
-  useIsBookPlaying,
-  usePlayerSelector,
-  usePlayerShallow,
   usePlayerStore,
-  usePlayerTimeSelector,
-  usePlayerTimeShallow,
   usePlayerTimeStore,
 } from '../stores/player-store';
 
 export {
   buildPageHideProgressPayload,
-  clampPageTransitionMs,
   getEffectiveTrackPositionSec,
   type PlaybackSource,
   type PlayerPreferencesContextValue,
@@ -145,19 +145,28 @@ export {
   type PlayerTimeContextValue,
   resolveActivePositionSec,
   resolvePlaybackActivityPosition,
-  useActivePlayerBookId,
-  useIsBookPlaying,
-  usePlayerSelector,
-  usePlayerShallow,
   usePlayerStore,
-  usePlayerTimeSelector,
-  usePlayerTimeShallow,
   usePlayerTimeStore,
 };
 
 const EMPTY_BOOKMARKS: Bookmark[] = [];
 
+interface PlayerPresenceSnapshots {
+  state: PlayerStateContextValue;
+  actions: PlayerActionsSnapshot;
+  preferences: PlayerPreferencesContextValue;
+  time: PlayerTimeContextValue;
+  storeState: PlayerStoreState;
+  timeStoreState: PlayerTimeStoreState;
+}
+
+const PlayerPresenceContext = createContext<RefObject<PlayerPresenceSnapshots> | null>(null);
+
 export function PlayerProvider({ children }: { children: ReactNode }) {
+  const ownerTokenRef = useRef<symbol | null>(null);
+  if (!ownerTokenRef.current) {
+    ownerTokenRef.current = Symbol('PlayerProvider');
+  }
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUnlockedRef = useRef(false);
   if (!audioRef.current && typeof Audio !== 'undefined') {
@@ -731,6 +740,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           updatedAt,
         });
         notifyProgressListeners(res.progress);
+        invalidateProgressQueries([activeBook.id]);
 
         const isSameActiveBook = bookRef.current?.id === activeBook.id;
         const noNewerLocalChange =
@@ -753,7 +763,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (isSameActiveBook && !res.applied && audio.paused) {
           applyRemoteProgressRef.current(res.progress);
         }
-      } catch {
+      } catch (err) {
+        if (
+          err instanceof ApiError &&
+          (err.status === 401 || err.status === 403) &&
+          !err.authRefreshTransient
+        ) {
+          return;
+        }
         if (bookRef.current?.id === activeBook.id) {
           hasUnsyncedLocalChangeRef.current = true;
         }
@@ -2186,7 +2203,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         navigator.mediaSession.metadata = null;
       }
-      resetPlayerStores();
     };
   }, [revokeActiveObjectUrl]);
 
@@ -2278,54 +2294,119 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  const storeInitializedRef = useRef(false);
-  if (!storeInitializedRef.current) {
-    storeInitializedRef.current = true;
-    syncPlayerStoreSnapshot(stateValue, actionsValue, preferencesValue);
-    syncPlayerTimeStoreSnapshot(timeValue);
-  }
+  const storeStateValue = useMemo<PlayerStoreState>(
+    () => ({
+      ...stateValue,
+      mounted: true,
+      _snapshot: stateValue,
+      _actions: actionsValue,
+      _preferences: preferencesValue,
+    }),
+    [actionsValue, preferencesValue, stateValue]
+  );
+
+  const timeStoreStateValue = useMemo<PlayerTimeStoreState>(
+    () => ({
+      ...timeValue,
+      mounted: true,
+      _snapshot: timeValue,
+    }),
+    [timeValue]
+  );
+
+  const presenceRef = useRef<PlayerPresenceSnapshots>({
+    state: stateValue,
+    actions: actionsValue,
+    preferences: preferencesValue,
+    time: timeValue,
+    storeState: storeStateValue,
+    timeStoreState: timeStoreStateValue,
+  });
+  presenceRef.current = {
+    state: stateValue,
+    actions: actionsValue,
+    preferences: preferencesValue,
+    time: timeValue,
+    storeState: storeStateValue,
+    timeStoreState: timeStoreStateValue,
+  };
 
   useLayoutEffect(() => {
-    syncPlayerStoreSnapshot(stateValue, actionsValue, preferencesValue);
+    const token = ownerTokenRef.current!;
+    claimPlayerStoreOwner(token);
+    return () => {
+      resetPlayerStores({ ownerToken: token });
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    syncPlayerStoreSnapshot(stateValue, actionsValue, preferencesValue, ownerTokenRef.current!);
   }, [actionsValue, preferencesValue, stateValue]);
 
   useLayoutEffect(() => {
-    syncPlayerTimeStoreSnapshot(timeValue);
+    syncPlayerTimeStoreSnapshot(timeValue, ownerTokenRef.current!);
   }, [timeValue]);
 
-  return <>{children}</>;
+  return (
+    <PlayerPresenceContext.Provider value={presenceRef}>{children}</PlayerPresenceContext.Provider>
+  );
 }
 
 export type PlayerActionsContextValue = PlayerActionsSnapshot;
 
+export function usePlayerSelector<T>(selector: (state: PlayerStoreState) => T): T {
+  const presence = useContext(PlayerPresenceContext);
+  return usePlayerStore((s) => selector(!s.mounted && presence ? presence.current.storeState : s));
+}
+
+export function usePlayerShallow<T>(selector: (state: PlayerStoreState) => T): T {
+  const presence = useContext(PlayerPresenceContext);
+  return usePlayerStore(
+    useShallow((s) => selector(!s.mounted && presence ? presence.current.storeState : s))
+  );
+}
+
+export function usePlayerTimeSelector<T>(selector: (state: PlayerTimeStoreState) => T): T {
+  const presence = useContext(PlayerPresenceContext);
+  return usePlayerTimeStore((s) =>
+    selector(!s.mounted && presence ? presence.current.timeStoreState : s)
+  );
+}
+
 export function usePlayerActions(): PlayerActionsContextValue {
-  const actions = usePlayerStore((s) => s._actions);
+  const presence = useContext(PlayerPresenceContext);
+  const actions = usePlayerStore((s) => s._actions) ?? presence?.current.actions ?? null;
   if (!actions) throw new Error('usePlayerActions must be used within PlayerProvider');
   return actions;
 }
 
 export function usePlayerPreferences(): PlayerPreferencesContextValue {
-  const prefs = usePlayerStore((s) => s._preferences);
+  const presence = useContext(PlayerPresenceContext);
+  const prefs = usePlayerStore((s) => s._preferences) ?? presence?.current.preferences ?? null;
   if (!prefs) throw new Error('usePlayerPreferences must be used within PlayerProvider');
   return prefs;
 }
 
 export function useOptionalPlayerPreferences(): PlayerPreferencesContextValue | null {
-  return usePlayerStore((s) => s._preferences);
+  const presence = useContext(PlayerPresenceContext);
+  return usePlayerStore((s) => s._preferences) ?? presence?.current.preferences ?? null;
 }
 
 export function usePlayerState(): PlayerStateContextValue {
-  const snapshot = usePlayerStore((s) => s._snapshot);
+  const presence = useContext(PlayerPresenceContext);
+  const snapshot = usePlayerStore((s) => s._snapshot) ?? presence?.current.state ?? null;
   if (!snapshot) throw new Error('usePlayerState must be used within PlayerProvider');
   return snapshot;
 }
 
 export function useOptionalPlayerState(): PlayerStateContextValue | null {
-  return usePlayerStore((s) => s._snapshot);
+  const presence = useContext(PlayerPresenceContext);
+  return usePlayerStore((s) => s._snapshot) ?? presence?.current.state ?? null;
 }
 
 export function usePlayerTime(): PlayerTimeContextValue {
-  const snapshot = usePlayerTimeStore((s) => s._snapshot);
+  const presence = useContext(PlayerPresenceContext);
+  const snapshot = usePlayerTimeStore((s) => s._snapshot) ?? presence?.current.time ?? null;
   if (!snapshot) throw new Error('usePlayerTime must be used within PlayerProvider');
   return snapshot;
 }

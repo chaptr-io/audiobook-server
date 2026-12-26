@@ -75,6 +75,10 @@ export function useUnmonitoredMissingBooks(enabled = true) {
         }
         return Array.from(next);
       });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.missing.all,
+        predicate: (query) => query.queryKey[1] !== 'unmonitored',
+      });
     },
   });
 

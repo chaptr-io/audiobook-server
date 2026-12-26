@@ -12,6 +12,8 @@
     "lint": "oxlint --type-aware",
     "format": "oxfmt --write .",
     "check": "oxlint --type-aware && oxfmt --check .",
+    "knip": "knip-bun",
+    "openapi:export": "bun run scripts/export-openapi.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun src/db/migrate.ts"
   },
@@ -26,6 +28,7 @@
   "devDependencies": {
     "@types/bun": "^1.5.0",
     "drizzle-kit": "^0.31.11",
+    "knip": "^6.58.0",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
     "oxlint-tsgolint": "^7.1.2000",

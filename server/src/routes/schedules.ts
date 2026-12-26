@@ -1,11 +1,12 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq } from 'drizzle-orm';
-import { libraries } from '../db/schema';
+import { libraries, type ScheduledTaskRunRow } from '../db/schema';
 import { getNextCronDate, validateCronExpression } from '../lib/cron';
 import { safeClientError } from '../lib/error-response';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { TaskScheduler } from '../services/scheduler';
 import type { AppDependencies, HonoEnv } from '../types';
+import { ErrorSchema } from './schemas';
 
 const TaskTypeSchema = z.enum([
   'library_scan',
@@ -60,6 +61,63 @@ const PreviewCronBodySchema = z.object({
   cronExpression: z.string().trim().max(200),
 });
 
+const ScheduledTaskRunStatusSchema = z.enum(['running', 'completed', 'failed', 'skipped']);
+const ScheduledTaskTriggerSchema = z.enum(['scheduled', 'manual']);
+
+const ScheduledTaskSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    taskType: TaskTypeSchema,
+    enabled: z.boolean(),
+    cronExpression: z.string(),
+    scheduleConfig: ScheduleBuilderConfigSchema.nullable(),
+    scheduleDescription: z.string(),
+    options: TaskOptionsSchema,
+    isRunning: z.boolean(),
+    lastRunAt: z.string().nullable(),
+    lastStatus: ScheduledTaskRunStatusSchema.nullable(),
+    lastSummary: z.string().nullable(),
+    nextRunAt: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .openapi('ScheduledTask');
+
+const ScheduledTaskRunSchema = z
+  .object({
+    id: z.string(),
+    taskId: z.string(),
+    trigger: ScheduledTaskTriggerSchema,
+    status: ScheduledTaskRunStatusSchema,
+    summary: z.string().nullable(),
+    error: z.string().nullable(),
+    startedAt: z.string(),
+    finishedAt: z.string().nullable(),
+  })
+  .openapi('ScheduledTaskRun');
+
+function serializeTaskRun(row: ScheduledTaskRunRow): z.infer<typeof ScheduledTaskRunSchema> {
+  const trigger = row.trigger === 'manual' ? 'manual' : 'scheduled';
+  const status =
+    row.status === 'running' ||
+    row.status === 'completed' ||
+    row.status === 'failed' ||
+    row.status === 'skipped'
+      ? row.status
+      : 'failed';
+  return {
+    id: row.id,
+    taskId: row.taskId,
+    trigger,
+    status,
+    summary: row.summary,
+    error: row.error,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+  };
+}
+
 export function createScheduleRoutes(deps: AppDependencies) {
   const app = new OpenAPIHono<HonoEnv>();
   const getScheduler = () => {
@@ -77,7 +135,14 @@ export function createScheduleRoutes(deps: AppDependencies) {
     tags: ['Admin', 'Schedules'],
     security: [{ BearerAuth: [] }],
     responses: {
-      200: { description: 'List of scheduled tasks' },
+      200: {
+        description: 'List of scheduled tasks',
+        content: {
+          'application/json': {
+            schema: z.object({ tasks: z.array(ScheduledTaskSchema) }),
+          },
+        },
+      },
     },
   });
 
@@ -101,7 +166,18 @@ export function createScheduleRoutes(deps: AppDependencies) {
       },
     },
     responses: {
-      200: { description: 'Cron validation and next run preview' },
+      200: {
+        description: 'Cron validation and next run preview',
+        content: {
+          'application/json': {
+            schema: z.object({
+              valid: z.boolean(),
+              error: z.string().nullable(),
+              nextRunAt: z.string().nullable(),
+            }),
+          },
+        },
+      },
     },
   });
 
@@ -137,8 +213,18 @@ export function createScheduleRoutes(deps: AppDependencies) {
       },
     },
     responses: {
-      201: { description: 'Scheduled task created' },
-      400: { description: 'Invalid schedule configuration' },
+      201: {
+        description: 'Scheduled task created',
+        content: {
+          'application/json': {
+            schema: z.object({ task: ScheduledTaskSchema }),
+          },
+        },
+      },
+      400: {
+        description: 'Invalid schedule configuration',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -191,9 +277,22 @@ export function createScheduleRoutes(deps: AppDependencies) {
       },
     },
     responses: {
-      200: { description: 'Scheduled task updated' },
-      400: { description: 'Invalid schedule configuration' },
-      404: { description: 'Scheduled task not found' },
+      200: {
+        description: 'Scheduled task updated',
+        content: {
+          'application/json': {
+            schema: z.object({ task: ScheduledTaskSchema }),
+          },
+        },
+      },
+      400: {
+        description: 'Invalid schedule configuration',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Scheduled task not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -232,8 +331,18 @@ export function createScheduleRoutes(deps: AppDependencies) {
       params: z.object({ id: z.string().min(1) }),
     },
     responses: {
-      200: { description: 'Scheduled task deleted' },
-      404: { description: 'Scheduled task not found' },
+      200: {
+        description: 'Scheduled task deleted',
+        content: {
+          'application/json': {
+            schema: z.object({ deleted: z.boolean() }),
+          },
+        },
+      },
+      404: {
+        description: 'Scheduled task not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -255,9 +364,32 @@ export function createScheduleRoutes(deps: AppDependencies) {
       params: z.object({ id: z.string().min(1) }),
     },
     responses: {
-      202: { description: 'Scheduled task triggered' },
-      404: { description: 'Scheduled task not found' },
-      409: { description: 'Scheduled task is already running' },
+      202: {
+        description: 'Scheduled task triggered',
+        content: {
+          'application/json': {
+            schema: z.object({
+              started: z.boolean(),
+              run: ScheduledTaskRunSchema,
+            }),
+          },
+        },
+      },
+      404: {
+        description: 'Scheduled task not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      409: {
+        description: 'Scheduled task is already running',
+        content: {
+          'application/json': {
+            schema: z.object({
+              error: z.string(),
+              run: ScheduledTaskRunSchema.optional(),
+            }),
+          },
+        },
+      },
     },
   });
 
@@ -272,9 +404,9 @@ export function createScheduleRoutes(deps: AppDependencies) {
       return c.json({ error: 'Scheduled task not found' }, 404);
     }
     if (result.skipped) {
-      return c.json({ error: result.message, run: result.run }, 409);
+      return c.json({ error: result.message, run: serializeTaskRun(result.run) }, 409);
     }
-    return c.json({ started: true, run: result.run }, 202);
+    return c.json({ started: true, run: serializeTaskRun(result.run) }, 202);
   });
 
   const runsRoute = createRoute({
@@ -289,8 +421,18 @@ export function createScheduleRoutes(deps: AppDependencies) {
       }),
     },
     responses: {
-      200: { description: 'Recent run history for scheduled task' },
-      404: { description: 'Scheduled task not found' },
+      200: {
+        description: 'Recent run history for scheduled task',
+        content: {
+          'application/json': {
+            schema: z.object({ runs: z.array(ScheduledTaskRunSchema) }),
+          },
+        },
+      },
+      404: {
+        description: 'Scheduled task not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -301,7 +443,7 @@ export function createScheduleRoutes(deps: AppDependencies) {
     if (!scheduler.getTask(id)) {
       return c.json({ error: 'Scheduled task not found' }, 404);
     }
-    const runs = scheduler.getTaskRuns(id, limit ?? 20);
+    const runs = scheduler.getTaskRuns(id, limit ?? 20).map(serializeTaskRun);
     return c.json({ runs }, 200);
   });
 

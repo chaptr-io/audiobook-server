@@ -1,5 +1,5 @@
 import { AlertCircle, Loader2, PlusCircle, RefreshCw } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatHistoryChangeDisplay, getHistoryFieldLabel } from '../../lib/book-history-format';
 import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BatchJobItemDetail, ScanBookAction, ScanChangedBook } from '../../types/api';
@@ -86,6 +86,12 @@ export function ScanChangedBooksList({
     getItemKey: (index) => filteredItems[index]?.rowKey ?? index,
     fallbackViewportHeight: isPanel ? 320 : 224,
   });
+
+  useEffect(() => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [activeFilter]);
 
   const showLoadingState = isPanel ? isLoading : isLoading && filteredItems.length === 0;
   const showInlineErrorState = isPanel

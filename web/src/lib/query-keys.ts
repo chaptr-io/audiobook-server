@@ -49,6 +49,8 @@ export const queryKeys = {
     list: (libraryId: string | null) => ['narrators', 'list', libraryId ?? 'all'] as const,
     detail: (narratorId: string, libraryId?: string | null) =>
       ['narrators', 'detail', narratorId, libraryId ?? 'all'] as const,
+    audibleMissing: (narratorId: string, region: string, libraryId?: string | null) =>
+      ['narrators', 'audible-missing', narratorId, region, libraryId ?? 'all'] as const,
   },
   missing: {
     all: ['missing'] as const,
@@ -92,6 +94,7 @@ export const queryKeys = {
       ['stats', 'sessions', libraryId ?? 'all', limit, offset] as const,
     yearInReview: (year: number, libraryId: string | null, timeZone: string) =>
       ['stats', 'year-in-review', year, libraryId ?? 'all', timeZone] as const,
+    preferences: () => ['stats', 'preferences'] as const,
   },
   history: {
     all: ['history'] as const,
@@ -132,5 +135,9 @@ export const queryKeys = {
     all: ['app-meta'] as const,
     webVersion: () => ['app-meta', 'web-version'] as const,
     androidApk: () => ['app-meta', 'android-apk'] as const,
+  },
+  organize: {
+    all: ['organize'] as const,
+    preview: (cacheKey: string) => ['organize', 'preview', cacheKey] as const,
   },
 } as const;

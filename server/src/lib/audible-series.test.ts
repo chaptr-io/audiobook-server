@@ -12,6 +12,7 @@ import {
   mergeHardcoverAuthorBooks,
   normalizeAudibleLanguage,
   searchAudibleAuthorBooks,
+  searchAudibleNarratorBooks,
   searchAudibleSeriesBooks,
 } from './audible';
 
@@ -805,5 +806,121 @@ describe('box set and combo book filtering', () => {
       publishedDate: '2099-09-15',
       audibleUrl: 'https://hardcover.app/books/upcoming-hardcover-exclusive',
     });
+  });
+});
+
+describe('searchAudibleNarratorBooks', () => {
+  it('queries Audible by narrator, merges -ReleaseDate upcoming results, and filters by narrator/language', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: FetchLike = async (url) => {
+      const urlStr = String(url);
+      requestedUrls.push(urlStr);
+      if (urlStr.includes('products_sort_by=-ReleaseDate')) {
+        return new Response(
+          JSON.stringify({
+            products: [
+              {
+                asin: 'B0UPCOMING1',
+                title: 'Future Dungeon',
+                authors: [{ name: 'Matt Dinniman' }],
+                narrators: [{ name: 'Jeff Hays' }, { name: 'Annie Ellicott' }],
+                series: [{ title: 'Dungeon Crawler Carl', sequence: '8' }],
+                language: 'english',
+                release_date: '2027-06-15',
+                runtime_length_min: 900,
+              },
+              {
+                asin: 'B0RELEASED1',
+                title: 'Already Seen Book',
+                authors: [{ name: 'Matt Dinniman' }],
+                narrators: [{ name: 'Jeff Hays' }],
+                series: [{ title: 'Dungeon Crawler Carl', sequence: '1' }],
+                language: 'english',
+                release_date: '2021-02-01',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          products: [
+            {
+              asin: 'B0RELEASED1',
+              title: 'Already Seen Book',
+              authors: [{ name: 'Matt Dinniman' }],
+              narrators: [{ name: 'Jeff Hays' }],
+              series: [{ title: 'Dungeon Crawler Carl', sequence: '1' }],
+              language: 'english',
+              release_date: '2021-02-01',
+              runtime_length_min: 810,
+              rating: {
+                overall_distribution: { display_average_rating: '4.9', num_ratings: 12000 },
+              },
+            },
+            {
+              asin: 'B0GERMAN01',
+              title: 'Deutsche Ausgabe',
+              authors: [{ name: 'Matt Dinniman' }],
+              narrators: [{ name: 'Jeff Hays' }],
+              language: 'german',
+              release_date: '2024-01-01',
+            },
+            {
+              asin: 'B0OTHERNAR',
+              title: 'Wrong Narrator Book',
+              authors: [{ name: 'Matt Dinniman' }],
+              narrators: [{ name: 'Someone Else' }],
+              language: 'english',
+              release_date: '2024-01-01',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const results = await searchAudibleNarratorBooks({
+      narratorName: 'Jeff Hays',
+      region: 'us',
+      language: 'en',
+      fetchFn: mockFetch,
+    });
+
+    expect(requestedUrls.some((u) => u.includes('narrator=Jeff+Hays'))).toBe(true);
+    expect(requestedUrls.some((u) => u.includes('products_sort_by=-ReleaseDate'))).toBe(true);
+    expect(results.map((r) => r.asin)).toEqual(['B0RELEASED1', 'B0UPCOMING1']);
+    expect(results[0]!.rating).toBe(4.9);
+    expect(results[1]!.narrators).toEqual(['Jeff Hays', 'Annie Ellicott']);
+    expect(results[1]!.publishedDate).toBe('2027-06-15');
+  });
+
+  it('matches narrator initials and spacing variations', async () => {
+    const mockFetch: FetchLike = async () =>
+      new Response(
+        JSON.stringify({
+          products: [
+            {
+              asin: 'B0RCBRAY01',
+              title: 'Columbus Day',
+              authors: [{ name: 'Craig Alanson' }],
+              narrators: [{ name: 'R. C. Bray' }],
+              language: 'english',
+              release_date: '2016-10-01',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+
+    const results = await searchAudibleNarratorBooks({
+      narratorName: 'R.C. Bray',
+      region: 'us',
+      fetchFn: mockFetch,
+    });
+
+    expect(results).toHaveLength(1);
+    expect(results[0]!.asin).toBe('B0RCBRAY01');
   });
 });

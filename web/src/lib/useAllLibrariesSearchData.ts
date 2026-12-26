@@ -1,45 +1,9 @@
-import type {
-  AuthorSummary,
-  BookSummary,
-  LibrarySummary,
-  NarratorSummary,
-  SeriesSummary,
-} from '../types/api';
-import { booksApi } from './api/books';
-import { browseApi } from './api/browse';
-import { appQueryClient, useAppQuery } from './query-client';
-import { queryKeys } from './query-keys';
-
-export interface AllLibrariesSearchCatalog {
-  books: BookSummary[];
-  seriesList: SeriesSummary[];
-  authorsList: AuthorSummary[];
-  narratorsList: NarratorSummary[];
-}
+import type { BookSummary, LibrarySummary } from '../types/api';
 
 export interface EntityLibraryResolvers {
   getSeriesLibraryId: (seriesId: string) => string | null;
   getAuthorLibraryId: (authorId: string) => string | null;
   getNarratorLibraryId: (narratorId: string) => string | null;
-}
-
-export function clearAllLibrariesSearchCache(): void {
-  appQueryClient.removeQueries({ queryKey: queryKeys.search.all });
-}
-
-async function fetchAllLibrariesCatalog(signal?: AbortSignal): Promise<AllLibrariesSearchCatalog> {
-  const [booksRes, seriesRes, authorsRes, narratorsRes] = await Promise.all([
-    booksApi.listAllBooks({}, signal),
-    browseApi.listSeries(undefined, undefined, signal),
-    browseApi.listAuthors(undefined, undefined, signal),
-    browseApi.listNarrators(undefined, undefined, signal),
-  ]);
-  return {
-    books: booksRes.items,
-    seriesList: seriesRes.items,
-    authorsList: authorsRes.items,
-    narratorsList: narratorsRes.items,
-  };
 }
 
 /**
@@ -98,36 +62,4 @@ export function buildLibraryNameMap(libraries: LibrarySummary[]): Map<string, st
     map.set(lib.id, lib.name);
   }
   return map;
-}
-
-export interface UseAllLibrariesSearchDataResult {
-  catalog: AllLibrariesSearchCatalog | null;
-  loading: boolean;
-}
-
-/**
- * Lazily fetches and caches books, series, authors, and narrators across all
- * accessible libraries when cross-library search is enabled.
- */
-export function useAllLibrariesSearchData(params: {
-  enabled: boolean;
-  refreshKey: number;
-  libraries: LibrarySummary[];
-}): UseAllLibrariesSearchDataResult {
-  const { enabled, refreshKey, libraries } = params;
-  const libraryIdsKey = libraries.map((l) => l.id).join(',');
-  const cacheKey = `${refreshKey}:${libraryIdsKey}`;
-  const isActive = enabled && libraries.length > 1;
-
-  const query = useAppQuery({
-    queryKey: queryKeys.search.allLibrariesCatalog(cacheKey),
-    queryFn: ({ signal }) => fetchAllLibrariesCatalog(signal),
-    enabled: isActive,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
-
-  return {
-    catalog: isActive ? (query.data ?? null) : null,
-    loading: isActive && query.isFetching && !query.data,
-  };
 }

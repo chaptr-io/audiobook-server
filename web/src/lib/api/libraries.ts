@@ -1,30 +1,21 @@
 import type {
-  BatchJob,
-  FilesystemBrowseResponse,
   LibraryIconName,
   LibraryOrganizationConfig,
-  LibrarySummary,
-  OrganizePlan,
   OrganizeRequestInput,
-  ScanRun,
 } from '../../types/api';
-import { apiRequest } from './client';
+import { typedRequest } from './typed-client';
 
 export const librariesApi = {
-  listLibraries: () => apiRequest<{ items: LibrarySummary[] }>('/api/libraries'),
-  getLibrary: (id: string) => apiRequest<LibrarySummary>(`/api/libraries/${id}`),
+  listLibraries: (signal?: AbortSignal) =>
+    typedRequest('get', '/api/libraries', signal ? { signal } : undefined),
+  getLibrary: (id: string) => typedRequest('get', '/api/libraries/{id}', { params: { id } }),
   createLibrary: (data: {
     name: string;
     icon: LibraryIconName;
     usePathFallback?: boolean;
     organization?: Partial<LibraryOrganizationConfig>;
     folders: Array<{ fullPath: string; clientPath?: string | null }>;
-  }) =>
-    apiRequest<LibrarySummary>('/api/libraries', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    }),
+  }) => typedRequest('post', '/api/libraries', { body: data }),
   updateLibrary: (
     id: string,
     data: {
@@ -34,50 +25,28 @@ export const librariesApi = {
       organization?: Partial<LibraryOrganizationConfig>;
       folders?: Array<{ id?: string; fullPath: string; clientPath?: string | null }>;
     }
-  ) =>
-    apiRequest<LibrarySummary>(`/api/libraries/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    }),
-  deleteLibrary: (id: string) =>
-    apiRequest<{ deleted: boolean; id: string }>(`/api/libraries/${id}`, {
-      method: 'DELETE',
-    }),
+  ) => typedRequest('patch', '/api/libraries/{id}', { params: { id }, body: data }),
+  deleteLibrary: (id: string) => typedRequest('delete', '/api/libraries/{id}', { params: { id } }),
   reorderLibraries: (libraryIds: string[]) =>
-    apiRequest<{ items: LibrarySummary[] }>('/api/libraries/reorder', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ libraryIds }),
-    }),
+    typedRequest('post', '/api/libraries/reorder', { body: { libraryIds } }),
   scanLibrary: (id: string, force = false, async = false) =>
-    apiRequest<ScanRun>(
-      `/api/libraries/${id}/scan?force=${force ? 'true' : 'false'}&async=${async ? 'true' : 'false'}`,
-      { method: 'POST' }
-    ),
-  cancelLibraryScan: (id: string) =>
-    apiRequest<ScanRun>(`/api/libraries/${encodeURIComponent(id)}/scan/cancel`, {
-      method: 'POST',
-    }),
-  previewOrganize: (payload: OrganizeRequestInput, options?: { signal?: AbortSignal }) =>
-    apiRequest<OrganizePlan>(
-      '/api/organize/preview',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: options?.signal,
+    typedRequest('post', '/api/libraries/{id}/scan', {
+      params: { id },
+      query: {
+        force: force ? 'true' : 'false',
+        async: async ? 'true' : 'false',
       },
-      { timeoutMs: 120_000 }
-    ),
-  executeOrganize: (payload: OrganizeRequestInput & { selectedBookIds?: string[] }) =>
-    apiRequest<BatchJob>('/api/organize/execute', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
     }),
-  browseFilesystem: (path?: string) => {
-    const qs = path ? `?path=${encodeURIComponent(path)}` : '';
-    return apiRequest<FilesystemBrowseResponse>(`/api/admin/filesystem${qs}`);
-  },
+  cancelLibraryScan: (id: string) =>
+    typedRequest('post', '/api/libraries/{id}/scan/cancel', { params: { id } }),
+  previewOrganize: (payload: OrganizeRequestInput, options?: { signal?: AbortSignal }) =>
+    typedRequest('post', '/api/organize/preview', {
+      body: payload,
+      signal: options?.signal,
+      timeoutMs: 120_000,
+    }),
+  executeOrganize: (payload: OrganizeRequestInput & { selectedBookIds?: string[] }) =>
+    typedRequest('post', '/api/organize/execute', { body: payload }),
+  browseFilesystem: (path?: string) =>
+    typedRequest('get', '/api/admin/filesystem', path ? { query: { path } } : undefined),
 };
