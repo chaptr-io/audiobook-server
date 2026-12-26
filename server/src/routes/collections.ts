@@ -1,8 +1,9 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import {
   type Book,
   books,
+  bookVersions,
   collectionBooks,
   collections,
   progress,
@@ -150,13 +151,25 @@ export function serializeShelfBooks(
   if (bookMap.size === 0) return [];
 
   const accessibleIds = Array.from(bookMap.keys());
+  const excludedVersionRows = deps.db
+    .select({ id: bookVersions.id })
+    .from(bookVersions)
+    .where(
+      and(
+        inArray(bookVersions.bookId, accessibleIds),
+        sql`(${bookVersions.isPrimary} = 0 OR ${bookVersions.trashedAt} IS NOT NULL)`
+      )
+    )
+    .all();
+  const excludedVersionIds = new Set(excludedVersionRows.map((v) => v.id));
   const trackRows = deps.db
-    .select({ bookId: tracks.bookId })
+    .select({ bookId: tracks.bookId, versionId: tracks.versionId })
     .from(tracks)
     .where(and(inArray(tracks.bookId, accessibleIds), isNull(tracks.missingAt)))
     .all();
   const trackCountMap = new Map<string, number>();
   for (const t of trackRows) {
+    if (t.versionId && excludedVersionIds.has(t.versionId)) continue;
     trackCountMap.set(t.bookId, (trackCountMap.get(t.bookId) ?? 0) + 1);
   }
 

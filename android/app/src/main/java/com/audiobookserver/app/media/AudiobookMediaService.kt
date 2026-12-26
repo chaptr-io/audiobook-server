@@ -181,6 +181,17 @@ class AudiobookMediaService : MediaLibraryService() {
     internal var activeToneDuckRatio: Float = 1.0f
     @Volatile
     internal var isDestroyed: Boolean = false
+    internal var recentPreparedMediaItemsBookId: String? = null
+    internal var recentPreparedMediaItemsElapsedMs: Long = 0L
+
+    internal fun consumeRecentMediaItemsPreparation(bookId: String?): Boolean {
+        val preparedId = recentPreparedMediaItemsBookId
+        val preparedAt = recentPreparedMediaItemsElapsedMs
+        recentPreparedMediaItemsBookId = null
+        recentPreparedMediaItemsElapsedMs = 0L
+        if (bookId.isNullOrBlank() || preparedId != bookId) return false
+        return (SystemClock.elapsedRealtime() - preparedAt) in 0L..5_000L
+    }
 
     internal fun applyEffectivePlayerVolume() {
         if (isDestroyed || !::player.isInitialized) return
@@ -385,8 +396,16 @@ class AudiobookMediaService : MediaLibraryService() {
 
         val sessionPlayer = object : ForwardingPlayer(player) {
             override fun play() {
-                if (activeBook != null && !computeEffectiveIsPlaying(true, player.isPlaying, player.playWhenReady, player.playbackState)) {
-                    resumePlayback(historyReason = "resume_media_button")
+                if (
+                    activeBook != null &&
+                    !computeEffectiveIsPlaying(true, player.isPlaying, player.playWhenReady, player.playbackState)
+                ) {
+                    if (consumeRecentMediaItemsPreparation(activeBook?.id)) {
+                        pendingResumeReason = "resume_media_button"
+                        super.play()
+                    } else {
+                        resumePlayback(historyReason = "resume_media_button")
+                    }
                 } else {
                     pendingResumeReason = "resume_media_button"
                     super.play()
@@ -394,8 +413,17 @@ class AudiobookMediaService : MediaLibraryService() {
             }
 
             override fun setPlayWhenReady(playWhenReady: Boolean) {
-                if (playWhenReady && activeBook != null && !computeEffectiveIsPlaying(true, player.isPlaying, player.playWhenReady, player.playbackState)) {
-                    resumePlayback(historyReason = "resume_media_button")
+                if (
+                    playWhenReady &&
+                    activeBook != null &&
+                    !computeEffectiveIsPlaying(true, player.isPlaying, player.playWhenReady, player.playbackState)
+                ) {
+                    if (consumeRecentMediaItemsPreparation(activeBook?.id)) {
+                        pendingResumeReason = "resume_media_button"
+                        super.setPlayWhenReady(true)
+                    } else {
+                        resumePlayback(historyReason = "resume_media_button")
+                    }
                 } else if (!playWhenReady) {
                     pausePlayback("pause_media_button")
                 } else {
@@ -703,6 +731,8 @@ class AudiobookMediaService : MediaLibraryService() {
         val gen = ++playbackGeneration
         remoteSyncJob?.cancel()
         remoteSyncJob = null
+        resumeJob?.cancel()
+        resumeJob = null
         val targetBookId = book.id
 
         if (strategy == ResumePlayStrategy.PLAY_IMMEDIATELY_AND_SYNC_IN_BACKGROUND) {
@@ -1392,7 +1422,8 @@ class AudiobookMediaService : MediaLibraryService() {
             applyResolvedBookAudioSettings(book.id)
             timeline = ChapterTimelineHelper.buildBookTimeline(book)
             lastRemoteSyncCompletedMs = if (fetchedBook != null) SystemClock.elapsedRealtime() else 0L
-            if (!trackId.isNullOrBlank()) {
+            val hasExplicitPosition = !trackId.isNullOrBlank() || (positionSec != null && positionSec.isFinite())
+            if (hasExplicitPosition) {
                 hasUnsyncedLocalChange = true
                 localProgressUpdatedAtMs = System.currentTimeMillis()
             } else if (book.progress != null) {
@@ -1490,6 +1521,10 @@ class AudiobookMediaService : MediaLibraryService() {
             emitSnapshot()
             WidgetUpdater.requestUpdate(this@AudiobookMediaService)
 
+            if (!applyToPlayer && autoplay) {
+                recentPreparedMediaItemsBookId = bookId
+                recentPreparedMediaItemsElapsedMs = SystemClock.elapsedRealtime()
+            }
             if (matchingLocalBook != null && hasActiveNetwork()) {
                 val downloadedBook = matchingLocalBook
                 val downloadedVersionId = downloadedBook.activeVersionId?.takeIf { it.isNotBlank() }
@@ -1533,7 +1568,7 @@ class AudiobookMediaService : MediaLibraryService() {
                         if (localManualSeekSeq != prePlayManualSeekSeq) return@launch
                         lastRemoteSyncCompletedMs = SystemClock.elapsedRealtime()
                         val remoteProgress = fresh.progress
-                        if (!trackId.isNullOrBlank() || remoteProgress == null) return@launch
+                        if (hasExplicitPosition || remoteProgress == null) return@launch
 
                         val reconciled = withContext(Dispatchers.IO) {
                             val pendingLocal = app.offlineSyncStore.getPendingProgress(bookId)
@@ -1688,7 +1723,11 @@ class AudiobookMediaService : MediaLibraryService() {
             if (reason == Player.DISCONTINUITY_REASON_SEEK && !isApplyingRemoteProgress && activeBook != null) {
                 hasUnsyncedLocalChange = true
                 localProgressUpdatedAtMs = System.currentTimeMillis()
-                recordValidPlaybackPosition(newPosition.mediaItemIndex, newPosition.positionMs / 1000.0)
+                val newPosSec = newPosition.positionMs / 1000.0
+                recordValidPlaybackPosition(newPosition.mediaItemIndex, newPosSec)
+                val seekTrack = activeBook?.tracks?.getOrNull(newPosition.mediaItemIndex)
+                val seekChapIdx = ChapterTimelineHelper.findActiveChapterIndex(timeline, seekTrack?.id, newPosSec)
+                sleepTimer.syncActiveChapter(timeline.chapters.getOrNull(seekChapIdx)?.id)
             }
         }
 
@@ -1953,6 +1992,8 @@ class AudiobookMediaService : MediaLibraryService() {
         const val CMD_FORWARD = "com.audiobookserver.app.CMD_FORWARD"
         const val CMD_PREV_CHAPTER = "com.audiobookserver.app.CMD_PREV_CHAPTER"
         const val CMD_NEXT_CHAPTER = "com.audiobookserver.app.CMD_NEXT_CHAPTER"
+        const val CMD_PREV_TRACK = "com.audiobookserver.app.CMD_PREV_TRACK"
+        const val CMD_NEXT_TRACK = "com.audiobookserver.app.CMD_NEXT_TRACK"
         const val CMD_CYCLE_SPEED = "com.audiobookserver.app.CMD_CYCLE_SPEED"
 
         const val CMD_PLAY_BOOK = "com.audiobookserver.app.CMD_PLAY_BOOK"

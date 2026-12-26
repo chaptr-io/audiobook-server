@@ -20,7 +20,7 @@ test.describe('Library, Search & Collections E2E', () => {
 
     // 1. Navigate to /search?q=Smoke and verify seeded book renders
     await page.goto('/search?q=Smoke');
-    await expect(page.getByText('Smoke Test Audiobook').first()).toBeVisible();
+    await expect(page.locator('main').getByText('Smoke Test Audiobook').first()).toBeVisible();
 
     // 2. Navigate to /collections and verify page renders
     await page.goto('/collections');
@@ -38,8 +38,10 @@ test.describe('Library, Search & Collections E2E', () => {
       const booksRes = await fetch(`/api/books?libraryId=${encodeURIComponent(libId ?? '')}`, {
         credentials: 'include',
       });
-      const books = (await booksRes.json()) as { items: Array<{ id: string }> };
-      const bookId = books.items[0]?.id;
+      const books = (await booksRes.json()) as { items: Array<{ id: string; title?: string }> };
+      const bookId = (
+        books.items.find((b) => /smoke test/i.test(b.title ?? '')) ?? books.items[0]
+      )?.id;
 
       const createRes = await fetch('/api/collections', {
         method: 'POST',
@@ -66,7 +68,7 @@ test.describe('Library, Search & Collections E2E', () => {
 
     await page.goto(`/collections/${collectionId}`);
     await expect(page.getByRole('heading', { name: collectionName })).toBeVisible();
-    await expect(page.getByText('Smoke Test Audiobook').first()).toBeVisible();
+    await expect(page.locator('main').getByText('Smoke Test Audiobook').first()).toBeVisible();
 
     // Clean up collection
     const delStatus = await page.evaluate(async (id) => {

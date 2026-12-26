@@ -83,7 +83,15 @@ export interface MultiProviderMockFixtures {
 }
 
 export interface RecordedHttpExchange {
-  provider: 'audible' | 'audnexus' | 'hardcover' | 'itunes' | 'google_books' | 'open_library';
+  provider:
+    | 'audible'
+    | 'audnexus'
+    | 'hardcover'
+    | 'itunes'
+    | 'google_books'
+    | 'open_library'
+    | 'librivox'
+    | 'internet_archive';
   url: string;
   method?: string;
   bodyContains?: string;
@@ -296,7 +304,9 @@ export function createReplayFetchMock(exchanges: RecordedHttpExchange[]): FetchL
         (ex.provider === 'hardcover' && url.includes('api.hardcover.app/')) ||
         (ex.provider === 'itunes' && url.includes('itunes.apple.com/')) ||
         (ex.provider === 'google_books' && url.includes('googleapis.com/books/')) ||
-        (ex.provider === 'open_library' && url.includes('openlibrary.org/'));
+        (ex.provider === 'open_library' && url.includes('openlibrary.org/')) ||
+        (ex.provider === 'librivox' && url.includes('librivox.org/api/feed/audiobooks')) ||
+        (ex.provider === 'internet_archive' && url.includes('archive.org/advancedsearch.php'));
       if (!sameProvider) continue;
       if (ex.bodyContains && !bodyText.includes(ex.bodyContains)) continue;
       if (ex.provider === 'audible') {
@@ -312,6 +322,10 @@ export function createReplayFetchMock(exchanges: RecordedHttpExchange[]): FetchL
     if (url.includes('itunes.apple.com')) return jsonResponse({ resultCount: 0, results: [] });
     if (url.includes('googleapis.com/books')) return jsonResponse({ totalItems: 0, items: [] });
     if (url.includes('openlibrary.org')) return jsonResponse({ numFound: 0, docs: [] });
+    if (url.includes('librivox.org/api/feed/audiobooks')) return jsonResponse({ books: [] });
+    if (url.includes('archive.org/advancedsearch.php')) {
+      return jsonResponse({ response: { numFound: 0, docs: [] } });
+    }
     if (url.includes('api.hardcover.app')) {
       return bodyText.includes('search(')
         ? jsonResponse({ data: { search: { results: { hits: [] } } } })

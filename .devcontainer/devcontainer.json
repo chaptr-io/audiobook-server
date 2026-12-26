@@ -3,6 +3,7 @@
   "dockerComposeFile": ["../docker-compose.yml"],
   "service": "api",
   "workspaceFolder": "/app/server",
+  "initializeCommand": "mkdir -p web/dist",
   "customizations": {
     "vscode": {
       "extensions": [

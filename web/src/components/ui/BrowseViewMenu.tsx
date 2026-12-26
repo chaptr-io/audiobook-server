@@ -44,6 +44,7 @@ export interface BrowseViewMenuProps<TSort extends string, TFilter extends strin
   label?: string;
   ariaLabel?: string;
   menuAriaLabel?: string;
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -57,8 +58,13 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
   label = 'View',
   ariaLabel = 'View, sort, and filter options',
   menuAriaLabel,
+  onOpenChange,
 }: BrowseViewMenuProps<TSort, TFilter>) {
   const [open, setOpen] = useState(false);
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    onOpenChange?.(nextOpen);
+  };
   const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
   const [anchorEl, setAnchorEl] = useState<HTMLDivElement | null>(null);
   const scrollMaskStyle = usePopoverScrollMask(open, popupEl);
@@ -84,7 +90,7 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
 
   return (
     <div ref={setAnchorEl} className="relative shrink-0">
-      <Popover.Root open={open} onOpenChange={setOpen} modal={false}>
+      <Popover.Root open={open} onOpenChange={handleOpenChange} modal={false}>
         <div
           className={`inline-flex h-9 items-center overflow-hidden rounded-xl border text-xs font-medium transition ${
             open

@@ -1826,13 +1826,21 @@ export class HardcoverSyncService {
           let initialStatusId: HardcoverStatusId | undefined;
           if (!existingUserBookId) {
             const prog = this.db
-              .select({ isFinished: progress.isFinished, positionSec: progress.positionSec })
+              .select({
+                isFinished: progress.isFinished,
+                trackId: progress.trackId,
+                positionSec: progress.positionSec,
+              })
               .from(progress)
               .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
               .get();
+            const overallPosSec = prog
+              ? computeSingleProgressTrackOffset(this.db, { bookId, trackId: prog.trackId }) +
+                Math.max(0, prog.positionSec)
+              : 0;
             initialStatusId = prog?.isFinished
               ? HARDCOVER_STATUS.READ
-              : prog && prog.positionSec > 0
+              : overallPosSec > 0
                 ? HARDCOVER_STATUS.CURRENTLY_READING
                 : HARDCOVER_STATUS.WANT_TO_READ;
           }

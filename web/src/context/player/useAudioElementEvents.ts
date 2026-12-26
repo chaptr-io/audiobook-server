@@ -190,6 +190,8 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
           chId !== null &&
           chId !== lastChapterIdRef.current
         ) {
+          sleepTimerExpiredJustNowRef.current = true;
+          emitPlaybackActivity('play_paused', { pauseReason: 'pause_sleep_timer' });
           audio.pause();
         }
         lastChapterIdRef.current = chId;
@@ -455,16 +457,41 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
       const activeBook = bookRef.current;
       if (!activeBook) return;
 
+      const nextIdx = trackIndexRef.current + 1;
       if (sleepTimerRef.current.kind === 'end_of_chapter') {
         lastChapterIdRef.current = null;
-        setIsPlaying(false);
-        commitListeningDelta(true);
-        void flushListeningSession({ force: true });
-        void syncProgressNow();
+        sleepTimerExpiredJustNowRef.current = true;
+        emitPlaybackActivity('play_paused', { pauseReason: 'pause_sleep_timer' });
+        if (nextIdx < activeBook.tracks.length) {
+          setIsPlaying(false);
+          commitListeningDelta(true);
+          void flushListeningSession({ force: true });
+          void loadTrackIntoAudio(activeBook, nextIdx, 0, false, {
+            suppressPlayPauseHistory: true,
+          });
+          const nextTrackItem = activeBook.tracks[nextIdx];
+          if (nextTrackItem) {
+            void syncProgressNow({ overrideTrackId: nextTrackItem.id, overridePosition: 0 });
+          } else {
+            void syncProgressNow();
+          }
+        } else {
+          finishedBookIdRef.current = activeBook.id;
+          setIsPlaying(false);
+          void flushListeningSession({ force: true, clearAfter: true });
+          void syncProgressNow({
+            isFinished: true,
+            creditDuration: false,
+            overridePosition:
+              Number.isFinite(audio.duration) && audio.duration > 0
+                ? audio.duration
+                : durationRef.current,
+          });
+          onBookFinished?.(activeBook);
+        }
         return;
       }
 
-      const nextIdx = trackIndexRef.current + 1;
       if (nextIdx < activeBook.tracks.length) {
         void loadTrackIntoAudio(activeBook, nextIdx, 0, true, {
           suppressPlayPauseHistory: true,

@@ -92,6 +92,8 @@ services:
       dockerfile: Dockerfile
     command: sleep infinity
     logging: *default-logging
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       ANDROID_USER_HOME: /home/android/.android
     volumes:

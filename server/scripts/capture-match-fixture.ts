@@ -47,6 +47,8 @@ function detectProvider(url: string): RecordedHttpExchange['provider'] | null {
   if (url.includes('itunes.apple.com/')) return 'itunes';
   if (url.includes('googleapis.com/books/')) return 'google_books';
   if (url.includes('openlibrary.org/')) return 'open_library';
+  if (url.includes('librivox.org/api/feed/audiobooks')) return 'librivox';
+  if (url.includes('archive.org/advancedsearch.php')) return 'internet_archive';
   return null;
 }
 
@@ -188,6 +190,7 @@ async function main() {
     name: `${args.title}${args.narrator ? ` (${args.narrator})` : ''}`,
     region,
     hasHardcoverToken: Boolean(hardcoverToken),
+    autoMatchSettings,
     input,
     exchanges,
     expect: {

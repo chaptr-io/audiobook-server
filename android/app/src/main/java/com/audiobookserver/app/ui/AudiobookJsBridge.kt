@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.audiobookserver.app.ui
 
 import android.util.Log
@@ -447,9 +449,7 @@ class AudiobookJsBridge(
     }
 
     internal fun nextTrackNative() {
-        scope.launch(Dispatchers.Main) {
-            controllerProvider()?.seekToNextMediaItem()
-        }
+        sendCommand(AudiobookMediaService.CMD_NEXT_TRACK, emptyBundle())
     }
 
     @JavascriptInterface
@@ -459,15 +459,61 @@ class AudiobookJsBridge(
     }
 
     internal fun prevTrackNative() {
-        scope.launch(Dispatchers.Main) {
-            controllerProvider()?.seekToPreviousMediaItem()
-        }
+        sendCommand(AudiobookMediaService.CMD_PREV_TRACK, emptyBundle())
     }
 
     @JavascriptInterface
     fun prevTrack() {
         if (!requireTrustedOrigin("prevTrack")) return
         prevTrackNative()
+    }
+
+    @JavascriptInterface
+    fun queueOfflineBookmarkCreate(bookId: String, tempBookmarkId: String, timeSec: Double, title: String) {
+        if (!requireTrustedOrigin("queueOfflineBookmarkCreate")) return
+        if (bookId.isBlank() || tempBookmarkId.isBlank() || !timeSec.isFinite()) return
+        offlineSyncStoreProvider().recordBookmarkOp(
+            com.audiobookserver.app.data.PendingBookmarkOp(
+                id = "op-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",
+                bookId = bookId,
+                op = "create",
+                bookmarkId = tempBookmarkId,
+                timeSec = timeSec.coerceAtLeast(0.0),
+                title = title.ifBlank { "Bookmark" },
+                createdAt = java.time.Instant.now().toString(),
+            )
+        )
+    }
+
+    @JavascriptInterface
+    fun queueOfflineBookmarkUpdate(bookId: String, bookmarkId: String, title: String) {
+        if (!requireTrustedOrigin("queueOfflineBookmarkUpdate")) return
+        if (bookId.isBlank() || bookmarkId.isBlank() || title.isBlank()) return
+        offlineSyncStoreProvider().recordBookmarkOp(
+            com.audiobookserver.app.data.PendingBookmarkOp(
+                id = "op-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",
+                bookId = bookId,
+                op = "update",
+                bookmarkId = bookmarkId,
+                title = title,
+                createdAt = java.time.Instant.now().toString(),
+            )
+        )
+    }
+
+    @JavascriptInterface
+    fun queueOfflineBookmarkDelete(bookId: String, bookmarkId: String) {
+        if (!requireTrustedOrigin("queueOfflineBookmarkDelete")) return
+        if (bookId.isBlank() || bookmarkId.isBlank()) return
+        offlineSyncStoreProvider().recordBookmarkOp(
+            com.audiobookserver.app.data.PendingBookmarkOp(
+                id = "op-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",
+                bookId = bookId,
+                op = "delete",
+                bookmarkId = bookmarkId,
+                createdAt = java.time.Instant.now().toString(),
+            )
+        )
     }
 
     internal fun nextChapterNative() {

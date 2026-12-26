@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.19',
+    date: '2026-12-26',
+    title: 'SSO login, playback, offline sync & Android Lint fixes',
+    changes: [
+      'Fix Android SSO login callback with singleTask launch mode and persisted PKCE verifier',
+      'Fix multi-track Next/Prev End-of-Chapter sleep timer, explicit start-position remote-sync clobbering, Android Auto duplicate sync, and WebView offline bookmark queueing',
+      'Fix OfflineSyncStore worker scheduling, Player Settings IME keyboard padding, Android Auto voice search manifest filter, and all 45 Gradle Lint errors',
+    ],
+  },
+  {
     version: '1.16.18',
     date: '2026-12-26',
     title: 'Offline cover cache & palette key fixes',

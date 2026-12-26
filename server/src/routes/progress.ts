@@ -402,6 +402,12 @@ export function createProgressRoutes(deps: AppDependencies) {
       ...(existing ? { previousPositionSec: existing.positionSec } : {}),
     };
 
+    const prevOverallPosSec = existing
+      ? computeSingleProgressTrackOffset(deps.db, existing) + Math.max(0, existing.positionSec)
+      : 0;
+    const nextOverallPosSec =
+      computeSingleProgressTrackOffset(deps.db, nextRow) + Math.max(0, nextRow.positionSec);
+
     if (!wasFinished && nextRow.isFinished) {
       recordActivity(deps.db, {
         category: 'playback',
@@ -426,7 +432,7 @@ export function createProgressRoutes(deps: AppDependencies) {
         targetLabel: book.title,
         details: progressDetails,
       });
-    } else if (!existing && nextRow.positionSec > 0) {
+    } else if (!existing && nextOverallPosSec > 0) {
       recordActivity(deps.db, {
         category: 'playback',
         action: 'book_started',
@@ -440,8 +446,8 @@ export function createProgressRoutes(deps: AppDependencies) {
       });
     } else if (
       existing &&
-      existing.positionSec > 0 &&
-      nextRow.positionSec === 0 &&
+      prevOverallPosSec > 0 &&
+      nextOverallPosSec === 0 &&
       !nextRow.isFinished
     ) {
       recordActivity(deps.db, {

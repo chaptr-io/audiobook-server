@@ -10,6 +10,7 @@ import {
   chapters,
   listeningSessions,
   narrators,
+  type Progress,
   progress,
   series,
   sessions,
@@ -21,17 +22,15 @@ import {
   loadUserAllowedLibraryIds,
   resolveEffectivePermissions,
 } from '../../lib/permissions';
-import { computeSingleProgressTrackOffset } from '../../lib/progress-offset';
+import {
+  computeProgressTrackOffsets,
+  computeSingleProgressTrackOffset,
+} from '../../lib/progress-offset';
 import { serializeProgressRecord } from '../../lib/serializers';
 import { chunkArray, queryInChunks } from '../../lib/sql-chunks';
 import { getNonPrimaryVersionIds } from '../../services/book-versions';
 import type { AppDependencies, AuthContext } from '../../types';
-import {
-  type BookAuthorEntry,
-  type BookSeriesEntry,
-  computeAbsOverallPositionSec,
-  mapAbsMediaProgress,
-} from './mappers';
+import { type BookAuthorEntry, type BookSeriesEntry, mapAbsMediaProgress } from './mappers';
 
 export const ABS_PLAYBACK_SESSION_IDLE_TTL_MS = 12 * 60 * 60 * 1000;
 export const ABS_PLAYBACK_SESSION_MAX_TTL_MS = 24 * 60 * 60 * 1000;
@@ -153,59 +152,32 @@ export function resolveActivePlaybackAccess(
   return { auth: freshAuth, book };
 }
 
-export const MAX_ABS_ITEMS_LIMIT = 1000;
-export const MAX_ABS_LOCAL_SESSIONS = 200;
-export const MAX_ABS_TIME_LISTENING_SEC = 86_400;
-
-export interface PrimaryTrackSummary {
-  id: string;
-  trackIndex: number;
-  durationSec: number;
-}
-
-export function loadPrimaryTracksByBookIds(
+export function computeAbsOverallPositionsByBook(
   deps: AppDependencies,
-  bookIds: string[]
-): Map<string, PrimaryTrackSummary[]> {
-  const result = new Map<string, PrimaryTrackSummary[]>();
-  if (bookIds.length === 0) return result;
-
-  const chunks = chunkArray(bookIds);
-  const nonPrimaryVersionIds = new Set<string>();
-  for (const chunk of chunks) {
-    const rows = deps.db
-      .select({ id: bookVersions.id })
-      .from(bookVersions)
-      .where(and(inArray(bookVersions.bookId, chunk), eq(bookVersions.isPrimary, false)))
-      .all();
-    for (const v of rows) nonPrimaryVersionIds.add(v.id);
-  }
-
-  for (const chunk of chunks) {
-    const rows = deps.db
-      .select({
-        id: tracks.id,
-        bookId: tracks.bookId,
-        versionId: tracks.versionId,
-        trackIndex: tracks.trackIndex,
-        durationSec: tracks.durationSec,
-      })
-      .from(tracks)
-      .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
-      .all();
-    for (const t of rows) {
-      if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
-      const list = result.get(t.bookId) ?? [];
-      list.push({ id: t.id, trackIndex: t.trackIndex, durationSec: t.durationSec });
-      result.set(t.bookId, list);
-    }
-  }
-
-  for (const list of result.values()) {
-    list.sort((a, b) => a.trackIndex - b.trackIndex);
+  progressRows: Iterable<Pick<Progress, 'bookId' | 'trackId' | 'positionSec'> | null | undefined>
+): Map<string, number> {
+  const rows = Array.from(progressRows).filter(
+    (r): r is Pick<Progress, 'bookId' | 'trackId' | 'positionSec'> => Boolean(r)
+  );
+  const offsets = computeProgressTrackOffsets(deps.db, rows);
+  const result = new Map<string, number>();
+  for (const r of rows) {
+    result.set(r.bookId, (offsets.get(r.bookId) ?? 0) + Math.max(0, r.positionSec ?? 0));
   }
   return result;
 }
+
+export function computeAbsSingleOverallPositionSec(
+  deps: AppDependencies,
+  prog: Pick<Progress, 'bookId' | 'trackId' | 'positionSec'> | null | undefined
+): number {
+  if (!prog) return 0;
+  return computeSingleProgressTrackOffset(deps.db, prog) + Math.max(0, prog.positionSec ?? 0);
+}
+
+export const MAX_ABS_ITEMS_LIMIT = 1000;
+export const MAX_ABS_LOCAL_SESSIONS = 200;
+export const MAX_ABS_TIME_LISTENING_SEC = 86_400;
 
 export function loadBookCounts(
   deps: AppDependencies,
@@ -490,7 +462,9 @@ export function upsertBookProgress(
   const nextPosition =
     typeof update.currentTime === 'number' && Number.isFinite(update.currentTime)
       ? Math.max(0, update.currentTime)
-      : computeAbsOverallPositionSec(existing, targetTracks);
+      : existing
+        ? computeAbsSingleOverallPositionSec(deps, existing)
+        : 0;
 
   const targetDuration =
     targetTracks.length > 0

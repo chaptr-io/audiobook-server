@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.71.13',
+    date: '2026-12-26',
+    title: 'Cross-stack reliability, auth, playback & offline fixes',
+    changes: [
+      'Fix account switching refresh fallback/cookie clearing, ABS non-primary version progress, cross-folder recycled version moves, and large-query inProgress filtering',
+      'Fix multi-track overall position in stats/progress/Hardcover, TRUST_PROXY CIDR enforcement, collection trackCount, and Gemini API key isolation',
+      'Fix Android preview player visibility, standby bookmark jump, web end-of-chapter sleep timer, offline progress/bookmark sync, MediaSession play/pause, Narrators duplicates filter, and download byte counting',
+    ],
+  },
+  {
     version: '1.71.12',
     date: '2026-12-26',
     title: 'ABS JSON validation & offline bookmark hardening',

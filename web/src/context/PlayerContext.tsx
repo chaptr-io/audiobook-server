@@ -1617,6 +1617,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     currentTrack,
     activeChapter,
     activeTimelineChapter,
+    isPlayingRef,
     prefs,
     prefsRef,
     skip,

@@ -12,6 +12,7 @@ import {
 } from '../../db/schema';
 import { isBookMatched } from '../../lib/match-status';
 import { buildAccessibleBooksConditions } from '../../lib/permissions';
+import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AuthContext } from '../../types';
 import { bucketBookLengths } from './aggregations';
@@ -72,6 +73,7 @@ export function buildLibraryStats(
     db
       .select({
         bookId: progress.bookId,
+        trackId: progress.trackId,
         positionSec: progress.positionSec,
         isFinished: progress.isFinished,
       })
@@ -80,6 +82,10 @@ export function buildLibraryStats(
       .all()
   );
 
+  const progressTrackOffsets = computeProgressTrackOffsets(
+    db,
+    userProgressRows.filter((p) => !p.isFinished)
+  );
   const progressByBook = new Map(userProgressRows.map((p) => [p.bookId, p]));
 
   let totalDurationSec = 0;
@@ -97,7 +103,10 @@ export function buildLibraryStats(
     totalDurationSec += dur;
     const p = progressByBook.get(b.id);
     const isFin = Boolean(p?.isFinished);
-    const isInProg = !isFin && (p?.positionSec ?? 0) > 0;
+    const overallPosSec = p
+      ? (progressTrackOffsets.get(b.id) ?? 0) + Math.max(0, p.positionSec ?? 0)
+      : 0;
+    const isInProg = !isFin && overallPosSec > 0;
 
     if (isFin) {
       finishedCount++;

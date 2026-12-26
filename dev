@@ -18,6 +18,7 @@ is_running() {
 run_in() {
   local svc="$1"
   shift
+  mkdir -p "$ROOT_DIR/web/dist"
   if is_running "$svc"; then
     docker compose exec -T "$svc" "$@"
   else
@@ -106,7 +107,14 @@ cmd_test() {
       ;;
     android-instrumented)
       log_step "Running Android instrumented smoke tests (connectedDebugAndroidTest)"
-      run_in android ./gradlew connectedDebugAndroidTest "$@"
+      local adb_addr="${ANDROID_ADB_SERVER_ADDRESS:-host.docker.internal}"
+      if ! is_running android; then
+        echo "→ Starting android container..."
+        docker compose --profile android up -d android >/dev/null
+      fi
+      docker compose exec -T \
+        -e "ANDROID_ADB_SERVER_ADDRESS=${adb_addr}" \
+        android ./gradlew connectedDebugAndroidTest "$@"
       ;;
     all)
       cmd_test api
@@ -469,6 +477,7 @@ prepend_changelog_entry() {
     exit 1
   fi
   mv "$tmp_out" "$file"
+  chmod 0644 "$file"
   rm -f "$tmp_entry"
 }
 

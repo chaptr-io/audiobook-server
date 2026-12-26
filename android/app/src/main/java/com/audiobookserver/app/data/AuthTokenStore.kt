@@ -211,6 +211,27 @@ class AuthTokenStore internal constructor(
         }.apply()
     }
 
+    fun savePendingSsoPkce(verifier: String, startedAtMs: Long) {
+        writeEncrypted(KEY_PENDING_SSO_VERIFIER, verifier)
+        prefs.edit().putLong(KEY_PENDING_SSO_STARTED_AT_MS, startedAtMs).apply()
+    }
+
+    fun consumePendingSsoPkce(): Pair<String, Long>? {
+        val verifier = readEncrypted(KEY_PENDING_SSO_VERIFIER)
+        val startedAtMs = prefs.getLong(KEY_PENDING_SSO_STARTED_AT_MS, 0L)
+        clearPendingSsoPkce()
+        return if (!verifier.isNullOrBlank() && startedAtMs > 0L) {
+            verifier to startedAtMs
+        } else {
+            null
+        }
+    }
+
+    fun clearPendingSsoPkce() {
+        writeEncrypted(KEY_PENDING_SSO_VERIFIER, null)
+        prefs.edit().remove(KEY_PENDING_SSO_STARTED_AT_MS).apply()
+    }
+
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "audiobook_auth_tokens_aes256_gcm_v1"
@@ -221,6 +242,8 @@ class AuthTokenStore internal constructor(
         private const val KEY_SESSION_ID = "session_id"
         private const val KEY_USERNAME = "username"
         private const val KEY_ROLE = "role"
+        private const val KEY_PENDING_SSO_VERIFIER = "pending_sso_code_verifier"
+        private const val KEY_PENDING_SSO_STARTED_AT_MS = "pending_sso_started_at_ms"
 
         private fun openPrefs(context: Context): SharedPreferences {
             // Remove legacy EncryptedSharedPreferences file if present from older installs.

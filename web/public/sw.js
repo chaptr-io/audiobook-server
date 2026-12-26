@@ -465,6 +465,7 @@ async function flushOfflineQueueInSwUnlocked() {
   };
 
   const syncedBookIds = new Set();
+  const bookmarkRemaps = [];
   try {
     // 1. Pending progress
     const pendingProgress = await getAllFrom('pendingProgress');
@@ -585,6 +586,12 @@ async function flushOfflineQueueInSwUnlocked() {
             const data = await res.json().catch(() => null);
             if (data?.bookmark?.id) {
               localToServerId.set(op.bookmarkId, data.bookmark.id);
+              syncedBookIds.add(op.bookId);
+              bookmarkRemaps.push({
+                bookId: op.bookId,
+                localId: op.bookmarkId,
+                bookmark: data.bookmark,
+              });
               await remapPendingBookmarkIds(op.bookmarkId, data.bookmark.id);
               if (db.objectStoreNames.contains('books')) {
                 const bookTx = db.transaction('books', 'readwrite');
@@ -674,6 +681,7 @@ async function flushOfflineQueueInSwUnlocked() {
     client.postMessage({
       type: 'OFFLINE_SYNC_COMPLETE',
       bookIds: Array.from(syncedBookIds),
+      ...(bookmarkRemaps.length > 0 ? { bookmarkRemaps } : {}),
     });
   }
 

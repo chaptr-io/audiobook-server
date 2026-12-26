@@ -1540,8 +1540,6 @@ export function BookDetailPage({
               setSelectedVersionId(versionId);
               await player.playBook(fresh.id, {
                 versionId,
-                trackId: fresh.progress?.trackId ?? fresh.tracks[0]?.id,
-                positionSec: fresh.progress?.positionSec ?? 0,
               });
             }}
             onConvertFromVersion={(versionId) => {

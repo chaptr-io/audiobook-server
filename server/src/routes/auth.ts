@@ -740,10 +740,13 @@ export function createAuthRoutes(deps: AppDependencies, sharedProtection?: Share
       }
     }
 
+    const isTargetedAccountSwitch = Boolean(bodyUserId && !bodyToken);
     const jarToken = bodyUserId
       ? readSavedAccountJar(c, deps)[bodyUserId]?.refreshToken
       : undefined;
-    const rawRefreshToken = bodyToken ?? jarToken ?? getCookie(c, REFRESH_COOKIE_NAME);
+    const rawRefreshToken = isTargetedAccountSwitch
+      ? jarToken
+      : (bodyToken ?? getCookie(c, REFRESH_COOKIE_NAME));
     if (!rawRefreshToken) {
       return c.json({ error: 'Refresh token required' }, 401);
     }
@@ -756,7 +759,13 @@ export function createAuthRoutes(deps: AppDependencies, sharedProtection?: Share
     });
 
     if (!result.ok) {
-      if (result.clearCookies) clearAuthCookies(c, deps);
+      if (result.clearCookies) {
+        if (isTargetedAccountSwitch && bodyUserId) {
+          removeSavedAccountFromJar(c, deps, bodyUserId);
+        } else {
+          clearAuthCookies(c, deps);
+        }
+      }
       return c.json(
         { error: result.error, ...(result.code ? { code: result.code } : {}) },
         result.status

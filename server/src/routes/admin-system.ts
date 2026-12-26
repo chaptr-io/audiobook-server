@@ -869,7 +869,11 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
   router.openapi(listAudioIdentifyGeminiModelsRoute, async (c) => {
     const body = c.req.valid('json') ?? {};
     const current = getAudioIdentifyResolvedConfig(deps.db, deps.config);
-    const apiKey = body.apiKey?.trim() ? body.apiKey.trim() : current.apiKey;
+    const apiKey = body.apiKey?.trim()
+      ? body.apiKey.trim()
+      : current.provider === 'gemini'
+        ? current.apiKey
+        : null;
     if (!apiKey) {
       return c.json({ error: 'Gemini API key is required to load models' }, 400);
     }

@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import { bookPathHistory, books, bookVersions, listeningSessions, tracks } from '../../db/schema';
 import { generateId } from '../../lib/crypto';
@@ -18,6 +18,31 @@ import {
   resolveCoverPath,
 } from '../../lib/path-safety';
 import { isStandaloneAudioRelativePath } from '../../lib/series-folder';
+
+async function moveTrashedBookVersionsAcrossFolders(
+  db: AppDatabase,
+  bookId: string,
+  srcFolderRoot: string,
+  dstFolderRoot: string,
+  moveOptions: MovePathSafeOptions | undefined,
+  movedList: Array<{ from: string; to: string }>
+): Promise<void> {
+  if (srcFolderRoot === dstFolderRoot) return;
+  const trashedVersions = db
+    .select({ id: bookVersions.id, trashedRecycleDir: bookVersions.trashedRecycleDir })
+    .from(bookVersions)
+    .where(and(eq(bookVersions.bookId, bookId), isNotNull(bookVersions.trashedAt)))
+    .all();
+  for (const tv of trashedVersions) {
+    if (!tv.trashedRecycleDir) continue;
+    const srcAbs = resolve(srcFolderRoot, tv.trashedRecycleDir);
+    const dstAbs = resolve(dstFolderRoot, tv.trashedRecycleDir);
+    if (srcAbs === dstAbs || !existsSync(srcAbs) || existsSync(dstAbs)) continue;
+    mkdirSync(dirname(dstAbs), { recursive: true });
+    await movePathSafe(srcAbs, dstAbs, moveOptions);
+    movedList.push({ from: srcAbs, to: dstAbs });
+  }
+}
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
@@ -447,7 +472,7 @@ async function stageBookFolderToTemp(
         }
       }
 
-      if (item.currentPathKind === 'file') {
+      if (item.currentPathKind === 'file' || srcHasNestedOtherBooks) {
         const activeAltVersions = db
           .select({ id: bookVersions.id, storageSubdir: bookVersions.storageSubdir })
           .from(bookVersions)
@@ -808,6 +833,17 @@ export async function executeSingleBookMove(deps: {
         });
       }
 
+      if (targetLocation?.folderChanged) {
+        await moveTrashedBookVersionsAcrossFolders(
+          db,
+          item.bookId,
+          srcFolderRoot,
+          dstFolderRoot,
+          effectiveMoveOptions,
+          case1Moved
+        );
+      }
+
       updateBookAndTracksInDb(
         db,
         sqlite,
@@ -963,6 +999,17 @@ export async function executeSingleBookMove(deps: {
           oldSubdir: alt.storageSubdir,
           newSubdir: altNewSubdir,
         });
+      }
+
+      if (targetLocation?.folderChanged) {
+        await moveTrashedBookVersionsAcrossFolders(
+          db,
+          item.bookId,
+          srcFolderRoot,
+          dstFolderRoot,
+          effectiveMoveOptions,
+          case2MovedCompanions
+        );
       }
 
       updateBookAndTracksInDb(
@@ -1159,9 +1206,21 @@ export async function executeSingleBookMove(deps: {
   let case3TracksRenamed = false;
   let case3MovedCue: { from: string; to: string } | null = null;
   let case3CueSnapshots: Array<{ absPath: string; originalContent: Buffer }> = [];
+  const case3MovedRecycledVersions: Array<{ from: string; to: string }> = [];
   try {
     await renameBookTracksTwoPhase(dstAbs, trackMovesInDst, effectiveMoveOptions);
     case3TracksRenamed = true;
+
+    if (targetLocation?.folderChanged) {
+      await moveTrashedBookVersionsAcrossFolders(
+        db,
+        item.bookId,
+        srcFolderRoot,
+        dstFolderRoot,
+        effectiveMoveOptions,
+        case3MovedRecycledVersions
+      );
+    }
 
     // Update .cue FILE references (and standalone .cue stem if staged from a single-file book)
     const renamesByDir = new Map<string, Map<string, string>>();
@@ -1210,6 +1269,17 @@ export async function executeSingleBookMove(deps: {
     );
   } catch (err) {
     const rollbackOpts = { ...moveOptions, signal: undefined };
+    for (let i = case3MovedRecycledVersions.length - 1; i >= 0; i--) {
+      const m = case3MovedRecycledVersions[i]!;
+      try {
+        if (existsSync(m.to) && !existsSync(m.from)) {
+          mkdirSync(dirname(m.from), { recursive: true });
+          await movePathSafe(m.to, m.from, rollbackOpts);
+        }
+      } catch {
+        // Best-effort rollback of recycled version dir
+      }
+    }
     restoreCueFileSnapshots(case3CueSnapshots);
     if (case3MovedCue && existsSync(case3MovedCue.to) && !existsSync(case3MovedCue.from)) {
       try {

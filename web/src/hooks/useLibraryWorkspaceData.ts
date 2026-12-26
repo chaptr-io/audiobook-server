@@ -36,6 +36,7 @@ import {
   useAppQueryClient,
 } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
+import { removeSessionDetail } from '../lib/detail-session-cache';
 import { schedulePrimaryRoutePreload } from '../lib/route-preload';
 import type {
   AndroidApkInfo,
@@ -933,6 +934,10 @@ export function useLibraryWorkspaceData({
       onBookmarksUpdated: (ev) => {
         const cb = sseCallbacksRef.current;
         if (cb.sessionId && ev.originSessionId === cb.sessionId) return;
+        removeSessionDetail(`book:${ev.bookId}`);
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.books.detailPrefix(ev.bookId),
+        });
         void cb.handleRemoteBookmarksUpdated(ev.bookId);
       },
       onPreferencesUpdated: (ev) => {

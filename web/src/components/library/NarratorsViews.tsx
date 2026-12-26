@@ -254,9 +254,10 @@ export function NarratorsGridView({
   const rawFilter = searchParams.get('filter');
   const filter: NarratorFilter = isValidNarratorFilter(rawFilter) ? rawFilter : 'all';
 
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const duplicateSourceNarrators = allNarrators ?? items;
   const needsDuplicateCheck =
-    isAdmin && (manageMenuOpen || showMergeDuplicates || filter === 'duplicates');
+    isAdmin && (manageMenuOpen || viewMenuOpen || showMergeDuplicates || filter === 'duplicates');
   const duplicateGroups = useMemo(
     () => (needsDuplicateCheck ? findDuplicateNarratorGroups(duplicateSourceNarrators) : []),
     [duplicateSourceNarrators, needsDuplicateCheck]
@@ -446,6 +447,7 @@ export function NarratorsGridView({
         controls={
           <>
             <BrowseViewMenu
+              onOpenChange={setViewMenuOpen}
               display={{
                 viewMode,
                 onViewModeChange: setViewMode,

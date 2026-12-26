@@ -12,6 +12,7 @@ interface UseMediaSessionAndHotkeysParams {
   currentTrack: Track | null;
   activeChapter: Chapter | null;
   activeTimelineChapter: TimelineChapter | null;
+  isPlayingRef: MutableRefObject<boolean>;
   prefs: StoredPlayerPreferences;
   prefsRef: MutableRefObject<StoredPlayerPreferences>;
   skip: (deltaSec: number) => void;
@@ -27,6 +28,7 @@ export function useMediaSessionAndHotkeys({
   currentTrack,
   activeChapter,
   activeTimelineChapter,
+  isPlayingRef,
   prefs,
   prefsRef,
   skip,
@@ -88,6 +90,7 @@ export function useMediaSessionAndHotkeys({
     });
 
     navigator.mediaSession.setActionHandler('play', () => {
+      if (isPlayingRef.current) return;
       const lastPauseMs = lastMediaSessionPauseMsRef.current;
       lastMediaSessionPauseMsRef.current = null;
       if (lastPauseMs !== null && Date.now() - lastPauseMs <= 600) {
@@ -98,6 +101,7 @@ export function useMediaSessionAndHotkeys({
       void togglePlay();
     });
     navigator.mediaSession.setActionHandler('pause', () => {
+      if (!isPlayingRef.current) return;
       lastMediaSessionPauseMsRef.current = Date.now();
       pendingPlayReasonRef.current = 'resume_media_button';
       pendingPauseReasonRef.current = 'pause_media_button';

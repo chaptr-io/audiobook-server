@@ -733,6 +733,10 @@ export function reconcileBookProgress(
       bookId: pending.bookId,
       trackId: pending.trackId,
       positionSec: pending.positionSec,
+      ...(typeof pending.overallPositionSec === 'number' &&
+      Number.isFinite(pending.overallPositionSec)
+        ? { overallPositionSec: pending.overallPositionSec }
+        : {}),
       isFinished: pending.isFinished,
       finishedAt: pending.isFinished ? pending.updatedAt : null,
       clientUpdatedAt: pending.updatedAt,
@@ -747,6 +751,10 @@ export function reconcileBookProgress(
       bookId: pending.bookId,
       trackId: pending.trackId,
       positionSec: pending.positionSec,
+      ...(typeof pending.overallPositionSec === 'number' &&
+      Number.isFinite(pending.overallPositionSec)
+        ? { overallPositionSec: pending.overallPositionSec }
+        : {}),
       isFinished: pending.isFinished,
       finishedAt: pending.isFinished ? (serverProgress.finishedAt ?? pending.updatedAt) : null,
       clientUpdatedAt: pending.updatedAt,

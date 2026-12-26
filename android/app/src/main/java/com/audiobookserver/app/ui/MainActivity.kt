@@ -806,8 +806,12 @@ class MainActivity : ComponentActivity() {
             addView(onlineOverlayComposeView)
         }
         setContentView(rootLayout)
+        startDownloadStateCollectionIfNeeded()
         syncUiState()
-        if (shouldHandleLaunchIntent) {
+        val isSsoCallbackLaunch = intent?.data?.let { d ->
+            d.scheme == "audiobookserver" && d.host == "auth" && d.path?.startsWith("/sso-callback") == true
+        } == true
+        if (shouldHandleLaunchIntent || isSsoCallbackLaunch) {
             handleLaunchIntent(intent)
         }
 
@@ -1228,7 +1232,6 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun ensureOverlayComposeView(): ComposeView {
-        startDownloadStateCollectionIfNeeded()
         overlayComposeView?.let { existing ->
             overlayComposeState?.let { syncOverlayComposeState(it) }
             return existing
@@ -1463,8 +1466,10 @@ class MainActivity : ComponentActivity() {
         val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
         val verifier = SsoPkceHelper.generateVerifier()
         val challenge = SsoPkceHelper.computeS256Challenge(verifier)
+        val startedAtMs = System.currentTimeMillis()
         pendingSsoCodeVerifier = verifier
-        pendingSsoStartedAtMs = System.currentTimeMillis()
+        pendingSsoStartedAtMs = startedAtMs
+        app.authTokenStore.savePendingSsoPkce(verifier, startedAtMs)
         val url =
             "$base/api/auth/sso/${Uri.encode(slug)}/start?client=android&deviceName=${Uri.encode(deviceName)}" +
                 "&code_challenge=${Uri.encode(challenge)}&code_challenge_method=S256"
@@ -1482,8 +1487,9 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun handleSsoCallbackUri(data: Uri) {
-        val verifier = pendingSsoCodeVerifier
-        val startedAtMs = pendingSsoStartedAtMs
+        val persisted = app.authTokenStore.consumePendingSsoPkce()
+        val verifier = pendingSsoCodeVerifier ?: persisted?.first
+        val startedAtMs = if (pendingSsoStartedAtMs > 0L) pendingSsoStartedAtMs else (persisted?.second ?: 0L)
         // Reject unsolicited deep-link callbacks when no SSO flow was initiated by this app
         if (!SsoPkceHelper.isPendingSsoValid(verifier, startedAtMs)) {
             pendingSsoCodeVerifier = null
@@ -1619,7 +1625,6 @@ class MainActivity : ComponentActivity() {
         if (hasStartedSessionWork || isActivityStopped || isFinishing || isDestroyed) return
         hasStartedSessionWork = true
         clearDeferredStartup()
-        startDownloadStateCollectionIfNeeded()
         if (controllerFuture == null) {
             val token = SessionToken(this, ComponentName(this, AudiobookMediaService::class.java))
             val future = MediaController.Builder(this, token).buildAsync()
@@ -1872,6 +1877,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (isBackNavigationKeyEvent(event.keyCode, event.isAltPressed)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {

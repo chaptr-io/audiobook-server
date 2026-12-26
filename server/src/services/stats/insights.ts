@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDatabase } from '../../db';
 import {
@@ -84,6 +85,7 @@ export function buildStatsInsights(
     : db
         .select({
           bookId: progress.bookId,
+          trackId: progress.trackId,
           positionSec: progress.positionSec,
           isFinished: progress.isFinished,
           finishedAt: progress.finishedAt,
@@ -95,6 +97,11 @@ export function buildStatsInsights(
         .innerJoin(books, eq(progress.bookId, books.id))
         .where(and(eq(progress.userId, auth.userId), ...scope.conditions))
         .all();
+
+  const progressTrackOffsets = computeProgressTrackOffsets(
+    db,
+    allProgressRows.filter((p) => !p.isFinished)
+  );
 
   const allDailySeconds = new Map<string, number>();
   const allLoggedByBook = new Map<string, number>();
@@ -190,12 +197,16 @@ export function buildStatsInsights(
           }
         }
       }
-    } else if (p.positionSec > 0) {
-      inProgressBooksForPace.push({
-        bookId: p.bookId,
-        durationSec: p.durationSec ?? 0,
-        positionSec: p.positionSec,
-      });
+    } else {
+      const overallPositionSec =
+        (progressTrackOffsets.get(p.bookId) ?? 0) + Math.max(0, p.positionSec);
+      if (overallPositionSec > 0) {
+        inProgressBooksForPace.push({
+          bookId: p.bookId,
+          durationSec: p.durationSec ?? 0,
+          positionSec: overallPositionSec,
+        });
+      }
     }
   }
 

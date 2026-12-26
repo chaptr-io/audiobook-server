@@ -7,14 +7,18 @@ import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDependencies, AuthContext } from '../../types';
 import { type AbsEnv, buildAbsLoginResponse } from './auth';
 import {
-  computeAbsOverallPositionSec,
   mapAbsBookmark,
   mapAbsLibraryItem,
   mapAbsMediaProgress,
   parseJsonStringArray,
   toUnixMs,
 } from './mappers';
-import { loadBookRelations, loadPrimaryTracksByBookIds, upsertBookProgress } from './routes-shared';
+import {
+  computeAbsOverallPositionsByBook,
+  computeAbsSingleOverallPositionSec,
+  loadBookRelations,
+  upsertBookProgress,
+} from './routes-shared';
 
 export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencies) {
   router.get('/api/me', (c) => {
@@ -44,10 +48,12 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
 
     const bookIds = progRows.map((r) => r.book.id);
     const rels = loadBookRelations(deps, bookIds);
-
-    const activeProgRows = progRows.filter(
-      (r) => computeAbsOverallPositionSec(r.prog, rels.tracksByBook.get(r.book.id) ?? []) > 0
+    const overallPosByBook = computeAbsOverallPositionsByBook(
+      deps,
+      progRows.map((r) => r.prog)
     );
+
+    const activeProgRows = progRows.filter((r) => (overallPosByBook.get(r.book.id) ?? 0) > 0);
 
     const libraryItems = activeProgRows.map((r) =>
       mapAbsLibraryItem({
@@ -58,6 +64,7 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
         narrators: rels.narratorsByBook.get(r.book.id),
         series: rels.seriesByBook.get(r.book.id),
         progress: r.prog,
+        overallPositionSec: overallPosByBook.get(r.book.id),
       })
     );
 
@@ -209,10 +216,7 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     if (!prog) {
       return c.json({ error: 'Progress not found' }, 404);
     }
-    const primaryTracks = loadPrimaryTracksByBookIds(deps, [book.id]).get(book.id) ?? [];
-    return c.json(
-      mapAbsMediaProgress(prog, book, computeAbsOverallPositionSec(prog, primaryTracks))
-    );
+    return c.json(mapAbsMediaProgress(prog, book, computeAbsSingleOverallPositionSec(deps, prog)));
   });
 
   function buildAbsYearStats(auth: AuthContext, userId: string | null, yearNum: number) {

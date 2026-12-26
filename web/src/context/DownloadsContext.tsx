@@ -375,8 +375,23 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       return;
     }
     const onSwMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; bookIds?: unknown } | null;
+      const data = event.data as {
+        type?: string;
+        bookIds?: unknown;
+        bookmarkRemaps?: Array<{ bookId: string; localId: string; bookmark: unknown }>;
+      } | null;
       if (data?.type === 'OFFLINE_SYNC_COMPLETE') {
+        if (Array.isArray(data.bookmarkRemaps)) {
+          for (const remap of data.bookmarkRemaps) {
+            if (remap && typeof remap.bookId === 'string' && typeof remap.localId === 'string') {
+              window.dispatchEvent(
+                new CustomEvent('audiobook-offline-bookmark-remapped', {
+                  detail: remap,
+                })
+              );
+            }
+          }
+        }
         if (Array.isArray(data.bookIds) && data.bookIds.length > 0) {
           const validIds = data.bookIds.filter((id): id is string => typeof id === 'string');
           if (validIds.length > 0) {

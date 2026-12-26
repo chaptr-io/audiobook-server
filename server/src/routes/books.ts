@@ -608,6 +608,32 @@ export function createBookRoutes(deps: AppDependencies) {
     const effectiveCanPaginateInSql =
       canPaginateInSql && largeFtsIdSet === null && largeAllowedIdSet === null;
 
+    if (query.inProgress === 'true' && !effectiveCanPaginateInSql && inProgressRankMap === null) {
+      const rows = deps.db
+        .select({ bookId: progress.bookId })
+        .from(progress)
+        .where(inProgressCondition)
+        .orderBy(desc(progress.serverUpdatedAt))
+        .all();
+      inProgressRankMap = new Map(rows.map((r, idx) => [r.bookId, idx]));
+      if (inProgressRankMap.size === 0) {
+        return c.json({ total: 0, limit: query.limit, offset: query.offset, items: [] }, 200);
+      }
+      if (largeAllowedIdSet !== null) {
+        const intersected = new Set<string>();
+        for (const id of largeAllowedIdSet) {
+          if (inProgressRankMap.has(id)) intersected.add(id);
+        }
+        largeAllowedIdSet = intersected;
+      } else if (largeFtsIdSet !== null) {
+        const intersected = new Set<string>();
+        for (const id of largeFtsIdSet) {
+          if (inProgressRankMap.has(id)) intersected.add(id);
+        }
+        largeFtsIdSet = intersected;
+      }
+    }
+
     if (effectiveCanPaginateInSql) {
       if (useSqlInProgressJoin) {
         const joinedWhere = whereClause

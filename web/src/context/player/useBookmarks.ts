@@ -173,6 +173,21 @@ export function useBookmarks({
         const currentItems = bookRef.current?.id === activeBook.id ? bookRef.current.bookmarks : [];
         const nextItems = [...currentItems, localBookmark];
         syncBookmarksForBook(activeBook.id, nextItems);
+        const nativeBridge = getNativeBridge();
+        if (
+          isNativeAndroid() &&
+          nativeBridge &&
+          typeof nativeBridge.queueOfflineBookmarkCreate === 'function'
+        ) {
+          nativeBridge.queueOfflineBookmarkCreate(
+            activeBook.id,
+            localId,
+            timeSec,
+            localBookmark.title
+          );
+          return localBookmark;
+        }
+        // COMPAT(android < 1.16.19): older Android APKs lack queueOfflineBookmarkCreate; fall back to Web IndexedDB.
         const { savePendingBookmarkOp, updateOfflineBookBookmarks } = await loadOfflineDb();
         await savePendingBookmarkOp({
           id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -259,6 +274,16 @@ export function useBookmarks({
         if (currentItems || resolvedItems.length > 0) {
           syncBookmarksForBook(targetBookId, nextItems);
         }
+        const nativeBridge = getNativeBridge();
+        if (
+          isNativeAndroid() &&
+          nativeBridge &&
+          typeof nativeBridge.queueOfflineBookmarkUpdate === 'function'
+        ) {
+          nativeBridge.queueOfflineBookmarkUpdate(targetBookId, bookmarkId, cleaned);
+          return updated;
+        }
+        // COMPAT(android < 1.16.19): older Android APKs lack queueOfflineBookmarkUpdate; fall back to Web IndexedDB.
         await savePendingBookmarkOp({
           id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           bookId: targetBookId,
@@ -345,6 +370,16 @@ export function useBookmarks({
         if (currentItems || offlineBookmarks !== null) {
           syncBookmarksForBook(targetBookId, resolvedNext);
         }
+        const nativeBridge = getNativeBridge();
+        if (
+          isNativeAndroid() &&
+          nativeBridge &&
+          typeof nativeBridge.queueOfflineBookmarkDelete === 'function'
+        ) {
+          nativeBridge.queueOfflineBookmarkDelete(targetBookId, bookmarkId);
+          return;
+        }
+        // COMPAT(android < 1.16.19): older Android APKs lack queueOfflineBookmarkDelete; fall back to Web IndexedDB.
         await savePendingBookmarkOp({
           id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           bookId: targetBookId,
@@ -411,10 +446,13 @@ export function useBookmarks({
         },
         bookmark.title
       );
-      setBookmarkReturnPosition(captured);
-
       const nativeBridge = getNativeBridge();
-      if (nativeBridge && typeof nativeBridge.jumpToBookmark === 'function') {
+      if (
+        nativeBridge &&
+        typeof nativeBridge.jumpToBookmark === 'function' &&
+        !isStandbyBookRef.current
+      ) {
+        setBookmarkReturnPosition(captured);
         nativeBridge.jumpToBookmark(
           targetTrackIndex,
           targetPositionSec,
@@ -424,9 +462,17 @@ export function useBookmarks({
         return;
       }
 
+      setBookmarkReturnPosition(captured);
       await actionsRef.current.selectTrack(targetTrackIndex, targetPositionSec, autoplay);
     },
-    [actionsRef, bookRef, currentTimeRef, setBookmarkReturnPosition, trackIndexRef]
+    [
+      actionsRef,
+      bookRef,
+      currentTimeRef,
+      isStandbyBookRef,
+      setBookmarkReturnPosition,
+      trackIndexRef,
+    ]
   );
 
   const returnFromBookmark = useCallback(async (): Promise<void> => {

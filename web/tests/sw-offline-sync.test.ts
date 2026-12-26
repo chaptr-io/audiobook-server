@@ -1255,7 +1255,19 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
       'existing-server-bm',
     ]);
     expect(harness.idb.stores.get('pendingBookmarks')?.rows.size).toBe(0);
-    expect(harness.postedMessages).toEqual([{ type: 'OFFLINE_SYNC_COMPLETE', bookIds: [] }]);
+    expect(harness.postedMessages).toEqual([
+      {
+        type: 'OFFLINE_SYNC_COMPLETE',
+        bookIds: ['book-bm'],
+        bookmarkRemaps: [
+          {
+            bookId: 'book-bm',
+            localId: 'local-bm-500',
+            bookmark: expect.objectContaining({ id: 'server-bm-500' }),
+          },
+        ],
+      },
+    ]);
   });
 
   test('coordinates concurrent offline sync flushes via navigator.locks mutual exclusion', async () => {

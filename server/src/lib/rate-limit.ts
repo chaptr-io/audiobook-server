@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import {
+  extractPeerAddress,
   isPeerTrustedProxy,
   normalizeTrustProxyPolicy,
   type TrustProxyPolicy,
@@ -91,25 +92,6 @@ export function createRateLimiter(options: {
       lastPruneMs = 0;
     },
   };
-}
-
-function extractPeerAddress(c: Context): string | null {
-  const env = c.env as
-    | {
-        remoteAddress?: unknown;
-        requestIP?: (req: Request) => { address?: unknown } | null | undefined;
-      }
-    | undefined;
-  if (typeof env?.remoteAddress === 'string' && env.remoteAddress.trim()) {
-    return env.remoteAddress.trim();
-  }
-  if (typeof env?.requestIP === 'function') {
-    const addr = env.requestIP(c.req.raw)?.address;
-    if (typeof addr === 'string' && addr.trim()) {
-      return addr.trim();
-    }
-  }
-  return null;
 }
 
 export function getClientIp(c: Context, trustProxy: boolean | TrustProxyPolicy): string {

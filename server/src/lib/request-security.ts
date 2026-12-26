@@ -125,6 +125,25 @@ export function isIpInCidr(rawIp: string, rawCidr: string): boolean {
   return ipBig >> shift === netBig >> shift;
 }
 
+export function extractPeerAddress(c: Context): string | null {
+  const env = c.env as
+    | {
+        remoteAddress?: unknown;
+        requestIP?: (req: Request) => { address?: unknown } | null | undefined;
+      }
+    | undefined;
+  if (typeof env?.remoteAddress === 'string' && env.remoteAddress.trim()) {
+    return env.remoteAddress.trim();
+  }
+  if (typeof env?.requestIP === 'function') {
+    const addr = env.requestIP(c.req.raw)?.address;
+    if (typeof addr === 'string' && addr.trim()) {
+      return addr.trim();
+    }
+  }
+  return null;
+}
+
 export function isPeerTrustedProxy(peerIp: string | null, policy: TrustProxyPolicy): boolean {
   if (!policy.enabled) return false;
   if (policy.cidrs.length === 0) return true;
@@ -235,7 +254,7 @@ export function isRequestSecure(
   }
 
   const policy = normalizeTrustProxyPolicy(config.trustProxyPolicy ?? config.TRUST_PROXY);
-  if (policy.enabled) {
+  if (policy.enabled && isPeerTrustedProxy(extractPeerAddress(c), policy)) {
     const hopProto = selectForwardedHopValue(c.req.header('x-forwarded-proto'), policy.hops);
     if (hopProto?.toLowerCase() === 'https') {
       return true;
@@ -281,7 +300,7 @@ export function getRequestOrigin(
   let protoFromHeader = false;
 
   const policy = normalizeTrustProxyPolicy(config.trustProxyPolicy ?? config.TRUST_PROXY);
-  if (policy.enabled) {
+  if (policy.enabled && isPeerTrustedProxy(extractPeerAddress(c), policy)) {
     const forwardedProto = selectForwardedHopValue(
       c.req.header('x-forwarded-proto'),
       policy.hops

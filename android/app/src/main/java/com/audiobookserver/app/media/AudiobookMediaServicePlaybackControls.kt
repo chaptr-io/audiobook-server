@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.audiobookserver.app.media
 
 import android.net.Uri
@@ -271,6 +273,29 @@ internal fun AudiobookMediaService.skipBy(deltaSec: Double) {
     } else {
         val currentPos = player.currentPosition / 1000.0
         seekToTrackAndPosition(player.currentMediaItemIndex, currentPos + deltaSec, cancelPendingSync = false)
+    }
+}
+
+internal fun AudiobookMediaService.nextTrack(): Boolean {
+    val book = activeBook ?: return false
+    if (book.tracks.isEmpty()) return false
+    val curIdx = player.currentMediaItemIndex.coerceIn(0, book.tracks.lastIndex)
+    if (curIdx + 1 >= book.tracks.size) return false
+    recordPositionHistory("chapter")
+    seekToTrackAndPosition(curIdx + 1, 0.0)
+    return true
+}
+
+internal fun AudiobookMediaService.prevTrack() {
+    val book = activeBook ?: return
+    if (book.tracks.isEmpty()) return
+    val curIdx = player.currentMediaItemIndex.coerceIn(0, book.tracks.lastIndex)
+    val posSec = player.currentPosition / 1000.0
+    recordPositionHistory("chapter")
+    if (posSec > 5.0 || curIdx == 0) {
+        seekToTrackAndPosition(curIdx, 0.0)
+    } else {
+        seekToTrackAndPosition(curIdx - 1, 0.0)
     }
 }
 

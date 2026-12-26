@@ -203,7 +203,7 @@ class OfflineSyncStore(
             val cur = readSnapshot()
             val nextMap = cur.pendingProgress.filterKeys { it !in bookIds }
             if (nextMap.size != cur.pendingProgress.size) {
-                writeSnapshot(cur.copy(pendingProgress = nextMap))
+                writeSnapshot(cur.copy(pendingProgress = nextMap), notifyQueueChanged = false)
             }
         }
     }
@@ -311,7 +311,11 @@ class OfflineSyncStore(
                         pending
                     }
                 }
-            writeSnapshot(cur.copy(pendingBookmarks = nextOps), serverId)
+            writeSnapshot(
+                snapshot = cur.copy(pendingBookmarks = nextOps),
+                serverId = serverId,
+                notifyQueueChanged = false,
+            )
         }
     }
 
@@ -319,7 +323,11 @@ class OfflineSyncStore(
         synchronized(fileLock) {
             val cur = readSnapshot(serverId)
             if (cur.pendingPreferences == expected) {
-                writeSnapshot(cur.copy(pendingPreferences = null), serverId)
+                writeSnapshot(
+                    snapshot = cur.copy(pendingPreferences = null),
+                    serverId = serverId,
+                    notifyQueueChanged = false,
+                )
             }
         }
     }
@@ -338,7 +346,11 @@ class OfflineSyncStore(
             if (isTimestampNewerOrEqual(expectedUpdatedAt, latest.request.updatedAt)) {
                 val nextMap = cur.pendingProgress.toMutableMap()
                 nextMap.remove(bookId)
-                writeSnapshot(cur.copy(pendingProgress = nextMap), serverId)
+                writeSnapshot(
+                    snapshot = cur.copy(pendingProgress = nextMap),
+                    serverId = serverId,
+                    notifyQueueChanged = false,
+                )
                 return true
             }
             return false
@@ -351,7 +363,11 @@ class OfflineSyncStore(
             val nextSessions = cur.pendingSessions.filterNot {
                 it.id == session.id && it.durationSec <= session.durationSec
             }
-            writeSnapshot(cur.copy(pendingSessions = nextSessions), serverId)
+            writeSnapshot(
+                snapshot = cur.copy(pendingSessions = nextSessions),
+                serverId = serverId,
+                notifyQueueChanged = false,
+            )
         }
     }
 

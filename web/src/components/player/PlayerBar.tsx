@@ -774,28 +774,30 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   </div>
 
                   {/* Bookmarks button */}
-                  <button
-                    type="button"
-                    onClick={() => openModal('bookmarks')}
-                    title={
-                      player.bookmarks.length > 0
-                        ? `Bookmarks (${player.bookmarks.length})`
-                        : 'Bookmarks'
-                    }
-                    aria-label="Open bookmarks"
-                    className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
-                      activeModal === 'bookmarks' || player.bookmarks.length > 0
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
-                        : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                    }`}
-                  >
-                    <BookmarkIcon
-                      className={`h-3.5 w-3.5 ${player.bookmarks.length > 0 ? 'fill-amber-400/25' : ''}`}
-                    />
-                    {player.bookmarks.length > 0 && (
-                      <span className="font-mono text-[11px]">{player.bookmarks.length}</span>
-                    )}
-                  </button>
+                  {!player.isPreviewOnly && (
+                    <button
+                      type="button"
+                      onClick={() => openModal('bookmarks')}
+                      title={
+                        player.bookmarks.length > 0
+                          ? `Bookmarks (${player.bookmarks.length})`
+                          : 'Bookmarks'
+                      }
+                      aria-label="Open bookmarks"
+                      className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
+                        activeModal === 'bookmarks' || player.bookmarks.length > 0
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
+                          : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                      }`}
+                    >
+                      <BookmarkIcon
+                        className={`h-3.5 w-3.5 ${player.bookmarks.length > 0 ? 'fill-amber-400/25' : ''}`}
+                      />
+                      {player.bookmarks.length > 0 && (
+                        <span className="font-mono text-[11px]">{player.bookmarks.length}</span>
+                      )}
+                    </button>
+                  )}
 
                   {/* Chapters / Tracks button */}
                   {hasChaptersOrTracks && (
@@ -1122,7 +1124,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
 
 export function PlayerBar(props: PlayerBarProps) {
   const useNativeChrome = useNativeBottomChrome();
-  if (useNativeChrome) {
+  const { isPreviewOnly } = usePlayerState();
+  if (useNativeChrome && !isPreviewOnly) {
     return null;
   }
   return <PlayerBarInner {...props} />;

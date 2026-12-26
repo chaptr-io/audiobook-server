@@ -117,6 +117,14 @@ export interface AudiobookNativeBridge {
   ) => void;
   returnFromBookmark?: () => void;
   stayAtBookmarkPosition?: () => void;
+  queueOfflineBookmarkCreate?: (
+    bookId: string,
+    tempBookmarkId: string,
+    timeSec: number,
+    title: string
+  ) => void;
+  queueOfflineBookmarkUpdate?: (bookId: string, bookmarkId: string, title: string) => void;
+  queueOfflineBookmarkDelete?: (bookId: string, bookmarkId: string) => void;
   nextTrack(): void;
   prevTrack(): void;
   nextChapter(): void;

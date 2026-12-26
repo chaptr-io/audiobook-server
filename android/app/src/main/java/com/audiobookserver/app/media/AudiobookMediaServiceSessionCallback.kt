@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.audiobookserver.app.media
 
 import com.audiobookserver.app.data.suspendRunCatching
@@ -159,6 +161,8 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         if (isInternalController) {
             sessionCommandsBuilder
                 .add(SessionCommand(AudiobookMediaService.CMD_PLAY_BOOK, Bundle.EMPTY))
+                .add(SessionCommand(AudiobookMediaService.CMD_PREV_TRACK, Bundle.EMPTY))
+                .add(SessionCommand(AudiobookMediaService.CMD_NEXT_TRACK, Bundle.EMPTY))
                 .add(SessionCommand(AudiobookMediaService.CMD_SEEK_OVERALL, Bundle.EMPTY))
                 .add(SessionCommand(AudiobookMediaService.CMD_SEEK_TRACK, Bundle.EMPTY))
                 .add(SessionCommand(AudiobookMediaService.CMD_SELECT_TRACK, Bundle.EMPTY))
@@ -240,6 +244,8 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
             AudiobookMediaService.CMD_FORWARD -> skipBy(app.serverConfigStore.forwardSec.toDouble())
             AudiobookMediaService.CMD_PREV_CHAPTER -> prevChapter()
             AudiobookMediaService.CMD_NEXT_CHAPTER -> nextChapter()
+            AudiobookMediaService.CMD_PREV_TRACK -> prevTrack()
+            AudiobookMediaService.CMD_NEXT_TRACK -> nextTrack()
             AudiobookMediaService.CMD_CYCLE_SPEED -> cycleSpeed()
             AudiobookMediaService.CMD_SKIP -> skipBy(args.getDouble(AudiobookMediaService.ARG_DELTA_SEC, 0.0))
             AudiobookMediaService.CMD_SEEK_TRACK -> {

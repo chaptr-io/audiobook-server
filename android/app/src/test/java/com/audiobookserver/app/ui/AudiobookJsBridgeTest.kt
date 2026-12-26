@@ -376,12 +376,12 @@ class AudiobookJsBridgeTest {
         bridge.returnFromBookmark()
         bridge.stayAtBookmarkPosition()
 
-        verify(exactly = 1) { controller.seekToNextMediaItem() }
-        verify(exactly = 1) { controller.seekToPreviousMediaItem() }
         val actions = mutableListOf<SessionCommand>()
-        verify(exactly = 3) { controller.sendCustomCommand(capture(actions), any()) }
+        verify(exactly = 5) { controller.sendCustomCommand(capture(actions), any()) }
         assertEquals(
             listOf(
+                AudiobookMediaService.CMD_NEXT_TRACK,
+                AudiobookMediaService.CMD_PREV_TRACK,
                 AudiobookMediaService.CMD_JUMP_TO_BOOKMARK,
                 AudiobookMediaService.CMD_RETURN_FROM_BOOKMARK,
                 AudiobookMediaService.CMD_STAY_AT_BOOKMARK,

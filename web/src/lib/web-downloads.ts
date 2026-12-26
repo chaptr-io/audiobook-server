@@ -269,9 +269,11 @@ export async function downloadBookToWeb(
         const streamEnded = new Promise<void>((resolve) => {
           resolveStreamEnded = resolve;
         });
+        let streamTrackBytes = 0;
         const progressStream = createProgressTrackingStream(
           res.body,
           (chunkBytes) => {
+            streamTrackBytes += chunkBytes;
             bytesDownloaded += chunkBytes;
             emitProgress();
           },
@@ -308,6 +310,10 @@ export async function downloadBookToWeb(
         if (racedStreamFail && streamFailedErr) {
           // Cache API open/put rejected at runtime: disable direct streaming and fall back to Blob + IDB
           directStreamEnabled = false;
+          if (streamTrackBytes > 0) {
+            bytesDownloaded = Math.max(0, bytesDownloaded - streamTrackBytes);
+            emitProgress();
+          }
           const retry = await fetchTrackWithRetry();
           if (!retry.response.ok) {
             retry.cleanupAbort();

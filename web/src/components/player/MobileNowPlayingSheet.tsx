@@ -212,7 +212,7 @@ function MobileNowPlayingSheetImpl({
     bookTitle: book?.title ?? '',
     missingAt: book?.missingAt,
     trackCount: book?.tracks.length ?? 0,
-    canDownload,
+    canDownload: canDownload && !player.isPreviewOnly,
     playbackSource: player.playbackSource,
     sheetOpen: open,
   });
@@ -697,55 +697,59 @@ function MobileNowPlayingSheetImpl({
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onOpenModal('bookmarks')}
-                    aria-label="Open bookmarks"
-                    className={`m3-btn-morph flex flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 ${
-                      activeModal === 'bookmarks'
-                        ? 'rounded-2xl bg-amber-500/15 text-amber-300'
-                        : 'rounded-full text-stone-200 hover:bg-stone-800/60'
-                    }`}
-                  >
-                    <span className="flex h-5 items-center justify-center">
-                      {player.bookmarks.length > 0 ? (
-                        <span className="font-mono text-xs font-semibold tabular-nums">
-                          {player.bookmarks.length}
-                        </span>
-                      ) : (
-                        <BookmarkIcon className="h-[18px] w-[18px]" />
-                      )}
-                    </span>
-                    <span
-                      className={`text-[10px] leading-tight ${
-                        activeModal === 'bookmarks' ? 'text-amber-300/90' : 'text-stone-400'
+                  {!player.isPreviewOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenModal('bookmarks')}
+                      aria-label="Open bookmarks"
+                      className={`m3-btn-morph flex flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 ${
+                        activeModal === 'bookmarks'
+                          ? 'rounded-2xl bg-amber-500/15 text-amber-300'
+                          : 'rounded-full text-stone-200 hover:bg-stone-800/60'
                       }`}
                     >
-                      Bookmarks
-                    </span>
-                  </button>
+                      <span className="flex h-5 items-center justify-center">
+                        {player.bookmarks.length > 0 ? (
+                          <span className="font-mono text-xs font-semibold tabular-nums">
+                            {player.bookmarks.length}
+                          </span>
+                        ) : (
+                          <BookmarkIcon className="h-[18px] w-[18px]" />
+                        )}
+                      </span>
+                      <span
+                        className={`text-[10px] leading-tight ${
+                          activeModal === 'bookmarks' ? 'text-amber-300/90' : 'text-stone-400'
+                        }`}
+                      >
+                        Bookmarks
+                      </span>
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => onOpenModal('history')}
-                    aria-label="Open playback position history"
-                    className={`m3-btn-morph flex flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 ${
-                      activeModal === 'history'
-                        ? 'rounded-2xl bg-amber-500/15 text-amber-300'
-                        : 'rounded-full text-stone-200 hover:bg-stone-800/60'
-                    }`}
-                  >
-                    <span className="flex h-5 items-center justify-center">
-                      <History className="h-[18px] w-[18px]" />
-                    </span>
-                    <span
-                      className={`text-[10px] leading-tight ${
-                        activeModal === 'history' ? 'text-amber-300/90' : 'text-stone-400'
+                  {!player.isPreviewOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenModal('history')}
+                      aria-label="Open playback position history"
+                      className={`m3-btn-morph flex flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 ${
+                        activeModal === 'history'
+                          ? 'rounded-2xl bg-amber-500/15 text-amber-300'
+                          : 'rounded-full text-stone-200 hover:bg-stone-800/60'
                       }`}
                     >
-                      History
-                    </span>
-                  </button>
+                      <span className="flex h-5 items-center justify-center">
+                        <History className="h-[18px] w-[18px]" />
+                      </span>
+                      <span
+                        className={`text-[10px] leading-tight ${
+                          activeModal === 'history' ? 'text-amber-300/90' : 'text-stone-400'
+                        }`}
+                      >
+                        History
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

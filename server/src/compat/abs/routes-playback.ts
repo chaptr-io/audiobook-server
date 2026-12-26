@@ -10,9 +10,10 @@ import { getNonPrimaryVersionIds } from '../../services/book-versions';
 import { getTrackRootDir } from '../../services/libraries';
 import type { AppDependencies } from '../../types';
 import type { AbsEnv } from './auth';
-import { computeAbsOverallPositionSec, mapAbsLibraryItem, mapAbsPlaybackSession } from './mappers';
+import { mapAbsLibraryItem, mapAbsPlaybackSession } from './mappers';
 import {
   type ActiveAbsPlaybackSession,
+  computeAbsSingleOverallPositionSec,
   loadBookRelations,
   MAX_ABS_LOCAL_SESSIONS,
   MAX_ACTIVE_ABS_PLAYBACK_SESSIONS,
@@ -105,6 +106,7 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
         narrators: rels.narratorsByBook.get(book.id),
         series: rels.seriesByBook.get(book.id),
         progress: prog ?? null,
+        overallPositionSec: prog ? computeAbsSingleOverallPositionSec(deps, prog) : undefined,
         expanded,
       })
     );
@@ -168,7 +170,7 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
         authors: rels.authorsByBook.get(book.id) ?? [],
         narrators: rels.narratorsByBook.get(book.id) ?? [],
         series: rels.seriesByBook.get(book.id) ?? [],
-        currentTime: prog?.isFinished ? 0 : computeAbsOverallPositionSec(prog, bookTracks),
+        currentTime: prog?.isFinished ? 0 : computeAbsSingleOverallPositionSec(deps, prog),
         deviceInfo,
       })
     );
