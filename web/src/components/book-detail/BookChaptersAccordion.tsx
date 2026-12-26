@@ -70,7 +70,7 @@ const ChaptersRowsList = memo(function ChaptersRowsList({
             key={ch.id}
             role="button"
             tabIndex={0}
-            aria-label={`Play chapter ${ch.chapterIndex}: ${ch.title}`}
+            aria-label={`Play chapter ${idx + 1}: ${ch.title}`}
             onClick={() => onSelectChapter(ch)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -86,13 +86,13 @@ const ChaptersRowsList = memo(function ChaptersRowsList({
                   : 'bg-stone-900/30 text-stone-200 hover:bg-stone-800/60'
             }`}
           >
-            <td className="px-4 py-2 font-mono text-stone-400">{ch.chapterIndex}</td>
+            <td className="px-4 py-2 font-mono text-stone-400">{idx + 1}</td>
             <td className="max-w-md truncate px-4 py-2 font-medium">{ch.title}</td>
             <td className="px-4 py-2 text-center font-mono text-stone-300">
               {formatClock(chapterBookStartById.get(ch.id) ?? ch.startSec)}
             </td>
             <td className="px-4 py-2 text-center font-mono text-stone-400">
-              {duration > 0 ? formatClock(duration) : '—'}
+              {duration >= 1 ? formatClock(duration) : '—'}
             </td>
           </tr>
         );

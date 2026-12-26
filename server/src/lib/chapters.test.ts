@@ -199,4 +199,88 @@ describe('chapters helpers', () => {
     expect(subMs.mapped[1]!.trackId).toBe('t2');
     expect(subMs.mapped[1]!.startSec).toBe(0);
   });
+
+  test('mapBookChaptersToTracks snaps ms-rounded boundary timestamps onto the next track', () => {
+    const res = mapBookChaptersToTracks(
+      [
+        { title: 'Ch 1', startSec: 0 },
+        { title: 'Ch 2', startSec: 100 },
+      ],
+      [
+        { id: 't1', durationSec: 100.0004 },
+        { id: 't2', durationSec: 100 },
+      ]
+    );
+    expect(res.mapped).toEqual([
+      { trackId: 't1', chapterIndex: 1, title: 'Ch 1', startSec: 0, endSec: 100 },
+      { trackId: 't2', chapterIndex: 2, title: 'Ch 2', startSec: 0, endSec: 100 },
+    ]);
+    expect(res.byTrackId.get('t1')).toEqual([
+      { index: 1, title: 'Ch 1', startSec: 0, endSec: 100 },
+    ]);
+    expect(res.byTrackId.get('t2')).toEqual([
+      { index: 1, title: 'Ch 2', startSec: 0, endSec: 100 },
+    ]);
+  });
+
+  test('mapBookChaptersToTracks snaps 5-50ms MP3-frame drift only when chapter crosses into next track', () => {
+    const crossing = mapBookChaptersToTracks(
+      [
+        { title: 'Ch 1', startSec: 0 },
+        { title: 'Ch 2', startSec: 99.98 },
+      ],
+      [
+        { id: 't1', durationSec: 100 },
+        { id: 't2', durationSec: 100 },
+      ]
+    );
+    expect(crossing.mapped).toEqual([
+      { trackId: 't1', chapterIndex: 1, title: 'Ch 1', startSec: 0, endSec: 99.98 },
+      { trackId: 't2', chapterIndex: 2, title: 'Ch 2', startSec: 0, endSec: 100 },
+    ]);
+
+    const contained = mapBookChaptersToTracks(
+      [
+        { title: 'Ch 1', startSec: 0 },
+        { title: 'Short Marker', startSec: 99.98 },
+        { title: 'Ch 2', startSec: 99.99 },
+      ],
+      [
+        { id: 't1', durationSec: 100 },
+        { id: 't2', durationSec: 100 },
+      ]
+    );
+    expect(contained.mapped[1]!.trackId).toBe('t1');
+    expect(contained.mapped[1]!.startSec).toBe(99.98);
+    expect(contained.mapped[2]!.trackId).toBe('t2');
+    expect(contained.mapped[2]!.startSec).toBe(0);
+  });
+
+  test('mapBookChaptersToTracks drops out-of-range chapters instead of clamping to 0s ghosts', () => {
+    const res = mapBookChaptersToTracks(
+      [
+        { title: 'Ch 1', startSec: 0 },
+        { title: 'Ch 2', startSec: 60 },
+        { title: 'Exact End Ghost', startSec: 119.999 },
+        { title: 'Past End 1', startSec: 120 },
+        { title: 'Past End 2', startSec: 500 },
+      ],
+      [{ id: 't1', durationSec: 120 }]
+    );
+    expect(res.normalizedBookChapters).toEqual([
+      { title: 'Ch 1', startSec: 0, endSec: 60 },
+      { title: 'Ch 2', startSec: 60, endSec: 120 },
+    ]);
+    expect(res.mapped).toHaveLength(2);
+  });
+
+  test('generateFfmetadataChapters sorts unsorted chapters by startSec ascending', () => {
+    const ffmeta = generateFfmetadataChapters([
+      { title: 'Third', startSec: 120, endSec: 180 },
+      { title: 'First', startSec: 0, endSec: 60 },
+      { title: 'Second', startSec: 60, endSec: 120 },
+    ]);
+    const titles = [...ffmeta.matchAll(/^title=(.+)$/gm)].map((m) => m[1]);
+    expect(titles).toEqual(['First', 'Second', 'Third']);
+  });
 });

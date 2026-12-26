@@ -224,4 +224,64 @@ describe('BookDetail pop-in prevention', () => {
     const editBtn = getByRole('button', { name: 'Edit' }) as HTMLButtonElement;
     expect(editBtn.disabled).toBe(true);
   });
+
+  it('BookChaptersAccordion renders sequential 1-based Ids and dash for sub-second durations', () => {
+    const detail: BookDetail = {
+      ...makePreviewBook(),
+      durationSec: 1200,
+      chapters: [
+        {
+          id: 'c1',
+          bookId: 'book-1',
+          trackId: 't1',
+          chapterIndex: 0,
+          title: 'Opening',
+          startSec: 0,
+          endSec: 600,
+        },
+        {
+          id: 'c2',
+          bookId: 'book-1',
+          trackId: 't2',
+          chapterIndex: 0,
+          title: 'Tiny Marker',
+          startSec: 600,
+          endSec: 600.001,
+        },
+        {
+          id: 'c3',
+          bookId: 'book-1',
+          trackId: 't2',
+          chapterIndex: 1,
+          title: 'Chapter Two',
+          startSec: 600.001,
+          endSec: 1200,
+        },
+      ],
+    };
+    const starts = new Map([
+      ['c1', 0],
+      ['c2', 600],
+      ['c3', 600.001],
+    ]);
+    const { container, getByRole } = render(
+      <BookChaptersAccordion
+        detail={detail}
+        open
+        onToggle={() => {}}
+        isCurrentBook={false}
+        chapterBookStartById={starts}
+        onPlayChapter={() => {}}
+      />
+    );
+
+    const rows = Array.from(container.querySelectorAll('tbody tr:not([aria-hidden="true"])'));
+    expect(rows).toHaveLength(3);
+    expect(rows.map((r) => r.querySelector('td')?.textContent)).toEqual(['1', '2', '3']);
+    expect(getByRole('button', { name: 'Play chapter 1: Opening' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Play chapter 2: Tiny Marker' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Play chapter 3: Chapter Two' })).toBeTruthy();
+    const tinyDurationCell = rows[1]!.querySelectorAll('td')[3]?.textContent;
+    expect(tinyDurationCell).toBe('—');
+  });
 });

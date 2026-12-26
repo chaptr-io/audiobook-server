@@ -7,6 +7,24 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.71.9',
+    date: '2026-12-26',
+    title: 'Prevent Background Scroll Over Menus',
+    changes: [
+      'Stopped touch scrolling over floating menus, popovers, and dropdowns (including non-overflowing menus and fixed popover headers/footers) from scrolling the page body underneath or triggering pull-to-refresh on Android.',
+    ],
+  },
+  {
+    version: '1.71.8',
+    date: '2026-12-26',
+    title: 'Fix chapter mapping and display',
+    changes: [
+      'Snap millisecond-rounded chapter boundaries onto the next track to eliminate 0s stubs on multi-track books, drop out-of-range sidecar chapters instead of clamping them, and prefer clean embedded chapters over mismatched multi-book sidecars.',
+      'Sort FFMETADATA chapters ascending and normalize contiguous end times during audio conversion so merged M4Bs cannot scramble or collapse chapters.',
+      'Show consistent 1-based sequential chapter IDs and an em dash instead of 0:00 for sub-second durations on the Book Details page.',
+    ],
+  },
+  {
     version: '1.71.7',
     date: '2026-12-26',
     title: 'Stability, Offline & API Hardening',

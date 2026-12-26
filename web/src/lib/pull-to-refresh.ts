@@ -1,3 +1,5 @@
+import { findFloatingPopupSurface } from './floating-scroll-containment';
+
 export interface DialogElementLike {
   getAttribute: (name: string) => string | null;
   style?: { visibility?: string; display?: string };
@@ -215,6 +217,10 @@ export function shouldIgnorePullToRefreshTarget(target: EventTarget | null): boo
       'input, textarea, select, [contenteditable="true"], [role="slider"], [data-ptr-ignore]'
     )
   ) {
+    return true;
+  }
+
+  if (findFloatingPopupSurface(target) !== null) {
     return true;
   }
 

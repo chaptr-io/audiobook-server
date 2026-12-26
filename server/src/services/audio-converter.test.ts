@@ -60,6 +60,16 @@ describe('audio-converter helpers', () => {
     expect(out).toContain('END=120000');
   });
 
+  test('buildFfmetadata sorts unsorted chapters by startSec ascending', () => {
+    const out = buildFfmetadata({ title: 'Book' }, [
+      { title: 'Chapter 3', startSec: 120, endSec: 180 },
+      { title: 'Chapter 1', startSec: 0, endSec: 60 },
+      { title: 'Chapter 2', startSec: 60, endSec: 120 },
+    ]);
+    const chapterTitles = [...out.matchAll(/^title=(Chapter \d+)$/gm)].map((m) => m[1]);
+    expect(chapterTitles).toEqual(['Chapter 1', 'Chapter 2', 'Chapter 3']);
+  });
+
   test('buildConcatList escapes single quotes', () => {
     const list = buildConcatList(["/audiobooks/Ender's Game/01.mp3", '/audiobooks/02.mp3']);
     expect(list).toContain("file '/audiobooks/Ender'\\''s Game/01.mp3'");
@@ -505,6 +515,165 @@ describe('audio-converter helpers', () => {
       for (const ch of newChapters) {
         expect(ch.endSec - ch.startSec).toBeGreaterThan(0.5);
       }
+    } finally {
+      conn.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('convertBookAudio normalizes truncated endSec and drops out-of-range chapters', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'audiobook-convert-ch-norm-'));
+    const conn = createDatabase(':memory:');
+    try {
+      runMigrations(conn.db);
+      const bookDir = join(dir, 'Norm Book');
+      mkdirSync(bookDir, { recursive: true });
+
+      const partFiles = ['part-001.m4b', 'part-002.m4b'];
+      for (const name of partFiles) {
+        const res = Bun.spawnSync([
+          'ffmpeg',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:duration=2',
+          '-ac',
+          '1',
+          '-ar',
+          '44100',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '64k',
+          '-f',
+          'mp4',
+          join(bookDir, name),
+        ]);
+        expect(res.exitCode).toBe(0);
+      }
+
+      const now = new Date().toISOString();
+      const mtimeMs = Date.now();
+      conn.db
+        .insert(libraries)
+        .values({ id: 'lib-1', name: 'SciFi', createdAt: now, updatedAt: now })
+        .run();
+      conn.db
+        .insert(libraryFolders)
+        .values({ id: 'folder-1', libraryId: 'lib-1', fullPath: dir, createdAt: now })
+        .run();
+      const totalBytes = partFiles.reduce((sum, f) => sum + statSync(join(bookDir, f)).size, 0);
+      conn.db
+        .insert(books)
+        .values({
+          id: 'book-1',
+          libraryId: 'lib-1',
+          folderId: 'folder-1',
+          relativePath: 'Norm Book',
+          title: 'Norm Book',
+          durationSec: 4,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      conn.db
+        .insert(bookVersions)
+        .values({
+          id: 'ver-1',
+          bookId: 'book-1',
+          label: 'Original',
+          format: 'm4b',
+          isPrimary: true,
+          trackCount: partFiles.length,
+          durationSec: 4,
+          totalSizeBytes: totalBytes,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      for (let i = 0; i < partFiles.length; i++) {
+        const fname = partFiles[i]!;
+        const fpath = join(bookDir, fname);
+        conn.db
+          .insert(tracks)
+          .values({
+            id: `track-${i + 1}`,
+            bookId: 'book-1',
+            versionId: 'ver-1',
+            trackIndex: i,
+            filename: fname,
+            relativePath: `Norm Book/${fname}`,
+            durationSec: 2,
+            sizeBytes: statSync(fpath).size,
+            mtimeMs,
+            fingerprint: `fp-${i + 1}`,
+            mimeType: 'audio/mp4',
+            codec: 'aac',
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+
+      conn.db
+        .insert(chapters)
+        .values([
+          {
+            id: 'ch-1',
+            bookId: 'book-1',
+            trackId: 'track-1',
+            chapterIndex: 0,
+            title: 'Truncated First',
+            startSec: 0,
+            endSec: 0.2,
+          },
+          {
+            id: 'ch-2',
+            bookId: 'book-1',
+            trackId: 'track-2',
+            chapterIndex: 0,
+            title: 'Second',
+            startSec: 0,
+            endSec: 1,
+          },
+          {
+            id: 'ch-ghost',
+            bookId: 'book-1',
+            trackId: 'track-2',
+            chapterIndex: 1,
+            title: 'Past End Ghost',
+            startSec: 5,
+            endSec: 10,
+          },
+        ])
+        .run();
+
+      const result = await convertBookAudio(conn.db, 'book-1', {
+        format: 'opus',
+        bitrate: '32k',
+        mono: true,
+        originalHandling: 'recycle',
+      });
+
+      const newTracks = conn.db
+        .select()
+        .from(tracks)
+        .where(eq(tracks.versionId, result.versionId))
+        .all();
+      const newChapters = conn.db
+        .select()
+        .from(chapters)
+        .where(eq(chapters.trackId, newTracks[0]!.id))
+        .orderBy(asc(chapters.chapterIndex))
+        .all();
+
+      expect(newChapters.map((c) => c.title)).toEqual(['Truncated First', 'Second']);
+      expect(newChapters[0]!.startSec).toBeCloseTo(0, 1);
+      expect(newChapters[0]!.endSec).toBeCloseTo(2, 1);
+      expect(newChapters[1]!.startSec).toBeCloseTo(2, 1);
+      expect(newChapters[1]!.endSec).toBeCloseTo(4, 1);
     } finally {
       conn.close();
       rmSync(dir, { recursive: true, force: true });

@@ -950,13 +950,16 @@ export class MetadataEmbedder {
     let localStagePath: string | null = null;
     let localRemuxPath: string | null = null;
     let remoteTempPath: string | null = null;
+    let preservedCoverPath: string | null = null;
 
     const cleanupTemps = async () => {
-      const targets = [localStagePath, localRemuxPath, remoteTempPath].filter((p): p is string =>
-        Boolean(p)
+      const targets = [localStagePath, localRemuxPath, remoteTempPath, preservedCoverPath].filter(
+        (p): p is string => Boolean(p)
       );
       localStagePath = null;
       localRemuxPath = null;
+      remoteTempPath = null;
+      preservedCoverPath = null;
       remoteTempPath = null;
       for (const p of targets) {
         await removeFileWithRetry(p);
@@ -1181,6 +1184,7 @@ export class MetadataEmbedder {
         });
 
         let chaptersEmbedded = false;
+        let effectiveCoverAbsPath = coverAbsPath;
         if (embedChapters) {
           const trackChapters = this.db
             .select({
@@ -1194,10 +1198,27 @@ export class MetadataEmbedder {
             .all();
 
           if (trackChapters.length > 0) {
+            // Preserve existing embedded cover art when stripping `0:v` during MP4 chapter remux.
+            if (isMp4 && !effectiveCoverAbsPath) {
+              try {
+                const existingCover = await extractEmbeddedCoverBytes(localStagePath, signal);
+                if (existingCover && existingCover.byteLength > 0) {
+                  const coverTmp = `${localStagePath}.preserved-cover`;
+                  writeFileSync(coverTmp, existingCover);
+                  preservedCoverPath = coverTmp;
+                  effectiveCoverAbsPath = coverTmp;
+                }
+              } catch (err) {
+                if (isAbortError(err) || signal.aborted) throw err;
+              }
+            }
             const ffmetaPath = `${localStagePath}.ffmetadata`;
             const chapterOutPath = `${localStagePath}.chapters${ext}`;
             try {
               writeFileSync(ffmetaPath, generateFfmetadataChapters(trackChapters), 'utf8');
+              // On MP4/M4B, drop video and stale data streams (`-vn -map 0:a`) so FFmpeg does not
+              // preserve old `gpmd`/`text` tracks or derive chapter timescale `lcm(48000, 90000) = 720000`
+              // (which overflows signed 32-bit durations past ~49m42s). Mutagen writes the cover atom next.
               const ffmpegArgs = [
                 'ffmpeg',
                 '-y',
@@ -1207,8 +1228,7 @@ export class MetadataEmbedder {
                 localStagePath,
                 '-i',
                 ffmetaPath,
-                '-map',
-                '0',
+                ...(isMp4 ? ['-vn', '-map', '0:a'] : ['-map', '0']),
                 '-map_metadata',
                 '0',
                 '-map_chapters',
@@ -1274,7 +1294,7 @@ export class MetadataEmbedder {
           seriesList,
           track,
           isMultiTrack,
-          coverAbsPath,
+          coverAbsPath: effectiveCoverAbsPath,
         });
 
         let tagResult = await runMutagenTag(tagPayload, {
@@ -1434,6 +1454,10 @@ export class MetadataEmbedder {
         }
 
         // Step 3 (54% -> 56%): Verify tagged file locally with ffprobe before writing back
+        if (preservedCoverPath) {
+          rmSync(preservedCoverPath, { force: true });
+          preservedCoverPath = null;
+        }
         this.updateJob(book.id, {
           stage: 'verifying',
           percent: Math.max(this.jobs.get(book.id)?.percent ?? 0, trackPct(0.54)),

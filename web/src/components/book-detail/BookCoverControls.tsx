@@ -161,7 +161,7 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
                   role="menu"
                   aria-label="Change cover options"
                   onKeyDown={(e) => handleMenuItemsKeyDown(e, popupRef.current)}
-                  className="animate-popover-in min-w-[10.5rem] rounded-xl border border-stone-700 bg-stone-950/95 p-1 theme-popover-shadow backdrop-blur outline-none"
+                  className="animate-popover-in max-h-[var(--available-height)] min-w-[10.5rem] overflow-y-auto rounded-xl border border-stone-700 bg-stone-950/95 p-1 theme-popover-shadow backdrop-blur outline-none"
                 >
                   <button
                     type="button"
@@ -204,7 +204,7 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
                 <Popover.Popup
                   role="dialog"
                   aria-label="Import cover from URL"
-                  className="animate-popover-in w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-stone-700 bg-stone-950/95 p-2 theme-popover-shadow backdrop-blur outline-none"
+                  className="animate-popover-in max-h-[var(--available-height)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-stone-700 bg-stone-950/95 p-2 theme-popover-shadow backdrop-blur outline-none"
                 >
                   <form
                     onSubmit={(e) => void handleCoverFromUrl(e)}

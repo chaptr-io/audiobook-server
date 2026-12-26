@@ -151,7 +151,10 @@ export function buildFfmetadata(
   if (meta.author) lines.push(`artist=${escapeFfmetadataValue(meta.author)}`);
   if (meta.album) lines.push(`album=${escapeFfmetadataValue(meta.album)}`);
 
-  for (const ch of chapterList) {
+  const ordered = chapterList
+    .slice()
+    .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
+  for (const ch of ordered) {
     const startMs = Math.max(0, Math.round(ch.startSec * 1000));
     const endMs = Math.max(startMs + 1, Math.round(ch.endSec * 1000));
     lines.push('');
@@ -1269,15 +1272,34 @@ export async function convertBookAudio(
 
   const mergedChapters: ChapterInput[] = [];
   if (bookChapters.length > 0) {
-    for (const ch of bookChapters) {
-      const offset = trackOffsetById.get(ch.trackId) ?? 0;
+    const rawMerged = bookChapters
+      .map((ch) => {
+        const offset = trackOffsetById.get(ch.trackId) ?? 0;
+        return {
+          title: ch.title,
+          startSec: Math.max(0, offset + ch.startSec),
+          endSec: Math.max(0, offset + ch.endSec),
+        };
+      })
+      .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
+
+    const filteredMerged =
+      totalDurationSec > 0
+        ? rawMerged.filter((ch, idx) => idx === 0 || ch.startSec < totalDurationSec - 0.005)
+        : rawMerged;
+
+    for (let idx = 0; idx < filteredMerged.length; idx++) {
+      const ch = filteredMerged[idx]!;
+      const nextStart =
+        idx + 1 < filteredMerged.length
+          ? filteredMerged[idx + 1]!.startSec
+          : Math.max(ch.endSec, totalDurationSec);
       mergedChapters.push({
         title: ch.title,
-        startSec: offset + ch.startSec,
-        endSec: offset + ch.endSec,
+        startSec: ch.startSec,
+        endSec: Math.max(ch.startSec, nextStart),
       });
     }
-    mergedChapters.sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
   } else if (bookTracks.length > 1) {
     let cursor = 0;
     for (let i = 0; i < bookTracks.length; i++) {

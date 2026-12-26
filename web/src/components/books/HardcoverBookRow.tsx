@@ -337,7 +337,7 @@ export function HardcoverBookRow({
                       >
                         <Menu.Popup
                           aria-label="Hardcover actions"
-                          className="animate-popover-in theme-popover-shadow w-44 rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 backdrop-blur-xl outline-none"
+                          className="animate-popover-in theme-popover-shadow max-h-[var(--available-height)] w-44 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 backdrop-blur-xl outline-none"
                         >
                           <Menu.Item
                             disabled={syncing}

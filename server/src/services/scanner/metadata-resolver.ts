@@ -112,6 +112,77 @@ export async function resolveEffectiveChaptersForBook(params: {
         ? await readSidecarMetadataAsync(sidecarPath)
         : null;
     if (sidecar?.chapters !== undefined) {
+      if (sidecar.chapters.length > 0) {
+        const totalDurationSec = trackPayloads.reduce(
+          (sum, tp) => sum + Math.max(0, tp.durationSec),
+          0
+        );
+        const maxSidecarSec = sidecar.chapters.reduce(
+          (max, c) => Math.max(max, c.endSec, c.startSec),
+          0
+        );
+        if (
+          totalDurationSec > 0 &&
+          maxSidecarSec > totalDurationSec * 1.5 &&
+          maxSidecarSec - totalDurationSec > 600
+        ) {
+          const embeddedByTrack = new Map<string, ProbedChapter[]>();
+          let totalEmbedded = 0;
+          let tinyEmbedded = 0;
+          let embeddedInRange = true;
+
+          for (const tp of trackPayloads) {
+            const trackEmbedded = tp.prep.probe
+              ? tp.prep.probe.chapters
+              : (await probeTrack(tp.prep.file.absPath)).chapters;
+            embeddedByTrack.set(tp.id, trackEmbedded);
+            totalEmbedded += trackEmbedded.length;
+
+            const maxAllowedSec = Math.max(tp.durationSec, totalDurationSec) * 1.1 + 60;
+            for (const ch of trackEmbedded) {
+              if (Math.max(ch.startSec, ch.endSec) > maxAllowedSec) {
+                embeddedInRange = false;
+                break;
+              }
+              if (ch.endSec - ch.startSec <= 0.05) {
+                tinyEmbedded++;
+              }
+            }
+            if (!embeddedInRange) break;
+          }
+
+          if (embeddedInRange && totalEmbedded >= 1 && tinyEmbedded / totalEmbedded < 0.5) {
+            for (const tp of trackPayloads) {
+              const trackEmbedded = embeddedByTrack.get(tp.id) ?? [];
+              if (tp.prep.probe) {
+                chaptersToWriteByTrackId.set(tp.id, trackEmbedded);
+                continue;
+              }
+              const existingDbChapters = db
+                .select({
+                  chapterIndex: chapters.chapterIndex,
+                  title: chapters.title,
+                  startSec: chapters.startSec,
+                  endSec: chapters.endSec,
+                })
+                .from(chapters)
+                .where(eq(chapters.trackId, tp.id))
+                .orderBy(asc(chapters.chapterIndex))
+                .all();
+              if (!areChapterListsEqual(existingDbChapters, trackEmbedded)) {
+                chaptersToWriteByTrackId.set(tp.id, trackEmbedded);
+                chaptersChangedFromSidecar = true;
+              }
+            }
+            return {
+              chaptersToWriteByTrackId,
+              chaptersChangedFromCue,
+              chaptersChangedFromSidecar,
+            };
+          }
+        }
+      }
+
       const { byTrackId } = mapBookChaptersToTracks(
         sidecar.chapters,
         trackPayloads.map((tp) => ({ id: tp.id, durationSec: tp.durationSec }))

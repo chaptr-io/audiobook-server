@@ -62,6 +62,7 @@ import { ApiError } from './lib/api/client';
 import { buildConvertUrl, type ConvertTarget } from './lib/convert-route';
 import { applyDownloadProgressMap, type DownloadToastSummary } from './lib/download-toast';
 import { readStoredAudibleRegion } from './lib/external-links';
+import { installFloatingPopupScrollContainment } from './lib/floating-scroll-containment';
 import { clearHomeCaches } from './lib/home-cache';
 import { clearCachedLibraries } from './lib/library-cache';
 import {
@@ -1826,6 +1827,8 @@ function LibraryWorkspace() {
 }
 
 export default function AuthenticatedAppShell() {
+  useEffect(() => installFloatingPopupScrollContainment(), []);
+
   return (
     <Tooltip.Provider delay={350} closeDelay={0}>
       <DownloadsProvider>

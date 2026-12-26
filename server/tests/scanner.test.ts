@@ -2322,4 +2322,65 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     expect(tracksB[0]?.id).not.toBe(altTrackId);
     expect(tracksB[0]?.versionId).not.toBe(altVersionId);
   });
+
+  it('rescanBook ignores tracks owned by nested child books when relativePath is a parent series folder', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+
+    const seriesDir = join(ctx.audiobooksDir, 'Author Parent', 'My Series');
+    const childDir = join(seriesDir, 'Book 2');
+    await createMp3Fixture(join(seriesDir, 'Book 1.mp3'), {
+      durationSec: 1.5,
+      frequency: 440,
+      title: 'Book 1',
+      artist: 'Author Parent',
+    });
+    await createMp3Fixture(join(childDir, 'Book 2.mp3'), {
+      durationSec: 1.5,
+      frequency: 520,
+      title: 'Book 2',
+      artist: 'Author Parent',
+    });
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders });
+
+    const allBooks = ctx.deps.db.select().from(books).all();
+    const childBook = allBooks.find((b) => b.title === 'Book 2')!;
+    const parentBook = allBooks.find((b) => b.id !== childBook.id)!;
+    expect(parentBook).toBeDefined();
+    expect(childBook).toBeDefined();
+
+    // Simulate legacy book whose relativePath points at the parent series directory
+    ctx.deps.db
+      .update(books)
+      .set({ relativePath: 'Author Parent/My Series' })
+      .where(eq(books.id, parentBook.id))
+      .run();
+
+    const childTracksBefore = ctx.deps.db
+      .select()
+      .from(tracks)
+      .where(eq(tracks.bookId, childBook.id))
+      .all();
+    expect(childTracksBefore).toHaveLength(1);
+
+    const res = await ctx.deps.scanner.rescanBook(parentBook.id, { rescanMetadata: false });
+    expect(res.ok).toBe(true);
+
+    const parentTracksAfter = ctx.deps.db
+      .select()
+      .from(tracks)
+      .where(eq(tracks.bookId, parentBook.id))
+      .all();
+    const childTracksAfter = ctx.deps.db
+      .select()
+      .from(tracks)
+      .where(eq(tracks.bookId, childBook.id))
+      .all();
+    expect(parentTracksAfter).toHaveLength(1);
+    expect(parentTracksAfter[0]?.filename).toBe('Book 1.mp3');
+    expect(childTracksAfter).toHaveLength(1);
+    expect(childTracksAfter[0]?.id).toBe(childTracksBefore[0]?.id);
+  });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   computeRubberBandPull,
   createPullToRefreshController,
@@ -7,7 +7,9 @@ import {
   PULL_MAX_VISUAL_PX,
   PULL_SLOP_PX,
   PULL_THRESHOLD_PX,
+  shouldIgnorePullToRefreshTarget,
 } from '../src/lib/pull-to-refresh';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 describe('computeRubberBandPull', () => {
   test('returns 0 within initial touch slop and grows asymptotically below maxVisualPx', () => {
@@ -199,5 +201,52 @@ describe('hasOpenModalDialog', () => {
     controller.finishRefresh();
     expect(controller.getPhase()).toBe('idle');
     expect(controller.start({ x: 100, y: 100, scrollY: 0, touchCount: 1 })).toBe(true);
+  });
+});
+
+describe('shouldIgnorePullToRefreshTarget', () => {
+  let dom: DomTestEnvironment;
+
+  beforeEach(() => {
+    dom = setupDomEnvironment();
+  });
+
+  afterEach(() => {
+    dom.cleanup();
+  });
+
+  test('ignores open floating menus, popovers, and listboxes even at scrollTop === 0', () => {
+    const popover = document.createElement('div');
+    popover.className = 'animate-popover-in';
+    const popoverItem = document.createElement('button');
+    popover.appendChild(popoverItem);
+    document.body.appendChild(popover);
+
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.className = 'theme-popover-shadow';
+    document.body.appendChild(menu);
+
+    const listbox = document.createElement('div');
+    listbox.setAttribute('role', 'listbox');
+    listbox.className = 'theme-popover-shadow';
+    document.body.appendChild(listbox);
+
+    expect(shouldIgnorePullToRefreshTarget(popover)).toBe(true);
+    expect(shouldIgnorePullToRefreshTarget(popoverItem)).toBe(true);
+    expect(shouldIgnorePullToRefreshTarget(menu)).toBe(true);
+    expect(shouldIgnorePullToRefreshTarget(listbox)).toBe(true);
+  });
+
+  test('allows regular page content and pointer-events-none tooltips', () => {
+    const pageContent = document.createElement('div');
+    document.body.appendChild(pageContent);
+
+    const tooltip = document.createElement('div');
+    tooltip.className = 'animate-popover-in pointer-events-none';
+    document.body.appendChild(tooltip);
+
+    expect(shouldIgnorePullToRefreshTarget(pageContent)).toBe(false);
+    expect(shouldIgnorePullToRefreshTarget(tooltip)).toBe(false);
   });
 });

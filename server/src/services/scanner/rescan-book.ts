@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, libraries, type Track, tracks } from '../../db/schema';
@@ -263,20 +263,31 @@ export async function rescanSingleBook(
         signal,
         ctx.config.SCAN_CONCURRENCY
       );
-      if (audioFiles.length === 0) {
+      const otherBookTrackPaths = new Set(
+        ctx.db
+          .select({ folderId: tracks.folderId, relativePath: tracks.relativePath })
+          .from(tracks)
+          .where(and(eq(tracks.folderId, folderId), ne(tracks.bookId, book.id)))
+          .all()
+          .map((t) => pathKey(t.folderId, t.relativePath))
+      );
+      const ownedAudioFiles = audioFiles.filter(
+        (f) => !otherBookTrackPaths.has(pathKey(f.folderId, f.relPath))
+      );
+      if (ownedAudioFiles.length === 0) {
         return markBookMissing();
       }
       const searchDirs = new Set<string>([book.relativePath]);
-      for (const f of audioFiles) {
+      for (const f of ownedAudioFiles) {
         searchDirs.add(f.dirRelPath);
       }
       group = {
         folderId,
         folderFullPath: rootDir,
         bookRelPath: book.relativePath,
-        isSingleFile: audioFiles.length === 1,
+        isSingleFile: ownedAudioFiles.length === 1,
         coverSearchDirs: Array.from(searchDirs),
-        files: audioFiles,
+        files: ownedAudioFiles,
         imagesByDir,
         cueFilesByDir,
         sidecarPathByLower,

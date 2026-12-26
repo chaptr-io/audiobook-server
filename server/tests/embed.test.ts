@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { chapters, tracks } from '../src/db/schema';
 import { parseMetadataFromTags, probeAudioFile } from '../src/lib/ffprobe';
 import { readId3v2MetadataAsync, readId3v2MultiValueTagsAsync } from '../src/lib/id3v2';
 import {
@@ -1006,5 +1008,142 @@ tags.save(path, v2_version=4)
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('MP4 long chapter embed regression', () => {
+  let ctx: TestContext;
+
+  afterEach(() => {
+    ctx?.cleanup();
+  });
+
+  it('embeds long (>50m) MP4 chapters without INT32 timescale overflow and preserves embedded cover when embedCover=false', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const adminHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const m4bPath = join(ctx.audiobooksDir, 'LongChapterOpus.m4b');
+    const proc = Bun.spawnSync([
+      'ffmpeg',
+      '-y',
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=48000:cl=mono:d=2',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=64x64:d=1',
+      '-map',
+      '0:a',
+      '-map',
+      '1:v',
+      '-c:a',
+      'libopus',
+      '-b:a',
+      '32k',
+      '-c:v',
+      'mjpeg',
+      '-frames:v',
+      '1',
+      '-disposition:v:0',
+      'attached_pic',
+      '-metadata',
+      'title=Long Chapter Opus',
+      '-f',
+      'mp4',
+      m4bPath,
+    ]);
+    expect(proc.exitCode).toBe(0);
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers: adminHeaders });
+    const listJson = (await (
+      await ctx.app.request('/api/books', { headers: adminHeaders })
+    ).json()) as { items: Array<{ id: string; title: string }> };
+    const book = listJson.items.find((b) => b.title === 'Long Chapter Opus')!;
+    const track = ctx.deps.db.select().from(tracks).where(eq(tracks.bookId, book.id)).get()!;
+
+    // Insert chapters longer than 49m42s (2,982.6s), which previously overflowed INT32 at 1/720000 timescale
+    ctx.deps.db.delete(chapters).where(eq(chapters.bookId, book.id)).run();
+    ctx.deps.db
+      .insert(chapters)
+      .values([
+        {
+          id: 'long-ch-1',
+          bookId: book.id,
+          trackId: track.id,
+          chapterIndex: 0,
+          title: 'Long Chapter 1',
+          startSec: 0,
+          endSec: 3500,
+        },
+        {
+          id: 'long-ch-2',
+          bookId: book.id,
+          trackId: track.id,
+          chapterIndex: 1,
+          title: 'Long Chapter 2',
+          startSec: 3500,
+          endSec: 7000,
+        },
+      ])
+      .run();
+
+    const startRes = await ctx.app.request(`/api/books/${book.id}/embed`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ embedCover: false, embedChapters: true }),
+    });
+    expect(startRes.status).toBe(202);
+
+    let finishedStatus: string | undefined;
+    for (let i = 0; i < 60; i++) {
+      const statusJson = (await (
+        await ctx.app.request(`/api/books/${book.id}/embed`, { headers: adminHeaders })
+      ).json()) as { job: EmbedJobState | null };
+      finishedStatus = statusJson.job?.status;
+      if (finishedStatus === 'completed' || finishedStatus === 'failed') {
+        expect(statusJson.job?.error).toBeNull();
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(finishedStatus).toBe('completed');
+
+    const probeProc = Bun.spawnSync([
+      'ffprobe',
+      '-v',
+      'quiet',
+      '-print_format',
+      'json',
+      '-show_chapters',
+      '-show_streams',
+      m4bPath,
+    ]);
+    const probed = JSON.parse(probeProc.stdout.toString()) as {
+      streams: Array<{ codec_type: string; codec_tag_string?: string }>;
+      chapters: Array<{
+        time_base: string;
+        start_time: string;
+        end_time: string;
+        tags?: { title?: string };
+      }>;
+    };
+
+    expect(probed.chapters).toHaveLength(2);
+    expect(probed.chapters[0]?.tags?.title).toBe('Long Chapter 1');
+    expect(Number(probed.chapters[0]?.start_time)).toBeCloseTo(0, 2);
+    expect(Number(probed.chapters[0]?.end_time)).toBeCloseTo(3500, 2);
+    expect(probed.chapters[1]?.tags?.title).toBe('Long Chapter 2');
+    expect(Number(probed.chapters[1]?.start_time)).toBeCloseTo(3500, 2);
+    expect(Number(probed.chapters[1]?.end_time)).toBeCloseTo(7000, 2);
+    expect(probed.streams.some((s) => s.codec_tag_string === 'gpmd')).toBe(false);
+    expect(probed.streams.some((s) => s.codec_type === 'video')).toBe(true);
   });
 });

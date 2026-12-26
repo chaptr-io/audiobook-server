@@ -48,6 +48,9 @@ export interface SilenceDetectResult {
   durationSec: number;
 }
 
+const BOUNDARY_SNAP_TOLERANCE_SEC = 0.005;
+const CROSS_TRACK_SNAP_TOLERANCE_SEC = 0.05;
+
 function roundMs(sec: number): number {
   return Math.round(sec * 1000) / 1000;
 }
@@ -81,16 +84,26 @@ export function mapBookChaptersToTracks(
   }
   const totalDuration = cursor;
 
-  // Sort by startSec ascending and clamp
-  const sorted = inputs
+  // Sort by startSec ascending, drop out-of-range entries instead of clamping into 0s ghosts,
+  // and clamp kept entries to [0, totalDuration].
+  const sortedRaw = inputs
     .map((ch, idx) => ({
       title: ch.title.trim() || `Chapter ${idx + 1}`,
-      startSec: Math.max(
-        0,
-        Math.min(totalDuration, Number.isFinite(ch.startSec) ? ch.startSec : 0)
-      ),
+      startSec: Math.max(0, Number.isFinite(ch.startSec) ? ch.startSec : 0),
     }))
     .sort((a, b) => a.startSec - b.startSec);
+
+  const filtered =
+    totalDuration > 0
+      ? sortedRaw.filter(
+          (ch, idx) => idx === 0 || ch.startSec < totalDuration - BOUNDARY_SNAP_TOLERANCE_SEC
+        )
+      : sortedRaw;
+
+  const sorted = filtered.map((ch) => ({
+    title: ch.title,
+    startSec: Math.max(0, Math.min(totalDuration, ch.startSec)),
+  }));
 
   const normalizedBookChapters: SidecarChapterEntry[] = sorted.map((ch, idx) => {
     const nextStart = idx + 1 < sorted.length ? sorted[idx + 1]!.startSec : totalDuration;
@@ -105,11 +118,22 @@ export function mapBookChaptersToTracks(
   for (let i = 0; i < normalizedBookChapters.length; i++) {
     const ch = normalizedBookChapters[i]!;
     const rawStart = sorted[i]!.startSec;
-    // Match owning track using unrounded startSec so sub-ms boundaries don't create 0s stubs
+    // Match owning track using unrounded startSec: snap within 5ms for ms-rounding drift,
+    // and within 50ms (~2 MP3 frames) when the chapter crosses into the next track.
     let owner = trackOffsets[trackOffsets.length - 1]!;
-    for (const span of trackOffsets) {
+    for (let sIdx = 0; sIdx < trackOffsets.length; sIdx++) {
+      const span = trackOffsets[sIdx]!;
       if (rawStart >= span.start && rawStart < span.end) {
-        owner = span;
+        const distToEnd = span.end - rawStart;
+        if (
+          sIdx + 1 < trackOffsets.length &&
+          (distToEnd <= BOUNDARY_SNAP_TOLERANCE_SEC ||
+            (distToEnd <= CROSS_TRACK_SNAP_TOLERANCE_SEC && ch.endSec > span.end))
+        ) {
+          owner = trackOffsets[sIdx + 1]!;
+        } else {
+          owner = span;
+        }
         break;
       }
     }
@@ -254,8 +278,9 @@ export function escapeFfmetadataValue(value: string): string {
 export function generateFfmetadataChapters(
   chapters: Array<{ title: string; startSec: number; endSec: number }>
 ): string {
+  const ordered = chapters.slice().sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
   const lines: string[] = [';FFMETADATA1'];
-  for (const ch of chapters) {
+  for (const ch of ordered) {
     const startMs = Math.max(0, Math.round(ch.startSec * 1000));
     const endMs = Math.max(startMs, Math.round(ch.endSec * 1000));
     lines.push('[CHAPTER]');
